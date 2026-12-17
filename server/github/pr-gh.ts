@@ -12,9 +12,6 @@ import { setTimeout as waitFor } from 'node:timers/promises';
 import { currentGithubCallScope, withGithubOperation } from './github-call-scope.ts';
 import { githubCallPoints, githubCallResources, isNotModifiedResponse, withRateLimitCost } from './core/github-usage-core.ts';
 import type { GithubUsageRecorder } from './core/github-usage-core.ts';
-import { z } from 'zod';
-import { CommitComparison, MergedPrListing, MinedPrReviewData } from '../../shared/contracts/review-case.ts';
-import type { CommitComparison as CommitComparisonType, MergedPrListing as MergedPrListingType, MinedPrReviewData as MinedPrReviewDataType } from '../../shared/contracts/review-case.ts';
 import { PrThreadReplyResponse, PrThreadUnresolveResponse } from '../../shared/contracts/pr-flows.ts';
 import { MyPrCheckContext, MyPrCheckContextsResponse, MyPrMergeMethod, MyPrThreadNode, MyPrThreadsResponse } from '../../shared/contracts/my-prs.ts';
 import type { MyPrMergeKind, MyPrMergeMethod as MyPrMergeMethodType, MyPrSearchNode as MyPrSearchNodeType, MyPrThreadNode as MyPrThreadNodeType } from '../../shared/contracts/my-prs.ts';
@@ -24,9 +21,9 @@ import type { GithubIssue as GithubIssueType } from '../../shared/contracts/gith
 import { errorMessage } from '../../shared/text.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
 import { notificationSubjectPrKey } from './core/github-store-core.ts';
-import { MERGED_PRS_QUERY, MY_PR_CHECK_CONTEXTS_QUERY, MY_PR_MERGE_STATE_QUERY, MY_PR_THREADS_QUERY, REBASE_PR_MUTATION, REPLY_THREAD_MUTATION, RESOLVE_THREAD_MUTATION, UNRESOLVE_THREAD_MUTATION, behindCountsQuery, reviewCaseDataQuery, githubPrDetailsQuery, githubPrsLightByKeyQuery, githubPrsLightSearchQuery, reviewThreadsBatchQuery } from './pr-gh/pr-gh-queries.ts';
+import { MY_PR_CHECK_CONTEXTS_QUERY, MY_PR_MERGE_STATE_QUERY, MY_PR_THREADS_QUERY, REBASE_PR_MUTATION, REPLY_THREAD_MUTATION, RESOLVE_THREAD_MUTATION, UNRESOLVE_THREAD_MUTATION, behindCountsQuery, githubPrDetailsQuery, githubPrsLightByKeyQuery, githubPrsLightSearchQuery, reviewThreadsBatchQuery } from './pr-gh/pr-gh-queries.ts';
 import type { PrHeadReference, PrReference } from './pr-gh/pr-gh-queries.ts';
-import { COMPARE_RESPONSE, GH_LOGIN, GITHUB_NOTIFICATIONS, GITHUB_PRS_LIGHT_RESPONSE, GITHUB_PR_DETAIL_REPOSITORY, GITHUB_PR_LIGHT_REPOSITORY, GRAPHQL_BEHIND_REPOSITORY, GRAPHQL_RESPONSE, GRAPHQL_THREADS_REPOSITORY, MERGED_PRS_RESPONSE, RESOLVE_THREAD_RESPONSE, REVIEW_THREAD_ID } from './pr-gh/pr-gh-responses.ts';
+import { GH_LOGIN, GITHUB_NOTIFICATIONS, GITHUB_PRS_LIGHT_RESPONSE, GITHUB_PR_DETAIL_REPOSITORY, GITHUB_PR_LIGHT_REPOSITORY, GRAPHQL_BEHIND_REPOSITORY, GRAPHQL_RESPONSE, GRAPHQL_THREADS_REPOSITORY, RESOLVE_THREAD_RESPONSE, REVIEW_THREAD_ID } from './pr-gh/pr-gh-responses.ts';
 import { aliasesOfErrors, aliasesReportedGone, conditionalGetResult, ghHttpResponseOf, isPlainBranchName, isPrNumber, mergeKindFromPrState, reviewSnapshotKey, uniqueValidPrs } from './pr-gh/pr-gh-parsing.ts';
 import type { ConditionalGetResult, RestValidators } from './pr-gh/pr-gh-parsing.ts';
 
@@ -55,9 +52,6 @@ interface PrGh {
   replyToReviewThread(threadId: string, body: string): Promise<{ ok: boolean; err: string }>;
   unresolveReviewThread(threadId: string): Promise<{ ok: boolean; err: string }>;
   reviewThreadsBatch(prs: readonly PrReference[]): Promise<Map<string, MyPrThreadNodeType[]>>;
-  listMergedPrs(repo: string, limit: number): Promise<{ ok: true; prs: MergedPrListingType[] } | { ok: false; reason: string }>;
-  reviewCaseData(repo: string, numbers: readonly number[]): Promise<Map<number, MinedPrReviewDataType>>;
-  compareCommits(repo: string, base: string, head: string): Promise<CommitComparisonType | null>;
   viewer(): Promise<string | null>;
   viewIssue(repo: string, number: number): Promise<GithubIssueType | null>;
   sourceKind(): Promise<GithubSourceKind>;
@@ -76,10 +70,6 @@ function run(cmd: string, args: string[], cwd: string, input?: string, preserveO
 const MAX_CHECK_CONTEXT_PAGES = 10;
 
 const MAX_GITHUB_PR_SEARCH_PAGES = 20;
-
-const MERGED_PRS_PAGE_SIZE = 50;
-const REVIEW_CASE_BATCH_SIZE = 10;
-const COMPARE_FILE_LIST_CAP = 300;
 
 const MAX_REVIEW_THREAD_PAGES = 5;
 const REVIEW_SNAPSHOT_BATCH_SIZE = 25;
@@ -401,55 +391,6 @@ function createPrGh(cwd: string, commandRunner: typeof run = run, usage: GithubU
         if (threads) threadsByPr.set(reviewSnapshotKey(pr.repo, pr.number), threads);
       }
       return threadsByPr;
-    },
-
-    async listMergedPrs(repo, limit) {
-      if (!repoParts(repo)) return { ok: false, reason: 'invalid repository' };
-      const prs: MergedPrListingType[] = [];
-      let cursor: string | null = null;
-      while (prs.length < limit) {
-        const cursorArgs = cursor === null ? [] : ['-f', `cursor=${cursor}`];
-        const pageSize = Math.min(MERGED_PRS_PAGE_SIZE, limit - prs.length);
-        const response = await runGraphql(MERGED_PRS_QUERY, ['-f', `searchQuery=repo:${repo} is:pr is:merged sort:updated-desc`, '-F', `first=${pageSize}`, ...cursorArgs]);
-        if (!response.ok) return { ok: false, reason: response.err.trim() || 'gh graphql search failed' };
-        const parsed = MERGED_PRS_RESPONSE.safeParse(parseJsonOrNull(response.out));
-        if (!parsed.success) return { ok: false, reason: 'invalid gh graphql search response' };
-        const { pageInfo, nodes } = parsed.data.data.search;
-        prs.push(...nodes.flatMap((node) => {
-          const listing = MergedPrListing.safeParse(node);
-          return listing.success ? [listing.data] : [];
-        }));
-        if (!pageInfo.hasNextPage || !pageInfo.endCursor) return { ok: true, prs };
-        cursor = pageInfo.endCursor;
-      }
-      return { ok: true, prs: prs.slice(0, limit) };
-    },
-
-    async reviewCaseData(repo, numbers) {
-      const dataByNumber = new Map<number, MinedPrReviewDataType>();
-      const prs = uniqueValidPrs(numbers.map((number) => ({ repo, number })));
-      await forEachAliasedPr(prs, reviewCaseDataQuery, (pr, repository) => {
-        const pullRequest = z.object({ pullRequest: z.unknown() }).safeParse(repository);
-        const parsed = MinedPrReviewData.safeParse(pullRequest.success ? pullRequest.data.pullRequest : null);
-        if (!parsed.success) return 'unreadable';
-        dataByNumber.set(pr.number, parsed.data);
-        return 'found';
-      }, REVIEW_CASE_BATCH_SIZE);
-      return dataByNumber;
-    },
-
-    async compareCommits(repo, base, head) {
-      const parts = repoParts(repo);
-      if (!parts || !CommitSha.safeParse(base).success || !CommitSha.safeParse(head).success) return null;
-      const response = await runGh(['api', `repos/${parts[0]}/${parts[1]}/compare/${base}...${head}`, '--jq', '{mergeBaseSha: .merge_base_commit.sha, changedFiles: [.files[].filename], fileCount: (.files | length)}']);
-      if (!response.ok) return null;
-      const parsed = COMPARE_RESPONSE.safeParse(parseJsonOrNull(response.out));
-      if (!parsed.success) return null;
-      return CommitComparison.parse({
-        mergeBaseSha: parsed.data.mergeBaseSha,
-        changedFiles: parsed.data.changedFiles,
-        isFileListComplete: parsed.data.fileCount < COMPARE_FILE_LIST_CAP,
-      });
     },
 
     async behindCounts(prs) {

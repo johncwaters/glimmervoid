@@ -74,10 +74,6 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/whiteboard/media-zoom.ts': { el: 0, addEventListener: 8 },
   },
   frozen: {
-    'public/arena/arena-panel.ts': { el: 26, addEventListener: 1 },
-    'public/arena/new-race-form.ts': { el: 32, addEventListener: 1 },
-    'public/arena/race-card.ts': { el: 72, addEventListener: 0 },
-    'public/arena/setup-controls.ts': { el: 1, addEventListener: 0 },
     'public/flying-animal-preview.ts': { el: 4, addEventListener: 0 },
     'public/flying-animals-gallery.ts': { el: 5, addEventListener: 1 },
     'public/flying-animals.ts': { el: 0, addEventListener: 1 },
@@ -161,7 +157,7 @@ test('ui-imperative-ratchet gate fails on a planted el( in a recorded file, a ne
       'public/planted-view.ts': { el: 2, addEventListener: 1 },
       'public/planted-lowered.ts': { el: 3, addEventListener: 0 },
       'public/planted-gone.ts': { el: 1, addEventListener: 0 },
-      'public/arena/planted-panel.ts': { el: 1, addEventListener: 0 },
+      'public/radar/planted-panel.ts': { el: 1, addEventListener: 0 },
     },
     frozen: {},
     excluded: {},
@@ -170,14 +166,14 @@ test('ui-imperative-ratchet gate fails on a planted el( in a recorded file, a ne
     'public/planted-view.ts': countImperativeCalls("el('div'); el('span'); el('p'); node.addEventListener('click', go); x.el('no'); function el(tag) {}"),
     'public/planted-new.ts': countImperativeCalls("host.addEventListener('keydown', onKey);"),
     'public/planted-lowered.ts': { el: 1, addEventListener: 0 },
-    'public/arena/planted-panel.ts': { el: 1, addEventListener: 0 },
+    'public/radar/planted-panel.ts': { el: 1, addEventListener: 0 },
   };
   const violations = imperativeRatchetViolationsIn(live, recorded);
   assert.ok(violations.some((entry) => entry.startsWith('public/planted-view.ts has 3 el( calls, 2 recorded')), violations.join(' | '));
   assert.ok(violations.some((entry) => entry.startsWith('public/planted-new.ts has 1 addEventListener( calls, 0 recorded')), violations.join(' | '));
   assert.ok(violations.some((entry) => entry.startsWith('public/planted-lowered.ts now has 1 el( calls')), violations.join(' | '));
   assert.ok(violations.some((entry) => entry.startsWith('public/planted-gone.ts has no')), violations.join(' | '));
-  assert.ok(violations.some((entry) => entry.startsWith('public/arena/planted-panel.ts is recorded under pending but the bucket rule puts it in frozen')), violations.join(' | '));
+  assert.ok(violations.some((entry) => entry.startsWith('public/radar/planted-panel.ts is recorded under pending but the bucket rule puts it in frozen')), violations.join(' | '));
   assert.equal(violations.filter((entry) => entry.startsWith('public/planted-view.ts') && entry.includes('addEventListener')).length, 0, violations.join(' | '));
 
   const disguisedCalls = countImperativeCalls([

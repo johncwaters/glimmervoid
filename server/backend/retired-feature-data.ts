@@ -3,9 +3,6 @@ import path from 'node:path';
 import { makeFoldersWritable, removeEveryPrivateAgentHome } from '../../session/agent-home.ts';
 import { AGENT_HOME_IN_USE_LOCK_NAME, AGENT_HOME_SOURCES_NAME } from '../../session/core/agent-home-core.ts';
 import { errorMessage } from '../../shared/text.ts';
-import { isRecord } from '../../shared/coerce.ts';
-import { dropRetiredProvider } from '../../shared/retired-provider-core.ts';
-import { writeJsonAtomic } from '../json-file.ts';
 import type { RemovalCause } from '../../shared/contracts/removal-record.ts';
 import { recordSweptPath } from '../removal-journal.ts';
 
@@ -16,6 +13,7 @@ const RETIRED_WORKTREES_FOLDER = 'worktrees';
 const RETIRED_ISSUES_CACHE_FILE = 'issues-cache.json';
 const RETIRED_TEAM_REVIEW_STATE_FILE = 'team-review-state.json';
 const RETIRED_TEAM_REVIEW_FOLDERS: readonly string[] = Object.freeze(['team-review-work', 'team-review-worktrees']);
+const RETIRED_ARENA_FOLDERS: readonly string[] = Object.freeze(['races', 'race-judges', 'review-cases']);
 const RETIRED_CODER_OWNED_WORKSPACES_FILE = 'coder-owned-workspaces.json';
 const RETIRED_ACP_HOME_FOLDER = 'acp';
 const AGENT_HOMES_FOLDER = 'agent-homes';
@@ -48,7 +46,7 @@ async function unregisterWorktrees(worktreesDir: string, git: RetiredWorktreeRem
     const removal = await git.removeWorktreeByPath({ projectPath, cwd: worktreePath, cause: 'benchmark' }).catch((error: unknown) => ({ ok: false, err: errorMessage(error), removalKept: undefined }));
     if (removal.ok) continue;
     isEveryRegistrationGone = false;
-    log.warn(`[race] kept the retired benchmark worktree ${worktreePath}: ${removal.removalKept ?? removal.err ?? 'git refused the removal'}`);
+    log.warn(`[retired] kept the retired benchmark worktree ${worktreePath}: ${removal.removalKept ?? removal.err ?? 'git refused the removal'}`);
   }
   return isEveryRegistrationGone;
 }
@@ -131,6 +129,12 @@ async function deleteRetiredTeamReviewData(glimmervoidHome: string, log: Pick<Co
   }
 }
 
+async function deleteRetiredArenaData(glimmervoidHome: string, log: Pick<Console, 'warn'> = console): Promise<void> {
+  for (const folderName of RETIRED_ARENA_FOLDERS) {
+    await sweepRetiredPath({ retiredPath: path.join(glimmervoidHome, folderName), kind: 'folder', cause: 'arena', checkPassed: 'arena-retired' }, log);
+  }
+}
+
 async function deleteRetiredRemoteSessionData(glimmervoidHome: string, agentLoginsFolderPath: string, log: Pick<Console, 'warn'> = console): Promise<void> {
   await sweepRetiredPath({ retiredPath: path.join(glimmervoidHome, RETIRED_CODER_OWNED_WORKSPACES_FILE), kind: 'file', cause: 'remote-sessions', checkPassed: 'remote-coder-sessions-retired' }, log);
   await sweepRetiredPath({ retiredPath: agentLoginsFolderPath, kind: 'folder', cause: 'remote-sessions', checkPassed: 'agent-connect-retired' }, log);
@@ -191,22 +195,4 @@ async function deleteRetiredAgentHomes(glimmervoidHome: string, log: Pick<Consol
   }
 }
 
-function setupsOfRace(race: Record<string, unknown>): unknown[] {
-  const spec = isRecord(race.spec) ? race.spec : {};
-  const entries = [...(Array.isArray(spec.contestants) ? spec.contestants : []), ...(Array.isArray(spec.judges) ? spec.judges : []), spec.judge];
-  return entries.map((entry) => (isRecord(entry) ? entry.setup : null));
-}
-
-async function moveRacesOffOpenRouter(racesFolderPath: string, log: Pick<Console, 'warn'> = console): Promise<void> {
-  const names = await readdir(racesFolderPath).catch(() => []);
-  for (const name of names.filter((fileName) => fileName.endsWith('.json'))) {
-    const racePath = path.join(racesFolderPath, name);
-    const race: unknown = await readFile(racePath, 'utf8').then((text) => JSON.parse(text), () => null);
-    if (!isRecord(race)) continue;
-    const droppedCount = setupsOfRace(race).filter((setup) => dropRetiredProvider(setup) !== null).length;
-    if (droppedCount === 0) continue;
-    await writeJsonAtomic(racePath, race).catch((error: unknown) => log.warn(`[race] could not move ${racePath} off OpenRouter: ${errorMessage(error)}`));
-  }
-}
-
-export { deleteRetiredAcpHomes, moveRacesOffOpenRouter, deleteRetiredAgentHomes, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredTeamReviewData, deleteRetiredWargamesSeats };
+export { deleteRetiredAcpHomes, deleteRetiredAgentHomes, deleteRetiredArenaData, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredTeamReviewData, deleteRetiredWargamesSeats };

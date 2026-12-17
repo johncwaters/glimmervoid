@@ -17,7 +17,7 @@ const themeRules = shownThemes.map(({ id, palette }) => {
   return `.packs-demo[data-theme="${id}"] .theme-stage { ${declarations} color-scheme: ${palette.mode}; }`;
 }).join('\n');
 
-const BUILT_IN_TABS = ['Focus', 'Reviews', 'Arena', 'Packs'];
+const BUILT_IN_TABS = ['Focus', 'Reviews', 'Packs'];
 const themeChoices = shownThemes.map(({ id, palette, fromPack }) => ({ id, label: shortLabelOf(palette.label), background: palette.chrome.bg, accent: palette.chrome.accent, fromPack }));
 const [firstTheme] = themeChoices;
 const PACK_TABS = ['PR table', 'Review radar', 'Review drafts'];

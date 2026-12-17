@@ -49,7 +49,6 @@ type AddSessionRequest = ClientMessageOf<'add-session'>;
 type RunSettings = Partial<ProjectEntry>;
 type RemovalRefusal = { ok: false; error: string; canDiscardWork?: boolean; keptPaths?: KeptWorkPath[] };
 type SessionRemoval = { ok: true } | RemovalRefusal;
-type DiscardSession = (id: string) => Promise<SessionRemoval>;
 
 const CONVERSATION_HISTORY_GIT_TIMEOUT_MS = 20000;
 
@@ -63,7 +62,6 @@ async function runGitForConversationHistory(args: string[], cwd: string): Promis
 interface SessionHandlerGroup extends ControlHandlerGroup {
   removeExitedSession(id: string): void;
   closeSession(id: string): Promise<SessionRemoval>;
-  discardSession(id: string): Promise<SessionRemoval>;
 }
 
 function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps): SessionHandlerGroup {
@@ -537,12 +535,6 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     if (!removal.ok && !msg.requestId) sendError(ws, removal.error);
   }
 
-  async function discardSession(id: string): Promise<SessionRemoval> {
-    const removal = await removeSession({ type: 'remove-session', id, discardWork: true });
-    if (removal.ok || !removal.canDiscardWork) return removal;
-    return removeSession({ type: 'remove-session', id, discardWork: true, confirmedKeptPaths: removal.keptPaths?.map((kept) => kept.path) });
-  }
-
   function removeExitedSession(id: string): void {
     void removeSession({ type: 'remove-session', id }).then((removal) => {
       if (removal.ok) return;
@@ -1007,8 +999,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
   } satisfies InvalidReplyTable;
 
   packLaunchers?.attachSessionStarter(startSession);
-  return { handlers, invalidReplies, connectFrames: sessionWakeFrames, removeExitedSession, discardSession, closeSession: (id: string) => removeSession({ type: 'remove-session', id }) };
+  return { handlers, invalidReplies, connectFrames: sessionWakeFrames, removeExitedSession, closeSession: (id: string) => removeSession({ type: 'remove-session', id }) };
 }
 
 export { createSessionHandlers };
-export type { DiscardSession };

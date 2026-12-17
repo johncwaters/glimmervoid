@@ -102,19 +102,6 @@ function displayBody({ positionals: [command, argument, ...extra] }: ParsedArgum
   return { command, ...display };
 }
 
-function arenaStartBody(specText: string | undefined): Record<string, unknown> | null {
-  const spec = parseJsonOrNull(specText ?? '');
-  if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) return null;
-  return { sub: 'start', spec };
-}
-
-function arenaBody({ positionals: [sub, ...actionArguments] }: ParsedArguments): Record<string, unknown> | null {
-  if (!sub) return null;
-  if (sub === 'start') return arenaStartBody(actionArguments[0]);
-  const [race, contestant] = actionArguments;
-  return { sub, ...(race === undefined ? {} : { race }), ...(contestant === undefined ? {} : { contestant }) };
-}
-
 function wakeBody({ positionals: [sub, ...actionArguments] }: ParsedArguments): Record<string, unknown> | null {
   if (!sub) return null;
   if (sub === 'list') return { sub };
@@ -202,7 +189,6 @@ const BODY_BUILDERS: Record<AgentApiVerb, BodyBuilder> = {
   packs: packsBody,
   need: ({ positionals }) => (positionals.length > 0 ? { names: positionals } : null),
   secrets: () => ({}),
-  arena: arenaBody,
   comments: ({ positionals: [command, commentId, ...words] }) => ({ command, ...(commentId === undefined ? {} : { commentId }), ...(words.length === 0 ? {} : { text: words.join(' ') }) }),
   wake: wakeBody,
   memory: memoryBody,

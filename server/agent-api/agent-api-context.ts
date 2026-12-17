@@ -11,8 +11,6 @@ import type { SessionDocsPort } from '../session/session-docs-wiring.ts';
 import type { MemoryAdmission } from '../spawn-gate.ts';
 import type { WhiteboardPort } from '../whiteboard/whiteboard-wiring.ts';
 import type { SecretsBroker } from '../secrets/secrets-broker.ts';
-import type { RaceLauncher } from '../race/race-launch.ts';
-import type { RaceWiring } from '../race/race-wiring.ts';
 import type { WhyLookup } from '../why-lookup.ts';
 import type { ReviewPort } from '../review/review-wiring.ts';
 import type { GitWorkspaceInstance } from '../git/git-workspace.ts';
@@ -53,8 +51,6 @@ interface AgentApiWiringOptions {
   whiteboards?: Pick<WhiteboardPort, 'handleAgent' | 'putWithoutReadCheck' | 'readPlanBoard'> | null;
   lookupWhy?: ((request: { target: string; cwd: string }) => Promise<WhyLookup>) | null;
   secrets?: Pick<SecretsBroker, 'needWithin' | 'envFor'> | null;
-  races?: Pick<RaceWiring, 'status' | 'judge' | 'contestantDiffText'> | null;
-  startRace?: RaceLauncher['start'] | null;
   reviewComments?: Pick<ReviewPort, 'read' | 'reply' | 'resolve'> | null;
   repoClones?: Pick<GitWorkspaceInstance, 'originUrl' | 'cloneRepository'> | null;
   wakesFilePath?: string | null;

@@ -92,26 +92,9 @@ function reviewThreadsBatchQuery(prs: readonly PrReference[]): string {
   return aliasedRepositoriesQuery(prs, (pr) => `pullRequest(number: ${pr.number}) { reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { ${REVIEW_THREAD_FIELDS} } } }`);
 }
 
-const MERGED_PRS_QUERY = `query($searchQuery: String!, $first: Int!, $cursor: String) {
-  search(type: ISSUE, query: $searchQuery, first: $first, after: $cursor) { pageInfo { hasNextPage endCursor } nodes {
-    ... on PullRequest { number title url mergedAt reviewThreads { totalCount } reviews { totalCount } }
-  } }
-}`;
-
-function reviewCaseDataQuery(prs: readonly PrReference[]): string {
-  return aliasedRepositoriesQuery(prs, (pr) => `pullRequest(number: ${pr.number}) {
-      author { __typename login } baseRefOid
-      reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { path line originalLine
-        comments(first: 1) { nodes { databaseId author { __typename login } body createdAt originalCommit { oid } } } } }
-      reviews(first: 100) { pageInfo { hasNextPage } nodes { databaseId author { __typename login } body submittedAt commit { oid } } }
-      timelineItems(first: 100, itemTypes: [BASE_REF_CHANGED_EVENT, BASE_REF_FORCE_PUSHED_EVENT]) { pageInfo { hasNextPage } nodes {
-        __typename ... on BaseRefChangedEvent { createdAt } ... on BaseRefForcePushedEvent { createdAt beforeCommit { oid } } } }
-    }`);
-}
-
 function behindCountsQuery(prs: readonly PrHeadReference[]): string {
   return aliasedRepositoriesQuery(prs, (pr) => `pullRequest(number: ${pr.number}) { baseRef { compare(headRef: "${pr.headSha}") { behindBy } } }`);
 }
 
-export { MERGED_PRS_QUERY, MY_PR_CHECK_CONTEXTS_QUERY, MY_PR_MERGE_STATE_QUERY, MY_PR_THREADS_QUERY, REBASE_PR_MUTATION, REPLY_THREAD_MUTATION, RESOLVE_THREAD_MUTATION, UNRESOLVE_THREAD_MUTATION, behindCountsQuery, reviewCaseDataQuery, githubPrDetailsQuery, githubPrsLightByKeyQuery, githubPrsLightSearchQuery, reviewThreadsBatchQuery };
+export { MY_PR_CHECK_CONTEXTS_QUERY, MY_PR_MERGE_STATE_QUERY, MY_PR_THREADS_QUERY, REBASE_PR_MUTATION, REPLY_THREAD_MUTATION, RESOLVE_THREAD_MUTATION, UNRESOLVE_THREAD_MUTATION, behindCountsQuery, githubPrDetailsQuery, githubPrsLightByKeyQuery, githubPrsLightSearchQuery, reviewThreadsBatchQuery };
 export type { PrHeadReference, PrReference };

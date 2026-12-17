@@ -663,6 +663,25 @@ test('a config file naming retired teamReview migrates org, team and autoRebaseM
   });
 });
 
+test('a config file carrying retired Arena project fields strips them on load while keeping the sessions', () => {
+  withStore({
+    projects: [
+      { id: 'c1', name: 'contestant', path: '/repo', raceId: 'race-1', startSha: 'a'.repeat(40), isStartPinned: true, isDoneMeansOff: true },
+      { id: 'plain', name: 'plain', path: '/repo' },
+    ],
+  }, (store, configPath) => {
+    assert.deepEqual(store.config.projects.map(({ id }) => id), ['c1', 'plain']);
+    for (const field of ['raceId', 'startSha', 'isStartPinned', 'isDoneMeansOff']) {
+      assert.equal(Object.hasOwn(store.config.projects[0], field), false, field);
+    }
+    const onDisk = readJson(configPath);
+    const savedContestant = (onDisk.projects as Record<string, unknown>[])[0];
+    for (const field of ['raceId', 'startSha', 'isStartPinned', 'isDoneMeansOff']) {
+      assert.equal(Object.hasOwn(savedContestant, field), false, field);
+    }
+  });
+});
+
 test('a config file naming retired remote Coder sessions loses the coder block, the toggle and the workspace sessions on load', () => {
   const coderProject = { id: 'remote', name: 'remote', path: '/repo', environment: { name: 'devbox', workspace: 'gv-0123456789ab', remotePort: 4100, branch: 'glimmervoid/session/remote' } };
   const localProject = { id: 'local', name: 'local', path: '/repo' };

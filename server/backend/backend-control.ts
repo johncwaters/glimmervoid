@@ -9,7 +9,6 @@ import { registerControlHandlers } from '../control-handlers.ts';
 import path from 'node:path';
 import { glimmervoidHomeDir } from '../config-store.ts';
 import { createStartPicksStore } from '../start-picks-store.ts';
-import type { RaceLauncher } from '../race/race-launch.ts';
 import type { ControlHandlerDeps, MyPrMergeControl, RadarFixControl, SessionWakesControl } from '../control-handlers.ts';
 import type { ReplayLog } from '../core/control-replay-core.ts';
 import type { TelegramDeliveryControl } from '../core/telegram-delivery-core.ts';
@@ -48,7 +47,6 @@ interface LaneReader {
   packSources: NonNullable<ControlHandlerDeps['packSources']>;
   packLaunchers: NonNullable<ControlHandlerDeps['packLaunchers']>;
   packEngines: NonNullable<ControlHandlerDeps['packEngines']>;
-  races: NonNullable<ControlHandlerDeps['races']>;
   readGithubIssue: NonNullable<ControlHandlerDeps['readGithubIssue']>;
 }
 
@@ -124,7 +122,7 @@ interface BackendControlDependencies {
   logger: Pick<Console, 'warn'>;
 }
 
-function createBackendControl(dependencies: BackendControlDependencies): { removeExitedSession: (id: string) => void; closeSession: (id: string) => Promise<{ ok: boolean; error?: string }>; raceLauncher: RaceLauncher } {
+function createBackendControl(dependencies: BackendControlDependencies): { removeExitedSession: (id: string) => void; closeSession: (id: string) => Promise<{ ok: boolean; error?: string }> } {
   const {
     onControlConnection,
     sessions,
@@ -185,7 +183,6 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     packSources: laneAssembly.packSources,
     packLaunchers: laneAssembly.packLaunchers,
     packEngines: laneAssembly.packEngines,
-    races: laneAssembly.races,
     readGithubIssue: laneAssembly.readGithubIssue,
     startPicks: createStartPicksStore({ filePath: path.join(glimmervoidHomeDir(), 'start-picks.json'), logger: console }),
     githubStore: laneAssembly.githubStore,
@@ -235,7 +232,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
   sendLaneSnapshotOnConnect('secret-approvals', () => ({ snapshotMessage: () => dependencies.secrets.approvalsMessage() }));
   sendLaneSnapshotOnConnect('whiteboards', () => dependencies.whiteboards);
 
-  return { removeExitedSession: controlHandlers.removeExitedSession, closeSession: controlHandlers.closeSession, raceLauncher: controlHandlers.raceLauncher };
+  return { removeExitedSession: controlHandlers.removeExitedSession, closeSession: controlHandlers.closeSession };
 }
 
 export { createBackendControl };

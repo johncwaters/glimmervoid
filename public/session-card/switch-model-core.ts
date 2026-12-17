@@ -1,5 +1,5 @@
 import type { AgentModelCatalog, AgentSetup } from '#shared/contracts/agent-models.ts';
-import { modelsOf } from '../arena/lineup-core.ts';
+import { modelsOf } from '../agent-setup-core.ts';
 
 interface SwitchModelState {
   isSwitching: boolean;

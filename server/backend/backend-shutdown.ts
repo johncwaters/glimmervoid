@@ -27,7 +27,6 @@ interface BackendShutdownDependencies {
   investigationSessions: Map<string, ShutdownSession>;
   taskTitleSessions?: Map<string, ShutdownSession>;
   taskTitleRefiner?: Stoppable | null;
-  raceSessions?: Map<string, ShutdownSession>;
   branchGc: Stoppable;
   posthog: { stopPoller: () => unknown };
   myPrs?: { stopPoller: () => unknown } | null;
@@ -36,7 +35,6 @@ interface BackendShutdownDependencies {
   packLaunchers?: { stop: () => unknown } | null;
   packEngines?: { stop: () => unknown } | null;
   workflows?: { stopPoller: () => unknown } | null;
-  races?: { stopWatching: () => unknown } | null;
   usage: Stoppable;
   verification?: Stoppable | null;
   starHint?: Stoppable | null;
@@ -107,7 +105,6 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
 
     dependencies.notificationManager.destroy();
     dependencies.phoneAlerts.stop();
-    if (dependencies.races) stoppers.add('races', () => dependencies.races?.stopWatching());
     const pendingReaps: Promise<unknown>[] = [];
     destroySessions([dependencies.sessions], pendingReaps);
     if (dependencies.taskTitleRefiner) stoppers.add('task-title', () => dependencies.taskTitleRefiner?.stop());
@@ -163,7 +160,7 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     }
 
     stoppers.add('phone-alerts', () => dependencies.phoneAlerts.idle());
-    destroySessions([dependencies.taskTitleSessions ?? new Map(), dependencies.raceSessions ?? new Map()], pendingReaps);
+    destroySessions([dependencies.taskTitleSessions ?? new Map()], pendingReaps);
     const outcomes = dependencies.outcomes;
     if (outcomes) stoppers.add('outcomes', () => outcomes.stop());
     const telemetry = dependencies.telemetry;

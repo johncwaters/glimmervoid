@@ -209,7 +209,7 @@ test('the uncovered exemption check fails on planted new, stale, unexplained and
     ['server/only-pending.ts', 'export const onlyPending = 1;\n'],
     ['public/ui/Named.tsx', 'export const Named = 1;\n'],
     ['public/ui/types.d.ts', 'export type Unread = number;\n'],
-    ['server/race/orders.ts', 'export const orders = 1;\n'],
+    ['server/radar/orders.ts', 'export const orders = 1;\n'],
     ['harness/browser/named-case.ts', "const NAMED_MODULE_URL = '/ui/Named.tsx';\n"],
     ['tests/covered.test.ts', "import { covered } from '../server/covered.ts';\n"],
     ['tests/only-pending.test.ts', "import { onlyPending } from '../server/only-pending.ts';\n"],
@@ -219,7 +219,7 @@ test('the uncovered exemption check fails on planted new, stale, unexplained and
     sourceTextByPath,
     dependentsByPath,
     pendingPureTests: ['tests/only-pending.test.ts'],
-    frozenPrefixesByFeature: { arena: ['server/race/'] },
+    frozenPrefixesByFeature: { radar: ['server/radar/'] },
   });
   assert.deepEqual(uncoveredPaths, ['server/entry.ts', 'server/only-pending.ts']);
 
@@ -230,7 +230,7 @@ test('the uncovered exemption check fails on planted new, stale, unexplained and
   assert.deepEqual(violationsWith({ reasonByExemptPath: { 'server/entry.ts': 'entry point' }, recordedCount: 1 }), [
     `server/only-pending.ts has no covering check: add one, never an entry in ${EXEMPTIONS_FILE}`,
   ]);
-  for (const stalePath of ['server/covered.ts', 'server/race/orders.ts', 'server/deleted.ts']) {
+  for (const stalePath of ['server/covered.ts', 'server/radar/orders.ts', 'server/deleted.ts']) {
     const staleEntry = violationsWith({ reasonByExemptPath: { ...reasonForEach, [stalePath]: 'stale' }, recordedCount: 3 });
     assert.deepEqual(staleEntry.map((violation) => violation.includes(`${stalePath} is now covered, frozen or gone; remove its entry`)), [true]);
   }

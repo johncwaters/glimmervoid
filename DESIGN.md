@@ -136,7 +136,7 @@ A section eyebrow above a list or grid is `sectionHeading()` from `public/ui/sec
 - **Layout belongs to the parent:** rules, borders and outer spacing come from the container or a placement class the caller adds.
 
 ### Tags
-A static label (a scope, an effect, EXPERIMENTAL, a pack state, the arena's winning contestant) is `tag()` from `public/ui/tag.ts` (look in `public/ui/tag.css`). It is not a button and not a status: a session or pull request status is a State Badge from `public/Signal.tsx`.
+A static label (a scope, an effect, EXPERIMENTAL, a pack state) is `tag()` from `public/ui/tag.ts` (look in `public/ui/tag.css`). It is not a button and not a status: a session or pull request status is a State Badge from `public/Signal.tsx`.
 - **Look:** uppercase tracked mono `--type-meta`, 700, `--chip-height` tall with `--chip-padding-inline` each side (the key cap's size), a full 1px border at the 2px pill radius, no fill, so it reads lighter than a button beside it. An empty tag hides itself.
 - **Options:** `text`, `tone` (muted by default; neutral in `--text-dim`; accent in lavender; warning in Needs Input amber; failed in Failed red, each with a 55% border), and `shape` (box by default, pill for the Packs cards). It takes no `title`: a hover tip is banned (`tests/gates/no-tooltips.test.ts`), so the text says it all.
 - **Layout belongs to the parent:** `tag()` takes no class; a caller that needs a spacing hook adds its own class to the returned element.
@@ -165,7 +165,7 @@ A horizontal track and fill showing one value from 0 to 1 is the Solid `Meter` f
 - **Look:** a `--border-dim` track with 2px corners and a flat fill, no glow, no animation.
 - **Options:** `value` (clamped to 0..1), `label` (the accessible name; given, the bar is a `role="meter"` with `aria-valuenow` in percent and an optional `valueText`; omitted, it is `aria-hidden` and the text beside it must carry the number), `tone` (accent by default; muted for a neutral share; waiting and failed only for a real limit state, per the Earned Signal Rule), `thickness` (hair 2px, thin 4px, default 6px, thick 8px).
 - **Layout belongs to the parent:** the container sizes and places it, as `.usage-share > .ui-meter` sets its width.
-- **One value only:** a bar with several segments, a projection or a marker (the Usage pace bar, the Arena row track with its finish flag) is its own component.
+- **One value only:** a bar with several segments, a projection or a marker (the Usage pace bar) is its own component.
 
 ### Segmented Control
 A group of options with exactly one picked is the Solid `Segmented` from `public/ui/Segmented.tsx` (look in `public/ui/segmented.css`): the Settings choice rows, the Usage period, range and measure switches, and the Reviews and Changes layout switches.

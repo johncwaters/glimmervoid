@@ -9,7 +9,7 @@ import { decidePermissions } from '#shared/session-permissions.ts';
 import { emptyStartPicks, rememberedSelectionFor } from '#shared/start-picks-core.ts';
 import { filterRows, lastPathSegment, orderRecentRows, sessionNameBase } from '../add-session-core.ts';
 import type { LiveSession, RecentRow, ScannedProject } from '../add-session-core.ts';
-import { configuredSetup, defaultSetup, effortOf, effortsOf, modelsOf, withEffortChoice } from '../arena/lineup-core.ts';
+import { configuredSetup, defaultSetup, effortOf, effortsOf, modelsOf, withEffortChoice } from '../agent-setup-core.ts';
 import {
   effortPickerOptionsOf,
   firstModelPickOf,

@@ -568,7 +568,7 @@ body:not([data-server-unreachable]) .terminal-unreachable-notice,
 }
 .session-pr-chip-unlink .line-icon { width: 10px; height: 10px; }
 
-.session-model-controls > .arena-setup {
+.session-model-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

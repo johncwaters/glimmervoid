@@ -146,9 +146,8 @@ function reduceAttention(lanes: AttentionLanes, event: AttentionEvent): { lanes:
   }
 }
 
-function attentionOwnerOf(ownerId: string | null, raceId: string | null): AttentionOwner {
-  if (ownerId !== null) return "parent";
-  return raceId === null ? "operator" : "race";
+function attentionOwnerOf(ownerId: string | null): AttentionOwner {
+  return ownerId !== null ? "parent" : "operator";
 }
 
 function attentionNotesOf(lanes: AttentionLanes): AttentionNote[] {

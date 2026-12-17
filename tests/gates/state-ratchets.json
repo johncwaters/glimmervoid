@@ -2,21 +2,6 @@
   "socketCalls": {
     "pending": {},
     "frozen": {
-      "public/arena/arena-panel.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 2,
-        "onControlMessage": 0
-      },
-      "public/arena/new-race-form.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 3,
-        "onControlMessage": 0
-      },
-      "public/arena/race-card.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
       "public/host-ready/host-ready-changes.ts": {
         "sendControlMsg": 0,
         "sendControlRequest": 2,
@@ -187,7 +172,6 @@
   "subscribeModules": {
     "pending": [],
     "frozen": [
-      "public/arena/race-store.ts",
       "public/radar/radar-store.ts",
       "public/usage/usage-store.ts"
     ],
@@ -198,7 +182,6 @@
   "unconvertedMutatingHandlers": {
     "pending": {},
     "frozen": {
-      "server/control/handlers/race-handlers.ts": 4,
       "server/control/handlers/radar-handlers.ts": 5
     },
     "excluded": {}
@@ -211,10 +194,6 @@
   "legacyMutatingRepliesWithoutAppliedSeq": {
     "pending": [],
     "frozen": [
-      "race-judge-result",
-      "race-mine-cases-result",
-      "race-pick-winner-result",
-      "race-start-result",
       "radar-approve-fix-result",
       "radar-archive-investigation-result",
       "radar-dismiss-fix-result",
@@ -226,7 +205,6 @@
   "legacyCollections": {
     "pending": [],
     "frozen": [
-      "race",
       "radar",
       "review-state",
       "usage"
@@ -246,10 +224,6 @@
       "pr-flow-approve",
       "pr-flow-dispose",
       "pr-flow-undo",
-      "race-judge",
-      "race-mine-cases",
-      "race-pick-winner",
-      "race-start",
       "radar-approve-fix",
       "radar-archive-investigation",
       "radar-dismiss-fix",

@@ -177,14 +177,12 @@ interface SessionOptions {
   gitWorkspace?: GitWorkspace | null;
   requireWorktree?: boolean;
   integrationBranch?: string | null;
-  startSha?: string | null;
   autoRebase?: boolean;
   worktreeRoot?: string | null;
   worktreeShare?: string[] | null;
   workspaceRepos?: string[];
   seedDependencies?: SeedDependencies | null;
   agentDepth?: number;
-  raceId?: string | null;
   parent?: ParentLink | null;
   commitSigningProgram?: string | (() => string | null) | null;
   ensureGhShim?: (() => string | null) | null;
@@ -390,7 +388,6 @@ class Session extends EventEmitter {
 
     gitWorkspace = null,
     integrationBranch = null,
-    startSha = null,
 
     autoRebase,
 
@@ -400,7 +397,6 @@ class Session extends EventEmitter {
     seedDependencies = null,
 
     agentDepth = 0,
-    raceId = null,
     parent = null,
     commitSigningProgram = null,
     ensureGhShim = null,
@@ -417,7 +413,7 @@ class Session extends EventEmitter {
     this.parent = parent;
     this.doneMeans = doneMeans;
     this.agentDoneLines = agentDoneLines.map((line) => ({ ...line }));
-    this.attentionOwner = attentionOwnerOf(ownerIdOf(parent), raceId);
+    this.attentionOwner = attentionOwnerOf(ownerIdOf(parent));
     this.name = name;
     const resolvedAdapter = adapter || resolveAdapter(agent, { label: `session:${name}` });
     if (!resolvedAdapter) throw new TypeError("default agent adapter is unavailable");
@@ -669,7 +665,6 @@ class Session extends EventEmitter {
       id: this.id,
       projectPath: this.path,
       integrationBranch,
-      startSha,
       gitWorkspace,
       autoRebase: autoRebase ?? true,
       worktreeRoot,

@@ -51,7 +51,7 @@ const RECORDED_FLAG_COUNTS = new Map<string, number>([
   ['session/session-output.ts', 2],
   ['session/session-recorder.ts', 11],
   ['session/session-worktree-lifecycle.ts', 9],
-  ['session/worktree/worktree-provisioning.ts', 4],
+  ['session/worktree/worktree-provisioning.ts', 3],
 ]);
 
 

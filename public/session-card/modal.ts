@@ -1,5 +1,5 @@
 import { focusFirstWithin, isModalOpen, keepFocusInside, openModals, returnLostFocusTo, syncModalInert } from '../ui/modal-state.ts';
-import { mountConfirmDialog, mountDialogShellBody, mountModalOverlay } from './DialogOverlay.tsx';
+import { mountConfirmDialog, mountModalOverlay } from './DialogOverlay.tsx';
 
 export { isModalOpen };
 
@@ -73,20 +73,6 @@ export function applyDialogAria(dialog: HTMLElement, titleId: string) {
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
   dialog.setAttribute('aria-labelledby', titleId);
-}
-
-export function buildDialogShell({ title, dialogClass = 'dialog', cancelLabel = 'Cancel', closeOnBackdrop, onEscape }: {
-  title: string;
-  dialogClass?: string;
-  cancelLabel?: string;
-  closeOnBackdrop?: boolean;
-  onEscape?: () => void;
-}) {
-  const { overlay, dialog, close } = createModalOverlay({ dialogClass, closeOnBackdrop, onEscape });
-  const titleId = `dialog-title-${Math.random().toString(36).slice(2)}`;
-  const { titleEl, actions, btnCancel } = mountDialogShellBody(dialog, { title, titleId, cancelLabel });
-  applyDialogAria(dialog, titleId);
-  return { overlay, dialog, close, titleEl, actions, btnCancel };
 }
 
 export function openConfirmDialog(options: {

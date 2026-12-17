@@ -9,7 +9,6 @@ export { EFFORT_OPTION_ID, SAFE_LAUNCH_ARGUMENT_PATTERN };
 
 export const AgentHomeKind = z.enum(['operator', 'clean']);
 export type AgentHomeKind = z.infer<typeof AgentHomeKind>;
-export const CLEAN_HOME_AGENT_IDS: readonly string[] = ['claude-code', 'codex'];
 
 export const ModelOption = z.strictObject({
   id: z.string().min(1),

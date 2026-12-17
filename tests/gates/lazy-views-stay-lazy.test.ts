@@ -7,7 +7,7 @@ import { readTracked, trackedFiles } from '../helpers/tracked-files.ts';
 const VIEW_REGISTRY_FILE = 'public/boot/view-registry.ts';
 const LAZY_VIEW_IMPORT = /import\('\.\.\/([^']+)'\)/g;
 const PUBLIC_SOURCE_PATH = /^public\/.*\.tsx?$/;
-const MINIMUM_LAZY_VIEW_COUNT = 8;
+const MINIMUM_LAZY_VIEW_COUNT = 7;
 
 interface ToleratedImport {
   importer: string;

@@ -21,7 +21,6 @@ import type { AttentionTile, SessionRow } from '../attention-core.ts';
 import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, orderRoster, pickAdjacent, sessionOrderAfterDrop, sessionOrderOf } from '../attention-core.ts';
 import type { SplitBoardBySession } from './roster-groups-core.ts';
 import { closeSplit, liveShellSplits, liveSplits, openBoardSplit, openSplit, pickNeighborOfRemoved, savedBoardPairsOf, savedShellPairsOf, splitsOfBoards, splitsOfSavedBoardPairs, splitsOfSavedShellPairs, splitsWithoutSession, rosterGroupsOf, sessionRosterOf, visibleOrder } from './roster-groups-core.ts';
-import { raceGroupOf, subscribeRaces } from '../arena/race-store.ts';
 import type { FocusRailGroup, RosterGroupHeaderModel } from './focus-rail-core.ts';
 import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAfterToggle, memberPaneNamed, railItemsOf, rosterGroupHeaderModel } from './focus-rail-core.ts';
 import { flush } from 'solid-js';
@@ -150,7 +149,6 @@ function sessionRosterInputs() {
   return {
     rowsInSavedOrder: sessionsWithAttachedShells(),
     projectOf: projectPathOf,
-    namedGroupOf: raceGroupOf,
     boardSplits: currentLiveSplits(),
     shellSplits: currentShellSplits(),
   };
@@ -297,7 +295,6 @@ export function mountFocusView({ railHost, center, resizer, railParts, showFocus
   mountBoardPaneControls(paneLayout.windowOf('board').leadSlot, areBoardPaneControlsShown.read, { onHide: minimizeFocusedBoard });
   syncDisplayDocEditor = mountDisplayPane(paneLayout.windowOf('display'), displayedSessionId.read, { onClose: closeFocusedDisplay }).syncDocEditor;
   mountFocusCenter(mountedCenter, paneLayout.element, centerFacts.read, (empty) => { emptyEl = empty; });
-  subscribeRaces(() => refreshFocusRoster());
   onBoardListChanged(() => {
     const wasBoardCentered = centeredBoardId !== null;
     refreshFocusRoster();

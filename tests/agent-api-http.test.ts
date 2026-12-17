@@ -19,10 +19,7 @@ import { createAgentApiWiring } from '../server/agent-api-wiring.ts';
 import { createFileClaims } from '../server/file-claims.ts';
 import { AgentClaimReply } from '../shared/contracts/file-claims.ts';
 import type { AgentApiWiringOptions } from '../server/agent-api/agent-api-context.ts';
-import { createRaceLauncher } from '../server/race/race-launch.ts';
 import { createReviewWiring } from '../server/review/review-wiring.ts';
-import { RaceRecord } from '../shared/contracts/race.ts';
-import type { RaceSpec } from '../shared/contracts/race.ts';
 import { ensureSessionTempFolder } from '../server/session-temp/session-temp.ts';
 import { createSessionDocsWiring } from '../server/session/session-docs-wiring.ts';
 import { createMemoryAdmission, createSpawnGate } from '../server/spawn-gate.ts';
@@ -308,7 +305,6 @@ interface WiringFixtureOptions {
   holdFirstHeadroomRead?: boolean;
   clock?: ManualClock;
   childGitWorkspace?: SessionOptions['gitWorkspace'];
-  arena?: Pick<AgentApiWiringOptions, 'races' | 'startRace'>;
   reviewComments?: AgentApiWiringOptions['reviewComments'];
   budgetHoldReason?: () => string | null;
   agentAccounts?: AgentAccount[];
@@ -370,7 +366,7 @@ function manualClock() {
 function wiringFixture({
   parentSkipsPermissions = true, spawnFails = false, makeSessionThrowsFirst = false, laneSessions = [],
   holdSpawnGate = false, headroomBytes = 64 * 1024 * 1024 * 1024, holdFirstHeadroomRead = false,
-  clock, childGitWorkspace, arena, reviewComments, budgetHoldReason = () => null,
+  clock, childGitWorkspace, reviewComments, budgetHoldReason = () => null,
   agentAccounts = [], agentAccountDefaults = {}, agentLocalAccountLabels, parentAccountId,
 }: WiringFixtureOptions = {}) {
   const config: GlimmervoidConfig = { ...DEFAULT_CONFIG, agentApi: { enabled: true }, projects: [], agentAccounts, agentAccountDefaults, ...(agentLocalAccountLabels ? { agentLocalAccountLabels } : {}) };
@@ -439,7 +435,6 @@ function wiringFixture({
     sessionDocs: createSessionDocsWiring({ broadcastControl: (message) => { broadcasts.push(message); } }),
     memoryAdmission,
     fileClaims: createFileClaims({ findLiveSession: (sessionId) => [parent, ...agentSessions.values()].find((session) => session.id === sessionId) ?? null }),
-    ...arena,
     reviewComments,
     budgetHoldReason,
     logger: { warn: () => {} },
@@ -797,8 +792,6 @@ test('the shared session card projection carries exactly the session-added paylo
 test('limits tells a session which commands answer', async () => {
   const fixture = wiringFixture();
   const ephemeralLane = new Session({ id: 'review-lane', name: 'review', path: process.cwd(), ephemeral: true, ptySpawn: () => fakePty() });
-  const contestant = new Session({ id: 'contestant', name: 'race c1', path: process.cwd(), ptySpawn: () => fakePty() });
-  fixture.config.projects.push({ id: 'contestant', name: 'race c1', path: process.cwd(), raceId: 'race-1' });
   const limitsOf = async (session: Session) => {
     const reply = await fixture.wiring.handle(session, 'limits', {});
     assert.equal(reply.status, 200);
@@ -808,13 +801,13 @@ test('limits tells a session which commands answer', async () => {
     const operatorLimits = await limitsOf(fixture.parent);
     assert.deepEqual(operatorLimits.commands, [
       { name: 'push', answers: false, reason: 'this session has no worktree of its own, so there is nothing of its own to land' },
-      ...['spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'arena', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check'].map((name) => ({ name, answers: true })),
+      ...['spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check'].map((name) => ({ name, answers: true })),
       { name: 'show', answers: true },
     ]);
     const laneLimits = await limitsOf(ephemeralLane);
     assert.deepEqual(laneLimits.commands.map(({ name, answers }) => [name, answers]), [
       ['push', false], ['spawn', false], ['send', false], ['read', false], ['close', false], ['attention', false], ['sessions', true], ['edit', false],
-      ['prs', false], ['link-pr', false], ['settings', false], ['why', true], ['whiteboard', false], ['checkout', false], ['packs', false], ['need', false], ['secrets', false], ['arena', false], ['comments', false], ['wake', false], ['memory', false], ['claim', false], ['display', false], ['done', false], ['check', false], ['show', false],
+      ['prs', false], ['link-pr', false], ['settings', false], ['why', true], ['whiteboard', false], ['checkout', false], ['packs', false], ['need', false], ['secrets', false], ['comments', false], ['wake', false], ['memory', false], ['claim', false], ['display', false], ['done', false], ['check', false], ['show', false],
     ]);
     const refusedCalls: [Session, AgentLimitsReply, string, Record<string, unknown>][] = [
       [fixture.parent, operatorLimits, 'push', {}],
@@ -828,21 +821,14 @@ test('limits tells a session which commands answer', async () => {
       [ephemeralLane, laneLimits, 'link-pr', { pr: 'acme/app#12' }],
       [ephemeralLane, laneLimits, 'settings', { command: 'list' }],
       [ephemeralLane, laneLimits, 'checkout', { repo: 'dotfiles' }],
-      [ephemeralLane, laneLimits, 'arena', { sub: 'races' }],
       [ephemeralLane, laneLimits, 'comments', { command: 'list' }],
-      [contestant, await limitsOf(contestant), 'arena', { sub: 'diff', race: 'race-1', contestant: 'c2' }],
     ];
-    await fixture.spawn(contestant, { prompt: 'read the other diffs' });
-    const contestantChild = fixture.created.at(-1);
-    assert.ok(contestantChild);
-    refusedCalls.push([contestantChild, await limitsOf(contestantChild), 'arena', { sub: 'judge', race: 'race-1' }]);
     for (const [session, limits, command, payload] of refusedCalls) {
       const refusal = await fixture.wiring.handle(session, command, payload);
       assert.equal(refusal.body.error, limits.commands.find(({ name }) => name === command)?.reason, `${command} is refused for the reason limits gave`);
     }
   } finally {
     ephemeralLane.destroy();
-    contestant.destroy();
     fixture.destroyAll();
   }
 });
@@ -875,66 +861,6 @@ test('an agent lists, answers and resolves the review comments the operator sent
   } finally {
     fixture.destroyAll();
     fs.rmSync(reviewsRoot, { recursive: true, force: true });
-  }
-});
-
-test('arena start races in the caller\'s project with the caller\'s permissions, one race with open contestants and no winner at a time, refusing what the Arena tab refuses, an agent check, clean home or command-line-unsafe model, and any spawned child', async () => {
-  const startedSpecs: RaceSpec[] = [];
-  const contestantPermissions: [boolean | undefined, boolean | undefined][] = [];
-  const loadedRaces: RaceRecord[] = [];
-  const launcher = createRaceLauncher({
-    races: {
-      start: async (spec, launch) => {
-        startedSpecs.push(spec);
-        for (const contestant of spec.contestants) launch(contestant, { raceId: 'race-7', startSha: 'a'.repeat(40) });
-        loadedRaces.push(RaceRecord.parse({ id: 'race-7', spec, startSha: 'a'.repeat(40), baseBranch: 'main', createdAt: 0, sessionIdByContestant: { c1: 'parent' } }));
-        return { ok: true, raceId: 'race-7', error: null };
-      },
-    },
-    sessions: new Map(),
-    config: { ...DEFAULT_CONFIG, skipPermissionsByDefault: true, projects: [] },
-    createProjectSession: ({ dangerouslySkipPermissions, saneYolo }) => {
-      contestantPermissions.push([dangerouslySkipPermissions, saneYolo]);
-      return { ok: false, error: 'not in this fixture' };
-    },
-    isExistingDirectory: (folderPath) => {
-      try {
-        return fs.statSync(folderPath).isDirectory();
-      } catch {
-        return false;
-      }
-    },
-    missingFolderError: (folderPath) => `Folder not found: ${folderPath}`,
-  });
-  const races = { status: () => ({ type: 'race-status' as const, races: loadedRaces }), judge: async () => ({ ok: true as const }), contestantDiffText: async () => ({ ok: true as const, diff: '' }) };
-  const fixture = wiringFixture({ parentSkipsPermissions: false, arena: { races, startRace: launcher.start } });
-  const setup = (agent: string) => ({ agent, model: null, options: [], instructions: '' });
-  const spec = { title: 'fix it', prompt: 'fix the bug', repoPath: '/elsewhere', contestants: [{ id: 'c1', label: 'one', setup: setup('claude-code') }, { id: 'c2', label: 'two', setup: setup('codex') }] };
-  const start = async (session: Session, raceSpec: Record<string, unknown>) => {
-    const reply = await fixture.wiring.handle(session, 'arena', { sub: 'start', spec: raceSpec });
-    return [reply.status, reply.body.error ?? reply.body];
-  };
-  try {
-    assert.deepEqual(await start(fixture.parent, { ...spec, contestants: [spec.contestants[0], { id: 'c2', label: 'two', setup: setup('shell') }] }), [409, '"shell" cannot race: a contestant must be a coding agent']);
-    assert.deepEqual(await start(fixture.parent, { ...spec, check: { program: 'cat', args: ['secret'] } }), [403, "an agent cannot set a race check, because Glimmervoid runs it outside every session's permission prompts; the operator can add one in the Arena tab"]);
-    assert.deepEqual(await start(fixture.parent, { ...spec, contestants: [spec.contestants[0], { ...spec.contestants[1], home: 'clean' }] }), [403, "an agent cannot race a contestant in a clean home, because a clean home drops the operator's own denied tools and hooks; the operator can choose one in the Arena tab"]);
-    assert.deepEqual(await start(fixture.parent, { ...spec, judge: { setup: { ...setup('codex'), options: [{ id: 'effort', value: 'high&calc.exe' }] } } }), [400, 'an agent cannot race the model or option value "high&calc.exe", because it reaches the agent\'s command line; use letters, digits and . _ : / [ ] -']);
-    assert.deepEqual(await start(fixture.parent, spec), [200, { ok: true, raceId: 'race-7', warning: null }]);
-    assert.deepEqual(startedSpecs.map(({ version, repoPath, judges, check }) => [version, repoPath, judges, check]), [[1, fixture.parent.path, [], null]]);
-    assert.deepEqual(contestantPermissions, [[false, false], [false, false]], 'contestants keep the calling session\'s permissions, not the machine default');
-    const stillOpen = [409, 'race race-7 still has contestant sessions open and no winner, and an agent may start a race only when none is unfinished'];
-    assert.deepEqual(await start(fixture.parent, spec), stillOpen);
-    loadedRaces[0] = { ...loadedRaces[0], phase: 'judged' };
-    assert.deepEqual(await start(fixture.parent, spec), stillOpen, 'judging a race does not close its contestants, so it stays unfinished');
-    await fixture.spawn(fixture.parent, { prompt: 'start a race' });
-    const child = fixture.created.at(-1);
-    assert.ok(child);
-    assert.equal((await start(child, spec))[0], 403);
-    assert.equal(startedSpecs.length, 1, 'a refused start never reaches the race lane');
-    loadedRaces[0] = { ...loadedRaces[0], phase: 'running', winnerContestantId: 'c1' };
-    assert.equal((await start(fixture.parent, spec))[0], 200, 'a race with a picked winner is finished even while its phase stays running');
-  } finally {
-    fixture.destroyAll();
   }
 });
 

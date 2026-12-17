@@ -14,7 +14,7 @@ test('a Codex lane runs codex exec under a permission profile that hides the hom
   const launched: SessionOptions[] = [];
   try {
     const spawn = createLaneSpawn({
-      laneName: 'race', getSaneYoloUnreadablePaths: () => [],
+      laneName: 'session-review', getSaneYoloUnreadablePaths: () => [],
       createSession: (options) => {
         launched.push(options);
         throw new Error('launch captured');

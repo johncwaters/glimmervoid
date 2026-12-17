@@ -8,7 +8,7 @@ import { moreRow, phoneKey } from './show-view.ts';
 const ROWS = '.phone-screen[data-screen="more"] .more-rows';
 const ROW = '.more-row';
 const ROW_ID_PREFIX = 'more-row-';
-const EVERY_BUILT_IN_MENU_PANEL = ['usage', 'radar', 'display', 'boards', 'trace', 'benchmarks', 'packs', 'settings'];
+const EVERY_BUILT_IN_MENU_PANEL = ['usage', 'radar', 'display', 'boards', 'trace', 'packs', 'settings'];
 const MENU_TIMEOUT_MS = 10_000;
 const TAP_TIMEOUT_MS = 3000;
 const LANDSCAPE = { name: 'landscape-740', width: 740, height: 360 };
@@ -91,12 +91,12 @@ async function tapPin(page: Page, view: string, expectedKeys: string) {
 
 async function pinnedViewGetsTheFreeKey(page: Page, captureDirectory: string, capturePrefix: string) {
   assert.equal(await phoneKeyIds(page), 'board,terminal,display,more', 'Display has the free key until the operator picks another');
-  await tapPin(page, 'benchmarks', 'board,terminal,benchmarks,more');
+  await tapPin(page, 'packs', 'board,terminal,packs,more');
   await page.screenshot({ path: path.join(captureDirectory, `${capturePrefix}--more-menu-pinned.png`) });
   await phoneKey(page, 'board').tap();
-  await phoneKey(page, 'benchmarks').tap();
-  await page.locator('section.phone-screen[data-screen="benchmarks"]').waitFor({ state: 'visible', timeout: MENU_TIMEOUT_MS });
-  assert.equal(await page.locator('.phone-keys .cassette-key[data-latched]').evaluateAll((keys) => keys.map((key) => key.id).join()), 'phone-key-benchmarks', 'the pinned view lights its own key');
+  await phoneKey(page, 'packs').tap();
+  await page.locator('section.phone-screen[data-screen="packs"]').waitFor({ state: 'visible', timeout: MENU_TIMEOUT_MS });
+  assert.equal(await page.locator('.phone-keys .cassette-key[data-latched]').evaluateAll((keys) => keys.map((key) => key.id).join()), 'phone-key-packs', 'the pinned view lights its own key');
   await page.goBack();
   await page.locator('section.phone-screen[data-screen="board"]').waitFor({ state: 'visible', timeout: MENU_TIMEOUT_MS });
   const packView = 'pack:pin-probe/main';
@@ -148,7 +148,7 @@ async function tabThroughEveryItem(page: Page, place: string) {
 
 async function swipeBackReturnsToMore(page: Page) {
   await phoneKey(page, 'board').tap();
-  await tapItemAndLand(page, 'benchmarks', 'the swipe back');
+  await tapItemAndLand(page, 'packs', 'the swipe back');
   await page.goBack();
   await page.locator(ROWS).waitFor({ state: 'visible', timeout: MENU_TIMEOUT_MS });
   await page.goBack();
@@ -161,7 +161,7 @@ async function reloadUnwindsMoreHistory(page: Page) {
   await phoneKey(page, 'board').tap();
   await page.waitForFunction(() => history.state === null, undefined, { timeout: MENU_TIMEOUT_MS });
   const boardIndex = await historyIndex(page);
-  await tapItemAndLand(page, 'benchmarks', 'the reload');
+  await tapItemAndLand(page, 'packs', 'the reload');
   await page.evaluate(() => { history.replaceState({ ...history.state, glimmervoidScreen: 'pack:removed' }, ''); });
   await page.reload();
   await page.locator('section.phone-screen[data-screen="board"]').waitFor({ state: 'visible', timeout: MENU_TIMEOUT_MS });

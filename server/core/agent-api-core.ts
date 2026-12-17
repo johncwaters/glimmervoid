@@ -9,7 +9,6 @@ import {
 import type { AgentApiVerb, SessionCommand, AgentPrsReply, AgentRefusal, AgentReplyBodyOf } from '../../shared/contracts/session.ts';
 import type { MyPrsSnapshot } from '../../shared/contracts/my-prs.ts';
 import { AgentNeedRequest, MAX_NAMES_PER_NEED } from '../../shared/contracts/secrets.ts';
-import { AgentArenaRequest } from '../../shared/contracts/race.ts';
 import { AgentWakeRequest } from '../../shared/contracts/wakes.ts';
 import { AgentMemoryRequest } from '../../shared/contracts/memory.ts';
 import { AgentClaimRequest } from '../../shared/contracts/file-claims.ts';
@@ -70,7 +69,6 @@ interface AgentRequestByVerb {
   packs: AgentPacksRequest;
   need: AgentNeedRequest;
   secrets: EmptyRequest;
-  arena: AgentArenaRequest;
   comments: AgentCommentsRequest;
   wake: AgentWakeRequest;
   memory: AgentMemoryRequest;
@@ -213,7 +211,6 @@ const REQUEST_PARSERS: { readonly [V in AgentApiVerb]: RequestParser<AgentReques
   packs: bodyParser(AgentPacksRequest),
   need: bodyParser(AgentNeedRequest),
   secrets: parseEmptyBody,
-  arena: bodyParser(AgentArenaRequest),
   comments: bodyParser(AgentCommentsRequest),
   wake: bodyParser(AgentWakeRequest),
   memory: bodyParser(AgentMemoryRequest),
@@ -518,13 +515,6 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     summary: 'Run a command with the secrets this session may read set in its environment, never printing them; exits with the command\'s own code',
     subcommands: [{ name: 'run', summary: 'Run a command with this session\'s secrets in its environment', positionals: { usage: '-- <command> [<argument>...]', min: 1, max: null }, missingArgumentHint: 'run needs a command, for example "glimmervoid secrets run -- npm test"' }],
     missingArgumentHint: 'this command needs run and a command, for example "glimmervoid secrets run -- npm test"',
-  },
-  arena: {
-    usage: 'arena start|races|race|judge|diff',
-    whenToUse: 'Use it to race one prompt across agent setups in this session\'s project, follow a race, judge it, or read a contestant\'s diff',
-    summary: 'Start an Arena race, list races, read one race, start judging it, or read one contestant\'s diff (arena start <spec json>, arena race <race>, arena judge <race>, arena diff <race> <contestant>)',
-    missingArgumentHint: 'this command needs an action, for example "glimmervoid arena races", and arena start needs the race spec as one JSON object argument',
-    isPassthrough: true,
   },
   comments: {
     usage: 'comments list|reply|resolve',

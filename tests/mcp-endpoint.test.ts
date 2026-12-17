@@ -33,7 +33,6 @@ import { AgentWakeReply } from '../shared/contracts/wakes.ts';
 import { AgentMemoryReply } from '../shared/contracts/memory.ts';
 
 const SESSION_ID = 'mcp-endpoint-session';
-const DONE_MEANS_OFF_SESSION_ID = 'mcp-done-means-off-contestant';
 
 interface BootedBackend {
   tmpDir: string;
@@ -57,7 +56,7 @@ async function boot(): Promise<BootedBackend> {
   const projectDir = path.join(tmpDir, 'project');
   fs.mkdirSync(projectDir);
   const configPath = path.join(tmpDir, 'config.json');
-  fs.writeFileSync(configPath, JSON.stringify({ projects: [{ id: SESSION_ID, name: 'mcp endpoint', path: projectDir }, { id: DONE_MEANS_OFF_SESSION_ID, name: 'done means off contestant', path: projectDir, raceId: 'race-ab', isDoneMeansOff: true }], repoRoots: [], autoResume: false, agentRules: { rules: ['Run the targeted tests before claiming done.'] } }), 'utf8');
+  fs.writeFileSync(configPath, JSON.stringify({ projects: [{ id: SESSION_ID, name: 'mcp endpoint', path: projectDir }], repoRoots: [], autoResume: false, agentRules: { rules: ['Run the targeted tests before claiming done.'] } }), 'utf8');
   process.env.GLIMMERVOID_CONFIG = configPath;
   const removeAgentPack = await installApprovedAgentPack('stub-agent', { id: 'stub', label: 'Stub', command: stableLauncherPath(), args: ['-e', 'setInterval(() => {}, 1000)'] });
   const server = http.createServer();
@@ -126,7 +125,7 @@ test('a session without its own worktree lists every grouped tool but push and r
   const tools = listed.tools;
   assert.ok(Array.isArray(tools));
   const toolNames = tools.map((tool: { name: string }) => tool.name).sort();
-  assert.deepEqual(toolNames, ['arena', 'attention', 'claim', 'display', 'memory', 'packs', 'review', 'secrets', 'session', 'settings', 'show', 'wake', 'whiteboard', 'why']);
+  assert.deepEqual(toolNames, ['attention', 'claim', 'display', 'memory', 'packs', 'review', 'secrets', 'session', 'settings', 'show', 'wake', 'whiteboard', 'why']);
   const sessionTool = tools.find((tool: { name: string }) => tool.name === 'session');
   assert.ok(sessionTool.inputSchema.properties.action.enum.includes('spawn'));
   assert.match(sessionTool.inputSchema.properties.agent.description, /claude-code, codex/);
@@ -225,21 +224,6 @@ test('session done puts the agent lines on the session snapshot, a later call re
   const checked = await resultOf(await callMcp('tools/call', { name: 'session', arguments: { action: 'check' } }, credential));
   assert.equal(checked.isError, true);
   assert.match(JSON.stringify(checked), /no worktree of its own, so there is nothing to check/);
-});
-
-test('a race contestant with Done means off is never asked to call session done and cannot', async () => {
-  const { backend } = bootedBackend();
-  const contestant = backend.getSession(DONE_MEANS_OFF_SESSION_ID);
-  assert.ok(contestant?.agentToken);
-  contestant._hooks.inject();
-  const credential = mcpCredentialFor(DONE_MEANS_OFF_SESSION_ID, contestant.agentToken);
-  const initialized = await resultOf(await callMcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } }, credential));
-  assert.doesNotMatch(String(initialized.instructions), /session done/);
-  const operatorInitialized = await resultOf(await callMcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } }, bootedBackend().credential));
-  assert.match(String(operatorInitialized.instructions), /call session done/);
-  const called = await resultOf(await callMcp('tools/call', { name: 'session', arguments: { action: 'done', lines: [{ text: 'tests pass', command: 'npm test' }] } }, credential));
-  assert.equal(called.isError, true);
-  assert.deepEqual(contestant.agentDoneLines, []);
 });
 
 test('a refused verb comes back as a tool error the agent can read', async () => {

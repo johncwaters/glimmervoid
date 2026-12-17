@@ -1,5 +1,5 @@
 import { AgentModelCatalog, type AgentSetup, type ModelSelection } from '#shared/contracts/agent-models.ts';
-import { agentsWithModels, configuredSetup, defaultSetup } from '../arena/lineup-core.ts';
+import { agentsWithModels, configuredSetup, defaultSetup } from '../agent-setup-core.ts';
 import switchSessionModelAction, { switchModelFailureText } from '../state/actions/switch-session-model.ts';
 import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
 import { findSessionUi } from './card-registry.ts';

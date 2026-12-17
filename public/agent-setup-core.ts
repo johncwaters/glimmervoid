@@ -1,16 +1,5 @@
 import { CATALOG_AGENT_IDS, EFFORT_OPTION_ID } from '#shared/contracts/agent-models.ts';
-import type { AgentHomeKind, AgentModelCatalog, AgentSetup, CatalogModel } from '#shared/contracts/agent-models.ts';
-import type { RaceContestant } from '#shared/contracts/race.ts';
-import { RACE_MAX_CONTESTANTS } from '#shared/contracts/race.ts';
-
-export const VARY_SETTINGS = ['agent', 'model', 'effort'] as const;
-export type VarySetting = typeof VARY_SETTINGS[number];
-
-const AGENT_LABELS: Readonly<Record<string, string>> = { 'claude-code': 'Claude Code', codex: 'Codex', antigravity: 'Antigravity CLI' };
-
-export function agentLabel(agent: string): string {
-  return AGENT_LABELS[agent] ?? agent;
-}
+import type { AgentModelCatalog, AgentSetup, CatalogModel } from '#shared/contracts/agent-models.ts';
 
 export function modelsOf(catalog: AgentModelCatalog, agent: string): CatalogModel[] {
   return catalog.agents.find((agentModels) => agentModels.agent === agent)?.models ?? [];
@@ -63,39 +52,4 @@ export function withModel(catalog: AgentModelCatalog, setup: AgentSetup, modelId
 
 export function withEffortChoice(setup: AgentSetup, effort: string | null): AgentSetup {
   return withEffort(setup, effort);
-}
-
-function autoLabel(setup: AgentSetup, catalog: AgentModelCatalog): string {
-  const model = modelsOf(catalog, setup.agent).find((candidate) => candidate.id === setup.model);
-  const modelText = model?.label ?? setup.model ?? agentLabel(setup.agent);
-  const effort = effortOf(setup);
-  return (effort === null ? modelText : `${modelText} ${effort}`).slice(0, 60);
-}
-
-export function varyChoices(catalog: AgentModelCatalog, base: AgentSetup, setting: VarySetting): { value: string; label: string }[] {
-  if (setting === 'agent') return agentsWithModels(catalog).map((agent) => ({ value: agent, label: agentLabel(agent) }));
-  if (setting === 'model') return modelsOf(catalog, base.agent).map((model) => ({ value: model.id, label: model.label }));
-  return effortsOf(catalog, base).map((effort) => ({ value: effort, label: effort }));
-}
-
-function variedSetup(catalog: AgentModelCatalog, base: AgentSetup, setting: VarySetting, value: string): AgentSetup {
-  if (setting === 'agent') return { ...defaultSetup(catalog, value), instructions: base.instructions };
-  if (setting === 'model') return withModel(catalog, base, value);
-  return withEffort(base, value);
-}
-
-export function contestantsFor(catalog: AgentModelCatalog, entries: readonly { setup: AgentSetup; home: AgentHomeKind; doneMeans?: RaceContestant['doneMeans'] }[]): RaceContestant[] {
-  const labelCounts = new Map<string, number>();
-  return entries.slice(0, RACE_MAX_CONTESTANTS).map(({ setup, home, doneMeans }, index) => {
-    const setupLabel = autoLabel(setup, catalog);
-    const homeLabel = home === 'clean' ? `${setupLabel} clean` : setupLabel;
-    const baseLabel = (doneMeans === 'off' ? `${homeLabel}, no Done means` : homeLabel).slice(0, 60);
-    const seen = (labelCounts.get(baseLabel) ?? 0) + 1;
-    labelCounts.set(baseLabel, seen);
-    return { id: `c${index + 1}`, label: seen === 1 ? baseLabel : `${baseLabel} ${seen}`.slice(0, 60), setup, home, ...(doneMeans ? { doneMeans } : {}) };
-  });
-}
-
-export function varyLineup(catalog: AgentModelCatalog, base: AgentSetup, setting: VarySetting, values: readonly string[]): RaceContestant[] {
-  return contestantsFor(catalog, values.map((value) => ({ setup: variedSetup(catalog, base, setting, value), home: 'operator' as const })));
 }

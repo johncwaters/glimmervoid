@@ -51,7 +51,7 @@ Glimmervoid is a local agent orchestrator, not a harness: a Node.js background p
 
 ### Feature freeze
 
-Arena, Radar, Usage's data side (`server/usage/` and the usage store) and the celebration extras (flying animals, nyan cat, merge celebration) stay on as today and take fixes for crashes, data loss, security and performance, or removals the operator asks for, with no feature work (Packs and the Usage view are not frozen). When asked to add to one, stop and tell the operator. `tests/gates/frozen-paths.json` lists their paths; the frozen-features gate fails a change under them that `tests/gates/frozen-changes.json` does not record as `crash`, `data-loss`, `security`, `performance` or `removal`.
+Radar, Usage's data side (`server/usage/` and the usage store) and the celebration extras (flying animals, nyan cat, merge celebration) stay on as today and take fixes for crashes, data loss, security and performance, or removals the operator asks for, with no feature work (Packs and the Usage view are not frozen). When asked to add to one, stop and tell the operator. `tests/gates/frozen-paths.json` lists their paths; the frozen-features gate fails a change under them that `tests/gates/frozen-changes.json` does not record as `crash`, `data-loss`, `security`, `performance` or `removal`.
 
 ### Testing Requirements
 
@@ -66,7 +66,7 @@ Arena, Radar, Usage's data side (`server/usage/` and the usage store) and the ce
 | Agent Adapters | `session/adapters/AGENTS.md` |
 | Session Spawning, Auto-Resume and Shutdown, Session Recording | `session/AGENTS.md` |
 | Notifications | `notifications/AGENTS.md` |
-| Worktree Auto-Rebase, Worktree Cleanup, Worktree Base Branch, Remote Branch GC, Review Cases, Held Questions, Session Trace, Security: Trust Boundary, Transport and Session Identity, Session Temp Folders, Telemetry | `server/AGENTS.md` |
+| Worktree Auto-Rebase, Worktree Cleanup, Worktree Base Branch, Remote Branch GC, Held Questions, Session Trace, Security: Trust Boundary, Transport and Session Identity, Session Temp Folders, Telemetry | `server/AGENTS.md` |
 | Ephemeral Lane Write Boundaries, Lane PostHog MCP | `server/lanes/AGENTS.md` |
 | Usage Tracking | `server/usage/AGENTS.md` |
 | Shared GitHub Store | `server/github/AGENTS.md` |

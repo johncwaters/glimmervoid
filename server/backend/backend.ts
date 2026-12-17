@@ -73,7 +73,6 @@ import { decideWasActiveFlip, machineSkipsPermissionsByDefault, shouldStartAfter
 import { createBackendHealth, resolveHeadroomReader } from './backend-health.ts';
 import { createBackendNotifications } from './backend-notifications.ts';
 import { createBackendControl } from './backend-control.ts';
-import type { RaceLauncher } from '../race/race-launch.ts';
 import { createBackendUpdateCheck } from './backend-update.ts';
 import { normalizeManagedBy, normalizeUpdateChannel } from '../core/update-core.ts';
 import { sendInstallReport } from '../install-report.ts';
@@ -229,7 +228,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   let broadcastControl: ControlBroadcast | null = null;
   let removeExitedSession: ((id: string) => void) | null = null;
-  let raceLauncher: RaceLauncher | null = null;
   let agentApi: AgentApiPort | null = null;
   let gitWorkspace: ReturnType<typeof createBackendLanes>['gitWorkspace'] | null = null;
   warnWhenGitIsTooOld({ log: console });
@@ -585,8 +583,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     reviewComments: reviews,
     repoClones: assembledGitWorkspace,
     secrets: secretsBroker,
-    races: laneAssembly.races,
-    startRace: (spec, permissions) => (raceLauncher ? raceLauncher.start(spec, permissions) : Promise.resolve({ ok: false as const, error: 'Races are not running' })),
     wakesFilePath: glimmervoidStatePath('wakes.json'),
     memoryFilePath: glimmervoidStatePath('memory.json'),
     fileClaims,
@@ -639,7 +635,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   function wireSessionEvents(session: Session): void {
     wireSessionStatusEvents(session);
-    laneAssembly.races.attachSession(session);
     const noteIfBusy = (): void => {
       if (isSessionBusy(session)) idleStop.noteBusy();
     };
@@ -896,7 +891,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     reviewSessions,
     investigationSessions,
     taskTitleSessions: laneAssembly.taskTitleSessions,
-    raceSessions: laneAssembly.raceSessions,
     branchGc,
     posthog,
     myPrs,
@@ -905,7 +899,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     packLaunchers: laneAssembly.packLaunchers,
     packEngines: laneAssembly.packEngines,
     workflows: laneAssembly.workflows,
-    races: laneAssembly.races,
     starHint: laneAssembly.starHint,
     speechEngine,
     usage,
@@ -988,7 +981,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     beforeHandOff: updateApply.handOffStagedUpdate,
   });
 
-  ({ removeExitedSession, raceLauncher } = createBackendControl({
+  ({ removeExitedSession } = createBackendControl({
     onControlConnection,
     sessions,
     agentSessions,

@@ -1,9 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { ownerIdOf } from '../../shared/parent-link.ts';
 import path from 'node:path';
 import { SPAWNED_SESSIONS_DEFAULT } from '../../shared/settings-ranges.ts';
-import { unsafeLaunchValueOf } from '../../shared/agent-models-core.ts';
 import { describeSessionLimits } from '../../session/core/session-routes.ts';
 import type { SessionRoleFacts } from '../../session/core/session-routes.ts';
 import type { Session } from '../../session/sessions.ts';
@@ -13,7 +11,6 @@ import { REMOTE_URL_PATTERN, crowdedSpawnNote, describePushLanding, describeUnpu
 import { parseChannelReadCursor } from '../core/child-channel-core.ts';
 import { openComments } from '../review/review-state-core.ts';
 import type { AgentRefusalReply, AgentReplyOf } from '../core/agent-api-core.ts';
-import { isRecord } from '../../shared/coerce.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime, AgentVerbHandlers } from './agent-api-context.ts';
 import type { ChildChannels } from './child-channels.ts';
@@ -21,8 +18,6 @@ import type { AgentSpawner } from './agent-spawn.ts';
 import type { WakeWiring } from '../wakes/wake-wiring.ts';
 import type { MemoryStore } from '../memory-store.ts';
 import { configuredWorktreeRoot } from '../core/integration-branch-core.ts';
-import { RaceSpec } from '../../shared/contracts/race.ts';
-import type { AgentArenaRequest } from '../../shared/contracts/race.ts';
 import { clock } from '../../shared/clock.ts';
 import { AGENT_MESSAGE_SENT_EVENT } from '../../shared/contracts/trace.ts';
 import type { AgentMessageSignal } from '../../shared/contracts/trace.ts';
@@ -138,21 +133,18 @@ function createWaitedCalls(waitLimitMs: number, ticketKeepMs: number) {
   return { run };
 }
 
-function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn, describeMemoryShortfall }: AgentSpawner, wakes: WakeWiring, memory: MemoryStore) {
-  const { config, agentSessions, listAllSessions, listBoardSessions, sessionDocs, operatorState, whiteboards, lookupWhy, channelsByChildId, childIdsToDiscard, secrets, races, startRace, reviewComments, repoClones, readBudgetHoldReason, fileClaims, sessionDisplays, verification } = runtime;
+function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn }: AgentSpawner, wakes: WakeWiring, memory: MemoryStore) {
+  const { config, agentSessions, listBoardSessions, sessionDocs, operatorState, whiteboards, lookupWhy, channelsByChildId, childIdsToDiscard, secrets, reviewComments, repoClones, fileClaims, sessionDisplays, verification } = runtime;
   const clonesByFolder = createKeyedSerialQueue();
   const waitedCalls = createWaitedCalls(AGENT_REPLY_WAIT_LIMIT_MS, STILL_RUNNING_TICKET_KEEP_MS);
   const planRuns = createPlanRuns({ warn: (message) => runtime.logger?.warn(message) });
   const { noteEndCause, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, liveSessionOf, tellParent } = channels;
 
   function roleFactsOf(session: Session): SessionRoleFacts {
-    const raceProject = config.projects.find((project) => (project.id === session.id || project.id === ownerIdOf(session.parent)) && project.raceId !== undefined);
     return {
       isEphemeral: session.ephemeral,
       isSpawnedChild: agentSessions.has(session.id) && session.id.startsWith(`${AGENT_LANE_TAG}-`),
       hasOwnWorktree: session.hasOwnWorktree,
-      isRaceContestant: raceProject !== undefined,
-      isDoneMeansOff: raceProject?.isDoneMeansOff === true,
     };
   }
 
@@ -512,66 +504,6 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     return { status: 200, body: added };
   }
 
-  let isAgentRaceStarting = false;
-
-  function hasContestantOutsideOperatorHome(spec: Record<string, unknown>): boolean {
-    if (!Array.isArray(spec.contestants)) return false;
-    return spec.contestants.some((contestant) => isRecord(contestant) && contestant.home !== undefined && contestant.home !== 'operator');
-  }
-
-  function unsafeLaunchArgumentOf(candidateSpec: Record<string, unknown>): string | null {
-    const parsed = RaceSpec.safeParse(candidateSpec);
-    if (!parsed.success) return null;
-    return unsafeLaunchValueOf([...parsed.data.contestants, ...parsed.data.judges].map((entry) => entry.setup));
-  }
-
-  function refuseUnfinishedRace(): AgentRefusalReply | null {
-    if (isAgentRaceStarting) return refusal(409, 'another agent is starting an Arena race, and an agent may start a race only when none is unfinished');
-    const liveSessionIds = new Set(listAllSessions().map((session) => session.id));
-    const unfinishedRace = races?.status().races.find((race) => race.winnerContestantId === null && Object.values(race.sessionIdByContestant).some((sessionId) => liveSessionIds.has(sessionId)));
-    if (!unfinishedRace) return null;
-    return refusal(409, `race ${unfinishedRace.id} still has contestant sessions open and no winner, and an agent may start a race only when none is unfinished`);
-  }
-
-  async function startArenaRace(session: Session, spec: Record<string, unknown>): Promise<AgentReplyOf<'arena'>> {
-    if (roleFactsOf(session).isSpawnedChild) return refusal(403, 'a spawned session cannot start an Arena race, because every contestant is a new operator session');
-    if (spec.check !== undefined && spec.check !== null) return refusal(403, 'an agent cannot set a race check, because Glimmervoid runs it outside every session\'s permission prompts; the operator can add one in the Arena tab');
-    if (hasContestantOutsideOperatorHome(spec)) return refusal(403, 'an agent cannot race a contestant in a clean home, because a clean home drops the operator\'s own denied tools and hooks; the operator can choose one in the Arena tab');
-    const raceSpec = { ...spec, version: 1, repoPath: session.path };
-    const unsafeLaunchArgument = unsafeLaunchArgumentOf(raceSpec);
-    if (unsafeLaunchArgument !== null) return refusal(400, `an agent cannot race the model or option value "${unsafeLaunchArgument}", because it reaches the agent's command line; use letters, digits and . _ : / [ ] -`);
-    if (!startRace) return refusal(503, 'Arena is not running in this Glimmervoid');
-    const holdReason = await readBudgetHoldReason();
-    if (holdReason !== null) return refusal(429, `no new sessions: ${holdReason}`);
-    const unfinishedRefusal = refuseUnfinishedRace();
-    if (unfinishedRefusal) return unfinishedRefusal;
-    isAgentRaceStarting = true;
-    try {
-      const memoryShortfall = await describeMemoryShortfall();
-      if (memoryShortfall) return refusal(503, memoryShortfall);
-      const started = await startRace(raceSpec, { dangerouslySkipPermissions: session.dangerouslySkipPermissions, saneYolo: session.saneYolo });
-      return started.ok ? { status: 200, body: { ok: true, raceId: started.raceId, warning: started.error } } : refusal(409, started.error);
-    } finally {
-      isAgentRaceStarting = false;
-    }
-  }
-
-  async function arena(session: Session, request: AgentArenaRequest): Promise<AgentReplyOf<'arena'>> {
-    if (!races) return refusal(503, 'Arena is not running in this Glimmervoid');
-    if (request.sub === 'start') return startArenaRace(session, request.spec);
-    if (request.sub === 'races') return { status: 200, body: { ok: true, races: races.status().races } };
-    if (request.sub === 'race') {
-      const race = races.status().races.find((candidate) => candidate.id === request.race);
-      return race ? { status: 200, body: { ok: true, race } } : refusal(404, `no loaded race is named ${request.race}`);
-    }
-    if (request.sub === 'judge') {
-      const judged = await races.judge(request.race);
-      return judged.ok ? { status: 200, body: { ok: true } } : refusal(409, judged.error);
-    }
-    const diff = await races.contestantDiffText(request.race, request.contestant);
-    return diff.ok ? { status: 200, body: { ok: true, diff: diff.diff } } : refusal(404, diff.error);
-  }
-
   function githubLanesUnavailable(): AgentRefusalReply {
     return refusal(503, 'GitHub lanes are not available in this Glimmervoid');
   }
@@ -598,7 +530,6 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     packs,
     need: async (session, { names, reason, waitSeconds, rejected }) => (secrets ? { status: 200, body: await secrets.needWithin(needingSessionOf(session), names, reason ?? null, (waitSeconds ?? 0) * 1000, rejected ?? []) } : refusal(503, 'secrets are not available in this Glimmervoid')),
     secrets: async (session) => (secrets ? { status: 200, body: await secrets.envFor(needingSessionOf(session)) } : refusal(503, 'secrets are not available in this Glimmervoid')),
-    arena,
     wake: (session, request) => wakes.handleAgent(session, request),
     claim: (session, request) => {
       if (!fileClaims) return refusal(503, 'file claims are not available in this Glimmervoid');

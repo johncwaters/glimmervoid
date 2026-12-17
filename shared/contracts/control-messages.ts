@@ -8,7 +8,6 @@ import { githubClientVariants, githubServerVariants } from './control/github-mes
 import { radarClientVariants, radarServerVariants } from './control/radar-messages.ts';
 import { laneClientVariants, laneServerVariants } from './control/lane-messages.ts';
 import { whiteboardClientVariants, whiteboardServerVariants } from './control/whiteboard-messages.ts';
-import { raceClientVariants, raceServerVariants } from './control/race-messages.ts';
 import { systemClientVariants, systemServerVariants } from './control/system-messages.ts';
 import { packClientVariants, packServerVariants } from './control/pack-messages.ts';
 import { pushClientVariants, pushServerVariants } from './control/push-messages.ts';
@@ -73,7 +72,6 @@ const clientVariants = [
   ...radarClientVariants,
   ...laneClientVariants,
   ...whiteboardClientVariants,
-  ...raceClientVariants,
   ...systemClientVariants,
   ...packClientVariants,
   ...pushClientVariants,
@@ -92,7 +90,6 @@ const serverVariants = [
   ...radarServerVariants,
   ...laneServerVariants,
   ...whiteboardServerVariants,
-  ...raceServerVariants,
   ...systemServerVariants,
   ...packServerVariants,
   ...pushServerVariants,

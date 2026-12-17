@@ -47,8 +47,6 @@ function createAgentApiWiring({
   whiteboards = null,
   lookupWhy = null,
   secrets = null,
-  races = null,
-  startRace = null,
   reviewComments = null,
   repoClones = null,
   wakesFilePath = null,
@@ -65,7 +63,7 @@ function createAgentApiWiring({
 }: AgentApiWiringOptions): AgentApiPort {
   const runtime: AgentApiRuntime = {
     config, agentSessions, listAllSessions, listBoardSessions, makeSession, wireSessionEvents, closeSessionDataClients,
-    broadcastControl, spawnGate, sessionDocs, recordLane, memoryAdmission, operatorState, whiteboards, lookupWhy, secrets, races, startRace, reviewComments, repoClones, wakesFilePath, memoryFilePath, fileClaims, sessionDisplays, verification, budgetHoldReason, readBudgetHoldReason,
+    broadcastControl, spawnGate, sessionDocs, recordLane, memoryAdmission, operatorState, whiteboards, lookupWhy, secrets, reviewComments, repoClones, wakesFilePath, memoryFilePath, fileClaims, sessionDisplays, verification, budgetHoldReason, readBudgetHoldReason,
     logger, setTimeoutFn, clearTimeoutFn, now,
     channelsByChildId: new Map<string, AgentChannel>(),
     linksByChildId: new Map<string, ChannelLink>(),

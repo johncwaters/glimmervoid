@@ -4,14 +4,13 @@ import { queryTag } from '../dom-helpers.ts';
 import { FEATURE_SURFACE_RULES } from '../feature-surfaces-core.ts';
 import { activateFocusView, deactivateFocusView, mountFocusView, reopenFocusBoard } from '../focus-view/focus-view.ts';
 import type { RailParts } from '../focus-view/FocusRail.tsx';
-import { setArenaNavigation } from '../arena/race-store.ts';
 import { setPackBridgeNavigation } from '../packs/pack-bridge-host.ts';
 import { acknowledgeRadarAttention, setRadarActivityCallback, setRadarTraceOpener } from '../radar/radar-store.ts';
 import { onDebugModeChanged } from '../session-card/card-debug.ts';
 import { setSettingsRestartHandler } from '../settings/settings-panel-bridge.ts';
 import { applyTraceConnectionState, openTraceForSession } from '../trace-store.ts';
 import { setOpenInReview } from '../whiteboard/board-store.ts';
-import { ARENA_ICON_PATH, BOARDS_ICON_PATH, DISPLAY_ICON_PATH, FOCUS_ICON_PATH, MORE_ICON_PATH, PACKS_ICON_PATH, RADAR_ICON_PATH, SETTINGS_ICON_PATH, TRACE_ICON_PATH, USAGE_ICON_PATH } from '../svg-dom.ts';
+import { BOARDS_ICON_PATH, DISPLAY_ICON_PATH, FOCUS_ICON_PATH, MORE_ICON_PATH, PACKS_ICON_PATH, RADAR_ICON_PATH, SETTINGS_ICON_PATH, TRACE_ICON_PATH, USAGE_ICON_PATH } from '../svg-dom.ts';
 import { acknowledgeUsageAttention, applyUsageConnectionState, setUsageActivityCallback, setUsageNavigation } from '../usage/usage-store.ts';
 import { packPanelModule } from '../packs/pack-views.ts';
 import type { PackPanelView } from '../packs/pack-views.ts';
@@ -140,7 +139,6 @@ function railPartsInPage(): RailParts {
 
 export function createDashboardViews(actions: ViewRegistryActions): DashboardView[] {
   setPackBridgeNavigation({ openTerminal: actions.openTerminal });
-  setArenaNavigation({ openTerminal: actions.openTerminal });
   setUsageNavigation({ openTerminal: actions.openTerminal });
   setSettingsRestartHandler(actions.onRestart);
   setOpenInReview(actions.openReviewFile);
@@ -151,7 +149,6 @@ export function createDashboardViews(actions: ViewRegistryActions): DashboardVie
     { view: 'display', label: 'Display', iconPath: DISPLAY_ICON_PATH, placement: { desktop: 'none', phone: 'more' }, panelClass: 'phone-display-view', hasPanelChrome: false, load: () => import('../phone/DisplayScreen.tsx').then((panel) => panel.view), refreshOn: ['shown', 'snapshot', 'session-removed', 'session-renamed', 'session-displays-changed', 'session-displays-snapshot', 'session-docs-changed', 'session-docs-snapshot'] },
     { view: 'boards', label: 'Board', iconPath: BOARDS_ICON_PATH, placement: IN_MORE, panelClass: 'boards-screen', hasPanelChrome: false, load: () => import('../whiteboard/boards-view.ts').then((panel) => panel.view), refreshOn: ['shown', 'connected'] },
     { view: 'trace', label: 'Trace', iconPath: TRACE_ICON_PATH, panelClass: 'trace-view', placement: IN_MORE, gate: { subscribe: onDebugModeChanged }, load: () => import('../trace-panel.ts').then((panel) => panel.view), refreshOn: ['shown'], onAvailabilityChange: (isAvailable) => setRadarTraceOpener(isAvailable ? openTraceForSession : null), onConnectionChange: applyTraceConnectionState },
-    { view: 'benchmarks', label: 'Arena', iconPath: ARENA_ICON_PATH, panelClass: 'arena-view', placement: IN_MORE, load: () => import('../arena/arena-panel.ts').then((panel) => panel.view) },
     { view: 'packs', label: 'Packs', iconPath: PACKS_ICON_PATH, panelClass: 'packs-view', placement: IN_MORE, load: () => import('../packs/packs-catalog.ts').then((panel) => panel.view), attention: { subscribe: subscribePackApprovals, acknowledge: () => {} } },
     { view: 'settings', label: 'Settings', iconPath: SETTINGS_ICON_PATH, panelClass: 'settings-view', placement: IN_MORE, hasPanelChrome: false, load: () => import('../settings/SettingsPanel.tsx').then((panel) => panel.view), refreshOn: ['shown', 'connected', 'hooks-updated'] },
     { view: MORE_VIEW, label: 'More', iconPath: MORE_ICON_PATH, panelClass: 'more-view', placement: { desktop: 'key', phone: 'key' }, hasPanelChrome: false, module: { mount: actions.mountMoreScreen } },

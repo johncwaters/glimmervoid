@@ -1,5 +1,5 @@
 import { GithubPrDetailNode, GithubPrLightSearchNode } from '../../../shared/contracts/github-prs.ts';
-import { CommitSha, GH_SEGMENT, NODE_ID_RE } from '../../../shared/contracts/github-ids.ts';
+import { GH_SEGMENT, NODE_ID_RE } from '../../../shared/contracts/github-ids.ts';
 import { z } from 'zod';
 
 const GITHUB_PR_LIGHT_REPOSITORY = z.object({ pullRequest: GithubPrLightSearchNode.nullable() }).nullable();
@@ -17,13 +17,6 @@ const GITHUB_NOTIFICATIONS = z.array(z.object({ subject: z.object({ type: z.stri
 const GRAPHQL_THREADS_REPOSITORY = z.object({ pullRequest: z.object({
   reviewThreads: z.object({ pageInfo: z.object({ hasNextPage: z.boolean() }), nodes: z.array(z.unknown()) }),
 }).nullable() });
-
-const MERGED_PRS_RESPONSE = z.object({ data: z.object({ search: z.object({
-  pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
-  nodes: z.array(z.unknown()),
-}) }) });
-
-const COMPARE_RESPONSE = z.object({ mergeBaseSha: CommitSha, changedFiles: z.array(z.string().min(1)), fileCount: z.number().int().nonnegative() });
 
 const GH_LOGIN = z.string().regex(GH_SEGMENT);
 
@@ -44,4 +37,4 @@ const GRAPHQL_ERROR_ALIAS = z.object({ path: z.tuple([z.string()]).rest(z.union(
 
 const GRAPHQL_ALIAS_NOT_FOUND_ERROR = z.object({ type: z.literal('NOT_FOUND'), path: z.union([z.tuple([z.string()]), z.tuple([z.string(), z.string()])]) });
 
-export { COMPARE_RESPONSE, GH_LOGIN, GITHUB_NOTIFICATIONS, GITHUB_PRS_LIGHT_RESPONSE, GITHUB_PR_DETAIL_REPOSITORY, GITHUB_PR_LIGHT_REPOSITORY, GRAPHQL_BEHIND_REPOSITORY, GRAPHQL_ALIAS_NOT_FOUND_ERROR, GRAPHQL_ERROR_ALIAS, GRAPHQL_RESPONSE, GRAPHQL_THREADS_REPOSITORY, MERGED_PRS_RESPONSE, RESOLVE_THREAD_RESPONSE, REVIEW_THREAD_ID };
+export { GH_LOGIN, GITHUB_NOTIFICATIONS, GITHUB_PRS_LIGHT_RESPONSE, GITHUB_PR_DETAIL_REPOSITORY, GITHUB_PR_LIGHT_REPOSITORY, GRAPHQL_BEHIND_REPOSITORY, GRAPHQL_ALIAS_NOT_FOUND_ERROR, GRAPHQL_ERROR_ALIAS, GRAPHQL_RESPONSE, GRAPHQL_THREADS_REPOSITORY, RESOLVE_THREAD_RESPONSE, REVIEW_THREAD_ID };

@@ -8,7 +8,6 @@ import { HeldAskId, type AgentApiVerb } from '../../shared/contracts/session.ts'
 import { BoardRegion, Near, Op, WHITEBOARD_LIMITS } from '../../shared/contracts/whiteboard.ts';
 import { BOX_SHAPES } from '../../shared/whiteboard-shapes.ts';
 import { BUILTIN_AGENT_IDS, SHELL_AGENT_ID } from '../../shared/contracts/config.ts';
-import { RaceId } from '../../shared/contracts/race.ts';
 import { MAX_WAKE_TEXT_CHARS, MAX_WAKE_WHEN_CHARS, WakeId } from '../../shared/contracts/wakes.ts';
 import { MEMORY_KEY_MAX_CHARS, MemoryText } from '../../shared/contracts/memory.ts';
 import { DISPLAY_FIELD_SCHEMAS } from '../../shared/contracts/session-displays.ts';
@@ -310,25 +309,6 @@ function subcommandRoute(verb: AgentApiVerb, sub: string, keys: readonly string[
   return { verb, required, accepts: keys, hints, toPayload: (toolArguments) => ({ sub, ...definedEntries(toolArguments, keys) }) };
 }
 
-const ARENA_TOOL: GroupedTool = {
-  name: 'arena',
-  title: 'Glimmervoid Arena',
-  description: 'Start, follow and judge Arena races, where one prompt runs on 2 to 5 agent setups, each in its own session and worktree from the same commit, and a judge ranks the contestants that changed something. start races a prompt in this session\'s project and returns the race id; races lists the loaded races newest first; race reads one with its phase (running, judging, judged), contestant sessions, finishes, diff stats, check results and judge panel; judge starts judging a race now instead of waiting for every contestant to settle; diff reads one contestant\'s diff against the start commit. The operator picks the winner in the Arena tab.',
-  loadsUpfront: false,
-  fields: {
-    spec: z.record(z.string(), z.unknown()).optional().describe('start: the race, as {title, prompt, contestants: [{id, label, setup: {agent, model (null for the default), options: [], instructions: \'\'}, home: operator, doneMeans: off to withhold session done from that contestant (omit for on)}] (2 to 5), judges: [{setup}] on claude-code or codex, optional check, timeLimitMinutes and rounds}; the project is this session\'s'),
-    race: RaceId.optional().describe('race, judge, diff: the race id'),
-    contestant: RaceId.optional().describe('diff: the contestant id, such as c1'),
-  },
-  actions: {
-    start: subcommandRoute('arena', 'start', ['spec'], { required: ['spec'], hints: WRITES }),
-    races: subcommandRoute('arena', 'races', [], { hints: READS }),
-    race: subcommandRoute('arena', 'race', ['race'], { required: ['race'], hints: READS }),
-    judge: subcommandRoute('arena', 'judge', ['race'], { required: ['race'], hints: WRITES }),
-    diff: subcommandRoute('arena', 'diff', ['race', 'contestant'], { required: ['race', 'contestant'], hints: READS }),
-  },
-};
-
 const WAKE_TOOL: GroupedTool = {
   name: 'wake',
   title: 'Glimmervoid wake',
@@ -396,7 +376,7 @@ const DISPLAY_TOOL: GroupedTool = {
   },
 };
 
-const GROUPED_TOOLS: readonly GroupedTool[] = Object.freeze([SESSION_TOOL, WHITEBOARD_TOOL, REVIEW_TOOL, SHOW_TOOL, PUSH_TOOL, ATTENTION_TOOL, SECRETS_TOOL, SETTINGS_TOOL, PACKS_TOOL, WHY_TOOL, ARENA_TOOL, WAKE_TOOL, MEMORY_TOOL, CLAIM_TOOL, DISPLAY_TOOL]);
+const GROUPED_TOOLS: readonly GroupedTool[] = Object.freeze([SESSION_TOOL, WHITEBOARD_TOOL, REVIEW_TOOL, SHOW_TOOL, PUSH_TOOL, ATTENTION_TOOL, SECRETS_TOOL, SETTINGS_TOOL, PACKS_TOOL, WHY_TOOL, WAKE_TOOL, MEMORY_TOOL, CLAIM_TOOL, DISPLAY_TOOL]);
 
 function allowedActionNames(tool: GroupedTool, isVerbAllowed: (verb: AgentApiVerb) => boolean): string[] {
   return Object.entries(tool.actions).filter(([, route]) => isVerbAllowed(route.verb)).map(([actionName]) => actionName);

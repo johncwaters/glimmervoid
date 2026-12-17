@@ -7,18 +7,8 @@ import type { ControlBroadcast, ControlConnectionHandler } from './backend-webso
 import { comparableDirectoryPath } from '../../shared/canonical-paths.ts';
 import { sanitizeWorktreeName } from '../../shared/paths.ts';
 import { comparablePrKey } from '../../shared/contracts/github-prs.ts';
-import { moveRacesOffOpenRouter, deleteRetiredAcpHomes, deleteRetiredAgentHomes, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredTeamReviewData, deleteRetiredWargamesSeats } from './retired-feature-data.ts';
-import { createRaceWiring } from '../race/race-wiring.ts';
-import { contestantDiff, contestantDiffStats } from '../race/race-diff.ts';
-import { REMOVED_CONTESTANT } from '../../shared/race-core.ts';
-import { selectionArgs } from '../../shared/agent-models-core.ts';
+import { deleteRetiredAcpHomes, deleteRetiredAgentHomes, deleteRetiredArenaData, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredTeamReviewData, deleteRetiredWargamesSeats } from './retired-feature-data.ts';
 import { absolutePathReadRule } from '../../shared/lane-report-core.ts';
-import { createRaceStore } from '../race/race-store.ts';
-import { createReviewCaseLibrary } from '../race/review-cases.ts';
-import { checkOutcomeOf, raceIdsOf } from '../race/core/race-core.ts';
-import { runCommandSafely } from '../child-process-safe.ts';
-import { buildAllowlistedChildEnv } from '../git/core/git-invocation-core.ts';
-import { configuredIntegrationBranch } from '../core/integration-branch-core.ts';
 import { KILLABLE_STATES } from '../../shared/states.ts';
 import { createBranchGcWiring } from '../branch-gc-wiring.ts';
 import { ABORT_CONFIG_SAVE, glimmervoidHomeDir } from '../config-store.ts';
@@ -87,9 +77,7 @@ import type { GithubAppGrants } from '../lanes/core/lane-permissions-core.ts';
 import { clock as timeClock } from '../../shared/clock.ts';
 import { PACK_SCHEDULED_SESSIONS_DEFAULT } from '../../shared/settings-ranges.ts';
 
-const RACE_JUDGE_TOOLS = Object.freeze(['Read', 'Glob', 'Grep', 'Write']);
-const SESSION_REVIEW_TOOLS = RACE_JUDGE_TOOLS;
-const RACE_CHECK_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
+const SESSION_REVIEW_TOOLS = Object.freeze(['Read', 'Glob', 'Grep', 'Write']);
 
 interface BackendLaneDependencies {
   packVault: PackVault;
@@ -176,9 +164,8 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   });
   void laneLedger.load();
   const recordLane = laneLedger.record;
-  const raceSessions = new Map<string, Session>();
   const liveSessionMaps = (): Map<string, Session>[] => [
-    sessions, agentSessions, reviewSessions, investigationSessions, taskTitleSessions, raceSessions,
+    sessions, agentSessions, reviewSessions, investigationSessions, taskTitleSessions,
   ];
   const allLiveSessions = (): Session[] => liveSessionMaps().flatMap((sessionsById) => [...sessionsById.values()]);
   const findLiveSession = (id: string): Session | null => {
@@ -368,42 +355,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
       }),
     }),
   });
-  const races = createRaceWiring({
-    store: createRaceStore({ directory: path.join(glimmervoidHome, 'races'), log: logger }),
-    git: gitWorkspace,
-    integrationBranch: () => configuredIntegrationBranch(configStore.config),
-    broadcast: broadcastControl,
-    log: logger,
-    sessionStateOf: (sessionId) => findLiveSession(sessionId)?.state ?? REMOVED_CONTESTANT,
-    sessionWatchOf: (sessionId) => {
-      const session = findLiveSession(sessionId);
-      if (!session) return null;
-      return { state: session.state, stateSince: session.stateSince, waitingOn: session._conversationApproval?.summary ?? null };
-    },
-    worktreeOf: (sessionId) => findLiveSession(sessionId)?.worktreeDir ?? null,
-    transitionsOf: (sessionId) => findLiveSession(sessionId)?.auditLog.flatMap((entry) => (typeof entry.to === 'string' && typeof entry.timestamp === 'number' ? [{ to: entry.to, at: entry.timestamp }] : [])) ?? null,
-    usageLookup: () => usage.sessionUsageLookup(),
-    diffOf: contestantDiff,
-    statsOf: contestantDiffStats,
-    judgeRoot: path.join(glimmervoidHome, 'race-judges'),
-    reviewCases: createReviewCaseLibrary({ minedRoot: path.join(glimmervoidHome, 'review-cases'), legacySuitesRoot: path.join(glimmervoidHome, 'benchmarks'), store: githubStore.laneStore, log: logger }),
-    runCheck: async ({ worktreeDir, check }) => {
-      const startedAt = timeClock.nowMs();
-      const run = await runCommandSafely(check.program, check.args, { cwd: worktreeDir, env: buildAllowlistedChildEnv(process.env, process.platform), timeoutMs: check.timeoutSeconds * 1000, maxBufferBytes: RACE_CHECK_MAX_BUFFER_BYTES });
-      return checkOutcomeOf(check, run, timeClock.nowMs() - startedAt, worktreeDir);
-    },
-    spawnJudge: ({ setup, readPaths, ...request }) => createLaneSpawn({
-      sessions: raceSessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane,
-      laneName: 'race', getSaneYoloUnreadablePaths: () => configStore.config.saneYoloUnreadablePaths ?? [], getLaneAccessConfig,
-      allowTools: RACE_JUDGE_TOOLS,
-    })({
-      ...request, agent: setup.agent, model: setup.model,
-      extraArgs: [
-        ...(setup.agent === 'claude-code' ? ['--allowedTools', ...readPaths.flatMap((readPath) => ['Read', 'Glob', 'Grep'].map((tool) => absolutePathReadRule(readPath).replace(/^Read/, tool)))] : []),
-        ...selectionArgs({ agent: setup.agent, model: null, options: setup.options }),
-      ],
-    }),
-  });
 
   const sessionReview = createSessionReviewWiring({
     getSessionReviewConfig: () => configStore.config.sessionReview,
@@ -516,8 +467,8 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
       () => void deleteRetiredPlans(glimmervoidStatePath('plans'), logger),
       () => void deleteRetiredIssuesCache(glimmervoidHome, logger),
       () => void deleteRetiredTeamReviewData(glimmervoidHome, logger),
+      () => void deleteRetiredArenaData(glimmervoidHome, logger),
       () => void deleteRetiredRemoteSessionData(glimmervoidHome, glimmervoidStatePath('agent-logins'), logger),
-      () => void moveRacesOffOpenRouter(path.join(glimmervoidHome, 'races'), logger).then(() => races.loadRaces(raceIdsOf(configStore.config.projects))).then(() => races.startWatching()),
       () => void deleteRetiredWargamesSeats(configStore.retiredWargamesMatchFolders, logger),
       () => void deleteRetiredAcpHomes(glimmervoidHome, logger),
       () => void deleteRetiredAgentHomes(glimmervoidHome, logger),
@@ -544,8 +495,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     allLiveSessions,
     liveWorktreePaths,
     findLiveSession,
-    raceSessions,
-    races,
     branchGc,
     taskTitleRefiner,
     taskTitleSessions,

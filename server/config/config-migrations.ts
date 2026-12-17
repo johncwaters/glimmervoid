@@ -86,7 +86,7 @@ function dropRetiredUpdateChannel(config: GlimmervoidConfig): string | null {
 function dropRetiredBenchmarks(config: GlimmervoidConfig): string | null {
   if (!Object.hasOwn(config, 'benchmarks')) return null;
   delete config.benchmarks;
-  return '[config] Removed benchmarks: Benchmarks folded into Arena, which races on review cases with no setting.';
+  return '[config] Removed benchmarks: Benchmarks and Arena have been removed.';
 }
 
 function dropRetiredHintCards(config: GlimmervoidConfig): string | null {
@@ -440,6 +440,25 @@ function dropRetiredOpenRouterSetup(config: Record<string, unknown>): string | n
   return `[config] Moved ${changedCount} saved agent setup${changedCount === 1 ? '' : 's'} off OpenRouter, which Glimmervoid no longer offers, onto the agent's own default model.`;
 }
 
+const RETIRED_ARENA_PROJECT_FIELDS: readonly string[] = Object.freeze(['raceId', 'startSha', 'isStartPinned', 'isDoneMeansOff']);
+
+function dropRetiredArena(config: Record<string, unknown>): string | null {
+  const projects = Array.isArray(config.projects) ? config.projects.filter(isRecord) : [];
+  const removedFields = new Set<string>();
+  let touchedProjectCount = 0;
+  for (const project of projects) {
+    const presentFields = RETIRED_ARENA_PROJECT_FIELDS.filter((field) => Object.hasOwn(project, field));
+    if (presentFields.length === 0) continue;
+    touchedProjectCount += 1;
+    for (const field of presentFields) {
+      delete project[field];
+      removedFields.add(field);
+    }
+  }
+  if (touchedProjectCount === 0) return null;
+  return `[config] Removed ${[...removedFields].map((field) => `projects[].${field}`).join(', ')} on ${touchedProjectCount} project(s): Arena has been removed.`;
+}
+
 function moveRenamedKeys(config: Record<string, unknown>): string[] {
   return [moveWatcherUrlToRemote(config), nestWorktreeKeys(config)].filter((message) => message !== null);
 }
@@ -662,4 +681,4 @@ function moveCustomAgentsToPack(config: Record<string, unknown>, target: CustomA
   }
 }
 
-export { dropRetiredOpenRouterSetup, moveCustomAgentsToPack, dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunity, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropRetiredTeamReview, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };
+export { dropRetiredArena, dropRetiredOpenRouterSetup, moveCustomAgentsToPack, dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunity, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropRetiredTeamReview, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };

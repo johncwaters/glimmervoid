@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **Arena removed.** The Arena tab, race backend, review-case mining, and `arena` agent CLI and MCP commands have been removed. Retired Arena fields on saved sessions (`raceId`, `startSha`, `isStartPinned`, `isDoneMeansOff`) are stripped from `config.json` on load, and stored `races/`, `race-judges/`, and `review-cases/` folders are cleaned up automatically on startup.
+
 ### Added
 
 - **Skip pairing links on Tailscale.** Set `remote.trustTailscaleLogin` to `true` next to `remote.ownerLogin`, and opening the dashboard as that Tailscale login pairs the device on the spot. It applies only while `tailscale serve` (HTTP mode) is what reaches Glimmervoid's remote port, checked every minute; otherwise pairing works as before.

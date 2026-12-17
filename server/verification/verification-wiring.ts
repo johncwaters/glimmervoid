@@ -7,7 +7,8 @@ import { decideStandardsGate } from '../../session/core/merge-gate.ts';
 import type { StandardsGateVerdict } from '../../session/core/merge-gate.ts';
 import { AGENT_DONE_CHECK_ID_PREFIX, PANEL_MIN_CHANGED_LINES, VERIFICATION_OUTPUT_TAIL_BYTES, agentDoneCheckIdOf, VerificationSettings as VerificationSettingsSchema } from '../../shared/contracts/verification.ts';
 import type { CheckOutcome, VerificationRun, VerificationSettings } from '../../shared/contracts/verification.ts';
-import { contestantDiffStats } from '../race/race-diff.ts';
+import { runGit } from '../git/git-exec.ts';
+import { withScratchIndex } from '../git/scratch-index.ts';
 import type { ControlMessageRecord } from '../core/control-replay-core.ts';
 import { clock } from '../../shared/clock.ts';
 import { selfLaunch } from '../runtime-paths.ts';
@@ -148,6 +149,27 @@ function statusOf(result: CheckProcessResult): CheckOutcome['status'] {
   if (result.timedOut) return 'timeout';
   if (result.launchError === null && result.exitCode === 0) return 'pass';
   return 'fail';
+}
+
+const DIFF_STATS_TIMEOUT_MS = 60_000;
+const DIFF_STATS_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
+
+function parseShortstatLineCounts(shortstat: string): { linesAdded: number; linesRemoved: number } {
+  const countBefore = (label: RegExp) => Number(label.exec(shortstat)?.[1] ?? 0);
+  return { linesAdded: countBefore(/(\d+) insertions?\(\+\)/), linesRemoved: countBefore(/(\d+) deletions?\(-\)/) };
+}
+
+async function worktreeChangedLineCount({ worktreeDir, startSha }: { worktreeDir: string; startSha: string }): Promise<number | null> {
+  const scratchRun = await withScratchIndex(worktreeDir, DIFF_STATS_TIMEOUT_MS, async (scratchIndexEnv): Promise<number | null> => {
+    const gitOptions = { cwd: worktreeDir, env: scratchIndexEnv, timeoutMs: DIFF_STATS_TIMEOUT_MS, maxBuffer: DIFF_STATS_MAX_BUFFER_BYTES };
+    const staged = await runGit(['add', '-A'], gitOptions);
+    if (!staged.ok) return null;
+    const shortstat = await runGit(['diff', '--cached', '--shortstat', startSha], gitOptions);
+    if (!shortstat.ok) return null;
+    const { linesAdded, linesRemoved } = parseShortstatLineCounts(shortstat.out);
+    return linesAdded + linesRemoved;
+  });
+  return scratchRun.ok ? scratchRun.value : null;
 }
 
 const GLIMMERVOID_PROGRAM = 'glimmervoid';
@@ -341,9 +363,9 @@ function withTestConcurrencyArg(argv: readonly string[], testConcurrency: number
     const { baseSha, effectiveBase } = session.worktreeLifecycle.snapshot();
     const startSha = baseSha ?? effectiveBase;
     if (!startSha) return false;
-    const diffStats = await contestantDiffStats({ worktreeDir: session.worktreeDir, startSha });
-    if (!diffStats.ok) return false;
-    return diffStats.stats.linesAdded + diffStats.stats.linesRemoved < PANEL_MIN_CHANGED_LINES;
+    const changedLines = await worktreeChangedLineCount({ worktreeDir: session.worktreeDir, startSha });
+    if (changedLines === null) return false;
+    return changedLines < PANEL_MIN_CHANGED_LINES;
   }
 
   async function checkNow(sessionId: string, waitLimitMs: number): Promise<CheckNowOutcome> {

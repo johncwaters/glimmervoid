@@ -16,8 +16,6 @@ interface SessionRoleFacts {
   isEphemeral: boolean;
   isSpawnedChild: boolean;
   hasOwnWorktree: boolean;
-  isRaceContestant: boolean;
-  isDoneMeansOff: boolean;
 }
 
 type SessionKindFacts = Omit<SessionRoleFacts, 'hasOwnWorktree'>;
@@ -120,12 +118,6 @@ function needRoute(caller: SessionKindFacts): RouteVerdict {
   return { answers: false, reason: 'a lane session cannot ask for secrets, because a lane runs on input the operator has not vetted' };
 }
 
-function arenaRoute(caller: SessionKindFacts): RouteVerdict {
-  if (!hasOperatorCard(caller)) return { answers: false, reason: 'a lane session cannot use Arena, because a lane runs on input the operator has not vetted' };
-  if (caller.isRaceContestant) return { answers: false, reason: "a race contestant cannot use Arena, because it could read its rivals' diffs or have its race judged early" };
-  return ANSWERS;
-}
-
 function wakeRoute(caller: SessionKindFacts): RouteVerdict {
   if (hasOperatorCard(caller)) return ANSWERS;
   return { answers: false, reason: 'a lane session cannot schedule a wake, because a lane runs to a fixed end and has no card to show the wake on' };
@@ -137,7 +129,6 @@ function memoryRoute(caller: SessionKindFacts): RouteVerdict {
 }
 
 function doneRoute(caller: SessionKindFacts): RouteVerdict {
-  if (caller.isDoneMeansOff) return { answers: false, reason: 'this race contestant runs with Done means off' };
   if (hasOperatorCard(caller)) return ANSWERS;
   return { answers: false, reason: 'a lane session cannot set done lines, because it has no session card to check them for' };
 }
@@ -175,7 +166,6 @@ const COMMAND_ROUTES: Readonly<Record<AgentApiVerb | SessionCommand, (facts: Ses
   need: needRoute,
   secrets: needRoute,
   limits: () => ANSWERS,
-  arena: arenaRoute,
   comments: commentsRoute,
   wake: wakeRoute,
   memory: memoryRoute,

@@ -4,7 +4,7 @@ import type { GithubPr, GithubPrDetailNode, GithubPrLightSearchNode } from '../.
 import type { MyPrThreadNode } from '../../../shared/contracts/my-prs.ts';
 import { toMyPr } from './my-prs-core.ts';
 
-export function isBotAuthor(author: { __typename?: string; login: string } | null | undefined): boolean {
+function isBotAuthor(author: { __typename?: string; login: string } | null | undefined): boolean {
   if (!author) return false;
   return author.__typename === 'Bot' || author.login.toLowerCase().endsWith('[bot]');
 }

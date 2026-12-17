@@ -55,8 +55,6 @@ import { createGithubHandlers } from './control/handlers/github-handlers.ts';
 import { createInspectHandlers } from './control/handlers/inspect-handlers.ts';
 import { createLaneHandlers } from './control/handlers/lane-handlers.ts';
 import { createPushHandlers } from './control/handlers/push-handlers.ts';
-import { createRaceHandlers } from './control/handlers/race-handlers.ts';
-import type { RaceWiring } from './race/race-wiring.ts';
 import { createRadarHandlers } from './control/handlers/radar-handlers.ts';
 import { createServerHandlers } from './control/handlers/server-handlers.ts';
 import { createSessionHandlers } from './control/handlers/session-handlers.ts';
@@ -139,7 +137,6 @@ interface ControlHandlerDeps {
   packEngines?: Pick<PackEngines, 'panelAction' | 'panelSeen' | 'settingsChanged'> | null;
   packSettings?: PackSettingsStore | null;
   packSources?: Pick<PackSources, 'add' | 'update' | 'remove' | 'setPackEnabled' | 'removeHandPlacedFolder' | 'details'> | null;
-  races?: Pick<RaceWiring, 'start' | 'status' | 'historyFrame' | 'judge' | 'pickWinner' | 'contestantDiffText' | 'listCases' | 'mineCases'> | null;
   readGithubIssue?: ReadGithubIssue | null;
   startPicks?: StartPicksStore | null;
   serverBuild?: () => string | null;
@@ -206,14 +203,12 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
   const context = createControlContext(deps, replyLedger.answeringSocketOf);
   const session = createSessionHandlers(context, deps);
   const github = createGithubHandlers(context, deps);
-  const race = createRaceHandlers(context, deps, { discardSession: session.discardSession });
   const merged = mergeHandlerGroups([
     createServerHandlers(context, deps),
     createRadarHandlers(context, deps),
     github,
     { handlers: {}, connectFrames: github.lateConnectFrames },
     createLaneHandlers(context, deps),
-    race,
     session,
     createWorktreeHandlers(context, deps),
     createSettingsHandlers(context, deps),
@@ -335,7 +330,7 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
     });
   });
 
-  return { buildSnapshot, removeExitedSession: session.removeExitedSession, closeSession: session.closeSession, raceLauncher: race.launcher };
+  return { buildSnapshot, removeExitedSession: session.removeExitedSession, closeSession: session.closeSession };
 }
 
 export {

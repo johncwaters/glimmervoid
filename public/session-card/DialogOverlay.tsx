@@ -1,6 +1,5 @@
 import { Dynamic } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
-import { Button } from '../ui/Button.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { confirmDialogProps } from '../ui/dialog-core.ts';
 import { mountIsland } from '../ui/island.ts';
@@ -10,12 +9,6 @@ interface ModalOverlayMountOptions {
   dialogClass: string;
   closeOnBackdrop: boolean;
   onBackdropClose: () => void;
-}
-
-interface DialogShellBodyOptions {
-  title: string;
-  titleId: string;
-  cancelLabel: string;
 }
 
 interface ConfirmDialogOptions {
@@ -80,37 +73,6 @@ export function mountModalOverlay(options: ModalOverlayMountOptions): {
     host.remove();
   };
   return { overlay, dialog, dispose };
-}
-
-export function mountDialogShellBody(dialog: HTMLElement, options: DialogShellBodyOptions): {
-  titleEl: HTMLHeadingElement;
-  actions: HTMLDivElement;
-  btnCancel: HTMLButtonElement;
-} {
-  let titleEl!: HTMLHeadingElement;
-  let btnCancel!: HTMLButtonElement;
-  mountIsland(
-    dialog,
-    () => (
-      <h3 id={options.titleId} class="dialog-title" ref={(element) => { titleEl = element; }}>
-        {options.title}
-      </h3>
-    ),
-    { lifecycleHost: dialog },
-  );
-  const actions = (<div class="dialog-actions" />) as HTMLDivElement;
-  mountIsland(
-    actions,
-    () => (
-      <Button
-        variant="secondary"
-        label={options.cancelLabel}
-        ref={(element) => { btnCancel = element; }}
-      />
-    ),
-    { lifecycleHost: dialog },
-  );
-  return { titleEl, actions, btnCancel };
 }
 
 export function mountConfirmDialog({

@@ -7,7 +7,7 @@ import {
   withEffortChoice,
   withModel,
   withTypedModel,
-} from '../arena/lineup-core.ts';
+} from '../agent-setup-core.ts';
 
 type ModelPickerRow =
   | {

@@ -15,7 +15,7 @@ import { normalizeLegacyConfigNumbers } from '../../shared/contracts/config-numb
 import { WorktreeFileSettings } from '../../shared/contracts/browser-config.ts';
 import type { GlimmervoidConfig, ConfigValidation, ConfigFileSave, EnvSecrets } from './config-types.ts';
 import { DEFAULT_CONFIG, DEFAULT_CONFIG_BY_KEY } from './config-defaults.ts';
-import { dropRetiredOpenRouterSetup, dropRetiredProjectFlags, dropRetiredSettings, dropRetiredTeamReview, dropRetiredWargamesSeats, dropStudioAndAcpConfig, moveLegacyBranchLinks, moveRenamedKeys, resolveBranchGc } from './config-migrations.ts';
+import { dropRetiredArena, dropRetiredOpenRouterSetup, dropRetiredProjectFlags, dropRetiredSettings, dropRetiredTeamReview, dropRetiredWargamesSeats, dropStudioAndAcpConfig, moveLegacyBranchLinks, moveRenamedKeys, resolveBranchGc } from './config-migrations.ts';
 import { configSecretsPath, retiredConfigBackupPaths } from '../secrets/core/secret-files-core.ts';
 import { configBackupPathOf } from '../glimmervoid-state.ts';
 import { defaultRepoRootOf } from '../core/repository-source-core.ts';
@@ -135,6 +135,8 @@ function normalizeConfigFile(candidate: unknown, renamedKeyMessages: string[] = 
   if (teamReviewMessage !== null) renamedKeyMessages.push(teamReviewMessage);
   const openRouterMessage = dropRetiredOpenRouterSetup(draft);
   if (openRouterMessage !== null) renamedKeyMessages.push(openRouterMessage);
+  const arenaMessage = dropRetiredArena(draft);
+  if (arenaMessage !== null) renamedKeyMessages.push(arenaMessage);
   replaceInvalidWorktreeLeaves(draft);
   for (const [key, fallback] of Object.entries(DEFAULT_CONFIG_BY_KEY)) {
     if (fallback === null || typeof fallback === 'object') continue;

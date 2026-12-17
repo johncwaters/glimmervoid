@@ -82,10 +82,10 @@ async function verifyPins(page: Page, shotPrefix: string): Promise<void> {
   await viewKey(page, packView).click();
   await expectShown(page, packView, packView, 'pressing the pack key');
   await viewKey(page, 'more').click();
-  await pressPin(page, 'benchmarks', ['focus', 'benchmarks', packView, 'more'], 'a second pin fills the last key');
+  await pressPin(page, 'packs', ['focus', 'packs', packView, 'more'], 'a second pin fills the last key');
   await page.screenshot({ path: `${shotPrefix}-6-pinned-pack.png` });
-  await pressPin(page, packView, ['focus', 'benchmarks', 'more'], 'pressing a lit pin takes the key away');
-  await pressPin(page, packView, ['focus', 'benchmarks', packView, 'more'], 'the pack is pinned again, after Arena');
+  await pressPin(page, packView, ['focus', 'packs', 'more'], 'pressing a lit pin takes the key away');
+  await pressPin(page, packView, ['focus', 'packs', packView, 'more'], 'the pack is pinned again, after Packs');
   await pressPin(page, 'settings', ['focus', 'settings', packView, 'more'], 'a third pin replaces the one pinned longest ago');
   await page.reload();
   await viewKey(page, 'settings').waitFor({ timeout: KEY_TIMEOUT_MS });

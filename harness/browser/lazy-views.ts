@@ -12,7 +12,6 @@ const LAZY_VIEW_MODULE_PATHS = new Set([
   '/radar/radar-panel.ts',
   '/whiteboard/boards-view.ts',
   '/trace-panel.ts',
-  '/arena/arena-panel.ts',
   PACKS_MODULE_PATH,
   SETTINGS_MODULE_PATH,
 ]);

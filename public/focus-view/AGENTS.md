@@ -9,7 +9,7 @@ The Focus view: a watch-and-steer layout with a persistent left roster rail (one
 |------|-------------|
 | `focus-view.ts` | The DOM layout: rail, center re-parenting, attention header ("{n} NEED YOU, {n} FINISHED"), pill rendering |
 | `../attention-core.ts` | Pure roster ordering (live before dormant, then the saved `sessionOrder`), urgency-ordered attention queue (`orderAttentionQueue`), and THE shared "needs you" rule (`needsAttention` / `countAttentionByKind` / `attentionSummaryText`) that both the rail head and the phone Board render |
-| `roster-groups-core.ts` | Pure project grouping over an already-ordered roster; stable partition, groups A->Z by basename. Optional 3rd arg `namedGroupOf` puts a row in a named group instead of its project |
+| `roster-groups-core.ts` | Pure project grouping over an already-ordered roster; stable partition, groups A->Z by basename |
 
 ## For AI Agents
 

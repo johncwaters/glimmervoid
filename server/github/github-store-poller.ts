@@ -28,7 +28,7 @@ interface GithubStoreWatch {
 }
 
 interface GithubStoreDependencies {
-  github: Pick<PrGh, 'searchPrsLight' | 'prsLightByKey' | 'prDetails' | 'notificationsSince' | 'behindCounts' | 'reviewThreadsBatch' | 'rateLimitWaitMs'> & Partial<Pick<PrGh, 'sourceKind' | 'viewer' | 'listMergedPrs' | 'reviewCaseData' | 'compareCommits' | 'viewIssue'>>;
+  github: Pick<PrGh, 'searchPrsLight' | 'prsLightByKey' | 'prDetails' | 'notificationsSince' | 'behindCounts' | 'reviewThreadsBatch' | 'rateLimitWaitMs'> & Partial<Pick<PrGh, 'sourceKind' | 'viewer' | 'viewIssue'>>;
   now: () => number;
   isDashboardConnected: () => boolean;
   exclusive: SharedClock['exclusive'];
@@ -38,7 +38,7 @@ interface GithubStoreDependencies {
 
 type GithubStoreSnapshot = Pick<GithubPrsFrame, 'prs' | 'freshness'>;
 type GithubStoreReadMode = 'wait' | 'no-wait' | 'priority';
-export type GithubStoreRead<Value> = ({ isRateLimited: false; value: Value } | { isRateLimited: true; waitMs: number }) & { queueWaitMs?: number; readMs?: number };
+type GithubStoreRead<Value> = ({ isRateLimited: false; value: Value } | { isRateLimited: true; waitMs: number }) & { queueWaitMs?: number; readMs?: number };
 type GithubStorePollDue = 'by-timer' | GithubStorePoll;
 type WatchState = GithubStoreWatch & { nodes: readonly GithubPrLightSearchNode[]; returnedKeys: readonly string[]; returnedCount: number; totalCount: number; isComplete: boolean; isLoaded: boolean; lastMembershipPolledAt: number | null; membershipRevision: number };
 
@@ -510,22 +510,9 @@ export function createGithubStorePoller({ github, now, isDashboardConnected, exc
     }, null, () => viewerLogin !== null, mode, ['core']);
   }
 
-  function requestMergedPrs(repo: string, limit: number, mode: GithubStoreReadMode = 'wait'): Promise<GithubStoreRead<Awaited<ReturnType<PrGh['listMergedPrs']>>>> {
-    const fallback = { ok: false as const, reason: 'gh graphql search failed' };
-    return requestRead(() => github.listMergedPrs?.(repo, limit) ?? Promise.resolve(fallback), fallback, () => false, mode, ['graphql']);
-  }
-
-  function requestReviewCaseData(repo: string, numbers: readonly number[], mode: GithubStoreReadMode = 'wait'): Promise<GithubStoreRead<Awaited<ReturnType<PrGh['reviewCaseData']>>>> {
-    return requestRead(() => github.reviewCaseData?.(repo, numbers) ?? Promise.resolve(new Map()), new Map(), () => false, mode, ['graphql']);
-  }
-
-  function requestCompareCommits(repo: string, base: string, head: string, mode: GithubStoreReadMode = 'wait') {
-    return requestRead(() => github.compareCommits?.(repo, base, head) ?? Promise.resolve(null), null, () => false, mode, ['core']);
-  }
-
   return {
     events, registerWatch, unregisterWatch, setWatchedKeys, tick, requestRefresh, refreshWatches, getSnapshot, probeInputs, setCoveredProbes,
-    requestViewer, requestMergedPrs, requestReviewCaseData, requestCompareCommits,
+    requestViewer,
     rateLimitWaitMs: (nowMs: number, resources: readonly string[]) => github.rateLimitWaitMs(nowMs, resources),
     requestIssueView: (repo: string, number: number, mode: GithubStoreReadMode = 'wait') => requestRead(() => github.viewIssue?.(repo, number) ?? Promise.resolve(null), null, () => false, mode),
   };

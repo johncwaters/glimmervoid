@@ -14,21 +14,19 @@ import { STATES } from '../shared/states.ts';
 import { countAttentionByKind, jumpTargetCount, orderAttentionLine } from '../public/attention-core.ts';
 import { Session } from '../session/sessions.ts';
 
-test('a child session its parent owns and an arena contestant never notify the operator and tell the dashboard who attends them, while a plain session notifies', async () => {
+test('a child session its parent owns never notifies the operator and tells the dashboard who attends it, while a plain session notifies', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'glimmervoid-handled-notify-'));
   const configPath = path.join(directory, 'config.json');
   const previousConfigPath = process.env.GLIMMERVOID_CONFIG;
   process.env.GLIMMERVOID_CONFIG = configPath;
   const sessions: Session[] = [];
   let configStore: ReturnType<typeof createConfigStore> | null = null;
-  const raceId = '7f0c5a52-3f4e-4b55-9d7e-0c1d6b0b1a11';
   try {
     await writeFile(configPath, JSON.stringify({
       recordSignals: false,
       projects: [
         { id: 'plain-session', name: 'plain', path: directory },
         { id: 'owned-child', name: 'child', path: directory },
-        { id: 'arena-contestant', name: 'contestant', path: directory, raceId },
       ],
     }));
     configStore = createConfigStore();
@@ -47,8 +45,8 @@ test('a child session its parent owns and an arena contestant never notify the o
       attachSessionPrLink: () => {}, closeSessionDataClients: () => {},
       logger: { error: () => {}, log: () => {}, warn: () => {} },
     });
-    const [plainProject, childProject, contestantProject] = configStore.config.projects;
-    assert.ok(plainProject && childProject && contestantProject);
+    const [plainProject, childProject] = configStore.config.projects;
+    assert.ok(plainProject && childProject);
     const startWired = (session: Session) => {
       sessions.push(session);
       wire(session);
@@ -62,7 +60,6 @@ test('a child session its parent owns and an arena contestant never notify the o
     };
     startWired(makeSession(plainProject, configStore.config));
     startWired(makeSession(childProject, configStore.config, { parent: { sessionId: 'plain-session', box: null } }));
-    startWired(makeSession(contestantProject, configStore.config));
 
     assert.deepEqual([...new Set(triggered.map(({ id }) => id))], ['plain-session']);
     assert.deepEqual(triggered.map(({ category }) => category), ['waiting', 'complete', 'note']);
@@ -73,7 +70,6 @@ test('a child session its parent owns and an arena contestant never notify the o
     assert.deepEqual(ownersOnTheWire, [
       { snapshot: 'operator', card: 'operator' },
       { snapshot: 'parent', card: 'parent' },
-      { snapshot: 'race', card: 'race' },
     ]);
     const focusRows = sessions.map((session) => ({
       id: session.id,

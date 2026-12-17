@@ -11,7 +11,6 @@ import { isLinkUrlSafe } from './watcher-link.ts';
 import { AgentHomeKind, AgentSetup } from './agent-models.ts';
 import { AGENT_ID_RE, AGENT_ID_SHAPE_MESSAGE } from './agent-cli.ts';
 import { AgentAccountDefaults, AgentAccountId, AgentAccounts, AgentLocalAccountLabels, LaneAccounts } from './agent-accounts.ts';
-import { GitObjectSha, RaceId } from './race.ts';
 import type { BranchGcFileSettings as BranchGcFileSettingsSchema, WorktreeFileSettings } from './browser-config.ts';
 
 export {
@@ -99,11 +98,7 @@ export const ProjectConfig = z.object({
   agentSetup: AgentSetup.optional(),
   agentHome: AgentHomeKind.optional(),
   accountId: AgentAccountId.optional(),
-  raceId: RaceId.optional(),
-  startSha: GitObjectSha.optional(),
-  isStartPinned: z.boolean().optional(),
   parent: ParentLink.optional().catch(undefined),
-  isDoneMeansOff: z.boolean().optional(),
   snoozeCause: SnoozeCause.nullable().optional().catch(undefined),
   agentDoneLines: z.array(z.unknown()).transform(readablePersistedDoneLines).optional().catch(undefined),
 }).passthrough();

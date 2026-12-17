@@ -1,5 +1,4 @@
 {
-  "arena": ["public/arena/", "server/race/"],
   "radar": ["server/radar/", "public/radar/"],
   "usage": ["server/usage/", "public/usage/usage-store"],
   "celebration": ["public/animals/", "public/flying-animal", "public/nyan-", "public/merge-celebration"]
