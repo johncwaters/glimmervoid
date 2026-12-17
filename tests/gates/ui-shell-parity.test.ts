@@ -27,6 +27,7 @@ const SOLID_ONLY_CORES = new Set([
   'select',
   'switch',
   'tabs',
+  'tag',
 ]);
 
 const SOLID_SHELL_FILE_BY_CORE: Readonly<Record<string, string>> = {

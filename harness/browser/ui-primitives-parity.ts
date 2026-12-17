@@ -23,8 +23,6 @@ const MODULE_URLS = {
   checkbox: '/ui/checkbox.ts',
   checkboxSolid: '/ui/Checkbox.tsx',
   disclosureSolid: '/ui/Disclosure.tsx',
-  tag: '/ui/tag.ts',
-  tagSolid: '/ui/Tag.tsx',
   meterSolid: '/ui/Meter.tsx',
   sectionHeading: '/ui/section-heading.ts',
   sectionHeadingSolid: '/ui/SectionHeading.tsx',
@@ -55,8 +53,6 @@ interface LoadedParityModules {
   Checkbox: SolidComponentFn;
   Radio: SolidComponentFn;
   Disclosure: SolidComponentFn;
-  tag: (options: Record<string, unknown>) => HTMLSpanElement;
-  Tag: SolidComponentFn;
   Meter: SolidComponentFn;
   sectionHeading: (options: Record<string, unknown>) => { element: HTMLDivElement; setCount: (count: number | string | null) => void };
   SectionHeading: SolidComponentFn;
@@ -102,8 +98,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       checkboxMod,
       checkboxSolidMod,
       disclosureSolidMod,
-      tagMod,
-      tagSolidMod,
       meterSolidMod,
       sectionHeadingMod,
       sectionHeadingSolidMod,
@@ -120,8 +114,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       import(urls.checkbox),
       import(urls.checkboxSolid),
       import(urls.disclosureSolid),
-      import(urls.tag),
-      import(urls.tagSolid),
       import(urls.meterSolid),
       import(urls.sectionHeading),
       import(urls.sectionHeadingSolid),
@@ -149,8 +141,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       Checkbox: checkboxSolidMod.Checkbox,
       Radio: checkboxSolidMod.Radio,
       Disclosure: disclosureSolidMod.Disclosure,
-      tag: tagMod.tag,
-      Tag: tagSolidMod.Tag,
       Meter: meterSolidMod.Meter,
       sectionHeading: sectionHeadingMod.sectionHeading,
       SectionHeading: sectionHeadingSolidMod.SectionHeading,
@@ -327,16 +317,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         name: 'checkbox/radio-disabled',
         buildImperative: () => modules.radio({ label: 'Compact', name: 'density', value: 'compact', disabled: true }).element,
         renderSolid: () => modules.Radio({ label: 'Compact', name: 'density', value: 'compact', disabled: true }),
-      },
-      {
-        name: 'tag/default',
-        buildImperative: () => modules.tag({ text: 'Draft' }),
-        renderSolid: () => modules.Tag({ text: 'Draft' }),
-      },
-      {
-        name: 'tag/pill-warning',
-        buildImperative: () => modules.tag({ text: 'Stale', tone: 'warning', shape: 'pill' }),
-        renderSolid: () => modules.Tag({ text: 'Stale', tone: 'warning', shape: 'pill' }),
       },
       {
         name: 'section-heading/h2-with-count-hint-actions',
