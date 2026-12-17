@@ -11,6 +11,8 @@
 .display-grid[data-columns="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .display-heading { margin: 0; font-size: var(--type-body); font-weight: 700; color: var(--text-head); }
 .display-text { margin: 0; font-size: var(--type-body); color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
+.display-link { color: var(--accent); text-decoration: none; border-radius: 2px; }
+@media (hover: hover) { .display-link:hover { text-decoration: underline; } }
 .display-text[data-muted] { color: var(--text-muted); font-size: var(--type-meta); }
 .display-badge { display: flex; }
 .display-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; column-gap: 8px; font-size: var(--type-meta); }

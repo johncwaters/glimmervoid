@@ -232,7 +232,7 @@ const EXPLAIN_ELEMENTS = {
   fixes: { type: 'tabs', labels: ['First fix', 'Second fix'], children: ['fix', 'second-fix'] },
   fix: { type: 'diff', patch: 'diff --git a/src/invoice.js b/src/invoice.js\n--- a/src/invoice.js\n+++ b/src/invoice.js\n@@ -41,6 +41,6 @@\n export function invoiceTotal(rows, rate) {\n   const subtotal = sumOf(rows);\n-  const tax = roundCents(subtotal * rate);\n+  const tax = subtotal * rate;\n\n   return roundCents(subtotal + tax);\n }\n' },
   'second-fix': { type: 'diff', patch: 'diff --git a/src/tax.js b/src/tax.js\n--- a/src/tax.js\n+++ b/src/tax.js\n@@ -1 +1,2 @@\n-export const RATE = 0.08;\n+export const RATE = 0.0825;\n+export const REGION = "TX";\n' },
-  layout: { type: 'tree', nodes: [{ label: 'shared', depth: 0 }, { label: 'contracts', depth: 1 }, { label: 'session-displays.ts', depth: 2, note: 'the catalog', tone: 'good', detail: 'Zod schemas every agent reads' }, { label: 'public', depth: 0 }] },
+  layout: { type: 'tree', nodes: [{ label: 'shared', depth: 0 }, { label: 'contracts', depth: 1 }, { label: 'session-displays.ts', depth: 2, note: 'the catalog', tone: 'good', detail: 'Zod schemas every agent reads, see https://zod.dev/api.' }, { label: 'public', depth: 0 }] },
   release: { type: 'timeline', events: [{ when: '12:21', label: 'Pushed' }, { when: '12:37', label: 'CI cancelled', tone: 'bad', detail: 'No macOS runner within 15 minutes' }, { when: '13:19', label: 'Published', tone: 'good' }] },
 };
 const IMAGE_ELEMENTS = {

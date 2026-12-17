@@ -1,6 +1,8 @@
 import type { SessionDoc } from '#shared/contracts/session.ts';
 import type { DisplayElement, DisplayTone, SessionDisplay } from '#shared/contracts/session-displays.ts';
 import { flowRanksOf } from '#shared/contracts/session-displays.ts';
+import { normalizedHttpUrl } from '#shared/http-url.ts';
+import { findUrls } from '#shared/link-detect-core.ts';
 
 type DisplayPaneItem =
   | { kind: 'display'; key: string; at: number; display: SessionDisplay }
@@ -13,6 +15,22 @@ export const LINE_CHART_WIDTH = 100;
 export const LINE_CHART_HEIGHT = 40;
 
 const TAG_TONE_BY_DISPLAY_TONE = { good: 'accent', warn: 'warning', bad: 'failed', neutral: 'neutral' } as const satisfies Record<DisplayTone, string>;
+
+export type TextRun = { kind: 'text'; text: string } | { kind: 'link'; text: string; href: string };
+
+export function textRunsOf(text: string): TextRun[] {
+  const runs: TextRun[] = [];
+  let textStart = 0;
+  for (const found of findUrls(text)) {
+    const href = normalizedHttpUrl(found.url);
+    if (href === null) continue;
+    if (found.start > textStart) runs.push({ kind: 'text', text: text.slice(textStart, found.start) });
+    runs.push({ kind: 'link', text: found.url, href });
+    textStart = found.end;
+  }
+  if (textStart < text.length) runs.push({ kind: 'text', text: text.slice(textStart) });
+  return runs;
+}
 
 export function displayCellText(cell: string | number): string {
   return typeof cell === 'number' ? NUMBER_FORMAT.format(cell) : cell;

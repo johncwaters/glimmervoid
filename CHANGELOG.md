@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Clickable links in the Display pane.** A web address an agent shows in a Display pane text, table cell, callout or detail now opens in a new tab when clicked.
 - **Skip pairing links on Tailscale.** Set `remote.trustTailscaleLogin` to `true` next to `remote.ownerLogin`, and opening the dashboard as that Tailscale login pairs the device on the spot. It applies only while `tailscale serve` (HTTP mode) is what reaches Glimmervoid's remote port, checked every minute; otherwise pairing works as before.
 - **Pair a phone from Settings.** Settings > Server > Pair a phone makes a one-time pairing link and shows it as a QR code: scan it with the phone camera, or copy the link, and the phone opens the dashboard with no terminal. It needs `remote.publicHost` set to the address your HTTPS proxy (such as Tailscale) serves; without it, the row says so.
 
