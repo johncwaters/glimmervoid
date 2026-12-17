@@ -22,8 +22,6 @@ const MODULE_URLS = {
   textInputSolid: '/ui/TextInput.tsx',
   checkbox: '/ui/checkbox.ts',
   checkboxSolid: '/ui/Checkbox.tsx',
-  select: '/ui/select.ts',
-  selectSolid: '/ui/Select.tsx',
   disclosureSolid: '/ui/Disclosure.tsx',
   tag: '/ui/tag.ts',
   tagSolid: '/ui/Tag.tsx',
@@ -56,8 +54,6 @@ interface LoadedParityModules {
   radio: (options: Record<string, unknown>) => { element: HTMLLabelElement; input: HTMLInputElement };
   Checkbox: SolidComponentFn;
   Radio: SolidComponentFn;
-  select: (options: Record<string, unknown>) => { element: HTMLSelectElement; setOptions: (options: readonly unknown[]) => void };
-  Select: SolidComponentFn;
   Disclosure: SolidComponentFn;
   tag: (options: Record<string, unknown>) => HTMLSpanElement;
   Tag: SolidComponentFn;
@@ -105,8 +101,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       textInputSolidMod,
       checkboxMod,
       checkboxSolidMod,
-      selectMod,
-      selectSolidMod,
       disclosureSolidMod,
       tagMod,
       tagSolidMod,
@@ -125,8 +119,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       import(urls.textInputSolid),
       import(urls.checkbox),
       import(urls.checkboxSolid),
-      import(urls.select),
-      import(urls.selectSolid),
       import(urls.disclosureSolid),
       import(urls.tag),
       import(urls.tagSolid),
@@ -156,8 +148,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       radio: checkboxMod.radio,
       Checkbox: checkboxSolidMod.Checkbox,
       Radio: checkboxSolidMod.Radio,
-      select: selectMod.select,
-      Select: selectSolidMod.Select,
       Disclosure: disclosureSolidMod.Disclosure,
       tag: tagMod.tag,
       Tag: tagSolidMod.Tag,
@@ -337,40 +327,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         name: 'checkbox/radio-disabled',
         buildImperative: () => modules.radio({ label: 'Compact', name: 'density', value: 'compact', disabled: true }).element,
         renderSolid: () => modules.Radio({ label: 'Compact', name: 'density', value: 'compact', disabled: true }),
-      },
-      {
-        name: 'select/selected-small',
-        buildImperative: () => modules.select({
-          options: [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }],
-          value: 'b',
-          size: 'small',
-          id: 'mode-sel',
-          label: 'Mode',
-        }).element,
-        renderSolid: () => modules.Select({
-          options: [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }],
-          value: 'b',
-          size: 'small',
-          id: 'mode-sel',
-          label: 'Mode',
-        }),
-      },
-      {
-        name: 'select/missing-blank-disabled',
-        buildImperative: () => modules.select({
-          options: [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }],
-          value: 'missing',
-          missingValue: 'blank',
-          labelledBy: 'mode-lbl',
-          disabled: true,
-        }).element,
-        renderSolid: () => modules.Select({
-          options: [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }],
-          value: 'missing',
-          missingValue: 'blank',
-          labelledBy: 'mode-lbl',
-          disabled: true,
-        }),
       },
       {
         name: 'tag/default',

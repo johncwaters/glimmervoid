@@ -24,6 +24,7 @@ const SOLID_ONLY_CORES = new Set([
   'notice',
   'popup-menu',
   'segmented',
+  'select',
   'switch',
   'tabs',
 ]);
