@@ -496,7 +496,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
 
   async function removeSession(msg: ClientMessageOf<'remove-session'>): Promise<SessionRemoval> {
     const sess = findSession(msg);
-    if (!sess) return { ok: false, error: 'Session not found' };
+    if (!sess) return { ok: true };
     const isDiscardingWork = msg.discardWork === true;
     const isDiscardingWorkspaceWork = isDiscardingWork && await sess.hasWorkspaceMembers();
     if (isDiscardingWorkspaceWork) sess.killSession();
