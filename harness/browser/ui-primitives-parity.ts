@@ -30,8 +30,6 @@ const MODULE_URLS = {
   tag: '/ui/tag.ts',
   tagSolid: '/ui/Tag.tsx',
   meterSolid: '/ui/Meter.tsx',
-  emptyState: '/ui/empty-state.ts',
-  emptyStateSolid: '/ui/EmptyState.tsx',
   sectionHeading: '/ui/section-heading.ts',
   sectionHeadingSolid: '/ui/SectionHeading.tsx',
   noticeSolid: '/ui/Notice.tsx',
@@ -68,8 +66,6 @@ interface LoadedParityModules {
   tag: (options: Record<string, unknown>) => HTMLSpanElement;
   Tag: SolidComponentFn;
   Meter: SolidComponentFn;
-  emptyState: (options: Record<string, unknown>) => HTMLElement;
-  EmptyState: SolidComponentFn;
   sectionHeading: (options: Record<string, unknown>) => { element: HTMLDivElement; setCount: (count: number | string | null) => void };
   SectionHeading: SolidComponentFn;
   Notice: SolidComponentFn;
@@ -121,8 +117,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       tagMod,
       tagSolidMod,
       meterSolidMod,
-      emptyStateMod,
-      emptyStateSolidMod,
       sectionHeadingMod,
       sectionHeadingSolidMod,
       noticeSolidMod,
@@ -145,8 +139,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       import(urls.tag),
       import(urls.tagSolid),
       import(urls.meterSolid),
-      import(urls.emptyState),
-      import(urls.emptyStateSolid),
       import(urls.sectionHeading),
       import(urls.sectionHeadingSolid),
       import(urls.noticeSolid),
@@ -180,8 +172,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       tag: tagMod.tag,
       Tag: tagSolidMod.Tag,
       Meter: meterSolidMod.Meter,
-      emptyState: emptyStateMod.emptyState,
-      EmptyState: emptyStateSolidMod.EmptyState,
       sectionHeading: sectionHeadingMod.sectionHeading,
       SectionHeading: sectionHeadingSolidMod.SectionHeading,
       Notice: noticeSolidMod.Notice,
@@ -430,26 +420,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         name: 'tag/pill-warning',
         buildImperative: () => modules.tag({ text: 'Stale', tone: 'warning', shape: 'pill' }),
         renderSolid: () => modules.Tag({ text: 'Stale', tone: 'warning', shape: 'pill' }),
-      },
-      {
-        name: 'empty-state/text-only',
-        buildImperative: () => modules.emptyState({ text: 'No sessions yet.' }),
-        renderSolid: () => modules.EmptyState({ text: 'No sessions yet.' }),
-      },
-      {
-        name: 'empty-state/boxed-with-action',
-        buildImperative: () => modules.emptyState({
-          title: 'Nothing running',
-          text: 'Start a session to begin.',
-          variant: 'boxed',
-          actions: [modules.button({ variant: 'primary', label: 'New session' })],
-        }),
-        renderSolid: () => modules.EmptyState({
-          title: 'Nothing running',
-          text: 'Start a session to begin.',
-          variant: 'boxed',
-          actions: [modules.button({ variant: 'primary', label: 'New session' })],
-        }),
       },
       {
         name: 'section-heading/h2-with-count-hint-actions',

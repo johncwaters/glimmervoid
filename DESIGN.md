@@ -201,9 +201,9 @@ A boolean setting that takes effect at once is the Solid `Switch` from `public/u
 - **Internal padding:** 20px to 28px on large panels; the session-card header and terminal pane carry their own rhythm.
 
 ### Empty State
-Every "nothing here yet" placeholder is `emptyState()` from `public/ui/empty-state.ts` (look in `public/ui/empty-state.css`): mono `--type-meta` in `--text-muted`, held to a 78ch measure, with an optional bold Paper `title` above the text and optional `actions` (buttons, chips) in a wrapping row below it, each 8px apart. It says what is missing and the one way to fill it; it is never a loading or failure message.
+Every "nothing here yet" placeholder is the Solid `EmptyState` from `public/ui/EmptyState.tsx` (look in `public/ui/empty-state.css`): mono `--type-meta` in `--text-muted`, held to a 78ch measure, with an optional bold Paper `title` above the text and optional `actions` (buttons, chips) in a wrapping row below it, each 8px apart. It says what is missing and the one way to fill it; it is never a loading or failure message.
 - **Variants:** inline (the default, one muted line in the flow of a panel), boxed (a 1px dashed Rule box with 16px 12px padding, for a list or canvas that has nothing yet), centered (centered in its region in Ash, with 24px padding and a 44ch measure, for a pane whose whole job is the missing thing).
-- **Layout belongs to the parent:** `emptyState()` takes no class, so a caller adds its own placement class for padding or grid position.
+- **Layout belongs to the parent:** `EmptyState` takes no class, so a caller wraps or places it from the container.
 
 ### Navigation
 - **View keys:** the primary views are a row of cassette deck keys (`public/cassette-keys/CassetteKeys.tsx`), under the logo on the session rail and along the bottom of the phone. One key is always pushed in and stays down, so the keys name the view on screen without a title bar. A key travels down under the pointer and locks a little above the bottom of its travel; the pushed-in key lights like a clear key with a lamp under it: a lavender wash through its cap, a lavender rim and a brighter front lip, all flat fills, never a glow. On the minimized rail each key is a separate rounded square as wide as the rows below it. The row has no box around it and the gap above a pushed-in key is the color of what it sits on, so it reads as part of the surface. A small steady lamp shows when a view has something new; it never pulses, because a lamp that animates for minutes reads as noise.
@@ -268,7 +268,7 @@ Process (motion, inline feedback, failure and empty states) comes from the `desi
 
 | Situation | Pattern |
 |---|---|
-| Empty panel | `emptyState()` (`public/ui/empty-state.ts`); the remaining panels' own `*-empty` classes converge on it |
+| Empty panel | `EmptyState` (`public/ui/EmptyState.tsx`); the remaining panels' own `*-empty` classes converge on it |
 | Error inside a dialog or form | `.dialog-error`, or `settings-view-field-error` on a field, beside the cause |
 | Error with no local home | an inline line in the panel or card that owns the failed work |
 | Limit or budget | `.usage-warning` with the count and the reset time |

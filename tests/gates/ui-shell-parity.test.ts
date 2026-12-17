@@ -16,6 +16,7 @@ const SOLID_ONLY_CORES = new Set([
   'copy-button',
   'dialog',
   'disclosure',
+  'empty-state',
   'keycap',
   'listbox',
   'meter',
