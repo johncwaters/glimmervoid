@@ -10,7 +10,7 @@ interface SwitchSessionAccountInput {
   accountId: string | null;
 }
 
-export function switchAccountFailureText(errorText: string, refusedReply: ServerMessage | null): string {
+function switchAccountFailureText(errorText: string, refusedReply: ServerMessage | null): string {
   if (errorText === ANSWER_UNKNOWN_TEXT) return errorText;
   if (!refusedReply) return `Could not switch the account: ${errorText}`;
   if (refusedReply.type !== 'switch-session-account-result') return 'Unexpected reply';

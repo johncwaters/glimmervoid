@@ -19,10 +19,12 @@ import {
 import type { MenuItemTone, MenuKeyIntent, MenuOpeningRow } from './popup-menu-core.ts';
 
 interface ActionMenuItem {
+  key?: string;
   label: string;
   action: string;
   tone?: MenuItemTone;
   checked?: boolean;
+  isRadio?: boolean;
   opensDialog?: boolean;
   separatorBefore?: boolean;
   onSelect: () => void;
@@ -75,6 +77,11 @@ function OpenMenuSurface(props: OpenMenuSurfaceProps): JSX.Element {
       {props.children}
     </div>
   );
+}
+
+function checkableRoleOf(item: ActionMenuItem): 'menuitem' | 'menuitemcheckbox' | 'menuitemradio' {
+  if (item.checked === undefined) return 'menuitem';
+  return item.isRadio ? 'menuitemradio' : 'menuitemcheckbox';
 }
 
 export function ActionMenu(props: ActionMenuProps): JSX.Element {
@@ -256,13 +263,13 @@ export function ActionMenu(props: ActionMenuProps): JSX.Element {
           onFocusOut={handleMenuFocusOut}
           onToggle={handleMenuToggle}
         >
-          <For each={props.items} keyed={(item) => item.action}>
+          <For each={props.items} keyed={(item) => item.key ?? item.action}>
             {(item) => {
               const row = createMemo(() => menuItemDescriptor({
                 label: item().label,
                 className: props.itemClass,
                 tone: item().tone,
-                role: item().checked === undefined ? 'menuitem' : 'menuitemcheckbox',
+                role: checkableRoleOf(item()),
                 checked: item().checked,
               }));
               return (

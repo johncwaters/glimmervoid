@@ -3,14 +3,12 @@ import { STATES } from '#shared/states.ts';
 import { setSelectedId } from '../review/selection.ts';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-import { openSwitchAccountDialog } from './card-account.ts';
 import type { CardOptions } from './card-options-core.ts';
 import { findSessionUi } from './card-registry.ts';
 import { beginRename, beginTitleEdit } from './card-titles.ts';
 import { runSessionMenuAction, sessionMenuEntriesOf } from './session-menu.ts';
 import { nextWakeTextOf, openSessionWakes } from './session-wakes.ts';
 import { AgentMark } from './AgentMark.tsx';
-import { mountSessionAccount } from './SessionAccount.tsx';
 import { mountSessionMenu } from './SessionMenu.tsx';
 import { mountSessionName } from './SessionName.tsx';
 import { mountTaskTitle } from './TaskTitle.tsx';
@@ -24,7 +22,6 @@ interface SessionCardRefs {
   titleHost: HTMLSpanElement;
   tags: HTMLDivElement;
   wakeChipSlot: HTMLSpanElement;
-  accountSlot: HTMLSpanElement;
   actions: HTMLDivElement;
   termWrap: HTMLDivElement;
 }
@@ -71,7 +68,6 @@ function SessionCard(props: {
         <span class="session-ownership" hidden={props.ownershipText === null}>{props.ownershipText ?? ''}</span>
         <div class="session-card-tags" ref={(element) => { props.refs.tags = element; }}>
           <span class="session-wake-chip-slot" data-wake-chip-for={props.sessionId} ref={(element) => { props.refs.wakeChipSlot = element; }} />
-          <span class="session-account-slot" ref={(element) => { props.refs.accountSlot = element; }} />
         </div>
         <div class="session-actions" ref={(element) => { props.refs.actions = element; }} />
       </div>
@@ -118,19 +114,17 @@ export function buildCardDOM(sessionId: string, sessionName: string, initialStat
   });
   const menu = mountSessionMenu(mounted.actions, {
     readEntries: () => sessionMenuEntriesOf(sessionId),
-    run: (action) => runSessionMenuAction(sessionId, action),
+    run: (entry) => runSessionMenuAction(sessionId, entry),
   });
   const closeWakeChip = mountWakeChip(mounted.wakeChipSlot, {
     readNextWakeText: () => nextWakeTextOf(sessionId),
     openWakes: () => openSessionWakes(sessionId),
   });
-  const account = mountSessionAccount(mounted.accountSlot, () => openSwitchAccountDialog(sessionId));
 
   const closeHeaderIslands = () => {
     nameField.close();
     titleField.close();
     closeWakeChip();
-    account.unmount();
     menu.unmount();
     disposeCard();
   };
@@ -141,7 +135,6 @@ export function buildCardDOM(sessionId: string, sessionName: string, initialStat
     nameField,
     titleField,
     menu,
-    account,
     closeHeaderIslands,
     tags: mounted.tags,
     termWrap: mounted.termWrap,

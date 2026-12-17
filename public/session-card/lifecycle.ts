@@ -24,7 +24,6 @@ import { currentTerminalFontFamily } from '../mono-font.ts';
 import { applyTerminalFontFamily } from '../mono-font-core.ts';
 import { closeCardLines } from './card-problems.ts';
 import { cancelWatchedCompletionDismiss, holdThenDismissWatchedCompletion, isCompletionWatchedAt } from './watched-completion.ts';
-import { paintSessionAccount } from './card-account.ts';
 import { clock } from '#shared/clock.ts';
 
 const asText = (value: unknown) => (value == null ? '' : String(value));
@@ -101,7 +100,6 @@ export function createSessionCard(sessionId: unknown, cardName: unknown, initial
     workElapsedMs: typeof options.workElapsedMs === 'number' && Number.isFinite(options.workElapsedMs) && options.workElapsedMs >= 0 ? options.workElapsedMs : 0,
     workSince: typeof options.workSince === 'number' && Number.isFinite(options.workSince) ? options.workSince : null,
     menu: dom.menu,
-    account: dom.account,
     termWrap: dom.termWrap,
     tags: dom.tags,
     debugOverlay: null,
@@ -139,7 +137,6 @@ export function setSessionAgent(sessionId: unknown, agent: unknown, hasTerminal:
   ui.hasTerminal = hasTerminal !== false;
   if (!ui.hasTerminal) closeDataWs(ui, sessionIdOf(sessionId));
   paintCardAgentMark(ui.card, ui.agent);
-  paintSessionAccount(ui);
   ui.menu.refresh();
   noteSessionCardsChanged();
 }

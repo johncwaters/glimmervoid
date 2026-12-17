@@ -14,7 +14,7 @@
     margin: 0;
   }
 
-  .popup-menu-item[role='menuitemcheckbox']::after {
+  .popup-menu-item:is([role='menuitemcheckbox'], [role='menuitemradio'])::after {
     width: 4px;
     margin-left: auto;
   }
@@ -98,7 +98,7 @@
     color: var(--text-head);
   }
 
-  .popup-menu-item[role='menuitemcheckbox']::after {
+  .popup-menu-item:is([role='menuitemcheckbox'], [role='menuitemradio'])::after {
     content: '';
     height: 8px;
     border: solid transparent;
@@ -106,7 +106,7 @@
     transform: translateY(-1px) rotate(45deg);
   }
 
-  .popup-menu-item[role='menuitemcheckbox'][aria-checked='true']::after {
+  .popup-menu-item:is([role='menuitemcheckbox'], [role='menuitemradio'])[aria-checked='true']::after {
     border-color: var(--accent);
   }
 }
