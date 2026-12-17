@@ -20,8 +20,6 @@ const MODULE_URLS = {
   buttonSolid: '/ui/Button.tsx',
   textInput: '/ui/text-input.ts',
   textInputSolid: '/ui/TextInput.tsx',
-  field: '/ui/field.ts',
-  fieldSolid: '/ui/Field.tsx',
   checkbox: '/ui/checkbox.ts',
   checkboxSolid: '/ui/Checkbox.tsx',
   select: '/ui/select.ts',
@@ -54,8 +52,6 @@ interface LoadedParityModules {
   textArea: (options?: Record<string, unknown>) => HTMLTextAreaElement;
   TextInput: SolidComponentFn;
   TextArea: SolidComponentFn;
-  field: (options: Record<string, unknown>) => { element: HTMLElement; setError: (text: string) => void; setHint: (text: string) => void };
-  Field: SolidComponentFn;
   checkbox: (options: Record<string, unknown>) => { element: HTMLLabelElement; input: HTMLInputElement };
   radio: (options: Record<string, unknown>) => { element: HTMLLabelElement; input: HTMLInputElement };
   Checkbox: SolidComponentFn;
@@ -107,8 +103,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       buttonSolidMod,
       textInputMod,
       textInputSolidMod,
-      fieldMod,
-      fieldSolidMod,
       checkboxMod,
       checkboxSolidMod,
       selectMod,
@@ -129,8 +123,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       import(urls.buttonSolid),
       import(urls.textInput),
       import(urls.textInputSolid),
-      import(urls.field),
-      import(urls.fieldSolid),
       import(urls.checkbox),
       import(urls.checkboxSolid),
       import(urls.select),
@@ -160,8 +152,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       textArea: textInputMod.textArea,
       TextInput: textInputSolidMod.TextInput,
       TextArea: textInputSolidMod.TextArea,
-      field: fieldMod.field,
-      Field: fieldSolidMod.Field,
       checkbox: checkboxMod.checkbox,
       radio: checkboxMod.radio,
       Checkbox: checkboxSolidMod.Checkbox,
@@ -337,35 +327,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         name: 'text-input/textarea',
         buildImperative: () => modules.textArea({ rows: 5, value: 'notes', placeholder: 'Write', labelledBy: 'notes-lbl' }),
         renderSolid: () => modules.TextArea({ rows: 5, value: 'notes', placeholder: 'Write', labelledBy: 'notes-lbl' }),
-      },
-      {
-        name: 'field/labelable-with-error',
-        buildImperative: () => {
-          const input = modules.textInput({ placeholder: 'Name' });
-          const created = modules.field({ label: 'Project', control: input, hint: 'Short name', layout: 'inline' });
-          created.setError('Required');
-          return created.element;
-        },
-        renderSolid: () => modules.Field({
-          label: 'Project',
-          control: modules.textInput({ placeholder: 'Name' }),
-          hint: 'Short name',
-          error: 'Required',
-          layout: 'inline',
-        }),
-      },
-      {
-        name: 'field/non-labelable-group',
-        buildImperative: () => {
-          const box = document.createElement('div');
-          box.textContent = 'Custom';
-          return modules.field({ label: 'Mode', control: box, layout: 'grid' }).element;
-        },
-        renderSolid: () => {
-          const box = document.createElement('div');
-          box.textContent = 'Custom';
-          return modules.Field({ label: 'Mode', control: box, layout: 'grid' });
-        },
       },
       {
         name: 'checkbox/checked-with-hint',

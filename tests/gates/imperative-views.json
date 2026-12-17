@@ -2,7 +2,6 @@
   "public/chart-readout.ts",
   "public/ui/button.ts",
   "public/ui/checkbox.ts",
-  "public/ui/field.ts",
   "public/ui/pressable.ts",
   "public/ui/section-heading.ts",
   "public/ui/select.ts",
