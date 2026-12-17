@@ -5,6 +5,7 @@ import handModelUrl from './gesture_recognizer.task?url';
 import type { CameraReading } from './gesture-types.ts';
 import { readHandShape } from './hand-shape-core.ts';
 
+const MIN_HANDEDNESS_CONFIDENCE = 0.85;
 const MIN_HAND_PRESENCE_CONFIDENCE = 0.8;
 
 export interface CameraFrame {
@@ -24,11 +25,15 @@ function reportFailure(error: unknown) {
 
 function readHands(recognizer: GestureRecognizer, { image, atMs }: CameraFrame): CameraReading {
   const startedAtMs = performance.now();
-  const { landmarks, worldLandmarks } = recognizer.recognizeForVideo(image, atMs);
+  const { landmarks, worldLandmarks, handedness } = recognizer.recognizeForVideo(image, atMs);
   const { width: frameWidth, height: frameHeight } = image;
   const hands = landmarks.flatMap((screen, index) => {
     const world = worldLandmarks[index];
-    return world ? [readHandShape({ screen, world, frameWidth, frameHeight })] : [];
+    if (!world) return [];
+    const side = handedness[index]?.[0];
+    const hand = readHandShape({ screen, world, frameWidth, frameHeight });
+    if (side && side.score >= MIN_HANDEDNESS_CONFIDENCE) hand.handedness = side.categoryName;
+    return [hand];
   });
   return { hands, atMs, readMs: performance.now() - startedAtMs, frameWidth, frameHeight };
 }

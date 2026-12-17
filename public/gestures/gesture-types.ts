@@ -22,6 +22,7 @@ export interface PicturePoint {
 }
 
 export interface HandSighting {
+  handedness?: string;
   measures: HandMeasures;
   points: readonly PicturePoint[];
   pose: Pose | null;

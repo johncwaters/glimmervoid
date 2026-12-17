@@ -45,11 +45,21 @@ export function palmSpeedOf(trail: readonly SizedPoint[]): number {
   return latest && before ? speedBetween(before, latest) : 0;
 }
 
-function isStillThrough(trail: readonly SizedPoint[], endIndex: number, stillMs: number): boolean {
+function isStillThrough(trail: readonly SizedPoint[], endIndex: number, stillMs: number, allowShorter = false): boolean {
   const end = trail[endIndex];
-  const firstIndex = trail.findIndex((point) => end.atMs - point.atMs <= stillMs);
-  if (firstIndex <= 0 || end.atMs - trail[firstIndex - 1].atMs < stillMs) return false;
-  return trail.slice(firstIndex - 1, endIndex + 1).every((point, index, stretch) => index === 0 || speedBetween(stretch[index - 1], point) < STILL_PALM_WIDTHS_PER_SECOND);
+  const start = trail.findLastIndex((point) => end.atMs - point.atMs >= stillMs);
+  if (start < 0 && !allowShorter) return false;
+  const firstIndex = Math.max(0, start);
+  const elapsedSeconds = (end.atMs - trail[firstIndex].atMs) / 1000;
+  const radius = end.palmWidth * STILL_PALM_WIDTHS_PER_SECOND * elapsedSeconds;
+  for (let i = firstIndex; i < endIndex; i++) {
+    if (Math.hypot(trail[i].x - end.x, trail[i].y - end.y) >= radius) return false;
+  }
+  return true;
+}
+
+export function isPalmStill(trail: readonly SizedPoint[]): boolean {
+  return trail.length > 0 && isStillThrough(trail, trail.length - 1, SPEED_SPAN_MS, true);
 }
 
 function lastStillIndexOf(trail: readonly SizedPoint[], stillMs: number): number {
@@ -66,18 +76,23 @@ function peakSpeedOf(stroke: readonly SizedPoint[]): number {
   }, 0);
 }
 
+function hasFlickTravel(start: SizedPoint, end: SizedPoint, rule: FlickRule): boolean {
+  const travelX = (end.x - start.x) / end.palmWidth;
+  const travelY = (end.y - start.y) / end.palmWidth;
+  const travel = Math.hypot(travelX, travelY);
+  return travel >= rule.travelPalmWidths && (travelX * rule.axisX + travelY * rule.axisY) / travel >= rule.minCosine;
+}
+
 function matchesRule(trail: readonly SizedPoint[], rule: FlickRule): boolean {
   const latest = trail.at(-1);
   const startIndex = lastStillIndexOf(trail, rule.stillBeforeMs);
   if (!latest || startIndex < 0) return false;
   const start = trail[startIndex];
-  const strokeMs = latest.atMs - trail[startIndex + 1].atMs;
+  const previous = trail.at(-2);
+  if (!previous || !hasFlickTravel(start, previous, rule) || !hasFlickTravel(start, latest, rule)) return false;
+  const strokeMs = previous.atMs - trail[startIndex + 1].atMs;
   if (strokeMs > FLICK_MAX_MS + (rule.mustStop ? STOP_WITHIN_MS : 0)) return false;
-  const travelX = (latest.x - start.x) / latest.palmWidth;
-  const travelY = (latest.y - start.y) / latest.palmWidth;
-  const travel = Math.hypot(travelX, travelY);
-  if (travel < rule.travelPalmWidths || (travelX * rule.axisX + travelY * rule.axisY) / travel < rule.minCosine) return false;
-  if (peakSpeedOf(trail.slice(startIndex)) < rule.peakPalmWidthsPerSecond) return false;
+  if (peakSpeedOf(trail.slice(startIndex, -1)) < rule.peakPalmWidthsPerSecond) return false;
   return !rule.mustStop || palmSpeedOf(trail) < STOPPED_PALM_WIDTHS_PER_SECOND;
 }
 

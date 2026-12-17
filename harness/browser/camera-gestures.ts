@@ -84,7 +84,8 @@ const FLICK_HIGH: HandPlace = { x: 0, y: -90, tiltDegrees: 0 };
 const FLICK_STILL_MS = 400;
 const HAND_OUT_OF_VIEW_MS = 150;
 const FLICK_STROKE_MS = 180;
-const LOST_STROKE_SPAN: [number, number] = [0.3, 0.7];
+const BLURRED_STROKE_MS = 250;
+const LOST_STROKE_SPAN: [number, number] = [0.5, 0.9];
 const LEANING_RIGHT: HandPlace = { x: -65, y: -35, tiltDegrees: 0 };
 const LEANING_DOWN: HandPlace = { x: 0, y: 70, tiltDegrees: 0 };
 const LEANING_LEFT: HandPlace = { x: 65, y: -35, tiltDegrees: 0 };
@@ -260,7 +261,7 @@ async function flickPalm(page: Page, from: HandPlace, to: HandPlace, isLostMidSt
         resolve();
       }, 10);
     });
-  }, { start: from, end: to, strokeMs: FLICK_STROKE_MS, lostSpan: isLostMidStroke ? LOST_STROKE_SPAN : null });
+  }, { start: from, end: to, strokeMs: isLostMidStroke ? BLURRED_STROKE_MS : FLICK_STROKE_MS, lostSpan: isLostMidStroke ? LOST_STROKE_SPAN : null });
 }
 
 async function verifyFlicks(page: Page, firstId: string, secondId: string, shotPrefix: string): Promise<void> {
@@ -387,9 +388,12 @@ async function verifyRecordedHands(): Promise<void> {
   const thumb = sightings.find((hand) => hand.pose === 'thumb-up');
   assert.ok(pinch && thumb);
   let state: GestureState = { ...GESTURES_OFF, phase: 'engaged' };
+  let shortcutCount = 0;
   function track(atMs: number, ...hands: HandSighting[]) {
     const reading = readingInUse(state, { hands, atMs, readMs: 0, frameWidth: 640, frameHeight: 480 });
-    state = advanceGesture(state, { kind: 'frame', reading, isBlocked: false, room: { above: 1, below: 1 }, waitingPrompt: null }).state;
+    const next = advanceGesture(state, { kind: 'frame', reading, isBlocked: false, room: { above: 1, below: 1 }, waitingPrompt: null });
+    state = next.state;
+    shortcutCount += next.effects.filter((effect) => effect.kind === 'shortcut').length;
     return reading.hand?.pose;
   }
   const at = (hand: HandSighting, centreX: number) => ({ ...hand, x: centreX, y: 240, handUnit: 48 });
@@ -404,6 +408,41 @@ async function verifyRecordedHands(): Promise<void> {
   assert.equal(track(150, at(thumb, 300), at(pinch, 200)), 'pinch', 'hands can stop short of crossing');
   state = approaching;
   assert.equal(track(150, at(thumb, 200), at(pinch, 300)), 'pinch', 'crossing hands keep control with the moving pinch');
+
+  const palm = { ...pinch, pose: 'palm' as const, palmWidth: 80 };
+  state = { ...GESTURES_OFF, phase: 'engaged' };
+  const drifting = [300, 300, 300, 300, 300, 280, 260, 240, 220, 60, 200];
+  for (const [i, x] of drifting.entries()) track(i * 50, at(palm, x));
+  assert.equal(shortcutCount, 0, 'one bad palm position cannot switch sessions');
+
+  state = { ...GESTURES_OFF, phase: 'engaged' };
+  for (const atMs of [0, 60, 120, 180]) track(atMs, at(palm, 454));
+  track(220, at(palm, 400));
+  track(280);
+  track(340, at(palm, 222));
+  track(400, at(palm, 194));
+  assert.equal(shortcutCount, 1, 'a fast flick survives a missing middle frame');
+
+  state = { ...GESTURES_OFF, phase: 'engaged' };
+  for (let i = 0; i < 16; i++) track(i * 33, at({ ...pinch, palmWidth: 80 }, 300 + 3 * (-1) ** i));
+  assert.equal(state.phase, 'grabbing', 'a pinch can settle through webcam wobble');
+
+  state = { ...GESTURES_OFF, phase: 'engaged' };
+  const left = { ...palm, handedness: 'Left' };
+  const right = { ...palm, handedness: 'Right' };
+  track(0, at(left, 100), at(right, 300));
+  track(50, at(right, 230), at(left, 170));
+  const near = state;
+  track(100, at(palm, 190), at(right, 210));
+  track(150, at(left, 170), at(right, 230));
+  assert.equal(state.handPlace?.x, 170, 'a missing label as palms reverse cannot transfer control');
+  state = near;
+  track(100, at(palm, 230), at(palm, 170));
+  assert.equal(state.handPlace?.x, 170, 'palms stopping short of a crossing retain control');
+  state = near;
+  track(100, at(right, 190), at(left, 210));
+  track(150, at(right, 140), at(left, 260));
+  assert.equal(state.handPlace?.x, 260, 'overlapping palms keep the original hand in control');
 
   state = { ...GESTURES_OFF, phase: 'engaged' };
   for (const atMs of [0, 100, 200, 700, 800]) track(atMs, pinch);

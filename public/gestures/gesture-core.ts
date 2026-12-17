@@ -3,7 +3,7 @@ import type { TerminalPromptAnswer } from '#shared/contracts/terminal-prompt.ts'
 import { holdWheel, isVoiceChoice, leanWheel, openOverWheel, questionOf, wheelAround } from './answer-wheel-core.ts';
 import type { WheelAim } from './answer-wheel-core.ts';
 import type { CameraReading, HandReading, HandSighting, PicturePoint, Pose, WaitingPrompt } from './gesture-types.ts';
-import { FLICK_TRAIL_MS, flickOf, palmSpeedOf } from './flick-core.ts';
+import { FLICK_TRAIL_MS, flickOf, isPalmStill, palmSpeedOf } from './flick-core.ts';
 import type { FlickDirection, SizedPoint } from './flick-core.ts';
 import { gripFrom, keepHolding, noteOpening, steadyPlaceOf, stepBackToSettledRow, withLatestPlace } from './grip-core.ts';
 import type { Grip, ListRoom, TrackedPoint } from './grip-core.ts';
@@ -27,6 +27,7 @@ const AFTER_GRIP_LOCKOUT_MS = 500;
 type GesturePhase = 'off' | 'starting' | 'idle' | 'engaged' | 'grabbing' | 'answering' | 'dictating' | 'failed';
 
 interface HandTrack extends TrackedPoint {
+  handedness?: string;
   pose: Pose | null;
   previous: TrackedPoint | null;
 }
@@ -140,7 +141,7 @@ function idleCandidatesOf(hands: readonly HandSighting[]): readonly HandSighting
 
 function trackHand(track: HandTrack | null, hand: HandSighting, atMs: number): HandTrack {
   const previous = track && atMs - track.atMs < TRACKING_GAP_MS ? placeOf(track, track.atMs) : null;
-  return { ...placeOf(hand, atMs), pose: hand.pose, previous };
+  return { ...placeOf(hand, atMs), pose: hand.pose, handedness: hand.handedness ?? (previous ? track?.handedness : undefined), previous };
 }
 
 function predictedPlace(track: HandTrack, atMs: number): TrackedPoint {
@@ -151,8 +152,12 @@ function predictedPlace(track: HandTrack, atMs: number): TrackedPoint {
   return { x: x + (x - previous.x) * framesAhead, y: y + (y - previous.y) * framesAhead, atMs };
 }
 
-function distanceSquared(hand: HandSighting, place: TrackedPoint): number {
+function distanceSquared(hand: PicturePoint, place: TrackedPoint): number {
   return (hand.x - place.x) ** 2 + (hand.y - place.y) ** 2;
+}
+
+function areOppositeHands(first: Pick<HandSighting, 'handedness'>, second: Pick<HandSighting, 'handedness'>): boolean {
+  return !!first.handedness && !!second.handedness && first.handedness !== second.handedness;
 }
 
 function controllingHand(state: GestureState, hands: readonly HandSighting[], atMs: number): HandSighting | null {
@@ -169,18 +174,29 @@ function controllingHand(state: GestureState, hands: readonly HandSighting[], at
   const other = predictedPlace(otherHandPlace, atMs);
   const isFirstPredicted = assignmentCost(active, other) <= assignmentCost(other, active);
   const isFirstNearest = assignmentCost(handPlace, otherHandPlace) <= assignmentCost(otherHandPlace, handPlace);
+  const isClose = distanceSquared(handPlace, otherHandPlace) <= (2 * first.palmWidth) ** 2;
+  if ((isClose || isFirstPredicted !== isFirstNearest) && areOppositeHands(handPlace, otherHandPlace)) {
+    if (first.handedness !== second?.handedness) {
+      if (first.handedness === handPlace.handedness || second?.handedness === otherHandPlace.handedness) return first;
+      return second ?? null;
+    }
+  }
   if (isFirstPredicted === isFirstNearest) return isFirstPredicted ? first : second ?? null;
   if (handPlace.pose !== otherHandPlace.pose && first.pose !== second?.pose) {
     if (first.pose === handPlace.pose && first.pose !== null) return first;
     if (first.pose === otherHandPlace.pose && first.pose !== null) return second ?? null;
     if (second && second.pose === handPlace.pose && second.pose !== null) return second;
   }
+  if (second && first.pose === second.pose && handPlace.pose === otherHandPlace.pose) {
+    const nearestCost = isFirstNearest ? assignmentCost(handPlace, otherHandPlace) : assignmentCost(otherHandPlace, handPlace);
+    if (nearestCost > (first.palmWidth / 4) ** 2) return isFirstPredicted ? first : second;
+  }
   return isFirstNearest ? first : second ?? null;
 }
 
 export function readingInUse(state: GestureState, { hands, ...frame }: CameraReading): HandReading {
   const hand = controllingHand(state, hands, frame.atMs);
-  const isSameHand = (sighting: HandSighting) => hand !== null && Math.hypot(sighting.x - hand.x, sighting.y - hand.y) <= hand.handUnit;
+  const isSameHand = (sighting: HandSighting) => hand !== null && !areOppositeHands(hand, sighting) && Math.hypot(sighting.x - hand.x, sighting.y - hand.y) <= hand.handUnit;
   return { ...frame, hand, otherHands: hands.filter((sighting) => !isSameHand(sighting)) };
 }
 
@@ -295,7 +311,7 @@ function withReading(state: GestureState, { hand, otherHands, atMs }: HandReadin
   const [otherHand] = otherHands;
   const flickTrail = withFlickTrail(atMs - state.lastFrameAtMs >= TRACKING_GAP_MS ? [] : state.flickTrail, hand, atMs);
   return {
-    ...withHeldPose(state, countedPoseOf(state, hand, atMs), atMs, palmSpeedOf(flickTrail) < HOLD_STILL_PALM_WIDTHS_PER_SECOND),
+    ...withHeldPose(state, countedPoseOf(state, hand, atMs), atMs, isPalmStill(flickTrail)),
     flickTrail,
     lastFrameAtMs: atMs,
     handLastSeenMs: hand ? atMs : state.handLastSeenMs,
