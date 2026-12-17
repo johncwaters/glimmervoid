@@ -63,15 +63,19 @@ const envProfile: AgentEnvProfile = { scrub: [], set: {} };
 
 const ACTION_REQUIRED_RE = /^\[\s*[.!]\s*\]\s*Action Required\b/;
 
-function classifyActionRequired(title: string, cwdBasename: string): string | null {
-  if (!ACTION_REQUIRED_RE.test(title)) return null;
-  return title.trimEnd().endsWith(cwdBasename) ? "awaiting-input" : "unknown";
+const TASK_PROJECT_SEPARATOR = " | ";
+
+function classifyAgainstCwdBasename(title: string, cwdBasename: string): string | null {
+  const trimmedTitle = title.trimEnd();
+  if (ACTION_REQUIRED_RE.test(title)) return trimmedTitle.endsWith(cwdBasename) ? "awaiting-input" : "unknown";
+  if (trimmedTitle.endsWith(`${TASK_PROJECT_SEPARATOR}${cwdBasename}`)) return "ready";
+  return null;
 }
 
 function classifyTitle(title: string, { cwdBasename = null }: { cwdBasename?: string | null } = {}): string {
   return classifyAgentTitle(title, { cwdBasename }, {
     isSpinnerChar: isBrailleChar,
-    classifyAgainstCwdBasename: classifyActionRequired,
+    classifyAgainstCwdBasename,
   });
 }
 

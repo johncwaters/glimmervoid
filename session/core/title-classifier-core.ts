@@ -38,11 +38,12 @@ function classifyAgentTitle(
   const trimmedTitle = title.trim();
   if (vocabulary.busyTitle && trimmedTitle === vocabulary.busyTitle) return "working";
   if (vocabulary.idleTitle && trimmedTitle === vocabulary.idleTitle) return "ready";
-  if (isPathLikeTitle(title)) return "ignore";
-  if (vocabulary.isSpinnerChar(firstCharOfTitle(title))) return "working";
-  if (!cwdBasename) return "ignore";
-  const cwdAwareClassification = vocabulary.classifyAgainstCwdBasename?.(title, cwdBasename) ?? null;
+  const isSpinnerTitle = vocabulary.isSpinnerChar(firstCharOfTitle(title));
+  const cwdAwareClassification = cwdBasename && !isSpinnerTitle ? vocabulary.classifyAgainstCwdBasename?.(title, cwdBasename) ?? null : null;
   if (cwdAwareClassification) return cwdAwareClassification;
+  if (isPathLikeTitle(title)) return "ignore";
+  if (isSpinnerTitle) return "working";
+  if (!cwdBasename) return "ignore";
   if (trimmedTitle === cwdBasename) return "ready";
   return "unknown";
 }

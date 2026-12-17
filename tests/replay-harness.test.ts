@@ -220,8 +220,8 @@ for (const [hooksReportPrompts, ptyInput, expectedTransitions] of [
   [false, '', [STATES.RUNNING, STATES.COMPLETE]],
   [true, '\r', [STATES.RUNNING, STATES.COMPLETE]],
   [true, '\x1b\r', [STATES.RUNNING, STATES.IDLE]],
-] as const) {
-  test(`codex title spin then truncated idle title settles to ${expectedTransitions[1]} when hooks report prompts is ${hooksReportPrompts} and pty input is ${JSON.stringify(ptyInput)}`, (t) => {
+] as const) for (const idleTitle of ['quiz-shorts-assets-KG...', 'Video stats review | quiz-shorts-assets-KG...', 'Review server/index.ts | quiz-shorts-assets-KG...']) {
+  test(`codex title spin then idle title ${JSON.stringify(idleTitle)} settles to ${expectedTransitions[1]} when hooks report prompts is ${hooksReportPrompts} and pty input is ${JSON.stringify(ptyInput)}`, (t) => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     const session = new Session({ id: 'codex-idle-spin', name: 'Video stats review', path: '/worktrees/quiz-shorts-assets-KGJc7E', agent: 'codex', statusConflictMs: 20, statusDedupMs: 10 });
     t.after(() => session.destroy());
@@ -237,12 +237,12 @@ for (const [hooksReportPrompts, ptyInput, expectedTransitions] of [
 
     session._titleSource.feed(`\x1b]0;${spinnerFrame} quiz-shorts-assets-KG...\x07`);
     t.mock.timers.tick(100);
-    session._titleSource.feed('\x1b]0;quiz-shorts-assets-KG...\x07');
+    session._titleSource.feed(`\x1b]0;${idleTitle}\x07`);
     t.mock.timers.tick(2000);
     t.mock.timers.tick(100);
 
     assert.deepEqual(transitions, expectedTransitions);
-    assert.notEqual(session.refinedTaskTitle, 'quiz-shorts-assets-KG...');
+    assert.notEqual(session.refinedTaskTitle, idleTitle);
   });
 }
 
