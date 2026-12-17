@@ -18,7 +18,6 @@ const MODULE_URLS = {
   pressableSolid: '/ui/Pressable.tsx',
   button: '/ui/button.ts',
   buttonSolid: '/ui/Button.tsx',
-  textInput: '/ui/text-input.ts',
   textInputSolid: '/ui/TextInput.tsx',
   checkbox: '/ui/checkbox.ts',
   checkboxSolid: '/ui/Checkbox.tsx',
@@ -44,8 +43,6 @@ interface LoadedParityModules {
   Button: SolidComponentFn;
   LinkButton: SolidComponentFn;
   OutlineIconButton: SolidComponentFn;
-  textInput: (options?: Record<string, unknown>) => HTMLInputElement;
-  textArea: (options?: Record<string, unknown>) => HTMLTextAreaElement;
   TextInput: SolidComponentFn;
   TextArea: SolidComponentFn;
   checkbox: (options: Record<string, unknown>) => { element: HTMLLabelElement; input: HTMLInputElement };
@@ -93,7 +90,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       pressableSolidMod,
       buttonMod,
       buttonSolidMod,
-      textInputMod,
       textInputSolidMod,
       checkboxMod,
       checkboxSolidMod,
@@ -109,7 +105,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       import(urls.pressableSolid),
       import(urls.button),
       import(urls.buttonSolid),
-      import(urls.textInput),
       import(urls.textInputSolid),
       import(urls.checkbox),
       import(urls.checkboxSolid),
@@ -132,8 +127,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       Button: buttonSolidMod.Button,
       LinkButton: buttonSolidMod.LinkButton,
       OutlineIconButton: buttonSolidMod.OutlineIconButton,
-      textInput: textInputMod.textInput,
-      textArea: textInputMod.textArea,
       TextInput: textInputSolidMod.TextInput,
       TextArea: textInputSolidMod.TextArea,
       checkbox: checkboxMod.checkbox,
@@ -294,21 +287,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         renderSolid: () => modules.OutlineIconButton({ label: 'Pin', icon: makeIcon(), states: ['idle', 'pressed'], shape: 'pill' }),
       },
       {
-        name: 'text-input/default',
-        buildImperative: () => modules.textInput({ id: 'host-in', value: 'localhost', placeholder: 'Host', label: 'Host name', size: 'small' }),
-        renderSolid: () => modules.TextInput({ id: 'host-in', value: 'localhost', placeholder: 'Host', label: 'Host name', size: 'small' }),
-      },
-      {
-        name: 'text-input/password',
-        buildImperative: () => modules.textInput({ type: 'password', value: 'secret', disabled: true, spellcheck: true }),
-        renderSolid: () => modules.TextInput({ type: 'password', value: 'secret', disabled: true, spellcheck: true }),
-      },
-      {
-        name: 'text-input/textarea',
-        buildImperative: () => modules.textArea({ rows: 5, value: 'notes', placeholder: 'Write', labelledBy: 'notes-lbl' }),
-        renderSolid: () => modules.TextArea({ rows: 5, value: 'notes', placeholder: 'Write', labelledBy: 'notes-lbl' }),
-      },
-      {
         name: 'checkbox/checked-with-hint',
         buildImperative: () => modules.checkbox({ label: 'Enable alerts', checked: true, hint: 'Browser notifications', accessibleName: 'Alerts toggle' }).element,
         renderSolid: () => modules.Checkbox({ label: 'Enable alerts', checked: true, hint: 'Browser notifications', accessibleName: 'Alerts toggle' }),
@@ -383,18 +361,54 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       if (docsLink.tagName !== 'A' || docsLink.getAttribute('target') !== '_blank' || docsLink.getAttribute('rel') !== 'noopener') {
         return `button/link: a link button opens in a new tab without the opener, got ${docsLink.outerHTML}`;
       }
+      const inspectMounted = <T extends Element>(render: () => unknown, selector: string, check: (element: T | null) => string | null): string | null => {
+        const host = document.createElement('div');
+        document.body.append(host);
+        let dispose: (() => void) | null = null;
+        try {
+          dispose = modules.mountIsland(host, () => render() as never);
+          return check(host.querySelector<T>(selector));
+        } finally {
+          dispose?.();
+          host.remove();
+        }
+      };
       const passwordManagerOptOut: Record<string, string> = { autocomplete: 'off', 'data-bwignore': '', 'data-1p-ignore': '', 'data-lpignore': 'true', 'data-form-type': 'other' };
-      const hostField = modules.textInput({ id: 'host-in', value: 'localhost', placeholder: 'Host', label: 'Host name', size: 'small' });
-      for (const [attributeName, expectedValue] of Object.entries(passwordManagerOptOut)) {
-        if (hostField.getAttribute(attributeName) !== expectedValue) return `text-input/default: password managers skip a plain text field (${attributeName}="${expectedValue}"), got ${hostField.outerHTML}`;
-      }
-      const secretField = modules.textInput({ type: 'password', value: 'secret', disabled: true, spellcheck: true });
-      if (secretField.getAttribute('autocomplete') !== 'off') return `text-input/password: expected autocomplete="off", got ${secretField.outerHTML}`;
-      for (const attributeName of Object.keys(passwordManagerOptOut).filter((name) => name.startsWith('data-'))) {
-        if (secretField.hasAttribute(attributeName)) return `text-input/password: password managers may fill a password field, but it carries ${attributeName}`;
-      }
-      const notesField = modules.textArea({ rows: 5, value: 'notes', placeholder: 'Write', labelledBy: 'notes-lbl' });
-      if (notesField.getAttribute('autocomplete') !== 'off') return `text-input/textarea: expected autocomplete="off", got ${notesField.outerHTML}`;
+      const hostFieldFailure = inspectMounted<HTMLInputElement>(
+        () => modules.TextInput({ id: 'host-in', value: 'localhost', placeholder: 'Host', label: 'Host name', size: 'small' }),
+        'input',
+        (hostField) => {
+          if (!hostField) return 'text-input/default: TextInput rendered no input element';
+          for (const [attributeName, expectedValue] of Object.entries(passwordManagerOptOut)) {
+            if (hostField.getAttribute(attributeName) !== expectedValue) return `text-input/default: password managers skip a plain text field (${attributeName}="${expectedValue}"), got ${hostField.outerHTML}`;
+          }
+          return null;
+        },
+      );
+      if (hostFieldFailure) return hostFieldFailure;
+      const secretFieldFailure = inspectMounted<HTMLInputElement>(
+        () => modules.TextInput({ type: 'password', value: 'secret', disabled: true, spellcheck: true }),
+        'input',
+        (secretField) => {
+          if (!secretField) return 'text-input/password: TextInput rendered no input element';
+          if (secretField.getAttribute('autocomplete') !== 'off') return `text-input/password: expected autocomplete="off", got ${secretField.outerHTML}`;
+          for (const attributeName of Object.keys(passwordManagerOptOut).filter((name) => name.startsWith('data-'))) {
+            if (secretField.hasAttribute(attributeName)) return `text-input/password: password managers may fill a password field, but it carries ${attributeName}`;
+          }
+          return null;
+        },
+      );
+      if (secretFieldFailure) return secretFieldFailure;
+      const notesFieldFailure = inspectMounted<HTMLTextAreaElement>(
+        () => modules.TextArea({ rows: 5, value: 'notes', placeholder: 'Write', labelledBy: 'notes-lbl' }),
+        'textarea',
+        (notesField) => {
+          if (!notesField) return 'text-input/textarea: TextArea rendered no textarea element';
+          if (notesField.getAttribute('autocomplete') !== 'off') return `text-input/textarea: expected autocomplete="off", got ${notesField.outerHTML}`;
+          return null;
+        },
+      );
+      if (notesFieldFailure) return notesFieldFailure;
       const meterHost = document.createElement('div');
       document.body.append(meterHost);
       let disposeMeter: (() => void) | null = null;
@@ -460,45 +474,34 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
     const textFieldKeydownCases = [
       {
         name: 'text-input/keydown',
-        buildImperative: () => modules.textInput({ value: 'draft', label: 'Rename' }),
         renderSolid: (onKeyDown: (event: KeyboardEvent) => void) => modules.TextInput({ value: 'draft', label: 'Rename', onKeyDown }),
       },
       {
         name: 'text-input/textarea-keydown',
-        buildImperative: () => modules.textArea({ value: 'notes', label: 'Notes' }),
         renderSolid: (onKeyDown: (event: KeyboardEvent) => void) => modules.TextArea({ value: 'notes', label: 'Notes', onKeyDown }),
       },
     ];
     for (const keydownCase of textFieldKeydownCases) {
-      const imperativeEntries: string[] = [];
       const solidEntries: string[] = [];
       const recordInto = (entries: string[]) => (event: Event) => {
         if (!(event instanceof KeyboardEvent)) return;
         entries.push(`${event.key}:${event.isComposing}:${event.shiftKey}`);
       };
-      let imperativeField: HTMLInputElement | HTMLTextAreaElement | null = null;
-      const failure = assertParity(
-        keydownCase.name,
-        () => {
-          const field = keydownCase.buildImperative();
-          field.addEventListener('keydown', recordInto(imperativeEntries));
-          imperativeField = field;
-          return field;
-        },
-        () => keydownCase.renderSolid(() => {}),
-      );
-      if (failure) return { ok: false, detail: failure };
       const solidHost = document.createElement('div');
       document.body.append(solidHost);
-      const dispose = modules.mountIsland(solidHost, () => keydownCase.renderSolid(recordInto(solidEntries)) as never);
-      const solidField = solidHost.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
-      const solidResult = solidField ? pressKeysOn(solidField, solidEntries) : [];
-      dispose();
-      solidHost.remove();
-      const imperativeResult = imperativeField ? pressKeysOn(imperativeField, imperativeEntries) : [];
+      let dispose: (() => void) | null = null;
+      let solidResult: string[] = [];
+      try {
+        dispose = modules.mountIsland(solidHost, () => keydownCase.renderSolid(recordInto(solidEntries)) as never);
+        const solidField = solidHost.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
+        solidResult = solidField ? pressKeysOn(solidField, solidEntries) : [];
+      } finally {
+        dispose?.();
+        solidHost.remove();
+      }
       const expectedEntries = ['Enter:false:false', 'Enter:true:false', 'Escape:false:true'];
-      if (JSON.stringify(solidResult) !== JSON.stringify(expectedEntries) || JSON.stringify(imperativeResult) !== JSON.stringify(expectedEntries)) {
-        return { ok: false, detail: `${keydownCase.name}: keydown mismatch\n  imperative: ${JSON.stringify(imperativeResult)}\n  solid:      ${JSON.stringify(solidResult)}` };
+      if (JSON.stringify(solidResult) !== JSON.stringify(expectedEntries)) {
+        return { ok: false, detail: `${keydownCase.name}: keydown mismatch\n  expected: ${JSON.stringify(expectedEntries)}\n  solid:    ${JSON.stringify(solidResult)}` };
       }
     }
 

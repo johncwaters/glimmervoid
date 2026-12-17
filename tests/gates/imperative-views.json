@@ -4,6 +4,5 @@
   "public/ui/checkbox.ts",
   "public/ui/pressable.ts",
   "public/ui/section-heading.ts",
-  "public/ui/text-input.ts",
   "public/whiteboard/deck-viewer.ts"
 ]

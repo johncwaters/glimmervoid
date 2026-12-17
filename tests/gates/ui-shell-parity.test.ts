@@ -28,6 +28,7 @@ const SOLID_ONLY_CORES = new Set([
   'switch',
   'tabs',
   'tag',
+  'text-input',
 ]);
 
 const SOLID_SHELL_FILE_BY_CORE: Readonly<Record<string, string>> = {
