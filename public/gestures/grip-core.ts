@@ -92,11 +92,16 @@ export function noteOpening(grip: Grip, atMs: number): Grip {
   return { ...grip, openedAtMs: grip.openedAtMs ?? atMs };
 }
 
-export function keepHolding(grip: Grip, steadyPlace: TrackedPoint | null, room: ListRoom, wasHeldLastFrame: boolean): GripMove {
+export function keepHolding(grip: Grip, places: readonly TrackedPoint[], room: ListRoom, wasHeldLastFrame: boolean): GripMove {
+  const steadyPlace = steadyPlaceOf(places);
   const framesHeld = wasHeldLastFrame ? grip.framesHeld + 1 : 1;
   const held = { ...grip, framesHeld };
   if (framesHeld < STEADY_PLACE_COUNT || !steadyPlace) return { grip: held, step: 0 };
   if (framesHeld === STEADY_PLACE_COUNT) return { grip: holdRowsAt(held, steadyPlace), step: 0 };
+  const shift = steadyPlace.y - grip.y;
+  if (Math.abs(shift) > grip.handUnit && places.some(({ y }) => (y - grip.y) * Math.sign(shift) <= grip.handUnit)) {
+    return { grip: held, step: 0 };
+  }
   return moveGrip(held, steadyPlace, room);
 }
 

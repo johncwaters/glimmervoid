@@ -2,7 +2,7 @@ import type { ResolvedDashboardShortcut } from '../shortcuts-core.ts';
 import type { TerminalPromptAnswer } from '#shared/contracts/terminal-prompt.ts';
 import { holdWheel, isVoiceChoice, leanWheel, openOverWheel, questionOf, wheelAround } from './answer-wheel-core.ts';
 import type { WheelAim } from './answer-wheel-core.ts';
-import type { CameraReading, HandReading, HandSighting, Pose, WaitingPrompt } from './gesture-types.ts';
+import type { CameraReading, HandReading, HandSighting, PicturePoint, Pose, WaitingPrompt } from './gesture-types.ts';
 import { FLICK_TRAIL_MS, flickOf, palmSpeedOf } from './flick-core.ts';
 import type { FlickDirection, SizedPoint } from './flick-core.ts';
 import { gripFrom, keepHolding, noteOpening, steadyPlaceOf, stepBackToSettledRow, withLatestPlace } from './grip-core.ts';
@@ -26,6 +26,11 @@ const AFTER_GRIP_LOCKOUT_MS = 500;
 
 type GesturePhase = 'off' | 'starting' | 'idle' | 'engaged' | 'grabbing' | 'answering' | 'dictating' | 'failed';
 
+interface HandTrack extends TrackedPoint {
+  pose: Pose | null;
+  previous: TrackedPoint | null;
+}
+
 export interface GestureState {
   phase: GesturePhase;
   heldPose: Pose | null;
@@ -45,8 +50,8 @@ export interface GestureState {
   wheel: WheelAim | null;
   recentPlaces: readonly TrackedPoint[];
   recentPath: readonly TrackedPoint[];
-  handPlace: TrackedPoint | null;
-  otherHandPlace: TrackedPoint | null;
+  handPlace: HandTrack | null;
+  otherHandPlace: HandTrack | null;
 }
 
 export type GestureEvent =
@@ -133,20 +138,48 @@ function idleCandidatesOf(hands: readonly HandSighting[]): readonly HandSighting
   return [raisedPalms, raisedHands].find((group) => group.length > 0) ?? hands;
 }
 
-function freshPlace(place: TrackedPoint | null, atMs: number): TrackedPoint | null {
-  return place && atMs - place.atMs <= HAND_LOST_GRACE_MS ? place : null;
+function trackHand(track: HandTrack | null, hand: HandSighting, atMs: number): HandTrack {
+  const previous = track && atMs - track.atMs < TRACKING_GAP_MS ? placeOf(track, track.atMs) : null;
+  return { ...placeOf(hand, atMs), pose: hand.pose, previous };
 }
 
-function distanceBetween({ x, y }: HandSighting, place: TrackedPoint | null): number {
-  return place ? Math.hypot(x - place.x, y - place.y) : 0;
+function predictedPlace(track: HandTrack, atMs: number): TrackedPoint {
+  const { previous, x, y } = track;
+  const elapsedMs = atMs - track.atMs;
+  if (!previous || elapsedMs >= TRACKING_GAP_MS || track.atMs <= previous.atMs) return track;
+  const framesAhead = Math.min(1, elapsedMs / (track.atMs - previous.atMs));
+  return { x: x + (x - previous.x) * framesAhead, y: y + (y - previous.y) * framesAhead, atMs };
+}
+
+function distanceSquared(hand: HandSighting, place: TrackedPoint): number {
+  return (hand.x - place.x) ** 2 + (hand.y - place.y) ** 2;
+}
+
+function controllingHand(state: GestureState, hands: readonly HandSighting[], atMs: number): HandSighting | null {
+  const { handPlace, otherHandPlace, phase } = state;
+  const [first, second] = phase === 'idle' ? idleCandidatesOf(hands) : hands;
+  if (!first || !handPlace || atMs - handPlace.atMs > HAND_LOST_GRACE_MS) return first ?? null;
+  if (phase === 'idle' || !otherHandPlace || atMs - otherHandPlace.atMs > HAND_LOST_GRACE_MS) {
+    return second && distanceSquared(second, handPlace) < distanceSquared(first, handPlace) ? second : first;
+  }
+  function assignmentCost(active: TrackedPoint, other: TrackedPoint): number {
+    return distanceSquared(first, active) + (second ? distanceSquared(second, other) : 0);
+  }
+  const active = predictedPlace(handPlace, atMs);
+  const other = predictedPlace(otherHandPlace, atMs);
+  const isFirstPredicted = assignmentCost(active, other) <= assignmentCost(other, active);
+  const isFirstNearest = assignmentCost(handPlace, otherHandPlace) <= assignmentCost(otherHandPlace, handPlace);
+  if (isFirstPredicted === isFirstNearest) return isFirstPredicted ? first : second ?? null;
+  if (handPlace.pose !== otherHandPlace.pose && first.pose !== second?.pose) {
+    if (first.pose === handPlace.pose && first.pose !== null) return first;
+    if (first.pose === otherHandPlace.pose && first.pose !== null) return second ?? null;
+    if (second && second.pose === handPlace.pose && second.pose !== null) return second;
+  }
+  return isFirstNearest ? first : second ?? null;
 }
 
 export function readingInUse(state: GestureState, { hands, ...frame }: CameraReading): HandReading {
-  const handPlace = freshPlace(state.handPlace, frame.atMs);
-  const otherHandPlace = handPlace && freshPlace(state.otherHandPlace, frame.atMs);
-  const isOtherHand = (hand: HandSighting) => otherHandPlace !== null && distanceBetween(hand, otherHandPlace) < distanceBetween(hand, handPlace);
-  const candidates = state.phase === 'idle' ? idleCandidatesOf(hands) : hands.filter((hand) => !isOtherHand(hand));
-  const hand = [...candidates].sort((first, second) => distanceBetween(first, handPlace) - distanceBetween(second, handPlace))[0] ?? null;
+  const hand = controllingHand(state, hands, frame.atMs);
   const isSameHand = (sighting: HandSighting) => hand !== null && Math.hypot(sighting.x - hand.x, sighting.y - hand.y) <= hand.handUnit;
   return { ...frame, hand, otherHands: hands.filter((sighting) => !isSameHand(sighting)) };
 }
@@ -225,7 +258,8 @@ function countedPoseOf({ phase, recentPath }: GestureState, hand: HandSighting |
 function withHeldPose(state: GestureState, shownPose: Pose | null, atMs: number, isHandStill: boolean): GestureState {
   const sinceLastFrameMs = atMs - state.lastFrameAtMs;
   const isUnbroken = shownPose === state.shownPose && sinceLastFrameMs < TRACKING_GAP_MS;
-  if (shownPose !== null && shownPose === state.heldPose) {
+  const isContinuingHold = state.hasActedOnHold || atMs - state.heldPoseLastShownMs < TRACKING_GAP_MS;
+  if (shownPose !== null && shownPose === state.heldPose && isContinuingHold) {
     return { ...state, shownPose, candidateSinceMs: null, heldPoseLastShownMs: atMs, heldForMs: state.heldForMs + (isUnbroken && isHandStill ? sinceLastFrameMs : 0) };
   }
   const sinceMs = isUnbroken ? state.candidateSinceMs ?? atMs : atMs;
@@ -237,7 +271,7 @@ function withHeldPose(state: GestureState, shownPose: Pose | null, atMs: number,
   return { ...seen, heldPose: null, heldForMs: 0, hasActedOnHold: false };
 }
 
-function placeOf({ x, y }: HandSighting, atMs: number): TrackedPoint {
+function placeOf({ x, y }: PicturePoint, atMs: number): TrackedPoint {
   return { x, y, atMs };
 }
 
@@ -259,14 +293,14 @@ function withFlickTrail(trail: readonly SizedPoint[], hand: HandSighting | null,
 
 function withReading(state: GestureState, { hand, otherHands, atMs }: HandReading): GestureState {
   const [otherHand] = otherHands;
-  const flickTrail = withFlickTrail(state.flickTrail, hand, atMs);
+  const flickTrail = withFlickTrail(atMs - state.lastFrameAtMs >= TRACKING_GAP_MS ? [] : state.flickTrail, hand, atMs);
   return {
     ...withHeldPose(state, countedPoseOf(state, hand, atMs), atMs, palmSpeedOf(flickTrail) < HOLD_STILL_PALM_WIDTHS_PER_SECOND),
     flickTrail,
     lastFrameAtMs: atMs,
     handLastSeenMs: hand ? atMs : state.handLastSeenMs,
-    handPlace: hand ? placeOf(hand, atMs) : state.handPlace,
-    otherHandPlace: otherHand ? placeOf(otherHand, atMs) : state.otherHandPlace,
+    handPlace: hand ? trackHand(state.handPlace, hand, atMs) : state.handPlace,
+    otherHandPlace: otherHand ? trackHand(state.otherHandPlace, otherHand, atMs) : state.otherHandPlace,
     ...withPlace(state, hand, atMs),
   };
 }
@@ -275,7 +309,7 @@ function moveHeldList(state: GestureState, { reading: { hand, atMs }, room }: Fr
   if (!state.grip || !hand) return unchanged(state);
   if (state.shownPose === 'palm') return unchanged({ ...state, grip: noteOpening(state.grip, atMs) });
   if (state.shownPose !== gripPoseOf(state)) return unchanged(state);
-  const { grip, step } = keepHolding(state.grip, steadyPlaceOf(state.recentPlaces), room, isSamePoseAsLastFrame);
+  const { grip, step } = keepHolding(state.grip, state.recentPlaces, room, isSamePoseAsLastFrame);
   return { state: { ...state, grip }, effects: step === 0 ? [] : [{ kind: 'aim', step }] };
 }
 

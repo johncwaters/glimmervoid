@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Page, Request } from 'playwright-core';
+import { advanceGesture, GESTURES_OFF, readingInUse } from '../../public/gestures/gesture-core.ts';
+import type { GestureState } from '../../public/gestures/gesture-core.ts';
+import type { HandSighting } from '../../public/gestures/gesture-types.ts';
 import { readHandShape } from '../../public/gestures/hand-shape-core.ts';
 import { CARD_REGISTRY_URL } from './probe.ts';
 import { ingest } from './attention.ts';
@@ -373,13 +376,41 @@ async function verifyOffByDefault(page: Page, requestUrls: readonly string[]): P
 
 async function verifyRecordedHands(): Promise<void> {
   const recordedHands = JSON.parse(await fs.readFile(path.join(PHOTO_DIRECTORY, 'recorded-hands.json'), 'utf8')) as RecordedHand[];
-  const posesRead = recordedHands.map(({ worldMillimetres, screenPixels }) => readHandShape({
+  const sightings = recordedHands.map(({ worldMillimetres, screenPixels }) => readHandShape({
     world: worldMillimetres.map(([x, y, z]) => ({ x, y, z })),
     screen: screenPixels.map(([x, y]) => ({ x, y, z: 0 })),
     frameWidth: 1,
     frameHeight: 1,
-  }).pose);
-  assert.deepEqual(posesRead, recordedHands.map(({ pose }) => pose), 'a webcam pinch and a sideways thumb up that once read as a palm read right');
+  }));
+  assert.deepEqual(sightings.map((hand) => hand.pose), recordedHands.map(({ pose }) => pose), 'a webcam pinch and a sideways thumb up that once read as a palm read right');
+  const pinch = sightings.find((hand) => hand.pose === 'pinch');
+  const thumb = sightings.find((hand) => hand.pose === 'thumb-up');
+  assert.ok(pinch && thumb);
+  let state: GestureState = { ...GESTURES_OFF, phase: 'engaged' };
+  function track(atMs: number, ...hands: HandSighting[]) {
+    const reading = readingInUse(state, { hands, atMs, readMs: 0, frameWidth: 640, frameHeight: 480 });
+    state = advanceGesture(state, { kind: 'frame', reading, isBlocked: false, room: { above: 1, below: 1 }, waitingPrompt: null }).state;
+    return reading.hand?.pose;
+  }
+  const at = (hand: HandSighting, centreX: number) => ({ ...hand, x: centreX, y: 240, handUnit: 48 });
+  track(0, at(pinch, 100));
+  track(50, at(thumb, 400), at(pinch, 100));
+  track(100, at(pinch, 200), at(thumb, 300));
+  const approaching = state;
+  assert.equal(track(150, at(thumb, 200)), undefined, 'the other hand cannot take over during a crossing');
+  state = approaching;
+  assert.equal(track(150, at(pinch, 300)), 'pinch', 'the pinch can cross alone');
+  state = approaching;
+  assert.equal(track(150, at(thumb, 300), at(pinch, 200)), 'pinch', 'hands can stop short of crossing');
+  state = approaching;
+  assert.equal(track(150, at(thumb, 200), at(pinch, 300)), 'pinch', 'crossing hands keep control with the moving pinch');
+
+  state = { ...GESTURES_OFF, phase: 'engaged' };
+  for (const atMs of [0, 100, 200, 700, 800]) track(atMs, pinch);
+  assert.equal(state.phase, 'engaged', 'a partial pinch before a camera stall cannot finish a grab after it');
+  track(900, pinch);
+  track(1000, pinch);
+  assert.equal(state.phase, 'grabbing', 'a fresh pinch after the stall can grab');
 }
 
 async function verifyCameraView(page: Page, shotPrefix: string): Promise<void> {

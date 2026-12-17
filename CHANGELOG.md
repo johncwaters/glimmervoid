@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Camera gestures.** When both hands move across each other, Glimmervoid follows their motion to keep the same hand in control. If the camera stalls for 300 ms or more, a partial hold starts over. A brief tracking jump during a pinch no longer sends the highlight across the session list.
 - **A dead link says Connection lost in seconds, not after a blank wait.** When the link to a remote dashboard stops answering while a terminal is reconnecting, the dashboard now checks its connection as soon as the terminal's handshake runs past 2 s, so Connection lost and Reconnect show up instead of a blank terminal with held keys for up to 25 s. A slow but working link keeps its connection.
 - **Gesture hints no longer cover your sessions.** The hints that appear while camera gestures are on now sit inside the gesture box at the bottom of the session list, which makes room for them, instead of floating over the last sessions.
 - **Camera flicks left and right fire.** A fast flick blurs your hand and the camera loses it for a frame or two mid-stroke, which threw the flick away; flicks now carry on through those gaps. A flick left that ended in a firm stop was also forgotten before it was read, so it rarely closed anything. On a slow camera both now count, and a hand that leaves the picture and comes back elsewhere still does nothing.
