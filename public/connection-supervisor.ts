@@ -1,4 +1,4 @@
-import { HANDSHAKE_DEADLINE_MS, decideConnectionActions } from './connection-supervisor-core.ts';
+import { HANDSHAKE_DEADLINE_MS, HEARTBEAT_INTERVAL_MS, decideConnectionActions } from './connection-supervisor-core.ts';
 import type { ConnectionAction, ConnectionEvent, SupervisorState, TenantWakeStatus } from './connection-supervisor-core.ts';
 import { abandonControlSocket, dropLiveControlRace, onControlSocketChange, probeControl, raceControlHandshake, raceLiveControlSocket, readLastAdoptedHandshake, replaceControlSocket, reportDashboardTelemetry, reportEveryLineToServerLog } from './control-ws.ts';
 import { noteOutageStart, reportRecovery } from './reconnect-report-core.ts';
@@ -20,6 +20,7 @@ let wakeCheckTimer: number | null = null;
 const connectionReturnListeners = new Set<() => void>();
 let tenantWakingListener: (isWaking: boolean) => void = () => {};
 let currentOutage: Outage | null = null;
+let outageAwaitingLiveSocketVerdict: Outage | null = null;
 let hasControlEverOpened = false;
 
 async function readTenantWakeStatus(): Promise<TenantWakeStatus> {
@@ -60,12 +61,26 @@ function cancelHandshakeDeadline() {
   handshakeTimer = null;
 }
 
+function probeKeepingLateAnswer(deadlineMs: number, isAnnounced: boolean) {
+  let isPastDeadline = false;
+  const deadlineTimer = window.setTimeout(() => {
+    isPastDeadline = true;
+    dispatchConnectionEvent({ kind: 'pong-missed' });
+  }, deadlineMs);
+  void probeControl(HEARTBEAT_INTERVAL_MS, isAnnounced).then((isAnswered) => {
+    window.clearTimeout(deadlineTimer);
+    if (isAnswered) {
+      dispatchConnectionEvent({ kind: 'pong' });
+      return;
+    }
+    if (!isPastDeadline) dispatchConnectionEvent({ kind: 'pong-missed' });
+  });
+}
+
 function runConnectionAction(action: ConnectionAction) {
   switch (action.kind) {
     case 'probe-control':
-      void probeControl(action.deadlineMs, action.isAnnounced).then((isAnswered) => {
-        dispatchConnectionEvent({ kind: isAnswered ? 'pong' : 'pong-missed' });
-      });
+      probeKeepingLateAnswer(action.deadlineMs, action.isAnnounced);
       return;
     case 'replace-control':
       replaceControlSocket();
@@ -78,6 +93,7 @@ function runConnectionAction(action: ConnectionAction) {
       return;
     case 'drop-control-race':
       currentOutage = null;
+      outageAwaitingLiveSocketVerdict = null;
       cancelHandshakeDeadline();
       dropLiveControlRace();
       return;
@@ -131,16 +147,37 @@ function noteDashboardOutage(event: ConnectionEvent, actions: readonly Connectio
 function logOutageBeganAfterReplacingDeadSocket(outage: Outage) {
   reportEveryLineToServerLog('dashboard', `connection: outage began, trigger ${outage.trigger}`);
 }
+
+function logHeldOutageBegan() {
+  const heldOutage = outageAwaitingLiveSocketVerdict;
+  outageAwaitingLiveSocketVerdict = null;
+  if (heldOutage) logOutageBeganAfterReplacingDeadSocket(heldOutage);
+}
+
+function isLiveSocketGone(event: ConnectionEvent, actions: readonly ConnectionAction[]): boolean {
+  return event.kind === 'control-closed' || actions.some((action) => action.kind === 'replace-control' || action.kind === 'close-sockets');
+}
+
+function logOutageBeganOnceLiveSocketIsJudged(event: ConnectionEvent, actions: readonly ConnectionAction[], beganOutage: Outage | null) {
+  if (beganOutage && actions.some((action) => action.kind === 'race-live-control')) {
+    outageAwaitingLiveSocketVerdict = beganOutage;
+    return;
+  }
+  if (beganOutage) logOutageBeganAfterReplacingDeadSocket(beganOutage);
+  if (isLiveSocketGone(event, actions)) logHeldOutageBegan();
+}
+
 function dispatchConnectionEvent(event: ConnectionEvent) {
   const decision = decideConnectionActions(supervisorState, event);
   supervisorState = decision.state;
   const beganOutage = hasControlEverOpened ? noteDashboardOutage(event, decision.actions) : null;
   if (event.kind === 'control-opened') {
+    logHeldOutageBegan();
     reportRecoveredOutage();
     hasControlEverOpened = true;
   }
   for (const action of decision.actions) runConnectionAction(action);
-  if (beganOutage) logOutageBeganAfterReplacingDeadSocket(beganOutage);
+  logOutageBeganOnceLiveSocketIsJudged(event, decision.actions, beganOutage);
   if (event.kind === 'shown' || event.kind === 'control-opened') connectionReturnListeners.forEach((listener) => { listener(); });
 }
 

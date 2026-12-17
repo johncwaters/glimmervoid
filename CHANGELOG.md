@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A busy server no longer drops your terminals.** When the server took more than 3 s to answer the dashboard's heartbeat, the dashboard treated the link as dead and reattached every terminal, even though the server was only busy. A missed heartbeat now tries a fresh connection while the current one keeps working: a late answer keeps every terminal attached, a fresh connection that opens first takes over, and a link that stays silent for 15 s after the missed heartbeat reconnects everything as before, even while the tab is in the background.
 - **No more server stalls from file activity on Linux.** On Linux, each file change in a session's worktree made the server check every folder it watched, so an agent's build, checkout or cleanup in a large repo could freeze the server for seconds at a time. The dashboard then dropped and reattached every terminal. A file change now costs the same however many folders are watched. On a devbox with 20,000 watched folders, deleting 7,000 of them held the server for 0.5 s instead of 18 s.
 - **Steadier camera gestures.** Small wobbles no longer interrupt a held pinch or the pause before a flick. A single jump in the camera reading no longer switches sessions, and crossing palms are less likely to swap control.
 

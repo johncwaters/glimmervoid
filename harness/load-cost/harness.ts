@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { Browser, BrowserContext, BrowserContextOptions, Page, Request, WebSocket as PageWebSocket } from 'playwright-core';
 import WebSocket from 'ws';
 
+import { HEARTBEAT_INTERVAL_MS } from '../../public/connection-supervisor-core.ts';
 import { createBackend } from '../../server/backend/backend.ts';
 import { isolateTranscriptHomes } from '../../tests/helpers/transcript-homes.ts';
 import { dashboardClient } from '../../tests/helpers/dashboard-ws.ts';
@@ -619,7 +620,7 @@ function measureT3Profile(options: HarnessOptions): Promise<T3ProfileResult> {
 const WAKE_HIDDEN_MS = 20_000;
 const WAKE_WAIT_MS = 30_000;
 
-type WakeCaseId = 'healthy' | 'stalled' | 'stalled-visible' | 'wedged-handshake' | 'slow-handshake';
+type WakeCaseId = 'healthy' | 'stalled' | 'stalled-visible' | 'busy-visible' | 'wedged-handshake' | 'slow-handshake';
 
 interface WakeCase {
   id: WakeCaseId;
@@ -668,6 +669,13 @@ function watchWakeSockets(page: Page, sessionId: string, fullScrollbackMarker: s
   let armedAtMs: number | null = null;
   let pageArmedAtMs = 0;
   let fullScrollbackArrivedMs: number | null = null;
+  let heartbeatAnswerCount = 0;
+  page.on('websocket', (socket: PageWebSocket) => {
+    if (new URL(socket.url()).pathname !== '/control') return;
+    socket.on('framereceived', ({ payload }) => {
+      if (payloadText(payload).startsWith('{"type":"pong"')) heartbeatAnswerCount += 1;
+    });
+  });
   page.on('websocket', (socket: PageWebSocket) => {
     if (new URL(socket.url()).pathname !== `/terminals/${sessionId}`) return;
     let viewText = '';
@@ -688,6 +696,7 @@ function watchWakeSockets(page: Page, sessionId: string, fullScrollbackMarker: s
       return socketMoments.filter((socketMoment) => socketMoment.atMs >= pageArmedAtMs).map((socketMoment) => ({ ...socketMoment, atMs: socketMoment.atMs - pageArmedAtMs }));
     },
     fullScrollbackArrivedMs: () => fullScrollbackArrivedMs,
+    heartbeatAnswerCount: () => heartbeatAnswerCount,
   };
 }
 
@@ -722,13 +731,24 @@ async function measureControlRetryGap(watch: WakeVisit['watch']): Promise<number
 }
 
 const SLOW_HANDSHAKE_DELAY_MS = 2500;
+const BUSY_SERVER_MS = 8000;
+const BUSY_START_BEFORE_PING_MS = 2000;
 const WAKE_PING_DEADLINE_MS = 1500;
 const WAKE_SETTLE_MS = 3000;
+
+function holdHarnessEventLoop(holdMs: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, holdMs);
+}
+
+async function failIfNoControlRaceStarted(watch: WakeVisit['watch']): Promise<void> {
+  const controlCreated = (await watch.socketMomentsSinceArm()).some((socketMoment) => socketMoment.path === '/control' && socketMoment.moment === 'created');
+  if (!controlCreated) throw new Error('the busy server never made the dashboard miss a heartbeat, so nothing was measured');
+}
 
 async function failIfAnySocketReplaced(watch: WakeVisit['watch']): Promise<number> {
   await sleep(WAKE_SETTLE_MS);
   const openedPaths = (await watch.socketMomentsSinceArm()).filter((socketMoment) => socketMoment.moment === 'open').map((socketMoment) => socketMoment.path);
-  if (openedPaths.length > 0) throw new Error(`a wake with a working connection replaced its sockets: ${openedPaths.join(', ')}`);
+  if (openedPaths.length > 0) throw new Error(`a connection that kept working replaced its sockets: ${openedPaths.join(', ')}`);
   return 0;
 }
 
@@ -764,6 +784,21 @@ const WAKE_CASES: WakeCase[] = [
       await watch.arm();
       proxy.stallOpenConnections();
       return waitForFullScrollbackArrived(watch, 'a connection that died while shown was never replaced');
+    },
+  },
+  {
+    id: 'busy-visible',
+    detail: `server busy ${BUSY_SERVER_MS} ms across a heartbeat ping while shown; fails if any socket reopens`,
+    boundMs: 0,
+    async measure({ watch }) {
+      const answersBefore = watch.heartbeatAnswerCount();
+      await waitFor(() => watch.heartbeatAnswerCount() > answersBefore, WAKE_WAIT_MS, 'no heartbeat ping was answered');
+      await sleep(HEARTBEAT_INTERVAL_MS - BUSY_START_BEFORE_PING_MS);
+      await watch.arm();
+      holdHarnessEventLoop(BUSY_SERVER_MS);
+      const elapsedMs = await failIfAnySocketReplaced(watch);
+      await failIfNoControlRaceStarted(watch);
+      return elapsedMs;
     },
   },
   {
