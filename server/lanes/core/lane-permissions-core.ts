@@ -12,11 +12,6 @@ const LANE_CONFIG_EDIT_DENY_RULES: readonly string[] = Object.freeze([
   'Edit(**/.claude/**)',
 ]);
 
-function readOnlyGitAllowRules(checkoutPath: string, envPrefixes: readonly string[] = []): string[] {
-  const commandPrefixes = ['', ...envPrefixes.map((envPrefix) => `${envPrefix} `)];
-  return commandPrefixes.flatMap((commandPrefix) => READ_ONLY_GIT_SUBCOMMANDS.map((subcommand) => `Bash(${commandPrefix}git -C ${checkoutPath} ${subcommand}:*)`));
-}
-
 interface LanePermissions {
   permissions: { deny: string[]; defaultMode: string };
   args: string[];
@@ -105,10 +100,6 @@ function ownerOfRepository(repositoryFullName: string | null): string | null {
 
 function laneAccessConfigFor(config: { github?: { readToken?: string } | null; lanes?: { fetchDomains?: readonly string[] } | null }, githubAppGrants: GithubAppGrants, repositoryFullName: string | null): LaneAccessConfig {
   return laneAccessConfigOf(config, githubAppGrants.tokenFor(ownerOfRepository(repositoryFullName)));
-}
-
-function canLanesReadGithub(config: { github?: { readToken?: string } | null }, githubAppGrants: GithubAppGrants): boolean {
-  return Boolean(config.github?.readToken) || githubAppGrants.hasAny();
 }
 
 function laneAccessConfigOf(config: { github?: { readToken?: string } | null; lanes?: { fetchDomains?: readonly string[] } | null }, githubAppToken: string | null): LaneAccessConfig {
@@ -221,8 +212,8 @@ function withLaneAccessRules(permissions: Record<string, unknown>, access: Pick<
 }
 
 export {
-  ACCEPT_EDITS_MODE, CLOSED_LANE_ACCESS_CONFIG, LANE_CONFIG_EDIT_DENY_RULES, LANE_ENVIRONMENT_ARGS, NO_GITHUB_APP_GRANTS, READ_ONLY_GIT_SUBCOMMANDS, buildLanePermissions, canLanesReadGithub,
+  ACCEPT_EDITS_MODE, CLOSED_LANE_ACCESS_CONFIG, LANE_CONFIG_EDIT_DENY_RULES, LANE_ENVIRONMENT_ARGS, NO_GITHUB_APP_GRANTS, READ_ONLY_GIT_SUBCOMMANDS, buildLanePermissions,
   codexLaneMcpPosture, codexMcpServers, findPosthogServer, laneAccess, laneAccessConfigFor, laneAccessConfigOf, laneAccessEnvBlocker, laneMcpConfig, laneMcpPosture,
-  readOnlyGitAllowRules, withAllowRules, withLaneAccessRules,
+  withAllowRules, withLaneAccessRules,
 };
 export type { GithubAppGrants, LaneAccess, LaneAccessConfig, LaneMcpPosture };

@@ -1,15 +1,10 @@
 import type { GithubPr } from './github-prs.ts';
 import { MyPr as MyPrSchema } from './my-prs.ts';
-import type { MyPr, MyPrMergeMethod, MyPrStage } from './my-prs.ts';
+import type { MyPr, MyPrStage } from './my-prs.ts';
 
 type PrStageFields = Pick<MyPr, 'state' | 'isDraft' | 'mergeable' | 'mergeStateStatus' | 'checks' | 'reviewDecision' | 'unresolvedThreads'>;
 
-const MERGE_METHOD_LABELS: Readonly<Record<MyPrMergeMethod, string>> = { MERGE: 'a merge commit', SQUASH: 'squash and merge', REBASE: 'rebase and merge' };
 const FAILING_CHECK_STATES: ReadonlySet<string> = new Set(['FAILURE', 'ERROR']);
-
-export function mergeMethodLabel(method: MyPrMergeMethod): string {
-  return MERGE_METHOD_LABELS[method];
-}
 
 export function myPrMergeBlocker(pr: MyPr): string | null {
   if (pr.state === 'MERGED') return 'Already merged';

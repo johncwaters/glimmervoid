@@ -1,4 +1,4 @@
-import type { ActivatableSignal } from '../signal.ts';
+import type { ActivatableSignal } from '../Signal.tsx';
 
 type SessionRowSignalSource = (sessionId: string) => ActivatableSignal[];
 type SessionRowSignalSlot = 'status' | 'links';

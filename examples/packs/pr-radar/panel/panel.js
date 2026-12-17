@@ -15,39 +15,11 @@ function myPullRequestBadges(pullRequest) {
   return badges;
 }
 
-function teamReviewBadges(item) {
-  const badges = [element('span', 'repo', `${item.review.repo}#${item.review.number} by ${item.review.author}`), badge(item.kind)];
-  if (item.review.verdict) badges.push(badge(item.review.verdict.toLowerCase(), item.review.verdict.startsWith('APPROVE') ? 'good' : 'bad'));
-  return badges;
-}
-
-const actionStatusByReviewKey = new Map();
-
-async function openReviewSession(reviewKey, button) {
-  button.disabled = true;
-  actionStatusByReviewKey.set(reviewKey, 'Opening a session');
-  render();
-  const answer = await window.glimmervoid.act({ type: 'open-team-review-session', key: reviewKey });
-  actionStatusByReviewKey.set(reviewKey, answer.ok ? `Opened ${answer.result.sessionName ?? 'the session'}` : answer.error);
-  render();
-}
-
-function openSessionControls(reviewKey) {
-  const button = element('button', 'act', 'Open session');
-  button.type = 'button';
-  button.disabled = actionStatusByReviewKey.get(reviewKey) === 'Opening a session';
-  button.addEventListener('click', () => openReviewSession(reviewKey, button));
-  const status = actionStatusByReviewKey.get(reviewKey);
-  return status === undefined ? [button] : [button, element('span', 'act-status', status)];
-}
-
 function itemRow(item) {
   const row = element('li', 'pr');
-  const title = item.source === 'mine' ? item.pr.title : item.review.title;
-  const badges = item.source === 'mine' ? myPullRequestBadges(item.pr) : teamReviewBadges(item);
+  const badges = myPullRequestBadges(item.pr);
   if (item.action) badges.push(badge(item.action, 'good'));
-  const controls = item.source === 'team' ? openSessionControls(item.review.key) : [];
-  row.append(element('span', 'title', title || item.prKey), ...badges, ...controls);
+  row.append(element('span', 'title', item.pr.title || item.prKey), ...badges);
   return row;
 }
 

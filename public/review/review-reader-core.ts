@@ -1,7 +1,9 @@
 import type { ReviewComment, ReviewState } from '#shared/contracts/review-state.ts';
+import type { SessionReviewResult } from '#shared/contracts/session-review.ts';
 import { STATES } from '#shared/states.ts';
 import type { DiffFile } from '#shared/unified-diff.ts';
 import { parseUnifiedDiff } from '#shared/unified-diff.ts';
+import { unknownOutcomeText } from '../updates-view-core.ts';
 import { summarizeFiles } from './diff-core.ts';
 import { parkedStatusText, reviewHeadline } from './review-copy-core.ts';
 import type { SessionDiffPayload } from './review-copy-core.ts';
@@ -123,7 +125,7 @@ export function readerStateOf(input: { hasDiffError: boolean; isEmpty: boolean; 
   return input.unviewedCount === 0 ? 'caught-up' : 'reviewing';
 }
 
-export function shouldHoldUpdate(displayedPatch: string | null, latestPatch: string | null): boolean {
+function shouldHoldUpdate(displayedPatch: string | null, latestPatch: string | null): boolean {
   return displayedPatch !== null && latestPatch !== null && displayedPatch !== latestPatch;
 }
 
@@ -150,8 +152,216 @@ export function lineTextAt(patch: string, side: ReviewComment['side'], line: num
   return null;
 }
 
-export function isCommentOutdated(comment: ReviewComment, file: ReaderFile | null): boolean {
+function isCommentOutdated(comment: ReviewComment, file: ReaderFile | null): boolean {
   if (!file) return true;
   const currentText = lineTextAt(file.patch, comment.side, comment.line);
   return currentText !== comment.lineText;
+}
+
+export const STATUS_NAME_BY_LETTER: Readonly<Record<ReaderFile['status'], string>> = Object.freeze({
+  A: 'Added',
+  M: 'Modified',
+  D: 'Deleted',
+  R: 'Renamed',
+});
+
+export const TOO_LARGE_FILE_TEXT = 'Too large to show here: this change set is too big to send whole, so later files come without their lines.';
+
+export const DIFF_LAYOUTS: readonly { value: DiffLayout; label: string }[] = [
+  { value: 'unified', label: 'Unified' },
+  { value: 'split', label: 'Split' },
+];
+
+export const REVIEW_SCOPES: readonly { scope: ReviewScope; label: string }[] = [
+  { scope: 'all', label: 'All changes' },
+  { scope: 'since-last-review', label: 'Changes since your last review' },
+];
+
+const REVIEWER_AGENT_NAMES: Readonly<Record<SessionReviewResult['reviewer']['agent'], string>> = Object.freeze({
+  'claude-code': 'Claude Code',
+  codex: 'Codex',
+});
+
+export function reviewerStatusText(reviewResult: SessionReviewResult | null): string {
+  if (!reviewResult) return 'A read-only reviewer on another agent or model reads this diff and reports what it finds.';
+  const reviewerName = reviewResult.reviewer.model
+    ? `${REVIEWER_AGENT_NAMES[reviewResult.reviewer.agent]} (${reviewResult.reviewer.model})`
+    : REVIEWER_AGENT_NAMES[reviewResult.reviewer.agent];
+  if (reviewResult.status === 'running') return `${reviewerName} is reviewing this diff.`;
+  if (reviewResult.status === 'failed') return reviewResult.error ?? 'The review did not finish.';
+  const findingCount = reviewResult.findings.length;
+  return `${reviewerName}: ${reviewResult.verdict ?? 'no verdict'}, ${findingCount} finding${findingCount === 1 ? '' : 's'}.`;
+}
+
+export function reviewerFindingLabel(finding: SessionReviewResult['findings'][number]): string {
+  return `${finding.severity} ${finding.line === null ? finding.path : `${finding.path}:${finding.line}`}`;
+}
+
+export function listedReaderFilesOf(files: readonly ReaderFile[], viewedHashByPath: ViewedHashByPath, scope: ReviewScope): ReaderFile[] {
+  const { newFiles, viewedFiles, generatedFiles } = groupReaderFiles(files, viewedHashByPath, scope);
+  return [...newFiles, ...viewedFiles, ...generatedFiles];
+}
+
+export function settledReaderPathOf(
+  files: readonly ReaderFile[],
+  requestedPath: string | null,
+  selectedPath: string | null,
+  placement: 'overlay' | 'screen',
+): { selectedPath: string | null; consumedRequestedPath: boolean } {
+  const requestedFile = findReaderFile(files, requestedPath);
+  if (requestedFile) return { selectedPath: requestedFile.path, consumedRequestedPath: true };
+  if (findReaderFile(files, selectedPath)) return { selectedPath, consumedRequestedPath: false };
+  return { selectedPath: placement === 'overlay' ? files[0]?.path ?? null : null, consumedRequestedPath: false };
+}
+
+export function navigationStepForKey(key: string): 1 | -1 | 0 {
+  if (key === 'j') return 1;
+  if (key === 'k') return -1;
+  return 0;
+}
+
+export function reviewErrorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function describeDocOpenFailure(
+  filePath: string,
+  failure: { isTimedOut: boolean; cause: string; refusedReply: { type: string; error?: string | null } | null },
+): string {
+  const reply = failure.refusedReply;
+  if (reply === null) return unknownOutcomeText(failure) ?? `Could not open ${filePath}: ${failure.cause}`;
+  return `Could not open ${filePath}: ${reply.type === 'session-doc-open-result' ? reply.error ?? 'unknown error' : 'unexpected reply'}`;
+}
+
+function commentAnnotationKeyOf(comment: ReviewComment, isOutdated: boolean): string {
+  return [comment.id, comment.status, comment.replies.length, isOutdated].join(':');
+}
+
+export function diffMountKeyOf(
+  sessionId: string,
+  file: ReaderFile,
+  chosenLayout: DiffLayout,
+  isWideEnoughForSplit: boolean,
+): string {
+  return [sessionId, file.path, file.patch, file.contentHash, chosenLayout, isWideEnoughForSplit].join(String.fromCharCode(0));
+}
+
+export interface ReviewDraftAnchor {
+  path: string;
+  side: ReviewComment['side'];
+  line: number;
+  lineText: string;
+}
+
+interface ReviewAnnotationEntry {
+  key: string;
+  sessionId: string;
+  comment: ReviewComment;
+  isOutdated: boolean;
+}
+
+interface ReviewAnnotationPlan {
+  annotations: { side: ReviewComment['side']; line: number; key: string }[];
+  comments: ReviewAnnotationEntry[];
+  liveKeySet: Set<string>;
+}
+
+export const DRAFT_ANNOTATION_KEY = 'draft';
+
+export function buildReviewAnnotationPlan(
+  sessionId: string | null,
+  files: readonly ReaderFile[],
+  reviewComments: readonly ReviewComment[],
+  activeFile: ReaderFile | null,
+  draftAnchor: ReviewDraftAnchor | null,
+): ReviewAnnotationPlan {
+  if (!sessionId || !activeFile) return { annotations: [], comments: [], liveKeySet: new Set() };
+  const latestFile = findReaderFile(files, activeFile.path);
+  const comments = reviewComments
+    .filter((comment) => comment.path === activeFile.path)
+    .map((comment): ReviewAnnotationEntry => {
+      const isOutdated = isCommentOutdated(comment, latestFile);
+      return { key: commentAnnotationKeyOf(comment, isOutdated), sessionId, comment, isOutdated };
+    });
+  const annotations = comments.map(({ key, comment, isOutdated }) => ({
+    side: comment.side,
+    line: isOutdated ? 0 : comment.line,
+    key,
+  }));
+  if (draftAnchor?.path === activeFile.path) {
+    annotations.push({ side: draftAnchor.side, line: draftAnchor.line, key: DRAFT_ANNOTATION_KEY });
+  }
+  return { annotations, comments, liveKeySet: new Set(comments.map((entry) => entry.key)) };
+}
+
+export function composerKeyActionOf(key: string, hasModifier: boolean): 'cancel' | 'send' | null {
+  if (key === 'Escape') return 'cancel';
+  if (key === 'Enter' && hasModifier) return 'send';
+  return null;
+}
+
+export function isSameDraftAnchor(left: ReviewDraftAnchor | null, right: Pick<ReviewDraftAnchor, 'path' | 'side' | 'line'>): boolean {
+  return left?.path === right.path && left.side === right.side && left.line === right.line;
+}
+
+export interface HeldReviewFile {
+  sessionId: string;
+  file: ReaderFile;
+}
+
+export function isHoldingReviewFile(held: HeldReviewFile | null, sessionId: string | null, latest: ReaderFile | null): boolean {
+  return (
+    held !== null &&
+    latest !== null &&
+    held.sessionId === sessionId &&
+    held.file.path === latest.path &&
+    shouldHoldUpdate(held.file.patch, latest.patch)
+  );
+}
+
+export function isSameReviewTarget(
+  currentSessionId: string | null,
+  currentPath: string | null | undefined,
+  targetSessionId: string,
+  targetPath: string,
+): boolean {
+  return currentSessionId === targetSessionId && currentPath === targetPath;
+}
+
+export function createAnnotationRegistry<T extends { dispose: () => void }>() {
+  const commentByKey = new Map<string, ReviewAnnotationEntry>();
+  const mountedByKey = new Map<string, T>();
+  let latestAnnotations: ReviewAnnotationPlan['annotations'] = [];
+
+  return {
+    sync(plan: ReviewAnnotationPlan): ReviewAnnotationPlan['annotations'] {
+      commentByKey.clear();
+      for (const entry of plan.comments) commentByKey.set(entry.key, entry);
+      for (const [key, mounted] of [...mountedByKey.entries()]) {
+        if (plan.liveKeySet.has(key)) continue;
+        mounted.dispose();
+        mountedByKey.delete(key);
+      }
+      latestAnnotations = plan.annotations;
+      return latestAnnotations;
+    },
+    currentAnnotations(): ReviewAnnotationPlan['annotations'] {
+      return latestAnnotations;
+    },
+    resolve(key: string, mount: (entry: ReviewAnnotationEntry) => T): T | null {
+      const existing = mountedByKey.get(key);
+      if (existing) return existing;
+      const entry = commentByKey.get(key);
+      if (!entry) return null;
+      const created = mount(entry);
+      mountedByKey.set(key, created);
+      return created;
+    },
+    disposeAll(): void {
+      for (const mounted of mountedByKey.values()) mounted.dispose();
+      mountedByKey.clear();
+      commentByKey.clear();
+      latestAnnotations = [];
+    },
+  };
 }

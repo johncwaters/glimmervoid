@@ -4,6 +4,7 @@ import { decideBindHost, normalizeRemoteConfig, validateRemoteConfig } from '../
 import type { RemoteConfig } from '../core/remote-config.ts';
 import { createPairingsStore, createSeenStore, defaultPairingsPath, defaultSeenPath } from '../pairings-store.ts';
 import { createRemoteAuth } from '../remote-auth.ts';
+import { createTailscaleServeWatch } from '../tailscale-serve.ts';
 
 interface BackendTrustDependencies {
   localPort: number;
@@ -42,11 +43,13 @@ function createBackendTrust(dependencies: BackendTrustDependencies): BackendTrus
   const pageTokenBuffer = Buffer.from(pageToken, 'utf8');
   const allowedHosts = [remote.publicHost, ...remote.allowedOrigins.map(hostOfOrigin)]
     .filter((host) => typeof host === 'string' && host !== '');
+  const tailscaleServeWatch = remote.trustTailscaleLogin ? createTailscaleServeWatch({ remoteListenerPort, bindHost: bindDecision.host }) : null;
   const remoteAuth = createRemoteAuth({
     remote,
     remoteListenerPort,
     pairingsStore: createPairingsStore({ filePath: defaultPairingsPath() }),
     seenStore: createSeenStore({ filePath: defaultSeenPath() }),
+    tailscaleServeWatch,
     onPairingsChanged: dependencies.onPairingsChanged,
   });
 
@@ -70,6 +73,7 @@ function createBackendTrust(dependencies: BackendTrustDependencies): BackendTrus
     remoteListenerPort,
     markRemoteListenerBound(boundPort: number) {
       boundRemoteListenerPort = boundPort;
+      tailscaleServeWatch?.refresh();
     },
     pageToken,
     allowedHosts,

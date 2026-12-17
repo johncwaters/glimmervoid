@@ -34,7 +34,6 @@ export type Step =
   | { kind: 'assert-plan-panel'; viewer?: ViewerId }
   | { kind: 'assert-board-scale'; viewer?: ViewerId }
   | { kind: 'assert-board-feel'; viewer?: ViewerId }
-  | { kind: 'assert-team-review'; viewer?: ViewerId }
   | { kind: 'assert-review-changes'; viewer?: ViewerId }
   | { kind: 'assert-phone-changes'; viewer?: ViewerId }
   | { kind: 'assert-key-strip-contexts'; viewer?: ViewerId }
@@ -305,11 +304,6 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'plan-panel',
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'propose-plan' }, { kind: 'assert-plan-panel' }, { kind: 'shot', name: 'plan-panel' }],
-  },
-  {
-    name: 'team-review',
-    viewports: ['phone-393', 'desktop-1280', 'desktop-800', 'desktop-1920'],
-    steps: [{ kind: 'assert-team-review' }, { kind: 'shot', name: 'team-review' }],
   },
   {
     name: 'review-changes',
@@ -986,14 +980,9 @@ export function needsPlanGate(scenario: Scenario): boolean {
   return scenario.steps.some((step) => step.kind === 'assert-plan-panel');
 }
 
-export function needsTeamReview(scenario: Scenario): boolean {
-  return scenario.steps.some((step) => step.kind === 'assert-team-review');
-}
-
 export function needsUsage(scenario: Scenario): boolean {
   return scenario.steps.some((step) => step.kind === 'assert-usage-limits-steady');
 }
-
 export function needsEveryPhonePanel(scenario: Scenario): boolean {
   return scenario.steps.some((step) => step.kind === 'assert-phone-more-menu-reach');
 }

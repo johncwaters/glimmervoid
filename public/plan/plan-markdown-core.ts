@@ -81,7 +81,7 @@ function fileRefText({ path, lineStart, lineEnd }: FileRef): string {
   return lineEnd === null || lineEnd === lineStart ? `${fileName}:${lineStart}` : `${fileName}:${lineStart}-${lineEnd}`;
 }
 
-export interface PlanListItem {
+interface PlanListItem {
   children: PlanBlock[];
 }
 
@@ -509,4 +509,20 @@ function parseBlocks(lines: readonly string[], context: ParseContext, depth: num
 
 export function parsePlanMarkdown(markdown: string): PlanBlock[] {
   return parseBlocks(markdown.replace(/\r\n?/g, '\n').split('\n'), { slugCounts: new Map() }, 0);
+}
+
+type PlanHeadingTag = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
+
+const PLAN_HEADING_TAGS: readonly PlanHeadingTag[] = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+
+export function planHeadingTagOf(level: number): PlanHeadingTag {
+  return PLAN_HEADING_TAGS[level - 1] ?? 'h6';
+}
+
+export function planCodeLanguageClassOf(language: string): string | undefined {
+  return language ? `language-${language}` : undefined;
+}
+
+export function planOrderedListStartOf(ordered: boolean, start: number): number | undefined {
+  return ordered && start !== 1 ? start : undefined;
 }

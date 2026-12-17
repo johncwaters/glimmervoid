@@ -117,6 +117,12 @@ function wantsWakingPage(method: string | undefined, acceptHeader: string | unde
   return method === 'GET' && acceptHeader !== undefined && acceptHeader.includes('text/html');
 }
 
+const PAIR_PATH_PREFIX = '/pair/';
+
+function isDevicePairingWanted(method: string | undefined, acceptHeader: string | undefined, pathname: string): boolean {
+  return wantsWakingPage(method, acceptHeader) && !pathname.startsWith(PAIR_PATH_PREFIX);
+}
+
 function headersAtEdge(headers: IncomingHttpHeaders, isBehindTlsEdge: boolean): IncomingHttpHeaders {
   const withoutIdentity = Object.fromEntries(Object.entries(headers).filter(([name]) => !name.startsWith(TAILSCALE_HEADER_PREFIX)));
   if (isBehindTlsEdge) return withoutIdentity;
@@ -234,5 +240,5 @@ function doormanFailureLine(kind: DoormanFailureKind, message: string): string {
   return `[doorman] kind=${kind} ${message}`;
 }
 
-export { awakeUsageAt, doormanFailureLine, edgeWakeRetryAfterMs, emptyMeterTotal, foldAwakeEvent, gceWakeAction, githubAppJwt, isGceStockout, machineTypesToTry, headersAtEdge, installationTokenRequestBody, isConnectFailure, isGceSettling, isMeteredAwake, isOverCap, isTokenFreshForServer, isWakeAllowed, mintRetryDelayMs, nextForwardState, reachabilityTokenRequestBody, reachableSubset, recentEdgeWakeTimes, routeRequest, tokenRefreshDelayMs, wakePageState, wantsWakingPage };
+export { awakeUsageAt, doormanFailureLine, edgeWakeRetryAfterMs, emptyMeterTotal, foldAwakeEvent, gceWakeAction, githubAppJwt, isGceStockout, machineTypesToTry, headersAtEdge, installationTokenRequestBody, isConnectFailure, isDevicePairingWanted, isGceSettling, isMeteredAwake, isOverCap, isTokenFreshForServer, isWakeAllowed, mintRetryDelayMs, nextForwardState, reachabilityTokenRequestBody, reachableSubset, recentEdgeWakeTimes, routeRequest, tokenRefreshDelayMs, wakePageState, wantsWakingPage };
 export type { DoormanRoute, EdgeAction, ForwardState, GceWakeAction, MeterTotal, WakePageState };

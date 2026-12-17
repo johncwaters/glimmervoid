@@ -15,17 +15,15 @@ import { createMyPrsPoller } from './my-prs-poller.ts';
 import { bootStaggerDelay } from '../boot-stagger.ts';
 import type { GithubLaneStore } from './github-store-wiring.ts';
 import type { PrGh } from './pr-gh.ts';
-import { prBaseRef, prKey, readTeamReviewSettings } from './core/team-review-core.ts';
-import type { TeamReviewSettingsSource } from './core/team-review-core.ts';
+import { CommitSha, prKey } from '../../shared/contracts/github-ids.ts';
+import { prBaseRef } from '../git/repo-cache.ts';
 import { createJsonStateStore } from '../json-file.ts';
 import { drainPending, firstLine, raceWithAbort } from '../lanes/ephemeral-session.ts';
 import type { CommandResult } from '../git/git-exec.ts';
-import { hooksPathPinnedSpawnEnv, makeTeamReviewWorkDir } from './team-review-spawn.ts';
-import { sweepLeftoverCheckouts } from './team-review-checkouts.ts';
-import type { TeamReviewGitWorkspace, TeamReviewRepoCache } from './team-review-checkouts.ts';
-import type { TeamReviewSpawn } from './team-review-spawn.ts';
-import type { TeamReviewReapOptions } from './team-review-reaper.ts';
-import { CommitSha } from '../../shared/contracts/team-review.ts';
+import { hooksPathPinnedSpawnEnv, makeLaneWorkDir } from '../lanes/lane-spawn.ts';
+import type { LaneSpawn } from '../lanes/lane-spawn.ts';
+import { sweepLeftoverCheckouts } from '../lanes/lane-reaper.ts';
+import type { LaneGitWorkspace, LaneReapOptions, LaneRepoCache } from '../lanes/lane-reaper.ts';
 import { errorMessage } from '../../shared/text.ts';
 import type { ClearTimeoutFn, SetTimeoutFn } from '../../shared/timer-deps.ts';
 import { runGit } from '../git/git-exec.ts';
@@ -85,13 +83,13 @@ async function deleteHandoffRefs(projectPath: string, runGit: KeepMergeableGitRu
 
 export async function sweepKeepMergeableLeftovers({ workRoot, repoCache, gitWorkspace, runGit = runTrustedGit, reapProcesses, log = console }: {
   workRoot: string;
-  repoCache: Pick<TeamReviewRepoCache, 'listRepos'>;
-  gitWorkspace: Pick<TeamReviewGitWorkspace, 'pruneWorktrees'>;
+  repoCache: Pick<LaneRepoCache, 'listRepos'>;
+  gitWorkspace: Pick<LaneGitWorkspace, 'pruneWorktrees'>;
   runGit?: KeepMergeableGitRunner;
-  reapProcesses?: (options: Required<TeamReviewReapOptions>) => Promise<void>;
+  reapProcesses?: (options: Required<LaneReapOptions>) => Promise<void>;
   log?: Pick<Console, 'warn'>;
 }): Promise<void> {
-  await sweepLeftoverCheckouts({ worktreeRoot: workRoot, workRoot, keepPaths: new Set(), repoCache, gitWorkspace, reapProcesses, log });
+  await sweepLeftoverCheckouts({ workRoot, repoCache, gitWorkspace, reapProcesses, log });
   const cachedClones = await repoCache.listRepos().catch((error: unknown) => {
     log.warn(`[${core.MY_PRS_LANE_ID}] could not list cached clones: ${errorMessage(error)}`);
     return [];
@@ -102,8 +100,8 @@ export async function sweepKeepMergeableLeftovers({ workRoot, repoCache, gitWork
 type GuardedPr = Pick<MyPr, 'key' | 'repo' | 'number' | 'baseRefName' | 'headRefOid'>;
 
 interface GuardedPrStagingOptions {
-  spawnSession: TeamReviewSpawn;
-  repoCache: Pick<TeamReviewRepoCache, 'ensureRepo' | 'fetchPr' | 'hydrateRange'>;
+  spawnSession: LaneSpawn;
+  repoCache: Pick<LaneRepoCache, 'ensureRepo' | 'fetchPr' | 'hydrateRange'>;
   runGit?: KeepMergeableGitRunner;
   timeoutSeconds?: () => number;
   setTimeoutFn?: SetTimeoutFn;
@@ -168,9 +166,10 @@ export function createGuardedPrStaging({
         return spawnSession({
           id: `${idPrefix}:${randomUUID()}`, name, cwd: workDir, repository,
           spawnEnv: keepMergeableSpawnEnv(),
-          extraClaudeArgs: core.keepMergeableClaudeArgs(),
+          extraArgs: core.keepMergeableClaudeArgs(),
           settingsPermissions: core.keepMergeablePermissions(),
-          signal: sessionSignal, initialPrompt,
+          omitDefaultPostureArgs: true,
+          signal: sessionSignal, prompt: initialPrompt,
         }).then((): KeepMergeableSessionOutcome => (sessionSignal.aborted ? 'stopped' : 'finished'));
       },
     });
@@ -260,14 +259,14 @@ export async function fetchSessionCommits({ runGit }: GuardedCommitGit, staged: 
 }
 
 export function createMyPrMergeabilityFix({
-  spawnSession, repoCache, workRoot, makeWorkDir = makeTeamReviewWorkDir, runGit = runTrustedGit, log = console,
+  spawnSession, repoCache, workRoot, makeWorkDir = makeLaneWorkDir, runGit = runTrustedGit, log = console,
   timeoutSeconds = defaultSessionTimeoutSeconds, setTimeoutFn, clearTimeoutFn,
   signingAgentEnv = (projectPath: string, signal: AbortSignal) => forwardedSigningAgentEnv(projectPath, runGit, signal),
   requestPrRefresh,
 }: GuardedPrStagingOptions & {
   workRoot: string;
   signingAgentEnv?: (projectPath: string, signal: AbortSignal) => Promise<Record<string, string>>;
-  makeWorkDir?: typeof makeTeamReviewWorkDir;
+  makeWorkDir?: typeof makeLaneWorkDir;
   log?: Pick<Console, 'log' | 'warn'>;
   requestPrRefresh?: (key: string) => void;
 }) {
@@ -359,7 +358,7 @@ function firstErrorLine(text: string): string {
 }
 
 interface MyPrsWiringOptions {
-  config: TeamReviewSettingsSource;
+  config: core.MyPrsSettingsSource;
   broadcast: (status: MyPrsStatusType) => void;
   log?: Pick<Console, 'warn'>;
   github: MyPrsPollerDependencies['github'] & Pick<PrGh, 'mergePr'>;
@@ -373,7 +372,7 @@ interface MyPrsWiringOptions {
 
 export function createMyPrsWiring({ config, broadcast, log = console, homeDir = glimmervoidHomeDir(), github, store, createPoller = createMyPrsPoller, clock, fixMergeability, sweepLeftovers }: MyPrsWiringOptions) {
   const stateIo = createMyPrsStateIo(path.join(homeDir, core.MY_PRS_STATE_FILENAME), log);
-  const settings = () => readTeamReviewSettings(config);
+  const settings = () => core.readMyPrsSettings(config);
   const gate = () => core.myPrsShouldStart(settings());
   const emptyStatus = () => {
     const verdict = gate();
@@ -383,7 +382,7 @@ export function createMyPrsWiring({ config, broadcast, log = console, homeDir = 
     tag: core.MY_PRS_LANE_ID,
     gate,
     cfgKey: () => JSON.stringify({
-      enabled: settings().enabled, org: settings().org, autoRebaseMyPrs: settings().autoRebaseMyPrs,
+      org: settings().org, autoRebaseMyPrs: settings().autoRebaseMyPrs,
     }),
     emptyStatus,
     broadcast: (status) => {

@@ -12,11 +12,6 @@ const SESSION_END_CAUSES = Object.freeze(['removed', 'replaced', 'server_stopped
 const SESSION_EXIT_KINDS = Object.freeze(['clean', 'error', 'signal', 'no_output', ...SESSION_END_CAUSES] as const);
 export const DEPENDENCY_INSTALL_TOOLS = Object.freeze(['npm', 'pnpm'] as const);
 const DEPENDENCY_INSTALL_FAILURE_CAUSES = Object.freeze(['tool-missing', 'timed-out', 'refused-argument', 'trust-downgrade', 'outdated-lockfile', 'unreadable-lockfile', 'registry-refused', 'network', 'other'] as const);
-const TEAM_REVIEW_SETTLED_OUTCOMES = Object.freeze(['approve', 'comment', 'request-changes', 'approve-only', 'discarded', 'restored'] as const);
-const TEAM_REVIEW_POST_REFUSAL_REASONS = Object.freeze([
-  'unknown-action', 'not-postable', 'comments-already-posted', 'empty-comment', 'rate-limited',
-  'head-unreadable', 'head-moved', 'diff-unreadable', 'misplaced-comments', 'github-refused',
-] as const);
 const RADAR_VERDICTS = Object.freeze(['ROOT_CAUSE', 'FIXED', 'NEEDS_HUMAN', 'TRANSIENT', 'ERROR'] as const);
 const RADAR_JOB_MODES = Object.freeze(['investigate', 'fix'] as const);
 const RADAR_ERROR_REASONS = Object.freeze(['agent-reported', 'no-result', 'invalid-result', 'timed-out', 'no-verdict', 'crashed', 'aborted', 'empty-fix', 'handoff-failed'] as const);
@@ -177,22 +172,6 @@ const OnboardingStepProperties = z.object({
   state: z.enum(ONBOARDING_STEP_STATES),
 }).strict();
 
-const TeamReviewDraftedProperties = z.object({
-  inline_comment_count: nonNegativeInteger,
-}).strict();
-
-const TeamReviewSettledProperties = z.object({
-  duration_ms: nonNegativeInteger,
-  outcome: z.enum(TEAM_REVIEW_SETTLED_OUTCOMES),
-  drafted_comment_count: nonNegativeInteger,
-  posted_comment_count: nonNegativeInteger,
-}).strict();
-
-const TeamReviewPostRefusedProperties = z.object({
-  duration_ms: nonNegativeInteger,
-  reason: z.enum(TEAM_REVIEW_POST_REFUSAL_REASONS),
-}).strict();
-
 const RadarInvestigationFinishedProperties = z.object({
   verdict: z.enum(RADAR_VERDICTS),
   mode: z.enum(RADAR_JOB_MODES),
@@ -267,9 +246,6 @@ export const TELEMETRY_EVENT_SCHEMAS = Object.freeze({
   notice_shown: NoticeShownProperties,
   dashboard_reconnected: DashboardReconnectedProperties,
   board_opened: BoardOpenedProperties,
-  team_review_drafted: TeamReviewDraftedProperties,
-  team_review_settled: TeamReviewSettledProperties,
-  team_review_post_refused: TeamReviewPostRefusedProperties,
   radar_investigation_finished: RadarInvestigationFinishedProperties,
   radar_fix_handoff_failed: RadarFixHandoffFailedProperties,
   data_deletion_requested: DataDeletionRequestedProperties,
@@ -304,9 +280,6 @@ export const TELEMETRY_EVENTS: readonly { name: TelemetryEventName; description:
   { name: 'notice_shown', description: 'A notice the dashboard showed under its header: which notice (an error or warning, an available update, old reports left in a repository, or the telemetry notice; never a tip such as the GitHub star request or a Your day tip), whether it was an error or a warning, which part of the dashboard raised it and, for a dependency install warning, the failure kind: tool-missing, failed or timed-out. Never the notice text. Each distinct notice is sent once per page load.' },
   { name: 'dashboard_reconnected', description: 'The dashboard got its connection back after losing or replacing it: what started it (a long hide, a resume, a frozen page, a late or missed heartbeat, a slow handshake, a closed connection or a cloud machine waking), how long until connected, how long the handshake that won took and how many it took, whether the dashboard is on this machine, a tailnet or another host, how long the tab was hidden, and whether a cloud machine was waking. Never the host name or URL.' },
   { name: 'board_opened', description: 'The server opened a whiteboard for the dashboard: how long it took in all, how many tiles it sent, whether a saved layout let it skip laying the board out, which step was slowest and how long that took, and the server memory in use. Never the board, its id or its contents.' },
-  { name: 'team_review_drafted', description: 'A team review draft became ready, with how many inline comments it drafted.' },
-  { name: 'team_review_settled', description: 'A team review draft was posted (approve, comment or approve-only), discarded, or restored from discarded (which undoes that discard), with how many inline comments were drafted and how many were posted, plus the total action duration in milliseconds.' },
-  { name: 'team_review_post_refused', description: 'Posting a team review was refused, with a reason from a fixed list and the total action duration in milliseconds. Never the error text.' },
   { name: 'radar_investigation_finished', description: 'A Radar investigation or fix run finished, with its verdict and mode, plus a reason from a fixed list when it ended in ERROR. Never the summary text.' },
   { name: 'radar_fix_handoff_failed', description: 'Committing or checking a Radar fix branch failed, with which step failed. Never the branch or the error text.' },
   { name: '$set', description: 'Only on a Glimmervoid Cloud server, each time its owner signs in at the doorman: sets cloud_account, the owner\'s Glimmervoid Cloud account id (the WorkOS user id the doorman verified), on this install\'s profile, so usage can be counted per account. The install keeps its own profile, so Delete my data still erases only this install. A self-hosted install never sends it; it is tagged only from the account page after you choose Link to my Glimmervoid account and confirm.' },
@@ -354,8 +327,6 @@ export type SetupSnapshot = z.infer<typeof SetupSnapshot>;
 export type GithubSourceKind = (typeof GITHUB_SOURCES)[number];
 export type ExceptionProperties = z.infer<typeof ExceptionProperties>;
 export type AiGenerationProperties = z.infer<typeof AiGenerationProperties>;
-export type TeamReviewSettledOutcome = (typeof TEAM_REVIEW_SETTLED_OUTCOMES)[number];
-export type TeamReviewPostRefusalReason = (typeof TEAM_REVIEW_POST_REFUSAL_REASONS)[number];
 export type RadarErrorReason = (typeof RADAR_ERROR_REASONS)[number];
 export type RadarHandoffStep = (typeof RADAR_HANDOFF_STEPS)[number];
 export type TelemetryAdapter = (typeof TELEMETRY_ADAPTERS)[number];

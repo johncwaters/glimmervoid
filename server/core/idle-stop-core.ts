@@ -1,6 +1,11 @@
-import { advanceAwakeElapsed } from '../github/core/team-review-core.ts';
 import { KILLABLE_STATES, STATES } from '../../shared/states.ts';
 import type { SessionState } from '../../shared/states.ts';
+
+function advanceAwakeElapsed({ awakeElapsedMs, previousTickAt, nowMs, tickMs }: {
+  awakeElapsedMs: number; previousTickAt: number; nowMs: number; tickMs: number;
+}): number {
+  return awakeElapsedMs + Math.min(Math.max(0, nowMs - previousTickAt), 2 * tickMs);
+}
 
 const IDLE_STOP_WINDOW_MS = 20 * 60_000;
 const HOST_WAKE_THRESHOLD_MS = 30_000;
@@ -37,4 +42,4 @@ function isHostWake(sleptMs: number): boolean {
   return sleptMs >= HOST_WAKE_THRESHOLD_MS;
 }
 
-export { isHostWake, isIdleWindowOver, isNobodyHere, isSessionBusy, isWakeDueWithinIdleWindow, nextQuietAwakeMs, sleptMsBetweenTicks };
+export { advanceAwakeElapsed, isHostWake, isIdleWindowOver, isNobodyHere, isSessionBusy, isWakeDueWithinIdleWindow, nextQuietAwakeMs, sleptMsBetweenTicks };

@@ -23,7 +23,7 @@ import { parseCookieHeader, serializeSetCookie } from '../../server/core/cookie.
 import type { AwakeUsage, GithubTokenAnswer, GithubTokenGrant, GithubUserGrant, HostStopOutcome } from '../../shared/contracts/watcher-link.ts';
 import { createAwakeMeter } from './awake-meter.ts';
 import type { AwakeMeter } from './awake-meter.ts';
-import { doormanFailureLine, edgeWakeRetryAfterMs, headersAtEdge, isConnectFailure, isOverCap, isTokenFreshForServer, isWakeAllowed, mintRetryDelayMs, nextForwardState, routeRequest, tokenRefreshDelayMs, wakePageState, wantsWakingPage } from './doorman-core.ts';
+import { doormanFailureLine, edgeWakeRetryAfterMs, headersAtEdge, isConnectFailure, isDevicePairingWanted, isOverCap, isTokenFreshForServer, isWakeAllowed, mintRetryDelayMs, nextForwardState, routeRequest, tokenRefreshDelayMs, wakePageState, wantsWakingPage } from './doorman-core.ts';
 import { createGcpHostAdapter } from './gcp-host.ts';
 import type { HostAdapter } from './gcp-host.ts';
 import { createGithubAppMinter } from './github-app.ts';
@@ -714,6 +714,16 @@ function createDoorman({ table: initialTable, tenantState = createFileTenantStat
     answerBusy(response);
   }
 
+  async function mintedPairingPathFor(entry: TenantEntry, request: http.IncomingMessage): Promise<string | null> {
+    if (entry.tenant.owner === null || entry.gate.state !== 'answering' || isWakePoll(request)) return null;
+    const pathname = URL.parse(request.url ?? '/', 'http://doorman')?.pathname ?? '/';
+    if (!isDevicePairingWanted(request.method, request.headers.accept, pathname)) return null;
+    const pairing = await devicePairingFor(entry, request.headers.cookie ?? null);
+    if (typeof pairing !== 'object' || pairing === null || pairing.state !== 'minted') return null;
+    log.log(`[doorman] tenant ${entry.tenant.slug} minted a pairing link for a signed-in device that opened ${pathname}`);
+    return pairing.path;
+  }
+
   async function handleRequest(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
     const route = routeOf(request);
     if (route.kind === 'refuse') return answerStatus(response, route.status);
@@ -723,6 +733,8 @@ function createDoorman({ table: initialTable, tenantState = createFileTenantStat
     if (route.kind === 'watcher') return handleWatcherRequest(entry, request, response);
     if (route.kind === 'edge') return handleEdgeRequest(entry, route.edgeAction, request, response);
     if (entry.tenant.owner !== null && await isStrangerAtGate(entry, request)) return answerSignInRequired(request, response, entry.tenant.owner, 401);
+    const mintedPairingPath = await mintedPairingPathFor(entry, request);
+    if (mintedPairingPath !== null) return answerSeeOther(response, mintedPairingPath);
     request.headers = headersAtEdge(request.headers, table.tenantDomain !== null);
     return forwardWeb(entry, request, response);
   }

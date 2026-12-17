@@ -1,9 +1,5 @@
-import { el } from '../dom-helpers.ts';
-import { Dialog } from '../ui/Dialog.tsx';
-import { button } from '../ui/button.ts';
-import { confirmDialogProps } from '../ui/dialog-core.ts';
-import { mountIsland } from '../ui/island.ts';
-import { focusFirstWithin, isModalOpen, keepFocusInside, openModals, returnLostFocusTo, syncModalInert, trapTabWithin } from '../ui/modal-state.ts';
+import { focusFirstWithin, isModalOpen, keepFocusInside, openModals, returnLostFocusTo, syncModalInert } from '../ui/modal-state.ts';
+import { mountConfirmDialog, mountDialogShellBody, mountModalOverlay } from './DialogOverlay.tsx';
 
 export { isModalOpen };
 
@@ -34,20 +30,15 @@ export function createModalOverlay({ dialogClass = 'dialog', closeOnBackdrop = t
   }
   const opener = document.activeElement;
 
-  const overlay = document.createElement('div');
-  overlay.className = 'dialog-overlay';
-
-  const dialog = document.createElement('div');
-  dialog.className = dialogClass;
-  dialog.tabIndex = -1;
-
-  overlay.appendChild(dialog);
-  document.body.appendChild(overlay);
+  let close = () => {};
+  const { overlay, dialog, dispose } = mountModalOverlay({
+    dialogClass,
+    closeOnBackdrop,
+    onBackdropClose: () => close(),
+  });
   const modal = { overlay, dialog };
   openModals.push(modal);
   syncModalInert();
-
-  dialog.addEventListener('keydown', (e) => trapTabWithin(dialog, e));
 
   function onKeydown(e: KeyboardEvent) {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -64,23 +55,16 @@ export function createModalOverlay({ dialogClass = 'dialog', closeOnBackdrop = t
   requestAnimationFrame(() => keepFocusInside(dialog));
   const stopReturningLostFocus = returnLostFocusTo(dialog);
 
-  function close() {
+  close = () => {
     const modalIndex = openModals.indexOf(modal);
     if (modalIndex < 0) return;
     openModals.splice(modalIndex, 1);
     stopReturningLostFocus();
-    overlay.remove();
+    dispose();
     document.removeEventListener('keydown', onKeydown);
     syncModalInert();
     returnFocusAfterClose(opener);
-  }
-
-  if (closeOnBackdrop) {
-    overlay.addEventListener('click', (e) => {
-      if (e.target !== overlay) return;
-      close();
-    });
-  }
+  };
 
   return { overlay, dialog, close };
 }
@@ -100,38 +84,17 @@ export function buildDialogShell({ title, dialogClass = 'dialog', cancelLabel = 
 }) {
   const { overlay, dialog, close } = createModalOverlay({ dialogClass, closeOnBackdrop, onEscape });
   const titleId = `dialog-title-${Math.random().toString(36).slice(2)}`;
-
-  const titleEl = el('h3', 'dialog-title', title);
-  titleEl.id = titleId;
-  const actions = el('div', 'dialog-actions');
-  const btnCancel = button({ variant: 'secondary', label: cancelLabel });
-  actions.append(btnCancel);
-
-  dialog.append(titleEl);
+  const { titleEl, actions, btnCancel } = mountDialogShellBody(dialog, { title, titleId, cancelLabel });
   applyDialogAria(dialog, titleId);
-
   return { overlay, dialog, close, titleEl, actions, btnCancel };
 }
 
-export function openConfirmDialog({ title, message, confirmLabel = 'Confirm', danger = false, onConfirm }: {
+export function openConfirmDialog(options: {
   title: string;
   message: string;
   confirmLabel?: string;
   danger?: boolean;
   onConfirm?: () => void;
 }) {
-  const host = document.createElement('div');
-  document.body.appendChild(host);
-  let disposeIsland = () => {};
-  const unmount = () => {
-    disposeIsland();
-    host.remove();
-  };
-  const dialogOptions = confirmDialogProps({ title, message, confirmLabel, danger });
-  disposeIsland = mountIsland(host, () => Dialog({
-    ...dialogOptions,
-    open: true,
-    onConfirm,
-    onClose: unmount,
-  }));
+  mountConfirmDialog(options);
 }

@@ -1,7 +1,5 @@
 import { requestFailureText, DEFAULT_REPLY_TIMEOUT_MS } from '../action-status.ts';
 import { ANSWER_UNKNOWN_TEXT, sendControlMsg, sendControlRequest } from '../control-ws.ts';
-import { currentNotificationChoice, ensureNotificationPermission } from '../notifications.ts';
-import { setNotificationsEnabled } from '../ui-prefs.ts';
 import type { OperatorActionOf } from '#shared/contracts/control-messages.ts';
 import { agentChoiceViewOf, agentSummaryText, chosenRepoOf, decideFirstRunSteps, decideOnboardingStepReports, gitRepoChoicesIn, hasGitCheckoutIn, onboardingStepReportKey, rootsToAutoSave } from './first-run-checklist-core.ts';
 import type { FirstRunSteps } from './first-run-checklist-core.ts';
@@ -14,7 +12,7 @@ import addSessionAction from '../state/actions/add-session.ts';
 import { suggestSessionName } from '../session-card/naming.ts';
 import { sessionNameBase } from '../add-session-core.ts';
 import { hasUnsettledCloneJobs, onCloneJobsSettled } from './clone-jobs.ts';
-import { buildHostReadyRows } from '../host-ready/host-ready-rows.ts';
+import { buildHostReadyRows } from '../host-ready/HostReadyRows.tsx';
 import { createFirstRunChecklist } from './FirstRunChecklist.tsx';
 import { createRepoRootsAdder } from './RepoRootsAdder.tsx';
 import { saveRepoRoots } from './repo-roots-adder.ts';
@@ -55,7 +53,7 @@ function chosenRepo() {
 }
 
 function decideSteps(inputs: FirstRunInputs): FirstRunSteps {
-  return decideFirstRunSteps({ ...inputs, notificationChoice: state.notificationChoice.peek(), hasChosenRepo: chosenRepo() !== null, hasStarted: false });
+  return decideFirstRunSteps({ ...inputs, hasChosenRepo: chosenRepo() !== null, hasStarted: false });
 }
 
 function applySteps(steps: FirstRunSteps) {
@@ -94,17 +92,6 @@ function renewHostReadyRows() {
   state.hostReadyRows.update(buildHostReadyRows({ openGithubConnection: focusGithubConnect }).element);
 }
 
-function answerNotifications(choice: 'allow' | 'skip') {
-  reportOnboardingAction(choice === 'allow' ? 'allow-notifications' : 'skip-notifications');
-  if (choice === 'skip') {
-    setNotificationsEnabled(false);
-    void loadFirstRunState({ rescanAgents: false });
-    return;
-  }
-  state.isAskingNotifications.update(true);
-  void ensureNotificationPermission().then(() => loadFirstRunState({ rescanAgents: false })).finally(() => state.isAskingNotifications.update(false));
-}
-
 function startFirstSession(prompt: string) {
   const repo = chosenRepo();
   if (!repo || state.isStarting.peek()) return;
@@ -135,7 +122,6 @@ const actions: FirstRunActions = {
     reportOnboardingAction('rescan');
     void loadFirstRunState({ rescanAgents: true });
   },
-  answerNotifications,
   chooseRepo,
   startSession: startFirstSession,
   noteMissingPrompt: () => state.startStatus.update({ tone: 'error', text: 'Write a prompt first.' }),
@@ -164,7 +150,6 @@ async function loadFirstRunState({ rescanAgents }: { rescanAgents: boolean }) {
         return;
       }
     }
-    state.notificationChoice.update(currentNotificationChoice());
     state.repoChoices.update(isRootsScan ? gitRepoChoicesIn(rootsScan.directories) : []);
     state.repoRoots.update(isRootsScan ? rootsScan.directories.map((directory) => directory.root) : []);
     state.agentListing.update(agentListing);

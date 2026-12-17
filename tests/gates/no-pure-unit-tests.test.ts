@@ -9,7 +9,7 @@ import { readTracked, trackedFiles } from '../helpers/tracked-files.ts';
 
 const ALLOWED_FILE = 'tests/gates/unit-tests-allowed.json';
 const ALLOWED_REASONS = ['security', 'contract'];
-const RECORDED_ALLOWED_COUNT = 11;
+const RECORDED_ALLOWED_COUNT = 10;
 const RECORDED_PENDING_COUNT = 0;
 const SOURCE_PATH = /^(?!site\/).*\.(?:ts|tsx|mjs|js|jsx)$/;
 const DATA_PATH = /^(?!site\/).*\.json$/;

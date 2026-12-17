@@ -3,13 +3,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { WorkflowsState } from '../shared/contracts/workflows.ts';
 import type { WorkflowsState as WorkflowsStateType, WorkflowWriteTarget } from '../shared/contracts/workflows.ts';
-import { CommitSha } from '../shared/contracts/team-review.ts';
+import { CommitSha, prKey } from '../shared/contracts/github-ids.ts';
+import type { Config } from '../shared/contracts/config.ts';
 import { bootStaggerDelay } from './boot-stagger.ts';
 import { glimmervoidHomeDir } from './config-store.ts';
 import * as core from './core/workflows-core.ts';
 import { MY_PRS_FIX_CHECKOUT_DIRNAME, MY_PRS_FIX_WORK_BRANCH, keepMergeablePushArgs, pushFailureReason } from './github/core/my-prs-core.ts';
-import { prKey, readTeamReviewSettings } from './github/core/team-review-core.ts';
-import type { TeamReviewSettingsSource } from './github/core/team-review-core.ts';
 import { drainPending, firstLine } from './lanes/ephemeral-session.ts';
 import { createJsonStateStore } from './json-file.ts';
 import { createLaneRunner } from './lanes/lane-runner.ts';
@@ -18,11 +17,11 @@ import { EMPTY_TREE_SHA, fetchSessionCommits, signSessionCommits, trustedGuarded
 import type { createGuardedPrStaging, GuardedCommitGit } from './github/my-prs-wiring.ts';
 import { createPrGh } from './github/pr-gh.ts';
 import type { PrGh } from './github/pr-gh.ts';
-import type { TeamReviewRepoCache } from './github/team-review-checkouts.ts';
+import type { LaneRepoCache } from './lanes/lane-reaper.ts';
 import type { GitWorkspaceInstance } from './git/git-workspace.ts';
 import { ancestorProvenProbe, ancestryFromResult, buildTipProbe, proveMergedAcrossTips } from './core/merge-proof-core.ts';
 import type { MergeProof } from './core/merge-proof-core.ts';
-import { makeTeamReviewWorkDir } from './github/team-review-spawn.ts';
+import { makeLaneWorkDir } from './lanes/lane-spawn.ts';
 import type { GithubLaneStore } from './github/github-store-wiring.ts';
 import { createWorkflowSessionQueue, createWorkflowsPoller } from './workflows-poller.ts';
 import type { SpawnSession, WorkflowsPoller, WorkflowsPollerDependencies } from './workflows-poller.ts';
@@ -77,13 +76,13 @@ function createWorkflowsStateIo(statePath: string, log: Pick<Console, 'warn'>) {
 }
 
 export function createWorkflowSpawn({
-  staging, workRoot, makeWorkDir = makeTeamReviewWorkDir, log = console, repoCache, github, mergeProbe, commitGit = trustedGuardedCommitGit(), notify = () => {},
+  staging, workRoot, makeWorkDir = makeLaneWorkDir, log = console, repoCache, github, mergeProbe, commitGit = trustedGuardedCommitGit(), notify = () => {},
 }: {
   staging: Pick<ReturnType<typeof createGuardedPrStaging>, 'stageCheckout' | 'runSession'>;
   workRoot: string;
-  makeWorkDir?: typeof makeTeamReviewWorkDir;
+  makeWorkDir?: typeof makeLaneWorkDir;
   log?: Pick<Console, 'log' | 'warn'>;
-  repoCache: Pick<TeamReviewRepoCache, 'ensureRepo'>;
+  repoCache: Pick<LaneRepoCache, 'ensureRepo'>;
   github: Pick<PrGh, 'openPr'>;
   mergeProbe: Pick<GitWorkspaceInstance, 'isAncestor' | 'resolveMergeProbeEnv' | 'writeMergedTree' | 'treeOid'>;
   commitGit?: GuardedCommitGit;
@@ -228,7 +227,7 @@ export function createWorkflowSpawn({
 }
 
 interface WorkflowsWiringOptions {
-  config: TeamReviewSettingsSource & { workflows?: unknown };
+  config: Pick<Config, 'github'> & { workflows?: unknown };
   notificationManager: { trigger(sessionName: string, category: string, message: string): unknown };
   spawnSession: SpawnSession;
   log?: Pick<Console, 'warn'>;
@@ -256,7 +255,7 @@ export function createWorkflowsWiring({
     hasSweptLeftovers = true;
     await sweepLeftovers();
   };
-  const teamName = () => core.workflowTeamName(readTeamReviewSettings(config));
+  const teamName = () => core.workflowTeamName(config);
   const gate = () => core.workflowsShouldStart(settings());
   const runner = createLaneRunner<WorkflowsPoller>({
     tag: core.WORKFLOWS_LANE_ID,

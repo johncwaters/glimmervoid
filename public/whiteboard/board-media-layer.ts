@@ -7,29 +7,20 @@ import { isTransparentPageBox } from '#shared/whiteboard-shapes.ts';
 import { pageMaskImage } from '#shared/whiteboard-svg-core.ts';
 import type { PageOccluder, PageTurn } from '#shared/whiteboard-svg-core.ts';
 import { rotatedBoundsOf } from '#shared/whiteboard-route-core.ts';
-import { el } from '../dom-helpers.ts';
 import { WHEEL_ZOOM_STEP } from './board-edit.ts';
 import { wheelViewWidthFactor } from './media-zoom-core.ts';
-import { parsePlanMarkdown } from '../plan/plan-markdown-core.ts';
-import { renderPlanBlocks } from '../plan/plan-render.ts';
 import { repostTheme, themePageOnLoad } from '../page-frame-theme.ts';
-import { createSandboxedFrame } from '../sandboxed-frame.ts';
+import { createSandboxedFrame } from '../SandboxedFrame.tsx';
 import { routeWheel, settleReply } from './page-wheel-latch-core.ts';
 import type { WheelLatch } from './page-wheel-latch-core.ts';
-import { parseSheetText, sheetDelimiterOfMime } from '#shared/sheet-csv-core.ts';
-import { emphasisSegmentsOf, screenplayLinesOf, screenplayPagesOf } from '../doc-editor/fountain-style-core.ts';
-import { holdsPlaceholder, placeheldPartsOf, placeholdMarks } from './pen-mark-core.ts';
-import type { PlaceheldMark } from './pen-mark-core.ts';
-import { penMarkHostOf } from './PenMark.tsx';
+import type { SheetHeadData } from './board-media-layer-core.ts';
+import { createBoardBackdropHost } from './media/BoardMediaBackdrop.tsx';
+import { createBoardMediaLayerHost, mountBoardMediaCard } from './media/BoardMediaCard.tsx';
+import type { BoardMediaCardContent } from './media/BoardMediaCard.tsx';
 
 const VIEWPORT_WIDTH_PX_BY_KIND = { page: 1280, doc: 800, sheet: 960 } as const;
 const SHEET_CARD_HEAD_BYTES = 32 * 1024;
 const RANGE_NOT_SATISFIABLE_STATUS = 416;
-const SHEET_CARD_MAX_ROWS = 40;
-const SHEET_CARD_MAX_COLUMNS = 24;
-const SHEET_UNREAD_TEXT = 'This sheet could not be read.';
-const DOC_CARD_TEXT_MAX_CHARS = 16 * 1024;
-const DOC_UNREAD_TEXT = 'This document could not be read.';
 const OCCLUDER_REACH = 8;
 
 type PageMedia = LaidOutMedia & { kind: keyof typeof VIEWPORT_WIDTH_PX_BY_KIND | 'video' };
@@ -40,6 +31,8 @@ interface PlacedPage {
   frame: HTMLIFrameElement | null;
   postedDialValues: string;
   postedFeed: string;
+  setLinkState: (linkState: LinkStateOfBox | undefined) => void;
+  dispose: () => void;
 }
 
 function isPageMedia(media: LaidOutMedia | null): media is PageMedia {
@@ -59,22 +52,6 @@ function identityOf(media: PageMedia): string {
 function viewportWidthOf(box: Pick<LaidOutBox, 'device'>, media: PageMedia): number {
   if (media.kind === 'video') return media.width;
   return box.device ? DEVICE_CATALOG[box.device.name].screen.width : VIEWPORT_WIDTH_PX_BY_KIND[media.kind];
-}
-
-function backdropContentOf(media: BoardBackdrop): HTMLElement {
-  if (media.kind === 'video') return autoplayVideoOf({ asset: media.asset, mime: media.mime, fit: 'fill' });
-  if (media.kind === 'page') return pageFrameOf({ asset: media.asset, alt: '' });
-  const image = el('img', 'wb-backdrop-image');
-  image.alt = '';
-  image.src = `${WHITEBOARD_ASSET_ROUTE}/${boardMediaOriginalFilename(media)}`;
-  return image;
-}
-
-function autoplayVideoOf(media: Pick<LaidOutMedia, 'asset' | 'mime' | 'fit'>): HTMLVideoElement {
-  const video = Object.assign(el('video', 'wb-media-video'), { muted: true, defaultMuted: true, loop: true, playsInline: true, autoplay: true });
-  video.style.objectFit = media.fit === 'fit' ? 'contain' : 'cover';
-  video.src = `${WHITEBOARD_ASSET_ROUTE}/${boardMediaOriginalFilename(media)}`;
-  return video;
 }
 
 function placeNode(node: HTMLElement, media: PageMedia, viewportWidth: number, turn: PageTurn): void {
@@ -128,84 +105,7 @@ export async function fetchBoardSheetText(media: Pick<BoxMedia, 'asset' | 'mime'
   return bytes ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) : null;
 }
 
-function openingOf(docText: string): string {
-  if (docText.length <= DOC_CARD_TEXT_MAX_CHARS) return docText;
-  const lastWholeLineEnd = docText.lastIndexOf('\n', DOC_CARD_TEXT_MAX_CHARS);
-  return docText.slice(0, lastWholeLineEnd > 0 ? lastWholeLineEnd : DOC_CARD_TEXT_MAX_CHARS);
-}
-
-function renderedDocOpening(docText: string): HTMLElement {
-  const rendered = renderPlanBlocks(parsePlanMarkdown(docText));
-  for (const identified of rendered.querySelectorAll('[id]')) identified.removeAttribute('id');
-  return rendered;
-}
-
-function emphasizedLineOf(text: string): HTMLElement {
-  const line = el('div', 'wb-screenplay-line');
-  for (const segment of emphasisSegmentsOf(text)) {
-    const isPlain = !segment.isBold && !segment.isItalic && !segment.isUnderlined;
-    if (isPlain) {
-      line.append(segment.text);
-      continue;
-    }
-    const span = el('span', 'wb-screenplay-emphasis', segment.text);
-    span.dataset.bold = String(segment.isBold);
-    span.dataset.italic = String(segment.isItalic);
-    span.dataset.underlined = String(segment.isUnderlined);
-    line.append(span);
-  }
-  return line;
-}
-
-function renderedScreenplayOpening(docText: string): HTMLElement {
-  const script = el('div', 'wb-screenplay');
-  for (const page of screenplayPagesOf(screenplayLinesOf(docText))) {
-    const pageElement = el('div', 'wb-screenplay-page');
-    pageElement.dataset.page = String(page.number);
-    if (page.number >= 2) pageElement.append(el('div', 'wb-screenplay-page-number', `${page.number}.`));
-    for (const row of page.rows) {
-      const pageLine = emphasizedLineOf(row.text);
-      pageLine.dataset.element = row.element;
-      if (row.sceneNumber) pageLine.dataset.sceneNumber = row.sceneNumber;
-      pageElement.append(pageLine);
-    }
-    script.append(pageElement);
-  }
-  return script;
-}
-
-function drawPenMarksIn(rendered: HTMLElement, marks: readonly PlaceheldMark[]): HTMLElement {
-  const walker = document.createTreeWalker(rendered, NodeFilter.SHOW_TEXT);
-  const placeheldTextNodes: Text[] = [];
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node instanceof Text && holdsPlaceholder(node.data)) placeheldTextNodes.push(node);
-  }
-  for (const textNode of placeheldTextNodes) {
-    const isLiteral = textNode.parentElement?.closest('code, pre') !== null;
-    textNode.replaceWith(...placeheldPartsOf(textNode.data, marks).map((part): Node | string => {
-      if (part.kind === 'text') return part.text;
-      return isLiteral ? part.mark.rawSource : penMarkHostOf(part.mark.view);
-    }));
-  }
-  return rendered;
-}
-
-function docCardOf(media: PageMedia): HTMLElement {
-  const isScreenplay = media.mime === 'text/x-fountain';
-  const card = el('div', isScreenplay ? 'wb-media-doc wb-media-screenplay' : 'wb-media-doc');
-  card.inert = true;
-  void fetchBoardDocText(media).then((docText) => {
-    if (docText === null) {
-      card.replaceChildren(el('p', 'wb-media-doc-unread', DOC_UNREAD_TEXT));
-      return;
-    }
-    const { placeheldSource, marks } = placeholdMarks(openingOf(docText));
-    card.replaceChildren(drawPenMarksIn(isScreenplay ? renderedScreenplayOpening(placeheldSource) : renderedDocOpening(placeheldSource), marks));
-  });
-  return card;
-}
-
-async function fetchSheetHead(media: Pick<BoxMedia, 'asset' | 'mime'>): Promise<{ text: string; isWhole: boolean } | null> {
+async function fetchSheetHead(media: Pick<BoxMedia, 'asset' | 'mime'>): Promise<SheetHeadData | null> {
   const response = await fetch(`${WHITEBOARD_ASSET_ROUTE}/${boardSheetTextFilename(media, 0)}`, { headers: { Range: `bytes=0-${SHEET_CARD_HEAD_BYTES - 1}` } }).catch(() => null);
   if (response?.status === RANGE_NOT_SATISFIABLE_STATUS) return { text: '', isWhole: true };
   if (!response?.ok) return null;
@@ -213,26 +113,6 @@ async function fetchSheetHead(media: Pick<BoxMedia, 'asset' | 'mime'>): Promise<
   if (!bytes) return null;
   const isWhole = response.status !== 206 || bytes.byteLength < SHEET_CARD_HEAD_BYTES;
   return { text: new TextDecoder().decode(bytes), isWhole };
-}
-
-function sheetTableOf(headText: string, isWhole: boolean, mime: string): HTMLElement {
-  const parsed = parseSheetText(headText, sheetDelimiterOfMime(mime), SHEET_CARD_MAX_ROWS + 1);
-  const wholeRows = isWhole ? parsed.cells : parsed.cells.slice(0, -1);
-  const table = el('table', 'wb-media-sheet-table');
-  for (const [rowIndex, row] of wholeRows.slice(0, SHEET_CARD_MAX_ROWS).entries()) {
-    const tableRow = table.appendChild(el('tr'));
-    for (const cell of row.slice(0, SHEET_CARD_MAX_COLUMNS)) tableRow.append(el(rowIndex === 0 ? 'th' : 'td', undefined, cell));
-  }
-  return table;
-}
-
-function sheetCardOf(media: PageMedia): HTMLElement {
-  const card = el('div', 'wb-media-sheet');
-  card.inert = true;
-  void fetchSheetHead(media).then((head) => {
-    card.replaceChildren(head === null ? el('p', 'wb-media-doc-unread', SHEET_UNREAD_TEXT) : sheetTableOf(head.text, head.isWhole, media.mime));
-  });
-  return card;
 }
 
 function markTransparent(placed: Pick<PlacedPage, 'node' | 'frame'>, isTransparent: boolean): void {
@@ -255,45 +135,36 @@ function pageFrameOf(media: Pick<LaidOutMedia, 'asset' | 'alt'>): HTMLIFrameElem
   return frame;
 }
 
-const TEXT_CARD_BUILDER_BY_KIND: Readonly<Partial<Record<BoxMedia['kind'], (media: PageMedia) => HTMLElement>>> = { doc: docCardOf, sheet: sheetCardOf };
+function cardContentOf(media: PageMedia): { content: BoardMediaCardContent; frame: HTMLIFrameElement | null } {
+  if (media.kind === 'video') return { content: { kind: 'video', media, fit: media.fit }, frame: null };
+  if (media.kind === 'doc') return { content: { kind: 'doc', mime: media.mime, loadDoc: () => fetchBoardDocText(media) }, frame: null };
+  if (media.kind === 'sheet') return { content: { kind: 'sheet', mime: media.mime, loadSheet: () => fetchSheetHead(media) }, frame: null };
+  const frame = pageFrameOf(media);
+  return { content: { kind: 'page', frame }, frame };
+}
 
 function placedPageOf(page: ShownPage, latestDialValues: () => Readonly<Record<string, DialValue>>): PlacedPage {
   const { boxId, media, identity, viewportWidth, turn } = page;
-  const node = el('div', 'wb-media');
-  node.dataset.boxId = boxId;
-  node.dataset.mediaKind = media.kind;
-  if (media.kind === 'video') {
-    node.append(autoplayVideoOf(media));
-    placeNode(node, media, viewportWidth, turn);
-    return { identity, node, frame: null, postedDialValues: '{}', postedFeed: '' };
+  const { content, frame } = cardContentOf(media);
+  const mounted = mountBoardMediaCard(boxId, content);
+  placeNode(mounted.node, media, viewportWidth, turn);
+  const placed: PlacedPage = {
+    identity,
+    node: mounted.node,
+    frame,
+    postedDialValues: frame ? JSON.stringify(media.dialValues) : '{}',
+    postedFeed: '',
+    setLinkState: mounted.setLinkState,
+    dispose: mounted.dispose,
+  };
+  if (frame) {
+    tunePageOnLoad(frame, mounted.node, () => {
+      const dialValues = latestDialValues();
+      placed.postedDialValues = JSON.stringify(dialValues);
+      return dialValues;
+    });
   }
-  const textCardOf = TEXT_CARD_BUILDER_BY_KIND[media.kind];
-  if (textCardOf) {
-    node.append(textCardOf(media));
-    placeNode(node, media, viewportWidth, turn);
-    return { identity, node, frame: null, postedDialValues: '{}', postedFeed: '' };
-  }
-  const frame = pageFrameOf(media);
-  node.append(frame);
-  placeNode(node, media, viewportWidth, turn);
-  const placed = { identity, node, frame, postedDialValues: JSON.stringify(media.dialValues), postedFeed: '' };
-  tunePageOnLoad(frame, node, () => {
-    const dialValues = latestDialValues();
-    placed.postedDialValues = JSON.stringify(dialValues);
-    return dialValues;
-  });
   return placed;
-}
-
-function paintLinkChip(node: HTMLElement, linkState: LinkStateOfBox | undefined): void {
-  const shownChip = node.querySelector<HTMLElement>('.wb-media-link-chip');
-  if (!linkState) {
-    shownChip?.remove();
-    return;
-  }
-  const chip = shownChip ?? node.appendChild(el('span', 'wb-media-link-chip'));
-  chip.textContent = linkState.text;
-  chip.dataset.linkState = linkState.state;
 }
 
 interface ShownPage {
@@ -337,8 +208,9 @@ function clampToSpan(delta: number, span: number): number {
 }
 
 export function createBoardMediaLayer(options: BoardMediaLayerOptions) {
-  const layer = el('div', 'wb-media-layer');
-  const backdrop = el('div', 'wb-backdrop');
+  const layer = createBoardMediaLayerHost();
+  const backdropHost = createBoardBackdropHost();
+  const backdrop = backdropHost.element;
   let shownBackdropIdentity: string | null = null;
   let latestBackdrop: BoardBackdrop | null = null;
   let backdropFrame: HTMLIFrameElement | null = null;
@@ -504,7 +376,7 @@ export function createBoardMediaLayer(options: BoardMediaLayerOptions) {
         markTransparent(placed, page.isTransparent);
         postChangedDialValues(page, placed);
         postChangedFeed(page, placed);
-        paintLinkChip(placed.node, linkStateByBoxId.get(page.boxId));
+        placed.setLinkState(linkStateByBoxId.get(page.boxId));
         continue;
       }
       const replacement = placedPageOf(page, () => latestDialValuesOf(page.boxId));
@@ -512,13 +384,17 @@ export function createBoardMediaLayer(options: BoardMediaLayerOptions) {
       applyMask(replacement.node, page.maskImage);
       markTransparent(replacement, page.isTransparent);
       markInteractive(page.boxId, replacement);
-      paintLinkChip(replacement.node, linkStateByBoxId.get(page.boxId));
-      if (placed) placed.node.replaceWith(replacement.node);
+      replacement.setLinkState(linkStateByBoxId.get(page.boxId));
+      if (placed) {
+        placed.dispose();
+        placed.node.replaceWith(replacement.node);
+      }
       if (!placed) layer.append(replacement.node);
       placedByBoxId.set(page.boxId, replacement);
     }
     for (const [boxId, placed] of placedByBoxId) {
       if (liveBoxIds.has(boxId)) continue;
+      placed.dispose();
       placed.node.remove();
       placedByBoxId.delete(boxId);
     }
@@ -533,16 +409,13 @@ export function createBoardMediaLayer(options: BoardMediaLayerOptions) {
   function replaceBackdrop(shown: BoardBackdrop | null, identity: string | null): void {
     shownBackdropIdentity = identity;
     backdropFrame = null;
-    backdrop.replaceChildren();
-    backdrop.classList.toggle('is-shown', shown !== null);
-    if (!shown) return;
-    const content = backdropContentOf(shown);
-    backdrop.append(content);
-    if (!(content instanceof HTMLIFrameElement)) return;
-    backdropFrame = content;
+    const frame = shown?.kind === 'page' ? pageFrameOf({ asset: shown.asset, alt: '' }) : null;
+    backdropHost.show(shown, frame);
+    if (!frame || !shown) return;
+    backdropFrame = frame;
     postedBackdropDialValues = JSON.stringify(shown.dialValues);
-    tunePageOnLoad(content, backdrop, latestBackdropDialValues);
-    feedEveryLoadOf(content, isBackdropSessionFed, backdropFeedState);
+    tunePageOnLoad(frame, backdrop, latestBackdropDialValues);
+    feedEveryLoadOf(frame, isBackdropSessionFed, backdropFeedState);
   }
 
   function showBackdrop(shown: BoardBackdrop | null): void {
@@ -579,7 +452,10 @@ export function createBoardMediaLayer(options: BoardMediaLayerOptions) {
   }
 
   function clear(): void {
-    for (const placed of placedByBoxId.values()) placed.node.remove();
+    for (const placed of placedByBoxId.values()) {
+      placed.dispose();
+      placed.node.remove();
+    }
     placedByBoxId.clear();
     shownPages = [];
     showBackdrop(null);

@@ -33,6 +33,7 @@ interface SettingsLegacyId {
 export type SettingsStatusTag =
   | 'agent-accounts'
   | 'lane-accounts'
+  | 'pair-phone'
   | 'remote-setup'
   | 'server-power'
   | 'speech-engine'
@@ -57,7 +58,6 @@ export interface SettingsSetting {
   legacyIds?: readonly SettingsLegacyId[];
   options?: readonly SettingsOption[];
   optionsFrom?: string;
-  suggestionsFrom?: string;
   presentation?: SettingsChoicePresentation;
   listPlaceholder?: string;
   listEmptyText?: string;
@@ -108,7 +108,6 @@ export const INVESTIGATIONS: SettingsUnit = { label: 'investigations', storedPer
 export const SESSIONS: SettingsUnit = { label: 'sessions', storedPerDisplay: 1 };
 export const TURNS: SettingsUnit = { label: 'turns', storedPerDisplay: 1 };
 export const MINUTES: SettingsUnit = { label: 'minutes', storedPerDisplay: 1 };
-export const HOURS: SettingsUnit = { label: 'hours', storedPerDisplay: 1 };
 export const DAYS: SettingsUnit = { label: 'days', storedPerDisplay: 1 };
 export const USD: SettingsUnit = { label: 'USD', storedPerDisplay: 1 };
 export const USERS: SettingsUnit = { label: 'users', storedPerDisplay: 1 };

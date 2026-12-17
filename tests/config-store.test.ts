@@ -636,17 +636,30 @@ test('a config file naming the retired experimental update channel loses the key
   });
 });
 
-test('a config file naming legacy teamReview.team migrates org/team into github.teams and drops teamReview.team', () => {
-  withStore({ projects: [], teamReview: { org: 'acme', team: 'platform' } }, (store, configPath) => {
-    assert.deepEqual(store.config.github, { teams: ['acme/platform'] });
-    assert.deepEqual(store.config.teamReview, { org: 'acme' });
+test('a config file naming retired teamReview migrates org, team and autoRebaseMyPrs into github and drops teamReview and its lane account', () => {
+  withStore({ projects: [], teamReview: { enabled: true, org: 'acme', team: 'platform', autoRebaseMyPrs: true }, laneAccounts: { 'team-review': 'claude-1', radar: 'claude-2' } }, (store, configPath) => {
+    assert.deepEqual(store.config.github, { teams: ['acme/platform'], org: 'acme', autoRebaseMyPrs: true });
+    assert.equal(Object.hasOwn(store.config, 'teamReview'), false);
+    assert.deepEqual(store.config.laneAccounts, { radar: 'claude-2' });
     const onDisk = readJson(configPath);
-    assert.deepEqual(onDisk.github, { teams: ['acme/platform'] });
-    assert.deepEqual(onDisk.teamReview, { org: 'acme' });
+    assert.deepEqual(onDisk.github, { teams: ['acme/platform'], org: 'acme', autoRebaseMyPrs: true });
+    assert.equal(Object.hasOwn(onDisk, 'teamReview'), false);
+    assert.deepEqual(onDisk.laneAccounts, { radar: 'claude-2' });
   });
-  withStore({ projects: [], github: { teams: ['acme/existing'] }, teamReview: { org: 'acme', team: 'platform' } }, (store) => {
-    assert.deepEqual(store.config.github, { teams: ['acme/existing'] });
-    assert.deepEqual(store.config.teamReview, { org: 'acme' });
+  withStore({ projects: [], github: { teams: ['acme/existing'], org: 'other', autoRebaseMyPrs: false }, teamReview: { org: 'acme', team: 'platform', autoRebaseMyPrs: true } }, (store) => {
+    assert.deepEqual(store.config.github, { teams: ['acme/existing'], org: 'other', autoRebaseMyPrs: false });
+    assert.equal(Object.hasOwn(store.config, 'teamReview'), false);
+  });
+  withStore({ projects: [], teamReview: { enabled: false, org: 'acme', team: 'platform', autoRebaseMyPrs: true } }, (store, configPath) => {
+    assert.equal(Object.hasOwn(store.config, 'github'), false);
+    assert.equal(Object.hasOwn(store.config, 'teamReview'), false);
+    const onDisk = readJson(configPath);
+    assert.equal(Object.hasOwn(onDisk, 'github'), false);
+    assert.equal(Object.hasOwn(onDisk, 'teamReview'), false);
+  });
+  withStore({ projects: [], github: { teams: ['acme/platform'] }, teamReview: { enabled: false, autoRebaseMyPrs: true } }, (store) => {
+    assert.deepEqual(store.config.github, { teams: ['acme/platform'] });
+    assert.equal(Object.hasOwn(store.config, 'teamReview'), false);
   });
 });
 
@@ -871,12 +884,12 @@ test('loading legacy fractional settings migrates counts without rejecting the f
 test('every block of the settings payload is picked through the registry spec, so an unlisted key never reaches the dashboard', () => {
   withStore({
     projects: [],
-    teamReview: { enabled: true, org: 'PostHog', ignored: true },
+    github: { org: 'PostHog', ignored: true },
     telemetry: { enabled: false, installId: 'install-1' },
     usage: { enabled: true, futureKey: 'kept-on-disk', budget: { dailyUsd: 5, secretLedger: 'x' } },
   }, (store) => {
     const settings = store.getSettings();
-    assert.deepEqual(settings.teamReview, { enabled: true, org: 'PostHog' });
+    assert.deepEqual(settings.github, { org: 'PostHog', readTokenConfigured: false });
     assert.deepEqual(settings.telemetry, { enabled: false });
     assert.deepEqual(settings.usage, { enabled: true, budget: { dailyUsd: 5 } });
     assert.equal(block(store.config.usage).futureKey, 'kept-on-disk', 'the file keeps what the payload leaves out');

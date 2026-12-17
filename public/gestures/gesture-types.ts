@@ -1,6 +1,6 @@
 import type { TerminalPrompt } from '#shared/contracts/terminal-prompt.ts';
 
-export type Pose = 'palm' | 'point-right' | 'pinch' | 'phone' | 'fist' | 'thumb-up' | 'thumb-down';
+export type Pose = 'palm' | 'pinch' | 'fist' | 'thumb-up' | 'thumb-down';
 
 export type WaitingPrompt = TerminalPrompt | 'by-hand';
 

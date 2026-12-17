@@ -1,4 +1,4 @@
-import { CommitSha } from '../../../shared/contracts/team-review.ts';
+import { CommitSha } from '../../../shared/contracts/github-ids.ts';
 import { comparablePrKey, GithubPrKey } from '../../../shared/contracts/github-prs.ts';
 import type { GithubPr, GithubPrDetailNode, GithubPrLightSearchNode } from '../../../shared/contracts/github-prs.ts';
 import type { MyPrThreadNode } from '../../../shared/contracts/my-prs.ts';
@@ -86,8 +86,6 @@ export function notificationSubjectPrKey(subjectUrl: string): string | null {
   return parsedKey.success ? parsedKey.data : null;
 }
 
-const GITHUB_STORE_CACHE_CAP = 128;
-
 export const GITHUB_STORE_BEHIND_INTERVAL_MS = 900_000;
 
 export function githubPrsWithChangedBehindCounts(prs: readonly GithubPr[], behindCountsByKey: ReadonlyMap<string, number | null>): GithubPr[] {
@@ -172,9 +170,4 @@ export function githubStorePrReference(key: string): { repo: string; number: num
   if (!parsedKey.success) return null;
   const separatorIndex = parsedKey.data.lastIndexOf('#');
   return { repo: parsedKey.data.slice(0, separatorIndex), number: Number(parsedKey.data.slice(separatorIndex + 1)) };
-}
-
-export function githubStoreCacheEvictionKey(cache: ReadonlyMap<string, unknown>, key: string): string | null {
-  if (cache.has(key) || cache.size < GITHUB_STORE_CACHE_CAP) return null;
-  return cache.keys().next().value ?? null;
 }

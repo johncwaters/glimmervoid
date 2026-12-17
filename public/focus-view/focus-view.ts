@@ -10,7 +10,7 @@ import { buildNextAttentionKeys, setKeyClaimTest, SHORTCUT_PLATFORM } from '../s
 import { railAriaKeyShortcuts } from '../shortcuts-core.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { sessionIdOf, sessionName, sessionUIs } from '../session-card/card-registry.ts';
-import { queryCardPart } from '../session-card/card-dom.ts';
+import { queryCardPart } from '../session-card/SessionCard.tsx';
 import { writeHiddenIfChanged, writeTextIfChanged } from '../status-paint.ts';
 import { onLiveSessionTick, sessionElapsedText } from '../session-card/session-tick.ts';
 import { setTerminalActiveViewer } from '../session-card/terminal.ts';
@@ -40,7 +40,7 @@ import type { FocusCenterFacts } from './focus-center-core.ts';
 import { isSameCenterFacts } from './focus-center-core.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
-import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow, tetherAttentionTile } from '../attention-banner.ts';
+import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow, tetherAttentionTile } from './AttentionBanner.tsx';
 import type { SessionRowSource, SessionRowSplit, SessionRowView } from '../SessionRow.tsx';
 import { reportHeaderError } from '../action-status.ts';
 import { describeFailure } from '../client-error-core.ts';

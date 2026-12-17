@@ -5,7 +5,6 @@ import type { AttentionOwner, ParentLink, UnseenOutcome, UsageLimit } from '#sha
 import type { TerminalGrid } from './grid-core.ts';
 import type { TerminalInputQueueState } from './terminal-input-core.ts';
 import type { DebugOverlayHandle } from './DebugOverlay.tsx';
-import type { SessionAccountChip } from './SessionAccount.tsx';
 import type { SessionMenuHandle } from './SessionMenu.tsx';
 import type { SessionNameField } from './SessionName.tsx';
 import type { TaskTitleField } from './TaskTitle.tsx';
@@ -35,7 +34,6 @@ export interface SessionUi {
   workElapsedMs: number;
   workSince: number | null;
   menu: SessionMenuHandle;
-  account: SessionAccountChip;
   termWrap: HTMLDivElement;
   tags: HTMLDivElement;
   debugOverlay: DebugOverlayHandle | null;

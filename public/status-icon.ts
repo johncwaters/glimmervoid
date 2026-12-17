@@ -1,6 +1,6 @@
 import type { StatusIcon } from '#shared/state-icons.ts';
 import { STATUS_ICON_SHAPES } from '#shared/state-icons.ts';
-import { createSvgIcon, createSvgShape } from './svg-dom.ts';
+import { createStatusIconLayers, mountStatusIconStack } from './StatusGlyph.tsx';
 
 type Layers = readonly SVGSVGElement[];
 type Choreography = (outgoing: Layers, incoming: Layers) => Promise<unknown>;
@@ -17,26 +17,6 @@ const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const settledColorByContainer = new WeakMap<HTMLElement, string>();
 const finishByStack = new WeakMap<HTMLElement, () => void>();
 const colorBlendByStack = new WeakMap<HTMLElement, Animation>();
-
-function createShapeLayer(tag: string, attributes: Readonly<Record<string, string>>): SVGSVGElement {
-  const { class: animationClass, ...shapeAttributes } = attributes;
-  const layer = createSvgIcon(16, 16);
-  if (animationClass !== undefined) layer.classList.add(animationClass);
-  layer.append(createSvgShape(tag, shapeAttributes));
-  return layer;
-}
-
-function createLayers(icon: StatusIcon): SVGSVGElement[] {
-  return STATUS_ICON_SHAPES[icon].map((shape) => createShapeLayer(shape.tag, shape.attributes));
-}
-
-function createStatusIcon(icon: StatusIcon): HTMLSpanElement {
-  const stack = document.createElement('span');
-  stack.className = 'status-icon';
-  stack.dataset.icon = icon;
-  stack.append(...createLayers(icon));
-  return stack;
-}
 
 function isStatusIcon(value: string | undefined): value is StatusIcon {
   return value !== undefined && Object.hasOwn(STATUS_ICON_SHAPES, value);
@@ -202,7 +182,7 @@ function cancelScriptedAnimations(element: Element) {
 function transitionStack(container: HTMLElement, stack: HTMLElement, from: StatusIcon, to: StatusIcon) {
   finishByStack.get(stack)?.();
   const outgoing = [...stack.children].filter((child): child is SVGSVGElement => child instanceof SVGSVGElement);
-  const incoming = createLayers(to);
+  const incoming = createStatusIconLayers(to);
   for (const layer of outgoing) layer.dataset.leaving = '';
   const outgoingPing = withClass(outgoing, 'status-icon-ping');
   if (outgoingPing) {
@@ -239,7 +219,7 @@ export function paintStatusIcon(container: HTMLElement, icon: StatusIcon): void 
   const stack = container.querySelector(':scope > .status-icon');
   if (!isStatusIcon(previous) || !(stack instanceof HTMLElement) || !canAnimate(container)) {
     if (stack instanceof HTMLElement) finishByStack.get(stack)?.();
-    container.replaceChildren(createStatusIcon(icon));
+    mountStatusIconStack(container, icon);
     rememberSettledColor(container);
     return;
   }

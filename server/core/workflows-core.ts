@@ -3,9 +3,9 @@ import { DEFAULT_WORKFLOW_MAX_ACTIONS_PER_POLL, DEFAULT_WORKFLOW_MAX_CONCURRENT_
 import type {
   WorkflowAction, WorkflowPr, WorkflowRepoSnapshot, WorkflowRule, WorkflowsSettings as WorkflowsSettingsType, WorkflowsSettingsUpdate, WorkflowsState, WorkflowTrigger, WorkflowWriteTarget,
 } from '../../shared/contracts/workflows.ts';
+import type { Config } from '../../shared/contracts/config.ts';
+import { prKey, repoParts } from '../../shared/contracts/github-ids.ts';
 import { MERGED_RETENTION_MS } from '../github/core/my-prs-core.ts';
-import { prKey } from '../github/core/team-review-core.ts';
-import type { TeamReviewSettings } from '../github/core/team-review-core.ts';
 import { isRecord } from '../../shared/coerce.ts';
 
 export const WORKFLOWS_LANE_ID = 'workflows';
@@ -112,10 +112,12 @@ export function watchedWorkflowRepos(rules: readonly WorkflowRule[]): string[] {
   return [...reposByKey.values()];
 }
 
-export function workflowTeamName(settings: Pick<TeamReviewSettings, 'teams'>): string | null {
-  const firstTeam = settings.teams[0];
-  if (!firstTeam) return null;
-  return `${firstTeam.org}/${firstTeam.slug}`;
+export function workflowTeamName(config: Pick<Config, 'github'>): string | null {
+  for (const teamName of config.github?.teams ?? []) {
+    const parts = repoParts(teamName);
+    if (parts) return `${parts[0]}/${parts[1]}`;
+  }
+  return null;
 }
 
 export function workflowPrFromGithubPr(pr: GithubPr): WorkflowPr {

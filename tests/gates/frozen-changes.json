@@ -1,23 +1,5 @@
 [
   {
-    "feature": "team-review",
-    "digest": "cb910dfbd7257aab",
-    "class": "security",
-    "summary": "team review its missing-read-token refusal sent the operator to Settings, Vault to set the GitHub read token, which moved to Settings, GitHub; the credential's location text now names the page that holds it (operator's call: class security)"
-  },
-  {
-    "feature": "team-review",
-    "digest": "93edd676a3dfd363",
-    "class": "removal",
-    "summary": "the operator asked to move Community into the posthog-community pack; the Community queue that shared the review queue module is gone, and the review queue types lose the generics only it used"
-  },
-  {
-    "feature": "team-review",
-    "digest": "113ccd21a08e3387",
-    "class": "removal",
-    "summary": "the operator asked to delete the change map; diffHeaderPath loses its export because the change map was its only outside caller"
-  },
-  {
     "feature": "usage",
     "digest": "71ea5fae2e4ea909",
     "class": "performance",
@@ -58,5 +40,11 @@
     "digest": "f9df45e2db8c15f0",
     "class": "removal",
     "summary": "the operator asked to keep only Claude Code, Codex and Antigravity CLI built in; the usage scanner, wiring and store drop the Grok, Kimi Code, OpenCode and pi readers, cursors and Kimi plan limit polling"
+  },
+  {
+    "feature": "celebration",
+    "digest": "5563d03be1317436",
+    "class": "removal",
+    "summary": "the operator asked to delete Team Review; merge-celebration drops its dead callback into the deleted Reviews tab and opens the merged PR URL directly"
   }
 ]

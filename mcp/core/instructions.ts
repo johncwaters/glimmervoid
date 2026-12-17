@@ -14,7 +14,7 @@ function beforeAndAfterLine(howToShow: string): string {
 }
 
 const TAIL_INSTRUCTIONS = [
-  'push lands commits when git push is refused, attention asks the operator for a decision, review queues team pull request reviews, settings reads Glimmervoid settings, memory keeps facts for later sessions in this project, and session limits says what this session may do.',
+  'push lands commits when git push is refused, attention asks the operator for a decision, settings reads Glimmervoid settings, memory keeps facts for later sessions in this project, and session limits says what this session may do.',
   `When you ask the operator a question with options, put the option you recommend first and end its label with ${RECOMMENDED_OPTION_MARK}, marking exactly one, so the operator can take it with one key.`,
 ];
 

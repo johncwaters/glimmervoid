@@ -21,7 +21,7 @@ export interface Signal {
   tier: SignalTier;
 }
 
-export interface RankedSignals<Ranked extends Signal> {
+interface RankedSignals<Ranked extends Signal> {
   visible: Ranked[];
   overflowCount: number;
 }

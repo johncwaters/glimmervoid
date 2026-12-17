@@ -1,16 +1,15 @@
 import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-messages.ts';
-import { setSessionPlanGate } from '../plan/plan-gate-panel.ts';
+import { setSessionPlanGate } from '../plan/PlanGatePanel.tsx';
 import { STATES } from '#shared/states.ts';
 import { SessionState } from '#shared/contracts/session.ts';
 import { clearHeaderError, clearHeaderErrorsForSession, reportHeaderError } from '../action-status.ts';
 import { openInstallDetailsDialog } from '../dialogs.ts';
 import { refreshFavicon } from '../favicon.ts';
 import { forgetSessionInSavedOrder, refreshFocusRoster, restoreFocusedSession, setFocusMergeStatus } from '../focus-view/focus-view.ts';
-import { refreshMyPrsSessionState } from '../github/my-prs-store.ts';
-import { forgetSessionLinkedPrs, setSessionLinkedPrs } from '../github/session-pr-chips.ts';
+import { forgetSessionLinkedPrs, setSessionLinkedPrs } from '../github/SessionPrChips.tsx';
 import { refreshPhoneBoard } from '../phone/phone-shell-gate.ts';
 import { decideReloadOnBuild } from '../server-build-core.ts';
-import { setSessionSaneYolo } from '../session-card/card-dom.ts';
+import { setSessionSaneYolo } from '../session-card/SessionCard.tsx';
 import { handleDebugStateRefresh } from '../session-card/card-debug.ts';
 import { resetSessionModelSelections, setSessionModelSelection } from '../session-card/card-model.ts';
 import { buildSessionCardOptions } from '../session-card/card-options-core.ts';
@@ -47,7 +46,6 @@ setBoardSessionFeedReader(() => [...sessionUIs.entries()].flatMap(([sessionId, s
 )));
 
 function refreshAttentionSurfaces() {
-  refreshMyPrsSessionState();
   refreshPhoneBoard();
   notifyBoardSessionFeedChanged();
 }

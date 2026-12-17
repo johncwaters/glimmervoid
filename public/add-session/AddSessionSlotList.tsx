@@ -1,10 +1,10 @@
-import { For, Match, Show, Switch, createEffect } from 'solid-js';
+import { For, Match, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { ModelOptionContent } from './ModelOptionContent.tsx';
 import { modelOptionClassOf } from './model-picker-core.ts';
 import type { ModelPickerEffortOption, ModelPickerOption } from './model-picker-core.ts';
 import { markAsNotCredential } from '../dom-helpers.ts';
-import { paintAgentChoiceMark } from '../session-card/agent-mark.ts';
+import { AgentMark } from '../session-card/AgentMark.tsx';
 import { Combobox } from '../ui/Combobox.tsx';
 import { Listbox } from '../ui/Listbox.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
@@ -44,21 +44,6 @@ interface AddSessionSlotListProps {
   onEscape?: () => void;
   findInputRef: (element: HTMLInputElement) => void;
   listRef: (element: HTMLElement) => void;
-}
-
-function agentMarkRef(agentId: () => string, label: () => string) {
-  let markElement: HTMLSpanElement | undefined;
-  createEffect(
-    () => [agentId(), label()] as const,
-    ([id, text]) => {
-      if (markElement) paintAgentChoiceMark(markElement, id, text);
-    },
-  );
-  return (element: HTMLSpanElement) => {
-    markElement = element;
-    element.setAttribute('aria-hidden', 'true');
-    paintAgentChoiceMark(element, agentId(), label());
-  };
 }
 
 function ProjectOptionContent(props: { option: ProjectSlotOption }): JSX.Element {
@@ -108,7 +93,7 @@ export function AddSessionSlotList(props: AddSessionSlotListProps): JSX.Element 
           optionClass={() => 'add-session-row'}
           renderOption={(option) => (
             <>
-              <span class="agent-mark" ref={agentMarkRef(() => option.id, () => option.label)} />
+              <AgentMark agentId={option.id} label={option.label} showShell />
               <span class="add-session-row-name">{option.label}</span>
             </>
           )}

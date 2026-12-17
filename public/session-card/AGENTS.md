@@ -10,7 +10,7 @@ Session card modules. Each session renders as one card owning one xterm.js termi
 | `card-registry.ts` | Shared state owner: `sessionUIs` Map + `container` DOM singleton |
 | `lifecycle.ts` | `createSessionCard`, `removeSessionCard`, `applyState`, the tab title count over `../attention-core.ts` counts |
 | `agent-core.ts` | Pure `decideAgentPicker` and `decideAgentAvailability`: which agents the spawn picker offers and whether any can spawn |
-| `card-dom.ts` | Card builder, badges |
+| `SessionCard.tsx` | Card builder, badges |
 | `session-menu.ts` / `session-menu-core.ts` / `SessionMenu.tsx` | The card's actions menu: item effects and facts; pure item list; the Solid view |
 | `card-actions.ts`, `card-titles.ts`, `card-debug.ts` | Session action send with its status line; inline title and rename editing; debug mode and the debug overlay |
 | `terminal.ts` | Terminal shell: IO wiring, setup on demand, wake-check input hold, viewer API |
@@ -23,7 +23,7 @@ Session card modules. Each session renders as one card owning one xterm.js termi
 | `session-tick.ts` | Shared 1s tick: working-heartbeat poll and tick subscribers (rail and phone elapsed clocks); no per-session timers |
 | `naming.ts` | Session name suggestion over `shared/session-naming.ts` |
 | `webgl-pool.ts` / `webgl-core.ts` | WebGL context pool with LRU cap; pure core: `pickEvictionVictims` |
-| `modal.ts` | Shared modal overlay scaffold (overlay, Escape-to-close, backdrop click, opener refocus) plus `openConfirmDialog`, THE confirm prompt every destructive action uses. It lives here, not in `dialogs.ts`, because `card-dom.ts` may not import that file |
+| `modal.ts` | Shared modal overlay scaffold (overlay, Escape-to-close, backdrop click, opener refocus) plus `openConfirmDialog`, THE confirm prompt every destructive action uses. It lives here, not in `dialogs.ts`, because `SessionCard.tsx` may not import that file |
 
 ## For AI Agents
 

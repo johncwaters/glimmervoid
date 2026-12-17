@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Skip pairing links on Tailscale.** Set `remote.trustTailscaleLogin` to `true` next to `remote.ownerLogin`, and opening the dashboard as that Tailscale login pairs the device on the spot. It applies only while `tailscale serve` (HTTP mode) is what reaches Glimmervoid's remote port, checked every minute; otherwise pairing works as before.
+- **Pair a phone from Settings.** Settings > Server > Pair a phone makes a one-time pairing link and shows it as a QR code: scan it with the phone camera, or copy the link, and the phone opens the dashboard with no terminal. It needs `remote.publicHost` set to the address your HTTPS proxy (such as Tailscale) serves; without it, the row says so.
+
+### Fixed
+
+- **Camera gestures.** When both hands move across each other, Glimmervoid follows their motion to keep the same hand in control. If the camera stalls for 300 ms or more, a partial hold starts over. A brief tracking jump during a pinch no longer sends the highlight across the session list.
+- **A dead link says Connection lost in seconds, not after a blank wait.** When the link to a remote dashboard stops answering while a terminal is reconnecting, the dashboard now checks its connection as soon as the terminal's handshake runs past 2 s, so Connection lost and Reconnect show up instead of a blank terminal with held keys for up to 25 s. A slow but working link keeps its connection.
+- **Gesture hints no longer cover your sessions.** The hints that appear while camera gestures are on now sit inside the gesture box at the bottom of the session list, which makes room for them, instead of floating over the last sessions.
+- **Camera flicks left and right fire.** A fast flick blurs your hand and the camera loses it for a frame or two mid-stroke, which threw the flick away; flicks now carry on through those gaps. A flick left that ended in a firm stop was also forgotten before it was read, so it rarely closed anything. On a slow camera both now count, and a hand that leaves the picture and comes back elsewhere still does nothing.
+- **Glimmervoid Cloud opens on any device you are signed in on.** Opening your Cloud dashboard by its address, a bookmark or a notification link on a new device, or one whose pairing ran out, no longer stops at Pairing required: while you are signed in, the device is paired on the spot and the dashboard opens.
+
+### Changed
+
+- **Switch a session's account in one tap from its menu.** The session menu, on desktop and phone, now lists each account the session can run under, with a check on the one it runs under now. Tap another to switch: an idle session switches at once, a working one asks first because switching stops its turn, and a signed-out account opens its sign-in. The account name and switch button are gone from the session header, and the Switch account dialog with them.
+- **A shorter first-run checklist.** The checklist no longer stops to ask about notifications; it goes from your agent and repository straight to your first session. The browser's notification prompt now comes when it is useful: the first time a session needs you while the dashboard tab is in the background, a tip offers Allow notifications. Dismiss it and it does not come back; Settings still turns notifications on or off.
+- **Dashboard drops are logged with their cause.** When the dashboard falls back to Reconnecting, `server.log` now records which check fired (a missed heartbeat reply, a closed connection, or a slow handshake), and how long the outage lasted once it recovers.
+
+## [0.73.1] - 2026-12-16
+
+### Removed
+
+- **Team Review removed.** The built-in Team Review lane, Reviews tab, `teamReview` settings, and `review`/`reviews` agent commands have been removed. Existing `teamReview.org`, `teamReview.team`, and `teamReview.autoRebaseMyPrs` values in `config.json` move under `github` on load, and old Team Review state and scratch folders are cleaned up automatically. Session PR chips, My PRs automation, workflows, and PR packs keep working.
+
 ### Changed
 
 - **A pack can add any agent CLI.** A pack's new `agentClis` section names an agent's command, arguments and terminal titles; once you approve the pack, the agent shows in the add-session picker and runs like a custom agent, with its state read from the terminal title. The Packs tab lists each agent and its command before you approve.
@@ -15,10 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A session on an agent that is not installed no longer starts as Claude Code.** It now stops with a note that the agent is not installed, and comes back on its own agent once a pack adds it.
 - **One board for every session, opened from More.** All sessions now share a single whiteboard, whatever project they work in, instead of one board per project. Open it with Board under More (pin it for a button of its own); it opens in Focus and is made the first time you open it. The Board button on each project header in the Focus sidebar now opens the shared board beside the session you are working in, and pressing it again closes it. An agent that asks for a new board joins the shared one, in an area of its own. On the first start after updating, the most recently changed board becomes the shared board and the other project boards are archived, not deleted. New board left the board menu, since it could only open the shared one. Boards linked to a folder stay their own boards.
 
-- Usage limit cards keep a fixed order, name the account each reading is for, show the agent's logo, and put the 5 hour and Weekly windows side by side with their reset time. A key under Limits explains the chart lines, and each window states its pace once. Running now shows each agent's logo.
+- Usage limit cards keep a fixed order, name the account each reading is for, show the agent's logo, and put the 5 hour and Weekly windows side by side with their reset time. A key under Limits explains the chart lines, and each window states its pace once. Running now shows each agent's logo, in the agent's own colour.
 - **Camera gestures panel stays put.** While camera gestures are on, a one-line panel stays under the session list with a hold light, a short status and a camera button that shows or hides the camera preview (the same switch as Camera debug view in Settings). Hints and notices open in a card over the bottom of the list, so raising or lowering a hand no longer moves the sessions.
 
-- **Dictation types straight into the terminal.** Words you dictate now appear in the open session's prompt as you speak, corrected in place as the recognizer revises them, and the gesture card no longer repeats the asked command, the session name or your words. Enter still waits for the closing phone hand. If you switch sessions mid-dictation, the words stay in the first one and Enter waits until you open it again. A spoken answer to an open question still shows on the card until the question closes.
+- **Camera gestures flow faster, with one meaning per sign.** An open palm wakes gestures almost at once, the camera then reads your hand at 30 frames a second, and your hand stays ready for 5 seconds after each move, even if you lower it, so you can chain signs without raising your palm again. Flick right for the next session needing you, flick up to add a session like the open one, and flick left to close the open one (its Undo shows on its row as usual). Make a fist to dictate. A thumb up always means yes and a thumb down always means no: they approve or deny a command, and while dictating they send your words or erase them from the prompt. Thumb holds are twice as quick and only count while your hand is still. The phone hand and point right are gone, and pinch still moves through the list.
+- **Dictation types straight into the terminal.** Words you dictate now appear in the open session's prompt as you speak, corrected in place as the recognizer revises them, and the gesture card no longer repeats the asked command, the session name or your words. Enter still waits for a thumb up. If you switch sessions mid-dictation, the words stay in the first one and Enter waits until you open it again. A spoken answer to an open question still shows on the card until the question closes.
 
 ### Fixed
 

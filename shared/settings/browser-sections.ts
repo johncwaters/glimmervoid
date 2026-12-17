@@ -77,7 +77,7 @@ export const BROWSER_CAMERA: SettingsSection = {
   settings: [
     {
       id: 'camera-gestures', path: 'pref:cameraGesturesEnabled', title: 'Camera gestures',
-      description: 'Hold up an open palm until the light fills, then point right for the next session needing you, pinch to move through the session list, or make a phone hand to dictate. Video stays in this browser, and so does speech unless Dictation is set to Whisper. The hand icon under the session list turns this on and off.',
+      description: 'Raise an open palm, then flick right for the next session needing you, up for a new session or left to close one, pinch to move through the session list, or make a fist to dictate. Thumb up means yes and thumb down means no. Video stays in this browser, and so does speech unless Dictation is set to Whisper. The hand icon under the session list turns this on and off.',
       control: 'toggle', keywords: ['camera', 'hand', 'gesture', 'webcam', 'voice', 'dictation', 'speech', 'microphone'], defaultValue: false, ...BROWSER_NOW,
     },
     {

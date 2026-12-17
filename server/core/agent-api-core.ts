@@ -4,9 +4,9 @@ import type { z } from 'zod';
 
 import { pullRequestKeyFromReference } from '../../shared/contracts/control-messages.ts';
 import {
-  AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AgentAnswerRequest, AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPullRequestRequest, AgentReadRequest, AgentReviewsRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentWhyRequest, AgentCheckoutRequest, AgentCommentsRequest, AgentPacksRequest, AgentPushRequest,
+  AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AgentAnswerRequest, AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPullRequestRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentWhyRequest, AgentCheckoutRequest, AgentCommentsRequest, AgentPacksRequest, AgentPushRequest,
 } from '../../shared/contracts/session.ts';
-import type { AgentApiVerb, SessionCommand, AgentPrsReply, AgentRefusal, AgentReplyBodyOf, AgentReviewDetailReply, AgentReviewsReply } from '../../shared/contracts/session.ts';
+import type { AgentApiVerb, SessionCommand, AgentPrsReply, AgentRefusal, AgentReplyBodyOf } from '../../shared/contracts/session.ts';
 import type { MyPrsSnapshot } from '../../shared/contracts/my-prs.ts';
 import { AgentNeedRequest, MAX_NAMES_PER_NEED } from '../../shared/contracts/secrets.ts';
 import { AgentArenaRequest } from '../../shared/contracts/race.ts';
@@ -17,7 +17,6 @@ import { AgentDisplayRequest } from '../../shared/contracts/session-displays.ts'
 import { WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
 import { renderOverviewLine } from './cli-spec-core.ts';
 import type { CommandSpec, OptionSpec, PositionalSpec } from './cli-spec-core.ts';
-import type { TeamReviewStatus } from '../../shared/contracts/team-review.ts';
 import { COMMAND_ROUTES, NO_OWN_WORKTREE_REASON } from './session-routes-core.ts';
 import { extractPromptTaskTitle } from './task-title-text-core.ts';
 import type { SessionRoleFacts } from './session-routes-core.ts';
@@ -49,10 +48,6 @@ interface PullRequestKeyRequest {
   pullRequestKey: string;
 }
 
-interface ReviewsRequest {
-  pullRequestKey: string | null;
-}
-
 interface AgentRequestByVerb {
   spawn: AgentSpawnRequest;
   send: AgentSendRequest;
@@ -66,8 +61,6 @@ interface AgentRequestByVerb {
   edit: AgentEditRequest;
   done: AgentDoneRequest;
   limits: EmptyRequest;
-  review: PullRequestKeyRequest;
-  reviews: ReviewsRequest;
   prs: EmptyRequest;
   'link-pr': PullRequestKeyRequest;
   settings: AgentSettingsRequest;
@@ -198,15 +191,6 @@ const parsePullRequestBody: RequestParser<PullRequestKeyRequest> = (payload) => 
   return { ok: true, request: { pullRequestKey } };
 };
 
-const parseReviewsBody: RequestParser<ReviewsRequest> = (payload) => {
-  const parsed = AgentReviewsRequest.safeParse(payload);
-  if (!parsed.success) return refuseInvalidBody(parsed.error.issues);
-  if (parsed.data.pr === undefined) return { ok: true, request: { pullRequestKey: null } };
-  const pullRequest = parsePullRequestBody({ pr: parsed.data.pr });
-  if (!pullRequest.ok) return pullRequest;
-  return { ok: true, request: { pullRequestKey: pullRequest.request.pullRequestKey } };
-};
-
 const REQUEST_PARSERS: { readonly [V in AgentApiVerb]: RequestParser<AgentRequestOf<V>> } = Object.freeze({
   spawn: bodyParser(AgentSpawnRequest),
   send: bodyParser(AgentSendRequest),
@@ -220,8 +204,6 @@ const REQUEST_PARSERS: { readonly [V in AgentApiVerb]: RequestParser<AgentReques
   edit: bodyParser(AgentEditRequest),
   done: bodyParser(AgentDoneRequest),
   limits: parseEmptyBody,
-  review: parsePullRequestBody,
-  reviews: parseReviewsBody,
   prs: parseEmptyBody,
   'link-pr': parsePullRequestBody,
   settings: bodyParser(AgentSettingsRequest),
@@ -301,39 +283,6 @@ function describePushLanding(landing: PushLanding): AgentReplyOf<'push'> {
     status: 200,
     body: { ok: true, landedOn: landing.base ?? null, pushed: false, note: landing.warning ? `landed locally and nothing was pushed: ${landing.warning}` : 'landed locally and nothing was pushed, because the repository has no origin remote or origin did not take a fast-forward' },
   };
-}
-
-function projectReviews({ configured, reason, inFlight, queued, drafts }: TeamReviewStatus): AgentReviewsReply {
-  const identity = ({ key, title, url, author }: { key: string; title: string; url: string; author: string }) => ({ key, title, url, author });
-  return {
-    ok: true,
-    configured,
-    reason: reason ?? null,
-    reviewing: inFlight.map((review) => ({ ...identity(review), phase: review.phase })),
-    queued: queued.map(identity),
-    drafts: drafts.map((draft) => ({
-      ...identity(draft),
-      status: draft.status,
-      verdict: draft.verdict,
-      summary: draft.summary,
-      comments: draft.comments.length,
-      isOutOfDate: draft.liveHead !== undefined && draft.liveHead !== draft.reviewedHead,
-    })),
-  };
-}
-
-const UNTRUSTED_DRAFT_NOTE = 'the draft was written by a model that read the untrusted pull request, so verify each point before acting on it';
-
-function projectReviewDetail({ drafts, inFlight, queued }: TeamReviewStatus, pullRequestKey: string): AgentReviewDetailReply | null {
-  const requestedKey = pullRequestKey.toLowerCase();
-  const isRequested = (review: { key: string }) => review.key.toLowerCase() === requestedKey;
-  const running = inFlight.find(isRequested);
-  const draft = drafts.find(isRequested);
-  if (draft) return { ok: true, key: draft.key, state: 'drafted', phase: running?.phase ?? null, note: UNTRUSTED_DRAFT_NOTE, draft };
-  if (running) return { ok: true, key: running.key, state: 'reviewing', phase: running.phase, note: null, draft: null };
-  const waiting = queued.find(isRequested);
-  if (!waiting) return null;
-  return { ok: true, key: waiting.key, state: 'queued', phase: null, note: null, draft: null };
 }
 
 function projectMyPrs(snapshot: MyPrsSnapshot | null): AgentPrsReply {
@@ -514,14 +463,6 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     summary: "Run this repo's verification checks and your done line commands on the worktree now, and print each one with its status and the output of a failure",
     missingArgumentHint: null,
   },
-  review: {
-    whenToUse: 'Use it instead of gh pr review when a pull request needs a review the operator posts',
-    usage: 'review <pr>',
-    positionals: requiredText('<pr>'),
-    summary: 'Queue a team review of a pull request; the draft waits in the Reviews tab for the operator to post',
-    missingArgumentHint: 'this command needs a pull request, for example "glimmervoid review https://github.com/acme/app/pull/12" or "glimmervoid review acme/app#12"',
-  },
-  reviews: { usage: 'reviews [pr]', whenToUse: 'Use it to follow a queued review or read its draft', positionals: optionalText('[pr]'), summary: 'List the Reviews tab: reviews running, queued and drafted; with a pull request, read its draft in full', missingArgumentHint: null },
   prs: { usage: 'prs', whenToUse: "Use it to find which of the operator's pull requests need work", summary: "List the operator's open pull requests with their checks, reviews and merge state", missingArgumentHint: null },
   'link-pr': {
     whenToUse: "Use it after opening a pull request for this session's work",
@@ -632,5 +573,5 @@ function agentCommandSpec(verb: AgentApiVerb): CommandSpec {
   return { name: verb, summary, missingArgumentHint, positionals, options, subcommands, isPassthrough };
 }
 
-export { checkAgentReply, crowdedSpawnNote, decideAgentRequest, decideSpawnAllowance, deriveChildSessionName, describeChildEndNote, describeKeptChildAttention, describePushLanding, describeUnpushedCloseRefusal, describeRoleRefusal, isAgentApiVerb, parseAgentVerb, projectMyPrs, projectReviewDetail, projectReviews, REMOTE_URL_PATTERN, REFUSAL_REASON, REFUSAL_STATUS, AGENT_COMMAND_HELP, agentCommandHelpLines, agentCommandSpec };
+export { checkAgentReply, crowdedSpawnNote, decideAgentRequest, decideSpawnAllowance, deriveChildSessionName, describeChildEndNote, describeKeptChildAttention, describePushLanding, describeUnpushedCloseRefusal, describeRoleRefusal, isAgentApiVerb, parseAgentVerb, projectMyPrs, REMOTE_URL_PATTERN, REFUSAL_REASON, REFUSAL_STATUS, AGENT_COMMAND_HELP, agentCommandHelpLines, agentCommandSpec };
 export type { AgentRefusalReply, AgentReplyOf, AgentRequestOf, ChildEndCause, ChildWorktree };

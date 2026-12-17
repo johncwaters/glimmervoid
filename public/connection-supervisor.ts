@@ -1,6 +1,6 @@
 import { HANDSHAKE_DEADLINE_MS, decideConnectionActions } from './connection-supervisor-core.ts';
 import type { ConnectionAction, ConnectionEvent, SupervisorState, TenantWakeStatus } from './connection-supervisor-core.ts';
-import { abandonControlSocket, dropLiveControlRace, onControlSocketChange, probeControl, raceControlHandshake, raceLiveControlSocket, readLastAdoptedHandshake, replaceControlSocket, reportDashboardTelemetry } from './control-ws.ts';
+import { abandonControlSocket, dropLiveControlRace, onControlSocketChange, probeControl, raceControlHandshake, raceLiveControlSocket, readLastAdoptedHandshake, replaceControlSocket, reportDashboardTelemetry, reportEveryLineToServerLog } from './control-ws.ts';
 import { noteOutageStart, reportRecovery } from './reconnect-report-core.ts';
 import type { Outage } from './reconnect-report-core.ts';
 import { offlinePageKind } from './offline-page-kind-core.ts';
@@ -8,7 +8,7 @@ import { reportTerminalColors } from './terminal-color-report.ts';
 import { startWakeTimeline, noteWakeMark, noteNetworkMark } from './wake-timeline.ts';
 import { holdTerminalInputDuringWakeCheck, releaseHeldTerminalInput } from './session-card/terminal.ts';
 import { flushAllPendingTerminalDrafts } from './session-card/terminal-input.ts';
-import { closeEveryTerminalUntilShown, reconnectShownTerminals } from './session-card/terminal-data-socket.ts';
+import { closeEveryTerminalUntilShown, onTerminalHandshakeOverdue, reconnectShownTerminals } from './session-card/terminal-data-socket.ts';
 import { clock } from '#shared/clock.ts';
 import { DOORMAN_WAKE_POLL_HEADER, DoormanWakeStatus } from '#shared/contracts/doorman.ts';
 
@@ -118,18 +118,29 @@ function reportRecoveredOutage() {
   const adopted = readLastAdoptedHandshake();
   currentOutage = null;
   if (!outage || !adopted) return;
-  reportDashboardTelemetry('dashboard_reconnected', reportRecovery(outage, adopted, clock.nowMs(), offlinePageKind(location.hostname)));
+  const recovery = reportRecovery(outage, adopted, clock.nowMs(), offlinePageKind(location.hostname));
+  reportEveryLineToServerLog('dashboard', `connection: outage ended after ${recovery.ms_to_connected} ms, trigger ${recovery.trigger}, handshake ${recovery.handshake_ms} ms, ${recovery.handshake_attempts} attempts`);
+  reportDashboardTelemetry('dashboard_reconnected', recovery);
 }
 
+function noteDashboardOutage(event: ConnectionEvent, actions: readonly ConnectionAction[]): Outage | null {
+  const hadOutage = currentOutage !== null;
+  currentOutage = noteOutageStart(currentOutage, event, actions, clock.nowMs());
+  return hadOutage ? null : currentOutage;
+}
+function logOutageBeganAfterReplacingDeadSocket(outage: Outage) {
+  reportEveryLineToServerLog('dashboard', `connection: outage began, trigger ${outage.trigger}`);
+}
 function dispatchConnectionEvent(event: ConnectionEvent) {
   const decision = decideConnectionActions(supervisorState, event);
   supervisorState = decision.state;
-  if (hasControlEverOpened) currentOutage = noteOutageStart(currentOutage, event, decision.actions, clock.nowMs());
+  const beganOutage = hasControlEverOpened ? noteDashboardOutage(event, decision.actions) : null;
   if (event.kind === 'control-opened') {
     reportRecoveredOutage();
     hasControlEverOpened = true;
   }
   for (const action of decision.actions) runConnectionAction(action);
+  if (beganOutage) logOutageBeganAfterReplacingDeadSocket(beganOutage);
   if (event.kind === 'shown' || event.kind === 'control-opened') connectionReturnListeners.forEach((listener) => { listener(); });
 }
 
@@ -185,6 +196,7 @@ export function onTenantWakingChange(listener: (isWaking: boolean) => void) {
 
 export function superviseConnection() {
   onControlSocketChange(noteControlSocketChange);
+  onTerminalHandshakeOverdue(() => dispatchConnectionEvent({ kind: 'network-changed' }));
   document.addEventListener('visibilitychange', noteVisibilityChange);
   document.addEventListener('freeze', () => dispatchConnectionEvent({ kind: 'frozen' }));
   document.addEventListener('resume', noteResume);

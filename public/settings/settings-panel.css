@@ -607,6 +607,33 @@
   align-self: flex-start;
 }
 
+.settings-pair-phone-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+}
+
+.settings-pair-phone-qr {
+  inline-size: 176px;
+  block-size: 176px;
+  flex: none;
+  border-radius: var(--radius);
+}
+
+.settings-pair-phone-text {
+  display: flex;
+  flex: 1 1 24ch;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.settings-pair-phone-text > p {
+  margin: 0;
+}
+
 .settings-server-power {
   flex-direction: row;
   flex-wrap: wrap;

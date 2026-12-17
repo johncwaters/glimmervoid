@@ -48,7 +48,6 @@ import { verifyPaneLayout } from './pane-layout.ts';
 import { verifyDisplayPane } from './display-pane.ts';
 import { verifyLazyViews } from './lazy-views.ts';
 import { verifyConfirmDialog } from './confirm-dialog.ts';
-import { verifyTeamReviewRows } from './team-review.ts';
 import { CARD_REGISTRY_URL, boardRowIds, sessionCardIds, dispatchWindowBlur, dropDataSocket, holdConfirmedSessionRemovals, pillIds, readDocumentEngagement, readGrid, readLayout, readSettingsHistory, readTerminalFocus, readTerminalWatch, scrollTerminalToTop, setDocumentEngagement, setFitMeasurement, watchTerminal } from './probe.ts';
 import type { GridReading } from './probe.ts';
 import { caseKey } from './report-core.ts';
@@ -1724,10 +1723,6 @@ export async function runCase({
     if (step.kind === 'assert-plan-panel') {
       await verifyPlanPanel(viewer.page, sessionId, viewer.controlFaults);
       return passedOutcome('plan-panel', 'Approve pressed on a closed control socket is never sent and keeps the panel, and the next press sends one decision');
-    }
-    if (step.kind === 'assert-team-review') {
-      await verifyTeamReviewRows(viewer.page, viewer.layout, sessionId);
-      return passedOutcome('team-review-rows', 'quiet rows, accessible names, repo refs and detail presentation verified');
     }
     if (step.kind === 'assert-review-changes') {
       await verifyReviewChanges(viewer.page, projectDirectory);

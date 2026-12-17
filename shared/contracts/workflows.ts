@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CommitSha } from './team-review.ts';
+import { CommitSha } from './github-ids.ts';
 import { MyPrSearchNode, repositoryName } from './my-prs.ts';
 import { GH_SEGMENT } from './github-ids.ts';
 import { WORKFLOWS_MAX_CONCURRENT_SESSIONS_RANGE } from '../settings-ranges.ts';

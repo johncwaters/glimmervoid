@@ -3,11 +3,12 @@ import type { JSX } from '@solidjs/web';
 import { MORE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { buttonDescriptor } from './button-core.ts';
 import { Pressable } from './Pressable.tsx';
-import { focusedMenuItemIndex, hasShortcutModifier, holdPagePointerEvents, shownMenuItems } from './popup-menu.ts';
+import { focusedMenuItemIndex, holdPagePointerEvents, shownMenuItems } from './modal-state.ts';
 import {
   EMPTY_MENU_TYPEAHEAD,
   advanceMenuTypeahead,
   findTypeaheadIndex,
+  hasShortcutModifier,
   menuItemDescriptor,
   menuKeyIntent,
   nextMenuItemIndex,
@@ -18,10 +19,12 @@ import {
 import type { MenuItemTone, MenuKeyIntent, MenuOpeningRow } from './popup-menu-core.ts';
 
 interface ActionMenuItem {
+  key?: string;
   label: string;
   action: string;
   tone?: MenuItemTone;
   checked?: boolean;
+  isRadio?: boolean;
   opensDialog?: boolean;
   separatorBefore?: boolean;
   onSelect: () => void;
@@ -29,6 +32,7 @@ interface ActionMenuItem {
 
 interface ActionMenuProps {
   label: string;
+  menuLabel?: string;
   action: string;
   hidden?: boolean;
   menuClass: string;
@@ -43,6 +47,7 @@ interface OpenMenuSurfaceProps {
   wire: (menu: HTMLDivElement) => () => void;
   id: string;
   labelledBy: string;
+  menuLabel?: string;
   class: string;
   children: JSX.Element;
   onKeyDown: (event: KeyboardEvent) => void;
@@ -60,7 +65,8 @@ function OpenMenuSurface(props: OpenMenuSurfaceProps): JSX.Element {
       id={props.id}
       role="menu"
       popover="auto"
-      aria-labelledby={props.labelledBy}
+      aria-label={props.menuLabel}
+      aria-labelledby={props.menuLabel ? undefined : props.labelledBy}
       data-expanded=""
       class={props.class}
       onKeyDown={props.onKeyDown}
@@ -71,6 +77,11 @@ function OpenMenuSurface(props: OpenMenuSurfaceProps): JSX.Element {
       {props.children}
     </div>
   );
+}
+
+function checkableRoleOf(item: ActionMenuItem): 'menuitem' | 'menuitemcheckbox' | 'menuitemradio' {
+  if (item.checked === undefined) return 'menuitem';
+  return item.isRadio ? 'menuitemradio' : 'menuitemcheckbox';
 }
 
 export function ActionMenu(props: ActionMenuProps): JSX.Element {
@@ -245,29 +256,36 @@ export function ActionMenu(props: ActionMenuProps): JSX.Element {
           wire={wireOpenMenu}
           id={menuId}
           labelledBy={triggerId}
+          menuLabel={props.menuLabel}
           class={`${props.menuClass} action-menu`}
           onKeyDown={handleMenuKeydown}
           onFocusIn={rememberFocusedRow}
           onFocusOut={handleMenuFocusOut}
           onToggle={handleMenuToggle}
         >
-          <For each={props.items} keyed={(item) => item.action}>
+          <For each={props.items} keyed={(item) => item.key ?? item.action}>
             {(item) => {
-              const row = createMemo(() => menuItemDescriptor({ label: item().label, role: item().checked === undefined ? 'menuitem' : 'menuitemcheckbox', checked: item().checked }));
+              const row = createMemo(() => menuItemDescriptor({
+                label: item().label,
+                className: props.itemClass,
+                tone: item().tone,
+                role: checkableRoleOf(item()),
+                checked: item().checked,
+              }));
               return (
                 <>
                   <Show when={item().separatorBefore}><hr class="menu-divider" /></Show>
                   <Pressable
-                    class={props.itemClass}
+                    class={row().className}
                     tabindex={-1}
                     role={row().role}
                     aria-checked={row().ariaChecked}
                     aria-haspopup={item().opensDialog ? 'dialog' : undefined}
                     data-action={item().action}
-                    data-tone={item().tone}
+                    data-tone={row().tone ?? undefined}
                     onClick={() => chooseItem(item())}
                   >
-                    <span class={props.itemTextClass}>{item().label}</span>
+                    <span class={props.itemTextClass}>{row().label}</span>
                   </Pressable>
                 </>
               );

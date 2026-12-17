@@ -9,7 +9,7 @@ import type { SessionRoleFacts } from '../../session/core/session-routes.ts';
 import type { Session } from '../../session/sessions.ts';
 import type { AgentAnswerRequest, AgentCheckoutRequest, AgentAttentionReply, AgentAttentionRequest, AgentBoardRow, AgentCloseRequest, AgentCommentsRequest, AgentDoneRequest, AgentEditRequest, AgentLimitsReply, AgentPacksRequest, AgentPushRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest } from '../../shared/contracts/session.ts';
 import { manualPrLink } from '../../session/core/session-pr-links-core.ts';
-import { REMOTE_URL_PATTERN, crowdedSpawnNote, describePushLanding, describeUnpushedCloseRefusal, projectMyPrs, projectReviewDetail, projectReviews } from '../core/agent-api-core.ts';
+import { REMOTE_URL_PATTERN, crowdedSpawnNote, describePushLanding, describeUnpushedCloseRefusal, projectMyPrs } from '../core/agent-api-core.ts';
 import { parseChannelReadCursor } from '../core/child-channel-core.ts';
 import { openComments } from '../review/review-state-core.ts';
 import type { AgentRefusalReply, AgentReplyOf } from '../core/agent-api-core.ts';
@@ -26,7 +26,7 @@ import type { AgentArenaRequest } from '../../shared/contracts/race.ts';
 import { clock } from '../../shared/clock.ts';
 import { AGENT_MESSAGE_SENT_EVENT } from '../../shared/contracts/trace.ts';
 import type { AgentMessageSignal } from '../../shared/contracts/trace.ts';
-import { githubRepoSlugFromRemote, remoteMatchesGithubRepo } from '../github/core/team-review-core.ts';
+import { githubRepoSlugFromRemote, remoteMatchesGithubRepo } from '../../shared/git-text.ts';
 import { repoParts } from '../../shared/contracts/github-ids.ts';
 import { createKeyedSerialQueue } from '../spawn-gate.ts';
 import { createPlanRuns } from '../plan-run-wiring.ts';
@@ -184,23 +184,6 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
 
   function refusal(status: number, error: string): AgentRefusalReply {
     return { status, body: { ok: false, error } };
-  }
-
-  async function review(pullRequestKey: string): Promise<AgentReplyOf<'review'>> {
-    if (!operatorState) return refusal(503, 'team review is not available in this Glimmervoid');
-    const separatorIndex = pullRequestKey.lastIndexOf('#');
-    const outcome = await operatorState.requestReview({ repo: pullRequestKey.slice(0, separatorIndex), number: Number(pullRequestKey.slice(separatorIndex + 1)) });
-    if (!outcome.ok) return refusal(409, outcome.error);
-    return { status: 200, body: { ...outcome, note: 'the review lands as a draft in the Reviews tab, and only the operator can post it' } };
-  }
-
-  function reviews(pullRequestKey: string | null): AgentReplyOf<'reviews'> {
-    if (!operatorState) return githubLanesUnavailable();
-    const status = operatorState.teamReviewStatus();
-    if (pullRequestKey === null) return { status: 200, body: projectReviews(status) };
-    const detail = projectReviewDetail(status, pullRequestKey);
-    if (!detail) return refusal(404, `${pullRequestKey} is not in the Reviews tab, so queue one with review action review for pr ${pullRequestKey}`);
-    return { status: 200, body: detail };
   }
 
   function linkPr(session: Session, pullRequestKey: string): AgentReplyOf<'link-pr'> {
@@ -606,8 +589,6 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     done,
     check,
     limits: (session) => ({ status: 200, body: limits(session) }),
-    review: (_session, { pullRequestKey }) => review(pullRequestKey),
-    reviews: (_session, { pullRequestKey }) => reviews(pullRequestKey),
     prs: () => (operatorState ? { status: 200, body: projectMyPrs(operatorState.myPrsStatus()) } : githubLanesUnavailable()),
     'link-pr': (session, { pullRequestKey }) => linkPr(session, pullRequestKey),
     settings: (_session, request) => settings(request),

@@ -13,11 +13,6 @@ export type NoticeShownPayload = {
   kind?: InstallFailureKind;
 };
 
-type NoticeMetaState = {
-  text: string;
-  hidden: boolean;
-};
-
 type NoticeDescriptorInput = {
   id: NoticeId;
   isTip?: boolean;
@@ -51,10 +46,6 @@ type NoticeDescriptor = {
   metaHidden: boolean;
   dismissLabel: string;
 };
-
-export function noticeMetaState(metaText: string): NoticeMetaState {
-  return { text: metaText, hidden: metaText === '' };
-}
 
 function noticeShownPayload(input: {
   id: NoticeId;

@@ -1,6 +1,5 @@
 import { centerSessionQuietly, getFocusedSessionId } from '../focus-view/focus-view.ts';
 import { isPhoneLayout, onLayoutChange } from '../form-factor.ts';
-import { canReturnToReviewQueue, onPhoneReviewScreenChanged, returnToReviewQueue } from '../github/review-queue-store.ts';
 import { closePackPage, isPackPageOpen, onPackPageChanged } from '../packs/pack-page-store.ts';
 import { phonePanelsFromDesktopViews } from '../phone/phone-panels-core.ts';
 import { activatePhoneShell, deactivatePhoneShell, getPhoneSessionId, isPhoneShellActive, mountPhoneShell, syncPhoneHistory } from '../phone/phone-shell-gate.ts';
@@ -23,11 +22,10 @@ function mountPhoneLayout() {
       acknowledgeViewAttention(screenId);
     },
 
-    canGoBack: (screenId) => (screenId === 'settings' && canReturnToSettingsList()) || (screenId === 'prs' && canReturnToReviewQueue()) || (screenId === 'packs' && isPackPageOpen()),
+    canGoBack: (screenId) => (screenId === 'settings' && canReturnToSettingsList()) || (screenId === 'packs' && isPackPageOpen()),
 
     onBack: (screenId) => {
       if (screenId === 'settings') returnToSettingsList();
-      if (screenId === 'prs') returnToReviewQueue();
       if (screenId === 'packs') closePackPage();
     },
 
@@ -42,7 +40,6 @@ function mountPhoneLayout() {
     noticeStack: queryTag(document, '#notice-stack', 'div'),
   });
   onPhoneSettingsScreenChanged(syncPhoneHistory);
-  onPhoneReviewScreenChanged(syncPhoneHistory);
   onPackPageChanged(syncPhoneHistory);
 }
 

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { Judgement } from '../../shared/contracts/review-case.ts';
 import type { MatchVerdict, ReviewReference } from '../../shared/contracts/review-case.ts';
 import { errorMessage } from '../../shared/text.ts';
-import { fencedUntrusted } from '../github/core/team-review-core.ts';
+import { fencedUntrusted } from '../../shared/lane-report-core.ts';
 
 interface ReviewFinding {
   path: string | null;

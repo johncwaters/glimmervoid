@@ -13,8 +13,8 @@ The browser dashboard frontend: ES modules bundled by Vite (dev server with HMR 
 | `reconnect-backoff.ts` | Pure `nextReconnectDelayMs(attempt, random)`: the ONE retry delay for both WS clients (500ms doubling to a 30s cap, jittered to 50-100%) |
 | `dialogs.ts` | Add Session and investigation-report dialog factories |
 | `external-link.ts` / `external-link-core.ts` | THE opener for every off-dashboard link: inside an editor's Electron browser view it asks the host (`POST /open-external`) because that view keeps every popup as an internal tab |
-| `github/pr-status-icon.ts` / `github/pr-status-icon-core.ts` | THE pull request status icon set (Octicons, crisp only at their native 16px) and its help-page legend; separate from the agent status icons in `status-icon.ts` |
-| `signal.ts` / `signal-core.ts` | THE small status badge (icon, tone, text) for session rows and the Pull requests dialog's rows, plus the one ranking that keeps two per line by urgency tier and folds the rest into +N. A new badge kind is a Signal with a tier, never a new chip style |
+| `github/PrStatusIcon.tsx` / `github/pr-status-icon-core.ts` | THE pull request status icon set (Octicons, crisp only at their native 16px) and its help-page legend; separate from the agent status icons in `status-icon.ts` |
+| `Signal.tsx` / `signal-core.ts` | THE small status badge (icon, tone, text) for session rows and the Pull requests dialog's rows, plus the one ranking that keeps two per line by urgency tier and folds the rest into +N. A new badge kind is a Signal with a tier, never a new chip style |
 | `render-scheduler.ts` | Global xterm WRITE scheduler: callback-gated round-robin with per-frame budget |
 | `notifications.ts` | Native Web Notifications (browser routes to Windows Action Center); replaces the server-side toast path |
 | `notify-dedupe-core.ts` | Pure cross-tab claim (short-TTL localStorage) so exactly one open tab raises each notification |
@@ -24,7 +24,7 @@ The browser dashboard frontend: ES modules bundled by Vite (dev server with HMR 
 | `theme.ts` | Theme definitions applied as CSS custom properties; terminal theme derived at runtime |
 | `ui-prefs.ts` / `local-store.ts` | THE localStorage home for UI state (sound, theme, active view, rail width, Focus pane layout), over quota-safe wrappers. Each key is declared once in `ui-prefs.ts`'s `PREFS` table with its default and normalizer; the accessors are one line each |
 | `shortcuts-core.ts` | Pure catalog of dashboard shortcuts matched by `KeyboardEvent.code` under Cmd (Mac) or Alt, plus the help list groups; `boot/shortcuts-dispatch.ts`, the xterm pass-through and the help list all read it |
-| `shortcuts.ts` | DOM shell for `shortcuts-core.ts`: platform detection from the user agent, chords drawn through `ui/keycap.ts` |
+| `shortcuts.ts` | DOM shell for `shortcuts-core.ts`: platform detection from the user agent, chords drawn through `ShortcutKeys.tsx` and `ui/Keycap.tsx` |
 | `form-factor-core.ts` | Pure `decideLayout({ coarse, narrowWidth })` -> `'phone' \| 'desktop'`: the one predicate choosing between the two first-class layouts |
 | `form-factor.ts` | Its IO shell: evaluates the two media queries, stamps `<html data-layout>`, notifies subscribers on a live flip |
 | `visible-viewport.ts` | Publishes the area above the soft keyboard as `--visible-height` and `--visible-top`, since iOS shrinks only the visual viewport; both layouts size from it on touch |
@@ -85,7 +85,7 @@ The browser dashboard frontend: ES modules bundled by Vite (dev server with HMR 
 
 - Two first-class layouts, not one responsive shell. `decideLayout` needs a coarse pointer AND a narrow viewport: a narrowed desktop window keeps the three-panel IA, and a coarse-pointer tablet has room for it. All phone styling keys off `[data-layout="phone"]`.
 - Nothing is duplicated; live elements are RE-PARENTED into the phone screens and back, a second copy meaning a second state pipeline for the same facts. The card-borrow seam holds one borrower per slot and moves a card out of the other slot, a session owning one xterm.
-- The Board and the rail share one order (live before dormant, then the saved `sessionOrder`, `orderRoster` in `public/attention-core.ts`), the project group header (`public/focus-view/RosterGroupHeader.tsx`) and the Needs you banner (`public/attention-banner.ts`), one source each so the two cannot drift. The "needs you" RULE lives once, in `public/attention-core.ts`.
+- The Board and the rail share one order (live before dormant, then the saved `sessionOrder`, `orderRoster` in `public/attention-core.ts`), the project group header (`public/focus-view/RosterGroupHeader.tsx`) and the Needs you banner (`public/focus-view/AttentionBanner.tsx`), one source each so the two cannot drift. The "needs you" RULE lives once, in `public/attention-core.ts`.
 - Touch scroll is ours because xterm 6.0.0 has no touch path at all. The alternate buffer re-emits the drag as synthetic wheel notches so xterm's OWN listeners decide the meaning.
 - Predictive text bypasses xterm's input path on PHONE ONLY: xterm 6.0.0 mishandles autocorrect events (upstream `xtermjs/xterm.js#3600`, open). Desktop is untouched, where the same takeover would regress CJK composition.
 

@@ -11,9 +11,11 @@ import { confirmServerRestart } from '../server-power.ts';
 import { settingsHash } from '../settings-link.ts';
 import { onUpdateApplied } from '../state/collections/update.ts';
 import {
+  claimNotifyPermissionTip,
   claimPushTip,
   claimStarRequest,
   getDismissedUpdate,
+  isNotifyPermissionTipClaimed,
   isPushTipClaimed,
   isStarRequestClaimed,
   isTelemetryNoticeDismissed,
@@ -26,9 +28,11 @@ import { mountIsland } from '../ui/island.ts';
 import type { NoticeShownPayload } from '../ui/notice-core.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { canOfferPush, onPushChoice } from '../web-push.ts';
+import { ensureNotificationPermission, onNotificationPermissionAskable } from '../notifications.ts';
 import {
   INITIAL_BANNERS_STATE,
   TELEMETRY_NOTICE_TEXT,
+  closeNotifyPermissionTipState,
   closePushTipState,
   closeStarTipState,
   dismissLeftoversBannerState,
@@ -38,6 +42,7 @@ import {
   nextLeftoversBannerState,
   nextTelemetryBannerState,
   nextUpdateBannerState,
+  showNotifyPermissionTipState,
   showPushTipState,
   showStarTipState,
 } from './banners-core.ts';
@@ -122,6 +127,16 @@ function openPushSettings(): void {
 
 function claimPushOnSight(): void {
   if (!claimPushTip(clock.nowMs())) bannersState.update(closePushTipState);
+}
+
+function closeNotifyPermissionTip(): void {
+  claimNotifyPermissionTip(clock.nowMs());
+  bannersState.update(closeNotifyPermissionTipState);
+}
+
+function allowNotifications(): void {
+  closeNotifyPermissionTip();
+  void ensureNotificationPermission();
 }
 
 function Banners(props: { state: BannersState }): JSX.Element {
@@ -229,6 +244,24 @@ function Banners(props: { state: BannersState }): JSX.Element {
           />
         )}
       />
+      <Notice
+        id="notify-permission-notice"
+        isTip
+        dismissLabel="Dismiss"
+        onDismiss={closeNotifyPermissionTip}
+        shown={props.state.notifyPermissionTip.shown}
+        text={props.state.notifyPermissionTip.text}
+        meta={props.state.notifyPermissionTip.meta}
+        actions={(
+          <Button
+            variant="primary"
+            size="small"
+            label={props.state.notifyPermissionTip.actionLabel}
+            action="allow-notifications"
+            onClick={allowNotifications}
+          />
+        )}
+      />
       <Show when={props.state.hasPushTip}>
         <Notice
           id="push-notice"
@@ -281,8 +314,14 @@ function showPushNotice(): void {
   bannersState.update(showPushTipState);
 }
 
+function showNotifyPermissionNotice(): void {
+  if (bannersState.peek().notifyPermissionTip.shown || isPhoneLayout() || isNotifyPermissionTipClaimed(clock.nowMs())) return;
+  bannersState.update(showNotifyPermissionTipState);
+}
+
 function mountBanners(nextReporters: BannerReporters): void {
   reporters = nextReporters;
+  onNotificationPermissionAskable(showNotifyPermissionNotice);
   onUpdateApplied((message) => {
     if (message.type === 'update-status') showUpdateBanner(message);
   });

@@ -26,25 +26,15 @@ const MODULE_URLS = {
   checkboxSolid: '/ui/Checkbox.tsx',
   select: '/ui/select.ts',
   selectSolid: '/ui/Select.tsx',
-  segmented: '/ui/segmented.ts',
-  segmentedSolid: '/ui/Segmented.tsx',
-  disclosure: '/ui/disclosure.ts',
   disclosureSolid: '/ui/Disclosure.tsx',
   tag: '/ui/tag.ts',
   tagSolid: '/ui/Tag.tsx',
-  keycap: '/ui/keycap.ts',
-  keycapSolid: '/ui/Keycap.tsx',
-  meter: '/ui/meter.ts',
   meterSolid: '/ui/Meter.tsx',
   emptyState: '/ui/empty-state.ts',
   emptyStateSolid: '/ui/EmptyState.tsx',
   sectionHeading: '/ui/section-heading.ts',
   sectionHeadingSolid: '/ui/SectionHeading.tsx',
-  copyButton: '/ui/copy-button.ts',
-  copyButtonSolid: '/ui/CopyButton.tsx',
-  notice: '/ui/notice.ts',
   noticeSolid: '/ui/Notice.tsx',
-  popupMenu: '/ui/popup-menu.ts',
   actionMenu: '/ui/ActionMenu.tsx',
   pressableSpan: '/ui/PressableSpan.tsx',
   storeSignal: '/ui/store-signal.ts',
@@ -74,27 +64,14 @@ interface LoadedParityModules {
   Radio: SolidComponentFn;
   select: (options: Record<string, unknown>) => { element: HTMLSelectElement; setOptions: (options: readonly unknown[]) => void };
   Select: SolidComponentFn;
-  segmented: (options: Record<string, unknown>) => { element: HTMLDivElement; setValue: (value: string) => void; focus: () => void };
-  Segmented: SolidComponentFn;
-  disclosure: (options: Record<string, unknown>) => { element: HTMLDetailsElement; summary: HTMLElement; body: HTMLDivElement };
-  detailsBlock: (text: string) => HTMLDetailsElement;
   Disclosure: SolidComponentFn;
-  DetailsBlock: SolidComponentFn;
   tag: (options: Record<string, unknown>) => HTMLSpanElement;
   Tag: SolidComponentFn;
-  keycap: (text: string, options?: Record<string, unknown>) => HTMLElement;
-  keyChord: (keys: readonly string[]) => HTMLElement;
-  Keycap: SolidComponentFn;
-  KeyChord: SolidComponentFn;
-  meter: (options: Record<string, unknown>) => { element: HTMLSpanElement; setValue: (value: number, valueText?: string) => void; setTone: (tone: string) => void };
   Meter: SolidComponentFn;
   emptyState: (options: Record<string, unknown>) => HTMLElement;
   EmptyState: SolidComponentFn;
   sectionHeading: (options: Record<string, unknown>) => { element: HTMLDivElement; setCount: (count: number | string | null) => void };
   SectionHeading: SolidComponentFn;
-  copyButton: (options: Record<string, unknown>) => { element: HTMLSpanElement; button: HTMLButtonElement; clearStatus: () => void };
-  CopyButton: SolidComponentFn;
-  createNotice: (options: Record<string, unknown>) => { element: HTMLDivElement; show: (content: Record<string, unknown>) => void; hide: () => void };
   Notice: SolidComponentFn;
 }
 
@@ -140,23 +117,14 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       checkboxSolidMod,
       selectMod,
       selectSolidMod,
-      segmentedMod,
-      segmentedSolidMod,
-      disclosureMod,
       disclosureSolidMod,
       tagMod,
       tagSolidMod,
-      keycapMod,
-      keycapSolidMod,
-      meterMod,
       meterSolidMod,
       emptyStateMod,
       emptyStateSolidMod,
       sectionHeadingMod,
       sectionHeadingSolidMod,
-      copyButtonMod,
-      copyButtonSolidMod,
-      noticeMod,
       noticeSolidMod,
     ] = await Promise.all([
       import(urls.island),
@@ -173,23 +141,14 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       import(urls.checkboxSolid),
       import(urls.select),
       import(urls.selectSolid),
-      import(urls.segmented),
-      import(urls.segmentedSolid),
-      import(urls.disclosure),
       import(urls.disclosureSolid),
       import(urls.tag),
       import(urls.tagSolid),
-      import(urls.keycap),
-      import(urls.keycapSolid),
-      import(urls.meter),
       import(urls.meterSolid),
       import(urls.emptyState),
       import(urls.emptyStateSolid),
       import(urls.sectionHeading),
       import(urls.sectionHeadingSolid),
-      import(urls.copyButton),
-      import(urls.copyButtonSolid),
-      import(urls.notice),
       import(urls.noticeSolid),
     ]);
 
@@ -217,27 +176,14 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       Radio: checkboxSolidMod.Radio,
       select: selectMod.select,
       Select: selectSolidMod.Select,
-      segmented: segmentedMod.segmented,
-      Segmented: segmentedSolidMod.Segmented,
-      disclosure: disclosureMod.disclosure,
-      detailsBlock: disclosureMod.detailsBlock,
       Disclosure: disclosureSolidMod.Disclosure,
-      DetailsBlock: disclosureSolidMod.DetailsBlock,
       tag: tagMod.tag,
       Tag: tagSolidMod.Tag,
-      keycap: keycapMod.keycap,
-      keyChord: keycapMod.keyChord,
-      Keycap: keycapSolidMod.Keycap,
-      KeyChord: keycapSolidMod.KeyChord,
-      meter: meterMod.meter,
       Meter: meterSolidMod.Meter,
       emptyState: emptyStateMod.emptyState,
       EmptyState: emptyStateSolidMod.EmptyState,
       sectionHeading: sectionHeadingMod.sectionHeading,
       SectionHeading: sectionHeadingSolidMod.SectionHeading,
-      copyButton: copyButtonMod.copyButton,
-      CopyButton: copyButtonSolidMod.CopyButton,
-      createNotice: noticeMod.createNotice,
       Notice: noticeSolidMod.Notice,
     };
 
@@ -476,99 +422,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         }),
       },
       {
-        name: 'segmented/with-icon-fill',
-        buildImperative: () => modules.segmented({
-          label: 'Layout',
-          options: [
-            { value: 'grid', label: 'Grid', icon: makeIcon() },
-            { value: 'list', label: 'List' },
-          ],
-          value: 'list',
-          width: 'fill',
-          size: 'small',
-          onChange: () => {},
-        }).element,
-        renderSolid: () => modules.Segmented({
-          label: 'Layout',
-          options: [
-            { value: 'grid', label: 'Grid', icon: makeIcon() },
-            { value: 'list', label: 'List' },
-          ],
-          value: 'list',
-          width: 'fill',
-          size: 'small',
-          onChange: () => {},
-        }),
-      },
-      {
-        name: 'disclosure/closed-lazy',
-        buildImperative: () => modules.disclosure({
-          summary: 'Advanced',
-          marker: 'chevron',
-          body: () => {
-            const paragraph = document.createElement('p');
-            paragraph.textContent = 'Lazy body';
-            return paragraph;
-          },
-        }).element,
-        renderSolid: () => modules.Disclosure({
-          summary: 'Advanced',
-          marker: 'chevron',
-          body: () => {
-            const paragraph = document.createElement('p');
-            paragraph.textContent = 'Lazy body';
-            return paragraph;
-          },
-        }),
-      },
-      {
-        name: 'disclosure/open-lazy',
-        buildImperative: () => modules.disclosure({
-          summary: 'Diagnostics',
-          open: true,
-          body: () => {
-            const paragraph = document.createElement('p');
-            paragraph.textContent = 'Loaded';
-            return paragraph;
-          },
-        }).element,
-        renderSolid: () => modules.Disclosure({
-          summary: 'Diagnostics',
-          open: true,
-          body: () => {
-            const paragraph = document.createElement('p');
-            paragraph.textContent = 'Loaded';
-            return paragraph;
-          },
-        }),
-      },
-      {
-        name: 'disclosure/classes',
-        buildImperative: () => modules.disclosure({
-          summary: 'Sources',
-          marker: 'chevron',
-          open: true,
-          class: 'packs-sources',
-          summaryClass: 'packs-sources-summary',
-          bodyClass: 'packs-sources-body',
-          body: 'Two sources',
-        }).element,
-        renderSolid: () => modules.Disclosure({
-          summary: 'Sources',
-          marker: 'chevron',
-          open: true,
-          class: 'packs-sources',
-          summaryClass: 'packs-sources-summary',
-          bodyClass: 'packs-sources-body',
-          body: 'Two sources',
-        }),
-      },
-      {
-        name: 'disclosure/details-block',
-        buildImperative: () => modules.detailsBlock('Error: connection refused'),
-        renderSolid: () => modules.DetailsBlock({ text: 'Error: connection refused' }),
-      },
-      {
         name: 'tag/default',
         buildImperative: () => modules.tag({ text: 'Draft' }),
         renderSolid: () => modules.Tag({ text: 'Draft' }),
@@ -577,43 +430,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         name: 'tag/pill-warning',
         buildImperative: () => modules.tag({ text: 'Stale', tone: 'warning', shape: 'pill' }),
         renderSolid: () => modules.Tag({ text: 'Stale', tone: 'warning', shape: 'pill' }),
-      },
-      {
-        name: 'keycap/neutral',
-        buildImperative: () => modules.keycap('Esc'),
-        renderSolid: () => modules.Keycap({ text: 'Esc' }),
-      },
-      {
-        name: 'keycap/accent',
-        buildImperative: () => modules.keycap('K', { tone: 'accent' }),
-        renderSolid: () => modules.Keycap({ text: 'K', tone: 'accent' }),
-      },
-      {
-        name: 'keycap/chord',
-        buildImperative: () => modules.keyChord(['Cmd', 'Shift', 'K']),
-        renderSolid: () => modules.KeyChord({ keys: ['Cmd', 'Shift', 'K'] }),
-      },
-      {
-        name: 'meter/decorative',
-        buildImperative: () => modules.meter({ value: 0.35 }).element,
-        renderSolid: () => modules.Meter({ value: 0.35 }),
-      },
-      {
-        name: 'meter/labelled-clamped',
-        buildImperative: () => modules.meter({
-          value: 1.4,
-          label: 'Context window',
-          valueText: '100% full',
-          tone: 'waiting',
-          thickness: 'thick',
-        }).element,
-        renderSolid: () => modules.Meter({
-          value: 1.4,
-          label: 'Context window',
-          valueText: '100% full',
-          tone: 'waiting',
-          thickness: 'thick',
-        }),
       },
       {
         name: 'empty-state/text-only',
@@ -665,67 +481,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
           level: 'none',
         }),
       },
-      {
-        name: 'copy-button/default',
-        buildImperative: () => modules.copyButton({
-          text: () => 'npm test',
-          label: 'Copy command',
-          accessibleLabel: 'Copy test command',
-          action: 'copy-cmd',
-          variant: 'quiet',
-          size: 'small',
-        }).element,
-        renderSolid: () => modules.CopyButton({
-          text: () => 'npm test',
-          label: 'Copy command',
-          accessibleLabel: 'Copy test command',
-          action: 'copy-cmd',
-          variant: 'quiet',
-          size: 'small',
-        }),
-      },
-      {
-        name: 'notice/hidden',
-        buildImperative: () => modules.createNotice({
-          id: 'update-notice',
-          dismissLabel: 'Dismiss',
-          onDismiss: () => {},
-        }).element,
-        renderSolid: () => modules.Notice({
-          id: 'update-notice',
-          dismissLabel: 'Dismiss',
-          onDismiss: () => {},
-        }),
-      },
-      {
-        name: 'notice/shown-with-command-and-meta',
-        buildImperative: () => {
-          const noticeHandle = modules.createNotice({
-            id: 'update-notice',
-            dismissLabel: 'Dismiss',
-            onDismiss: () => {},
-          });
-          noticeHandle.show({
-            text: 'Update available',
-            tone: 'warning',
-            actions: [modules.button({ variant: 'secondary', size: 'small', label: 'Reload' })],
-            command: 'npm i -g glimmervoid',
-            meta: 'v0.67.0',
-          });
-          return noticeHandle.element;
-        },
-        renderSolid: () => modules.Notice({
-          id: 'update-notice',
-          dismissLabel: 'Dismiss',
-          onDismiss: () => {},
-          shown: true,
-          text: 'Update available',
-          tone: 'warning',
-          actions: [modules.button({ variant: 'secondary', size: 'small', label: 'Reload' })],
-          command: 'npm i -g glimmervoid',
-          meta: 'v0.67.0',
-        }),
-      },
     ];
 
     for (const parityCase of cases) {
@@ -733,16 +488,27 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       if (failure) return { ok: false, detail: failure };
     }
 
-    const styledDisclosure = modules.disclosure({
-      summary: 'Sources',
-      class: 'packs-sources',
-      summaryClass: 'packs-sources-summary',
-      bodyClass: 'packs-sources-body',
-    });
-    const disclosureClassNames = [styledDisclosure.element.className, styledDisclosure.summary.className, styledDisclosure.body.className];
-    const expectedDisclosureClassNames = ['ui-disclosure packs-sources', 'ui-disclosure-summary packs-sources-summary', 'ui-disclosure-body packs-sources-body'];
-    if (JSON.stringify(disclosureClassNames) !== JSON.stringify(expectedDisclosureClassNames)) {
-      return { ok: false, detail: `disclosure/classes: expected ${JSON.stringify(expectedDisclosureClassNames)}, got ${JSON.stringify(disclosureClassNames)}` };
+    const disclosureHost = document.createElement('div');
+    document.body.append(disclosureHost);
+    let disposeDisclosure: (() => void) | null = null;
+    try {
+      disposeDisclosure = modules.mountIsland(disclosureHost, () => modules.Disclosure({
+        summary: 'Sources',
+        class: 'packs-sources',
+        summaryClass: 'packs-sources-summary',
+        bodyClass: 'packs-sources-body',
+      }) as never);
+      const styledDisclosure = disclosureHost.querySelector('details');
+      const styledSummary = styledDisclosure?.querySelector('summary');
+      const styledBody = styledDisclosure?.querySelector('div');
+      const disclosureClassNames = [styledDisclosure?.className ?? '', styledSummary?.className ?? '', styledBody?.className ?? ''];
+      const expectedDisclosureClassNames = ['ui-disclosure packs-sources', 'ui-disclosure-summary packs-sources-summary', 'ui-disclosure-body packs-sources-body'];
+      if (JSON.stringify(disclosureClassNames) !== JSON.stringify(expectedDisclosureClassNames)) {
+        return { ok: false, detail: `disclosure/classes: expected ${JSON.stringify(expectedDisclosureClassNames)}, got ${JSON.stringify(disclosureClassNames)}` };
+      }
+    } finally {
+      disposeDisclosure?.();
+      disclosureHost.remove();
     }
 
     const fixedValueFailure = (() => {
@@ -762,36 +528,58 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       }
       const notesField = modules.textArea({ rows: 5, value: 'notes', placeholder: 'Write', labelledBy: 'notes-lbl' });
       if (notesField.getAttribute('autocomplete') !== 'off') return `text-input/textarea: expected autocomplete="off", got ${notesField.outerHTML}`;
-      const unknownLoadMeter = modules.meter({ value: Number.NaN, label: 'Context window' }).element;
-      if (unknownLoadMeter.getAttribute('aria-valuenow') !== '0' || unknownLoadMeter.style.getPropertyValue('--meter-value') !== '0') {
-        return `meter/not-a-number: an unknown value shows an empty meter, got ${unknownLoadMeter.outerHTML}`;
+      const meterHost = document.createElement('div');
+      document.body.append(meterHost);
+      let disposeMeter: (() => void) | null = null;
+      try {
+        disposeMeter = modules.mountIsland(meterHost, () => modules.Meter({ value: Number.NaN, label: 'Context window' }) as never);
+        const unknownLoadMeter = meterHost.querySelector<HTMLSpanElement>('.ui-meter');
+        if (!unknownLoadMeter || unknownLoadMeter.getAttribute('aria-valuenow') !== '0' || unknownLoadMeter.style.getPropertyValue('--meter-value') !== '0') {
+          return `meter/not-a-number: an unknown value shows an empty meter, got ${unknownLoadMeter?.outerHTML ?? 'none'}`;
+        }
+      } finally {
+        disposeMeter?.();
+        meterHost.remove();
       }
       return null;
     })();
     if (fixedValueFailure) return { ok: false, detail: fixedValueFailure };
 
-    const tipReportFailure = await (async () => {
-      const sentFrameTexts: string[] = [];
-      const sendWithoutRecording = WebSocket.prototype.send;
-      WebSocket.prototype.send = function recordSentFrame(frame) {
-        if (typeof frame === 'string') sentFrameTexts.push(frame);
-        sendWithoutRecording.call(this, frame);
-      };
+    const tipReportFailure = (() => {
+      const reportedMessages: string[] = [];
       const runMarker = `parity-${Date.now()}`;
-      const updateNotice = modules.createNotice({ id: 'update-notice', dismissLabel: 'Dismiss', onDismiss: () => {} });
-      const tipNotice = modules.createNotice({ id: 'star-notice', dismissLabel: 'Dismiss', onDismiss: () => {}, isTip: true });
-      document.body.append(updateNotice.element, tipNotice.element);
+      const updateHost = document.createElement('div');
+      const tipHost = document.createElement('div');
+      document.body.append(updateHost, tipHost);
+      let disposeUpdate: (() => void) | null = null;
+      let disposeTip: (() => void) | null = null;
       try {
-        updateNotice.show({ text: `Update ${runMarker}` });
-        tipNotice.show({ text: `Tip ${runMarker}` });
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        if (!sentFrameTexts.some((frameText) => frameText.includes(`Update ${runMarker}`))) return 'notice/report: a shown notice sent no report, so the tip check proves nothing';
-        if (sentFrameTexts.some((frameText) => frameText.includes(`Tip ${runMarker}`))) return 'notice/tip: a shown tip was reported to the server';
+        const recordShown = (payload: { message: string }) => { reportedMessages.push(payload.message); };
+        disposeUpdate = modules.mountIsland(updateHost, () => modules.Notice({
+          id: 'update-notice',
+          dismissLabel: 'Dismiss',
+          onDismiss: () => {},
+          shown: true,
+          text: `Update ${runMarker}`,
+          onShown: recordShown,
+        }) as never);
+        disposeTip = modules.mountIsland(tipHost, () => modules.Notice({
+          id: 'star-notice',
+          dismissLabel: 'Dismiss',
+          onDismiss: () => {},
+          isTip: true,
+          shown: true,
+          text: `Tip ${runMarker}`,
+          onShown: recordShown,
+        }) as never);
+        if (!reportedMessages.some((message) => message.includes(`Update ${runMarker}`))) return 'notice/report: a shown notice sent no report, so the tip check proves nothing';
+        if (reportedMessages.some((message) => message.includes(`Tip ${runMarker}`))) return 'notice/tip: a shown tip was reported to the server';
         return null;
       } finally {
-        WebSocket.prototype.send = sendWithoutRecording;
-        updateNotice.element.remove();
-        tipNotice.element.remove();
+        disposeUpdate?.();
+        disposeTip?.();
+        updateHost.remove();
+        tipHost.remove();
       }
     })();
     if (tipReportFailure) return { ok: false, detail: tipReportFailure };
@@ -850,146 +638,7 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
     return { ok: true, detail: `${cases.length} UI primitive parity cases and ${textFieldKeydownCases.length} keydown checks matched` };
   }, MODULE_URLS);
 
-  if (!staticResult.ok) return staticResult;
-  const popupMenuResult = await verifyPopupMenuBehavior(page);
-  if (!popupMenuResult.ok) return popupMenuResult;
-  return { ok: true, detail: `${staticResult.detail}; ${popupMenuResult.detail}` };
-}
-
-async function verifyPopupMenuBehavior(page: Page): Promise<UiPrimitivesParityResult> {
-  const setupError = await page.evaluate(async (urls: { pressable: string; popupMenu: string }) => {
-    const [pressableMod, popupMenuMod] = await Promise.all([
-      import(urls.pressable),
-      import(urls.popupMenu),
-    ]);
-
-    const mountRoot = document.createElement('div');
-    mountRoot.id = 'popup-menu-parity-host';
-    mountRoot.style.position = 'fixed';
-    mountRoot.style.bottom = '80px';
-    mountRoot.style.left = '16px';
-    mountRoot.style.zIndex = '9999';
-    mountRoot.style.display = 'flex';
-    mountRoot.style.gap = '24px';
-    document.body.append(mountRoot);
-
-    const outsideButton = document.createElement('button');
-    outsideButton.id = 'popup-menu-outside';
-    outsideButton.type = 'button';
-    outsideButton.textContent = 'Outside';
-    outsideButton.style.position = 'fixed';
-    outsideButton.style.bottom = '16px';
-    outsideButton.style.right = '16px';
-    outsideButton.style.zIndex = '9999';
-    mountRoot.append(outsideButton);
-
-    const labels = ['Alpha', 'Beta', 'Restart', 'Remove', 'Snooze'];
-    const imperativeHost = document.createElement('div');
-    imperativeHost.id = 'popup-menu-imperative-host';
-    imperativeHost.className = 'session-overflow';
-    const imperativeTrigger = pressableMod.createPressable('ui-button', 'Imperative menu');
-    imperativeTrigger.dataset.action = 'imperative-popup-trigger';
-    const imperativeMenu = document.createElement('div');
-    imperativeMenu.id = 'imperative-popup-menu-panel';
-    const imperativeController = new AbortController();
-    const disabledItem = popupMenuMod.buildMenuItem('Readonly', 'visible');
-    disabledItem.disabled = true;
-    imperativeMenu.append(disabledItem);
-    for (const label of labels) {
-      const item = popupMenuMod.buildMenuItem(label, 'visible', {
-        tone: label === 'Remove' ? 'danger' : label === 'Restart' ? 'warning' : 'neutral',
-      });
-      imperativeMenu.append(item);
-    }
-    imperativeHost.append(imperativeTrigger, imperativeMenu);
-    mountRoot.append(imperativeHost);
-    popupMenuMod.popupMenu({
-      trigger: imperativeTrigger,
-      menu: imperativeMenu,
-      signal: imperativeController.signal,
-    });
-
-    mountRoot.addEventListener('popup-menu-cleanup', () => {
-      imperativeController.abort();
-      mountRoot.remove();
-    }, { once: true });
-    return null;
-  }, {
-    pressable: MODULE_URLS.pressable,
-    popupMenu: MODULE_URLS.popupMenu,
-  });
-
-  if (setupError) return { ok: false, detail: setupError };
-
-  try {
-    const readMenuSnapshot = async (triggerSelector: string, menuSelector: string) => page.evaluate(([tSel, mSel]) => {
-      const trigger = document.querySelector<HTMLElement>(tSel);
-      const menu = document.querySelector<HTMLElement>(mSel);
-      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      return {
-        expanded: trigger?.getAttribute('aria-expanded') ?? null,
-        hidden: menu?.hidden ?? null,
-        dataState: menu?.dataset.state ?? null,
-        popoverOpen: menu ? menu.matches(':popover-open') : false,
-        activeText: active?.textContent?.trim() ?? null,
-        activeIsTrigger: active === trigger,
-        activeId: active?.id ?? null,
-      };
-    }, [triggerSelector, menuSelector]);
-
-    const impTrigger = 'button[data-action="imperative-popup-trigger"]';
-    const impMenu = '#imperative-popup-menu-panel';
-
-    await page.locator(impTrigger).click();
-    await page.keyboard.press('r');
-    let snap = await readMenuSnapshot(impTrigger, impMenu);
-    if (snap.hidden || snap.activeText !== 'Restart') {
-      return { ok: false, detail: `popupMenu click-open trigger typeahead (skipping disabled Readonly) failed: ${JSON.stringify(snap)}` };
-    }
-    await page.keyboard.press('Escape');
-
-    await page.locator(impTrigger).focus();
-    await page.keyboard.press('ArrowDown');
-    snap = await readMenuSnapshot(impTrigger, impMenu);
-    if (snap.hidden || snap.expanded !== 'true' || snap.dataState !== 'open' || snap.activeText !== 'Alpha') {
-      return { ok: false, detail: `popupMenu ArrowDown open failed: ${JSON.stringify(snap)}` };
-    }
-
-    await page.keyboard.press('End');
-    snap = await readMenuSnapshot(impTrigger, impMenu);
-    if (snap.activeText !== 'Snooze') return { ok: false, detail: `popupMenu End failed: ${JSON.stringify(snap)}` };
-
-    await page.keyboard.press('Home');
-    snap = await readMenuSnapshot(impTrigger, impMenu);
-    if (snap.activeText !== 'Alpha') return { ok: false, detail: `popupMenu Home failed: ${JSON.stringify(snap)}` };
-
-    await page.keyboard.press('r');
-    snap = await readMenuSnapshot(impTrigger, impMenu);
-    if (snap.activeText !== 'Restart') return { ok: false, detail: `popupMenu typeahead r failed: ${JSON.stringify(snap)}` };
-
-    await page.keyboard.press('r');
-    snap = await readMenuSnapshot(impTrigger, impMenu);
-    if (snap.activeText !== 'Remove') return { ok: false, detail: `popupMenu typeahead repeat r failed: ${JSON.stringify(snap)}` };
-
-    await page.keyboard.press('Escape');
-    snap = await readMenuSnapshot(impTrigger, impMenu);
-    if (!snap.hidden || !snap.activeIsTrigger) {
-      return { ok: false, detail: `popupMenu Escape dismiss + focus return failed: ${JSON.stringify(snap)}` };
-    }
-
-    await page.locator(impTrigger).click();
-    await page.locator('#popup-menu-outside').click();
-    snap = await readMenuSnapshot(impTrigger, impMenu);
-    if (!snap.hidden) {
-      return { ok: false, detail: `popupMenu light dismiss failed: ${JSON.stringify(snap)}` };
-    }
-
-    return { ok: true, detail: 'popupMenu keyboard, typeahead, Escape, and light dismiss passed' };
-  } finally {
-    await page.evaluate(() => {
-      document.getElementById('popup-menu-parity-host')?.dispatchEvent(new Event('popup-menu-cleanup'));
-    });
-  }
+  return staticResult;
 }
 
 async function mountActionMenu(page: Page): Promise<void> {

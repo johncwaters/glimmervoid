@@ -8,7 +8,7 @@ export type AgentAccountId = z.infer<typeof AgentAccountId>;
 
 export const LANE_ACCOUNT_AGENT_ID = 'claude-code';
 
-export const LaneAccountLane = z.enum(['team-review', 'radar', 'packs', 'task-title']);
+export const LaneAccountLane = z.enum(['radar', 'packs', 'task-title']);
 export type LaneAccountLane = z.infer<typeof LaneAccountLane>;
 
 export const LaneAccounts = z.record(z.string(), AgentAccountId.nullable(), { error: 'laneAccounts must map a lane to an agentAccounts id, or to null for the machine login' });

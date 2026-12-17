@@ -152,6 +152,22 @@ function discardWords() {
   discardedRun?.dictation?.discard();
 }
 
+function scrapWords() {
+  const spokenWords = words;
+  if (spokenWords?.shouldSend) return;
+  if (!spokenWords?.typedText) {
+    discardWords();
+    return;
+  }
+  const stoppedRun = dictationRun;
+  dictationRun = null;
+  stoppedRun?.dictation?.discard();
+  spokenWords.text = '';
+  spokenWords.phase = 'typing';
+  void typeWords(spokenWords);
+  refreshBar();
+}
+
 function beginDictation() {
   discardWords();
   const sessionId = getFocusedSessionId();
@@ -283,6 +299,9 @@ function runEffect(effect: GestureEffect) {
     case 'send-dictation':
       if (words) words.shouldSend = true;
       dictationRun?.dictation?.finish();
+      return;
+    case 'scrap-dictation':
+      scrapWords();
       return;
     case 'finish-dictation':
       dictationRun?.dictation?.finish();

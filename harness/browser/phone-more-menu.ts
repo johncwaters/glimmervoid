@@ -8,7 +8,7 @@ import { moreRow, phoneKey } from './show-view.ts';
 const ROWS = '.phone-screen[data-screen="more"] .more-rows';
 const ROW = '.more-row';
 const ROW_ID_PREFIX = 'more-row-';
-const EVERY_BUILT_IN_MENU_PANEL = ['prs', 'usage', 'radar', 'display', 'boards', 'trace', 'benchmarks', 'packs', 'settings'];
+const EVERY_BUILT_IN_MENU_PANEL = ['usage', 'radar', 'display', 'boards', 'trace', 'benchmarks', 'packs', 'settings'];
 const MENU_TIMEOUT_MS = 10_000;
 const TAP_TIMEOUT_MS = 3000;
 const LANDSCAPE = { name: 'landscape-740', width: 740, height: 360 };

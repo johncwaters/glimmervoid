@@ -12,7 +12,6 @@ import { AgentWakeReply } from './wakes.ts';
 import { AgentMemoryReply } from './memory.ts';
 import { AgentClaimReply } from './file-claims.ts';
 import { AgentDisplayReply } from './session-displays.ts';
-import { InFlightReview, QueuedReview, ReviewDraft } from './team-review.ts';
 import { REVIEW_TEXT_MAX_CHARS, ReviewCommentId } from './review-state.ts';
 import { WhiteboardAgentReply } from './whiteboard.ts';
 
@@ -253,7 +252,7 @@ export const GitCredentialReply = z.union([
 
 export type GitCredentialRequest = z.infer<typeof GitCredentialRequest>;
 export type GitCredentialReply = z.infer<typeof GitCredentialReply>;
-const CLI_SESSION_COMMANDS = ['push', 'spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'review', 'reviews', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'arena', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check'] as const;
+const CLI_SESSION_COMMANDS = ['push', 'spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'arena', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check'] as const;
 export const SESSION_COMMANDS = [...CLI_SESSION_COMMANDS, 'show'] as const;
 export const AGENT_API_VERBS = [...CLI_SESSION_COMMANDS, 'limits', 'answer'] as const;
 export const AGENT_COMMANDS = [...AGENT_API_VERBS, 'show'] as const;
@@ -350,10 +349,6 @@ export const AgentPullRequestRequest = z.object({
   pr: z.string({ error: 'pr must be a string' }).min(1, { error: 'pr must not be empty' }).max(300, { error: 'pr must be at most 300 characters' }),
 }).strict();
 
-export const AgentReviewsRequest = z.object({
-  pr: AgentPullRequestRequest.shape.pr.optional(),
-}).strict();
-
 const AGENT_SETTINGS_COMMANDS = ['list', 'get'] as const;
 
 export const AgentSettingsRequest = z.object({
@@ -405,32 +400,6 @@ export const AgentSettingsReply = z.union([
   z.object({ ok: z.literal(true), text: z.string(), readout: z.unknown() }).strict(),
   z.object({ ok: z.literal(false), error: z.string() }).strict(),
 ]);
-
-const PullRequestIdentity = QueuedReview.pick({ key: true, title: true, url: true, author: true });
-
-export const AgentReviewsReply = z.object({
-  ok: z.literal(true),
-  configured: z.boolean(),
-  reason: z.string().nullable(),
-  reviewing: z.array(PullRequestIdentity.extend({ phase: InFlightReview.shape.phase })),
-  queued: z.array(PullRequestIdentity),
-  drafts: z.array(PullRequestIdentity.extend({
-    status: ReviewDraft.shape.status,
-    verdict: z.string(),
-    summary: ReviewDraft.shape.summary,
-    comments: z.number().int().nonnegative(),
-    isOutOfDate: z.boolean(),
-  })),
-}).strict();
-
-export const AgentReviewDetailReply = z.object({
-  ok: z.literal(true),
-  key: z.string(),
-  state: z.enum(['drafted', 'reviewing', 'queued']),
-  phase: InFlightReview.shape.phase.nullable(),
-  note: z.string().nullable(),
-  draft: ReviewDraft.nullable(),
-}).strict();
 
 export const AgentPrsReply = z.object({
   ok: z.literal(true),
@@ -500,8 +469,6 @@ export const AGENT_REPLY_SCHEMAS = Object.freeze({
   edit: z.union([z.object({ ok: z.literal(true), path: z.string(), name: z.string() }).strict(), AgentRefusal]),
   done: z.union([z.object({ ok: z.literal(true), note: z.string() }).strict(), AgentRefusal]),
   check: z.union([AgentCheckReply, AgentRefusal]),
-  review: z.union([z.object({ ok: z.literal(true), key: z.string(), status: z.enum(['queued', 'running']), note: z.string() }).strict(), AgentRefusal]),
-  reviews: z.union([AgentReviewsReply, AgentReviewDetailReply, AgentRefusal]),
   prs: z.union([AgentPrsReply, AgentRefusal]),
   'link-pr': z.union([z.object({ ok: z.literal(true), key: z.string(), url: z.string() }).strict(), AgentRefusal]),
   settings: z.union([AgentSettingsReply, AgentRefusal]),
@@ -544,7 +511,4 @@ export type AgentCommentsRequest = z.infer<typeof AgentCommentsRequest>;
 export type AgentCheckoutRequest = z.infer<typeof AgentCheckoutRequest>;
 export type AgentPushRequest = z.infer<typeof AgentPushRequest>;
 export type AgentSettingsReply = z.infer<typeof AgentSettingsReply>;
-export type AgentReviewsRequest = z.infer<typeof AgentReviewsRequest>;
-export type AgentReviewsReply = z.infer<typeof AgentReviewsReply>;
-export type AgentReviewDetailReply = z.infer<typeof AgentReviewDetailReply>;
 export type AgentPrsReply = z.infer<typeof AgentPrsReply>;

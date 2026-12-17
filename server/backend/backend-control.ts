@@ -1,5 +1,4 @@
 import type { GithubAppGrants } from '../lanes/core/lane-permissions-core.ts';
-import type { GithubLaneStore } from '../github/github-store-wiring.ts';
 import type { GithubPrsFreshness } from '../../shared/contracts/github-polling.ts';
 import type { GithubPrsFrame } from '../../shared/contracts/github-prs.ts';
 import type { WebSocket } from 'ws';
@@ -11,10 +10,9 @@ import path from 'node:path';
 import { glimmervoidHomeDir } from '../config-store.ts';
 import { createStartPicksStore } from '../start-picks-store.ts';
 import type { RaceLauncher } from '../race/race-launch.ts';
-import type { ControlHandlerDeps, MyPrMergeControl, RadarFixControl, SessionWakesControl, TeamReviewActionControl } from '../control-handlers.ts';
+import type { ControlHandlerDeps, MyPrMergeControl, RadarFixControl, SessionWakesControl } from '../control-handlers.ts';
 import type { ReplayLog } from '../core/control-replay-core.ts';
 import type { TelegramDeliveryControl } from '../core/telegram-delivery-core.ts';
-import type { TeamReviewStatus } from '../../shared/contracts/team-review.ts';
 import type { MyPrsSnapshot } from '../../shared/contracts/my-prs.ts';
 import type { UpdateJournal } from '../../shared/contracts/update-journal.ts';
 import type { PlanLimitsVendor, ServerMessageOf } from '../../shared/contracts/control-messages.ts';
@@ -41,7 +39,7 @@ interface SnapshotLane {
 }
 
 interface LaneReader {
-  githubStore: { snapshotMessage: () => GithubPrsFrame; getFreshness: () => GithubPrsFreshness; laneStore: Pick<GithubLaneStore, 'requestViewer' | 'requestViewerTeams'> };
+  githubStore: { snapshotMessage: () => GithubPrsFrame; getFreshness: () => GithubPrsFreshness };
   starHint: NonNullable<ControlHandlerDeps['starHint']>;
   prFlows: NonNullable<ControlHandlerDeps['prFlows']>;
   packStore: NonNullable<ControlHandlerDeps['packs']>;
@@ -58,10 +56,6 @@ interface RadarControl extends RadarFixControl {
   getStatus: () => Record<string, unknown> | null;
   setIssueStatus: (args: { projectId: string; issueId: string; action: string }) => Promise<Record<string, unknown>>;
   archiveInvestigation: (args: { id: string }) => Promise<Record<string, unknown>>;
-}
-
-interface TeamReviewControl extends TeamReviewActionControl {
-  getStatus: () => TeamReviewStatus | null;
 }
 
 interface UsageControl {
@@ -89,6 +83,7 @@ interface BackendControlDependencies {
   controlReplayLog: ReplayLog;
   agentAccounts: NonNullable<ControlHandlerDeps['agentAccounts']>;
   remoteSetup: NonNullable<ControlHandlerDeps['remoteSetup']>;
+  mintPhonePairingLink: NonNullable<ControlHandlerDeps['mintPhonePairingLink']>;
   telegramDelivery: TelegramDeliveryControl;
   webPush: NonNullable<ControlHandlerDeps['webPush']>;
   phoneAlerts: NonNullable<ControlHandlerDeps['phoneAlerts']>;
@@ -110,7 +105,6 @@ interface BackendControlDependencies {
   noteRestartRequested: () => void;
   laneAssembly: LaneReader;
   posthog: RadarControl;
-  teamReview: TeamReviewControl;
   myPrs: MyPrMergeControl & { getStatus: () => MyPrsSnapshot };
   usage: UsageControl;
   readTracePage: ((glimmervoidSessionId: string, request: TracePageRequest) => Promise<TracePage>) | null;
@@ -140,7 +134,6 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     controlReplayLog,
     laneAssembly,
     posthog,
-    teamReview,
     myPrs,
     usage,
     logger,
@@ -183,9 +176,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     posthogSetIssueStatus: (args) => posthog.setIssueStatus(args),
     radarArchiveInvestigation: (args) => posthog.archiveInvestigation(args),
     radarFixes: posthog,
-    getTeamReviewStatus: () => teamReview.getStatus(),
     getMyPrsStatus: () => myPrs.getStatus(),
-    teamReview,
     myPrs,
     prFlows: laneAssembly.prFlows,
     packs: laneAssembly.packStore,
@@ -198,8 +189,6 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     readGithubIssue: laneAssembly.readGithubIssue,
     startPicks: createStartPicksStore({ filePath: path.join(glimmervoidHomeDir(), 'start-picks.json'), logger: console }),
     githubStore: laneAssembly.githubStore,
-    requestViewer: laneAssembly.githubStore.laneStore.requestViewer,
-    requestViewerTeams: laneAssembly.githubStore.laneStore.requestViewerTeams,
     serverBuild: dependencies.serverBuild,
     telemetry: dependencies.telemetry,
     getUsageSessions: () => usage.getSessionsMessage(),
@@ -221,6 +210,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     sessionReview: dependencies.sessionReview,
     agentAccounts: dependencies.agentAccounts,
     remoteSetup: dependencies.remoteSetup,
+    mintPhonePairingLink: dependencies.mintPhonePairingLink,
   });
 
   const sendLaneSnapshotOnConnect = (

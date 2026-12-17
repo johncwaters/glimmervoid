@@ -100,7 +100,6 @@ import { createSessionDocsWiring } from '../session/session-docs-wiring.ts';
 import { glimmervoidStatePath, prepareConfigFolder } from '../glimmervoid-state.ts';
 import { COMMIT_SESSIONS_FOLDER_NAME, PROVENANCE_WRITER_FILE_NAME, createCommitSessions, createProvenanceWriterId } from '../commit-sessions.ts';
 import { buildSettingsPayload, startLiveSettingsSources } from '../settings-payload.ts';
-import { onTeamReviewEnvironmentChanged } from '../github/team-review-environment.ts';
 import { glimmervoidHomeDir as resolveGlimmervoidHomeDir, isOperatorHomeUnderTest } from '../core/config-path-core.ts';
 import { buildSetupSnapshot, decideIsDevInstall, parsePosthogReleaseId } from '../core/telemetry-core.ts';
 import { promptContextReplyOf } from '../../session/core/refocus-core.ts';
@@ -505,7 +504,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     recordLane,
     spawnGate,
     attachSessionPrLink,
-    teamReview,
     myPrs,
     packStore,
     traceChangeBroadcast,
@@ -572,8 +570,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     recordLane,
     sessionDocs,
     operatorState: {
-      requestReview: (reference) => teamReview.requestReview(reference),
-      teamReviewStatus: () => teamReview.getStatus(),
       myPrsStatus: () => myPrs.getStatus(),
       readSettings: (request) => readSettingsForAgent(request, configFileViewOf(configStore.configPath, config, process.env, configStore.secretsFileKeys())),
       readPacks: (request) => readPacksForAgent(request, {
@@ -903,7 +899,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     raceSessions: laneAssembly.raceSessions,
     branchGc,
     posthog,
-    teamReview,
     myPrs,
     packStore,
     packSources: laneAssembly.packSources,
@@ -960,7 +955,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   watcherLink.registerProbeSource({
     ...laneAssembly.githubStore.probeSource,
     onWatcherProblem: (problem) => {
-      for (const githubLane of [laneAssembly.myPrs, laneAssembly.teamReview, laneAssembly.workflows]) githubLane.setWatcherProblem(problem);
+      for (const githubLane of [laneAssembly.myPrs, laneAssembly.workflows]) githubLane.setWatcherProblem(problem);
     },
   });
   laneAssembly.githubStore.onProbesMayHaveChanged(watcherLink.probesMayHaveChanged);
@@ -971,8 +966,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   }
   watcherLink.registerAlarmSource(laneAssembly.packLaunchers);
   laneAssembly.packLaunchers.onAlarmsMayHaveChanged(watcherLink.probesMayHaveChanged);
-  watcherLink.registerAlarmSource(laneAssembly.teamReview.alarmSource);
-  laneAssembly.teamReview.alarmSource.onAlarmsMayHaveChanged(watcherLink.probesMayHaveChanged);
   watcherLink.registerProbeSource(laneAssembly.posthog.probeSource);
   laneAssembly.posthog.onProbesMayHaveChanged(watcherLink.probesMayHaveChanged);
   const { requestShutdown, requestRestart } = createLifecycle({
@@ -1017,6 +1010,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     controlReplayLog,
     agentAccounts,
     remoteSetup,
+    mintPhonePairingLink: remoteAuth.mintPhonePairingLink,
     telegramDelivery: notifications.telegramDelivery,
     webPush,
     phoneAlerts,
@@ -1041,7 +1035,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     },
     laneAssembly,
     posthog,
-    teamReview,
     myPrs,
     usage,
     readTracePage: traceWiring?.readTracePage ?? null,
@@ -1071,7 +1064,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   broadcastSettings = () => broadcastControl?.({ type: 'settings-updated', settings: buildSettingsPayload({ configStore, telegramDelivery: notifications.telegramDelivery.status(), pushFailure: notifications.webPush.lastFailure() }) });
   const agentModelCatalog = startLiveSettingsSources({ onChange: () => broadcastSettings?.(), log: console });
-  const stopFollowingTeamReviewEnvironment = onTeamReviewEnvironmentChanged(() => broadcastSettings?.());
   const stopConfigFileWatch = configStore.watchForChanges((newConfig) => {
     applyConfigReload(newConfig);
     broadcastSettings?.();
@@ -1081,7 +1073,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   stopConfigWatch = () => {
     stopConfigFileWatch();
     agentModelCatalog.stop();
-    stopFollowingTeamReviewEnvironment();
   };
   updateCheck.start();
   void removeRetiredCheckCache();

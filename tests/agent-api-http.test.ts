@@ -31,9 +31,8 @@ import { sessionIdFromBranch } from '../server/core/branch-gc-core.ts';
 import { createGitWorkspace } from '../server/git/git-workspace.ts';
 import { describePushLanding, parseAgentVerb, REFUSAL_REASON } from '../server/core/agent-api-core.ts';
 import { SPAWNED_SESSIONS_DEFAULT } from '../shared/settings-ranges.ts';
-import { AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AGENT_URL_ENV, STILL_RUNNING_VERBS, AgentLimitsReply, AgentReadReply, AgentReviewDetailReply, AgentReviewsReply } from '../shared/contracts/session.ts';
+import { AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AGENT_URL_ENV, STILL_RUNNING_VERBS, AgentLimitsReply, AgentReadReply } from '../shared/contracts/session.ts';
 import { AgentWakeReply } from '../shared/contracts/wakes.ts';
-import { TeamReviewStatus } from '../shared/contracts/team-review.ts';
 import { createSessionEventWiring } from '../server/session/session-event-wiring.ts';
 import { createBudgetSessionPauser } from '../server/session/session-budget-pause.ts';
 import { createBackendHealth } from '../server/backend/backend-health.ts';
@@ -309,7 +308,6 @@ interface WiringFixtureOptions {
   holdFirstHeadroomRead?: boolean;
   clock?: ManualClock;
   childGitWorkspace?: SessionOptions['gitWorkspace'];
-  teamReviewStatus?: TeamReviewStatus;
   arena?: Pick<AgentApiWiringOptions, 'races' | 'startRace'>;
   reviewComments?: AgentApiWiringOptions['reviewComments'];
   budgetHoldReason?: () => string | null;
@@ -372,7 +370,7 @@ function manualClock() {
 function wiringFixture({
   parentSkipsPermissions = true, spawnFails = false, makeSessionThrowsFirst = false, laneSessions = [],
   holdSpawnGate = false, headroomBytes = 64 * 1024 * 1024 * 1024, holdFirstHeadroomRead = false,
-  clock, childGitWorkspace, teamReviewStatus, arena, reviewComments, budgetHoldReason = () => null,
+  clock, childGitWorkspace, arena, reviewComments, budgetHoldReason = () => null,
   agentAccounts = [], agentAccountDefaults = {}, agentLocalAccountLabels, parentAccountId,
 }: WiringFixtureOptions = {}) {
   const config: GlimmervoidConfig = { ...DEFAULT_CONFIG, agentApi: { enabled: true }, projects: [], agentAccounts, agentAccountDefaults, ...(agentLocalAccountLabels ? { agentLocalAccountLabels } : {}) };
@@ -441,16 +439,6 @@ function wiringFixture({
     sessionDocs: createSessionDocsWiring({ broadcastControl: (message) => { broadcasts.push(message); } }),
     memoryAdmission,
     fileClaims: createFileClaims({ findLiveSession: (sessionId) => [parent, ...agentSessions.values()].find((session) => session.id === sessionId) ?? null }),
-    ...(teamReviewStatus ? {
-      operatorState: {
-        requestReview: async () => ({ ok: false as const, error: 'not in this fixture' }),
-        teamReviewStatus: () => teamReviewStatus,
-        myPrsStatus: () => null,
-        readSettings: () => ({ ok: false as const, error: 'not in this fixture' }),
-        readPacks: async () => ({ text: 'not in this fixture', hasProblem: true }),
-        previewPackPage: async () => ({ ok: false as const, error: 'not in this fixture' }),
-      },
-    } : {}),
     ...arena,
     reviewComments,
     budgetHoldReason,
@@ -820,13 +808,13 @@ test('limits tells a session which commands answer', async () => {
     const operatorLimits = await limitsOf(fixture.parent);
     assert.deepEqual(operatorLimits.commands, [
       { name: 'push', answers: false, reason: 'this session has no worktree of its own, so there is nothing of its own to land' },
-      ...['spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'review', 'reviews', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'arena', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check'].map((name) => ({ name, answers: true })),
+      ...['spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'arena', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check'].map((name) => ({ name, answers: true })),
       { name: 'show', answers: true },
     ]);
     const laneLimits = await limitsOf(ephemeralLane);
     assert.deepEqual(laneLimits.commands.map(({ name, answers }) => [name, answers]), [
       ['push', false], ['spawn', false], ['send', false], ['read', false], ['close', false], ['attention', false], ['sessions', true], ['edit', false],
-      ['review', false], ['reviews', false], ['prs', false], ['link-pr', false], ['settings', false], ['why', true], ['whiteboard', false], ['checkout', false], ['packs', false], ['need', false], ['secrets', false], ['arena', false], ['comments', false], ['wake', false], ['memory', false], ['claim', false], ['display', false], ['done', false], ['check', false], ['show', false],
+      ['prs', false], ['link-pr', false], ['settings', false], ['why', true], ['whiteboard', false], ['checkout', false], ['packs', false], ['need', false], ['secrets', false], ['arena', false], ['comments', false], ['wake', false], ['memory', false], ['claim', false], ['display', false], ['done', false], ['check', false], ['show', false],
     ]);
     const refusedCalls: [Session, AgentLimitsReply, string, Record<string, unknown>][] = [
       [fixture.parent, operatorLimits, 'push', {}],
@@ -837,8 +825,6 @@ test('limits tells a session which commands answer', async () => {
       [ephemeralLane, laneLimits, 'close', { child: 'anyone' }],
       [ephemeralLane, laneLimits, 'attention', { note: 'look' }],
       [ephemeralLane, laneLimits, 'edit', { path: 'notes.md' }],
-      [ephemeralLane, laneLimits, 'review', { pr: 'acme/app#12' }],
-      [ephemeralLane, laneLimits, 'reviews', {}],
       [ephemeralLane, laneLimits, 'link-pr', { pr: 'acme/app#12' }],
       [ephemeralLane, laneLimits, 'settings', { command: 'list' }],
       [ephemeralLane, laneLimits, 'checkout', { repo: 'dotfiles' }],
@@ -2369,62 +2355,6 @@ test('a held attention note is dropped when the session exits before it can fire
     assert.deepEqual(triggered.filter((entry) => entry.category === 'waiting'), []);
   } finally {
     session.destroy();
-  }
-});
-
-test('reviews with a pull request hands a session the whole Reviews tab draft, or the state of a review still on its way', async () => {
-  const head = 'a'.repeat(40);
-  const identity = (number: number) => ({ key: `acme/app#${number}`, repo: 'acme/app', number, title: `Change ${number}`, url: `https://github.com/acme/app/pull/${number}`, author: 'teammate' });
-  const teamReviewStatus = TeamReviewStatus.parse({
-    type: 'team-review-status', ts: 1, configured: true, reason: null,
-    drafts: [{
-      ...identity(12), tier: 'full', reasons: ['big'], reviewedHead: head, verdict: 'REQUEST CHANGES', summary: 'null deref', body: 'Fix it.', status: 'ready',
-      assessment: { goal: 'g', change: 'c', checked: ['ran it'], gaps: ['no test'], handChecks: [] },
-      comments: [{ path: 'src/app.ts', line: 3, side: 'RIGHT', body: 'this is null on a cold start', severity: 'HIGH', excerpt: [{ line: 3, kind: 'add', text: '+ start()' }] }],
-    }],
-    inFlight: [{ ...identity(13), tier: 'stamp', reasons: [], head, phase: 'checkout', startedAt: 1, deadlineAt: null, toolCalls: 0, recentSteps: [] }],
-    queued: [identity(14)],
-  });
-  const fixture = wiringFixture({ teamReviewStatus });
-  try {
-    const reviewOf = (pr?: string) => fixture.wiring.handle(fixture.parent, 'reviews', pr === undefined ? {} : { pr });
-    const listed = await reviewOf();
-    assert.deepEqual(AgentReviewsReply.parse(listed.body).drafts.map(({ key }) => key), ['acme/app#12']);
-
-    const drafted = await reviewOf('https://github.com/acme/app/pull/12');
-    assert.equal(drafted.status, 200);
-    const detail = AgentReviewDetailReply.parse(drafted.body);
-    assert.equal(detail.state, 'drafted');
-    assert.deepEqual(detail.draft, teamReviewStatus.drafts[0]);
-    assert.match(detail.note ?? '', /untrusted pull request/);
-
-    assert.deepEqual(AgentReviewDetailReply.parse((await reviewOf('acme/app#13')).body), { ok: true, key: 'acme/app#13', state: 'reviewing', phase: 'checkout', note: null, draft: null });
-    assert.deepEqual(AgentReviewDetailReply.parse((await reviewOf('Acme/App#14')).body), { ok: true, key: 'acme/app#14', state: 'queued', phase: null, note: null, draft: null });
-
-    const missing = await reviewOf('acme/app#99');
-    assert.equal(missing.status, 404);
-    assert.match(String(missing.body.error), /review action review for pr acme\/app#99/);
-    assert.equal((await reviewOf('not a pull request')).status, 400);
-  } finally {
-    fixture.destroyAll();
-  }
-});
-
-test('a reply that breaks its verb contract reaches the session as a 500 and never as the unchecked body', async () => {
-  const valid = TeamReviewStatus.parse({
-    type: 'team-review-status', ts: 1, configured: true, reason: null, inFlight: [], queued: [],
-    drafts: [{
-      key: 'acme/app#12', repo: 'acme/app', number: 12, title: 'Change', url: 'https://github.com/acme/app/pull/12', author: 'teammate',
-      tier: 'stamp', reasons: [], reviewedHead: 'a'.repeat(40), verdict: 'APPROVE', summary: 's', body: 'b', comments: [], status: 'ready',
-    }],
-  });
-  const teamReviewStatus: TeamReviewStatus = { ...valid, drafts: valid.drafts.map((draft) => ({ ...draft, reviewedHead: 'not a commit' })) };
-  const fixture = wiringFixture({ teamReviewStatus });
-  try {
-    const reply = await fixture.wiring.handle(fixture.parent, 'reviews', { pr: 'acme/app#12' });
-    assert.deepEqual(reply, { status: 500, body: { ok: false, error: 'glimmervoid built a reviews reply that breaks its contract' } });
-  } finally {
-    fixture.destroyAll();
   }
 });
 

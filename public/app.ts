@@ -7,9 +7,8 @@ import { routeExternalAnchorsThroughHost } from './external-link.ts';
 import { applyFlyingAnimals } from './flying-animals.ts';
 import { trackVisibleViewport } from './visible-viewport.ts';
 import { initFormFactor, isPhoneLayout, onLayoutChange } from './form-factor.ts';
-import { paintSessionPrRows, sessionRowPrSignals } from './github/session-pr-chips.ts';
+import { sessionRowPrSignals } from './github/SessionPrChips.tsx';
 import { whenBundledMonoFontLoads } from './mono-font.ts';
-import { setLinkedPrsPainter } from './session-card/session-menu.ts';
 import { setAccountSignIn } from './session-card/card-account.ts';
 import { openAgentAccountDialog } from './dialogs.ts';
 import { connectableAgentOf } from './agent-logins.ts';
@@ -64,7 +63,6 @@ setTraceRequestSender({
   readAfter: (id, after) => sendControlMsg({ type: 'session-trace', id, after }),
   readEndingAt: (id, endingAt) => sendControlMsg({ type: 'session-trace', id, endingAt }),
 });
-setLinkedPrsPainter(paintSessionPrRows);
 addSessionRowSignalSource(sessionRowPrSignals, 'links');
 setBoardsViewOpener(openBoardsSurface);
 setDisplayOpener(openDisplayOfSession);

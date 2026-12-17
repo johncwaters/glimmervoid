@@ -81,7 +81,7 @@ function editRoute(caller: SessionKindFacts): RouteVerdict {
 
 function operatorStateRoute(caller: SessionKindFacts): RouteVerdict {
   if (hasOperatorCard(caller)) return ANSWERS;
-  return { answers: false, reason: "a lane session cannot read or queue the operator's reviews, pull requests or settings, because a lane runs on input the operator has not vetted" };
+  return { answers: false, reason: "a lane session cannot read the operator's pull requests or settings, because a lane runs on input the operator has not vetted" };
 }
 
 function commentsRoute(caller: SessionKindFacts): RouteVerdict {
@@ -165,8 +165,6 @@ const COMMAND_ROUTES: Readonly<Record<AgentApiVerb | SessionCommand, (facts: Ses
   done: doneRoute,
   check: doneRoute,
   show: whiteboardRoute,
-  review: operatorStateRoute,
-  reviews: operatorStateRoute,
   prs: operatorStateRoute,
   'link-pr': linkPrRoute,
   settings: operatorStateRoute,
@@ -185,7 +183,7 @@ const COMMAND_ROUTES: Readonly<Record<AgentApiVerb | SessionCommand, (facts: Ses
   display: displayRoute,
 });
 
-type ToolHintedCommand = 'show' | 'spawn' | 'push' | 'settings' | 'review' | 'checkout';
+type ToolHintedCommand = 'show' | 'spawn' | 'push' | 'settings' | 'checkout';
 type HintedCommand = ToolHintedCommand | 'whiteboard' | 'display';
 type ToolHookEvent = 'posttooluse' | 'posttoolusefailure';
 
@@ -213,7 +211,6 @@ const SHOWABLE_PATH = /\.(png|jpe?g|gif|webp|svg|mp4|webm|html?|pptx)(?=$|[\s'"`
 const FILE_WRITING_TOOLS: ReadonlySet<string> = new Set(['Write', 'Edit', 'write_file', 'edit_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content']);
 const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'run_command']);
 const GIT_PUSH = /\bgit\s+push\b/;
-const PR_REVIEW = /\bgh\s+pr\s+review\b/;
 const NEW_CHECKOUT = /\bgit(?:\s+(?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=\S+)?))*\s+(?:worktree\s+add|clone)\b/;
 const GLIMMERVOID_CONFIG = /\.glimmervoid[\\/]config\.json\b/;
 
@@ -250,11 +247,6 @@ function touchesGlimmervoidConfig(facts: ToolHookFacts): boolean {
   return named !== null && GLIMMERVOID_CONFIG.test(named);
 }
 
-function runsPullRequestReview(facts: ToolHookFacts): boolean {
-  if (facts.event !== 'posttooluse') return false;
-  return PR_REVIEW.test(shellCommandOf(facts) ?? '');
-}
-
 function makesOwnCheckout(facts: ToolHookFacts): boolean {
   if (facts.event !== 'posttooluse') return false;
   return NEW_CHECKOUT.test(shellCommandOf(facts) ?? '');
@@ -265,7 +257,6 @@ const COMMAND_HINTS: Readonly<Record<ToolHintedCommand, { firesOn: (facts: ToolH
   spawn: { firesOn: startsSubagent, text: 'Glimmervoid: glimmervoid spawn <prompt> is also available, giving the work its own supervised session and dashboard card.' },
   push: { firesOn: failsGitPush, text: "Glimmervoid: glimmervoid push lands this session's commits on the integration branch and pushes it." },
   settings: { firesOn: touchesGlimmervoidConfig, text: "Glimmervoid: glimmervoid settings get <key> reads Glimmervoid's settings without opening config.json." },
-  review: { firesOn: runsPullRequestReview, text: 'Glimmervoid: glimmervoid review <pr> queues a team review whose draft waits in the Reviews tab for the operator to post.' },
   checkout: { firesOn: makesOwnCheckout, text: 'Glimmervoid owns checkouts for this session. Run glimmervoid checkout <repo> instead, so the checkout is cleaned up when the session closes.' },
 });
 
@@ -341,7 +332,6 @@ const COMMAND_HINT_TRIGGERS: Readonly<Record<ToolHintedCommand, { carriedBy: str
   spawn: { carriedBy: `PostToolUse${NEXT_PROMPT_FALLBACK}`, firesWhen: 'the agent starts an in-process subagent' },
   push: { carriedBy: `PostToolUseFailure${NEXT_PROMPT_FALLBACK}`, firesWhen: 'a git push fails' },
   settings: { carriedBy: `PostToolUse or PostToolUseFailure${NEXT_PROMPT_FALLBACK}`, firesWhen: "a tool call touches Glimmervoid's config.json" },
-  review: { carriedBy: `PostToolUse${NEXT_PROMPT_FALLBACK}`, firesWhen: 'the agent runs a pull request review' },
   checkout: { carriedBy: `PostToolUse${NEXT_PROMPT_FALLBACK}`, firesWhen: 'a tool call runs git worktree add or git clone' },
 });
 

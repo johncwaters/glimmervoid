@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CommitSha } from './team-review.ts';
+import { CommitSha } from './github-ids.ts';
 
 export const repoSlug = z.string().regex(/^[^/\s]+\/[^/\s]+$/);
 const timestamp = z.number().finite();

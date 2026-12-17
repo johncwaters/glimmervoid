@@ -11,6 +11,8 @@ const SUITES_FOLDER = 'benchmarks';
 const RETIRED_SUITE_FOLDERS: readonly string[] = Object.freeze(['runs', 'work']);
 const RETIRED_WORKTREES_FOLDER = 'worktrees';
 const RETIRED_ISSUES_CACHE_FILE = 'issues-cache.json';
+const RETIRED_TEAM_REVIEW_STATE_FILE = 'team-review-state.json';
+const RETIRED_TEAM_REVIEW_FOLDERS: readonly string[] = Object.freeze(['team-review-work', 'team-review-worktrees']);
 const RETIRED_CODER_OWNED_WORKSPACES_FILE = 'coder-owned-workspaces.json';
 const RETIRED_ACP_HOME_FOLDER = 'acp';
 const AGENT_HOMES_FOLDER = 'agent-homes';
@@ -109,6 +111,23 @@ async function deleteRetiredIssuesCache(glimmervoidHome: string, log: Pick<Conso
   }
 }
 
+function isRetiredTeamReviewStateFile(fileName: string): boolean {
+  if (fileName === RETIRED_TEAM_REVIEW_STATE_FILE) return true;
+  if (!fileName.startsWith(`${RETIRED_TEAM_REVIEW_STATE_FILE}.`)) return false;
+  return fileName.endsWith('.tmp') || fileName.includes('.corrupt-');
+}
+
+async function deleteRetiredTeamReviewData(glimmervoidHome: string, log: Pick<Console, 'warn'> = console): Promise<void> {
+  const entries = await readdir(glimmervoidHome, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (!entry.isFile() || !isRetiredTeamReviewStateFile(entry.name)) continue;
+    await sweepRetiredPath({ retiredPath: path.join(glimmervoidHome, entry.name), kind: 'file', cause: 'team-review', checkPassed: 'team-review-retired' }, log);
+  }
+  for (const folderName of RETIRED_TEAM_REVIEW_FOLDERS) {
+    await sweepRetiredPath({ retiredPath: path.join(glimmervoidHome, folderName), kind: 'folder', cause: 'team-review', checkPassed: 'team-review-retired' }, log);
+  }
+}
+
 async function deleteRetiredRemoteSessionData(glimmervoidHome: string, agentLoginsFolderPath: string, log: Pick<Console, 'warn'> = console): Promise<void> {
   await sweepRetiredPath({ retiredPath: path.join(glimmervoidHome, RETIRED_CODER_OWNED_WORKSPACES_FILE), kind: 'file', cause: 'remote-sessions', checkPassed: 'remote-coder-sessions-retired' }, log);
   await sweepRetiredPath({ retiredPath: agentLoginsFolderPath, kind: 'folder', cause: 'remote-sessions', checkPassed: 'agent-connect-retired' }, log);
@@ -169,4 +188,4 @@ async function deleteRetiredAgentHomes(glimmervoidHome: string, log: Pick<Consol
   }
 }
 
-export { deleteRetiredAcpHomes, deleteRetiredAgentHomes, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredWargamesSeats };
+export { deleteRetiredAcpHomes, deleteRetiredAgentHomes, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredTeamReviewData, deleteRetiredWargamesSeats };

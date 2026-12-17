@@ -1,6 +1,5 @@
 import { BOARD_CONTEXT_MOUSE_BUTTON, BOARD_MIDDLE_MOUSE_BUTTON, BOARD_MOUSE_PAN_BUTTONS, filledBox, WHITEBOARD_LIMITS } from '#shared/contracts/whiteboard.ts';
 import type { Board, Element as BoardElement, Box, BoxMedia, Frame, Op, Wire } from '#shared/contracts/whiteboard.ts';
-import { el, markAsNotCredential } from '../dom-helpers.ts';
 import { createDragPreview, isFullBleedBox, isInStepBand, pinnedOffsetYAfterLeaving } from '#shared/whiteboard-layout-core.ts';
 import type { BoardLayout, DragPreview, LaidOutElement, Rect } from '#shared/whiteboard-layout-core.ts';
 import type { SlideChain } from '#shared/contracts/control/whiteboard-messages.ts';
@@ -9,7 +8,9 @@ import type { BoxLink } from './board-gl-scene.ts';
 import type { AnchorBox } from '../session-card/terminal-link-popup-core.ts';
 import { openExternalUrl } from '../external-link.ts';
 import { createLinkPopup } from '../session-card/terminal-link-popup.ts';
-import { copyButton } from '../ui/copy-button.ts';
+import { mountBoardLinkCopyButton } from './edit/BoardLinkCopyButton.tsx';
+import { createEraserTrailLine, createInkDraftLine, createMarqueeOutline, createSnapGuideLine } from './edit/BoardSvgOverlay.tsx';
+import { mountBoardTitleInput } from './edit/BoardTitleInput.tsx';
 import type { BoardWheel } from './board-media-layer.ts';
 import { clock } from '#shared/clock.ts';
 import { boardIndexOf, linkedIdsOf } from '#shared/whiteboard-board-index.ts';
@@ -184,7 +185,7 @@ interface InlineEditor {
   node: HTMLElement;
   rectOf: () => Rect | null;
   minWidthPx: number;
-  abort: AbortController;
+  dispose: () => void;
 }
 
 function hoverCursorOf(hit: BoardHit | null): string {
@@ -215,7 +216,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
     host: canvas,
     boundsBoxOf: () => viewport.getBoundingClientRect(),
     anchorBoxOf: anchorBoxOfLink,
-    copyControlOf: (url) => copyButton({ text: () => url, label: 'Copy link', variant: 'secondary', size: 'small' }).element,
+    copyControlOf: (url) => mountBoardLinkCopyButton(url),
     extraClassName: 'wb-link-popup',
   });
   renderer.setLinkResolver((selectedBoxIds) => {
@@ -618,8 +619,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
   }
 
   function startInk(event: PointerEvent): void {
-    const draftLine = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-    draftLine.setAttribute('class', 'wb-ink-draft');
+    const draftLine = createInkDraftLine();
     svg.append(draftLine);
     gesture = { kind: 'ink', pointerId: event.pointerId, points: [toViewPoint(event.clientX, event.clientY)], spacingPx: INK_POINT_SPACING_PX, draftLine };
     drawInkDraft(gesture);
@@ -663,8 +663,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
   }
 
   function startErase(event: PointerEvent): void {
-    const trail = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-    trail.setAttribute('class', 'wb-eraser-trail');
+    const trail = createEraserTrailLine();
     svg.append(trail);
     const origin = toViewPoint(event.clientX, event.clientY);
     gesture = { kind: 'erase', pointerId: event.pointerId, latest: origin, erasedIds: new Set(), trail, trailPoints: [] };
@@ -699,8 +698,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
 
   function startMarquee(event: PointerEvent, placementTool: PlacementTool | null): void {
     const origin = toViewPoint(event.clientX, event.clientY);
-    const outline = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-    outline.setAttribute('class', 'wb-wire-line wb-dashed wb-wire-draft');
+    const outline = createMarqueeOutline();
     const isAdditive = event.shiftKey && placementTool === null;
     gesture = { kind: 'marquee', pointerId: event.pointerId, origin, latest: origin, hasMoved: false, isAdditive, baseSelection: isAdditive ? new Set(selectedIds) : new Set(), outline, placementTool };
   }
@@ -960,10 +958,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
   function paintGuides(guides: readonly SnapGuide[]): void {
     for (const line of guideLines) line.remove();
     guideLines = guides.map((guide) => {
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      line.setAttribute('class', 'wb-snap-guide');
-      const ends = guide.axis === 'x' ? [guide.at, guide.from, guide.at, guide.to] : [guide.from, guide.at, guide.to, guide.at];
-      for (const [index, attribute] of ['x1', 'y1', 'x2', 'y2'].entries()) line.setAttribute(attribute, String(ends[index]));
+      const line = createSnapGuideLine(guide);
       svg.append(line);
       return line;
     });
@@ -1282,47 +1277,33 @@ export function createBoardEditor(options: BoardEditorOptions) {
   function closeInlineEditor(): void {
     const openEditor = inlineEditor;
     inlineEditor = null;
-    openEditor?.abort.abort();
-    openEditor?.node.remove();
-  }
-
-  function openInlineEditor(node: HTMLElement, rectOf: () => Rect | null, minWidthPx: number, elementId: string | null = null): AbortSignal {
-    closeInlineEditor();
-    const abort = new AbortController();
-    inlineEditor = { elementId, node, rectOf, minWidthPx, abort };
-    canvas.append(node);
-    placeInlineEditor();
-    return abort.signal;
+    openEditor?.dispose();
   }
 
   function editTitle(titled: Box, fallbackRect: Rect | null, onCommit: (title: string) => void): void {
     if (titled.shape !== 'note') return;
+    closeInlineEditor();
     const elementId = titled.id;
     const initialTitle = titled.title;
-    const input = markAsNotCredential(el('input', 'wb-title-input'));
-    input.type = 'text';
-    input.value = initialTitle;
-    input.maxLength = WHITEBOARD_LIMITS.title;
-    input.setAttribute('aria-label', 'Box title');
-    const signal = openInlineEditor(input, () => renderer.boxTextRectsOf(elementId)?.title ?? fallbackRect, MIN_TITLE_EDITOR_WIDTH_PX, elementId);
-    input.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
+    const mounted = mountBoardTitleInput(canvas, {
+      initialTitle,
+      maxLength: WHITEBOARD_LIMITS.title,
+      onCancel: () => {
         closeInlineEditor();
         viewport.focus();
-        return;
-      }
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      const title = input.value.trim();
-      closeInlineEditor();
-      viewport.focus();
-      if (!title || title === initialTitle) return;
-      onCommit(title);
-    }, { signal });
-    input.addEventListener('blur', closeInlineEditor, { signal });
-    input.focus();
-    input.select();
+      },
+      onCommit: (title) => {
+        closeInlineEditor();
+        viewport.focus();
+        if (!title || title === initialTitle) return;
+        onCommit(title);
+      },
+      onBlur: closeInlineEditor,
+    });
+    inlineEditor = { elementId, node: mounted.input, rectOf: () => renderer.boxTextRectsOf(elementId)?.title ?? fallbackRect, minWidthPx: MIN_TITLE_EDITOR_WIDTH_PX, dispose: mounted.dispose };
+    placeInlineEditor();
+    mounted.input.focus();
+    mounted.input.select();
   }
 
   function afterBoardPaint(paintedVersion: number): void {

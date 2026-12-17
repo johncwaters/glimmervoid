@@ -1,7 +1,7 @@
 import * as core from './core/my-prs-core.ts';
 import { GITHUB_RATE_LIMIT_WINDOW_MS } from './core/github-rate-limit-core.ts';
 import { secondaryRateLimitWaitMs } from '../lanes/core/lane-backoff.ts';
-import { prKey } from './core/team-review-core.ts';
+import { prKey } from '../../shared/contracts/github-ids.ts';
 import { drainPending, firstLine } from '../lanes/ephemeral-session.ts';
 import { createTickLoop } from '../lanes/lane-runner.ts';
 import type { SharedClock } from '../lanes/lane-runner.ts';

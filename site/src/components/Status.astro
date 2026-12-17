@@ -81,11 +81,11 @@ function terminalVariantsFor(task: string) {
 <script>
   import '../lib/zod-jitless.ts';
   import { STATES } from '../../../shared/states.ts';
-  import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow } from '../../../public/attention-banner.ts';
+  import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow } from '../lib/attention-banner-demo.ts';
   import { countAttentionByKind, orderAttentionLine } from '../../../public/attention-core.ts';
   import { resolveDashboardShortcut, shortcutChord, shortcutHint, shortcutPlatformFor } from '../../../public/shortcuts-core.ts';
-  import { markWhileOnScreen } from '../lib/dom.ts';
-  import { keyChord } from '../../../public/ui/keycap.ts';
+  import { createElement, markWhileOnScreen } from '../lib/dom.ts';
+  import { keyChordParts } from '../../../public/ui/keycap-core.ts';
 
   type UnseenOutcome = 'finished' | 'failed';
 
@@ -117,7 +117,11 @@ function terminalVariantsFor(task: string) {
   }
 
   function buildJumpKeys() {
-    return keyChord(shortcutChord('next-attention', platform));
+    const chord = createElement('span', 'ui-key-chord');
+    chord.replaceChildren(...keyChordParts(shortcutChord('next-attention', platform)).map((part) => (
+      createElement(part.kind === 'key' ? 'kbd' : 'span', part.className, part.text)
+    )));
+    return chord;
   }
 
   function mountJumpDemo(boardElement: HTMLElement, slot: HTMLElement, queueQuestionButton: HTMLElement) {

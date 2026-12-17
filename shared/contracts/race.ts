@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AgentHomeKind, RecordedAgentSetup } from './agent-models.ts';
 import { ReviewCaseId, ReviewReference, repoSlug } from './review-case.ts';
-import { CommitSha } from './team-review.ts';
+import { CommitSha } from './github-ids.ts';
 
 const RACE_MIN_CONTESTANTS = 2;
 export const RACE_MAX_CONTESTANTS = 5;

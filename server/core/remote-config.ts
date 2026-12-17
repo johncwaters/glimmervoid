@@ -5,6 +5,7 @@ export interface RemoteConfig {
   publicHost: string;
   allowedOrigins: string[];
   ownerLogin: string;
+  trustTailscaleLogin: boolean;
 }
 
 function toPort(value: unknown): number | null {
@@ -30,13 +31,17 @@ function normalizeRemoteConfig(raw: unknown): RemoteConfig {
   const listed = Array.isArray(src.allowedOrigins)
     ? src.allowedOrigins.filter((o): o is string => typeof o === 'string' && o.trim() !== '').map((o) => o.trim())
     : [];
+  const trustTailscaleLogin = src.trustTailscaleLogin === true;
   if (listed.length === 0 && publicHost !== '') {
-    return { port, publicHost, allowedOrigins: [`https://${publicHost}`], ownerLogin };
+    return { port, publicHost, allowedOrigins: [`https://${publicHost}`], ownerLogin, trustTailscaleLogin };
   }
-  return { port, publicHost, allowedOrigins: listed, ownerLogin };
+  return { port, publicHost, allowedOrigins: listed, ownerLogin, trustTailscaleLogin };
 }
 
-function validateRemoteConfig(remote: { port: number | null }, localPort: number): { ok: boolean; error: string | null } {
+function validateRemoteConfig(remote: Pick<RemoteConfig, 'port' | 'ownerLogin' | 'trustTailscaleLogin'>, localPort: number): { ok: boolean; error: string | null } {
+  if (remote.trustTailscaleLogin && remote.ownerLogin === '') {
+    return { ok: false, error: 'remote.trustTailscaleLogin needs remote.ownerLogin, the Tailscale login it trusts' };
+  }
   if (remote.port === null) return { ok: true, error: null };
   if (!Number.isInteger(remote.port) || remote.port < 1 || remote.port > 65535) {
     return { ok: false, error: `remote.port must be an integer 1-65535 (got ${JSON.stringify(remote.port)})` };
@@ -67,4 +72,9 @@ function decideBindHost({ envHost, insecureBind }: { envHost?: unknown; insecure
   return { host, allowed: false, reason: 'non-loopback' };
 }
 
-export { remoteListenerPortPath, resolveLocalPort, normalizeRemoteConfig, validateRemoteConfig, decideBindHost, isLoopbackHost };
+function pairUrlOf(remote: { port: number | null; publicHost: string }, token: string): string {
+  if (remote.publicHost) return `https://${remote.publicHost}/pair/${token}`;
+  return `http://127.0.0.1:${remote.port}/pair/${token}`;
+}
+
+export { pairUrlOf, remoteListenerPortPath, resolveLocalPort, normalizeRemoteConfig, validateRemoteConfig, decideBindHost, isLoopbackHost };

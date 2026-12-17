@@ -17,7 +17,6 @@ import type { GithubPollingRefreshResult, GithubPrsFreshness } from '../shared/c
 import type { GithubPrsFrame } from '../shared/contracts/github-prs.ts';
 import type { PrFlowsWiring } from './github/pr-flows-wiring.ts';
 import type { UpdateJournal } from '../shared/contracts/update-journal.ts';
-import type { TeamReviewActionRequest, TeamReviewActionResult, TeamReviewStatus } from '../shared/contracts/team-review.ts';
 import type { MyPrKeepMergeableRequest, MyPrKeepMergeableResult, MyPrMergeRequest, MyPrMergeResult, MyPrMergeWhenReadyRequest, MyPrMergeWhenReadyResult, MyPrsSnapshot } from '../shared/contracts/my-prs.ts';
 import { errorMessage } from '../shared/text.ts';
 import type { Session } from '../session/sessions.ts';
@@ -35,8 +34,6 @@ import { createReplyLedger } from './control/reply-ledger.ts';
 import { FORGOTTEN_RESEND_SCOPE, ResentRequest } from '../shared/contracts/control/control-fields.ts';
 import { clock } from '../shared/clock.ts';
 import type * as radarLaneCore from './radar/core/radar-lane-core.ts';
-import type { PrSessionCheckout } from './github/team-review-wiring.ts';
-import type { GithubLaneStore } from './github/github-store-wiring.ts';
 import type { StarHintWiring } from './star-hint-wiring.ts';
 import type { UpdateApplyOutcome } from './update-apply.ts';
 import type { SessionDocsPort } from './session/session-docs-wiring.ts';
@@ -45,6 +42,7 @@ import type { ReviewPort } from './review/review-wiring.ts';
 import type { TracePage, TracePageRequest } from './trace-wiring.ts';
 import type { Telemetry } from './telemetry.ts';
 import type { AgentAccounts } from './agent-login/agent-accounts.ts';
+import type { PhonePairingOutcome } from './remote-auth.ts';
 import type { RemoteSetupAgent, RemoteSetupOutcome } from './remote-setup-wiring.ts';
 import { createControlContext } from './control/control-context.ts';
 import { mergeHandlerGroups, validationErrorReply } from './control/core/control-dispatch-core.ts';
@@ -77,19 +75,9 @@ interface RadarLaneStatus {
   [key: string]: unknown;
 }
 
-type TeamReviewActionOutcome = Omit<TeamReviewActionResult, 'key'>;
-
 interface RadarFixControl {
   pendingFixFor: (id: string) => { record: radarLaneCore.InvestigationRecord; fix: radarLaneCore.PendingFix } | null;
   settlePendingFix: (id: string, options: { releaseBranch: boolean }) => Promise<{ ok: boolean; error?: string }>;
-}
-
-interface TeamReviewActionControl {
-  refresh?: () => Promise<GithubPollingRefreshResult>;
-  isRunning(): boolean;
-  submitAction(request: TeamReviewActionRequest): Promise<TeamReviewActionOutcome>;
-  refreshThreads?(key: string): Promise<void>;
-  preparePrSession?(key: string): Promise<PrSessionCheckout>;
 }
 
 interface MyPrMergeControl {
@@ -141,10 +129,8 @@ interface ControlHandlerDeps {
   posthogSetIssueStatus?: ((args: { projectId: string; issueId: string; action: string }) => Promise<Record<string, unknown>>) | null;
   radarArchiveInvestigation?: ((args: { id: string }) => Promise<Record<string, unknown>>) | null;
   radarFixes?: RadarFixControl | null;
-  getTeamReviewStatus?: (() => TeamReviewStatus | null) | null;
   getMyPrsStatus?: (() => MyPrsSnapshot | null) | null;
   githubStore?: { snapshotMessage: () => GithubPrsFrame; getFreshness: () => GithubPrsFreshness } | null;
-  teamReview?: TeamReviewActionControl | null;
   myPrs?: MyPrMergeControl | null;
   prFlows?: Pick<PrFlowsWiring, 'dispose' | 'undo' | 'saveRule' | 'approve' | 'statusFrame' | 'runPrAction'> | null;
   packs?: { statusFrame: () => PacksStatus; approve: (fingerprint: string) => Promise<{ ok: true } | { ok: false; error: string }>; dismissRequest: (packName: string) => void } | null;
@@ -154,10 +140,8 @@ interface ControlHandlerDeps {
   packSettings?: PackSettingsStore | null;
   packSources?: Pick<PackSources, 'add' | 'update' | 'remove' | 'setPackEnabled' | 'removeHandPlacedFolder' | 'details'> | null;
   races?: Pick<RaceWiring, 'start' | 'status' | 'historyFrame' | 'judge' | 'pickWinner' | 'contestantDiffText' | 'listCases' | 'mineCases'> | null;
-  requestViewer?: GithubLaneStore['requestViewer'];
   readGithubIssue?: ReadGithubIssue | null;
   startPicks?: StartPicksStore | null;
-  requestViewerTeams?: GithubLaneStore['requestViewerTeams'];
   serverBuild?: () => string | null;
   getUsageSessions?: (() => unknown) | null;
   getUsageReport?: (() => unknown) | null;
@@ -184,6 +168,7 @@ interface ControlHandlerDeps {
   telemetry?: (Pick<Telemetry, 'captureException' | 'captureClientError'> & Partial<Pick<Telemetry, 'capture' | 'requestDataDeletion'>>) | null;
   agentAccounts?: Pick<AgentAccounts, 'add' | 'cancel' | 'list' | 'refresh' | 'remove' | 'rename' | 'setDefault' | 'setLaneAccount' | 'signIn' | 'signInRefusal' | 'submitCode'> | null;
   remoteSetup?: { start: (agent: RemoteSetupAgent) => Promise<RemoteSetupOutcome> } | null;
+  mintPhonePairingLink?: (() => PhonePairingOutcome) | null;
   starHint?: Pick<StarHintWiring, 'settleStar' | 'pendingHintMessages'> | null;
 }
 
@@ -356,4 +341,4 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
 export {
   registerControlHandlers,
 };
-export type { ControlHandlerDeps, SessionWakesControl, MyPrMergeControl, RadarFixControl, TeamReviewActionControl };
+export type { ControlHandlerDeps, SessionWakesControl, MyPrMergeControl, RadarFixControl };

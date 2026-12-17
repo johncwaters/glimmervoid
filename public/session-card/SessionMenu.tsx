@@ -3,18 +3,18 @@ import type { JSX } from '@solidjs/web';
 import { ActionMenu } from '../ui/ActionMenu.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-import type { SessionMenuAction, SessionMenuEntry } from './session-menu-core.ts';
+import type { SessionMenuEntry } from './session-menu-core.ts';
 
 interface SessionMenuOptions {
   readEntries: () => SessionMenuEntry[];
-  run: (action: SessionMenuAction) => void;
+  run: (entry: SessionMenuEntry) => void;
 }
 
 interface SessionMenuProps {
   entries: readonly SessionMenuEntry[];
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
-  run: (action: SessionMenuAction) => void;
+  run: (entry: SessionMenuEntry) => void;
 }
 
 export interface SessionMenuHandle {
@@ -25,7 +25,7 @@ export interface SessionMenuHandle {
 }
 
 function SessionMenu(props: SessionMenuProps): JSX.Element {
-  const items = createMemo(() => props.entries.map((entry) => ({ ...entry, onSelect: () => props.run(entry.action) })));
+  const items = createMemo(() => props.entries.map((entry) => ({ ...entry, onSelect: () => props.run(entry) })));
   return (
     <ActionMenu
       label="Session actions"

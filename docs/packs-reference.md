@@ -110,7 +110,7 @@ Themes and panels this pack adds to the dashboard
 | `ui.panels[].entry` | string, matches `^(?!\/)(?!.*(?:^\|\/)\.\.?(?:\/\|$))[A-Za-z0-9._/-]{1,200}$` | yes |  | The HTML page the panel opens, relative to the pack folder |
 | `ui.panels[].icon` | string, matches `^(?!\/)(?!.*(?:^\|\/)\.\.?(?:\/\|$))[A-Za-z0-9._/-]{1,200}$` |  |  | An .svg file in the pack shown beside the panel label |
 | `ui.panels[].reads` | array of one of `"sessions"`, `"focus"`, `"theme"`, `"usage"`, `"attention"`, `"reviews"`, `"providers"` |  | `[]` | The bridge topics this panel may receive; the operator sees them before approving, and a subscribe for any other topic is ignored |
-| `ui.panels[].acts` | array of one of `"reviews"`, `"sessions"`, `"engine"` |  | `[]` | What this panel may do as the operator, without asking again: reviews lets it post, discard or requeue team reviews and resolve their threads, open an agent session on a pull request, merge your pull requests, turn merge when ready on or off, turn keep mergeable on or off, dismiss review items, hand them to a session or run their actions, reopen handled review items, save rules to your config, approve PR flow commands, run PR actions; sessions lets it start an agent session with any prompt in any project, and type text into any live session on this machine, using the pack sessions settings; engine lets it send its clicks to the pack engine; the operator sees it before approving |
+| `ui.panels[].acts` | array of one of `"reviews"`, `"sessions"`, `"engine"` |  | `[]` | What this panel may do as the operator, without asking again: reviews lets it merge your pull requests, turn merge when ready on or off, turn keep mergeable on or off, dismiss review items, hand them to a session or run their actions, reopen handled review items, save rules to your config, approve PR flow commands, run PR actions; sessions lets it start an agent session with any prompt in any project, and type text into any live session on this machine, using the pack sessions settings; engine lets it send its clicks to the pack engine; the operator sees it before approving |
 
 ### `launchers`
 
@@ -278,7 +278,7 @@ Send one action as the operator would: a Reviews action needs reviews under the 
 | `kind` | `"action"` | yes |  |  |
 | `id` | string, min length 1, max length 64 | yes |  | Any id the panel picks; the matching action-result carries it back |
 | `request` | object | yes |  | One action, checked against the same schema the server uses before it is sent |
-| `request.type` | one of `"team-review-action"`, `"open-team-review-session"`, `"my-pr-merge"`, `"my-pr-merge-when-ready"`, `"my-pr-keep-mergeable"`, `"pr-flow-dispose"`, `"pr-flow-undo"`, `"pr-flow-save-rule"`, `"pr-flow-approve"`, `"pr-action-run"`, `"pack-session-start"`, `"pack-session-send"`, `"pack-engine-action"` | yes |  | A Reviews control message type, pack-session-start, pack-session-send or pack-engine-action; the other fields are that message's own, without requestId, pack and panelId, which the host fills in |
+| `request.type` | one of `"my-pr-merge"`, `"my-pr-merge-when-ready"`, `"my-pr-keep-mergeable"`, `"pr-flow-dispose"`, `"pr-flow-undo"`, `"pr-flow-save-rule"`, `"pr-flow-approve"`, `"pr-action-run"`, `"pack-session-start"`, `"pack-session-send"`, `"pack-engine-action"` | yes |  | A Reviews control message type, pack-session-start, pack-session-send or pack-engine-action; the other fields are that message's own, without requestId, pack and panelId, which the host fills in |
 
 #### `store-set`
 
@@ -351,7 +351,7 @@ The answer to one action message
 | `id` | string, min length 1, max length 64 | yes |  | Any id the panel picks; the matching action-result carries it back |
 | `ok` | boolean | yes |  | True only when the server ran the action; false when the panel lacks acts, the request is invalid or too large, the server is unreachable or did not answer in time, or the server reply says ok false |
 | `timedOut` | boolean | yes |  | True when no reply came in time: the action may still run, so check the reviews topic before sending it again |
-| `result` | object, or null | yes |  | The server reply, such as a team-review-action-result, whenever one arrived |
+| `result` | object, or null | yes |  | The server reply, such as a my-pr-merge-result, whenever one arrived |
 | `error` | string, or null | yes |  | Why ok is false; null when it is true |
 
 #### `topic`: `sessions`
@@ -384,7 +384,7 @@ Sent right after hello and again whenever the data changes, checked once a secon
 | `topic` | `"focus"` | yes |  |  |
 | `data` | object | yes |  |  |
 | `data.sessionId` | string, or null | yes |  | The session in focus; null when none is |
-| `data.view` | string | yes |  | The dashboard view open now, such as focus, prs or usage |
+| `data.view` | string | yes |  | The dashboard view open now, such as focus or usage |
 
 #### `topic`: `theme`
 
@@ -442,386 +442,187 @@ Sent right after hello and again whenever the data changes, checked once a secon
 | `kind` | `"topic"` | yes |  |  |
 | `topic` | `"reviews"` | yes |  |  |
 | `data` | object | yes |  |  |
-| `data.groups` | array of objects | yes |  | The Reviews tab queue in list order: your turn, agent working, queued, waiting on others, merged, parked |
+| `data.groups` | array of objects | yes |  | The operator pull requests in queue order: your turn, agent working, queued, waiting on others, merged, parked |
 | `data.groups[].id` | one of `"turn"`, `"working"`, `"queued"`, `"waiting"`, `"merged"`, `"parked"` | yes |  |  |
 | `data.groups[].title` | string | yes |  |  |
-| `data.groups[].items` | array of the objects below | yes |  |  |
-| `data.groups[].items[] (source "team").key` | string | yes |  |  |
-| `data.groups[].items[] (source "team").prKey` | string | yes |  | The pull request key, owner/repo#number in lowercase |
-| `data.groups[].items[] (source "team").action` | one of `"fix"`, `"review"`, `"reply"`, `"update"`, `"merge"`, or null | yes |  | What the operator does next on this item; null when nothing is theirs to do |
-| `data.groups[].items[] (source "team").attention` | one of `"waiting"`, `"finished"`, `"failed"`, or null | yes |  |  |
-| `data.groups[].items[] (source "team").source` | `"team"` | yes |  | A teammate's pull request the review lane reviews |
-| `data.groups[].items[] (source "team").kind` | one of `"ready"`, `"inReview"`, `"queued"`, `"attention"`, `"posted"`, `"discarded"` | yes |  |  |
-| `data.groups[].items[] (source "team").review` | one of the objects below | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).requestSource` | one of `"direct"`, `"team"` |  | `"team"` |  |
-| `data.groups[].items[] (source "team").review (shape 1).isDraft` | boolean |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).checksState` | one of `"SUCCESS"`, `"FAILURE"`, `"PENDING"`, `"ERROR"`, `"EXPECTED"`, or null |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).isAuthorOrgMember` | boolean, or null |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).key` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).repo` | string, matches `^[^/]+\/[^/]+$` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).number` | integer, over 0 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).title` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).url` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).author` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).tier` | one of `"stamp"`, `"full"` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).reasons` | array of string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).reviewedHead` | string, matches `^[0-9a-f]{40}$` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).reviewedBase` | string, matches `^[0-9a-f]{40}$` |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).verdict` | one of `"APPROVE"`, `"APPROVE WITH NITS"`, `"REQUEST CHANGES"`, `"BLOCKED"` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).summary` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).assessment` | object |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).assessment.goal` | string |  | `""` |  |
-| `data.groups[].items[] (source "team").review (shape 1).assessment.change` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).assessment.checked` | array of string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).assessment.gaps` | array of string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).assessment.handChecks` | array of objects |  | `[]` |  |
-| `data.groups[].items[] (source "team").review (shape 1).assessment.handChecks[].text` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).assessment.handChecks[].paths` | array of string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).assessment.handChecks[].isFallback` | boolean |  | `false` |  |
-| `data.groups[].items[] (source "team").review (shape 1).body` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).comments` | array of objects | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).comments[].path` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).comments[].line` | integer, over 0 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).comments[].side` | one of `"RIGHT"`, `"LEFT"` |  | `"RIGHT"` |  |
-| `data.groups[].items[] (source "team").review (shape 1).comments[].body` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).comments[].severity` | one of `"CRITICAL"`, `"HIGH"`, `"MEDIUM"`, `"LOW"` |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).comments[].excerpt` | array of objects, max items 9 |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).comments[].excerpt[].line` | integer, over 0, or null | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).comments[].excerpt[].kind` | one of `"add"`, `"del"`, `"context"` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).comments[].excerpt[].text` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).comments[].flaggedBy` | array of string, min length 1 |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).status` | one of `"ready"`, `"stale"`, `"posted"`, `"discarded"`, `"error"` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).error` | string |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads` | array of objects |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].id` | string, min length 1, max length 256, matches `^[A-Za-z0-9_=-]+$` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].path` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].line` | integer, over 0, or null | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].isResolved` | boolean | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].viewerCanResolve` | boolean | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].isNit` | boolean | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].url` | string, URL | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].viewerComment` | string, max length 1500 |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].lastReplyBody` | string, max length 1500 |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].viewerCommentTruncated` | boolean |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].lastReplyTruncated` | boolean |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].lastReplyAuthor` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].lastReplyAt` | string, matches `^(?:(?:\d\d[2468][048]\|\d\d[13579][26]\|\d\d0[48]\|[02468][048]00\|[13579][26]00)-02-29\|\d{4}-(?:(?:0[13578]\|1[02])-(?:0[1-9]\|[12]\d\|3[01])\|(?:0[469]\|11)-(?:0[1-9]\|[12]\d\|30)\|(?:02)-(?:0[1-9]\|1\d\|2[0-8])))T(?:(?:[01]\d\|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].judgement` | object |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].judgement.addressed` | boolean | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].judgement.reason` | string, min length 1, max length 4000 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].judgement.head` | string, matches `^[0-9a-f]{40}$` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].judgement.judgedAt` | number | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].judgement.lastReplyAt` | string, matches `^(?:(?:\d\d[2468][048]\|\d\d[13579][26]\|\d\d0[48]\|[02468][048]00\|[13579][26]00)-02-29\|\d{4}-(?:(?:0[13578]\|1[02])-(?:0[1-9]\|[12]\d\|3[01])\|(?:0[469]\|11)-(?:0[1-9]\|[12]\d\|30)\|(?:02)-(?:0[1-9]\|1\d\|2[0-8])))T(?:(?:[01]\d\|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].resolveError` | string |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].resolveAttemptReplyAt` | string |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].judgeAttempt` | object |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].judgeAttempt.head` | string, matches `^[0-9a-f]{40}$` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].judgeAttempt.lastReplyAt` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].judgeAttempt.retryAt` | number | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].unjudgeable` | object |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].unjudgeable.head` | string, matches `^[0-9a-f]{40}$` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].unjudgeable.lastReplyAt` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).threads[].unjudgeable.reason` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems` | array of objects |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].key` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].path` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].lineStart` | integer, over 0, or null | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].lineEnd` | integer, over 0, or null | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].priority` | one of `"blocker"`, `"high"`, `"medium"`, `"low"`, `"unknown"` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].sources` | array of objects, min items 1 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].sources[].kind` | one of `"own"`, `"thread"`, `"configured"` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].sources[].name` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].sources[].sourceId` | string, min length 1 |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].sources[].threadId` | string |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].sources[].url` | string, URL, or null | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].sources[].priority` | one of `"blocker"`, `"high"`, `"medium"`, `"low"`, `"unknown"` |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].sources[].excerpt` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].sources[].dismissalKey` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].excerpt` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).otherReviewItems[].url` | string, URL, or null | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems` | array of objects |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].key` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].path` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].lineStart` | integer, over 0, or null | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].lineEnd` | integer, over 0, or null | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].priority` | one of `"blocker"`, `"high"`, `"medium"`, `"low"`, `"unknown"` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].sources` | array of objects, min items 1 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].sources[].kind` | one of `"own"`, `"thread"`, `"configured"` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].sources[].name` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].sources[].sourceId` | string, min length 1 |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].sources[].threadId` | string |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].sources[].url` | string, URL, or null | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].sources[].priority` | one of `"blocker"`, `"high"`, `"medium"`, `"low"`, `"unknown"` |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].sources[].excerpt` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].sources[].dismissalKey` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].excerpt` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).resolvedOtherReviewItems[].url` | string, URL, or null | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).viewerThreads` | object |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).viewerThreads.total` | integer, min 0 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).viewerThreads.resolved` | integer, min 0 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).githubReviews` | array of objects |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).githubReviews[].login` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).githubReviews[].state` | one of `"APPROVED"`, `"CHANGES_REQUESTED"`, `"COMMENTED"` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).githubReviews[].commit` | string, matches `^[0-9a-f]{40}$`, or null | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).githubReviews[].isViewer` | boolean | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).githubReviews[].submittedAt` | string, or null |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).githubReviewHistory` | array of objects |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).githubReviewHistory[].login` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).githubReviewHistory[].state` | one of `"APPROVED"`, `"CHANGES_REQUESTED"`, `"COMMENTED"` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).githubReviewHistory[].commit` | string, matches `^[0-9a-f]{40}$`, or null | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).githubReviewHistory[].isViewer` | boolean | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).githubReviewHistory[].submittedAt` | string, or null |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).reviewDecision` | one of `"APPROVED"`, `"CHANGES_REQUESTED"`, `"REVIEW_REQUIRED"`, or null |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).liveHead` | string, matches `^[0-9a-f]{40}$` |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).prCreatedAt` | string |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).reviewedAt` | number |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).postedAt` | number |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).postedEvent` | one of `"APPROVE"`, `"COMMENT"`, `"REQUEST_CHANGES"` |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).priorReviewedHead` | string, matches `^[0-9a-f]{40}$` |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).requeuedHead` | string, matches `^[0-9a-f]{40}$` |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview` | object |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.head` | string, matches `^[0-9a-f]{40}$` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.verdict` | one of `"APPROVE"`, `"APPROVE WITH NITS"`, `"REQUEST CHANGES"`, `"BLOCKED"` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.summary` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.wasPosted` | boolean | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.body` | string |  | `""` |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.comments` | array of objects | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.comments[].path` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.comments[].line` | integer, over 0 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.comments[].side` | one of `"RIGHT"`, `"LEFT"` |  | `"RIGHT"` |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.comments[].body` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.comments[].severity` | one of `"CRITICAL"`, `"HIGH"`, `"MEDIUM"`, `"LOW"` |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.comments[].excerpt` | array of objects, max items 9 |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.comments[].excerpt[].line` | integer, over 0, or null | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.comments[].excerpt[].kind` | one of `"add"`, `"del"`, `"context"` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.comments[].excerpt[].text` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).earlierReview.comments[].flaggedBy` | array of string, min length 1 |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).drafted` | object |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).drafted.body` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).drafted.comments` | array of objects | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).drafted.comments[].path` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).drafted.comments[].line` | integer, over 0 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).drafted.comments[].side` | one of `"RIGHT"`, `"LEFT"` |  | `"RIGHT"` |  |
-| `data.groups[].items[] (source "team").review (shape 1).drafted.comments[].body` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).drafted.comments[].severity` | one of `"CRITICAL"`, `"HIGH"`, `"MEDIUM"`, `"LOW"` |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).drafted.comments[].excerpt` | array of objects, max items 9 |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).drafted.comments[].excerpt[].line` | integer, over 0, or null | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).drafted.comments[].excerpt[].kind` | one of `"add"`, `"del"`, `"context"` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).drafted.comments[].excerpt[].text` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 1).drafted.comments[].flaggedBy` | array of string, min length 1 |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).requestSource` | one of `"direct"`, `"team"` |  | `"team"` |  |
-| `data.groups[].items[] (source "team").review (shape 2).isDraft` | boolean |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).checksState` | one of `"SUCCESS"`, `"FAILURE"`, `"PENDING"`, `"ERROR"`, `"EXPECTED"`, or null |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).isAuthorOrgMember` | boolean, or null |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).reviewDecision` | one of `"APPROVED"`, `"CHANGES_REQUESTED"`, `"REVIEW_REQUIRED"`, or null |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).key` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).repo` | string, matches `^[^/]+\/[^/]+$` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).number` | integer, over 0 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).title` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).url` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).author` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).tier` | one of `"stamp"`, `"full"` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).reasons` | array of string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).head` | string, matches `^[0-9a-f]{40}$` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).phase` | one of `"preparing"`, `"checkout"`, `"reviewing"` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).startedAt` | number | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).deadlineAt` | number, or null | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).toolCalls` | integer, min 0 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).recentSteps` | array of objects | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).recentSteps[].at` | number | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).recentSteps[].tool` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).recentSteps[].detail` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).prCreatedAt` | string |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 2).priorReviewedHead` | string, matches `^[0-9a-f]{40}$` |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 3).requestSource` | one of `"direct"`, `"team"` |  | `"team"` |  |
-| `data.groups[].items[] (source "team").review (shape 3).isDraft` | boolean |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 3).checksState` | one of `"SUCCESS"`, `"FAILURE"`, `"PENDING"`, `"ERROR"`, `"EXPECTED"`, or null |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 3).isAuthorOrgMember` | boolean, or null |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 3).reviewDecision` | one of `"APPROVED"`, `"CHANGES_REQUESTED"`, `"REVIEW_REQUIRED"`, or null |  |  |  |
-| `data.groups[].items[] (source "team").review (shape 3).key` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 3).repo` | string, matches `^[^/]+\/[^/]+$` | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 3).number` | integer, over 0 | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 3).title` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 3).url` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 3).author` | string | yes |  |  |
-| `data.groups[].items[] (source "team").review (shape 3).prCreatedAt` | string |  |  |  |
-| `data.groups[].items[] (source "mine").key` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").prKey` | string | yes |  | The pull request key, owner/repo#number in lowercase |
-| `data.groups[].items[] (source "mine").action` | one of `"fix"`, `"review"`, `"reply"`, `"update"`, `"merge"`, or null | yes |  | What the operator does next on this item; null when nothing is theirs to do |
-| `data.groups[].items[] (source "mine").attention` | one of `"waiting"`, `"finished"`, `"failed"`, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").source` | `"mine"` | yes |  | One of the operator's own pull requests |
-| `data.groups[].items[] (source "mine").pr` | object | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.key` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.repo` | string, matches `^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$` | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.number` | integer, over 0 | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.title` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.url` | string, URL | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.isDraft` | boolean | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.state` | one of `"OPEN"`, `"MERGED"`, `"CLOSED"` | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.createdAt` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.mergedAt` | string, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.updatedAt` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.baseRefName` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.baseRefOid` | string, matches `^[0-9a-f]{40}$` | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.headRefName` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.isCrossRepository` | boolean | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.headRefOid` | string, matches `^[0-9a-f]{40}$` | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.isInMergeQueue` | boolean | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.mergeMethod` | one of `"MERGE"`, `"SQUASH"`, `"REBASE"` | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.mergeable` | one of `"MERGEABLE"`, `"CONFLICTING"`, `"UNKNOWN"` | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.mergeStateStatus` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewDecision` | one of `"APPROVED"`, `"CHANGES_REQUESTED"`, `"REVIEW_REQUIRED"`, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.checks` | object | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.checks.state` | one of `"SUCCESS"`, `"FAILURE"`, `"PENDING"`, `"ERROR"`, `"EXPECTED"`, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.checks.failing` | array of string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.checks.pendingCount` | integer, min 0 | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.unresolvedThreads` | integer, min 0 | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.threads` | array of objects | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.threads[].id` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.threads[].path` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.threads[].line` | integer, over 0, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.threads[].isOutdated` | boolean | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.threads[].url` | string, URL | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.threads[].author` | string, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.threads[].excerpt` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.threads[].commentCount` | integer, over 0 | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.threads[].lastAuthor` | string, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.threads[].lastActivityAt` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems` | array of objects | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].key` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].path` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].lineStart` | integer, over 0, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].lineEnd` | integer, over 0, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].priority` | one of `"blocker"`, `"high"`, `"medium"`, `"low"`, `"unknown"` | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].sources` | array of objects, min items 1 | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].sources[].kind` | one of `"own"`, `"thread"`, `"configured"` | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].sources[].name` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].sources[].sourceId` | string, min length 1 |  |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].sources[].threadId` | string |  |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].sources[].url` | string, URL, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].sources[].priority` | one of `"blocker"`, `"high"`, `"medium"`, `"low"`, `"unknown"` |  |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].sources[].excerpt` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].sources[].dismissalKey` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].excerpt` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewItems[].url` | string, URL, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.behindBy` | integer, min 0, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewRequests` | array of objects | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewRequests[].name` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewRequests[].isTeam` | boolean | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviewRequests[].avatarUrl` | string, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.approvals` | integer, min 0 | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviews` | array of objects | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviews[].reviewer` | string, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviews[].state` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.reviews[].submittedAt` | string, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.stage` | one of `"merged"`, `"draft"`, `"conflicts"`, `"behind"`, `"checks-failing"`, `"changes-requested"`, `"unresolved-threads"`, `"checks-pending"`, `"needs-approval"`, `"ready"`, `"unknown"` | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.autoRebase` | object |  |  |  |
-| `data.groups[].items[] (source "mine").pr.autoRebase.outcome` | one of `"rebased"`, `"failed"` | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.autoRebase.at` | number | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.autoRebase.message` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.keepMergeable` | boolean |  |  |  |
-| `data.groups[].items[] (source "mine").pr.keepMergeableAttempt` | object |  |  |  |
-| `data.groups[].items[] (source "mine").pr.keepMergeableAttempt.outcome` | one of `"pushed"`, `"no-change"`, `"failed"`, `"stopped"`, `"timed-out"` | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.keepMergeableAttempt.reason` | string, min length 1 |  |  |  |
-| `data.groups[].items[] (source "mine").pr.keepMergeableAttempt.at` | number | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.isKeepMergeableFixInFlight` | boolean |  |  |  |
-| `data.groups[].items[] (source "mine").pr.mergeQueuePosition` | integer, over 0, or null |  |  |  |
-| `data.groups[].items[] (source "mine").pr.isMergeQueueHeldForRepairPush` | boolean |  |  |  |
-| `data.groups[].items[] (source "mine").pr.mergeQueueFailure` | object |  |  |  |
-| `data.groups[].items[] (source "mine").pr.mergeQueueFailure.at` | number | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.mergeQueueFailure.message` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").pr.stageSinceMs` | number |  |  |  |
-| `data.groups[].items[] (source "mine").pr.additions` | integer, min 0 |  |  |  |
-| `data.groups[].items[] (source "mine").pr.deletions` | integer, min 0 |  |  |  |
-| `data.groups[].items[] (source "mine").stackRow` | object | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr` | object | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.key` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.repo` | string, matches `^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$` | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.number` | integer, over 0 | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.title` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.url` | string, URL | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.isDraft` | boolean | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.state` | one of `"OPEN"`, `"MERGED"`, `"CLOSED"` | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.createdAt` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.mergedAt` | string, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.updatedAt` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.baseRefName` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.baseRefOid` | string, matches `^[0-9a-f]{40}$` | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.headRefName` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.isCrossRepository` | boolean | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.headRefOid` | string, matches `^[0-9a-f]{40}$` | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.isInMergeQueue` | boolean | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.mergeMethod` | one of `"MERGE"`, `"SQUASH"`, `"REBASE"` | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.mergeable` | one of `"MERGEABLE"`, `"CONFLICTING"`, `"UNKNOWN"` | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.mergeStateStatus` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewDecision` | one of `"APPROVED"`, `"CHANGES_REQUESTED"`, `"REVIEW_REQUIRED"`, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.checks` | object | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.checks.state` | one of `"SUCCESS"`, `"FAILURE"`, `"PENDING"`, `"ERROR"`, `"EXPECTED"`, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.checks.failing` | array of string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.checks.pendingCount` | integer, min 0 | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.unresolvedThreads` | integer, min 0 | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.threads` | array of objects | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.threads[].id` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.threads[].path` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.threads[].line` | integer, over 0, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.threads[].isOutdated` | boolean | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.threads[].url` | string, URL | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.threads[].author` | string, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.threads[].excerpt` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.threads[].commentCount` | integer, over 0 | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.threads[].lastAuthor` | string, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.threads[].lastActivityAt` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems` | array of objects | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].key` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].path` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].lineStart` | integer, over 0, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].lineEnd` | integer, over 0, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].priority` | one of `"blocker"`, `"high"`, `"medium"`, `"low"`, `"unknown"` | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].sources` | array of objects, min items 1 | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].sources[].kind` | one of `"own"`, `"thread"`, `"configured"` | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].sources[].name` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].sources[].sourceId` | string, min length 1 |  |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].sources[].threadId` | string |  |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].sources[].url` | string, URL, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].sources[].priority` | one of `"blocker"`, `"high"`, `"medium"`, `"low"`, `"unknown"` |  |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].sources[].excerpt` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].sources[].dismissalKey` | string, min length 1 | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].excerpt` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewItems[].url` | string, URL, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.behindBy` | integer, min 0, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewRequests` | array of objects | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewRequests[].name` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewRequests[].isTeam` | boolean | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviewRequests[].avatarUrl` | string, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.approvals` | integer, min 0 | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviews` | array of objects | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviews[].reviewer` | string, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviews[].state` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.reviews[].submittedAt` | string, or null | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.stage` | one of `"merged"`, `"draft"`, `"conflicts"`, `"behind"`, `"checks-failing"`, `"changes-requested"`, `"unresolved-threads"`, `"checks-pending"`, `"needs-approval"`, `"ready"`, `"unknown"` | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.autoRebase` | object |  |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.autoRebase.outcome` | one of `"rebased"`, `"failed"` | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.autoRebase.at` | number | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.autoRebase.message` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.keepMergeable` | boolean |  |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.keepMergeableAttempt` | object |  |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.keepMergeableAttempt.outcome` | one of `"pushed"`, `"no-change"`, `"failed"`, `"stopped"`, `"timed-out"` | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.keepMergeableAttempt.reason` | string, min length 1 |  |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.keepMergeableAttempt.at` | number | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.isKeepMergeableFixInFlight` | boolean |  |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.mergeQueuePosition` | integer, over 0, or null |  |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.isMergeQueueHeldForRepairPush` | boolean |  |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.mergeQueueFailure` | object |  |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.mergeQueueFailure.at` | number | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.mergeQueueFailure.message` | string | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.stageSinceMs` | number |  |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.additions` | integer, min 0 |  |  |  |
-| `data.groups[].items[] (source "mine").stackRow.pr.deletions` | integer, min 0 |  |  |  |
-| `data.groups[].items[] (source "mine").stackRow.parentKey` | string, or null | yes |  | The key of the pull request this one is stacked on; null at the bottom of a stack |
-| `data.groups[].items[] (source "mine").stackRow.depth` | integer, min 0 | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.stackSize` | integer, over 0 | yes |  |  |
-| `data.groups[].items[] (source "mine").stackRow.stackHeight` | integer, min 0 | yes |  |  |
-| `data.groups[].items[] (source "mine").mergeBlocker` | string, or null | yes |  | Why Glimmervoid would refuse to merge it now, the same check the server runs before a merge; null when a merge is allowed |
+| `data.groups[].items` | array of objects | yes |  |  |
+| `data.groups[].items[].key` | string | yes |  |  |
+| `data.groups[].items[].prKey` | string | yes |  | The pull request key, owner/repo#number in lowercase |
+| `data.groups[].items[].action` | one of `"fix"`, `"review"`, `"reply"`, `"update"`, `"merge"`, or null | yes |  | What the operator does next on this item; null when nothing is theirs to do |
+| `data.groups[].items[].attention` | one of `"waiting"`, `"finished"`, `"failed"`, or null | yes |  |  |
+| `data.groups[].items[].source` | `"mine"` | yes |  | One of the operator's own pull requests |
+| `data.groups[].items[].pr` | object | yes |  |  |
+| `data.groups[].items[].pr.key` | string | yes |  |  |
+| `data.groups[].items[].pr.repo` | string, matches `^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$` | yes |  |  |
+| `data.groups[].items[].pr.number` | integer, over 0 | yes |  |  |
+| `data.groups[].items[].pr.title` | string | yes |  |  |
+| `data.groups[].items[].pr.url` | string, URL | yes |  |  |
+| `data.groups[].items[].pr.isDraft` | boolean | yes |  |  |
+| `data.groups[].items[].pr.state` | one of `"OPEN"`, `"MERGED"`, `"CLOSED"` | yes |  |  |
+| `data.groups[].items[].pr.createdAt` | string | yes |  |  |
+| `data.groups[].items[].pr.mergedAt` | string, or null | yes |  |  |
+| `data.groups[].items[].pr.updatedAt` | string | yes |  |  |
+| `data.groups[].items[].pr.baseRefName` | string | yes |  |  |
+| `data.groups[].items[].pr.baseRefOid` | string, matches `^[0-9a-f]{40}$` | yes |  |  |
+| `data.groups[].items[].pr.headRefName` | string, min length 1 | yes |  |  |
+| `data.groups[].items[].pr.isCrossRepository` | boolean | yes |  |  |
+| `data.groups[].items[].pr.headRefOid` | string, matches `^[0-9a-f]{40}$` | yes |  |  |
+| `data.groups[].items[].pr.isInMergeQueue` | boolean | yes |  |  |
+| `data.groups[].items[].pr.mergeMethod` | one of `"MERGE"`, `"SQUASH"`, `"REBASE"` | yes |  |  |
+| `data.groups[].items[].pr.mergeable` | one of `"MERGEABLE"`, `"CONFLICTING"`, `"UNKNOWN"` | yes |  |  |
+| `data.groups[].items[].pr.mergeStateStatus` | string | yes |  |  |
+| `data.groups[].items[].pr.reviewDecision` | one of `"APPROVED"`, `"CHANGES_REQUESTED"`, `"REVIEW_REQUIRED"`, or null | yes |  |  |
+| `data.groups[].items[].pr.checks` | object | yes |  |  |
+| `data.groups[].items[].pr.checks.state` | one of `"SUCCESS"`, `"FAILURE"`, `"PENDING"`, `"ERROR"`, `"EXPECTED"`, or null | yes |  |  |
+| `data.groups[].items[].pr.checks.failing` | array of string | yes |  |  |
+| `data.groups[].items[].pr.checks.pendingCount` | integer, min 0 | yes |  |  |
+| `data.groups[].items[].pr.unresolvedThreads` | integer, min 0 | yes |  |  |
+| `data.groups[].items[].pr.threads` | array of objects | yes |  |  |
+| `data.groups[].items[].pr.threads[].id` | string, min length 1 | yes |  |  |
+| `data.groups[].items[].pr.threads[].path` | string | yes |  |  |
+| `data.groups[].items[].pr.threads[].line` | integer, over 0, or null | yes |  |  |
+| `data.groups[].items[].pr.threads[].isOutdated` | boolean | yes |  |  |
+| `data.groups[].items[].pr.threads[].url` | string, URL | yes |  |  |
+| `data.groups[].items[].pr.threads[].author` | string, or null | yes |  |  |
+| `data.groups[].items[].pr.threads[].excerpt` | string | yes |  |  |
+| `data.groups[].items[].pr.threads[].commentCount` | integer, over 0 | yes |  |  |
+| `data.groups[].items[].pr.threads[].lastAuthor` | string, or null | yes |  |  |
+| `data.groups[].items[].pr.threads[].lastActivityAt` | string | yes |  |  |
+| `data.groups[].items[].pr.reviewItems` | array of objects | yes |  |  |
+| `data.groups[].items[].pr.reviewItems[].key` | string, min length 1 | yes |  |  |
+| `data.groups[].items[].pr.reviewItems[].path` | string | yes |  |  |
+| `data.groups[].items[].pr.reviewItems[].lineStart` | integer, over 0, or null | yes |  |  |
+| `data.groups[].items[].pr.reviewItems[].lineEnd` | integer, over 0, or null | yes |  |  |
+| `data.groups[].items[].pr.reviewItems[].priority` | one of `"blocker"`, `"high"`, `"medium"`, `"low"`, `"unknown"` | yes |  |  |
+| `data.groups[].items[].pr.reviewItems[].sources` | array of objects, min items 1 | yes |  |  |
+| `data.groups[].items[].pr.reviewItems[].sources[].kind` | one of `"own"`, `"thread"`, `"configured"` | yes |  |  |
+| `data.groups[].items[].pr.reviewItems[].sources[].name` | string, min length 1 | yes |  |  |
+| `data.groups[].items[].pr.reviewItems[].sources[].sourceId` | string, min length 1 |  |  |  |
+| `data.groups[].items[].pr.reviewItems[].sources[].threadId` | string |  |  |  |
+| `data.groups[].items[].pr.reviewItems[].sources[].url` | string, URL, or null | yes |  |  |
+| `data.groups[].items[].pr.reviewItems[].sources[].priority` | one of `"blocker"`, `"high"`, `"medium"`, `"low"`, `"unknown"` |  |  |  |
+| `data.groups[].items[].pr.reviewItems[].sources[].excerpt` | string | yes |  |  |
+| `data.groups[].items[].pr.reviewItems[].sources[].dismissalKey` | string, min length 1 | yes |  |  |
+| `data.groups[].items[].pr.reviewItems[].excerpt` | string | yes |  |  |
+| `data.groups[].items[].pr.reviewItems[].url` | string, URL, or null | yes |  |  |
+| `data.groups[].items[].pr.behindBy` | integer, min 0, or null | yes |  |  |
+| `data.groups[].items[].pr.reviewRequests` | array of objects | yes |  |  |
+| `data.groups[].items[].pr.reviewRequests[].name` | string | yes |  |  |
+| `data.groups[].items[].pr.reviewRequests[].isTeam` | boolean | yes |  |  |
+| `data.groups[].items[].pr.reviewRequests[].avatarUrl` | string, or null | yes |  |  |
+| `data.groups[].items[].pr.approvals` | integer, min 0 | yes |  |  |
+| `data.groups[].items[].pr.reviews` | array of objects | yes |  |  |
+| `data.groups[].items[].pr.reviews[].reviewer` | string, or null | yes |  |  |
+| `data.groups[].items[].pr.reviews[].state` | string | yes |  |  |
+| `data.groups[].items[].pr.reviews[].submittedAt` | string, or null | yes |  |  |
+| `data.groups[].items[].pr.stage` | one of `"merged"`, `"draft"`, `"conflicts"`, `"behind"`, `"checks-failing"`, `"changes-requested"`, `"unresolved-threads"`, `"checks-pending"`, `"needs-approval"`, `"ready"`, `"unknown"` | yes |  |  |
+| `data.groups[].items[].pr.autoRebase` | object |  |  |  |
+| `data.groups[].items[].pr.autoRebase.outcome` | one of `"rebased"`, `"failed"` | yes |  |  |
+| `data.groups[].items[].pr.autoRebase.at` | number | yes |  |  |
+| `data.groups[].items[].pr.autoRebase.message` | string | yes |  |  |
+| `data.groups[].items[].pr.keepMergeable` | boolean |  |  |  |
+| `data.groups[].items[].pr.keepMergeableAttempt` | object |  |  |  |
+| `data.groups[].items[].pr.keepMergeableAttempt.outcome` | one of `"pushed"`, `"no-change"`, `"failed"`, `"stopped"`, `"timed-out"` | yes |  |  |
+| `data.groups[].items[].pr.keepMergeableAttempt.reason` | string, min length 1 |  |  |  |
+| `data.groups[].items[].pr.keepMergeableAttempt.at` | number | yes |  |  |
+| `data.groups[].items[].pr.isKeepMergeableFixInFlight` | boolean |  |  |  |
+| `data.groups[].items[].pr.mergeQueuePosition` | integer, over 0, or null |  |  |  |
+| `data.groups[].items[].pr.isMergeQueueHeldForRepairPush` | boolean |  |  |  |
+| `data.groups[].items[].pr.mergeQueueFailure` | object |  |  |  |
+| `data.groups[].items[].pr.mergeQueueFailure.at` | number | yes |  |  |
+| `data.groups[].items[].pr.mergeQueueFailure.message` | string | yes |  |  |
+| `data.groups[].items[].pr.stageSinceMs` | number |  |  |  |
+| `data.groups[].items[].pr.additions` | integer, min 0 |  |  |  |
+| `data.groups[].items[].pr.deletions` | integer, min 0 |  |  |  |
+| `data.groups[].items[].stackRow` | object | yes |  |  |
+| `data.groups[].items[].stackRow.pr` | object | yes |  |  |
+| `data.groups[].items[].stackRow.pr.key` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.repo` | string, matches `^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$` | yes |  |  |
+| `data.groups[].items[].stackRow.pr.number` | integer, over 0 | yes |  |  |
+| `data.groups[].items[].stackRow.pr.title` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.url` | string, URL | yes |  |  |
+| `data.groups[].items[].stackRow.pr.isDraft` | boolean | yes |  |  |
+| `data.groups[].items[].stackRow.pr.state` | one of `"OPEN"`, `"MERGED"`, `"CLOSED"` | yes |  |  |
+| `data.groups[].items[].stackRow.pr.createdAt` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.mergedAt` | string, or null | yes |  |  |
+| `data.groups[].items[].stackRow.pr.updatedAt` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.baseRefName` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.baseRefOid` | string, matches `^[0-9a-f]{40}$` | yes |  |  |
+| `data.groups[].items[].stackRow.pr.headRefName` | string, min length 1 | yes |  |  |
+| `data.groups[].items[].stackRow.pr.isCrossRepository` | boolean | yes |  |  |
+| `data.groups[].items[].stackRow.pr.headRefOid` | string, matches `^[0-9a-f]{40}$` | yes |  |  |
+| `data.groups[].items[].stackRow.pr.isInMergeQueue` | boolean | yes |  |  |
+| `data.groups[].items[].stackRow.pr.mergeMethod` | one of `"MERGE"`, `"SQUASH"`, `"REBASE"` | yes |  |  |
+| `data.groups[].items[].stackRow.pr.mergeable` | one of `"MERGEABLE"`, `"CONFLICTING"`, `"UNKNOWN"` | yes |  |  |
+| `data.groups[].items[].stackRow.pr.mergeStateStatus` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewDecision` | one of `"APPROVED"`, `"CHANGES_REQUESTED"`, `"REVIEW_REQUIRED"`, or null | yes |  |  |
+| `data.groups[].items[].stackRow.pr.checks` | object | yes |  |  |
+| `data.groups[].items[].stackRow.pr.checks.state` | one of `"SUCCESS"`, `"FAILURE"`, `"PENDING"`, `"ERROR"`, `"EXPECTED"`, or null | yes |  |  |
+| `data.groups[].items[].stackRow.pr.checks.failing` | array of string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.checks.pendingCount` | integer, min 0 | yes |  |  |
+| `data.groups[].items[].stackRow.pr.unresolvedThreads` | integer, min 0 | yes |  |  |
+| `data.groups[].items[].stackRow.pr.threads` | array of objects | yes |  |  |
+| `data.groups[].items[].stackRow.pr.threads[].id` | string, min length 1 | yes |  |  |
+| `data.groups[].items[].stackRow.pr.threads[].path` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.threads[].line` | integer, over 0, or null | yes |  |  |
+| `data.groups[].items[].stackRow.pr.threads[].isOutdated` | boolean | yes |  |  |
+| `data.groups[].items[].stackRow.pr.threads[].url` | string, URL | yes |  |  |
+| `data.groups[].items[].stackRow.pr.threads[].author` | string, or null | yes |  |  |
+| `data.groups[].items[].stackRow.pr.threads[].excerpt` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.threads[].commentCount` | integer, over 0 | yes |  |  |
+| `data.groups[].items[].stackRow.pr.threads[].lastAuthor` | string, or null | yes |  |  |
+| `data.groups[].items[].stackRow.pr.threads[].lastActivityAt` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems` | array of objects | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].key` | string, min length 1 | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].path` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].lineStart` | integer, over 0, or null | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].lineEnd` | integer, over 0, or null | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].priority` | one of `"blocker"`, `"high"`, `"medium"`, `"low"`, `"unknown"` | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].sources` | array of objects, min items 1 | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].sources[].kind` | one of `"own"`, `"thread"`, `"configured"` | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].sources[].name` | string, min length 1 | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].sources[].sourceId` | string, min length 1 |  |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].sources[].threadId` | string |  |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].sources[].url` | string, URL, or null | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].sources[].priority` | one of `"blocker"`, `"high"`, `"medium"`, `"low"`, `"unknown"` |  |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].sources[].excerpt` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].sources[].dismissalKey` | string, min length 1 | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].excerpt` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewItems[].url` | string, URL, or null | yes |  |  |
+| `data.groups[].items[].stackRow.pr.behindBy` | integer, min 0, or null | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewRequests` | array of objects | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewRequests[].name` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewRequests[].isTeam` | boolean | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviewRequests[].avatarUrl` | string, or null | yes |  |  |
+| `data.groups[].items[].stackRow.pr.approvals` | integer, min 0 | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviews` | array of objects | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviews[].reviewer` | string, or null | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviews[].state` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.reviews[].submittedAt` | string, or null | yes |  |  |
+| `data.groups[].items[].stackRow.pr.stage` | one of `"merged"`, `"draft"`, `"conflicts"`, `"behind"`, `"checks-failing"`, `"changes-requested"`, `"unresolved-threads"`, `"checks-pending"`, `"needs-approval"`, `"ready"`, `"unknown"` | yes |  |  |
+| `data.groups[].items[].stackRow.pr.autoRebase` | object |  |  |  |
+| `data.groups[].items[].stackRow.pr.autoRebase.outcome` | one of `"rebased"`, `"failed"` | yes |  |  |
+| `data.groups[].items[].stackRow.pr.autoRebase.at` | number | yes |  |  |
+| `data.groups[].items[].stackRow.pr.autoRebase.message` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.keepMergeable` | boolean |  |  |  |
+| `data.groups[].items[].stackRow.pr.keepMergeableAttempt` | object |  |  |  |
+| `data.groups[].items[].stackRow.pr.keepMergeableAttempt.outcome` | one of `"pushed"`, `"no-change"`, `"failed"`, `"stopped"`, `"timed-out"` | yes |  |  |
+| `data.groups[].items[].stackRow.pr.keepMergeableAttempt.reason` | string, min length 1 |  |  |  |
+| `data.groups[].items[].stackRow.pr.keepMergeableAttempt.at` | number | yes |  |  |
+| `data.groups[].items[].stackRow.pr.isKeepMergeableFixInFlight` | boolean |  |  |  |
+| `data.groups[].items[].stackRow.pr.mergeQueuePosition` | integer, over 0, or null |  |  |  |
+| `data.groups[].items[].stackRow.pr.isMergeQueueHeldForRepairPush` | boolean |  |  |  |
+| `data.groups[].items[].stackRow.pr.mergeQueueFailure` | object |  |  |  |
+| `data.groups[].items[].stackRow.pr.mergeQueueFailure.at` | number | yes |  |  |
+| `data.groups[].items[].stackRow.pr.mergeQueueFailure.message` | string | yes |  |  |
+| `data.groups[].items[].stackRow.pr.stageSinceMs` | number |  |  |  |
+| `data.groups[].items[].stackRow.pr.additions` | integer, min 0 |  |  |  |
+| `data.groups[].items[].stackRow.pr.deletions` | integer, min 0 |  |  |  |
+| `data.groups[].items[].stackRow.parentKey` | string, or null | yes |  | The key of the pull request this one is stacked on; null at the bottom of a stack |
+| `data.groups[].items[].stackRow.depth` | integer, min 0 | yes |  |  |
+| `data.groups[].items[].stackRow.stackSize` | integer, over 0 | yes |  |  |
+| `data.groups[].items[].stackRow.stackHeight` | integer, min 0 | yes |  |  |
+| `data.groups[].items[].mergeBlocker` | string, or null | yes |  | Why Glimmervoid would refuse to merge it now, the same check the server runs before a merge; null when a merge is allowed |
 
 #### `topic`: `providers`
 
@@ -848,29 +649,6 @@ Sent right after hello and again whenever the data changes, checked once a secon
 ## Panel actions
 
 The `request` of an `action` message, by `request.type`. Review actions need `reviews` under the panel `acts`; session actions need `sessions`; `pack-engine-action` needs `engine`. `glimmervoid packs guide --schema actions` prints them as JSON Schema.
-
-### `open-team-review-session`
-
-| Field | Type | Required | Default | Meaning |
-|---|---|---|---|---|
-| `type` | `"open-team-review-session"` | yes |  |  |
-| `key` | string | yes |  |  |
-
-### `team-review-action`
-
-| Field | Type | Required | Default | Meaning |
-|---|---|---|---|---|
-| `type` | `"team-review-action"` | yes |  |  |
-| `key` | string, min length 1 | yes |  |  |
-| `head` | string, matches `^[0-9a-f]{40}$` |  |  |  |
-| `action` | one of `"approve"`, `"approve-only"`, `"comment"`, `"request-changes"`, `"discard"`, `"requeue"`, `"restore"`, `"resolve-thread"` | yes |  |  |
-| `threadId` | string, min length 1, max length 256, matches `^[A-Za-z0-9_=-]+$` |  |  |  |
-| `body` | string | yes |  |  |
-| `comments` | array of objects | yes |  |  |
-| `comments[].path` | string | yes |  |  |
-| `comments[].line` | integer, over 0 | yes |  |  |
-| `comments[].side` | one of `"RIGHT"`, `"LEFT"` |  | `"RIGHT"` |  |
-| `comments[].body` | string | yes |  |  |
 
 ### `my-pr-merge`
 
@@ -1127,11 +905,11 @@ The `pack.json` of [`examples/packs/pr-radar/`](../examples/packs/pr-radar/). Th
   "name": "pr-radar",
   "version": 1,
   "preview": "preview.webp",
-  "description": "A panel of the Reviews queue, your pull requests and the team reviews waiting on you, that opens a review session for a team pull request, plus a My PRs action that prints a review checklist from a script in the pack.",
+  "description": "A panel of your pull requests grouped by what needs you next, plus a My PRs action that prints a review checklist from a script in the pack.",
   "requires": { "programs": ["node"] },
   "ui": {
     "panels": [
-      { "id": "radar", "label": "PR radar", "entry": "panel/index.html", "icon": "icon.svg", "reads": ["reviews", "theme"], "acts": ["reviews"] }
+      { "id": "radar", "label": "PR radar", "entry": "panel/index.html", "icon": "icon.svg", "reads": ["reviews", "theme"] }
     ]
   },
   "prFlows": {

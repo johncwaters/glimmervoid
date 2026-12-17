@@ -678,7 +678,7 @@ export async function verifyStateCoreEdges(page: Page): Promise<StateCoreCheckRe
       optimistic: (_input, apply) => {
         apply(settingsMod.default, (draft) => {
           settingsCoreMod.applyOptimisticSettingsPatch(draft, {
-            teamReview: { enabled: true, skill: 'old-skill' },
+            github: { autoRebaseMyPrs: true, org: 'old-org' },
             workflows: {
               enabled: true,
               rules: [
@@ -688,7 +688,7 @@ export async function verifyStateCoreEdges(page: Page): Promise<StateCoreCheckRe
             },
           });
           settingsCoreMod.applyOptimisticSettingsPatch(draft, {
-            teamReview: { skill: 'new-skill' },
+            github: { org: 'new-org' },
             workflows: { rules: [{ id: 'r1', enabled: true }] },
           });
         });
@@ -697,8 +697,8 @@ export async function verifyStateCoreEdges(page: Page): Promise<StateCoreCheckRe
     });
     const settingsProbe = runSettingsProbe({});
     await flushMicrotasks();
-    const patched = settingsMod.settingsPayloadSnapshot() as { teamReview?: unknown; workflows?: unknown };
-    if (JSON.stringify(patched.teamReview) !== '{"enabled":true,"skill":"new-skill"}') failures.push(`settings: a nested patch lost a sibling key: ${JSON.stringify(patched.teamReview)}`);
+    const patched = settingsMod.settingsPayloadSnapshot() as { github?: unknown; workflows?: unknown };
+    if (JSON.stringify(patched.github) !== '{"autoRebaseMyPrs":true,"org":"new-org"}') failures.push(`settings: a nested patch lost a sibling key: ${JSON.stringify(patched.github)}`);
     const expectedWorkflows = '{"enabled":true,"rules":[{"id":"r1","name":"Rule 1","enabled":true},{"id":"r2","name":"Rule 2","enabled":true}]}';
     if (JSON.stringify(patched.workflows) !== expectedWorkflows) failures.push(`settings: a workflow rule toggle did not merge by id: ${JSON.stringify(patched.workflows)}`);
     refuseSettingsReply({ type: 'error', error: 'state edges probe' } as never);

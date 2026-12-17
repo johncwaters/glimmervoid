@@ -1,7 +1,7 @@
 import { BOARD_PAGE_PANE_QUERY, BoardPageContentHeight, boardPagePath } from '#shared/contracts/whiteboard.ts';
 import type { DisplayElement } from '#shared/contracts/session-displays.ts';
 import { themePageOnLoad } from '../page-frame-theme.ts';
-import { createSandboxedFrame } from '../sandboxed-frame.ts';
+import { createSandboxedFrame } from '../SandboxedFrame.tsx';
 
 type DisplayPage = Extract<DisplayElement, { type: 'page' }>;
 

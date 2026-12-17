@@ -12,7 +12,6 @@ import {
   SETTINGS_INDEX, displayValue, indexSettings, parseSettingsHash, scoreSettingsSearch, settingsGroupOf, settingsOf, wireValue,
 } from '../../shared/settings/registry-core.ts';
 import { UPDATES_ACTIONS_SETTING_ID, UPDATES_SECTION_ID } from '../../public/feature-surfaces-core.ts';
-import { TEAM_REVIEW_SETTINGS_SECTION_ID, TEAM_REVIEW_SETTINGS_SETTING_ID, TEAM_REVIEW_SKILL_SETTING_ID } from '../../public/github/team-review-view-core.ts';
 import { OPTIONAL_FEATURE_SURFACES } from '../../public/feature-surfaces-core.ts';
 import { gatesOnPath, hydrateFromSettings, isSettingShown } from '../../public/settings/settings-view-core.ts';
 import { settableFromDashboard } from '../helpers/settings-allow-list.ts';
@@ -241,8 +240,9 @@ test('the alias and moved-setting tables come from the legacy ids and resolve to
     usage: 'machine-usage',
     lanes: 'lanes-posthog',
     posthog: 'lanes-posthog',
-    'team-review': 'lanes-team-review',
-    reviews: 'lanes-team-review',
+    'team-review': 'lanes-my-prs',
+    reviews: 'lanes-my-prs',
+    'lanes-team-review': 'lanes-my-prs',
     workflows: 'lanes-my-prs',
     'lanes-workflows': 'lanes-my-prs',
     privacy: 'machine-privacy',
@@ -250,9 +250,8 @@ test('the alias and moved-setting tables come from the legacy ids and resolve to
     shortcuts: 'browser-shortcuts',
   });
   assert.deepEqual(SETTINGS_MOVED_SETTINGS, {
-    'browser-appearance': { 'alert-sounds-enabled': 'browser-notifications', 'alert-sound': 'browser-notifications', 'desktop-notifications': 'browser-notifications', 'reviews-turn-limit': 'lanes-team-review' },
+    'browser-appearance': { 'alert-sounds-enabled': 'browser-notifications', 'alert-sound': 'browser-notifications', 'desktop-notifications': 'browser-notifications' },
     'browser-shortcuts': { 'next-attention-key': 'browser-notifications' },
-    'lanes-team-review': { 'team-review-auto-rebase-my-prs': 'lanes-my-prs', 'lanes-fetch-domains': 'machine-privacy' },
     'machine-home': { 'agent-accounts': 'machine-accounts' },
     'machine-safety': { 'branch-gc-delete-unmerged': 'machine-worktrees' },
     'machine-sessions': { 'remote-setup': 'machine-server', 'branch-gc-delete-unmerged': 'machine-worktrees' },
@@ -320,7 +319,7 @@ function controlPlaneSourceFiles(): string[] {
 }
 
 const KNOWN_LINK_IDS: Readonly<Record<string, string>> = Object.freeze({
-  UPDATES_SECTION_ID, UPDATES_ACTIONS_SETTING_ID, TEAM_REVIEW_SETTINGS_SECTION_ID, TEAM_REVIEW_SETTINGS_SETTING_ID, TEAM_REVIEW_SKILL_SETTING_ID,
+  UPDATES_SECTION_ID, UPDATES_ACTIONS_SETTING_ID,
 });
 
 function browserSourceFiles(directory: string): string[] {
@@ -371,7 +370,7 @@ test('every createSettingsLink call and #settings/ literal in public/ names a li
       assert.ok(resolvesToLiveIds(sectionId, settingId), `${relative}: #settings/${match[1]} names a missing id`);
     }
   }
-  assert.ok(linkCount >= 6, `expected the banner, notice and panel links, found ${linkCount}`);
+  assert.ok(linkCount >= 4, `expected the banner, notice and panel links, found ${linkCount}`);
 });
 
 test('the pre-existing deep links from the banner, the notice and the panels still open their settings', () => {
@@ -380,11 +379,8 @@ test('the pre-existing deep links from the banner, the notice and the panels sti
     ['privacy', 'telemetry-enabled', '#settings/machine-privacy/telemetry-enabled'],
     ['machine-usage', 'usage-daily-budget', '#settings/machine-usage/usage-daily-budget'],
     ['lanes-posthog', 'posthog-enabled', '#settings/lanes-posthog/posthog-enabled'],
-    [TEAM_REVIEW_SETTINGS_SECTION_ID, TEAM_REVIEW_SETTINGS_SETTING_ID, '#settings/lanes-team-review/team-review-enabled'],
     ['machine-general', 'repository-roots', '#settings/machine-sessions/repository-roots'],
-    ['browser-appearance', 'reviews-turn-limit', '#settings/lanes-team-review/reviews-turn-limit'],
     ['machine-sessions', 'branch-gc-delete-unmerged', '#settings/machine-worktrees/branch-gc-delete-unmerged'],
-    ['lanes-team-review', 'lanes-fetch-domains', '#settings/machine-privacy/lanes-fetch-domains'],
     ['lanes-unattended', 'sane-yolo', '#settings/machine-safety/sane-yolo'],
     ['machine-guardrails', 'sane-yolo', '#settings/machine-safety/sane-yolo'],
     ['browser-flying-animals', 'flying-animals', '#settings/browser-appearance/flying-animals'],
@@ -487,32 +483,20 @@ test('the agent API row is gone and no section edits a by-rule path', () => {
   }
 });
 
-test('the Team review lane section owns its settings and deep link, with the legacy team and tuning keys left to config.json', () => {
-  const section = sectionById(TEAM_REVIEW_SETTINGS_SECTION_ID);
+test('the My pull requests lane section owns its GitHub and workflow settings and aliases', () => {
+  const section = sectionById('lanes-my-prs');
   assert.equal(section.level, 'lanes');
-  assert.equal(SETTINGS_SECTION_ALIASES['team-review'], TEAM_REVIEW_SETTINGS_SECTION_ID);
+  assert.equal(SETTINGS_SECTION_ALIASES.workflows, 'lanes-my-prs');
+  assert.equal(SETTINGS_SECTION_ALIASES['team-review'], 'lanes-my-prs');
   assert.deepEqual(section.settings.map((setting) => [setting.id, setting.path, setting.control]), [
-    ['team-review-enabled', 'teamReview.enabled', 'toggle'],
     ['github-teams', 'github.teams', 'list'],
-    ['team-review-org', 'teamReview.org', 'text'],
-    ['team-review-skill', 'teamReview.skill', 'text'],
-    ['team-review-sandbox-load-mcp-servers', 'teamReview.sandbox.loadMcpServers', 'toggle'],
-    ['reviews-turn-limit', 'pref:reviewsTurnLimit', 'number'],
+    ['github-org', 'github.org', 'text'],
+    ['github-auto-rebase-my-prs', 'github.autoRebaseMyPrs', 'toggle'],
+    ['workflows-enabled', 'workflows.enabled', 'toggle'],
+    ['workflows-rules', 'status:workflow-rules', 'readonly'],
   ]);
-  assert.deepEqual(sectionById('lanes-my-prs').settings.map((setting) => setting.path), [
-    'teamReview.autoRebaseMyPrs', 'workflows.enabled', 'status:workflow-rules',
-  ]);
-  assert.equal(section.settings.some((setting) => setting.id === TEAM_REVIEW_SETTINGS_SETTING_ID), true);
-  for (const setting of section.settings.filter((entry) => entry.control !== 'readonly' && !entry.path.startsWith('pref:'))) assert.equal(settableFromDashboard(setting.path), true, setting.path);
-  assert.deepEqual(SETTINGS_REGISTRY.fileOnly.filter((setting) => setting.path.startsWith('teamReview.')).map((setting) => setting.path), [
-    'teamReview.reReviewAfterHours',
-    'teamReview.skipIdleAfterDays',
-    'teamReview.extraSkills',
-    'teamReview.reviewer.model',
-    'teamReview.reviewer.effort',
-    'teamReview.stampReviewer.model',
-    'teamReview.stampReviewer.effort',
-  ]);
+  for (const setting of section.settings.filter((entry) => entry.control !== 'readonly')) assert.equal(settableFromDashboard(setting.path), true, setting.path);
+  assert.equal(ALL_ENTRIES.some((setting) => setting.path.startsWith('teamReview.')), false);
 });
 
 test('Flying animals follows Appearance with its single toggle', () => {
@@ -557,8 +541,8 @@ test('visibleWhen gates platform, sandbox, vault, team org, loop guard, and Post
   assert.equal(isSettingShown(settingById('vault-look-in'), { ...defaults, 'vault.manager': '1password' }, linuxNoSandbox), true);
   assert.equal(settingById('vault-source').status, 'vault-connection');
 
-  assert.equal(isSettingShown(settingById('team-review-org'), defaults, linuxNoSandbox), true);
-  assert.equal(isSettingShown(settingById('team-review-org'), { ...defaults, 'github.teams': ['org/team'] }, linuxNoSandbox), false);
+  assert.equal(isSettingShown(settingById('github-org'), defaults, linuxNoSandbox), true);
+  assert.equal(isSettingShown(settingById('github-org'), { ...defaults, 'github.teams': ['org/team'] }, linuxNoSandbox), false);
 
   assert.equal(isSettingShown(settingById('loop-guard-on-stuck'), defaults, linuxNoSandbox), false);
   assert.equal(isSettingShown(settingById('loop-guard-on-stuck'), { ...defaults, 'loopGuard.maxTurnsWithoutProgress': 4 }, linuxNoSandbox), true);

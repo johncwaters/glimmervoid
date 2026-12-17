@@ -1,6 +1,6 @@
 import './pack-views.css';
 import type { PacksStatus } from '#shared/contracts/control/pack-messages.ts';
-import { createSandboxedFrame } from '../sandboxed-frame.ts';
+import { createSandboxedFrame } from '../SandboxedFrame.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { PANEL_HELLO_TIMEOUT_MS, bridgePackFrame } from './pack-bridge-host.ts';
 import type { ViewModule } from '../view-registry-core.ts';

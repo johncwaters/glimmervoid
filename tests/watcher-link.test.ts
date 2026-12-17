@@ -639,7 +639,7 @@ test('a timer tick still searches a watch the watcher does not cover yet, and le
         return { ok: true, items: [], isComplete: true, totalCount: 0, error: '' };
       },
       prsLightByKey: async () => ({ byKey: new Map(), goneKeys: new Set() }),
-      prDetails: unusedRead, reviewThreadsBatch: unusedRead, viewPr: unusedRead, prDiff: unusedRead, prHead: unusedRead,
+      prDetails: unusedRead, reviewThreadsBatch: unusedRead,
       behindCounts: async () => new Map(),
       notificationsSince: async () => ({ kind: 'unchanged' }),
       rateLimitWaitMs: async () => null,
@@ -673,7 +673,7 @@ test('a nudge on one watch of a group searches the whole group, so a PR that mer
         return { ok: true, items, isComplete: true, totalCount: items.length, error: '' };
       },
       prsLightByKey: async () => ({ byKey: new Map([['a/b#7', mergingPr(isMerged ? 'MERGED' : 'OPEN')]]), goneKeys: new Set() }),
-      prDetails: unusedRead, reviewThreadsBatch: unusedRead, viewPr: unusedRead, prDiff: unusedRead, prHead: unusedRead,
+      prDetails: unusedRead, reviewThreadsBatch: unusedRead,
       behindCounts: async () => new Map(),
       notificationsSince: async () => ({ kind: 'unchanged' }),
       rateLimitWaitMs: async () => null,
@@ -709,7 +709,7 @@ test('a PR read once on request stays out of the probe set', async () => {
         detailReads.push('a/b#7');
         return { byKey: new Map(), goneKeys: new Set(['a/b#7']) };
       },
-      reviewThreadsBatch: unusedRead, viewPr: unusedRead, prDiff: unusedRead, prHead: unusedRead,
+      reviewThreadsBatch: unusedRead,
       behindCounts: async () => new Map(),
       notificationsSince: async () => ({ kind: 'unchanged' }),
       rateLimitWaitMs: async () => null,
@@ -1258,6 +1258,10 @@ test('a hosted doorman keeps a tenant with an owner asleep for every request and
   assert.deepEqual(linkedOwners, [owner.workosUserId, owner.workosUserId], 'each open tells the woken tenant its edge-verified owner over the signed link');
   assert.equal((await requestThroughDoorman(doormanPort, { host: tenantHost, method: 'POST', path: OWNER_LINK_PATH, headers: { cookie: edgeCookie }, body: JSON.stringify({ workosUserId: 'user_01STRANGER' }) })).status, 404, 'the public side never reaches the owner link');
   assert.deepEqual((await requestThroughDoorman(doormanPort, { host: tenantHost, path: '/', headers: { cookie: edgeCookie } })).body, 'dashboard');
+  const pageLoadNewDevice = await requestThroughDoorman(doormanPort, { host: tenantHost, path: '/', headers: { cookie: edgeCookie, ...browserHeaders } });
+  assert.deepEqual([pageLoadNewDevice.status, pageLoadNewDevice.headers.location], [303, mintedPath], 'a signed-in page load with no device is paired, not left at Pairing required');
+  assert.equal((await requestThroughDoorman(doormanPort, { host: tenantHost, path: '/', headers: { cookie: `${edgeCookie}; glimmervoid_device=paired.device`, ...browserHeaders } })).body, 'dashboard');
+  assert.equal((await requestThroughDoorman(doormanPort, { host: tenantHost, path: mintedPath, headers: { cookie: edgeCookie, ...browserHeaders } })).body, 'dashboard', 'the pairing link itself reaches the tenant');
   assert.deepEqual(wakeCalls, ['ownedtenant00001']);
 });
 

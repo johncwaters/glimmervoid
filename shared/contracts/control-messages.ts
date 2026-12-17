@@ -17,7 +17,6 @@ import { reviewClientVariants, reviewServerVariants } from './control/review-mes
 export {
   CHANGES_POLL_INTERVAL_MS,
   KeptWorkPath,
-  GithubTeam,
   pullRequestKeyFromReference,
   PlanLimitsVendor,
   ConnectableAgent,
@@ -112,4 +111,3 @@ type OmitKnown<ObjectType, ExcludedKey extends PropertyKey> = {
 export type ClientMessageOf<Type extends ClientMessage['type']> = Extract<ClientMessage, { type: Type }>;
 export type ServerMessageOf<Type extends ServerMessage['type']> = Extract<ServerMessage, { type: Type }>;
 export type UnsentServerMessageOf<Type extends ServerMessage['type']> = OmitKnown<ServerMessageOf<Type>, 'seq'>;
-export type UnsentServerMessage = { [Type in ServerMessage['type']]: UnsentServerMessageOf<Type> }[ServerMessage['type']];

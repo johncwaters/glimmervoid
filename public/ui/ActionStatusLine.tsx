@@ -1,29 +1,107 @@
-import { createEffect } from 'solid-js';
+import { Show, createEffect } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { paintActionStatus } from '../action-status.ts';
+import type { StatusIcon } from '#shared/state-icons.ts';
+import { paintStatusIcon } from '../status-icon.ts';
+
+export type ActionStatusTone = 'busy' | 'ok' | 'error';
+
+export interface ActionStatus {
+  element: HTMLElement;
+  show: (tone: ActionStatusTone, text: string) => void;
+  clear: () => void;
+}
 
 interface ActionStatusLineProps {
-  tone: 'busy' | 'error' | null;
+  tone: ActionStatusTone | null;
   text: string;
   class: string;
 }
 
+const TONE_CLASS: Readonly<Record<ActionStatusTone, string>> = {
+  busy: 'text-text-muted',
+  ok: 'text-state-done',
+  error: 'text-state-failed',
+};
+
+const ICON_BY_TONE: Readonly<Record<ActionStatusTone, StatusIcon>> = {
+  busy: 'working',
+  ok: 'complete',
+  error: 'failed',
+};
+
+function actionStatusParts(element: HTMLElement): { iconElement: HTMLElement; textElement: HTMLElement } {
+  const existingIcon = element.querySelector<HTMLElement>(':scope > .action-status-icon');
+  const existingText = element.querySelector<HTMLElement>(':scope > .action-status-text');
+  if (existingIcon && existingText && element.childNodes.length === 2) {
+    return { iconElement: existingIcon, textElement: existingText };
+  }
+  const iconElement = (<span class="action-status-icon" aria-hidden="true" />) as HTMLSpanElement;
+  const textElement = (<span class="action-status-text" />) as HTMLSpanElement;
+  element.replaceChildren(iconElement, textElement);
+  return { iconElement, textElement };
+}
+
+function clearActionStatusElement(element: HTMLElement): void {
+  element.replaceChildren();
+  delete element.dataset.tone;
+}
+
 export function ActionStatusLine(props: ActionStatusLineProps): JSX.Element {
-  let lineEl: HTMLParagraphElement | undefined;
-  createEffect(
-    () => [props.tone, props.text] as const,
-    ([tone, text]) => {
-      if (lineEl) paintActionStatus(lineEl, tone, text);
-    },
-  );
   return (
     <p
-      ref={(element) => {
-        lineEl = element;
-        element.setAttribute('role', 'status');
-      }}
       class={props.class}
+      role="status"
+      data-tone={props.text && props.tone ? props.tone : undefined}
       hidden={props.text === ''}
-    />
+    >
+      <Show when={props.text}>
+        <Show when={props.tone} fallback={props.text}>
+          {(tone) => {
+            let iconElement!: HTMLSpanElement;
+            createEffect(
+              () => tone(),
+              (currentTone) => { paintStatusIcon(iconElement, ICON_BY_TONE[currentTone]); },
+            );
+            return (
+              <>
+                <span ref={(element) => { iconElement = element; }} class="action-status-icon" aria-hidden="true" />
+                <span class="action-status-text">{props.text}</span>
+              </>
+            );
+          }}
+        </Show>
+      </Show>
+    </p>
   );
+}
+
+export function paintActionStatusElement(element: HTMLElement, tone: ActionStatusTone | null, text: string): void {
+  if (!text) {
+    clearActionStatusElement(element);
+    return;
+  }
+  if (!tone) {
+    clearActionStatusElement(element);
+    element.textContent = text;
+    return;
+  }
+  element.dataset.tone = tone;
+  const { iconElement, textElement } = actionStatusParts(element);
+  paintStatusIcon(iconElement, ICON_BY_TONE[tone]);
+  textElement.textContent = text;
+}
+
+export function createActionStatusElement(className = 'action-status'): ActionStatus {
+  const element = (<p role="status" hidden />) as HTMLParagraphElement;
+  element.className = className;
+  const clear = (): void => {
+    element.hidden = true;
+    clearActionStatusElement(element);
+  };
+  const show = (tone: ActionStatusTone, text: string): void => {
+    element.className = `${className} text-meta ${TONE_CLASS[tone]}`;
+    paintActionStatusElement(element, tone, text);
+    element.hidden = !text;
+  };
+  return { element, show, clear };
 }

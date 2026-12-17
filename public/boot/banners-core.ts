@@ -38,6 +38,7 @@ export interface BannersState {
   starTip: TipNoticeView;
   pushTip: TipNoticeView;
   hasPushTip: boolean;
+  notifyPermissionTip: TipNoticeView;
 }
 
 const EMPTY_TIP: TipNoticeView = {
@@ -71,6 +72,7 @@ export const INITIAL_BANNERS_STATE: BannersState = {
   starTip: EMPTY_TIP,
   pushTip: EMPTY_TIP,
   hasPushTip: false,
+  notifyPermissionTip: EMPTY_TIP,
 };
 
 export const TELEMETRY_NOTICE_TEXT = 'Glimmervoid collects usage data to help us improve it. No prompts or project information are collected.';
@@ -78,6 +80,8 @@ const STAR_TIP_TEXT = 'Enjoying Glimmervoid? A star on GitHub helps others find 
 const STAR_TIP_ACTION_LABEL = 'Star on GitHub';
 const PUSH_TIP_TEXT = 'This phone can notify you when a session needs you, even with Glimmervoid closed.';
 const PUSH_TIP_ACTION_LABEL = 'Set up notifications';
+const NOTIFY_PERMISSION_TIP_TEXT = 'Get a desktop notification when a session needs you and this tab is in the background.';
+const NOTIFY_PERMISSION_TIP_ACTION_LABEL = 'Allow notifications';
 
 function updateIdentity(msg: ServerMessageOf<'update-status'>): string | null {
   const { latestSha, latest } = msg;
@@ -226,4 +230,22 @@ export function showPushTipState(state: BannersState): BannersState {
 export function closePushTipState(state: BannersState): BannersState {
   if (!state.pushTip.shown) return state;
   return { ...state, pushTip: { ...state.pushTip, shown: false } };
+}
+
+export function showNotifyPermissionTipState(state: BannersState): BannersState {
+  return {
+    ...state,
+    notifyPermissionTip: {
+      shown: true,
+      text: NOTIFY_PERMISSION_TIP_TEXT,
+      meta: '',
+      actionLabel: NOTIFY_PERMISSION_TIP_ACTION_LABEL,
+      revision: state.notifyPermissionTip.revision + 1,
+    },
+  };
+}
+
+export function closeNotifyPermissionTipState(state: BannersState): BannersState {
+  if (!state.notifyPermissionTip.shown) return state;
+  return { ...state, notifyPermissionTip: { ...state.notifyPermissionTip, shown: false } };
 }
