@@ -12,7 +12,9 @@ import { createSecretsBroker } from '../server/secrets/secrets-broker.ts';
 import { waitFor } from './helpers/wait-for.ts';
 import { ProjectConfig } from '../shared/contracts/config.ts';
 import { glimmervoidHomeDir } from '../server/core/config-path-core.ts';
-import { RaceJudge } from '../shared/contracts/race.ts';
+import { normalizeConfigFile } from '../server/config/config-file.ts';
+import { moveRacesOffOpenRouter } from '../server/backend/retired-feature-data.ts';
+import { createRaceStore } from '../server/race/race-store.ts';
 import { fakePty } from './helpers/fake-pty.ts';
 import { connectControl, controlDeps, createControlServer } from './helpers/control-harness.ts';
 
@@ -287,20 +289,47 @@ test('a pack server secret card releases the session start, and denying one serv
   }
 });
 
-test('a saved OpenRouter choice loads and starts on the agent default, a Codex one without the conversation it cannot resume, and a race record keeps the model it ran', async () => {
+test('a saved OpenRouter choice is migrated once onto the agent default, and a Codex one drops the conversation it cannot resume', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-retired-provider-'));
   try {
     const saved = { agent: 'claude-code', provider: 'openrouter', model: 'anthropic/claude-sonnet-4.5', options: [{ id: 'effort', value: 'high' }], instructions: '' };
-    const project: ProjectEntry = { ...ProjectConfig.parse({ id: 'retired', name: 'retired', path: directory, agent: 'claude-code', agentSetup: saved }), id: 'retired', name: 'retired', path: directory };
+    const messages: string[] = [];
+    const migrated = normalizeConfigFile({
+      projects: [
+        { id: 'retired', name: 'retired', path: directory, agent: 'claude-code', agentSetup: saved },
+        { id: 'retired-codex', name: 'retired', path: directory, agent: 'codex', agentSetup: { ...saved, agent: 'codex' }, resumeSessionId: '019acb11-1111-7111-8111-111111111111' },
+      ],
+    }, messages);
+    assert.equal(messages.some((message) => message.includes('OpenRouter')), true, messages.join('\n'));
+    const [project, codexProject] = migrated.projects as ProjectEntry[];
     const launchArgs = await spawnedArgs(project, directory);
     assert.equal(launchArgs.includes('--model'), false, launchArgs.join(' '));
     assert.equal(launchArgs.includes('--effort'), false, launchArgs.join(' '));
-    assert.deepEqual(RaceJudge.parse({ setup: saved }).setup, saved);
-    const savedCodex = { ...project, id: 'retired-codex', agent: 'codex', agentSetup: { ...saved, agent: 'codex' }, resumeSessionId: '019acb11-1111-7111-8111-111111111111' };
-    const codexProject: ProjectEntry = { ...ProjectConfig.parse(savedCodex), id: 'retired-codex', name: 'retired', path: directory };
     const codexArgs = await spawnedArgs(codexProject, directory);
     assert.equal(codexArgs.includes('resume'), false, codexArgs.join(' '));
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('a saved race on OpenRouter is migrated once and still loads, its legacy single judge included', async () => {
+  const racesFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-retired-provider-races-'));
+  try {
+    const openRouterSetup = { agent: 'codex', provider: 'openrouter', model: 'openai/gpt-5', options: [{ id: 'effort', value: 'high' }], instructions: '' };
+    const nativeSetup = { agent: 'claude-code', provider: 'native', model: 'claude-opus-5-5', options: [], instructions: '' };
+    fs.writeFileSync(path.join(racesFolder, 'race-1.json'), JSON.stringify({
+      id: 'race-1',
+      spec: { version: 1, title: 'Fix', prompt: 'Fix', repoPath: racesFolder, contestants: [{ id: 'c1', label: 'Codex', setup: openRouterSetup }, { id: 'c2', label: 'Opus', setup: nativeSetup }], judge: { setup: openRouterSetup } },
+      startSha: 'a'.repeat(40),
+      baseBranch: 'main',
+      createdAt: 1761740000000,
+      sessionIdByContestant: {},
+    }));
+    await moveRacesOffOpenRouter(racesFolder);
+    const race = await createRaceStore({ directory: racesFolder, log: { warn: (message: string) => assert.fail(message) } }).read('race-1');
+    assert.deepEqual(race?.spec.contestants.map((contestant) => contestant.setup.model), [null, 'claude-opus-5-5']);
+    assert.equal(race?.spec.judges[0]?.setup.model, null);
+  } finally {
+    fs.rmSync(racesFolder, { recursive: true, force: true });
   }
 });

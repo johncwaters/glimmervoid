@@ -8,8 +8,7 @@ import { BranchGcControlSettings,
 } from './browser-config.ts';
 import { WorkflowsSettingsUpdate } from './workflows.ts';
 import { isLinkUrlSafe } from './watcher-link.ts';
-import { AgentHomeKind, AgentSetup, runsOnRetiredProvider } from './agent-models.ts';
-import { isRecord } from '../coerce.ts';
+import { AgentHomeKind, AgentSetup } from './agent-models.ts';
 import { AGENT_ID_RE, AGENT_ID_SHAPE_MESSAGE } from './agent-cli.ts';
 import { AgentAccountDefaults, AgentAccountId, AgentAccounts, AgentLocalAccountLabels, LaneAccounts } from './agent-accounts.ts';
 import { GitObjectSha, RaceId } from './race.ts';
@@ -83,13 +82,7 @@ export const RESUME_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
 const ResumeSessionId = z.string({ error: 'projects[].resumeSessionId must be a string' })
   .regex(RESUME_ID_RE, { error: 'projects[].resumeSessionId must be a valid conversation id' });
 
-function withoutUnresumableConversation(raw: unknown): unknown {
-  if (!isRecord(raw) || raw.agent !== 'codex' || !runsOnRetiredProvider(raw.agentSetup)) return raw;
-  const { resumeSessionId: _unresumableConversation, ...project } = raw;
-  return project;
-}
-
-export const ProjectConfig = z.preprocess(withoutUnresumableConversation, z.object({
+export const ProjectConfig = z.object({
   id: z.string().optional(),
   name: z.string().optional(),
   customTitle: TaskTitle.optional(),
@@ -113,7 +106,7 @@ export const ProjectConfig = z.preprocess(withoutUnresumableConversation, z.obje
   isDoneMeansOff: z.boolean().optional(),
   snoozeCause: SnoozeCause.nullable().optional().catch(undefined),
   agentDoneLines: z.array(z.unknown()).transform(readablePersistedDoneLines).optional().catch(undefined),
-}).passthrough());
+}).passthrough();
 function keepingUnknownKeys(schema: z.core.$ZodType): z.core.$ZodType {
   if (schema instanceof z.ZodOptional) return z.optional(keepingUnknownKeys(schema.unwrap()));
   if (schema instanceof z.ZodNullable) return z.nullable(keepingUnknownKeys(schema.unwrap()));

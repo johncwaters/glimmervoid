@@ -1,5 +1,4 @@
-import type { CatalogModel, ConfiguredDefault, ModelOption, ModelSelection, RecordedAgentSetup } from './contracts/agent-models.ts';
-import { runsOnRetiredProvider } from './contracts/agent-models.ts';
+import type { CatalogModel, ConfiguredDefault, ModelOption, ModelSelection } from './contracts/agent-models.ts';
 import { isRecord } from './coerce.ts';
 
 export const EFFORT_OPTION_ID = 'effort';
@@ -185,11 +184,6 @@ function launchArgsFor(agent: string, setup: ModelSelection | null): string[] {
   return setup?.agent === agent ? selectionArgs(setup) : [];
 }
 
-function providerRefusalOf(setups: readonly RecordedAgentSetup[]): string | null {
-  const retired = setups.find(runsOnRetiredProvider);
-  return retired ? `${retired.agent} was set to run on OpenRouter, which Glimmervoid no longer offers: pick one of its own models` : null;
-}
-
 function cleanHomeArgs(agent: string, isCleanHome: boolean): string[] {
   if (!isCleanHome || agent !== 'claude-code') return [];
   return ['--setting-sources', 'project,local'];
@@ -202,4 +196,4 @@ function choiceSelection(agent: string, choice: { model?: string | null; effort?
   return { agent, model, options: effort === null ? [] : [{ id: EFFORT_OPTION_ID, value: effort }] };
 }
 
-export { choiceSelection, claudeConfiguredDefault, codexConfiguredDefault, cleanHomeArgs, launchArgsFor, providerRefusalOf, parseAntigravityModels, parseClaudeInitialize, parseCodexModels, selectionArgs, unsafeLaunchValueOf };
+export { choiceSelection, claudeConfiguredDefault, codexConfiguredDefault, cleanHomeArgs, launchArgsFor, parseAntigravityModels, parseClaudeInitialize, parseCodexModels, selectionArgs, unsafeLaunchValueOf };

@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { EFFORT_OPTION_ID, SAFE_LAUNCH_ARGUMENT_PATTERN } from '../agent-models-core.ts';
-import { isRecord } from '../coerce.ts';
 
 export const CATALOG_AGENT_IDS = ['claude-code', 'codex', 'antigravity'] as const;
 export const CatalogAgentId = z.enum(CATALOG_AGENT_IDS);
@@ -32,8 +31,6 @@ export type CatalogModel = z.infer<typeof CatalogModel>;
 export const ConfiguredDefault = z.strictObject({ model: z.string().nullable(), effort: z.string().nullable() });
 export type ConfiguredDefault = z.infer<typeof ConfiguredDefault>;
 
-const RETIRED_PROVIDER = 'openrouter';
-
 export const AgentModels = z.strictObject({
   agent: CatalogAgentId,
   models: z.array(CatalogModel),
@@ -43,33 +40,12 @@ export const AgentModels = z.strictObject({
 });
 export type AgentModels = z.infer<typeof AgentModels>;
 
-function withoutRetiredCatalog(raw: unknown): unknown {
-  if (!isRecord(raw) || !(RETIRED_PROVIDER in raw)) return raw;
-  const { [RETIRED_PROVIDER]: _retiredModels, ...catalog } = raw;
-  return catalog;
-}
-
-export const AgentModelCatalog = z.preprocess(withoutRetiredCatalog, z.strictObject({
+export const AgentModelCatalog = z.strictObject({
   agents: z.array(AgentModels),
-}));
+});
 export type AgentModelCatalog = z.infer<typeof AgentModelCatalog>;
 
 const ModelOptionValue = z.strictObject({ id: z.string().min(1), value: z.string().min(1) });
-
-export function runsOnRetiredProvider(raw: unknown): boolean {
-  return isRecord(raw) && raw.provider === RETIRED_PROVIDER;
-}
-
-function withoutProvider(raw: unknown): unknown {
-  if (!isRecord(raw) || !('provider' in raw)) return raw;
-  const { provider: _provider, ...selection } = raw;
-  return selection;
-}
-
-function withoutRetiredModel(raw: unknown): unknown {
-  if (!isRecord(raw) || !runsOnRetiredProvider(raw)) return withoutProvider(raw);
-  return withoutProvider({ ...raw, model: null, options: [] });
-}
 
 const SelectionFields = z.strictObject({
   agent: z.string().min(1),
@@ -78,18 +54,11 @@ const SelectionFields = z.strictObject({
 });
 const SetupFields = SelectionFields.extend({ instructions: z.string().max(4000) });
 
-export const ModelSelection = z.preprocess(withoutRetiredModel, SelectionFields);
+export const ModelSelection = SelectionFields;
 export type ModelSelection = z.infer<typeof ModelSelection>;
 
-export const AgentSetup = z.preprocess(withoutRetiredModel, SetupFields);
+export const AgentSetup = SetupFields;
 export type AgentSetup = z.infer<typeof AgentSetup>;
-
-function withoutNativeProvider(raw: unknown): unknown {
-  return runsOnRetiredProvider(raw) ? raw : withoutProvider(raw);
-}
-
-export const RecordedAgentSetup = z.preprocess(withoutNativeProvider, SetupFields.extend({ provider: z.literal(RETIRED_PROVIDER).optional() }));
-export type RecordedAgentSetup = z.infer<typeof RecordedAgentSetup>;
 
 export const DEFAULT_MODELS = Object.freeze({
   taskTitleRefiner: 'haiku',
