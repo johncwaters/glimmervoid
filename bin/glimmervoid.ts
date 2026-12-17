@@ -41,7 +41,6 @@ Commands:
   pair                Mint a single-use pairing link for a remote device
   pair --list         List paired devices
   pair --revoke <id>  Revoke a paired device
-  agent setup grok    Install the Grok hook relay, which does nothing outside Glimmervoid
   doorman             Run the doorman, which forwards each tenant's traffic, wakes its server and hosts its watcher
 
 Inside a Glimmervoid session:
@@ -119,10 +118,6 @@ const OWNED_COMMAND_RUNNERS: Record<OwnedCommandName, OwnedCommandRunner> = {
       deviceName: typeof values.name === 'string' ? values.name : null,
     });
   },
-  agent: async () => {
-    const { runAgentSetupCli } = await import('../server/agent-setup-cli.ts');
-    return runAgentSetupCli();
-  },
   settings: async (parsed) => {
     const { runParsedSettingsCli } = await import('../server/settings-cli.ts');
     return runParsedSettingsCli(parsed);
@@ -191,17 +186,7 @@ const SUBCOMMAND_RUNNERS = new Map<string, SubcommandRunner>([
 const AGENT_INSTALL_COMMAND_BY_ID: Readonly<Record<string, string>> = {
   'claude-code': 'npm install -g @anthropic-ai/claude-code',
   codex: 'npm install -g @openai/codex',
-  opencode: 'npm install -g @opencode/cli',
-  pi: 'npm install -g @earendil-works/pi-coding-agent',
 };
-
-const OPENCODE_MINIMUM_MAJOR_VERSION = 2;
-
-function openCodeVersionText(versionOutput: string): string {
-  const majorVersion = Number.parseInt(/(\d+)\.\d+/.exec(versionOutput)?.[1] ?? '', 10);
-  if (majorVersion >= OPENCODE_MINIMUM_MAJOR_VERSION) return versionOutput;
-  return `${versionOutput || 'unknown'}; Glimmervoid needs OpenCode ${OPENCODE_MINIMUM_MAJOR_VERSION} or later: ${AGENT_INSTALL_COMMAND_BY_ID.opencode}`;
-}
 
 function missingAgentText(agentId: string): string {
   const installCommand = AGENT_INSTALL_COMMAND_BY_ID[agentId];
@@ -340,20 +325,6 @@ async function runDoctor(): Promise<boolean> {
       const { label, path: resolvedPath } = describeAgentResolvability(id);
       line(`${id} (${label})`, resolvedPath ?? missingAgentText(id));
     }
-    const { inspectGrokAgentSetup } = await import('../server/agent-setup-cli.ts');
-    const grokSetup = inspectGrokAgentSetup();
-    line('grok hook setup', `${grokSetup.classification}: ${grokSetup.filePath}`);
-    const { default: kimi } = await import('../session/adapters/kimi.ts');
-    const { describeAgentHome } = await import('../session/agent-home.ts');
-    const { KIMI_HOME_PROFILE } = await import('../session/core/agent-home-core.ts');
-    line('kimi home', describeAgentHome(KIMI_HOME_PROFILE, kimi.expectedHooksBlock()));
-    const { default: opencode } = await import('../session/adapters/opencode.ts');
-    const openCodeCommand = opencode.resolveCommand();
-    if (openCodeCommand.path) {
-      const { execFileSync } = await import('../server/child-process-safe.ts');
-      const versionCommand = opencode.buildSpawnCommand({ platform: process.platform, resolved: openCodeCommand, agentArgs: ['--version'] });
-      line('opencode version', openCodeVersionText(execFileSync(versionCommand.file, versionCommand.args, { encoding: 'utf8', timeout: 5000, windowsHide: true }).trim()));
-    }
   } catch (err) {
     line('agents', `probe failed: ${firstLine(errorText(err))}`);
   }
@@ -367,13 +338,11 @@ async function runDoctor(): Promise<boolean> {
   try {
     const { resolvePackageBin, scriptLaunch } = await import('../server/runtime-paths.ts');
     const { execFileSync } = await import('../server/child-process-safe.ts');
-    const { inspectGrokAgentSetup } = await import('../server/agent-setup-cli.ts');
     const binPath = resolvePackageBin('cc-safety-net', 'cc-safety-net');
     line('Sane YOLO', binPath || 'not installed');
     const [saneYoloLauncher, ...saneYoloLaunchArguments] = binPath ? scriptLaunch(binPath, 'cc-safety-net', process.execPath) : [];
     if (saneYoloLauncher) line('cc-safety-net version', execFileSync(saneYoloLauncher, [...saneYoloLaunchArguments, '--version'], { encoding: 'utf8', timeout: 3000 }).trim());
     line('Codex hook trust', 'Sane YOLO is inactive unless Codex trusts the injected hooks.');
-    line('Grok Sane YOLO', inspectGrokAgentSetup().saneYoloReady ? 'installed' : 'inactive; run glimmervoid agent setup grok');
   } catch (err) {
     line('Sane YOLO', `probe failed: ${firstLine(errorText(err))}`);
   }

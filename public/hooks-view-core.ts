@@ -17,7 +17,7 @@ export const DISCARD_TEXT = 'Lose the unsaved changes?';
 export const SHORTCUT_HINT = 'Esc cancels. Ctrl+Enter saves.';
 
 const FILTER_MIN_COUNT = 4;
-export const HOOKS_APPLY_NOTE = 'A change reaches a session at its next start or restart. Claude Code sessions only; Codex and Grok sessions do not read this file.';
+export const HOOKS_APPLY_NOTE = 'A change reaches a session at its next start or restart. Claude Code sessions only; Codex sessions do not read this file.';
 export const BUILTIN_TITLE = "Glimmervoid's own hooks";
 export const BUILTIN_HINT = 'Always present, read-only. Status detection depends on them.';
 

@@ -200,15 +200,6 @@ const OWNED_COMMAND_SPECS = {
       PORT_OPTION,
     ],
   },
-  agent: {
-    name: 'agent',
-    summary: 'Set up an agent CLI to report to Glimmervoid',
-    subcommands: [{
-      name: 'setup',
-      summary: 'Install an agent hook relay',
-      subcommands: [{ name: 'grok', summary: 'Install the Grok hook relay, which does nothing outside Glimmervoid' }],
-    }],
-  },
   settings: {
     name: 'settings',
     summary: 'Read and change config.json from the command line',

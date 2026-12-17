@@ -1,6 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import { BUILTIN_AGENT_IDS, BranchGcFileSettings, configIssueMessage } from '../../shared/contracts/index.ts';
+import { BranchGcFileSettings, configIssueMessage } from '../../shared/contracts/index.ts';
 import { repoParts } from '../../shared/contracts/github-ids.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { isPathInside } from '../../shared/paths.ts';
@@ -512,9 +512,11 @@ function pointAccountsAtMovedFolders(config: GlimmervoidConfig, { movedFrom, mov
   return `[config] Pointed ${movedAccounts.length} agent account${movedAccounts.length === 1 ? '' : 's'} at ${movedTo}, where the login folders moved.`;
 }
 
+const ACP_ERA_BUILTIN_AGENT_IDS: readonly string[] = Object.freeze(['claude-code', 'codex', 'gemini', 'grok', 'kimi', 'qwen', 'copilot', 'opencode', 'pi', 'antigravity', 'goose', 'cursor', 'shell']);
+
 function retiredAcpAgentIdsOf(config: Record<string, unknown>): Set<string> {
   if (!Array.isArray(config.acpAgents)) return new Set();
-  const liveAgentIds = new Set<string>(BUILTIN_AGENT_IDS);
+  const liveAgentIds = new Set<string>(ACP_ERA_BUILTIN_AGENT_IDS);
   if (Array.isArray(config.customAgents)) {
     for (const declaration of config.customAgents) {
       if (isRecord(declaration) && typeof declaration.id === 'string') liveAgentIds.add(declaration.id);

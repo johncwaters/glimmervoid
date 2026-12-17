@@ -89,10 +89,6 @@ function isImageBlock(value: unknown): boolean {
   return imageBlobsIn([value]).length > 0;
 }
 
-function withoutImageBlocks(value: unknown): unknown {
-  return Array.isArray(value) ? value.filter((item) => !isImageBlock(item)) : value;
-}
-
 function traceImagesField(value: unknown, writtenAtMs: number): { images?: TraceImage[] } {
   const images = traceImagesIn(value, writtenAtMs);
   return images.length === 0 ? {} : { images };
@@ -104,4 +100,4 @@ function pastedImagesRecordOf(base: RecordBaseFields, images: readonly TraceImag
   return { ...base, kind: 'attachments', files: images.slice(0, CHAT_SEND_MAX_ATTACHMENTS).map((image) => image.fileName), pastedPrefix: '', fromTranscript: true };
 }
 
-export { imageBlobsIn, imageFileNameOf, isImageBlock, pastedImagesRecordOf, traceImagesField, traceImagesIn, withoutImageBlocks };
+export { imageBlobsIn, imageFileNameOf, isImageBlock, pastedImagesRecordOf, traceImagesField, traceImagesIn };

@@ -64,7 +64,7 @@ export const trailSteps = z.array(z.union([
   openObject({ at: timestamp, note: z.string() }),
 ]));
 
-export const PlanLimitsVendor = z.enum(['claude', 'codex', 'kimi', 'antigravity']);
+export const PlanLimitsVendor = z.enum(['claude', 'codex', 'antigravity']);
 export type PlanLimitsVendor = z.infer<typeof PlanLimitsVendor>;
 export const ConnectableAgent = z.enum(['claude-code', 'codex']);
 export type ConnectableAgent = z.infer<typeof ConnectableAgent>;

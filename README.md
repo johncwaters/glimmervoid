@@ -82,7 +82,7 @@ Cloud is in an invite-only alpha. [Join the waitlist](https://glimmervoid.dev/#c
 
 - **Node.js 24.15 or newer**, only for a source build; the standalone binary carries its own. Distro-packaged Node is usually older; use nvm, NodeSource or the official installer. Coherence, when a repository uses it, runs with the `node` on your PATH.
 - **Windows 11, Linux or macOS.** CI runs the suite on Linux and installs and starts the package on Windows; macOS is tested by hand.
-- **An agent CLI** on PATH: Claude Code, Codex, Kimi Code, OpenCode, pi, Grok or another terminal agent.
+- **An agent CLI** on PATH: Claude Code, Codex, Antigravity CLI, or another terminal agent added through a pack.
 - **git** on PATH, for per-session worktrees.
 
 `glimmervoid doctor` checks all of these.
@@ -94,15 +94,7 @@ Cloud is in an invite-only alpha. [Join the waitlist](https://glimmervoid.dev/#c
 | Claude Code (default) | `claude` | Hooks |
 | Codex CLI | `codex` | Hooks, plus its session log for a plan awaiting approval |
 | Antigravity CLI | `agy` | Hooks from a plugin Glimmervoid writes at each start, plus its title command for a permission dialog |
-| Kimi Code (best effort) | `kimi` | Hooks |
-| OpenCode (best effort) | `opencode` | A plugin Glimmervoid generates for each session |
-| pi (best effort) | `pi` | An extension Glimmervoid generates, which also asks before shell commands and file edits |
-| Gemini CLI (best effort) | `gemini` | Hooks |
-| Qwen Code (best effort) | `qwen` | Hooks |
-| Copilot CLI (best effort) | `copilot` | Hooks |
-| Grok Build (best effort) | `grok` | Hooks, after running `glimmervoid agent setup grok` once |
-| Goose, Cursor CLI (best effort) | `goose`, `agent` | Terminal title only |
-| Any other terminal agent (best effort) | your own | Terminal title only |
+| Any other terminal agent, from a pack (best effort) | your own | Terminal title only |
 
 Claude Code, Codex and Antigravity CLI are first-class: every feature is checked against live recordings of each, so a waiting prompt, a plan, a question, compaction, sub-agents and `/clear` look the same on each card. Antigravity CLI has no compaction to show.
 
@@ -116,7 +108,7 @@ Add another agent with a pack: its `agentClis` section names each agent's `id`, 
 - **Notifications.** Browser notifications when a session needs input, finishes or fails, with your own alert sounds if you like (drop `.ogg`, `.mp3`, `.wav`, `.m4a` or `.webm` files into `~/.glimmervoid/sounds/`). Push notifications on your phone, or Telegram, cover you when no dashboard is open.
 - **Phone layout.** Board, terminal and review screens, attention first, with a terminal that resizes around the keyboard.
 - **Sane YOLO.** It runs in every session and lane whose agent supports it, refusing commands like `git reset --hard` and `git push --force` and reads of credentials such as SSH keys and `.env` files. It catches accidents; it is not a sandbox.
-- **Usage.** Tokens and estimated cost from local Claude Code, Codex, Kimi Code and Grok transcripts, with optional budgets.
+- **Usage.** Tokens and estimated cost from local Claude Code, Codex and Antigravity CLI transcripts, with optional budgets.
 - **Auto-resume.** Sessions live when Glimmervoid stopped come back with their conversation resumed.
 - **Remote access** (opt-in). Reach the dashboard from another device through single-use pairing links.
 - **Radar** (opt-in). Watches PostHog error tracking, pings Telegram on a spike, regression or new issue, and sends an agent to investigate. Optional auto-fix leaves a local branch; a pull request opens only after you approve it.

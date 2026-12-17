@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { z } from 'zod';
 import { isSecretEnvName } from '../../../shared/secret-patterns.ts';
-import { kimiLoginSource } from '../../../shared/kimi-login-core.ts';
 import { ANTIGRAVITY_KEYRING_ENTRY } from './keyring-login-core.ts';
 import type { KeyringEntry } from './keyring-login-core.ts';
 
@@ -9,35 +8,20 @@ const FRAME_LENGTH_BYTES = 4;
 const MAX_FRAME_BYTES = 1024 * 1024;
 const DECIDER_PROTOCOL_VERSION = 1;
 
-type CredentialedAgentId = 'claude-code' | 'codex' | 'kimi';
-
-interface ModelLoginLocation {
-  fileSegments: readonly string[];
-  modelHost: string;
-}
+type CredentialedAgentId = 'claude-code' | 'codex';
 
 interface ModelLoginLayout {
   homeEnvName: string;
   defaultHomeFolderName: string;
   loginEntryName: string;
-  loginOf(loginConfigText: string | null, env: Readonly<Record<string, string | undefined>>): ModelLoginLocation | { refusal: string };
-  loginConfigName: string | null;
   modelHosts: readonly string[];
   credentialClass: string;
   tokenKeyPath: readonly string[];
 }
 
-function kimiLoginLocation(loginConfigText: string | null, env: Readonly<Record<string, string | undefined>>): ModelLoginLocation | { refusal: string } {
-  const login = kimiLoginSource(loginConfigText, env);
-  if ('refusal' in login) return login;
-  if (!URL.canParse(login.baseUrl)) return { refusal: `its Kimi Code base_url ${login.baseUrl} is not a URL` };
-  return { fileSegments: login.tokenFileSegments, modelHost: new URL(login.baseUrl).hostname };
-}
-
 const MODEL_LOGIN_LAYOUTS: Readonly<Record<CredentialedAgentId, ModelLoginLayout>> = Object.freeze({
-  'claude-code': { homeEnvName: 'CLAUDE_CONFIG_DIR', defaultHomeFolderName: '.claude', loginEntryName: '.credentials.json', loginOf: () => ({ fileSegments: ['.credentials.json'], modelHost: 'api.anthropic.com' }), loginConfigName: null, modelHosts: ['api.anthropic.com'], credentialClass: 'claude', tokenKeyPath: ['claudeAiOauth', 'accessToken'] },
-  codex: { homeEnvName: 'CODEX_HOME', defaultHomeFolderName: '.codex', loginEntryName: 'auth.json', loginOf: () => ({ fileSegments: ['auth.json'], modelHost: 'chatgpt.com' }), loginConfigName: null, modelHosts: ['chatgpt.com'], credentialClass: 'codex', tokenKeyPath: ['tokens', 'access_token'] },
-  kimi: { homeEnvName: 'KIMI_CODE_HOME', defaultHomeFolderName: '.kimi-code', loginEntryName: 'credentials', loginOf: kimiLoginLocation, loginConfigName: 'config.toml', modelHosts: ['api.kimi.com', 'api.kimi.ai'], credentialClass: 'kimi', tokenKeyPath: ['access_token'] },
+  'claude-code': { homeEnvName: 'CLAUDE_CONFIG_DIR', defaultHomeFolderName: '.claude', loginEntryName: '.credentials.json', modelHosts: ['api.anthropic.com'], credentialClass: 'claude', tokenKeyPath: ['claudeAiOauth', 'accessToken'] },
+  codex: { homeEnvName: 'CODEX_HOME', defaultHomeFolderName: '.codex', loginEntryName: 'auth.json', modelHosts: ['chatgpt.com'], credentialClass: 'codex', tokenKeyPath: ['tokens', 'access_token'] },
 });
 
 interface KeyringModelLogin {
@@ -116,19 +100,10 @@ function modelLoginHomeFor(layout: ModelLoginLayout, env: Readonly<Record<string
   return configuredHome ? configuredHome : path.join(homeDir, layout.defaultHomeFolderName);
 }
 
-function modelLoginConfigFileFor(agent: string, env: Readonly<Record<string, string | undefined>>, homeDir: string, accountFolder: string | null = null): string | null {
+function modelLoginFileFor(agent: string, env: Readonly<Record<string, string | undefined>>, homeDir: string, accountFolder: string | null): string | null {
   const layout = modelLoginLayoutFor(agent);
-  if (layout === null || layout.loginConfigName === null) return null;
-  return path.join(modelLoginHomeFor(layout, env, homeDir, accountFolder), layout.loginConfigName);
-}
-
-function modelLoginFileFor(agent: string, env: Readonly<Record<string, string | undefined>>, homeDir: string, accountFolder: string | null, loginConfigText: string | null, sessionEnv: Readonly<Record<string, string | undefined>> = env): { loginFile: string | null } | { refusal: string } {
-  const layout = modelLoginLayoutFor(agent);
-  if (layout === null) return { loginFile: null };
-  const location = layout.loginOf(loginConfigText, sessionEnv);
-  if ('refusal' in location) return location;
-  if (!layout.modelHosts.includes(location.modelHost)) return { refusal: `the ${agent} login talks to ${location.modelHost}, and the sandbox places a login only on ${layout.modelHosts.join(' and ')}` };
-  return { loginFile: path.join(modelLoginHomeFor(layout, env, homeDir, accountFolder), ...location.fileSegments) };
+  if (layout === null) return null;
+  return path.join(modelLoginHomeFor(layout, env, homeDir, accountFolder), layout.loginEntryName);
 }
 
 function modelLoginHomeOf(agent: string, env: Readonly<Record<string, string | undefined>>, homeDir: string, accountFolder: string | null = null): string | null {
@@ -262,5 +237,5 @@ function verdictFor(request: ProxyRequest, tokens: LoginTokens): object {
   return { ...allow, cred: credential.credentialClass, credential: credential.token };
 }
 
-export { CREDENTIALED_HOSTS, bearerOf, createFrameReader, isKeyringLoginAgent, keyringEntryFor, modelHostsOf, withoutInheritedCredentials, credentialSourceFor, encodeFrame, everyModelLoginEntry, helloReply, modelLoginHomeOf, sessionAgentHomeOf, modelLoginConfigFileFor, modelLoginFileFor, modelTokenFrom, verdictFor };
+export { CREDENTIALED_HOSTS, bearerOf, createFrameReader, isKeyringLoginAgent, keyringEntryFor, modelHostsOf, withoutInheritedCredentials, credentialSourceFor, encodeFrame, everyModelLoginEntry, helloReply, modelLoginHomeOf, sessionAgentHomeOf, modelLoginFileFor, modelTokenFrom, verdictFor };
 export type { ProxyFrame, ProxyRequest };

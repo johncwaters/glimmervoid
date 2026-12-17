@@ -56,7 +56,6 @@ Commands:
   pair                Mint a single-use pairing link for a remote device
   pair --list         List paired devices
   pair --revoke <id>  Revoke a paired device
-  agent setup grok    Install the Grok hook relay, which does nothing outside Glimmervoid
   doorman             Run the doorman, which forwards each tenant's traffic, wakes its server and hosts its watcher
 
 Inside a Glimmervoid session:

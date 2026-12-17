@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CLAUDE_HOME_PROFILE, CODEX_HOME_PROFILE, GROK_HOME_PROFILE, KIMI_HOME_PROFILE } from '../session/core/agent-home-core.ts';
+import { CLAUDE_HOME_PROFILE, CODEX_HOME_PROFILE } from '../session/core/agent-home-core.ts';
 import { holdPreparedAgentHome, prepareAccountHome, releaseAgentHome, removeEveryPrivateAgentHome, sessionAgentHomePath } from '../session/agent-home.ts';
 
 function writeJson(filePath: string, value: unknown): void {
@@ -47,20 +47,6 @@ test('a claude account home shares the real setup, keeps its own login, policy a
   assert.deepEqual(readJson(path.join(accountFolder, 'policy-limits.json')), { team: true });
   assert.deepEqual(readJson(path.join(realHome, 'policy-limits.json')), { personal: true });
   assert.deepEqual(readJson(path.join(accountFolder, '.claude.json')), { oauthAccount: { org: 'team' }, userID: 'team-user', cachedGrowthBookFeatures: { team: true }, mcpServers: { posthog: { url: 'p' } }, hasCompletedOnboarding: true, lastOnboardingVersion: '2.1.0', theme: 'dark', diffSidebarOpen: false });
-});
-
-test('a grok account home takes the real user settings and keeps its own api key and endpoint', async () => {
-  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-account-'));
-  const realHome = path.join(homeDir, '.grok');
-  const accountFolder = path.join(homeDir, 'accounts', 'grok-team');
-  fs.mkdirSync(realHome, { recursive: true });
-  fs.mkdirSync(accountFolder, { recursive: true });
-  writeJson(path.join(realHome, 'user-settings.json'), { apiKey: 'personal-key', baseURL: 'https://api.x.ai/v1', defaultModel: 'grok-4-latest', mcpServers: { posthog: { url: 'p' } } });
-  writeJson(path.join(accountFolder, 'user-settings.json'), { apiKey: 'team-key', baseURL: 'https://openrouter.ai/api/v1', defaultModel: 'stale' });
-
-  await prepareAccountHome(GROK_HOME_PROFILE, { env: { HOME: homeDir }, accountFolder, homeDir });
-
-  assert.deepEqual(readJson(path.join(accountFolder, 'user-settings.json')), { apiKey: 'team-key', baseURL: 'https://openrouter.ai/api/v1', defaultModel: 'grok-4-latest', mcpServers: { posthog: { url: 'p' } } });
 });
 
 test('a claude account home keeps its own onboarding when the machine config has none', async () => {
@@ -108,42 +94,6 @@ test('a codex account home links the real setup and keeps its own login', async 
   assert.deepEqual(readJson(path.join(accountFolder, 'auth.json')), { second: true });
 });
 
-test('a kimi account home links the real sessions and device id and keeps its own credentials, region and login slot', async () => {
-  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-account-'));
-  const realHome = path.join(homeDir, '.kimi-code');
-  const accountFolder = path.join(homeDir, 'accounts', 'kimi-two');
-  fs.mkdirSync(path.join(realHome, 'sessions'), { recursive: true });
-  fs.mkdirSync(path.join(realHome, 'credentials'), { recursive: true });
-  fs.mkdirSync(path.join(accountFolder, 'credentials'), { recursive: true });
-  fs.writeFileSync(path.join(realHome, 'config.toml'), 'default_model = "k2"\n\n[providers."managed:kimi-code".oauth]\nkey = "oauth/kimi-code-env-global"\noauth_host = "https://auth.kimi.ai"\n');
-  fs.writeFileSync(path.join(accountFolder, 'config.toml'), 'default_model = "mine"\n\n[providers."managed:kimi-code".oauth]\nkey = "oauth/kimi-code"\noauth_host = "https://auth.kimi.com"\n');
-  fs.writeFileSync(path.join(realHome, 'device_id'), 'machine\n');
-  fs.writeFileSync(path.join(realHome, 'region'), 'global\n');
-  writeJson(path.join(realHome, 'credentials', 'kimi-code.json'), { personal: true });
-  writeJson(path.join(accountFolder, 'credentials', 'kimi-code.json'), { second: true });
-
-  const prepared = await prepareAccountHome(KIMI_HOME_PROFILE, { env: { HOME: homeDir }, accountFolder, homeDir });
-
-  assert.deepEqual(prepared, { home: accountFolder });
-  assert.equal(fs.readlinkSync(path.join(accountFolder, 'sessions')), path.join(realHome, 'sessions'));
-  assert.equal(fs.readlinkSync(path.join(accountFolder, 'device_id')), path.join(realHome, 'device_id'));
-  assert.equal(fs.existsSync(path.join(accountFolder, 'region')), false);
-  assert.equal(fs.lstatSync(path.join(accountFolder, 'credentials')).isSymbolicLink(), false);
-  assert.deepEqual(readJson(path.join(accountFolder, 'credentials', 'kimi-code.json')), { second: true });
-  const holdSessionConfig = () => {
-    assert.deepEqual(holdPreparedAgentHome(KIMI_HOME_PROFILE, { HOME: homeDir, KIMI_CODE_HOME: realHome }, () => '', { isClean: false, accountFolder }), { home: accountFolder });
-    const sessionConfig = fs.readFileSync(path.join(accountFolder, 'config.toml'), 'utf8');
-    releaseAgentHome(accountFolder);
-    return sessionConfig;
-  };
-  const firstSessionConfig = holdSessionConfig();
-  assert.match(firstSessionConfig, /default_model = "k2"/);
-  assert.match(firstSessionConfig, /key = "oauth\/kimi-code"\noauth_host = "https:\/\/auth\.kimi\.com"/);
-  assert.doesNotMatch(firstSessionConfig, /kimi-code-env-global/);
-  assert.equal(fs.existsSync(path.join(accountFolder, 'config.toml')), false);
-  assert.equal(holdSessionConfig(), firstSessionConfig);
-});
-
 test('a claude account home refuses a missing account folder and the machine home under any spelling', async () => {
   const { homeDir, realHome } = claudeAccountScratch();
   const env = { HOME: homeDir };
@@ -189,15 +139,12 @@ test('a sandboxed session home holds a placeholder login and never the real toke
   const realToken = 'real-secret-token';
   const realJwt = ['eyJhbGciOiJSUzI1NiJ9', Buffer.from(JSON.stringify({ sub: 'person', exp: 1 })).toString('base64url'), realToken].join('.');
   const codexHome = path.join(homeDir, '.codex');
-  const kimiHome = path.join(homeDir, '.kimi-code');
   const accountFolder = path.join(homeDir, 'accounts', 'team');
   fs.mkdirSync(path.join(codexHome, 'sessions'), { recursive: true });
-  fs.mkdirSync(path.join(kimiHome, 'credentials'), { recursive: true });
   fs.mkdirSync(accountFolder, { recursive: true });
   writeJson(path.join(codexHome, 'auth.json'), { auth_mode: 'chatgpt', OPENAI_API_KEY: realToken, tokens: { id_token: realJwt, access_token: realJwt, refresh_token: realToken, account_id: 'personal' } });
   writeJson(path.join(accountFolder, 'auth.json'), { auth_mode: 'chatgpt', tokens: { id_token: realJwt, access_token: realJwt, refresh_token: realToken, account_id: 'team' } });
-  writeJson(path.join(kimiHome, 'credentials', 'kimi-code.json'), { access_token: realToken, refresh_token: realToken, expires_at: 1, token_type: 'Bearer' });
-  const env = { HOME: homeDir, GLIMMERVOID_HOME: path.join(homeDir, '.glimmervoid'), CODEX_HOME: codexHome, KIMI_CODE_HOME: kimiHome };
+  const env = { HOME: homeDir, GLIMMERVOID_HOME: path.join(homeDir, '.glimmervoid'), CODEX_HOME: codexHome };
   const placeholderLoginOf = (profile: typeof CODEX_HOME_PROFILE, loginSegments: string[], accountFolderOrNull: string | null) => {
     const prepared = holdPreparedAgentHome(profile, env, () => '', { isClean: false, accountFolder: accountFolderOrNull, isSandboxed: true });
     assert.ok('home' in prepared);
@@ -211,7 +158,6 @@ test('a sandboxed session home holds a placeholder login and never the real toke
 
   assert.equal(placeholderLoginOf(CODEX_HOME_PROFILE, ['auth.json'], null).tokens.account_id, 'personal');
   assert.equal(placeholderLoginOf(CODEX_HOME_PROFILE, ['auth.json'], accountFolder).tokens.account_id, 'team');
-  assert.equal(placeholderLoginOf(KIMI_HOME_PROFILE, ['credentials', 'kimi-code.json'], null).token_type, 'Bearer');
   writeJson(path.join(codexHome, 'auth.json'), { auth_mode: 'apikey', OPENAI_API_KEY: realToken, tokens: null });
   const apiKeyLaunch = holdPreparedAgentHome(CODEX_HOME_PROFILE, env, () => '', { isClean: false, isSandboxed: true });
   assert.ok('refusal' in apiKeyLaunch && !apiKeyLaunch.refusal.includes(realToken));

@@ -141,7 +141,7 @@ const PackSkillFolder = PackFilePath.refine((skillFolder) => SKILL_NAME_PATTERN.
 
 export const PackAgent = z.strictObject({
   context: PackFilePath.optional().describe('A file in the pack that every session\'s first prompt names, so the agent reads it when the task touches what it covers; the operator reads it word for word before approving'),
-  skills: z.array(PackSkillFolder).max(PACK_AGENT_SKILLS_MAX).default([]).describe('Skill folders in the pack, each holding a SKILL.md; every session gets them, as /<pack>:<folder name> on Claude Code and <pack>-<folder name> on Codex and Kimi Code'),
+  skills: z.array(PackSkillFolder).max(PACK_AGENT_SKILLS_MAX).default([]).describe('Skill folders in the pack, each holding a SKILL.md; every session gets them, as /<pack>:<folder name> on Claude Code and <pack>-<folder name> on Codex'),
 }).superRefine((section, context) => {
   const seenNames = new Set<string>();
   section.skills.forEach((skillFolder, index) => {
@@ -174,7 +174,7 @@ export const PackMcpServer = z.strictObject({
     .refine((url) => !/[${}]/.test(url), { error: 'a server url holds no $, { or }, since agents expand ${VAR} and {env:VAR} in it' })
     .meta({ pattern: PACK_MCP_URL_PATTERN, description: 'The streamable HTTP MCP endpoint; with no secret the agent signs in through its own MCP OAuth login' }),
   secret: SecretName.refine((name) => !isPackVaultName(name), { error: 'a GLIMMERVOID_PACK_ secret belongs to pack settings' }).optional()
-    .describe('A bearer token sent to this server: glimmervoid reads the name from the vault at session start once the operator allows it for the project, and passes it by environment variable, never argv; while it is denied or cannot be read, a Gemini CLI or Kimi Code session fails its sign-in and any other session leaves the server out'),
+    .describe('A bearer token sent to this server: glimmervoid reads the name from the vault at session start once the operator allows it for the project, and passes it by environment variable, never argv; while it is denied or cannot be read, a session leaves the server out'),
 });
 export type PackMcpServer = z.infer<typeof PackMcpServer>;
 export type PackMcpLaunch = { servers: PackMcpServer[]; env: Record<string, string> };
@@ -195,7 +195,7 @@ export const PACK_DIR_PLACEHOLDER = '{packDir}';
 const PACK_HOOKS_MAX = 16;
 const PACK_HOOK_TIMEOUT_SECONDS_MAX = 60;
 
-export const PACK_HOOK_AGENTS = ['claude', 'codex', 'kimi', 'antigravity', 'opencode', 'pi'] as const;
+export const PACK_HOOK_AGENTS = ['claude', 'codex', 'antigravity'] as const;
 export type PackHookAgent = (typeof PACK_HOOK_AGENTS)[number];
 export const PACK_HOOK_AGENTS_TEXT = PACK_HOOK_AGENTS.join(', ');
 export const PACK_HOOK_INPUT_TEXT = `one JSON object on stdin: {"version":1,"event":"beforeTool","agent":"${PACK_HOOK_AGENTS.join('|')}","sessionId","cwd","tool":{"kind":"edit|shell|other","name","command","filePaths","input"}}`;

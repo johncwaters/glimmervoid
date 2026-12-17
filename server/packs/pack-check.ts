@@ -27,7 +27,7 @@ function agentReportLines(pack: PackOnDisk): string[] {
   const { context, skills } = pack.agent.value;
   return [
     ...(context === undefined ? [] : [`agent context ${context}, named on every session's first prompt`]),
-    ...skills.map((skillFolder) => `agent skill ${skillFolder}, /${pack.header.name}:${packSkillNameOf(skillFolder)} on Claude Code and ${pack.header.name}-${packSkillNameOf(skillFolder)} on Codex and Kimi Code`),
+    ...skills.map((skillFolder) => `agent skill ${skillFolder}, /${pack.header.name}:${packSkillNameOf(skillFolder)} on Claude Code and ${pack.header.name}-${packSkillNameOf(skillFolder)} on Codex`),
   ];
 }
 

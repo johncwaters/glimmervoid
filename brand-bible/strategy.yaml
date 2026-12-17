@@ -8,7 +8,7 @@ values:
   - name: Restraint
     definition: One accent and one typeface carry the whole interface; the terminal output is the product and the chrome recedes.
 positioning:
-  audience: A single power user running many coding agents (Claude Code, Codex and Kimi Code as equals, Grok best effort) on Windows, macOS or a Linux server, often late and often tired.
+  audience: A single power user running many coding agents (Claude Code, Codex and Antigravity CLI as equals, any other agent CLI through a pack) on Windows, macOS or a Linux server, often late and often tired.
   offer: A local background process that spawns and supervises agent sessions in their own git worktrees, streams their terminals to a browser dashboard, and notifies through the browser and Telegram.
   differentiator: An orchestrator, not a harness or a terminal multiplexer. It runs the agent CLIs unmodified, derives status from hooks rather than screen scraping, and brings forward only the session that needs the operator.
 audiences:

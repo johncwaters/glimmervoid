@@ -15,7 +15,7 @@ import type { PrepareSandbox, SandboxLaunchFacts } from '../../session/sessions.
 import type { SpawnEnv } from '../../session/core/spawn-env.ts';
 import type { CredentialProxyRoute, GitRepositoryLayout, SealedHomeLink } from './core/sandbox-policy-core.ts';
 import { SHORT_SOCKET_FOLDER_PREFIX, buildSrtSettings, ingressSocketPathIn, proxyTrustEnv, proxyTrustFilesIn, sandboxedCommand, seatbeltCommand, srtSettingsPathIn } from './core/sandbox-policy-core.ts';
-import { CREDENTIALED_HOSTS, everyModelLoginEntry, isKeyringLoginAgent, modelHostsOf, withoutInheritedCredentials, modelLoginConfigFileFor, modelLoginFileFor, modelLoginHomeOf, sessionAgentHomeOf } from './core/credential-decider-core.ts';
+import { CREDENTIALED_HOSTS, everyModelLoginEntry, isKeyringLoginAgent, modelHostsOf, withoutInheritedCredentials, modelLoginFileFor, modelLoginHomeOf, sessionAgentHomeOf } from './core/credential-decider-core.ts';
 import { PLACEHOLDER_TOKEN, placeholderEnv } from '../../session/core/agent-home-core.ts';
 import { withoutGlimmervoidSecrets } from '../../session/core/spawn-env.ts';
 import { clock } from '../../shared/clock.ts';
@@ -137,11 +137,7 @@ async function holdCredentialProxy(dependencies: SessionSandboxDependencies, fac
   if (busRefusal !== null) return { refusal: `A sandboxed ${facts.agent} session cannot start: ${busRefusal.refusal}.` };
   const keyringLogin = await placeKeyringLogin(dependencies, facts);
   if ('refusal' in keyringLogin) return { refusal: `A sandboxed ${facts.agent} session cannot start: ${keyringLogin.refusal}.` };
-  const loginConfigFile = modelLoginConfigFileFor(facts.agent, process.env, os.homedir(), facts.accountFolder);
-  const loginConfigText = loginConfigFile === null ? null : await fsp.readFile(loginConfigFile, 'utf8').catch(() => null);
-  const login = modelLoginFileFor(facts.agent, process.env, os.homedir(), facts.accountFolder, loginConfigText, facts.env);
-  if ('refusal' in login) return { refusal: `A sandboxed ${facts.agent} session cannot start: ${login.refusal}.` };
-  const loginFile = await realPathOrSame(login.loginFile);
+  const loginFile = await realPathOrSame(modelLoginFileFor(facts.agent, process.env, os.homedir(), facts.accountFolder));
   const acquisition = await dependencies.credentialProxies.acquire({ agent: facts.agent, loginFile });
   if (!acquisition.ok) return { refusal: acquisition.reason };
   const loginExpectation = keyringLogin.placedBearer === null ? null : dependencies.credentialProxies.expectPlaceholder(keyringLogin.placedBearer);

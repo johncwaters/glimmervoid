@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { CHAT_SEND_MAX_ATTACHMENTS, UploadFileName, UsageLimit } from './session.ts';
 
 export const MAX_RAW_LINE_CHARS = 4000;
-export const CONVERSATION_EVENTS_HOOK_EVENT = 'ConversationEvents';
 export const MAX_RECORD_IMAGES = 8;
 
 export const MAX_ANSWERED_QUESTIONS = 8;

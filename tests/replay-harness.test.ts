@@ -6,7 +6,6 @@ import path from 'node:path';
 
 import { parseRecording, replayDetection, summarize } from '../detection/replay.ts';
 import claudeCode from '../session/adapters/claude-code.ts';
-import kimi from '../session/adapters/kimi.ts';
 import { setCustomAgents } from '../session/adapters/index.ts';
 import { AgentCliDeclaration } from '../shared/contracts/agent-cli.ts';
 import { Session } from '../session/sessions.ts';
@@ -155,25 +154,6 @@ test('the same codex recording read with the Claude title glyphs loses the title
   assert.deepEqual([...kinds(asClaude)], ['working']);
 });
 
-test('grok fixture replays the live approval race from title WAITING to hook COMPLETE', async () => {
-  const { version, agent, records } = load('v2-grok-approval-turn.jsonl');
-  assert.equal(version, 2);
-  assert.equal(agent, 'grok');
-  const { signals } = await replayDetection(records, { ...FAST, agent });
-  const order = signals.map((signal) => signal.signal);
-  assert.ok(order.includes('resume'), 'UserPromptSubmit opens the work cycle');
-  const awaitingAt = order.indexOf('awaiting-input');
-  const readyAt = order.lastIndexOf('ready');
-  assert.ok(awaitingAt >= 0, 'the approval reaches the card');
-  assert.ok(readyAt > awaitingAt, 'Stop(end_turn) completes after approval');
-  assert.equal(signals[awaitingAt].source, 'title');
-  const authoritativeAwaiting = signals.find((signal, index) =>
-    index > awaitingAt && signal.signal === 'awaiting-input' && signal.source === 'hook');
-  assert.ok(authoritativeAwaiting, 'the hook supersedes the duplicate title signal');
-  assert.equal(authoritativeAwaiting.confidence, 'high');
-  assert.equal(signals[readyAt].source, 'hook');
-});
-
 test('a config-declared custom agent replays title-only: working, then ready, never awaiting-input', async () => {
   const { version, agent, records } = load('v2-custom-title-only.jsonl');
   assert.equal(version, 2);
@@ -232,60 +212,6 @@ for (const fixture of ['v2-mid-turn-compaction-interrupt.jsonl', 'v2-mid-turn-co
     const outcome = replayThroughSession(fixture, t);
     assert.deepEqual(outcome.transitions, [STATES.RUNNING, STATES.COMPLETE]);
     assert.deepEqual(outcome.notifications, ['complete']);
-  });
-}
-
-for (const fixture of ['v2-kimi-approval-turn.jsonl', 'v2-kimi-ask-question.jsonl']) {
-  test(`kimi fixture ${fixture}: the prompt reaches the card as awaiting-input before the Stop completes the turn`, async () => {
-    const { version, agent, records } = load(fixture);
-    assert.equal(version, 2);
-    assert.equal(agent, 'kimi');
-    const { signals } = await replayDetection(records, { ...FAST, agent });
-    const order = signals.map((signal) => signal.signal);
-    const awaitingAt = order.indexOf('awaiting-input');
-    assert.ok(awaitingAt >= 0, 'the prompt reaches the card');
-    assert.ok(order.lastIndexOf('ready') > awaitingAt, 'the Stop completes after the prompt is answered');
-  });
-}
-
-test('kimi subagent fixture: the subagent Stop inside the open Agent call is dropped and only the main Stop completes the card', (t) => {
-  const { agent, records } = load('v2-kimi-subagent.jsonl');
-  assert.equal(agent, 'kimi');
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const session = new Session({ id: 'fixture-kimi-subagent', name: 'kimi', path: process.cwd(), agent: 'kimi', statusConflictMs: 20, statusDedupMs: 10 });
-  t.after(() => session.destroy());
-  session.state = STATES.IDLE;
-  const hookStops = records.filter((record) => record.type === 'hook' && record.event === 'stop');
-  assert.equal(hookStops.length, 2, 'the recording holds the subagent Stop and the main Stop');
-  const completedAfterStop: number[] = [];
-  let stopsSeen = 0;
-  session.on('state-change', ({ to }) => { if (to === STATES.COMPLETE) completedAfterStop.push(stopsSeen); });
-  for (const record of records) {
-    if (record.type !== 'hook' || !record.event) continue;
-    const payload = kimi.mapHookPayload(record.event, record.payload ?? {});
-    const signal = kimi.hooks.mapSignal(record.event, payload);
-    if (record.event === 'stop') stopsSeen++;
-    if (!signal) continue;
-    session.ingestHookSignal({ signal, source: 'hook', event: record.event, payload, ts: Date.now() });
-    t.mock.timers.tick(15000);
-  }
-  assert.deepEqual(completedAfterStop, [2]);
-});
-
-for (const endingEvent of ['Interrupt', 'StopFailure']) {
-  test(`kimi ${endingEvent} under an open Agent call still completes the card`, (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-    const session = new Session({ id: `kimi-${endingEvent}`, name: 'kimi', path: process.cwd(), agent: 'kimi', statusConflictMs: 20, statusDedupMs: 10 });
-    t.after(() => session.destroy());
-    session.state = STATES.IDLE;
-    const agentCall = { tool_name: 'Agent', tool_call_id: 'tool_1' };
-    for (const [event, payload] of [['UserPromptSubmit', {}], ['PreToolUse', agentCall], [endingEvent, {}], ['PostToolUse', agentCall]] as const) {
-      const mappedPayload = kimi.mapHookPayload(event, { ...payload });
-      const signal = kimi.hooks.mapSignal(event, mappedPayload);
-      if (signal) session.ingestHookSignal({ signal, source: 'hook', event, payload: mappedPayload, ts: Date.now() });
-      t.mock.timers.tick(15000);
-    }
-    assert.equal(session.state, STATES.COMPLETE);
   });
 }
 

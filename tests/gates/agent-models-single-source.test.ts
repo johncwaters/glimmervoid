@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { trackedFiles } from '../helpers/tracked-files.ts';
 
-import { claudeConfiguredDefault, codexConfiguredDefault, parseAntigravityModels, parseClaudeInitialize, parseCodexModels, parseKimiModels, selectionArgs } from '../../shared/agent-models-core.ts';
+import { claudeConfiguredDefault, codexConfiguredDefault, parseAntigravityModels, parseClaudeInitialize, parseCodexModels, selectionArgs } from '../../shared/agent-models-core.ts';
 import { CATALOG_AGENT_IDS, EFFORT_OPTION_ID } from '../../shared/contracts/agent-models.ts';
 import type { ModelSelection } from '../../shared/contracts/agent-models.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
@@ -52,8 +52,7 @@ test('every catalog agent is a real adapter whose launch carries the picked mode
 test('live-captured agent model lists parse into models with effort choices', () => {
   const claudeModels = parseClaudeInitialize(fs.readFileSync(path.join(FIXTURES, 'claude-initialize.jsonl'), 'utf8')) ?? [];
   const codexModels = parseCodexModels(fs.readFileSync(path.join(FIXTURES, 'codex-debug-models.json'), 'utf8')) ?? [];
-  const kimiModels = parseKimiModels(fs.readFileSync(path.join(FIXTURES, 'kimi-config.toml'), 'utf8')) ?? [];
-  for (const [agent, models] of Object.entries({ claudeModels, codexModels, kimiModels })) {
+  for (const [agent, models] of Object.entries({ claudeModels, codexModels })) {
     assert.ok(models.length > 0, agent);
     assert.equal(models.filter((model) => model.isDefault).length, 1, `${agent} has one default`);
   }

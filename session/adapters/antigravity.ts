@@ -183,10 +183,6 @@ function prepareHome(
   return { home: pluginFolder, homeEnvValue: `http://127.0.0.1:${listenerPort}/mcp`, args: ["--settings", sessionSettings, ...packSkillWorkspaces.flatMap((workspace) => ["--add-dir", workspace])], env: homeEnv };
 }
 
-function prepareScratchHome(): { refusal: string } {
-  return { refusal: CLEAN_HOME_REFUSAL };
-}
-
 function releaseHome(): void {}
 
 const { resolveCommand, buildSpawnCommand, buildEnv } = pathCommandLaunch(COMMAND_NAME, envProfile);
@@ -233,7 +229,6 @@ const hooks: AgentHookProfile = {
     kind: "generated-home",
     homeEnvName: MCP_URL_ENV,
     prepareHome,
-    prepareScratchHome,
     releaseHome,
     projectConfigCandidates: [],
     userConfigFolders: () => [],

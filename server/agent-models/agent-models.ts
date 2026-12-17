@@ -2,8 +2,7 @@ import fs from 'node:fs/promises';
 
 import { execFileAsync } from '../child-process-safe.ts';
 import { commandFor, getAdapter } from '../../session/adapters/index.ts';
-import kimi from '../../session/adapters/kimi.ts';
-import { claudeConfiguredDefault, codexConfiguredDefault, parseAntigravityModels, parseClaudeInitialize, parseCodexModels, parseKimiModels, parseOpenCodeModels, parsePiModels } from '../../shared/agent-models-core.ts';
+import { claudeConfiguredDefault, codexConfiguredDefault, parseAntigravityModels, parseClaudeInitialize, parseCodexModels } from '../../shared/agent-models-core.ts';
 import { CATALOG_AGENT_IDS } from '../../shared/contracts/agent-models.ts';
 import path from 'node:path';
 import { realAgentHome } from '../../session/agent-home.ts';
@@ -20,8 +19,6 @@ const PROBE_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
 const CLAUDE_INITIALIZE_REQUEST = `${JSON.stringify({ type: 'control_request', request_id: 'glimmervoid-models', request: { subtype: 'initialize' } })}\n`;
 const CLAUDE_PROBE_ARGS = ['-p', '--setting-sources', '', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
 const CODEX_PROBE_ARGS = ['debug', 'models'];
-const OPENCODE_PROBE_ARGS = ['models', '--standalone'];
-const PI_PROBE_ARGS = ['--list-models', '--offline'];
 const ANTIGRAVITY_PROBE_ARGS = ['models'];
 
 type ModelProbe = () => Promise<CatalogModel[] | null>;
@@ -57,9 +54,6 @@ const CONFIGURED_DEFAULT_READERS: Readonly<Partial<Record<CatalogAgentId, (model
 const PROBES: Readonly<Record<CatalogAgentId, ModelProbe>> = Object.freeze({
   'claude-code': async () => parseClaudeInitialize(await runAgentCommand('claude-code', CLAUDE_PROBE_ARGS, CLAUDE_INITIALIZE_REQUEST)),
   codex: async () => parseCodexModels(await runAgentCommand('codex', CODEX_PROBE_ARGS, null)),
-  kimi: async () => parseKimiModels(await fs.readFile(kimi.configFilePath(), 'utf8')),
-  opencode: async () => parseOpenCodeModels(await runAgentCommand('opencode', OPENCODE_PROBE_ARGS, null)),
-  pi: async () => parsePiModels(await runAgentCommand('pi', PI_PROBE_ARGS, null)),
   antigravity: async () => parseAntigravityModels(await runAgentCommand('antigravity', ANTIGRAVITY_PROBE_ARGS, null)),
 });
 
@@ -157,7 +151,6 @@ function watchExecutable(agent: CatalogAgentId): () => void {
 const CONFIG_FILE_WATCHES: Readonly<Partial<Record<CatalogAgentId, () => { filePath: string; onChange: () => void }>>> = Object.freeze({
   'claude-code': () => ({ filePath: path.join(realAgentHome(CLAUDE_HOME_PROFILE), 'settings.json'), onChange: () => { void rereadConfiguredDefault('claude-code'); } }),
   codex: () => ({ filePath: path.join(realAgentHome(CODEX_HOME_PROFILE), 'config.toml'), onChange: () => { void rereadConfiguredDefault('codex'); } }),
-  kimi: () => ({ filePath: kimi.configFilePath(), onChange: () => listAgent('kimi') }),
 });
 
 function watchAgent(agent: CatalogAgentId): void {

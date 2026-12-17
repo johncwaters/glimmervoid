@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { EFFORT_OPTION_ID, SAFE_LAUNCH_ARGUMENT_PATTERN } from '../agent-models-core.ts';
 import { isRecord } from '../coerce.ts';
 
-export const CATALOG_AGENT_IDS = ['claude-code', 'codex', 'kimi', 'opencode', 'pi', 'antigravity'] as const;
+export const CATALOG_AGENT_IDS = ['claude-code', 'codex', 'antigravity'] as const;
 export const CatalogAgentId = z.enum(CATALOG_AGENT_IDS);
 export type CatalogAgentId = z.infer<typeof CatalogAgentId>;
 
@@ -10,7 +10,7 @@ export { EFFORT_OPTION_ID, SAFE_LAUNCH_ARGUMENT_PATTERN };
 
 export const AgentHomeKind = z.enum(['operator', 'clean']);
 export type AgentHomeKind = z.infer<typeof AgentHomeKind>;
-export const CLEAN_HOME_AGENT_IDS: readonly string[] = ['claude-code', 'codex', 'kimi'];
+export const CLEAN_HOME_AGENT_IDS: readonly string[] = ['claude-code', 'codex'];
 
 export const ModelOption = z.strictObject({
   id: z.string().min(1),

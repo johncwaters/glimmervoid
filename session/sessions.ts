@@ -1,5 +1,6 @@
 import type { GitIsolationOptions } from '../server/git/core/git-invocation-core.ts';
 import { errorMessage } from "../shared/text.ts";
+import { isPathInside } from "../shared/paths.ts";
 import { createCompactionTracking, observeCompaction, finishCompaction, isCompactionEndingSignal, suppressCompactionSignal, mapCompactionActivityEvent, isIdleCompactionActivity } from "./core/compaction-core.ts";
 import { isCompactionRestoreEvent } from "../shared/compaction-restore-events.ts";
 import type { CompactionTracking } from "./core/compaction-core.ts";
@@ -51,7 +52,7 @@ import type { ResolvedCommand } from "./core/spawn-command.ts";
 import { DEFAULT_AGENT_ID, resolveAdapter, commandFor } from "./adapters/index.ts";
 import type { AgentDoneLine, AttentionOwner, ChatOutboxEntry, ChatOutboxOrigin, ConversationAnswers, ConversationApproval, PermissionDecision, SnoozeCause, UnseenOutcome, UsageLimit } from "../shared/contracts/session.ts";
 import type { ClaudeHookReply, QuestionHoldReply } from "./core/claude-approval-core.ts";
-import type { AgentAdapter, AgentCapabilities, ScratchAgentHome } from "./adapters/index.ts";
+import type { AgentAdapter, AgentCapabilities } from "./adapters/index.ts";
 
 import {
   TRANSITIONS,
@@ -81,7 +82,6 @@ import type { ChatOutbox } from "./chat-outbox.ts";
 import type { ScreenSnapshot } from "./session-output.ts";
 import type { ScreenKeeperFactory } from "./screen-keeper.ts";
 import { createSessionHookLifecycle } from "./session-hook-lifecycle.ts";
-import { folderTrustRoot } from "./core/copilot-trust-core.ts";
 import type { HookRouterPort } from "./session-hook-lifecycle.ts";
 import { createSessionWorktreeLifecycle, holdAllWorktreeReaders } from "./session-worktree-lifecycle.ts";
 import type { SeedDependencies } from "../server/git/dependency-clone.ts";
@@ -165,7 +165,6 @@ interface SessionOptions {
   getUserHooks?: (() => UserHook[]) | null;
   getTerminalColors?: (() => TerminalColors) | null;
   extraUserHooks?: UserHook[];
-  scratchAgentHome?: ScratchAgentHome | null;
   isCleanHome?: boolean;
   requiresHooks?: boolean;
   packMcpServers?: ((agentId: string, cwd: string) => Promise<PackMcpLaunchHold>) | null;
@@ -373,7 +372,6 @@ class Session extends EventEmitter {
     getUserHooks = null,
     getTerminalColors = null,
     extraUserHooks = [],
-    scratchAgentHome = null,
     isCleanHome,
     requiresHooks,
     packMcpServers = null,
@@ -592,7 +590,6 @@ class Session extends EventEmitter {
       planLimits: this._planLimits,
       getUserHooks,
       extraUserHooks,
-      scratchAgentHome,
       isCleanHome,
       isOsSandboxed: prepareSandbox !== null,
       packSkillDirs: () => this._launch.packLaunch?.namedSkillDirs ?? [],
@@ -601,7 +598,7 @@ class Session extends EventEmitter {
       requiresHooks: requiresHooks === true && hookRouter !== null,
       bypassHookTrust: this.bypassHookTrust,
       effectiveCwd: () => this.effectiveCwd(),
-      folderTrustRoot: () => folderTrustRoot(this.effectiveCwd(), worktreeRoot),
+      folderTrustRoot: () => (worktreeRoot && isPathInside(worktreeRoot, this.effectiveCwd()) ? worktreeRoot : this.effectiveCwd()),
       packMcpServers: () => this._launch.packMcpServers,
       sharedPackMcpServers: () => this._launch.sharedPackMcpServers,
       agentEnv: () => this._launch.buildEnv(),
@@ -972,7 +969,6 @@ class Session extends EventEmitter {
     if (raw?.payload) {
       this._captureClaudeSessionId(
         this._reportedSessionIdOf(raw.payload), raw.payload.source, raw.payload.transcript_path, raw.signal, raw.confidence);
-      this._taskTitle.noteHookPayload(raw.payload, path.basename(this.effectiveCwd()));
     }
 
     const hookEvent = String(raw.event || "").toLowerCase();

@@ -27,7 +27,7 @@ Published as the JSON Schema `https://glimmervoid.dev/schema/pack.v1.json`; poin
 | `agent` | object |  |  | Context and skills every session's agent gets once the operator approves the pack See below. |
 | `agentClis` | array of objects |  |  | Agent CLIs this pack adds to the add-session picker once the operator approves it. Each runs in a terminal, and Glimmervoid reads its state from the terminal title alone: no hooks, resume, usage or model picker. A running session keeps its agent until it ends. Glimmervoid releases after 0.73.0 read it; older ones refuse a manifest that sets it See below. |
 | `mcp` | object |  |  | MCP servers every session gets once the pack is approved. Glimmervoid releases after 0.62.8 read it; older ones refuse a manifest that sets it See below. |
-| `hooks` | array of objects |  |  | Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, kimi, antigravity, opencode, pi; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it See below. |
+| `hooks` | array of objects |  |  | Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, antigravity; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it See below. |
 | `settings` | array of objects |  |  | Values the operator fills in the pack Settings once the pack is approved, plain text or vault secrets, each reaching pack commands as an environment variable. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it See below. |
 | `jobs` | array of objects |  |  | Commands run on a schedule, or by the pack engine, once the pack is approved, each saving the JSON it prints in the pack store for its panels. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it See below. |
 | `engine` | object |  |  | A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs and workers to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it See below. |
@@ -123,7 +123,7 @@ A list, max items 16, of:
 | `launchers[].id` | string, matches `^[a-z0-9][a-z0-9-]{0,39}$` | yes |  | Unique within its list in this pack, and scoped to the pack name so it never clashes with another pack |
 | `launchers[].label` | string, matches `^[A-Za-z0-9_\-. ()]{1,24}$` | yes |  | The button text, also the name of the session it starts |
 | `launchers[].project` | string, max length 4096, matches `^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\|\/.+\|[A-Za-z]:[\\/].*)$` | yes |  | owner/name: the first configured project whose origin is that GitHub repository; or an absolute path of a folder on this machine. A launcher whose project matches nothing shows disabled, or as a warning on the Packs tab when it has a schedule |
-| `launchers[].agent` | one of `"claude-code"`, `"codex"`, `"kimi"`, `"opencode"`, `"pi"`, `"antigravity"` | yes |  | The agent the session runs |
+| `launchers[].agent` | one of `"claude-code"`, `"codex"`, `"antigravity"` | yes |  | The agent the session runs. Releases up to 0.73.1 also took kimi, opencode and pi, which later releases refuse, skipping the whole launchers section |
 | `launchers[].model` | string, max length 200, matches `^[A-Za-z0-9._:/[\]-]+$` |  |  | The model passed to the agent, as its own --model flag takes it; absent uses the agent default |
 | `launchers[].effort` | string, max length 40, matches `^[A-Za-z0-9._:/[\]-]+$` |  |  | The reasoning effort passed to the agent, such as low, medium or high; absent uses the agent default |
 | `launchers[].prompt` | string, min length 1, max length 4000, matches `^[\P{C}\n\t]*$` | yes |  | The first prompt the session gets |
@@ -154,7 +154,7 @@ Context and skills every session's agent gets once the operator approves the pac
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `agent.context` | string, matches `^(?!\/)(?!.*(?:^\|\/)\.\.?(?:\/\|$))[A-Za-z0-9._/-]{1,200}$` |  |  | A file in the pack that every session's first prompt names, so the agent reads it when the task touches what it covers; the operator reads it word for word before approving |
-| `agent.skills` | array of string, matches `^(?!\/)(?!.*(?:^\|\/)\.\.?(?:\/\|$))[A-Za-z0-9._/-]{1,200}$`, max items 32 |  | `[]` | Skill folders in the pack, each holding a SKILL.md; every session gets them, as /<pack>:<folder name> on Claude Code and <pack>-<folder name> on Codex and Kimi Code |
+| `agent.skills` | array of string, matches `^(?!\/)(?!.*(?:^\|\/)\.\.?(?:\/\|$))[A-Za-z0-9._/-]{1,200}$`, max items 32 |  | `[]` | Skill folders in the pack, each holding a SKILL.md; every session gets them, as /<pack>:<folder name> on Claude Code and <pack>-<folder name> on Codex |
 
 ### `agentClis`
 
@@ -181,11 +181,11 @@ MCP servers every session gets once the pack is approved. Glimmervoid releases a
 | `mcp.servers` | array of objects, min items 1, max items 8 | yes |  | MCP servers every locally launched glimmervoid session gets once the operator approves the pack |
 | `mcp.servers[].name` | string, matches `^[a-z0-9][a-z0-9_-]{0,39}$` | yes |  | The name every agent lists the server under; a server the operator registered under the same name gives way to this one in glimmervoid sessions |
 | `mcp.servers[].url` | string, matches `^(https://\|http://(127\.0\.0\.1\|localhost\|\[::1\])([:/?#]\|$))[^${}]*$`, URL | yes |  | The streamable HTTP MCP endpoint; with no secret the agent signs in through its own MCP OAuth login |
-| `mcp.servers[].secret` | string, matches `^[A-Z_][A-Z0-9_]{0,127}$` |  |  | A bearer token sent to this server: glimmervoid reads the name from the vault at session start once the operator allows it for the project, and passes it by environment variable, never argv; while it is denied or cannot be read, a Gemini CLI or Kimi Code session fails its sign-in and any other session leaves the server out |
+| `mcp.servers[].secret` | string, matches `^[A-Z_][A-Z0-9_]{0,127}$` |  |  | A bearer token sent to this server: glimmervoid reads the name from the vault at session start once the operator allows it for the project, and passes it by environment variable, never argv; while it is denied or cannot be read, a session leaves the server out |
 
 ### `hooks`
 
-Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, kimi, antigravity, opencode, pi; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it
+Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, antigravity; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it
 
 A list, min items 1, max items 16, of:
 
@@ -193,9 +193,9 @@ A list, min items 1, max items 16, of:
 |---|---|---|---|---|
 | `hooks[].id` | string, matches `^[a-z0-9][a-z0-9-]{0,39}$` | yes |  | Unique within its list in this pack, and scoped to the pack name so it never clashes with another pack |
 | `hooks[].description` | string, min length 1, max length 300 | yes |  | What the hook checks, shown to the operator before approving |
-| `hooks[].event` | `"beforeTool"` | yes |  | beforeTool runs the hook before each tool call of a kind it watches, on claude, codex, kimi, antigravity, opencode, pi |
+| `hooks[].event` | `"beforeTool"` | yes |  | beforeTool runs the hook before each tool call of a kind it watches, on claude, codex, antigravity |
 | `hooks[].tools` | array of one of `"edit"`, `"shell"`, min items 1, max items 2 |  | `["edit","shell"]` | The tool kinds the hook watches |
-| `hooks[].command` | array of string, min length 1, max length 1000, min items 1, max items 32 | yes |  | The program and its arguments, run without a shell in the session folder; an argument after the program may hold {packDir}, the folder of the approved pack copy the session reads, whose files are not executable. It reads one JSON object on stdin: {"version":1,"event":"beforeTool","agent":"claude\|codex\|kimi\|antigravity\|opencode\|pi","sessionId","cwd","tool":{"kind":"edit\|shell\|other","name","command","filePaths","input"}}. Exit 2 blocks the tool call, and the agent reads stderr as the reason; any other exit, a crash or a timeout lets the call run |
+| `hooks[].command` | array of string, min length 1, max length 1000, min items 1, max items 32 | yes |  | The program and its arguments, run without a shell in the session folder; an argument after the program may hold {packDir}, the folder of the approved pack copy the session reads, whose files are not executable. It reads one JSON object on stdin: {"version":1,"event":"beforeTool","agent":"claude\|codex\|antigravity","sessionId","cwd","tool":{"kind":"edit\|shell\|other","name","command","filePaths","input"}}. Exit 2 blocks the tool call, and the agent reads stderr as the reason; any other exit, a crash or a timeout lets the call run |
 | `hooks[].timeoutSeconds` | integer, min 1, max 60 |  | `10` | A hook still running after this many seconds is stopped and the call runs |
 
 ### `settings`
@@ -410,7 +410,7 @@ Sent right after hello and again whenever the data changes, checked once a secon
 | `topic` | `"usage"` | yes |  |  |
 | `data` | object | yes |  |  |
 | `data.planLimits` | array of objects | yes |  | One entry per agent that has reported plan limits; an agent that has not is absent |
-| `data.planLimits[].vendor` | one of `"claude"`, `"codex"`, `"kimi"` | yes |  |  |
+| `data.planLimits[].vendor` | one of `"claude"`, `"codex"` | yes |  |  |
 | `data.planLimits[].fiveHour` | object, or null | yes |  | null when the agent reported nothing for this window |
 | `data.planLimits[].fiveHour.pct` | number, or null | yes |  | Percent of the window used, 0 to 100; 100 or more means the limit is reached; null when the agent did not report it |
 | `data.planLimits[].fiveHour.resetsAtMs` | number, or null | yes |  | When the window resets, as Unix epoch milliseconds; null when the agent did not report it |
@@ -729,7 +729,7 @@ Start a session from a panel that lists sessions under acts; the reply is add-se
 |---|---|---|---|---|
 | `type` | `"pack-session-start"` | yes |  |  |
 | `project` | string, max length 4096, matches `^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\|\/.+\|[A-Za-z]:[\\/].*)$` | yes |  | owner/name: the first configured project whose origin is that GitHub repository; or an absolute path of a folder on this machine |
-| `agent` | one of `"claude-code"`, `"codex"`, `"kimi"`, `"opencode"`, `"pi"`, `"antigravity"` | yes |  | The agent the session runs |
+| `agent` | one of `"claude-code"`, `"codex"`, `"antigravity"` | yes |  | The agent the session runs. Releases up to 0.73.1 also took kimi, opencode and pi, which later releases refuse, skipping the whole launchers section |
 | `model` | string, max length 200, matches `^[A-Za-z0-9._:/[\]-]+$` |  |  | The model passed to the agent, as its own --model flag takes it; absent uses the agent default |
 | `effort` | string, max length 40, matches `^[A-Za-z0-9._:/[\]-]+$` |  |  | The reasoning effort passed to the agent, such as low, medium or high; absent uses the agent default |
 | `prompt` | string, min length 1, max length 32000, matches `^[\P{C}\n\t]*$` | yes |  | The first prompt the session gets |

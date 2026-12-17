@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { runCommandSafely } from '../child-process-safe.ts';
 import { requestCodexAppServer } from '../codex-app-server-request.ts';
-import { writeTextAtomic } from '../json-file.ts';
 import { commandFor, resolveAdapter } from '../../session/adapters/index.ts';
 import { withoutGlimmervoidSecrets } from '../../session/core/spawn-env.ts';
 import { choiceSelection, selectionArgs } from '../../shared/agent-models-core.ts';
@@ -13,21 +12,13 @@ import { errorMessage } from '../../shared/text.ts';
 import { watchPath } from '../path-watch.ts';
 import type { StopWatching } from '../path-watch.ts';
 import { isKeyringLoginAgent, withoutInheritedCredentials } from './core/credential-decider-core.ts';
-import { kimiLoginFileText, kimiRefreshRequest, kimiRefreshTokenOf, loginExpiryAtMs, nextRefreshAtMs } from './core/login-refresh-core.ts';
-import { kimiLoginSource } from '../../shared/kimi-login-core.ts';
+import { loginExpiryAtMs, nextRefreshAtMs } from './core/login-refresh-core.ts';
 import type { ModelLogin } from './credential-proxy.ts';
 import type { KeyringRead } from './keyring-reader.ts';
 
 const REFRESH_TIMEOUT_MS = 60_000;
 const RETRY_DELAY_MS = 60_000;
 const MAX_RETRY_DELAY_MS = 15 * 60_000;
-const KIMI_LOCK_STALE_MS = 5_000;
-const KIMI_LOCK_KEEPALIVE_MS = 2_000;
-const KIMI_LOCK_WAIT_MS = 500;
-const KIMI_LOCK_ATTEMPTS = 20;
-const KIMI_CONFIG_NAME = 'config.toml';
-const KIMI_LOGIN_FILE_EXTENSION = '.json';
-const KIMI_LASTING_STATUSES: ReadonlySet<number> = new Set([401, 403]);
 const CLAUDE_SIGNED_OUT_OUTPUT = /\/login|log ?in again|not logged in|invalid api key/i;
 const ANTIGRAVITY_SIGNED_OUT_OUTPUT = /not logged in|authentication required|log ?in|sign ?in/i;
 const ANTIGRAVITY_REFRESH_ARGS: readonly string[] = Object.freeze(['models']);
@@ -107,71 +98,6 @@ async function refreshCodexLogin(loginFile: string): Promise<RefreshOutcome> {
   return response === null ? transientFailure('codex app-server did not answer account/read') : REFRESHED;
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => { setTimeout(resolve, ms); });
-}
-
-async function takeKimiLock(lockFolder: string): Promise<boolean> {
-  for (let attempt = 0; attempt < KIMI_LOCK_ATTEMPTS; attempt += 1) {
-    const isTaken = await fsp.mkdir(lockFolder).then(() => true, () => false);
-    if (isTaken) return true;
-    const lockStat = await fsp.lstat(lockFolder).catch(() => null);
-    if (lockStat?.isDirectory() === true && clock.nowMs() - lockStat.mtimeMs > KIMI_LOCK_STALE_MS) await fsp.rmdir(lockFolder).catch(() => {});
-    await delay(KIMI_LOCK_WAIT_MS);
-  }
-  return false;
-}
-
-async function withKimiRefreshLock(home: string, tokenName: string, work: () => Promise<RefreshOutcome>): Promise<RefreshOutcome> {
-  const lockFolder = `${path.join(home, 'oauth', tokenName)}.lock`;
-  await fsp.mkdir(path.dirname(lockFolder), { recursive: true, mode: 0o700 });
-  const isLockHeld = await takeKimiLock(lockFolder);
-  const keepalive = isLockHeld ? setInterval(() => {
-    const now = clock.now();
-    void fsp.utimes(lockFolder, now, now).catch(() => {});
-  }, KIMI_LOCK_KEEPALIVE_MS) : null;
-  try {
-    return await work();
-  } finally {
-    if (keepalive !== null) clearInterval(keepalive);
-    if (isLockHeld) await fsp.rmdir(lockFolder).catch(() => {});
-  }
-}
-
-async function postKimiRefresh(refreshToken: string, home: string): Promise<{ reply: unknown } | RefreshOutcome> {
-  const configText = await fsp.readFile(path.join(home, KIMI_CONFIG_NAME), 'utf8').catch(() => null);
-  const login = kimiLoginSource(configText, process.env);
-  if ('refusal' in login) return lastingFailure(login.refusal);
-  const request = kimiRefreshRequest(refreshToken, process.env, login.oauthHost);
-  const response = await fetch(request.url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-    body: request.body,
-    signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
-  });
-  if (response.ok) return { reply: await response.json() };
-  const reason = `the Kimi Code token endpoint answered ${response.status}`;
-  if (KIMI_LASTING_STATUSES.has(response.status)) return lastingFailure(reason);
-  const body = await response.text().catch(() => '');
-  return body.includes('invalid_grant') ? lastingFailure(reason) : transientFailure(reason);
-}
-
-async function refreshKimiLogin(loginFile: string): Promise<RefreshOutcome> {
-  const home = path.dirname(path.dirname(loginFile));
-  return withKimiRefreshLock(home, path.basename(loginFile, KIMI_LOGIN_FILE_EXTENSION), async () => {
-    const current = await readFileLoginState('kimi', loginFile);
-    if (current === null || clock.nowMs() < current.dueAtMs) return REFRESHED;
-    const refreshToken = kimiRefreshTokenOf(current.text);
-    if (refreshToken === null) return lastingFailure('the Kimi Code login has no refresh token');
-    const answer = await postKimiRefresh(refreshToken, home);
-    if (!('reply' in answer)) return answer;
-    const loginText = kimiLoginFileText(answer.reply, clock.nowMs());
-    if (loginText === null) return transientFailure('the Kimi Code token endpoint answered in a shape Glimmervoid does not read');
-    await writeTextAtomic(loginFile, loginText, { mode: 0o600, enforceMode: true });
-    return REFRESHED;
-  });
-}
-
 async function refreshAntigravityLogin(): Promise<RefreshOutcome> {
   const command = agentCommand('antigravity', ANTIGRAVITY_REFRESH_ARGS);
   if (command === null) return transientFailure('Antigravity CLI is not installed');
@@ -189,7 +115,6 @@ function withLoginFile(refresh: (loginFile: string) => Promise<RefreshOutcome>):
 const REFRESH_BY_AGENT: Readonly<Record<string, (login: ModelLogin) => Promise<RefreshOutcome>>> = Object.freeze({
   'claude-code': withLoginFile(refreshClaudeLogin),
   codex: withLoginFile(refreshCodexLogin),
-  kimi: withLoginFile(refreshKimiLogin),
   antigravity: refreshAntigravityLogin,
 });
 

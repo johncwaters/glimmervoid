@@ -64,7 +64,7 @@ function planPackAgentFiles(contribution: PackAgentContribution): { files: PackA
   const files: PackAgentFile[] = [];
   const warnings = contribution.skills
     .filter((skill) => !hasNamedCopy(contribution.packName, skill.skillName))
-    .map((skill) => `The pack ${contribution.packName} skill ${skill.skillName} reaches no Codex or Kimi session: ${namespacedSkillName(contribution.packName, skill.skillName)} is longer than 64 characters`);
+    .map((skill) => `The pack ${contribution.packName} skill ${skill.skillName} reaches no Codex session: ${namespacedSkillName(contribution.packName, skill.skillName)} is longer than 64 characters`);
   if (contribution.skills.length > 0) {
     const manifest = { name: contribution.packName, version: contribution.fingerprint.slice(0, FINGERPRINT_PREFIX_LENGTH), description: `Skills from the Glimmervoid pack ${contribution.packName}` };
     files.push({ relativePath: path.posix.join(CLAUDE_PLUGIN_FOLDER_NAME, ".claude-plugin", "plugin.json"), bytes: Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`) });

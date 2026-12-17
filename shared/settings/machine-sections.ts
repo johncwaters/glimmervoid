@@ -128,7 +128,7 @@ export const MACHINE_SESSIONS: SettingsSection = {
     {
       id: 'hidden-agents', path: 'hiddenAgents', title: 'Agents in Add Session',
       description: 'Agents left out of the Add Session picker. Switch an agent off here to hide it; the default agent always stays.',
-      control: 'agent-visibility', keywords: ['agents', 'picker', 'hide', 'show', 'add session', 'gemini', 'qwen', 'copilot', 'opencode', 'goose', 'cursor'], defaultValue: [], ...MACHINE_NOW,
+      control: 'agent-visibility', keywords: ['agents', 'picker', 'hide', 'show', 'add session', 'antigravity', 'codex', 'claude'], defaultValue: [], ...MACHINE_NOW,
     },
   ],
 };

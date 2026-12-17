@@ -75,7 +75,7 @@ const TOPIC_PROJECTIONS: { [Topic in PackBridgeTopic]: (packName: string) => Pac
   theme: () => currentThemeColors(),
   usage: () => ({
     planLimits: Object.entries(usageSnapshot().planLimitsByVendor).flatMap(([vendor, planLimits]) => {
-      if (planLimits === null || (vendor !== 'claude' && vendor !== 'codex' && vendor !== 'kimi')) return [];
+      if (planLimits === null || (vendor !== 'claude' && vendor !== 'codex')) return [];
       return [{ vendor, fiveHour: planWindowOf(planLimits, 'fiveHour'), sevenDay: planWindowOf(planLimits, 'sevenDay') }];
     }),
   }),

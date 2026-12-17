@@ -30,6 +30,18 @@
     "summary": "dropping entries past the retention window refilled the entry list with one spread call, which overflowed the stack near 190,000 entries after the list was emptied; the files stayed marked as read, so nearly all Claude history was gone until the next rescan; the list is now refilled entry by entry"
   },
   {
+    "feature": "arena",
+    "digest": "693ea6e85c368b4c",
+    "class": "removal",
+    "summary": "the operator asked to keep only Claude Code, Codex and Antigravity CLI built in; Arena drops its labels for the removed agents, race copy names only Claude Code and Codex as judges, and race worktrees stop listing the removed agents' config folders"
+  },
+  {
+    "feature": "usage",
+    "digest": "f9df45e2db8c15f0",
+    "class": "removal",
+    "summary": "the operator asked to keep only Claude Code, Codex and Antigravity CLI built in; the usage scanner, wiring and store drop the Grok, Kimi Code, OpenCode and pi readers, cursors and Kimi plan limit polling"
+  },
+  {
     "feature": "celebration",
     "digest": "5563d03be1317436",
     "class": "removal",

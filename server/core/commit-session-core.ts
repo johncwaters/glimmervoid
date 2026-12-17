@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 import { CommitSessionRecord } from '../../shared/contracts/commit-session.ts';
-import { BUILTIN_AGENT_IDS } from '../../shared/contracts/config.ts';
 import { TraceRecord } from '../../shared/contracts/trace.ts';
 import { adapterBucket } from './telemetry-core.ts';
 import { clock } from '../../shared/clock.ts';
@@ -22,7 +21,7 @@ const WRITER_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 const SharedProvenanceNote = z.object({
   v: z.literal(1),
   sessionId: z.string().regex(/^[0-9a-f]{16}$/),
-  agent: z.enum([...BUILTIN_AGENT_IDS, 'custom']),
+  agent: z.string().transform((agent) => adapterBucket(agent)),
 }).strict();
 
 type SharedProvenanceNote = z.infer<typeof SharedProvenanceNote>;
