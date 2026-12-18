@@ -81,14 +81,14 @@ export function spawnLeavingTile(chips: HTMLElement, tile: HTMLSpanElement, pinn
   leave.oncancel = () => leaving.remove();
 }
 
-export function animateTileEnter(tile: HTMLElement): void {
+function animateTileEnter(tile: HTMLElement): void {
   const frames = prefersReducedMotion()
     ? [{ opacity: 0 }, { opacity: 1 }]
     : eased([{ transform: 'scale(0.6)', opacity: 0 }, { transform: 'none', opacity: 1 }]);
   tile.animate(frames, { duration: TILE_ENTER_MS });
 }
 
-export function animateTileSlide(tile: HTMLElement, shiftPx: number, index: number): void {
+function animateTileSlide(tile: HTMLElement, shiftPx: number, index: number): void {
   if (prefersReducedMotion()) return;
   tile.animate(
     eased([{ transform: `translateX(${shiftPx}px)` }, { transform: 'none' }]),
@@ -96,7 +96,7 @@ export function animateTileSlide(tile: HTMLElement, shiftPx: number, index: numb
   );
 }
 
-export function animateTilePromote(tile: HTMLElement, shiftPx: number): void {
+function animateTilePromote(tile: HTMLElement, shiftPx: number): void {
   if (prefersReducedMotion()) {
     tile.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: TILE_PROMOTE_MS, easing: EASE_OUT_EXPO });
     return;

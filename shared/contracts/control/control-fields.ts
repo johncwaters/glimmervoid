@@ -11,8 +11,8 @@ import { ModelSelection } from '../agent-models.ts';
 export const CHANGES_POLL_INTERVAL_MS = 4_000;
 
 export const requestId = z.string().nullable().optional();
-export const seq = z.number().int().positive();
-export const appliedSeq = z.number().int().nonnegative();
+const seq = z.number().int().positive();
+const appliedSeq = z.number().int().nonnegative();
 export const collectionFields = { seq };
 const mutatingReplyFields = { appliedSeq };
 export const ResentRequest = z.looseObject({ requestId: z.string(), resent: z.literal(true), madeAgoMs: z.number().nonnegative().optional().catch(undefined) });

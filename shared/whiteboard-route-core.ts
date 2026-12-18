@@ -1925,5 +1925,5 @@ function wireExtentOf(wire: LaidOutWire): Rect | null {
   return unionOf(wire.label ? [...pointRects, labelBoundsAt(wire.labelAt, labelWidthOf(wire.label))] : pointRects);
 }
 
-export { WIRE_CORNER_RADIUS, roundedCornerPath, roundedCornerPoints, cappedWarningLists, cappedWarnings, pairWarningOf, warningOf, rotatedAbout, rotatedBoundsOf, inflated, labelWidthOf, obstacleRectsByKey, warningListOf, pathOf, pointsOfPath, previewWires, rectsOverlap, routingWires, unionOf, wireExtentOf };
+export { WIRE_CORNER_RADIUS, roundedCornerPath, roundedCornerPoints, cappedWarningLists, cappedWarnings, pairWarningOf, warningOf, rotatedAbout, rotatedBoundsOf, inflated, labelWidthOf, obstacleRectsByKey, warningListOf, pointsOfPath, previewWires, rectsOverlap, routingWires, unionOf, wireExtentOf };
 export type { AreaObstacles, Point, RememberedRoute, RouteInput, RouteMemory, RouteResult, SoftObstacle, WarningList };

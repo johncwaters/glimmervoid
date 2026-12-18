@@ -6,7 +6,7 @@ import { STATUS_ICON_SHAPES } from '#shared/state-icons.ts';
 
 const templateByIcon = new Map<StatusIcon, HTMLSpanElement>();
 
-export function StatusGlyph(props: { icon: StatusIcon }): JSX.Element {
+function StatusGlyph(props: { icon: StatusIcon }): JSX.Element {
   return (
     <span class="status-icon" data-icon={props.icon}>
       <For each={STATUS_ICON_SHAPES[props.icon]}>

@@ -351,7 +351,7 @@ export function packPathsOf(configFile: unknown): string[] {
   return ConfigFileWithPacks.safeParse(configFile).data?.packs ?? [];
 }
 
-export function pendingApprovals(commands: Pick<PrFlowCommands, 'sources' | 'actions' | 'prActions'>, approvedFingerprints: ReadonlySet<string>): PrFlowPendingApproval[] {
+function pendingApprovals(commands: Pick<PrFlowCommands, 'sources' | 'actions' | 'prActions'>, approvedFingerprints: ReadonlySet<string>): PrFlowPendingApproval[] {
   const entries: { kind: PrFlowCommandKind; command: PrFlowCommand | PrFlowPrAction }[] = [
     ...commands.sources.map((command) => ({ kind: 'source' as const, command })),
     ...commands.actions.map((command) => ({ kind: 'action' as const, command })),

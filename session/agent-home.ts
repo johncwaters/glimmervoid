@@ -765,6 +765,6 @@ function releaseEveryUnheldAgentHomeSecrets(env: AgentHomeEnv = process.env, acc
   }
 }
 
-export { makeFoldersWritable, removeEveryPrivateAgentHome, generatedAgentHomePath, sessionAgentHomePath, holdPreparedAgentHome, prepareAccountHome, prepareSandboxedAccountHome, readOptionalText, realAgentHome, releaseAgentHome, releaseEveryUnheldAgentHomeSecrets };
+export { makeFoldersWritable, removeEveryPrivateAgentHome, generatedAgentHomePath, sessionAgentHomePath, holdPreparedAgentHome, prepareAccountHome, prepareSandboxedAccountHome, realAgentHome, releaseAgentHome, releaseEveryUnheldAgentHomeSecrets };
 
 export type { SessionAgentHomeChoice };
