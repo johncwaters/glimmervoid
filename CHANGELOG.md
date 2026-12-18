@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **AI usage telemetry is sent hourly.** Token and cost totals are now added up per session and model and sent at most once an hour, plus once when the server stops, instead of after every usage scan. Usage scans and budgets run as often as before. Turning usage data off or deleting your data also drops any total not sent yet.
+
 ## [0.73.2] - 2026-12-17
 
 ### Removed

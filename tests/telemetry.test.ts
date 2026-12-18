@@ -139,21 +139,39 @@ test('deleting data sends one request under the old id even with telemetry off, 
   assert.equal(storedState.noticeShownAt, '2026-10-01T00:00:00.000Z');
 });
 
-test('ai generations post one hashed, content free event per rollup row', async () => {
+test('ai generations add up per session and model, post one hashed, content free event an hour and the rest at stop, and drop what is held when usage data is turned off', async (t) => {
   const { sent, fetchFn } = recordingFetch();
-  const { telemetry } = buildTelemetry({ fetchFn });
-  await telemetry.captureAiGenerations([
-    { sessionId: 'session-secret', model: 'gpt-5.6', vendor: 'codex', input: 40, output: 4, cacheRead: 0, cacheCreate: 0, costUSD: 0.02, hasKnownCost: true, isModelKnown: true },
-    { sessionId: 'session-idle', model: 'gpt-5.6', vendor: 'codex', input: 0, output: 0, cacheRead: 0, cacheCreate: 0, costUSD: 0, hasKnownCost: false, isModelKnown: true },
-  ]);
+  const config = { telemetry: { enabled: true } };
+  const { telemetry } = buildTelemetry({ fetchFn, config });
   await telemetry.flush();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const usage = { model: 'gpt-5.6', vendor: 'codex', input: 40, output: 4, cacheRead: 0, cacheCreate: 0, costUSD: 0.25, hasKnownCost: true, isModelKnown: true };
+  const generations = () => sent.flatMap((request) => request.body.batch ?? []).filter(({ event }) => event === '$ai_generation');
+  const scan = (sessionId: string) => telemetry.captureAiGenerations([{ sessionId, ...usage }, { sessionId: 'session-idle', ...usage, input: 0, output: 0, costUSD: 0 }]);
+
+  for (let scanCount = 0; scanCount < 3; scanCount += 1) await scan('session-secret');
+  t.mock.timers.tick(59 * 60_000);
+  await new Promise(setImmediate);
+  assert.equal(generations().length, 0);
+  t.mock.timers.tick(60_000);
+  await new Promise(setImmediate);
+  assert.equal(generations().length, 1);
+  const [hourly] = generations();
+  assert.deepEqual([hourly.properties.$ai_input_tokens, hourly.properties.$ai_output_tokens, hourly.properties.$ai_total_cost_usd], [120, 12, 0.75]);
+  assert.equal(hourly.properties.$ai_provider, 'openai');
+  assert.equal(hourly.properties.agent_adapter, 'codex');
+  assert.equal(JSON.stringify(hourly).includes('session-secret'), false);
+
+  await scan('session-opted-out');
+  config.telemetry.enabled = false;
+  telemetry.applyConfig();
+  config.telemetry.enabled = true;
+  telemetry.applyConfig();
+  await scan('session-secret');
   await telemetry.stop();
-  const events = sent.flatMap((batch) => batch.body.batch);
-  assert.equal(events.length, 1);
-  assert.equal(events[0].event, '$ai_generation');
-  assert.equal(events[0].properties.$ai_provider, 'openai');
-  assert.equal(events[0].properties.agent_adapter, 'codex');
-  assert.equal(JSON.stringify(events[0]).includes('session-secret'), false);
+  assert.equal(generations().length, 2);
+  assert.equal(generations()[1].properties.$ai_trace_id, hourly.properties.$ai_trace_id);
+  assert.equal(generations()[1].properties.$ai_input_tokens, 40);
 });
 
 test('every event carries is_dev_install, and $release_id only when a release id is set', async () => {
