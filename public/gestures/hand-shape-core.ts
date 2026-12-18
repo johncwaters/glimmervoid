@@ -56,12 +56,14 @@ function measureHand(world: readonly HandPoint[], inPixels: readonly HandPoint[]
   const palmWidth = Math.max(distanceBetween(world[INDEX_KNUCKLE], world[PINKY_KNUCKLE]), palmLength / PALM_LENGTH_PER_WIDTH);
   const reachOf = (tip: number) => distanceBetween(world[tip], palmCentre) / palmWidth;
   const fingerReaches = [INDEX_TIP, MIDDLE_TIP, RING_TIP, PINKY_TIP].map(reachOf);
+  const fistThumbGap = distanceBetween(world[THUMB_TIP], world[INDEX_TIP]) / palmWidth;
+  const projectedGap = distanceBetween(inPixels[THUMB_TIP], inPixels[INDEX_TIP]) / handSizeInPixels;
   return {
     bends: fingerReaches.map(bendFrom),
     fingerReaches,
     thumbReach: reachOf(THUMB_TIP),
-    fistThumbGap: distanceBetween(world[THUMB_TIP], world[INDEX_TIP]) / palmWidth,
-    fingertipGap: distanceBetween(inPixels[THUMB_TIP], inPixels[INDEX_TIP]) / handSizeInPixels,
+    fistThumbGap,
+    fingertipGap: Math.max(projectedGap, fistThumbGap * PINCH_CLOSED_GAP),
   };
 }
 

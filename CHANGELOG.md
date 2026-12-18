@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Camera gestures ignore hands near the keyboard while waiting for a raised palm.** Raise your palm above the bottom 15% of the picture to start. A side view is also less likely to register a pinch when your thumb and index finger line up but are far apart.
+
 ## [0.73.3] - 2026-12-18
 
 ### Added

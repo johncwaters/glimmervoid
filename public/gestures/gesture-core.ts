@@ -8,6 +8,7 @@ import type { FlickDirection, SizedPoint } from './flick-core.ts';
 import { gripFrom, keepHolding, noteOpening, steadyPlaceOf, stepBackToSettledRow, withLatestPlace } from './grip-core.ts';
 import type { Grip, ListRoom, TrackedPoint } from './grip-core.ts';
 
+const IDLE_PALM_HEIGHT_LIMIT = 0.85;
 const POSE_SETTLE_MS = 45;
 const TRACKING_GAP_MS = 300;
 const HAND_LOST_GRACE_MS = 1000;
@@ -194,10 +195,11 @@ function controllingHand(state: GestureState, hands: readonly HandSighting[], at
   return isFirstNearest ? first : second ?? null;
 }
 
-export function readingInUse(state: GestureState, { hands, ...frame }: CameraReading): HandReading {
+export function readingInUse(state: GestureState, { hands: sightings, ...frame }: CameraReading): HandReading {
+  const hands = state.phase === 'idle' ? sightings.filter((hand) => hand.y < frame.frameHeight * IDLE_PALM_HEIGHT_LIMIT) : sightings;
   const hand = controllingHand(state, hands, frame.atMs);
   const isSameHand = (sighting: HandSighting) => hand !== null && !areOppositeHands(hand, sighting) && Math.hypot(sighting.x - hand.x, sighting.y - hand.y) <= hand.handUnit;
-  return { ...frame, hand, otherHands: hands.filter((sighting) => !isSameHand(sighting)) };
+  return { ...frame, hand, otherHands: hand ? sightings.filter((sighting) => !isSameHand(sighting)) : hands };
 }
 
 export function isCameraWanted({ phase }: GestureState): boolean {
@@ -274,7 +276,7 @@ function countedPoseOf({ phase, recentPath }: GestureState, hand: HandSighting |
 function withHeldPose(state: GestureState, shownPose: Pose | null, atMs: number, isHandStill: boolean): GestureState {
   const sinceLastFrameMs = atMs - state.lastFrameAtMs;
   const isUnbroken = shownPose === state.shownPose && sinceLastFrameMs < TRACKING_GAP_MS;
-  const isContinuingHold = state.hasActedOnHold || atMs - state.heldPoseLastShownMs < TRACKING_GAP_MS;
+  const isContinuingHold = (state.phase !== 'idle' && state.hasActedOnHold) || atMs - state.heldPoseLastShownMs < TRACKING_GAP_MS;
   if (shownPose !== null && shownPose === state.heldPose && isContinuingHold) {
     return { ...state, shownPose, candidateSinceMs: null, heldPoseLastShownMs: atMs, heldForMs: state.heldForMs + (isUnbroken && isHandStill ? sinceLastFrameMs : 0) };
   }
@@ -300,7 +302,8 @@ function withPlace(state: GestureState, hand: HandSighting | null, atMs: number)
   return { recentPlaces, recentPath: steadyPlace ? [...freshPath, steadyPlace] : freshPath };
 }
 
-function withFlickTrail({ flickTrail, lastFrameAtMs, handLastSeenMs }: GestureState, hand: HandSighting | null, atMs: number): readonly SizedPoint[] {
+function withFlickTrail({ phase, flickTrail, lastFrameAtMs, handLastSeenMs }: GestureState, hand: HandSighting | null, atMs: number): readonly SizedPoint[] {
+  if (phase === 'idle') return [];
   const isTrackingUnbroken = atMs - lastFrameAtMs < TRACKING_GAP_MS;
   const recentTrail = isTrackingUnbroken ? flickTrail.filter((point) => atMs - point.atMs <= FLICK_TRAIL_MS) : [];
   if (!hand) return recentTrail;

@@ -20,6 +20,7 @@ interface CameraGesturesOptions {
 type GesturePhoto = 'palm' | 'pointing_up' | 'pinch' | 'fist' | 'thumb_up';
 
 interface RecordedHand {
+  id?: string;
   pose: string;
   worldMillimetres: [number, number, number][];
   screenPixels: [number, number][];
@@ -440,6 +441,23 @@ async function verifyRecordedHands(): Promise<void> {
   const pinch = sightings.find((hand) => hand.pose === 'pinch');
   const thumb = sightings.find((hand) => hand.pose === 'thumb-up');
   assert.ok(pinch && thumb);
+  const recordedPinch = recordedHands.find((hand) => hand.id === 'raised-pinch');
+  assert.ok(recordedPinch);
+  const sidePalm = readHandShape({
+    world: recordedPinch.worldMillimetres.map(([x, y, z], index) => ({ x, y, z: index === 4 ? z + 70 : z })),
+    screen: recordedPinch.screenPixels.map(([x, y]) => ({ x: x / 640, y: y / 480, z: 0 })),
+    frameWidth: 640,
+    frameHeight: 480,
+  });
+  assert.equal(sidePalm.pose, 'palm', 'tips overlapping only in projection leave the hand open');
+  assert.ok(sidePalm.areThumbAndIndexApart);
+  const keyboardHand = { ...sidePalm, y: 455 };
+  const idle = { ...GESTURES_OFF, phase: 'idle' } as const;
+  const frame = { atMs: 0, readMs: 0, frameWidth: 640, frameHeight: 480 };
+  const typing = readingInUse(idle, { ...frame, hands: [keyboardHand] });
+  assert.equal(typing.hand, null, 'a low hand alone leaves the camera idle');
+  assert.deepEqual(typing.otherHands, []);
+  assert.equal(readingInUse(idle, { ...frame, hands: [keyboardHand, sidePalm] }).hand, sidePalm);
   let state: GestureState = { ...GESTURES_OFF, phase: 'engaged' };
   let shortcutCount = 0;
   function track(atMs: number, ...hands: HandSighting[]) {
