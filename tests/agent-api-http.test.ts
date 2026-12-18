@@ -97,7 +97,7 @@ async function boot(prefix: string): Promise<BootedBackend> {
     secrets: { byProject: { [projectDir]: { RUN_TOKEN: { isAllowed: true }, UNWRITTEN_TOKEN: { isAllowed: true }, DENIED_TOKEN: { isAllowed: false } } } },
   }, null, 2), 'utf8');
   process.env.GLIMMERVOID_CONFIG = cfgPath;
-  const removeAgentPack = await installApprovedAgentPack('stand-in-agent', { id: STAND_IN_AGENT_ID, label: 'Stand-in', command: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'] });
+  const removeAgentPack = await installApprovedAgentPack('stand-in-agent', { id: STAND_IN_AGENT_ID, label: 'Stand-in', command: 'node', args: ['-e', 'setInterval(() => {}, 1000)'] });
 
   const server = http.createServer();
   const backend = createBackend(server, { staticDir: null });
