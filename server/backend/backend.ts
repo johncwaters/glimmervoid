@@ -204,7 +204,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     packageRoot,
     version: packageJson.version,
     installFlavor,
-    isBundled: bundled,
     isDevInstall: decideIsDevInstall({
       installFlavor,
       isBundled: bundled,

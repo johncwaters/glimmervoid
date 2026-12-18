@@ -5,7 +5,7 @@ import type { OperatorAction, OperatorSurface } from './control-messages.ts';
 import { DashboardReconnectedProperties } from './control/control-fields.ts';
 import { UpdateDownloadReport, UpdateInstallReport } from './update-journal.ts';
 import { AGENT_COMMANDS } from './session.ts';
-import { PROBE_CREDENTIALS, WATCHER_LANE_IDS, WorkosUserId } from './watcher-link.ts';
+import { WATCHER_LANE_IDS, WorkosUserId } from './watcher-link.ts';
 
 const TELEMETRY_ADAPTERS = Object.freeze([...BUILTIN_AGENT_IDS, 'custom'] as const);
 const SESSION_END_CAUSES = Object.freeze(['removed', 'replaced', 'server_stopped'] as const);
@@ -96,8 +96,7 @@ const DependencyInstallFailedProperties = z.object({
 }).strict();
 
 const IdleStopRequestedProperties = z.object({
-  outcome: z.enum(['stopping', 'no-adapter', 'failed']),
-  sessions_with_expired_work: nonNegativeInteger,
+  outcome: z.enum(['stopping', 'failed']),
   expired_subagent_count: nonNegativeInteger,
   expired_shell_count: nonNegativeInteger,
 }).strict();
@@ -110,24 +109,9 @@ const VaultSecretAnsweredProperties = z.object({
   failed_count: nonNegativeInteger,
 }).strict();
 
-const watcherLane = z.enum(WATCHER_TELEMETRY_LANES);
-const probeCredential = z.enum(PROBE_CREDENTIALS);
-
 const WatcherProbeFailingProperties = z.object({
-  lane: watcherLane,
-  credential: probeCredential,
+  lane: z.enum(WATCHER_TELEMETRY_LANES),
   failure_kind: z.enum(WATCHER_FAILURE_KINDS),
-}).strict();
-
-const WatcherProbeRecoveredProperties = z.object({
-  lane: watcherLane,
-  credential: probeCredential,
-  failing_seconds: nonNegativeInteger,
-}).strict();
-
-const WatcherNudgeReceivedProperties = z.object({
-  lane: watcherLane,
-  kind: z.enum(['changed', 'recovered']),
 }).strict();
 
 const SessionStartedProperties = z.object({
@@ -251,8 +235,6 @@ export const TELEMETRY_EVENT_SCHEMAS = Object.freeze({
   data_deletion_requested: DataDeletionRequestedProperties,
   $set: CloudAccountLinkProperties,
   watcher_probe_failing: WatcherProbeFailingProperties,
-  watcher_probe_recovered: WatcherProbeRecoveredProperties,
-  watcher_nudge_received: WatcherNudgeReceivedProperties,
   vault_secret_answered: VaultSecretAnsweredProperties,
   background_work_outlived_limit: BackgroundWorkOutlivedLimitProperties,
   dependency_install_failed: DependencyInstallFailedProperties,
@@ -284,19 +266,17 @@ export const TELEMETRY_EVENTS: readonly { name: TelemetryEventName; description:
   { name: 'radar_fix_handoff_failed', description: 'Committing or checking a Radar fix branch failed, with which step failed. Never the branch or the error text.' },
   { name: '$set', description: 'Only on a Glimmervoid Cloud server, each time its owner signs in at the doorman: sets cloud_account, the owner\'s Glimmervoid Cloud account id (the WorkOS user id the doorman verified), on this install\'s profile, so usage can be counted per account. The install keeps its own profile, so Delete my data still erases only this install. A self-hosted install never sends it; it is tagged only from the account page after you choose Link to my Glimmervoid account and confirm.' },
   { name: 'data_deletion_requested', description: 'Delete my data was confirmed in Settings > Privacy, with no properties. Sent under the old install id even when telemetry is off, unless the maintainers stopped all sending, and then the install id is replaced. PostHog deletes the person and every event under that id on receipt.' },
-  { name: 'watcher_probe_failing', description: 'A watcher probe started failing: which lane and which kind of read credential it uses, and a failure kind from a fixed list. Never the URL, repository, token or error text.' },
-  { name: 'watcher_probe_recovered', description: 'A failing watcher probe answered again: which lane and kind of read credential, and how long it was failing, in whole seconds.' },
-  { name: 'watcher_nudge_received', description: 'The watcher told a lane its answer changed or recovered: which lane and which of the two. Never the probe, URL or repository.' },
+  { name: 'watcher_probe_failing', description: 'A watcher probe started failing: which lane, and a failure kind from a fixed list. Each lane and failure kind is sent once a day. Never the URL, repository, token or error text.' },
   { name: 'vault_secret_answered', description: 'An agent asked for secrets by name and got its answer: how many names came back delivered, pending, denied, no source chosen or failed. Never the names, values or project.' },
   { name: 'background_work_outlived_limit', description: 'A subagent or background shell finished after the 30 or 60 minute limit past which Glimmervoid stops counting it as working, with which kind of agent, which kind of work and how many whole minutes past the limit. Never the task or its output.' },
   { name: 'dependency_install_failed', description: 'Installing a new worktree\'s dependencies failed in one folder: which tool (npm or pnpm), its major version when Glimmervoid could read it, and the cause, one of tool-missing, timed-out, refused-argument, trust-downgrade, outdated-lockfile, unreadable-lockfile, registry-refused (the registry answered 4xx, such as a missing package or refused login), network or other. Never the folder, the repository, package names or the install output.' },
-  { name: 'idle_stop_requested', description: 'The server asked to put its host to sleep after 20 awake minutes with no agent working, with the answer (stopping, no host to stop, or failed) and how many sessions, subagents and background shells were still unfinished past their limit at that moment.' },
+  { name: 'idle_stop_requested', description: 'The server asked to put its host to sleep after 20 awake minutes with no agent working, with the answer (stopping or failed) and how many subagents and background shells were still unfinished past their limit at that moment. Not sent once the host has answered that it cannot be stopped, and failures in a row are sent once.' },
   { name: 'update_download_finished', description: 'Downloading a Glimmervoid update ended: the release, whether it became ready, a failure kind from a fixed list, how long it took, which attempt this server run made at that release, and whether it replaced, or left in place, an earlier update waiting for a restart. Never the error text, paths or branches.' },
   { name: 'update_install_finished', description: 'On the first start after a restart that installed a downloaded Glimmervoid update: the release, whether it is now running, a failure kind from a fixed list, and how many whole seconds it was ready before the restart. Never the error text, paths or branches.' },
 ]);
 
 export const TELEMETRY_BASE_PROPERTY_KEYS = Object.freeze([
-  'app_version', 'os_platform', 'node_major', 'install_flavor', 'is_bundled', 'is_dev_install',
+  'app_version', 'os_platform', 'node_major', 'install_flavor', 'is_dev_install',
 ] as const);
 
 export const TELEMETRY_OPTIONAL_BASE_PROPERTY_KEYS = Object.freeze(['$release_id'] as const);

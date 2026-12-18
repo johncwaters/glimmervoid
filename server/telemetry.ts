@@ -61,7 +61,6 @@ interface TelemetryOptions {
   packageRoot: string;
   version: string;
   installFlavor: string;
-  isBundled: boolean;
   isDevInstall: boolean;
   releaseId?: string | null;
   platform?: string;
@@ -76,7 +75,7 @@ interface TelemetryOptions {
 }
 
 interface Telemetry {
-  capture<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>): void;
+  capture<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>): boolean;
   captureConfirmed<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>, eventId: string): Promise<boolean>;
   captureException(error: unknown, options: { handled: boolean }): void;
   captureClientError(report: ClientErrorReport): void;
@@ -105,7 +104,6 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
     os_platform: options.platform ?? process.platform,
     node_major: nodeMajorVersion(options.nodeVersion ?? process.versions.node),
     install_flavor: options.installFlavor,
-    is_bundled: options.isBundled,
     is_dev_install: options.isDevInstall,
     ...(options.releaseId ? { $release_id: options.releaseId } : {}),
     $lib: 'glimmervoid',
@@ -208,10 +206,12 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
     return null;
   }
 
-  function capture<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>): void {
-    if (!isEnabled()) return;
+  function capture<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>): boolean {
+    if (!isEnabled()) return false;
     const allowedProperties = allowlistedProperties(event, properties);
-    if (allowedProperties) enqueue(event, allowedProperties);
+    if (!allowedProperties) return false;
+    enqueue(event, allowedProperties);
+    return true;
   }
 
   async function captureConfirmed<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>, eventId: string): Promise<boolean> {

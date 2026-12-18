@@ -121,7 +121,7 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
   const coverageByLaneId = new Map<string, string>();
   const problemByLaneId = new Map<string, string | null>();
   const loggedMissingCredentials = new Set<Probe['credential']>();
-  const failingSinceMsByProbeId = new Map<string, number>();
+  const reportedFailures = new Set<string>();
   const coveredProbeCountByLaneId = new Map<string, number>();
   let nudgeCountSinceRollup = 0;
   let watcherUrl: string | null = null;
@@ -238,9 +238,6 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
     const liveProbeIds = new Set(nextProbeSet.probes.map((probe) => probe.id));
     for (const probeId of failureByProbeId.keys()) {
       if (!liveProbeIds.has(probeId)) failureByProbeId.delete(probeId);
-    }
-    for (const probeId of failingSinceMsByProbeId.keys()) {
-      if (!failureByProbeId.has(probeId)) failingSinceMsByProbeId.delete(probeId);
     }
   }
 
@@ -570,22 +567,16 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
   function noteProbeFailing(probe: Probe, failure: ProbeFailure): void {
     failureByProbeId.set(probe.id, failure);
     log.warn(`[watcher] probe ${probe.id} is failing: ${failure.reason}`);
-    if (!failingSinceMsByProbeId.has(probe.id)) failingSinceMsByProbeId.set(probe.id, now());
-    telemetry?.capture('watcher_probe_failing', { lane: telemetryLaneOf(probe.laneId), credential: probe.credential, failure_kind: failureKindOf(failure) });
-  }
-
-  function noteProbeRecovered(probe: Probe): void {
-    failureByProbeId.delete(probe.id);
-    const failingSinceMs = failingSinceMsByProbeId.get(probe.id);
-    failingSinceMsByProbeId.delete(probe.id);
-    if (failingSinceMs === undefined) return;
-    telemetry?.capture('watcher_probe_recovered', { lane: telemetryLaneOf(probe.laneId), credential: probe.credential, failing_seconds: Math.max(0, Math.round((now() - failingSinceMs) / 1000)) });
+    const lane = telemetryLaneOf(probe.laneId);
+    const failureKind = failureKindOf(failure);
+    const reportKey = `${lane} ${failureKind}`;
+    if (reportedFailures.has(reportKey)) return;
+    if (telemetry?.capture('watcher_probe_failing', { lane, failure_kind: failureKind })) reportedFailures.add(reportKey);
   }
 
   function noteLaneNudged(probe: Probe, kind: 'changed' | 'recovered'): void {
     nudgeCountSinceRollup += 1;
     log.log(`[watcher] ${probe.laneId}: ${probe.id} ${kind}`);
-    telemetry?.capture('watcher_nudge_received', { lane: telemetryLaneOf(probe.laneId), kind });
   }
 
   function takeRollup(): WatcherRollup {
@@ -595,6 +586,7 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
       nudgeCount: nudgeCountSinceRollup,
     };
     nudgeCountSinceRollup = 0;
+    reportedFailures.clear();
     return rollup;
   }
 
@@ -622,7 +614,7 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
     const probe = deliveredProbeSet?.probes.find((candidate) => candidate.id === nudge.probeId);
     if (probe === undefined) return;
     if (nudge.kind === 'failing') noteProbeFailing(probe, nudge.failure ?? { status: null, reason: 'unknown reason' });
-    if (nudge.kind === 'recovered') noteProbeRecovered(probe);
+    if (nudge.kind === 'recovered') failureByProbeId.delete(probe.id);
     if (nudge.kind !== 'failing') noteLaneNudged(probe, nudge.kind);
     updateCoverage();
     if (nudge.kind !== 'failing') sourcesByLaneId.get(probe.laneId)?.onNudge(nudge);

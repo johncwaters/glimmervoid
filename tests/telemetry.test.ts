@@ -41,7 +41,6 @@ function buildTelemetry(overrides: Partial<TelemetryOptions> = {}) {
     packageRoot: '/opt/glimmervoid',
     version: '9.9.9',
     installFlavor: 'npm-global',
-    isBundled: true,
     isDevInstall: false,
     platform: 'linux',
     nodeVersion: '24.1.0',

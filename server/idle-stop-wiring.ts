@@ -9,10 +9,8 @@ type LiveSessionView = { state: SessionState; hasBackgroundWork: boolean; expire
 type StopRequestedReport = TelemetryEventProperties<'idle_stop_requested'>;
 
 function expiredWorkReport(sessions: readonly LiveSessionView[]): Omit<StopRequestedReport, 'outcome'> {
-  const report = { sessions_with_expired_work: 0, expired_subagent_count: 0, expired_shell_count: 0 };
+  const report = { expired_subagent_count: 0, expired_shell_count: 0 };
   for (const { expiredOpenWork } of sessions) {
-    if (expiredOpenWork.subagent + expiredOpenWork.shell === 0) continue;
-    report.sessions_with_expired_work += 1;
     report.expired_subagent_count += expiredOpenWork.subagent;
     report.expired_shell_count += expiredOpenWork.shell;
   }
@@ -26,7 +24,7 @@ function startIdleStop({ liveSessions, openDashboardCount = () => 0, restartOnto
   openDashboardCount?: () => number;
   restartOntoReadyUpdate?: () => boolean;
   requestHostStop: () => Promise<HostStopRequestOutcome>;
-  reportStopRequested: (report: StopRequestedReport) => void;
+  reportStopRequested: (report: StopRequestedReport) => boolean;
   onHostWoke?: (sleptMs: number) => void;
   nextWakeAt?: () => number | null;
   now?: () => number;
@@ -38,7 +36,7 @@ function startIdleStop({ liveSessions, openDashboardCount = () => 0, restartOnto
   let lastNotedBusyAt = Number.NEGATIVE_INFINITY;
   let previousTickAt = now();
   let isRequestInFlight = false;
-  let hasLoggedNoAdapter = false;
+  let reportingPause: 'failure-already-reported' | 'no-host-to-stop' | null = null;
 
   async function askHostToStop(sessions: readonly LiveSessionView[]): Promise<void> {
     isRequestInFlight = true;
@@ -46,10 +44,18 @@ function startIdleStop({ liveSessions, openDashboardCount = () => 0, restartOnto
     const outcome = await requestHostStop().finally(() => {
       isRequestInFlight = false;
     });
-    reportStopRequested({ outcome, ...expiredWork });
-    if (outcome === 'stopping') log.log('[idle-stop] no agent work for 20 awake minutes; asked the doorman to stop this host');
-    if (outcome !== 'no-adapter' || hasLoggedNoAdapter) return;
-    hasLoggedNoAdapter = true;
+    if (outcome === 'failed') {
+      if (reportingPause === null && reportStopRequested({ outcome, ...expiredWork })) reportingPause = 'failure-already-reported';
+      return;
+    }
+    if (outcome === 'stopping') {
+      reportingPause = null;
+      reportStopRequested({ outcome, ...expiredWork });
+      log.log('[idle-stop] no agent work for 20 awake minutes; asked the doorman to stop this host');
+      return;
+    }
+    if (reportingPause === 'no-host-to-stop') return;
+    reportingPause = 'no-host-to-stop';
     log.log('[idle-stop] no agent work for 20 awake minutes; this doorman has no host to stop, so this server stays up');
   }
 

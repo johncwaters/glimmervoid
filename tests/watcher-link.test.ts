@@ -73,7 +73,7 @@ async function startLinkedWatcher(t: test.TestContext, probe: Probe = LIGHT_PROB
     linkSecret,
     now,
     log,
-    telemetry: { capture: (event, properties) => capturedEvents.push({ event, properties }) },
+    telemetry: { capture: (event, properties) => capturedEvents.push({ event, properties }) > 0 },
     credentials: () => ({ github: linkCredentials.github, posthog: { host: 'https://us.posthog.com', apiKey: 'posthog-read-key' } }),
     startWatcher: ({ onListening }) => {
       const home = createWatcherHome({ files: watcherFilesInFolder(watcherHome), credentialKey: credentialStoreKey(linkSecret), log: QUIET_LOG });
@@ -185,9 +185,7 @@ test('a probe GitHub refuses by status or by a GraphQL error shows on its lane a
   assert.equal(coveredProbeCounts.at(-1), 1);
   assert.equal((await eventually(() => nudges[0])).kind, 'recovered');
   assert.deepEqual(capturedEvents.map(({ event, properties }) => [event, properties]), [
-    ['watcher_probe_failing', { lane: 'other', credential: 'github', failure_kind: 'unauthorized' }],
-    ['watcher_probe_recovered', { lane: 'other', credential: 'github', failing_seconds: 61 }],
-    ['watcher_nudge_received', { lane: 'other', kind: 'recovered' }],
+    ['watcher_probe_failing', { lane: 'other', failure_kind: 'unauthorized' }],
   ]);
 
   github.body = '{"data":null,"errors":[{"type":"NOT_FOUND","message":"Could not resolve to a Repository"}]}';
@@ -206,6 +204,10 @@ test('a probe GitHub refuses by status or by a GraphQL error shows on its lane a
   github.status = 401;
   await runProbeAgain();
   await eventually(() => watcherProblems.at(-1) === 'Watcher cannot read GitHub: 401' ? true : undefined);
+  assert.deepEqual(capturedEvents.map(({ properties }) => properties), [
+    { lane: 'other', failure_kind: 'unauthorized' },
+    { lane: 'other', failure_kind: 'graphql_error' },
+  ]);
   linkCredentials.github = null;
   link.credentialsMayHaveChanged();
   await eventually(() => watcherProblems.at(-1) === null ? true : undefined);
@@ -398,7 +400,7 @@ test('a server asks its doorman to stop its host once, after 20 awake minutes wi
   const idleStop = startIdleStop({
     liveSessions: () => liveSessions,
     requestHostStop: link.requestHostStop,
-    reportStopRequested: (report) => stopReports.push(report),
+    reportStopRequested: (report) => stopReports.push(report) > 0,
     nextWakeAt: () => nextWakeAt,
     now: () => clock.nowMs,
     log: QUIET_LOG,
@@ -440,7 +442,7 @@ test('a server asks its doorman to stop its host once, after 20 awake minutes wi
     t.mock.timers.reset();
   }
   assert.deepEqual(stopRequests, ['stop']);
-  assert.deepEqual(stopReports, [{ outcome: 'stopping', sessions_with_expired_work: 1, expired_subagent_count: 1, expired_shell_count: 2 }]);
+  assert.deepEqual(stopReports, [{ outcome: 'stopping', expired_subagent_count: 1, expired_shell_count: 2 }]);
 });
 
 test('a server rechecks its watcher at once when its local doorman stops or when it wakes from a sleep longer than 30 s, instead of waiting out the status timer, and a steady tick never does', async (t) => {
@@ -483,7 +485,7 @@ test('a server rechecks its watcher at once when its local doorman stops or when
   const idleStop = startIdleStop({
     liveSessions: () => [],
     requestHostStop: link.requestHostStop,
-    reportStopRequested: () => {},
+    reportStopRequested: () => true,
     onHostWoke: (sleptMs) => {
       sleptReports.push(sleptMs);
       link.hostWoke();

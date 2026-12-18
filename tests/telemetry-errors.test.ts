@@ -46,7 +46,6 @@ function buildTelemetry(overrides: Partial<TelemetryOptions> = {}) {
     packageRoot: PACKAGE_ROOT,
     version: '9.9.9',
     installFlavor: 'npm-global',
-    isBundled: true,
     isDevInstall: false,
     logger: { warn: () => {}, log: () => {} },
     ...overrides,

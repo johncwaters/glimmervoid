@@ -41,7 +41,7 @@ export function isLinkUrlSafe(rawUrl: string): boolean {
 }
 
 export const WATCHER_LANE_IDS = Object.freeze(['github-store', 'radar'] as const);
-export const PROBE_CREDENTIALS = Object.freeze(['github', 'posthog'] as const);
+const PROBE_CREDENTIALS = Object.freeze(['github', 'posthog'] as const);
 const ProbeCredential = z.enum(PROBE_CREDENTIALS);
 
 const ProbeUrl = z.url({ protocol: /^https?$/ }).refine(

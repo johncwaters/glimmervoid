@@ -40,7 +40,7 @@ test('a running session that Glimmervoid destroys reports session_ended once wit
         attachSessionPrLink: () => {}, closeSessionDataClients: () => {},
         logger: { error: () => {}, log: () => {}, warn: () => {} },
         telemetry: {
-          capture: (event: string, properties: Record<string, unknown>) => { capturedEvents.push({ event, properties }); },
+          capture: (event: string, properties: Record<string, unknown>) => { capturedEvents.push({ event, properties }); return true; },
           captureException: () => {},
         },
       })(session);

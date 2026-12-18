@@ -255,7 +255,7 @@ test('a ready update restarts the server only once no agent is open and no dashb
     openDashboardCount: () => openDashboardCount,
     restartOntoReadyUpdate: () => { restartCount += 1; return true; },
     requestHostStop: async () => { stopRequestCount += 1; return 'no-adapter'; },
-    reportStopRequested: () => {},
+    reportStopRequested: () => true,
     now: () => nowMs,
     log: { log: () => {} },
   });
