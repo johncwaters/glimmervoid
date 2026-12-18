@@ -3,6 +3,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { clock } from '../../shared/clock.ts';
 import { isPathInside } from '../../shared/paths.ts';
+import { removeFolderTree } from '../trash-folder.ts';
 import { runCommand } from './git-exec.ts';
 import { canCloneCopyOnWrite, checkSourceChangedSince, findEscapingSymlink } from './dependency-clone.ts';
 import { cloneFlagsFor } from './core/dependency-clone-core.ts';
@@ -72,32 +73,8 @@ async function pathExists(targetPath: string): Promise<boolean> {
   return fsp.lstat(targetPath).then(() => true, () => false);
 }
 
-async function makeDirsWritable(targetPath: string): Promise<void> {
-  const pendingDirs = [targetPath];
-  while (pendingDirs.length > 0) {
-    const currentDir = pendingDirs.pop();
-    if (currentDir === undefined) break;
-    const stat = await fsp.lstat(currentDir).catch(() => null);
-    if (!stat?.isDirectory()) continue;
-    await fsp.chmod(currentDir, stat.mode | 0o700).catch(() => {});
-    const entries = await fsp.readdir(currentDir, { withFileTypes: true }).catch(() => []);
-    for (const entry of entries) {
-      if (entry.isDirectory()) pendingDirs.push(path.join(currentDir, entry.name));
-    }
-  }
-}
-
-async function removeTreeStrict(targetPath: string): Promise<void> {
-  try {
-    await fsp.rm(targetPath, { recursive: true, force: true });
-  } catch {
-    await makeDirsWritable(targetPath);
-    await fsp.rm(targetPath, { recursive: true, force: true });
-  }
-}
-
 async function removeTreeForce(targetPath: string): Promise<void> {
-  await removeTreeStrict(targetPath).catch(() => {});
+  await removeFolderTree(targetPath).catch(() => {});
 }
 
 async function removeWorktreeDir(gitOps: Pick<CowWorktreeGitOps, 'removeWorktreeForce'>, targetPath: string): Promise<void> {
@@ -255,7 +232,7 @@ async function stripDisallowedStagedEntries(stagingPath: string, allowedHiddenDi
     const parentWasReadOnly = (parentStat.mode & 0o200) === 0;
     if (parentWasReadOnly) await fsp.chmod(currentDir, parentStat.mode | 0o700);
     try {
-      for (const disallowedPath of disallowedPaths) await removeTreeStrict(disallowedPath);
+      for (const disallowedPath of disallowedPaths) await removeFolderTree(disallowedPath);
     } finally {
       if (parentWasReadOnly) await fsp.chmod(currentDir, parentStat.mode).catch(() => {});
     }

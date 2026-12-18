@@ -15,6 +15,7 @@ import { isProcessRunning } from './process-running.ts';
 import { CLONE_SAFETY_ARGS, GITHUB_USER_INSTALLATIONS_PATH, GITHUB_USER_INSTALLATION_IDS_JQ_FILTER, chooseGithubCredential, cloneEnvOf, envOutsideAnyRepository, githubInstallationIdsFromLines, githubReposFromLines, githubReposJqFilter, githubReposPath, githubUserInstallationReposPath, mergedGithubRepos, parseRepositorySource } from './core/repository-source-core.ts';
 import type { GithubCredential, GithubRepo, ParsedRepositorySource } from './core/repository-source-core.ts';
 import { parseJsonOrNull } from '../shared/coerce.ts';
+import { removeFolderTree } from './trash-folder.ts';
 
 const CLONE_TIMEOUT_MS = 10 * 60_000;
 const GH_TIMEOUT_MS = 20_000;
@@ -111,7 +112,7 @@ async function cloneRepository({ source, cloneRoot, githubToken, watch }: { sour
     const moveError = await moveIntoPlace(workingFolder, target);
     return moveError ? { ok: false, error: moveError } : { ok: true, path: target };
   } finally {
-    await fs.promises.rm(workingFolder, { recursive: true, force: true }).catch(() => {});
+    await removeFolderTree(workingFolder).catch(() => {});
   }
 }
 
@@ -153,7 +154,7 @@ async function cloneWithTokenFallback(parsed: ParsedRepositorySource, workingFol
   if (cloned.ok) return null;
   const failureText = `git clone ${parsed.url} failed: ${lastLineOf(cloned.err)}`;
   if (!githubToken || !parsed.isGithubHttps || watch.signal.aborted) return failureText;
-  await fs.promises.rm(workingFolder, { recursive: true, force: true });
+  await removeFolderTree(workingFolder);
   await fs.promises.mkdir(workingFolder);
   const clonedWithoutToken = await cloneInto(parsed, workingFolder, cloneRoot, null, watch);
   return clonedWithoutToken.ok ? null : failureText;
@@ -170,7 +171,7 @@ async function removeInterruptedCloneFolders(cloneRoots: readonly string[], { lo
       if (folderStat === null || !folderStat.isDirectory()) continue;
       const isInterrupted = isInterruptedClone({ owner, ageMs: nowMs() - folderStat.mtimeMs }, THIS_RUN, { isOwnerRunning: isProcessRunning(owner.pid), longestCloneMs: LONGEST_CLONE_MS });
       if (!isInterrupted) continue;
-      const removalError = await fs.promises.rm(folderPath, { recursive: true, force: true }).then(() => null, messageOf);
+      const removalError = await removeFolderTree(folderPath).then(() => null, messageOf);
       log(removalError ? `[clone] could not remove ${folderPath}: ${removalError}` : `[clone] removed ${folderPath}, left by a clone that was running when Glimmervoid stopped`);
     }
   }

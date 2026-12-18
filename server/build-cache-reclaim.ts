@@ -8,6 +8,7 @@ import { CACHEDIR_TAG_SIGNATURE, hasCacheDirSignature, orderIdleWorktrees } from
 import { SESSION_WORK_RECENCY_FLOOR_MS as BUILD_CACHE_UNTOUCHED_FLOOR_MS } from './core/removal-guard-core.ts';
 import { runGit } from './git/git-exec.ts';
 import { recordSweptPath } from './removal-journal.ts';
+import { removeFolderTree } from './trash-folder.ts';
 
 const CACHEDIR_TAG_FILE = 'CACHEDIR.TAG';
 const MAX_SEARCH_DEPTH = 4;
@@ -129,7 +130,7 @@ async function reclaimBuildCaches({ worktreeRoots, projectPaths, liveWorktreePat
       if (!(await isSafeToReclaim(worktreePath, cacheFolder, clock.nowMs()))) continue;
       if (!(await recordSweptPath({ cause: 'build-cache', kind: 'folder', path: cacheFolder, checksPassed: ['cachedir-tag', 'no-live-session', 'untouched-24h', 'untracked'], log }))) continue;
       try {
-        await fsp.rm(cacheFolder, { recursive: true, force: true });
+        await removeFolderTree(cacheFolder, { lastEntryName: CACHEDIR_TAG_FILE });
         reclaimedFolders.push(cacheFolder);
       } catch (error) {
         log.warn(`[disk-headroom] could not delete build cache ${cacheFolder}: ${errorMessage(error)}`);

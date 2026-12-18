@@ -7,6 +7,7 @@ import type { ProcessRow } from './core/lane-reaper-core.ts';
 import { firstLine } from './ephemeral-session.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { clock } from '../../shared/clock.ts';
+import { removeFolderTree } from '../trash-folder.ts';
 
 const PROCESS_LIST_TIMEOUT_MS = 5000;
 const TERMINATION_GRACE_MS = 2000;
@@ -135,7 +136,7 @@ async function sweepLeftoverCheckouts({ workRoot, repoCache, gitWorkspace, reapP
   const leftoverNames = await fs.readdir(workRoot).catch(() => []);
   for (const leftoverName of leftoverNames) {
     const directory = path.join(workRoot, leftoverName);
-    await fs.rm(directory, { recursive: true, force: true }).catch((error: unknown) => log.warn(`[lane] could not delete ${directory}: ${errorMessage(error)}`));
+    await removeFolderTree(directory).catch((error: unknown) => log.warn(`[lane] could not delete ${directory}: ${errorMessage(error)}`));
     await gitWorkspace.forgetRemovedPath?.(directory);
   }
   const cachedClones = await repoCache.listRepos()

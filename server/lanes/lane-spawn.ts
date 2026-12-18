@@ -17,6 +17,7 @@ import { awaitSessionExit, registerEphemeralSession } from './ephemeral-session.
 import { resolveRequiredSaneYoloHookTools } from '../hook-tools.ts';
 import { makeHostScratchDirectory } from '../host-scratch.ts';
 import { writeJsonAtomic } from '../json-file.ts';
+import { removeFolderTree } from '../trash-folder.ts';
 import { choiceSelection, selectionArgs } from '../../shared/agent-models-core.ts';
 import type { RecordLane, SpawnGate } from './ephemeral-session.ts';
 
@@ -66,7 +67,7 @@ async function makeLaneWorkDir(root: string, prefix: string): Promise<LaneWorkDi
   const dir = await fsPromises.mkdtemp(path.join(root, `${safePrefix}-`));
   return {
     dir,
-    cleanup: () => fsPromises.rm(dir, { recursive: true, force: true }).catch(() => {}),
+    cleanup: () => removeFolderTree(dir).catch(() => {}),
   };
 }
 

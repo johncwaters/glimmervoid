@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Removing a session no longer disconnects every terminal.** Deleting the worktree of a large repository blocked all other work in the server until the delete ended, so the dashboard lost its connection, held what you typed and could not reconnect, for up to 50 seconds. Files are now deleted one at a time in the background. The same applies to leftover worktrees, build caches, interrupted clones and lane checkouts. Deleting 100,000 files on a devbox delayed a terminal message by 1.9 seconds before and by 7 milliseconds now; the delete itself takes about four times longer, in the background.
 - **An agent started inside a session no longer takes that session over.** When an agent ran another agent from its own turn, such as `codex exec` for a review, the inner run's status reports counted as the session's own. The session could save the inner conversation and later fail to wake with `No saved session found`. Those reports are now ignored for every agent. `/new` and `/clear` still switch the session to the new conversation.
 
 ## [0.73.2] - 2026-12-17
