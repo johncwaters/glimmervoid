@@ -399,7 +399,7 @@ function sectionById(id: string) {
   return section;
 }
 
-const OPTION_CATALOGS = new Set(['sounds', 'themes']);
+const OPTION_CATALOGS = new Set(['cameras', 'sounds', 'themes']);
 
 const DEFAULT_CONFIG_RECORD: Record<string, unknown> = DEFAULT_CONFIG;
 

@@ -8,7 +8,7 @@ import type { SessionUi } from '../session-card/card-registry.ts';
 import { isModalOpen } from '../session-card/modal.ts';
 import answerTerminalPromptAction from '../state/actions/answer-terminal-prompt.ts';
 import sessionsCollection from '../state/collections/sessions.ts';
-import { isCameraGesturesEnabled } from '../ui-prefs.ts';
+import { getCameraId, isCameraGesturesEnabled, onCameraIdChange } from '../ui-prefs.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { noteCameraWatching } from './CameraLight.tsx';
 import { noteReading, showCameraStream } from './CameraView.tsx';
@@ -321,7 +321,7 @@ function startCamera() {
   const run: CameraRun = { camera: null, framesPerSecond: null };
   cameraRun = run;
   cameraTrouble = null;
-  const camera = startHandCamera({
+  const camera = startHandCamera(getCameraId(), {
     ready: (stream) => {
       if (cameraRun !== run) return;
       showCameraStream(stream);
@@ -333,6 +333,9 @@ function startCamera() {
       const isBlocked = areGesturesBlocked();
       advance({ kind: 'frame', reading, isBlocked, room: roomInRail(targetSessionId), waitingPrompt: waitingPromptOfOpenSession() });
       noteReading(gesture, reading, isBlocked);
+    },
+    chosenCameraEnded: () => {
+      if (cameraRun === run) restartCamera();
     },
     trouble: (trouble) => {
       if (cameraRun !== run) return;
@@ -381,12 +384,18 @@ function lifecycleEventNow(): GestureEvent {
   return { kind: document.hidden ? 'tab-hidden' : 'switched-on' };
 }
 
+function restartCamera() {
+  advance({ kind: 'switched-off' });
+  advance(lifecycleEventNow());
+}
+
 export function syncGestureControl(): void {
   if (!hasMounted) {
     hasMounted = true;
     mountGestureBar(barView.read, () => { void downloadSpeechPack(); });
     mountAnswerWheel(wheelView.read);
     document.addEventListener('visibilitychange', syncGestureControl);
+    onCameraIdChange(restartCamera);
   }
   advance(lifecycleEventNow());
 }

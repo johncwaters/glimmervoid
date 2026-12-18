@@ -1,4 +1,5 @@
 import { resolveSoundId, soundOptions } from '../alert-sound.ts';
+import { cameraOptions, listedCameraId } from '../gestures/camera-list.ts';
 import type { SettingsSection, SettingsSetting } from '#shared/settings/registry.ts';
 import { SETTINGS_REGISTRY } from '#shared/settings/registry.ts';
 import { MACHINE_GITHUB } from '#shared/settings/machine-sections.ts';
@@ -8,7 +9,7 @@ import type { SettingsPanelState } from './settings-panel-core.ts';
 import type { SettingsPayload, SettingsValues } from './settings-view-core.ts';
 import { settingsHash } from '../settings-link.ts';
 import { getThemeList } from '../theme.ts';
-import { isCameraViewEnabled, isFlyingAnimalsEnabled, isInterfaceSoundsEnabled, getSoundId, getThemeId, isNotificationsEnabled, isPushEnabled, isPhoneArrowPad, isSoundEnabled, getNextAttentionKeyCode, isCameraGesturesEnabled } from '../ui-prefs.ts';
+import { isCameraViewEnabled, isFlyingAnimalsEnabled, isInterfaceSoundsEnabled, getSoundId, getThemeId, isNotificationsEnabled, isPushEnabled, isPhoneArrowPad, isSoundEnabled, getNextAttentionKeyCode, isCameraGesturesEnabled, getCameraId } from '../ui-prefs.ts';
 import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
 
 type SaveTone = 'saving' | 'saved' | 'error';
@@ -66,6 +67,7 @@ const ABOUT_SECTION: SettingsSection = Object.freeze({
 });
 
 const OPTION_CATALOGS: Readonly<Record<string, () => { id: string; label: string }[]>> = Object.freeze({
+  cameras: cameraOptions,
   sounds: () => soundOptions(),
   themes: getThemeList,
 });
@@ -109,6 +111,7 @@ function browserPreferences() {
     nextAttentionKeyCode: getNextAttentionKeyCode(),
     cameraGesturesEnabled: isCameraGesturesEnabled(),
     cameraViewEnabled: isCameraViewEnabled(),
+    cameraId: listedCameraId(getCameraId()),
   };
 }
 

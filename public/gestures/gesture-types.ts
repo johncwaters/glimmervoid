@@ -52,6 +52,7 @@ export type CameraTrouble = 'insecure-address' | 'camera-blocked' | 'camera-miss
 export interface HandCameraEvents {
   ready(stream: MediaStream): void;
   read(reading: CameraReading): void;
+  chosenCameraEnded(): void;
   trouble(trouble: CameraTrouble): void;
 }
 

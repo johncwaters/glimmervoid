@@ -36,6 +36,8 @@ interface HarnessCamera {
   place: HandPlace;
   otherHand: { photo: GesturePhoto; place: HandPlace } | null;
   tracks: MediaStreamTrack[];
+  connectedIds: string[];
+  openedIds: string[];
 }
 
 interface HarnessSpeech {
@@ -73,6 +75,7 @@ const TRACKER_JUMP_PX = 190;
 const GESTURE_CODE = /\.wasm(?:\?|$)|\.task(?:\?|$)|gesture-worker|gesture-control|hand-camera|tasks-vision/;
 const JUMP_KEY = process.platform === 'darwin' ? 'Meta+KeyJ' : 'Alt+KeyJ';
 const SETTING = '[data-setting-id="camera-gestures"]';
+const CAMERA_SELECT = '[data-setting-id="camera"] select';
 const BAR = '.gesture-bar';
 const STATUS = `${BAR} .gesture-bar-status`;
 const PREVIEW_BUTTON = `${BAR} [data-action="toggle-camera-preview"]`;
@@ -106,7 +109,7 @@ async function replaceCamera(page: Page): Promise<void> {
       await image.decode();
       return [photo, image];
     })));
-    const camera: HarnessCamera = { shownPhoto: null, place: { x: 0, y: 0, tiltDegrees: 0 }, otherHand: null, tracks: [] };
+    const camera: HarnessCamera = { shownPhoto: null, place: { x: 0, y: 0, tiltDegrees: 0 }, otherHand: null, tracks: [], connectedIds: ['desk', 'laptop'], openedIds: [] };
     window.harnessCamera = camera;
     const canvas = document.createElement('canvas');
     canvas.width = 640;
@@ -129,7 +132,16 @@ async function replaceCamera(page: Page): Promise<void> {
       drawHand(camera.shownPhoto, camera.place);
       if (camera.otherHand) drawHand(camera.otherHand.photo, camera.otherHand.place);
     }, 33);
-    navigator.mediaDevices.getUserMedia = async () => {
+    navigator.mediaDevices.enumerateDevices = async () => camera.connectedIds.map((id) => {
+      const isNamed = camera.openedIds.length > 0;
+      const device = { deviceId: isNamed ? id : '', groupId: '', kind: 'videoinput' as const, label: isNamed ? `Harness ${id} camera` : '' };
+      return { ...device, toJSON: () => device };
+    });
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      const video = typeof constraints?.video === 'object' ? constraints.video : {};
+      const askedId = typeof video.deviceId === 'object' && 'exact' in video.deviceId ? String(video.deviceId.exact) : null;
+      if (askedId !== null && !camera.connectedIds.includes(askedId)) throw new OverconstrainedError('deviceId');
+      camera.openedIds.push(askedId ?? 'default');
       const stream = canvas.captureStream(30);
       camera.tracks.push(...stream.getTracks());
       return stream;
@@ -344,6 +356,49 @@ async function breakFirstHandModelDownload(page: Page): Promise<{ brokenServes: 
   return { brokenServes: () => brokenServeCount, stop: () => page.context().unroute(modelPattern) };
 }
 
+async function cameraLabels(page: Page): Promise<string[]> {
+  return page.locator(`${CAMERA_SELECT} option`).allTextContents();
+}
+
+async function waitForOpened(page: Page, cameraIds: readonly string[], message: string): Promise<void> {
+  await page.waitForFunction((count) => (window.harnessCamera?.openedIds.length ?? 0) >= count, cameraIds.length, { timeout: STEP_TIMEOUT_MS });
+  assert.deepEqual(await page.evaluate(() => window.harnessCamera?.openedIds), cameraIds, message);
+}
+
+async function verifyCameraChoice(page: Page): Promise<void> {
+  await openCameraSettings(page);
+  const select = page.locator(CAMERA_SELECT);
+  await page.locator(`${CAMERA_SELECT} option`, { hasText: 'Harness laptop camera' }).waitFor({ state: 'attached', timeout: STEP_TIMEOUT_MS });
+  assert.deepEqual(await cameraLabels(page), ['Browser default', 'Harness desk camera', 'Harness laptop camera'], 'every connected camera is listed once one is in use');
+  await select.selectOption('laptop');
+  await waitForOpened(page, ['default', 'laptop'], 'choosing a camera opens it without toggling');
+  assert.deepEqual(await trackStates(page), ['ended', 'live'], 'the camera used before is let go');
+  await page.locator(`${CAMERA_LIGHT}[data-outline-state="pressed"]`).waitFor({ timeout: MODEL_TIMEOUT_MS });
+}
+
+async function verifyCameraChoiceAfterReload(page: Page, shotPrefix: string): Promise<void> {
+  await page.reload();
+  await viewKey(page, 'focus').waitFor({ timeout: STEP_TIMEOUT_MS });
+  await replaceCamera(page);
+  await replaceSpeechRecognition(page);
+  await flipSetting(page);
+  await waitForOpened(page, ['laptop'], 'the chosen camera is used after a reload');
+  await page.waitForFunction((selector) => document.querySelector<HTMLSelectElement>(selector)?.value === 'laptop', CAMERA_SELECT, { timeout: STEP_TIMEOUT_MS });
+  await page.screenshot({ path: `${shotPrefix}-17-camera-chosen.png` });
+  await page.evaluate(() => {
+    if (!window.harnessCamera) throw new Error('the harness camera is not installed');
+    window.harnessCamera.connectedIds = ['desk'];
+    for (const track of window.harnessCamera.tracks) track.dispatchEvent(new Event('ended'));
+  });
+  await waitForOpened(page, ['laptop', 'default'], 'the browser default takes over when the chosen camera is unplugged in use');
+  await page.waitForFunction((selector) => document.querySelector<HTMLSelectElement>(selector)?.value === '', CAMERA_SELECT, { timeout: STEP_TIMEOUT_MS });
+  assert.deepEqual(await cameraLabels(page), ['Browser default', 'Harness desk camera'], 'an unplugged camera leaves the list');
+  await flipSetting(page);
+  await flipSetting(page);
+  await waitForOpened(page, ['laptop', 'default', 'default'], 'the browser default stands in for a camera that is not connected');
+  await flipSetting(page);
+}
+
 async function flipSetting(page: Page): Promise<void> {
   await openCameraSettings(page);
   await page.locator(`${SETTING} input[role="switch"]`).click();
@@ -368,7 +423,8 @@ async function verifyOffByDefault(page: Page, requestUrls: readonly string[]): P
   assert.equal(await page.locator('[data-setting-id]').count(), 0, 'the Help page holds no settings');
   await openCameraSettings(page);
   const settingIds = await page.locator('[data-setting-id]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-setting-id')));
-  assert.deepEqual(settingIds, ['camera-gestures', 'camera-view'], 'the Camera page holds the gestures switch, then the debug view switch');
+  assert.deepEqual(settingIds, ['camera-gestures', 'camera', 'camera-view'], 'the Camera page holds the gestures switch, the camera list, then the debug view switch');
+  assert.deepEqual(await cameraLabels(page), ['Browser default'], 'no camera is listed before the browser lets one be used');
   assert.equal(await page.locator(`${SETTING} input[role="switch"]`).isChecked(), false, 'camera gestures start off');
   assert.deepEqual(requestUrls.filter((url) => GESTURE_CODE.test(url)), [], 'nothing of the hand model loads while the setting is off');
   assert.deepEqual(await trackStates(page), [], 'no camera opens while the setting is off');
@@ -1120,6 +1176,8 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     await lowerHand(page);
     await page.locator(`${CAMERA_LIGHT}[data-outline-state="pressed"][aria-pressed="true"]`).waitFor({ timeout: STEP_TIMEOUT_MS });
     await page.screenshot({ path: `${shotPrefix}-1-camera-light.png` });
+    await verifyCameraChoice(page);
+    await selectStart(page);
     await verifyRecordedHands();
     await verifyCameraView(page, shotPrefix);
     await verifySteadyRail(page);
@@ -1155,6 +1213,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     const guideRow = page.locator('.shortcut-label', { hasText: 'Next needing you' });
     await guideRow.scrollIntoViewIfNeeded({ timeout: STEP_TIMEOUT_MS });
     await page.screenshot({ path: `${shotPrefix}-16-help-gestures.png` });
+    await verifyCameraChoiceAfterReload(page, shotPrefix);
     return { ok: true, detail: 'help lists every gesture, off by default with no model loaded, a hand model that fails to start is downloaded again and starts, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a held thumb approves or denies the one command it was shown for, letting go of an answer on the wheel sends it once and dragging off cancels, a spoken answer closes the question and is sent, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types and sends one line into the session open at that moment, listening survives a pause, a hidden tab types without sending, words a session cannot take wait for one that can, a session asking is never typed into, the hand icon stays and switches gestures off, ending every track, and back on, no request leaves the origin' };
   } catch (error) {
     await page.screenshot({ path: `${shotPrefix}-failed.png` });

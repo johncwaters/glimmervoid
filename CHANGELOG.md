@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Choose the camera for Camera gestures.** Settings > Camera now has a Camera list. Choosing another one switches to it right away, and this browser remembers it. Cameras are listed once the browser has let Glimmervoid use one. If the camera you chose is not connected, the browser default is used.
+
 ### Changed
 
 - **AI usage telemetry is sent hourly.** Token and cost totals are now added up per session and model and sent at most once an hour, plus once when the server stops, instead of after every usage scan. Usage scans and budgets run as often as before. Turning usage data off or deleting your data also drops any total not sent yet.

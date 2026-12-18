@@ -323,4 +323,5 @@ Stored in each browser, not in `config.json`, so every device keeps its own. Cha
 | Push notifications on this device | `false` | Notify this phone or computer when a session has waited five minutes for you, even with the dashboard closed. |
 | Jump to the next session needing you | `"KeyJ"` | Key held with Cmd on a Mac, or Alt elsewhere, to jump to the next session that needs you. |
 | Camera gestures | `false` | Raise an open palm, then flick right for the next session needing you, up for a new session or left to close one, pinch to move through the session list, or make a fist to dictate. Thumb up means yes and thumb down means no. Video stays in this browser, and so does speech unless Dictation is set to Whisper. The hand icon under the session list turns this on and off. |
+| Camera | `""` | Camera that Camera gestures watches through. Cameras are listed here once the browser has let Glimmervoid use one, so turn Camera gestures on first. If the one you choose is not connected, the browser default is used. |
 | Camera debug view | `false` | While Camera gestures is on, show what the camera sees and which sign it reads. |

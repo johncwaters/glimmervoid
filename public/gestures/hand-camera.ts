@@ -1,12 +1,18 @@
 import { describeFailure } from '../client-error-core.ts';
 import { reportToServerLog } from '../control-ws.ts';
+import { loadCameras } from './camera-list.ts';
 import type { CameraTrouble, HandCamera, HandCameraEvents } from './gesture-types.ts';
 import type { CameraFrame, GestureWorkerMessage } from './gesture-worker.ts';
 
 type CameraPhase = 'opening' | 'idle' | 'reading' | 'stopped';
 
 const STARTING_FRAMES_PER_SECOND = 10;
-const CAMERA_REQUEST: MediaStreamConstraints = { video: { width: { ideal: 640 }, height: { ideal: 480 } }, audio: false };
+const CAMERA_SIZE: MediaTrackConstraints = { width: { ideal: 640 }, height: { ideal: 480 } };
+const CAMERA_GONE_ERROR_NAMES: readonly unknown[] = ['OverconstrainedError', 'NotFoundError'];
+
+function isCameraGone(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'name' in error && CAMERA_GONE_ERROR_NAMES.includes(error.name);
+}
 
 function cameraTroubleFrom(error: unknown): CameraTrouble {
   if (!(error instanceof DOMException)) return 'camera-missing';
@@ -14,7 +20,7 @@ function cameraTroubleFrom(error: unknown): CameraTrouble {
   return error.name === 'NotReadableError' ? 'camera-busy' : 'camera-missing';
 }
 
-export function startHandCamera(events: HandCameraEvents): HandCamera {
+export function startHandCamera(cameraId: string, events: HandCameraEvents): HandCamera {
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
@@ -40,6 +46,16 @@ export function startHandCamera(events: HandCameraEvents): HandCamera {
     stop();
     reportToServerLog('camera-gestures', `hand camera stopped (${trouble}): ${describeFailure(cause)}`);
     events.trouble(trouble);
+  }
+
+  function handleTrackEnded() {
+    if (!cameraId) {
+      fail('camera-missing', 'the camera track ended');
+      return;
+    }
+    if (hasStopped()) return;
+    stop();
+    events.chosenCameraEnded();
   }
 
   async function sendFrame() {
@@ -87,18 +103,30 @@ export function startHandCamera(events: HandCameraEvents): HandCamera {
     worker.onerror = (event) => fail('model-failed', event.message);
   }
 
+  async function requestStream(): Promise<MediaStream> {
+    const requestDefaultCamera = () => navigator.mediaDevices.getUserMedia({ video: CAMERA_SIZE, audio: false });
+    if (!cameraId) return requestDefaultCamera();
+    try {
+      return await navigator.mediaDevices.getUserMedia({ video: { ...CAMERA_SIZE, deviceId: { exact: cameraId } }, audio: false });
+    } catch (error) {
+      if (hasStopped() || !isCameraGone(error)) throw error;
+      return requestDefaultCamera();
+    }
+  }
+
   async function openCamera() {
     if (hasStopped()) return;
     if (!window.isSecureContext || !navigator.mediaDevices) {
       fail('insecure-address', location.origin);
       return;
     }
-    stream = await navigator.mediaDevices.getUserMedia(CAMERA_REQUEST);
+    stream = await requestStream();
     if (hasStopped()) {
       stop();
       return;
     }
-    for (const track of stream.getTracks()) track.onended = () => fail('camera-missing', 'the camera track ended');
+    void loadCameras();
+    for (const track of stream.getTracks()) track.onended = handleTrackEnded;
     video.srcObject = stream;
     await video.play();
     if (!hasStopped()) startWorker(stream);

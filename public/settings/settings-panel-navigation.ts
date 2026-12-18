@@ -3,13 +3,15 @@ import { loadCustomSounds, resolveSoundId } from '../alert-sound.ts';
 import { onAgentAccountsChanged, refreshAgentAccounts } from '../agent-logins.ts';
 import { UPDATES_SECTION_ID } from '../feature-surfaces-core.ts';
 import { isPhoneLayout, onLayoutChange } from '../form-factor.ts';
+import { listedCameraId, loadCameras, onCamerasChange } from '../gestures/camera-list.ts';
 import { onSoundEnabledChange } from '../mute-button.ts';
 import { parseSettingsSearchHash, settingsSearchHash } from '../settings-link.ts';
 import { requestHooksReport } from '../state/collections/hooks.ts';
 import { onSettingsPayloadChanged, settingsPayloadSnapshot } from '../state/collections/settings.ts';
-import { getSoundId, isCameraGesturesEnabled, isCameraViewEnabled, onCameraGesturesEnabledChange, onCameraViewEnabledChange } from '../ui-prefs.ts';
+import { getCameraId, getSoundId, isCameraGesturesEnabled, isCameraViewEnabled, onCameraGesturesEnabledChange, onCameraViewEnabledChange } from '../ui-prefs.ts';
 import type { ViewRefreshReason } from '../view-registry-core.ts';
 import type { SettingsSection, SettingsSetting } from '#shared/settings/registry.ts';
+import { BROWSER_CAMERA } from '#shared/settings/browser-sections.ts';
 import { SETTINGS_MOVED_SETTINGS, SETTINGS_REGISTRY, SETTINGS_SECTION_ALIASES } from '#shared/settings/registry.ts';
 import type { SettingsSearchResult } from '#shared/settings/registry-core.ts';
 import { parseSettingsHash, scoreSettingsSearch } from '#shared/settings/registry-core.ts';
@@ -134,6 +136,23 @@ function refreshSoundOptions() {
   if (setting && isAlertSoundPage(selectedPage())) refreshRow(setting);
 }
 
+function applyCameraOptions() {
+  rebuildSettingsViewMap();
+  storedValues['pref:cameraId'] = listedCameraId(getCameraId());
+}
+
+function refreshCameraOptions() {
+  if (applyRedrawingChangedSearch(applyCameraOptions)) return;
+  applyCameraOptions();
+  const setting = settingById('camera');
+  if (setting) refreshRow(setting);
+}
+
+function reloadShownOptions() {
+  reloadCustomSounds();
+  void loadCameras();
+}
+
 export function selectSection(
   sectionId: string,
   { focusContent = false, settingId = null, updateHash = true, openPhoneSection = true }: { focusContent?: boolean; settingId?: string | null; updateHash?: boolean; openPhoneSection?: boolean } = {},
@@ -145,6 +164,7 @@ export function selectSection(
   const content = contentElement();
   if (transition.isPageChange && content) content.scrollTop = 0;
   if (isAlertSoundPage(transition.page)) reloadCustomSounds();
+  if (transition.page.id === BROWSER_CAMERA.id) void loadCameras();
   if (transition.page.id === UPDATES_SECTION_ID) checkUpdatesIfStale(settingsPayload.checkForUpdates);
   if (updateHash) replaceSettingsHash(transition.page.id, settingId);
   if (settingId) flashSetting(settingId);
@@ -336,6 +356,7 @@ export function startSettingsPanel() {
   onSoundEnabledChange((isEnabled) => syncToggleValue('alert-sounds-enabled', isEnabled));
   onCameraGesturesEnabledChange(() => syncToggleValue('camera-gestures', isCameraGesturesEnabled()));
   onCameraViewEnabledChange(() => syncToggleValue('camera-view', isCameraViewEnabled()));
+  onCamerasChange(refreshCameraOptions);
   setSettingsPayload(settingsPayloadSnapshot());
   hydrate(settingsPayload);
   setPhoneSettingsScreenProbe(currentPhoneSettingsScreen);
@@ -352,11 +373,11 @@ export function startSettingsPanel() {
 
 export function showMountedSettingsPanel(root: HTMLElement) {
   selectSection(selectedPage().id, { updateHash: false, openPhoneSection: false });
-  reloadCustomSounds();
+  reloadShownOptions();
   settingsViewVisibilityObserver?.disconnect();
   settingsViewVisibilityObserver = new IntersectionObserver((entries) => {
     if (entries.some((entry) => entry.isIntersecting)) {
-      reloadCustomSounds();
+      reloadShownOptions();
       return;
     }
     closeSettingsAccountMenu();

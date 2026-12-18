@@ -81,6 +81,11 @@ export const BROWSER_CAMERA: SettingsSection = {
       control: 'toggle', keywords: ['camera', 'hand', 'gesture', 'webcam', 'voice', 'dictation', 'speech', 'microphone'], defaultValue: false, ...BROWSER_NOW,
     },
     {
+      id: 'camera', path: 'pref:cameraId', title: 'Camera',
+      description: 'Camera that Camera gestures watches through. Cameras are listed here once the browser has let Glimmervoid use one, so turn Camera gestures on first. If the one you choose is not connected, the browser default is used.',
+      control: 'select', optionsFrom: 'cameras', presentation: 'select', keywords: ['camera', 'webcam', 'device', 'source', 'switch', 'gesture'], defaultValue: '', ...BROWSER_NOW,
+    },
+    {
       id: 'camera-view', path: 'pref:cameraViewEnabled', title: 'Camera debug view',
       description: 'While Camera gestures is on, show what the camera sees and which sign it reads.',
       control: 'toggle', keywords: ['camera', 'debug', 'hand', 'gesture', 'webcam', 'log'], defaultValue: false, ...BROWSER_NOW,
