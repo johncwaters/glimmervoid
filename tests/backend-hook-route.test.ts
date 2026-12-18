@@ -10,6 +10,7 @@ import type { Server } from 'node:http';
 import { createBackend } from '../server/backend/backend.ts';
 import { createAgentIngressApp, listenAgentIngressSocket } from '../server/backend/backend-http.ts';
 import { createHeavyCommandGate } from '../server/spawn-gate.ts';
+import { STATES } from '../shared/states.ts';
 import type { OutcomeName } from '../shared/outcome-names.ts';
 import { Session } from '../session/sessions.ts';
 import type { AgentApiPort } from '../server/agent-api-wiring.ts';
@@ -225,6 +226,56 @@ function injectedHookToken(session: NonNullable<ReturnType<Backend['getSession']
   session._hooks.inject();
   return session._hooks.token();
 }
+
+test('an agent run nested in a Codex turn never takes over the session, while /new after an interrupted turn does', async () => {
+  const { base, backend } = ctx();
+  const session = backend.getSession(CODEX_SESSION_ID);
+  assert.ok(session);
+  const token = encodeURIComponent(String(injectedHookToken(session)));
+  const post = async (event: string, conversationId: string, payload: Record<string, unknown> = {}) => {
+    const response = await fetch(`${base}/hook/${CODEX_SESSION_ID}/${event}?t=${token}`, { method: 'POST', body: JSON.stringify({ session_id: conversationId, ...payload }), headers: { 'content-type': 'application/json' } });
+    assert.equal(response.status, 200);
+  };
+  const observedPrompts: unknown[] = [];
+  session.on('hook-event', ({ event, payload }) => { if (event === 'userpromptsubmit') observedPrompts.push(payload.prompt); });
+  const nestedRun = async (conversationId: string) => {
+    await post('sessionstart', conversationId, { source: 'startup' });
+    await post('userpromptsubmit', conversationId, { prompt: 'nested' });
+    await post('stop', conversationId);
+  };
+  await post('sessionstart', 'conversation-outer', { source: 'startup' });
+  await post('userpromptsubmit', 'conversation-outer', { prompt: 'outer' });
+  await nestedRun('conversation-nested');
+  assert.equal(session.resumeSessionId, 'conversation-outer');
+  assert.deepEqual(observedPrompts, ['outer']);
+
+  session.state = STATES.WAITING;
+  assert.equal(session.transition('check_terminal_dismiss'), true);
+  await post('stop', 'conversation-nested');
+  for (const source of ['compact', 'resume']) await post('sessionstart', 'conversation-nested', { source });
+  await post('userpromptsubmit', 'conversation-nested', { prompt: 'nested' });
+  assert.equal(session.resumeSessionId, 'conversation-outer');
+
+  await post('posttooluse', 'conversation-outer', { tool_name: 'Bash', tool_input: { command: 'git status' } });
+  await nestedRun('conversation-nested-after-blocked-stop');
+  await post('stop', 'conversation-outer');
+  assert.equal(session.resumeSessionId, 'conversation-outer');
+
+  await post('sessionstart', 'conversation-new', { source: 'startup' });
+  await post('userpromptsubmit', 'conversation-new', { prompt: 'after new' });
+  assert.equal(session.resumeSessionId, 'conversation-new');
+  assert.deepEqual(observedPrompts, ['outer', 'after new']);
+
+  await post('stop', 'conversation-new');
+  await post('sessionstart', 'conversation-late-nested', { source: 'startup' });
+  await post('userpromptsubmit', 'conversation-late-nested', { prompt: 'late nested' });
+  await post('userpromptsubmit', 'conversation-new', { prompt: 'owner is back' });
+  await post('stop', 'conversation-late-nested');
+  await post('stop', 'conversation-new');
+  await post('userpromptsubmit', 'conversation-late-nested', { prompt: 'late nested again' });
+  assert.equal(session.resumeSessionId, 'conversation-new');
+  assert.equal(observedPrompts.at(-1), 'owner is back');
+});
 
 test('a pretooluse-question hook an agent home still installs answers an empty body, so the question goes to the operator', async () => {
   const { base, backend, token: claudeToken } = ctx();
@@ -459,10 +510,10 @@ test('a tool hook names a Glimmervoid command once per conversation to the main 
     hookEventName: 'PostToolUse',
     additionalContext: 'Glimmervoid owns checkouts for this session. Run glimmervoid checkout <repo> instead, so the checkout is cleaned up when the session closes.',
   });
-  await postToolHook('SessionStart', { source: 'clear' });
   const codexEchoCall = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'v2-codex-command-hint.jsonl'), 'utf8')
     .split('\n').filter(Boolean).map((line) => JSON.parse(line) as { event?: string; payload?: Record<string, unknown> })
     .find((record) => record.event === 'posttooluse')?.payload;
+  await postToolHook('SessionStart', { source: 'clear', session_id: codexEchoCall?.session_id });
   let relayedToCodex = '';
   await relayHook(['PostToolUse'], Readable.from([Buffer.from(JSON.stringify(codexEchoCall), 'utf8')]), {
     GLIMMERVOID_HOOK_URL: `${base}/hook/${SESSION_ID}?t=${encodeURIComponent(token)}`,

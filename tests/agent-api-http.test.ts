@@ -1,4 +1,5 @@
 import './helpers/isolate-home.ts';
+import { createConversationOwnership } from '../session/core/conversation-ownership.ts';
 import { unreadNoticeFlagPath } from '../detection/settings-injector.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -2389,7 +2390,7 @@ function replayUntilWaiting(child: Session, fixture: string): void {
   assert.ok(adapter, `${fixture} names a known agent`);
   const hookProfile = hookProfileOf(adapter);
   assert.ok(hookProfile, `${agent} declares hooks`);
-  const enrichPayload = hookProfile.createPayloadEnricher?.() ?? null;
+  const enrichPayload = hookProfile.createPayloadEnricher?.(createConversationOwnership()) ?? null;
   const router = new HookRouter();
   router.register(child.id, {
     token: 'held-permission-token',

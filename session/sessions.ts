@@ -49,7 +49,7 @@ import { createStatusSource } from "../detection/status-source.ts";
 import type { MetaStatusSignal, ResolvedStatusSignal } from "../detection/status-source.ts";
 import type { HookSignal } from "../detection/hook-source.ts";
 import type { ResolvedCommand } from "./core/spawn-command.ts";
-import { DEFAULT_AGENT_ID, resolveAdapter, commandFor } from "./adapters/index.ts";
+import { DEFAULT_AGENT_ID, resolveAdapter, commandFor, reportedSessionIdOf } from "./adapters/index.ts";
 import type { AgentDoneLine, AttentionOwner, ChatOutboxEntry, ChatOutboxOrigin, ConversationAnswers, ConversationApproval, PermissionDecision, SnoozeCause, UnseenOutcome, UsageLimit } from "../shared/contracts/session.ts";
 import type { ClaudeHookReply, QuestionHoldReply } from "./core/claude-approval-core.ts";
 import type { AgentAdapter, AgentCapabilities } from "./adapters/index.ts";
@@ -94,7 +94,6 @@ import { createSessionLaunch } from "./session-launch.ts";
 import type { HostSigningKeys, PrepareSandbox, SandboxLaunchFacts, SessionLaunch } from "./session-launch.ts";
 import { createSessionProcessReaper } from "./session-process-reaper.ts";
 import type { KillProc, SessionProcessReaper, SignalProc } from "./session-process-reaper.ts";
-import type { HookPayload } from "../shared/contracts/index.ts";
 import { REBASELINE_EVENT, type RebaselineSignal, SUBAGENT_SIGNAL_EVENT, type SubagentSignal } from "../shared/contracts/trace.ts";
 import { launchArgsFor } from "../shared/agent-models-core.ts";
 import type { PackAgentLaunch } from "./core/pack-session-core.ts";
@@ -961,7 +960,7 @@ class Session extends EventEmitter {
 
     if (raw?.payload) {
       this._captureClaudeSessionId(
-        this._reportedSessionIdOf(raw.payload), raw.payload.source, raw.payload.transcript_path, raw.signal, raw.confidence);
+        reportedSessionIdOf(this._adapter, raw.payload), raw.payload.source, raw.payload.transcript_path, raw.signal, raw.confidence);
     }
 
     const hookEvent = String(raw.event || "").toLowerCase();
@@ -1021,13 +1020,9 @@ class Session extends EventEmitter {
     this._statusSource.ingest(raw);
   }
 
-  _reportedSessionIdOf(payload: HookPayload): unknown {
-    return typeof this._adapter.sessionIdOf === "function" ? this._adapter.sessionIdOf(payload) : payload?.session_id;
-  }
-
   _isConversationReplacedAtStartup(raw: HookSignal): boolean {
     if (raw?.signal !== "session-start" || !raw.payload) return false;
-    const reportedId = this._reportedSessionIdOf(raw.payload);
+    const reportedId = reportedSessionIdOf(this._adapter, raw.payload);
     if (typeof reportedId !== "string") return false;
     return isConversationReplacedAtStartup({ hasPromptSinceSpawn: this._promptPhase === "prompted", currentResumeSessionId: this._resumeSessionId, reportedId, sessionStartSource: raw.payload.source });
   }
@@ -1667,6 +1662,7 @@ class Session extends EventEmitter {
     }
 
     if (to === STATES.IDLE || to === STATES.COMPLETE) {
+      this._hooks.endConversationTurn();
       this._titleSource.resyncWorkingLatch();
       void this._taskTitle.refreshFromTranscript();
     }
@@ -2071,6 +2067,7 @@ class Session extends EventEmitter {
 
   noteUsageLimit(usageLimit: UsageLimit): void {
     if (usageLimit.resetsAtMs <= clock.nowMs()) return;
+    this._hooks.endConversationTurn();
     this._setUsageLimit(usageLimit);
   }
 

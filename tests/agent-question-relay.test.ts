@@ -1,4 +1,5 @@
 import './helpers/isolate-home.ts';
+import { createConversationOwnership } from '../session/core/conversation-ownership.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -231,7 +232,7 @@ for (const { agent, variant = '', fixture, event, toolInput, answers, replyOf } 
       spawnGate: createSpawnGate(),
       sessionDocs: createSessionDocsWiring({ broadcastControl: () => {} }),
     });
-    const enrichPayload = getAdapter(agent)?.hooks?.createPayloadEnricher?.() ?? ((_event: string, payload: Record<string, unknown>) => payload);
+    const enrichPayload = getAdapter(agent)?.hooks?.createPayloadEnricher?.(createConversationOwnership()) ?? ((_event: string, payload: Record<string, unknown>) => payload);
     const app = createAgentIngressApp({
       allowedHosts: [],
       hookRouter: { handle: () => ({ status: 200, reason: 'ok' }), enrich: async ({ event: hookEvent, payload }) => enrichPayload(hookEvent, payload) },

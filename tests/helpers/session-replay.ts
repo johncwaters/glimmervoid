@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createConversationOwnership } from '../../session/core/conversation-ownership.ts';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
 
@@ -39,7 +40,7 @@ function replayThroughSession(fixtureFile: string, t: TestContext, { minimumGapM
   t.after(() => session.destroy());
   session.state = STATES.IDLE;
   session._hooksReportPrompts = hooksReportPrompts;
-  const enrichPayload = hookProfile.createPayloadEnricher?.() ?? null;
+  const enrichPayload = hookProfile.createPayloadEnricher?.(createConversationOwnership()) ?? null;
   const router = new HookRouter();
   const hookSignals: string[] = [];
   router.register(session.id, {

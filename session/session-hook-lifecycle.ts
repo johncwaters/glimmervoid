@@ -13,12 +13,13 @@ import { hookLaunch } from "../server/runtime-paths.ts";
 import { packHookUserHooks } from "./core/pack-hook-core.ts";
 import type { UserHook } from "./core/user-hooks-core.ts";
 import type { DecisionEntry } from "./core/decision-log.ts";
-import { hookProfileOf } from "./adapters/index.ts";
+import { hookProfileOf, reportedSessionIdOf } from "./adapters/index.ts";
+import { createConversationOwnership } from "./core/conversation-ownership.ts";
+import type { ConversationOwnership } from "./core/conversation-ownership.ts";
 import type { HookPayload } from "../shared/contracts/index.ts";
 import type { PackMcpServer } from "../shared/contracts/pack.ts";
 import type {
   AgentAdapter,
-  AgentHookProfile,
   ArgvConfigInjection,
   GeneratedHomeInjection,
   HomeHooksFileInjection,
@@ -94,23 +95,34 @@ interface SessionHookLifecycle {
   hasInjection(): boolean;
   hasSettings(): boolean;
   arePromptKeysRebound(): boolean;
+  endConversationTurn(): void;
 }
 
-function payloadEnricherFor(hookProfile: AgentHookProfile | null, agentEnv: () => Record<string, string | undefined>) {
-  const enrichPayloadInOrder = hookProfile?.createPayloadEnricher?.();
+function payloadEnricherFor(adapter: AgentAdapter, agentEnv: () => Record<string, string | undefined>, ownership: ConversationOwnership) {
+  const hookProfile = hookProfileOf(adapter);
+  if (!hookProfile) return null;
+  const enrichPayloadInOrder = hookProfile.createPayloadEnricher?.(ownership);
   if (enrichPayloadInOrder) return async (event: string, payload: HookPayload) => enrichPayloadInOrder(event, payload);
-  const enrichPayload = hookProfile?.enrichPayload;
-  if (!enrichPayload) return null;
-  return (event: string, payload: HookPayload) => enrichPayload(event, payload, agentEnv());
+  return async (event: string, payload: HookPayload) => {
+    const isAdmitted = ownership.admits({ conversationId: reportedSessionIdOf(adapter, payload), event, signal: hookProfile.mapSignal(event, payload), payload });
+    if (!isAdmitted) return { ...payload, isForeignConversation: true };
+    return hookProfile.enrichPayload ? hookProfile.enrichPayload(event, payload, agentEnv()) : payload;
+  };
 }
 
 function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLifecycle {
   let token: string | null = null;
+  let conversationOwnership: ConversationOwnership | null = null;
   let settingsHandle: ReturnType<typeof writeSessionSettings> | null = null;
   let hasWarnedSaneYoloHookMissing = false;
   let saneYoloState: SaneYoloState = "inactive";
   let promptKeyOrigin: "default" | "rebound" = "default";
   let heldGeneratedHome: { releaseHome: (home: string) => void; home: string } | null = null;
+
+  function startConversationOwnership(): ConversationOwnership {
+    conversationOwnership = createConversationOwnership();
+    return conversationOwnership;
+  }
 
   function saneYoloTool(): ResolvedHookTool | undefined {
     return options.hookTools.find((tool) => tool.id === "saneYolo");
@@ -208,7 +220,7 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
         onSignal: options.ingestSignal,
         onEvent: options.observeHook,
         hooks: hookProfileOf(options.adapter),
-        enrichPayload: payloadEnricherFor(hookProfileOf(options.adapter), options.agentEnv),
+        enrichPayload: payloadEnricherFor(options.adapter, options.agentEnv, startConversationOwnership()),
       });
       return { args, env: { [HOOK_URL_ENV]: hookUrl, [UNREAD_FLAG_ENV]: unreadNoticeFlagPath(options.id), ...hookToolEnv(isSaneYoloActive) }, isSaneYoloActive };
     } catch (error) {
@@ -401,7 +413,7 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
         onSignal: options.ingestSignal,
         onEvent: options.observeHook,
         hooks: hookProfileOf(options.adapter),
-        enrichPayload: payloadEnricherFor(hookProfileOf(options.adapter), options.agentEnv),
+        enrichPayload: payloadEnricherFor(options.adapter, options.agentEnv, startConversationOwnership()),
       });
       const isSaneYoloActive = saneYoloTool() !== undefined;
       return { args: buildSettingsArgs(nextSettingsHandle.settingsPath), env: hookToolEnv(isSaneYoloActive), isSaneYoloActive };
@@ -416,6 +428,7 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
     prepare,
     inject,
     cleanup,
+    endConversationTurn: () => { conversationOwnership?.endTurn(); },
     confirmSaneYoloActive: () => { if (saneYoloState === "pending") saneYoloState = "active"; },
     setSaneYoloActive: (isActive) => { saneYoloState = isActive ? "active" : "inactive"; },
     deactivateSaneYolo: () => { saneYoloState = "inactive"; },

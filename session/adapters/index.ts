@@ -1,6 +1,7 @@
 import fs from "node:fs";
 
 import type { ResolvedHookTool } from '../core/hook-tools.ts';
+import type { ConversationOwnership } from '../core/conversation-ownership.ts';
 import type { InputReadyCondition } from '../core/input-ready-core.ts';
 import type { InstalledHookFlags, InstalledHooks, UserHook } from '../core/user-hooks-core.ts';
 import type { SessionAgentHomeChoice } from "../agent-home.ts";
@@ -129,7 +130,7 @@ interface AgentHookProfile extends HookProfile {
   injection: HookInjection;
   describeInstalledHooks?(flags: InstalledHookFlags): InstalledHooks;
   enrichPayload?(event: string, payload: HookPayload, agentEnv: Record<string, string | undefined>): Promise<HookPayload>;
-  createPayloadEnricher?(): (event: string, payload: HookPayload) => HookPayload;
+  createPayloadEnricher?(ownership: ConversationOwnership): (event: string, payload: HookPayload) => HookPayload;
   questionToolName?: string;
   questionHoldCapSeconds?: number;
   terminalPromptKeys?: TerminalPromptKeys;
@@ -264,6 +265,10 @@ function setCustomAgents(allDeclared: readonly AgentCliDeclaration[]): string[] 
     customAgentFingerprints.set(declaration.id, nextFingerprintById.get(declaration.id) ?? declarationFingerprint(declaration));
   }
   return shadowedIds;
+}
+
+function reportedSessionIdOf(adapter: AgentAdapter, payload: HookPayload): unknown {
+  return typeof adapter.sessionIdOf === "function" ? adapter.sessionIdOf(payload) : payload.session_id;
 }
 
 function hookProfileOf(adapter: AgentAdapter): AgentHookProfile | null {
@@ -476,6 +481,7 @@ export {
   isKnownAgentId,
   getAdapter,
   hookProfileOf,
+  reportedSessionIdOf,
   projectHookConfigRelPaths,
   resolveAdapter,
   cachedAgentResolvability,
