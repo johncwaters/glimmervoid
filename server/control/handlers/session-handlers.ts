@@ -61,7 +61,6 @@ async function runGitForConversationHistory(args: string[], cwd: string): Promis
 
 interface SessionHandlerGroup extends ControlHandlerGroup {
   removeExitedSession(id: string): void;
-  closeSession(id: string): Promise<SessionRemoval>;
 }
 
 function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps): SessionHandlerGroup {
@@ -999,7 +998,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
   } satisfies InvalidReplyTable;
 
   packLaunchers?.attachSessionStarter(startSession);
-  return { handlers, invalidReplies, connectFrames: sessionWakeFrames, removeExitedSession, closeSession: (id: string) => removeSession({ type: 'remove-session', id }) };
+  return { handlers, invalidReplies, connectFrames: sessionWakeFrames, removeExitedSession };
 }
 
 export { createSessionHandlers };

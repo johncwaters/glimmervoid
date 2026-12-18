@@ -122,7 +122,7 @@ interface BackendControlDependencies {
   logger: Pick<Console, 'warn'>;
 }
 
-function createBackendControl(dependencies: BackendControlDependencies): { removeExitedSession: (id: string) => void; closeSession: (id: string) => Promise<{ ok: boolean; error?: string }> } {
+function createBackendControl(dependencies: BackendControlDependencies): { removeExitedSession: (id: string) => void } {
   const {
     onControlConnection,
     sessions,
@@ -232,7 +232,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
   sendLaneSnapshotOnConnect('secret-approvals', () => ({ snapshotMessage: () => dependencies.secrets.approvalsMessage() }));
   sendLaneSnapshotOnConnect('whiteboards', () => dependencies.whiteboards);
 
-  return { removeExitedSession: controlHandlers.removeExitedSession, closeSession: controlHandlers.closeSession };
+  return { removeExitedSession: controlHandlers.removeExitedSession };
 }
 
 export { createBackendControl };

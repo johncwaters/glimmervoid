@@ -330,7 +330,7 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
     });
   });
 
-  return { buildSnapshot, removeExitedSession: session.removeExitedSession, closeSession: session.closeSession };
+  return { buildSnapshot, removeExitedSession: session.removeExitedSession };
 }
 
 export {
