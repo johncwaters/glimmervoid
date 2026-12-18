@@ -13,6 +13,7 @@ const distDir = path.join(repoRoot, 'dist');
 const REQUIRED_OUTPUTS = [
   'client/index.html',
   'server/index.js',
+  'server/watch-worker.js',
   'server/whiteboard/board-store-worker.js',
   'server/whiteboard/layout-worker.js',
   'server/whiteboard/workbook-worker.js',

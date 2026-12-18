@@ -5,8 +5,9 @@ import { canonicalizePath } from '../shared/canonical-paths.ts';
 import { createCoalescedTimer } from '../shared/coalesce-timer.ts';
 import { equalsIgnoringCaseOnWindows } from '../shared/paths.ts';
 import { errorMessage } from '../shared/text.ts';
+import { openWatch } from './watch-client.ts';
+import type { StopWatching } from './watch-client.ts';
 
-type StopWatching = () => void;
 type ReportUnwatchable = (target: string, reason: string) => void;
 type IsIgnoredFolder = (relativePath: string) => Promise<boolean>;
 
@@ -21,6 +22,7 @@ interface PathWatchOptions extends WatchOptions {
 
 interface FolderEntryWatchOptions {
   onGone?: () => void;
+  onUnheard?: () => void;
   onUnwatchable?: ReportUnwatchable;
 }
 
@@ -59,6 +61,11 @@ async function folderIdentityOf(folder: string): Promise<string | null> {
   return stats?.isDirectory() ? `${stats.ino}:${stats.birthtimeMs}` : null;
 }
 
+async function versionOf(filePath: string): Promise<string | null> {
+  const stats = await fs.promises.stat(filePath, { bigint: true }).catch(() => null);
+  return stats && `${stats.ino}:${stats.size}:${stats.ctimeNs}`;
+}
+
 async function nearestExistingFolder(folder: string): Promise<string> {
   if (await isFolder(folder)) return folder;
   const parent = path.dirname(folder);
@@ -69,10 +76,12 @@ async function nearestExistingFolder(folder: string): Promise<string> {
 interface FolderListener {
   onEntryChange: (changedName: string | null) => void;
   onGone: () => void;
+  onUnheard: () => void;
+  onUnwatchable: ReportUnwatchable;
 }
 
 interface SharedFolderWatch {
-  watcher: fs.FSWatcher;
+  stop: StopWatching;
   listeners: Set<FolderListener>;
 }
 
@@ -82,29 +91,45 @@ function openSharedFolderWatch(realFolder: string): SharedFolderWatch {
   const listeners = new Set<FolderListener>();
   const openedIdentity = folderIdentityOf(realFolder);
   const folderName = path.basename(realFolder);
-  const watcher = fs.watch(realFolder, { persistent: false }, (_event, changedName) => {
-    const entryName = changedName === null ? null : String(changedName);
-    if (entryName === null || equalsIgnoringCaseOnWindows(entryName, folderName)) void closeIfFolderReplaced();
-    for (const listener of [...listeners]) listener.onEntryChange(entryName);
+  const stop = openWatch(realFolder, false, {
+    onEvent: (_event, entryName) => {
+      if (entryName === null || equalsIgnoringCaseOnWindows(entryName, folderName)) void closeIfFolderReplaced();
+      for (const listener of [...listeners]) listener.onEntryChange(entryName);
+    },
+    onFailed: close,
+    onUnheard: () => {
+      void closeIfFolderReplaced();
+      for (const listener of [...listeners]) listener.onUnheard();
+    },
+    onUnopened: (reason) => { void giveUpFolder(reason); },
   });
-  const shared = { watcher, listeners };
-  function close(): void {
-    watcher.close();
+  const shared = { stop, listeners };
+  function takeListeners(): FolderListener[] {
     if (sharedWatchByFolder.get(realFolder) === shared) sharedWatchByFolder.delete(realFolder);
-    const goneListeners = [...listeners];
+    const takenListeners = [...listeners];
     listeners.clear();
-    for (const listener of goneListeners) listener.onGone();
+    return takenListeners;
+  }
+  function close(): void {
+    stop();
+    for (const listener of takeListeners()) listener.onGone();
+  }
+  async function giveUpFolder(reason: string): Promise<void> {
+    if (await folderIdentityOf(realFolder) === null) {
+      close();
+      return;
+    }
+    for (const listener of takeListeners()) listener.onUnwatchable(realFolder, reason);
   }
   async function closeIfFolderReplaced(): Promise<void> {
     const [identityAtOpen, identityNow] = await Promise.all([openedIdentity, folderIdentityOf(realFolder)]);
     if (identityNow === null || identityNow !== identityAtOpen) close();
   }
-  watcher.on('error', close);
   sharedWatchByFolder.set(realFolder, shared);
   return shared;
 }
 
-function watchRealFolderEntries(realFolder: string, onEntryChange: (changedName: string | null) => void, { onGone = () => {}, onUnwatchable = ignoreUnwatchable }: FolderEntryWatchOptions = {}): StopWatching {
+function watchRealFolderEntries(realFolder: string, onEntryChange: (changedName: string | null) => void, { onGone = () => {}, onUnheard = () => onEntryChange(null), onUnwatchable = ignoreUnwatchable }: FolderEntryWatchOptions = {}): StopWatching {
   let shared: SharedFolderWatch;
   try {
     shared = sharedWatchByFolder.get(realFolder) ?? openSharedFolderWatch(realFolder);
@@ -112,11 +137,11 @@ function watchRealFolderEntries(realFolder: string, onEntryChange: (changedName:
     onUnwatchable(realFolder, errorMessage(error));
     return () => {};
   }
-  const listener: FolderListener = { onEntryChange, onGone };
+  const listener: FolderListener = { onEntryChange, onGone, onUnheard, onUnwatchable };
   shared.listeners.add(listener);
   return () => {
     if (!shared.listeners.delete(listener) || shared.listeners.size > 0) return;
-    shared.watcher.close();
+    shared.stop();
     if (sharedWatchByFolder.get(realFolder) === shared) sharedWatchByFolder.delete(realFolder);
   };
 }
@@ -127,47 +152,68 @@ function watchPath(filePath: string, onChange: () => void, { debounceMs = DEFAUL
   let isStopped = false;
   let armCount = 0;
   let stopCurrent: StopWatching = () => {};
-  let targetFileWatcher: fs.FSWatcher | null = null;
+  let stopTargetFileWatch: StopWatching | null = null;
+  let lastSeenVersion = versionOf(target);
   const changeTimer = createCoalescedTimer({ mode: 'leading', delayMs: debounceMs, run: () => { if (!isStopped) onChange(); } });
 
-  function closeTargetFileWatcher(): void {
-    targetFileWatcher?.close();
-    targetFileWatcher = null;
+  function closeTargetFileWatch(): void {
+    stopTargetFileWatch?.();
+    stopTargetFileWatch = null;
   }
 
   async function onTargetFileMoved(): Promise<void> {
-    closeTargetFileWatcher();
+    closeTargetFileWatch();
     await followTargetFile();
-    if (isStopped || targetFileWatcher !== null) return;
+    if (isStopped || stopTargetFileWatch !== null) return;
     changeTimer.schedule();
+    await armAgainIfFolderGone();
+  }
+
+  async function armAgainIfFolderGone(): Promise<void> {
     if (!await isFolder(targetFolder)) await arm();
   }
 
+  async function lookForUnheardChange(): Promise<void> {
+    const previousVersion = lastSeenVersion;
+    const currentVersion = versionOf(target);
+    lastSeenVersion = currentVersion;
+    if (await previousVersion === await currentVersion || isStopped) return;
+    changeTimer.schedule();
+    await followTargetFile();
+  }
+
   async function followTargetFile(): Promise<void> {
-    if (!CAN_FOLDER_WATCH_MISS_ANCESTOR_REMOVAL || targetFileWatcher !== null) return;
+    if (!CAN_FOLDER_WATCH_MISS_ANCESTOR_REMOVAL || stopTargetFileWatch !== null) return;
     const stats = await fs.promises.stat(target).catch(() => null);
     if (!stats?.isFile()) return;
     const realFile = await realFolderOrSame(target);
-    if (isStopped || targetFileWatcher !== null) return;
+    if (isStopped || stopTargetFileWatch !== null) return;
     try {
-      targetFileWatcher = fs.watch(realFile, { persistent: false }, (event) => { if (event === 'rename') void onTargetFileMoved(); });
-      targetFileWatcher.on('error', closeTargetFileWatcher);
+      stopTargetFileWatch = openWatch(realFile, false, {
+        onEvent: (event) => { if (event === 'rename') void onTargetFileMoved(); },
+        onFailed: closeTargetFileWatch,
+        onUnheard: () => { void lookForUnheardChange(); },
+        onUnopened: () => {
+          closeTargetFileWatch();
+          void lookForUnheardChange();
+          void armAgainIfFolderGone();
+        },
+      });
     } catch {
-      targetFileWatcher = null;
+      stopTargetFileWatch = null;
     }
   }
 
   async function arm(): Promise<void> {
     armCount += 1;
     const armNumber = armCount;
-    stopCurrent();
-    stopCurrent = () => {};
-    closeTargetFileWatcher();
+    closeTargetFileWatch();
     const folder = await nearestExistingFolder(targetFolder);
     const watchedFolder = await realFolderOrSame(folder);
     if (isStopped || armNumber !== armCount) return;
     const isParent = folder === targetFolder;
     const awaitedName = isParent ? path.basename(target) : path.relative(folder, target).split(path.sep)[0];
+    const stopPrevious = stopCurrent;
     stopCurrent = watchRealFolderEntries(watchedFolder, (changedName) => {
       if (changedName !== null && !equalsIgnoringCaseOnWindows(path.basename(changedName), awaitedName)) return;
       if (isParent) {
@@ -176,7 +222,15 @@ function watchPath(filePath: string, onChange: () => void, { debounceMs = DEFAUL
         return;
       }
       void arm().then(() => changeTimer.schedule());
-    }, { onGone: () => { void arm().then(() => changeTimer.schedule()); }, onUnwatchable });
+    }, {
+      onGone: () => { void arm().then(() => changeTimer.schedule()); },
+      onUnheard: () => {
+        void lookForUnheardChange();
+        if (!isParent) void arm();
+      },
+      onUnwatchable,
+    });
+    stopPrevious();
     if (isParent) await followTargetFile();
   }
 
@@ -185,7 +239,7 @@ function watchPath(filePath: string, onChange: () => void, { debounceMs = DEFAUL
     isStopped = true;
     changeTimer.cancel();
     stopCurrent();
-    closeTargetFileWatcher();
+    closeTargetFileWatch();
   };
 }
 
@@ -281,7 +335,7 @@ function watchTreeByFolder(walk: TreeWalk): StopWatching {
   return () => forgetSubtree(walk.root);
 }
 
-function watchLinkedFolders(walk: TreeWalk): { followEntry: (relativePath: string) => Promise<void>; stop: StopWatching } {
+function watchLinkedFolders(walk: TreeWalk): { findLinks: (folder: string) => Promise<void>; followEntry: (relativePath: string) => Promise<void>; stop: StopWatching } {
   const followedLinks = new Map<string, { stop: StopWatching; realFolder: string }>();
 
   function linkedWalkOf(link: string): TreeWalk {
@@ -328,6 +382,7 @@ function watchLinkedFolders(walk: TreeWalk): { followEntry: (relativePath: strin
 
   void findLinks(walk.root);
   return {
+    findLinks,
     followEntry,
     stop: () => {
       for (const link of [...followedLinks.keys()]) stopFollowingLink(link);
@@ -336,7 +391,7 @@ function watchLinkedFolders(walk: TreeWalk): { followEntry: (relativePath: strin
 }
 
 function watchTreeNatively(walk: TreeWalk): StopWatching {
-  let watcher: fs.FSWatcher | null = null;
+  let stopRecursiveWatch: StopWatching = () => {};
   const linkedFolders = watchLinkedFolders(walk);
   async function isUnderIgnoredFolder(relativePath: string): Promise<boolean> {
     const segments = toSlashPath(relativePath).split('/');
@@ -345,33 +400,38 @@ function watchTreeNatively(walk: TreeWalk): StopWatching {
     }
     return false;
   }
+  function stopUnwatchable(reason: string): void {
+    walk.onUnwatchable(walk.root, reason);
+    stopRecursiveWatch();
+  }
   const realFolder = walk.root;
   try {
-    watcher = fs.watch(realFolder, { persistent: false, recursive: true }, (_event, changedName) => {
-      if (changedName === null) {
+    stopRecursiveWatch = openWatch(realFolder, true, {
+      onEvent: (_event, relativePath) => {
+        if (relativePath === null) {
+          walk.notify();
+          return;
+        }
+        void isUnderIgnoredFolder(relativePath).then((isIgnored) => {
+          if (isIgnored) return;
+          walk.notify();
+          void linkedFolders.followEntry(relativePath);
+        });
+      },
+      onFailed: stopUnwatchable,
+      onUnheard: () => {
         walk.notify();
-        return;
-      }
-      const relativePath = String(changedName);
-      void isUnderIgnoredFolder(relativePath).then((isIgnored) => {
-        if (isIgnored) return;
-        walk.notify();
-        void linkedFolders.followEntry(relativePath);
-      });
+        void linkedFolders.findLinks(walk.root);
+      },
+      onUnopened: stopUnwatchable,
     });
   } catch (error) {
     walk.onUnwatchable(walk.root, errorMessage(error));
     linkedFolders.stop();
     return () => {};
   }
-  watcher.on('error', (error) => {
-    walk.onUnwatchable(walk.root, errorMessage(error));
-    watcher?.close();
-    watcher = null;
-  });
   return () => {
-    watcher?.close();
-    watcher = null;
+    stopRecursiveWatch();
     linkedFolders.stop();
   };
 }

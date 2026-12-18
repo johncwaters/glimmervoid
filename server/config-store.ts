@@ -541,14 +541,12 @@ function createConfigStore({
       if (isStopped) return;
       stopWatchingConfig = watchPath(canonicalConfigPath, scheduleReload, { debounceMs: 0, onUnwatchable: (target, reason) => console.warn(`[config] Failed to watch ${target}: ${reason}`) });
     }
-    let isFolderUnwatchable = false;
     stopWatchingConfig = watchFolderEntries(path.dirname(canonicalConfigPath), (changedName) => {
       if (changedName === null || equalsIgnoringCaseOnWindows(path.basename(changedName), configFileName)) scheduleReload();
     }, {
       onGone: () => { followConfigPath(); scheduleReload(); },
-      onUnwatchable: () => { isFolderUnwatchable = true; },
+      onUnwatchable: () => queueMicrotask(followConfigPath),
     });
-    if (isFolderUnwatchable) followConfigPath();
     console.log('[config] Watching config.json for changes');
     return function stop(): void {
       isStopped = true;

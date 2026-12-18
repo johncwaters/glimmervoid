@@ -33,7 +33,11 @@ function createWatchDebounce(
   function watch(dir: string, listener?: EntryListener | null): boolean {
     if (stopped || stopWatcher) return !!stopWatcher;
     let isUnwatchable = false;
-    const stopEntries = watchFolderEntries(dir, listener || (() => fire()), { onGone: noteFolderGone, onUnwatchable: () => { isUnwatchable = true; } });
+    function noteUnwatchable(): void {
+      isUnwatchable = true;
+      stopWatcher = null;
+    }
+    const stopEntries = watchFolderEntries(dir, listener || (() => fire()), { onGone: noteFolderGone, onUnwatchable: noteUnwatchable });
     if (isUnwatchable) return false;
     stopWatcher = stopEntries;
     return true;
