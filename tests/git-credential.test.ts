@@ -103,6 +103,16 @@ test('git in an operator session reads the connected GitHub user token for githu
     assert.ok(outerShimDir);
     assert.equal(hasGhOutside(ghShimDir, outerShimDir), false, 'the gh wrapper of another Glimmervoid is not taken for gh');
     assert.equal(await tokenGhRanWith({ ...ghEnv, PATH: [ghShimDir, outerShimDir, signedOutGhDir, process.env.PATH].join(path.delimiter) }), USER_TOKEN, 'a session of a server started inside a session still reaches the real gh');
+    const loopingWrapperDir = path.join(binDir, 'looping-gh');
+    const wrapperPassesPath = path.join(binDir, 'looping-gh-passes');
+    await fsp.mkdir(loopingWrapperDir);
+    await fsp.writeFile(path.join(loopingWrapperDir, 'gh'), `#!/bin/sh\necho pass >> '${wrapperPassesPath}'\n[ "$(wc -l < '${wrapperPassesPath}')" -gt 80 ] && exit 99\nexec '${path.join(ghShimDir, 'gh')}' "$@"\n`, { mode: 0o755 });
+    const loopingRun = await execFileAsync(path.join(ghShimDir, 'gh'), ['api', 'user'], { env: { ...ghEnv, PATH: [loopingWrapperDir, ghShimDir, signedOutGhDir, process.env.PATH].join(path.delimiter) }, encoding: 'utf8', timeout: 60_000 })
+      .then(() => ({ code: 0, stderr: '' }), (error: { code?: number; stderr?: string }) => ({ code: error.code, stderr: error.stderr ?? '' }));
+    assert.equal(loopingRun.code, 127, `a gh wrapper that calls back into the shim is refused, not looped: ${loopingRun.stderr}`);
+    assert.match(loopingRun.stderr, /point that wrapper at the real gh/);
+    const wrapperPassCount = (await fsp.readFile(wrapperPassesPath, 'utf8')).split('\n').filter(Boolean).length;
+    assert.ok(wrapperPassCount <= 12, `the shim's auth probes do not call back into the looping wrapper: ${wrapperPassCount} wrapper passes`);
 
     const otherHost = await gitCredentialFill(sessionEnv, 'gitlab.com');
     assert.notEqual(otherHost.exitCode, 0);

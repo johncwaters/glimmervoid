@@ -88,6 +88,8 @@ function shouldWriteCliShim(existingText: string | null, expectedText: string, o
 const GH_SHIM_NAME = 'gh';
 const GH_SHIM_MARKER_LINE = 'GLIMMERVOID_GH_SHIM=1';
 const GH_SHIM_HEAD_BYTES = 64;
+const GH_SHIM_DEPTH_VARIABLE = 'GLIMMERVOID_GH_SHIM_DEPTH';
+const GH_SHIM_MAX_DEPTH = 4;
 
 function isGhShimHead(headText: string): boolean {
   return headText.split('\n')[1] === GH_SHIM_MARKER_LINE;
@@ -97,6 +99,9 @@ function ghShimText(cliLaunch: readonly string[], shimDir: string): string {
   return [
     '#!/bin/sh',
     GH_SHIM_MARKER_LINE,
+    `${GH_SHIM_DEPTH_VARIABLE}=$((\${${GH_SHIM_DEPTH_VARIABLE}:-0} + 1))`,
+    `if [ "$${GH_SHIM_DEPTH_VARIABLE}" -gt ${GH_SHIM_MAX_DEPTH} ]; then echo 'gh: a gh wrapper on PATH calls back into the Glimmervoid gh shim; point that wrapper at the real gh' >&2; exit 127; fi`,
+    `export ${GH_SHIM_DEPTH_VARIABLE}`,
     'real_gh=',
     'old_ifs=$IFS',
     'IFS=:',
@@ -105,7 +110,7 @@ function ghShimText(cliLaunch: readonly string[], shimDir: string): string {
     'done',
     'IFS=$old_ifs',
     `if [ -z "$real_gh" ]; then echo 'gh: command not found' >&2; exit 127; fi`,
-    'if [ -z "$GH_TOKEN$GITHUB_TOKEN" ] && ! "$real_gh" auth token >/dev/null 2>&1 && ! "$real_gh" auth status --hostname github.com >/dev/null 2>&1; then',
+    `if [ -z "$GH_TOKEN$GITHUB_TOKEN" ] && ! ${GH_SHIM_DEPTH_VARIABLE}=${GH_SHIM_MAX_DEPTH} "$real_gh" auth token >/dev/null 2>&1 && ! ${GH_SHIM_DEPTH_VARIABLE}=${GH_SHIM_MAX_DEPTH} "$real_gh" auth status --hostname github.com >/dev/null 2>&1; then`,
     `  GH_TOKEN=$(printf 'protocol=https\\nhost=github.com\\n\\n' | ${cliLaunch.map(posixSingleQuote).join(' ')} git-credential get 2>/dev/null | sed -n 's/^password=//p')`,
     '  [ -n "$GH_TOKEN" ] && export GH_TOKEN',
     '  [ -n "$GH_TOKEN" ] || unset GH_TOKEN',
