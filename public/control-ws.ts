@@ -85,10 +85,21 @@ function createControlClient(options: ControlClientOptions): ControlClient {
   const pendingRequests = new Map<string, PendingRequest>();
   const handshakeRace = createHandshakeRace<WebSocket>((attempt) => attempt.close());
 
-  function send(msg: Record<string, unknown>): boolean {
+  function writeOpen(msg: Record<string, unknown>): boolean {
     if (controlWs?.readyState !== WebSocket.OPEN) return false;
     controlWs.send(JSON.stringify(msg));
     return true;
+  }
+
+  function isLiveSocketUnderChallenge(): boolean {
+    return liveSocketUnderChallenge !== null && controlWs === liveSocketUnderChallenge;
+  }
+
+  const raceHeldFrames = createHoldingSender((msg) => !isLiveSocketUnderChallenge() && writeOpen(msg));
+
+  function send(msg: Record<string, unknown>): boolean {
+    if (!isLiveSocketUnderChallenge()) return writeOpen(msg);
+    return raceHeldFrames.sendOrHold(msg);
   }
 
   function clearRequestTimer(pending: PendingRequest) {
@@ -207,6 +218,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
   function dropLiveSocketRace() {
     liveSocketUnderChallenge = null;
     handshakeRace.closeAll();
+    raceHeldFrames.flushUnsent();
   }
 
   function receive(ws: WebSocket, event: MessageEvent<string>) {
@@ -280,6 +292,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
       hasEverOpened = true;
       controlRetryAttempt = 0;
       resendPendingRequests(ws);
+      raceHeldFrames.flushUnsent();
       options.onStateChange?.('connected', 'Connected');
       options.onOpened?.({ handshakeMs: performance.now() - startedAtMs, attempts });
       options.onSocketChange?.('opened');
