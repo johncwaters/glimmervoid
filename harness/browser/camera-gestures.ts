@@ -56,7 +56,7 @@ const PHOTO_DIRECTORY = path.join(import.meta.dirname, 'fixtures', 'gestures');
 const PHOTOS: readonly GesturePhoto[] = ['palm', 'pointing_up', 'pinch', 'fist', 'thumb_up'];
 const CENTRED: HandPlace = { x: 0, y: 0, tiltDegrees: 0 };
 const POINTING_RIGHT: HandPlace = { x: 0, y: 0, tiltDegrees: -90 };
-const THUMB_DOWN: HandPlace = { x: 0, y: 0, tiltDegrees: 180 };
+const WAVE_TILT_DEGREES = 40;
 const HAND_SCALE = 0.5;
 const HANGING_LEFT: HandPlace = { x: -150, y: 0, tiltDegrees: 180 };
 const RAISED_RIGHT: HandPlace = { x: 150, y: 0, tiltDegrees: 0 };
@@ -87,7 +87,6 @@ const FLICK_LOW: HandPlace = { x: 0, y: 90, tiltDegrees: 0 };
 const FLICK_HIGH: HandPlace = { x: 0, y: -90, tiltDegrees: 0 };
 const FLICK_STILL_MS = 400;
 const HAND_OUT_OF_VIEW_MS = 150;
-const FLICK_STROKE_MS = 180;
 const LEANING_RIGHT: HandPlace = { x: -65, y: -35, tiltDegrees: 0 };
 const LEANING_DOWN: HandPlace = { x: 0, y: 70, tiltDegrees: 0 };
 const LEANING_LEFT: HandPlace = { x: 65, y: -35, tiltDegrees: 0 };
@@ -125,7 +124,7 @@ async function replaceCamera(page: Page): Promise<void> {
         pen.save();
         pen.translate(canvas.width / 2 + place.x, canvas.height / 2 + place.y);
         pen.rotate(place.tiltDegrees * Math.PI / 180);
-        if (photo === 'pinch') pen.scale(-1, 1);
+        if (photo === 'pinch' || photo === 'fist') pen.scale(-1, 1);
         pen.drawImage(image, -image.width * scale / 2, -image.height * scale / 2, image.width * scale, image.height * scale);
         pen.restore();
       };
@@ -249,6 +248,19 @@ async function waitForHeld(page: Page, keycapText: string): Promise<void> {
   await page.locator(`${BAR} .ui-keycap[data-tone="accent"]`, { hasText: keycapText }).waitFor({ timeout: STEP_TIMEOUT_MS });
 }
 
+async function tiltPalm(page: Page, direction: 'left' | 'right'): Promise<void> {
+  await showHand(page, 'palm');
+  await page.waitForTimeout(FLICK_STILL_MS);
+  const tiltDegrees = direction === 'right' ? -WAVE_TILT_DEGREES : WAVE_TILT_DEGREES;
+  await showHand(page, 'palm', { ...CENTRED, tiltDegrees });
+}
+
+async function wavePalm(page: Page, direction: 'left' | 'right'): Promise<void> {
+  await tiltPalm(page, direction);
+  await waitForHeld(page, `Wave ${direction} & back`);
+  await showHand(page, 'palm');
+}
+
 async function selectStart(page: Page): Promise<void> {
   await page.locator(`#focus-rail .session-row[data-id="${START_SESSION_ID}"]`).click();
   await waitForSelected(page, START_SESSION_ID, 'a click selects the starting session');
@@ -259,20 +271,21 @@ async function flickPalm(page: Page, from: HandPlace, to: HandPlace): Promise<vo
   await page.waitForTimeout(HAND_OUT_OF_VIEW_MS);
   await showHand(page, 'palm', from);
   await page.waitForTimeout(FLICK_STILL_MS);
-  await page.evaluate(async ({ start, end, strokeMs }) => {
+  await page.evaluate(({ start, end }) => {
     const camera = window.harnessCamera;
     if (!camera) throw new Error('the harness camera is not installed');
-    const startedAtMs = performance.now();
-    await new Promise<void>((resolve) => {
-      const mover = setInterval(() => {
-        const progress = Math.min((performance.now() - startedAtMs) / strokeMs, 1);
+    const progressByFrame = [0.23, 0.7, 1];
+    Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
+      apply(post, worker, messages) {
+        Reflect.apply(post, worker, messages);
+        if (!(messages[0]?.image instanceof ImageBitmap)) return;
+        const progress = progressByFrame.shift() ?? 1;
         camera.place = { x: start.x + (end.x - start.x) * progress, y: start.y + (end.y - start.y) * progress, tiltDegrees: 0 };
-        if (progress < 1) return;
-        clearInterval(mover);
-        resolve();
-      }, 10);
+        if (!progressByFrame.length) Worker.prototype.postMessage = post;
+      },
     });
-  }, { start: from, end: to, strokeMs: FLICK_STROKE_MS });
+  }, { start: from, end: to });
+  await page.waitForFunction((end) => window.harnessCamera?.place.x === end.x && window.harnessCamera.place.y === end.y, to, { timeout: STEP_TIMEOUT_MS });
 }
 
 async function verifyFlicks(page: Page, firstId: string, secondId: string, shotPrefix: string): Promise<void> {
@@ -471,6 +484,27 @@ async function verifyRecordedHands(): Promise<void> {
     return reading.hand?.pose;
   }
   const at = (hand: HandSighting, centreX: number) => ({ ...hand, x: centreX, y: 240, handUnit: 48 });
+  state = idle;
+  track(0, sidePalm);
+  track(50, sidePalm);
+  assert.equal(state.phase, 'idle', 'a glimpse of an open hand cannot arm gestures');
+  for (const atMs of [100, 150, 200, 250]) track(atMs, sidePalm);
+  const raised = state;
+  assert.equal(raised.phase, 'engaged', 'a steady palm arms gestures');
+  track(300);
+  track(400, sidePalm);
+  for (let i = 0; i < 12; i++) track(450 + i * 50, { ...sidePalm, pose: 'fist' });
+  assert.equal(state.phase, 'engaged', 'one palm frame after losing the hand cannot start dictation');
+  state = raised;
+  const restingFist = { ...restingHand, pose: 'fist' as const };
+  for (let i = 0; i < 12; i++) track(300 + i * 50, restingFist);
+  assert.equal(state.phase, 'idle', 'curling a lowered hand cannot start dictation');
+  state = raised;
+  assert.equal(track(300, restingFist, lowPalm), 'palm', 'a raised palm takes over even lower in the picture');
+  for (let i = 0; i < 12; i++) track(350 + i * 50, restingFist, { ...lowPalm, pose: 'fist' });
+  assert.equal(state.phase, 'idle', 'a new hand cannot finish the previous hand gesture');
+
+  state = { ...GESTURES_OFF, phase: 'engaged' };
   track(0, at(pinch, 100));
   track(50, at(thumb, 400), at(pinch, 100));
   track(100, at(pinch, 200), at(thumb, 300));
@@ -647,7 +681,7 @@ async function setSession(page: Page, sessionId: string, state: 'IDLE' | 'WAITIN
 async function finishIntoTrouble(page: Page, troubleText: string): Promise<void> {
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
-  await showHand(page, 'thumb_up');
+  await wavePalm(page, 'right');
   await page.locator(`${BAR}[data-trouble]`, { hasText: troubleText }).waitFor({ timeout: STEP_TIMEOUT_MS });
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
@@ -782,8 +816,8 @@ async function verifyWhisperDictation(page: Page, requestUrls: readonly string[]
   await page.waitForTimeout(LONG_HOLD_MS);
   await sayPhrase(page, ' phrase 2');
   assert.deepEqual(await readPastes(), [...sentBefore, 'phrase 1', ' phrase 2'], 'Whisper types each phrase as heard and keeps listening across a pause');
-  await showHand(page, 'thumb_up');
-  await waitForPastes(page, [...sentBefore, 'phrase 1', ' phrase 2', '\r'], 'a thumb up sends the words Whisper heard');
+  await wavePalm(page, 'right');
+  await waitForPastes(page, [...sentBefore, 'phrase 1', ' phrase 2', '\r'], 'a right wave sends the words Whisper heard');
   const speechWavHeader = `RIFF WAVE ${SPEECH_SAMPLE_RATE_HZ} Hz, over ${SPEECH_PHRASE_CAP_BYTES} bytes: false`;
   assert.deepEqual(phraseHeaders, [speechWavHeader, speechWavHeader], 'each phrase reaches the server as one small 16 kHz WAV, and silence is never sent');
   assert.ok(requestUrls.some((url) => url.includes('/speech/pcm-tap-worklet.ts')), 'the microphone tap loads as an audio worklet');
@@ -817,9 +851,9 @@ async function verifyDictation(page: Page, shotPrefix: string, requestUrls: read
   await showHand(page, null);
   await page.waitForTimeout(LONG_HOLD_MS);
   await page.locator(STATUS, { hasText: 'Listening' }).waitFor({ timeout: STEP_TIMEOUT_MS });
-  await showHand(page, 'thumb_up');
+  await wavePalm(page, 'right');
   await page.locator(STATUS, { hasText: 'Listening' }).waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
-  await waitForPastes(page, ['run the tests', '\r'], 'a thumb up puts one line in the prompt and presses Enter');
+  await waitForPastes(page, ['run the tests', '\r'], 'a right wave puts one line in the prompt and presses Enter');
 
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
@@ -833,7 +867,7 @@ async function verifyDictation(page: Page, shotPrefix: string, requestUrls: read
   await page.waitForFunction((count) => (window.harnessSpeech?.runs.length ?? 0) > count, runsBeforePause, { timeout: STEP_TIMEOUT_MS });
   await page.evaluate(() => window.harnessSpeech?.runs.at(-1)?.say('after a pause'));
   await waitForPastes(page, ['run the tests', '\r', 'follow me', '\r', 'left alone', ' after a pause'], 'speech that ends by itself keeps typing with the hand lowered');
-  await showHand(page, 'thumb_up');
+  await wavePalm(page, 'right');
   await waitForPastes(page, ['run the tests', '\r', 'follow me', '\r', 'left alone', ' after a pause', '\r'], 'words from before and after a pause go in as one message');
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
@@ -864,9 +898,9 @@ async function verifyDictation(page: Page, shotPrefix: string, requestUrls: read
 
   const typedBeforeScrap = await readPastes() ?? [];
   await dictate(page, 'never mind');
-  await showHand(page, 'thumb_up', THUMB_DOWN);
+  await wavePalm(page, 'left');
   await page.locator(STATUS, { hasText: 'Listening' }).waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
-  await waitForPastes(page, [...typedBeforeScrap, 'never mind', '\x7f'.repeat('never mind'.length)], 'a thumb down erases the dictated words and sends nothing');
+  await waitForPastes(page, [...typedBeforeScrap, 'never mind', '\x7f'.repeat('never mind'.length)], 'a left wave erases the dictated words and sends nothing');
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
 
@@ -874,7 +908,7 @@ async function verifyDictation(page: Page, shotPrefix: string, requestUrls: read
   await dictate(page, 'not here');
   const awayId = (await railIdsOf(page)).find((id) => id !== sessionId);
   await page.locator(`#focus-rail .session-row[data-id="${awayId}"]`).click();
-  await showHand(page, 'thumb_up', THUMB_DOWN);
+  await wavePalm(page, 'left');
   await page.locator(STATUS, { hasText: 'Listening' }).waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
   await page.waitForTimeout(RELEASE_MS);
   assert.deepEqual(await readPastes(), [...typedBeforeAwayScrap, 'not here'], 'words scrapped from another session wait for theirs to open');
@@ -1092,7 +1126,7 @@ async function verifyVoiceAnswer(page: Page, sessionId: string, shotPrefix: stri
   await page.screenshot({ path: `${shotPrefix}-15-voice-answer.png` });
   await page.waitForTimeout(RELEASE_MS);
   assert.deepEqual(await readAnswers(page), [], 'the question stays open while you speak');
-  await showHand(page, 'thumb_up');
+  await wavePalm(page, 'right');
   await waitForAnswers(page, [[asked.promptId, { kind: 'close' }]], 'ending the dictation closes the question');
   await page.waitForTimeout(RELEASE_MS);
   assert.deepEqual(await page.evaluate(() => window.harnessPastes), [], 'no words are typed while the question is still open');
@@ -1104,42 +1138,44 @@ async function verifyVoiceAnswer(page: Page, sessionId: string, shotPrefix: stri
   await page.waitForTimeout(RELEASE_MS * 2);
 }
 
-async function verifyThumbs(page: Page, shotPrefix: string): Promise<void> {
+async function verifyWaves(page: Page, shotPrefix: string): Promise<void> {
   await recordAnswers(page);
   await selectStart(page);
   await raisePalm(page);
+  const first = commandPrompt('Bash: npm run typecheck');
+  await setPrompt(page, first);
+  await page.locator('.gesture-bar-hint', { hasText: 'Approve' }).waitFor({ timeout: STEP_TIMEOUT_MS });
   await showHand(page, 'thumb_up');
   await page.waitForTimeout(LONG_HOLD_MS);
-  assert.deepEqual(await readAnswers(page), [], 'a thumb answers nothing while nothing is asked');
+  assert.deepEqual(await readAnswers(page), [], 'a held thumb no longer approves a command');
 
+  await raisePalm(page);
+  await tiltPalm(page, 'right');
+  await waitForHeld(page, 'Wave right & back');
   const approved = commandPrompt('Bash: npm test -- --only camera-gestures');
   await setPrompt(page, approved);
-  await page.locator('.gesture-bar-hint', { hasText: 'Approve' }).waitFor({ timeout: STEP_TIMEOUT_MS });
-  assert.equal(await page.locator(BAR, { hasText: 'npm test' }).count(), 0, 'the asked command stays in the terminal, not on the card');
-  await page.waitForTimeout(LONG_HOLD_MS);
-  assert.deepEqual(await readAnswers(page), [], 'a thumb already up answers no prompt that appears under it');
-  await showHand(page, null);
+  await page.waitForTimeout(FLICK_STILL_MS);
+  await showHand(page, 'palm');
   await page.waitForTimeout(RELEASE_MS);
-  await showHand(page, 'thumb_up');
-  await waitForHeld(page, 'Thumb up');
+  assert.deepEqual(await readAnswers(page), [], 'a wave cannot approve a command that replaced the original prompt');
+  assert.equal(await page.locator(BAR, { hasText: 'npm test' }).count(), 0, 'the asked command stays in the terminal, not on the card');
   await page.screenshot({ path: `${shotPrefix}-10-approve.png` });
+  await wavePalm(page, 'right');
   const approval = [approved.promptId, { kind: 'approve' }];
-  await waitForAnswers(page, [approval], 'a held thumb up approves');
+  await waitForAnswers(page, [approval], 'a right wave approves on return');
 
   const denied = commandPrompt('Bash: rm -rf build');
   await setPrompt(page, denied);
-  await page.waitForTimeout(LONG_HOLD_MS);
-  await waitForAnswers(page, [approval], 'one long hold approves one command');
-  await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
-  await showHand(page, 'thumb_up', THUMB_DOWN);
+  await waitForAnswers(page, [approval], 'one wave approves only one command');
+  await wavePalm(page, 'left');
   const answers = [approval, [denied.promptId, { kind: 'deny' }]];
-  await waitForAnswers(page, answers, 'a held thumb down denies');
+  await waitForAnswers(page, answers, 'a left wave denies on return');
 
-  await showHand(page, null);
   await setPrompt(page, null);
-  await page.waitForTimeout(RELEASE_MS);
-  await showHand(page, 'thumb_up');
+  await tiltPalm(page, 'right');
+  await page.waitForTimeout(FLICK_STILL_MS);
+  await showHand(page, 'palm');
   await page.locator(`${BAR}[data-trouble]`, { hasText: 'Answer it by hand' }).waitFor({ timeout: STEP_TIMEOUT_MS });
   await page.screenshot({ path: `${shotPrefix}-11-by-hand.png` });
   await waitForAnswers(page, answers, 'a prompt nothing can answer safely is left alone');
@@ -1247,7 +1283,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
 
     await verifyDialogBlocks(page);
 
-    await verifyThumbs(page, shotPrefix);
+    await verifyWaves(page, shotPrefix);
     await verifyWheel(page, shotPrefix);
     await verifyGrab(page, shotPrefix);
     await verifyTwoHands(page, shotPrefix);
@@ -1275,7 +1311,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     await guideRow.scrollIntoViewIfNeeded({ timeout: STEP_TIMEOUT_MS });
     await page.screenshot({ path: `${shotPrefix}-16-help-gestures.png` });
     await verifyCameraChoiceAfterReload(page, shotPrefix);
-    return { ok: true, detail: 'help lists every gesture, off by default with no model loaded, a hand model that fails to start is downloaded again and starts, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a held thumb approves or denies the one command it was shown for, letting go of an answer on the wheel sends it once and dragging off cancels, a spoken answer closes the question and is sent, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types and sends one line into the session open at that moment, listening survives a pause, a hidden tab types without sending, words a session cannot take wait for one that can, a session asking is never typed into, the hand icon stays and switches gestures off, ending every track, and back on, no request leaves the origin' };
+    return { ok: true, detail: 'help lists every gesture, off by default with no model loaded, a hand model that fails to start is downloaded again and starts, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a wrist wave approves or denies only the command it started on, letting go of an answer on the wheel sends it once and dragging off cancels, a spoken answer closes the question and is sent, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types and sends one line into the session open at that moment, listening survives a pause, a hidden tab types without sending, words a session cannot take wait for one that can, a session asking is never typed into, the hand icon stays and switches gestures off, ending every track, and back on, no request leaves the origin' };
   } catch (error) {
     await page.screenshot({ path: `${shotPrefix}-failed.png` });
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };

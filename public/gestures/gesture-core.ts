@@ -11,13 +11,15 @@ import type { Grip, ListRoom, TrackedPoint } from './grip-core.ts';
 const POSE_SETTLE_MS = 45;
 const TRACKING_GAP_MS = 300;
 const HAND_LOST_GRACE_MS = 1000;
-const ENGAGED_LINGER_MS = 5000;
+const PALM_START_MS = 120;
 const ATTENTIVE_FRAMES_PER_SECOND = 30;
 const RESTING_FRAMES_PER_SECOND = 15;
 const LOWERING_PALM_WIDTHS_PER_SECOND = 3;
 const LOWERING_WINDOW_MS = 150;
 const RECENT_PATH_MS = 300;
-const THUMB_HOLD_MS = 400;
+const WAVE_RETURN_MS = 800;
+const WAVE_TILT_RADIANS = Math.PI / 6;
+const WAVE_UPRIGHT_RADIANS = Math.PI / 12;
 const FIST_HOLD_MS = 300;
 const PINCH_HOLD_MS = 250;
 const HOLD_STILL_PALM_WIDTHS_PER_SECOND = 1.5;
@@ -25,6 +27,13 @@ const AFTER_FLICK_LOCKOUT_MS = 600;
 const AFTER_GRIP_LOCKOUT_MS = 500;
 
 type GesturePhase = 'off' | 'starting' | 'idle' | 'engaged' | 'grabbing' | 'answering' | 'dictating' | 'failed';
+
+type WaveDirection = 'wave-right' | 'wave-left';
+type Wave = TrackedPoint & {
+  handedness?: string;
+  direction: WaveDirection | null;
+  isConfirmed: boolean;
+};
 
 interface HandTrack extends TrackedPoint {
   handedness?: string;
@@ -37,10 +46,11 @@ export interface GestureState {
   heldPose: Pose | null;
   heldForMs: number;
   hasActedOnHold: boolean;
-  lastActedAtMs: number;
+  dictationPalm: HandTrack | null;
   lastFlickAtMs: number;
   gripEndedAtMs: number;
   flickTrail: readonly SizedPoint[];
+  wave: Wave | 'spent' | null;
   candidateSinceMs: number | null;
   shownPose: Pose | null;
   lastFrameAtMs: number;
@@ -55,8 +65,10 @@ export interface GestureState {
   otherHandPlace: HandTrack | null;
 }
 
+type SelectedReading = HandReading & { hasSwitchedHands: boolean };
+
 export type GestureEvent =
-  | { kind: 'frame'; reading: HandReading; isBlocked: boolean; room: ListRoom; waitingPrompt: WaitingPrompt | null }
+  | { kind: 'frame'; reading: SelectedReading; isBlocked: boolean; room: ListRoom; waitingPrompt: WaitingPrompt | null }
   | { kind: 'switched-on' | 'ready' | 'trouble' | 'dictation-ended' | 'tab-hidden' | 'switched-off' };
 
 export type GestureEffect =
@@ -80,7 +92,7 @@ interface PoseOutcome {
 
 const POSE_OUTCOMES_BY_PHASE: Partial<Record<GesturePhase, Partial<Record<Pose, PoseOutcome>>>> = {
   idle: {
-    palm: { holdMs: 0, phase: 'engaged', effects: [] },
+    palm: { holdMs: PALM_START_MS, phase: 'engaged', effects: [] },
   },
   engaged: {
     fist: { holdMs: FIST_HOLD_MS, phase: 'dictating', effects: [{ kind: 'start-dictation' }] },
@@ -88,10 +100,6 @@ const POSE_OUTCOMES_BY_PHASE: Partial<Record<GesturePhase, Partial<Record<Pose, 
   },
   grabbing: {
     palm: { holdMs: 0, phase: 'engaged', effects: [{ kind: 'open-aimed' }] },
-  },
-  dictating: {
-    'thumb-up': { holdMs: THUMB_HOLD_MS, phase: 'dictating', effects: [{ kind: 'send-dictation' }] },
-    'thumb-down': { holdMs: THUMB_HOLD_MS, phase: 'engaged', effects: [{ kind: 'scrap-dictation' }] },
   },
 };
 
@@ -103,8 +111,6 @@ const SHORTCUT_BY_FLICK: Readonly<Record<FlickDirection, ResolvedDashboardShortc
 
 const GRIP_POSE_BY_PHASE: Partial<Record<GesturePhase, Pose>> = { grabbing: 'pinch', answering: 'pinch' };
 
-const ANSWER_BY_THUMB: Partial<Record<Pose, TerminalPromptAnswer>> = { 'thumb-up': { kind: 'approve' }, 'thumb-down': { kind: 'deny' } };
-
 const EFFECTS_OF_LETTING_GO: Partial<Record<GesturePhase, readonly GestureEffect[]>> = {
   grabbing: [{ kind: 'cancel-aim' }],
   dictating: [{ kind: 'finish-dictation' }],
@@ -115,10 +121,11 @@ export const GESTURES_OFF: GestureState = {
   heldPose: null,
   heldForMs: 0,
   hasActedOnHold: false,
-  lastActedAtMs: -Infinity,
+  dictationPalm: null,
   lastFlickAtMs: -Infinity,
   gripEndedAtMs: -Infinity,
   flickTrail: [],
+  wave: null,
   candidateSinceMs: null,
   shownPose: null,
   lastFrameAtMs: -Infinity,
@@ -195,10 +202,20 @@ function controllingHand(state: GestureState, hands: readonly HandSighting[], at
   return isFirstNearest ? first : second ?? null;
 }
 
-export function readingInUse(state: GestureState, { hands: sightings, ...frame }: CameraReading): HandReading {
-  const hand = controllingHand(state, sightings, frame.atMs);
-  const isSameHand = (sighting: HandSighting) => hand !== null && !areOppositeHands(hand, sighting) && Math.hypot(sighting.x - hand.x, sighting.y - hand.y) <= hand.handUnit;
-  return { ...frame, hand, otherHands: sightings.filter((sighting) => !isSameHand(sighting)) };
+export function readingInUse(state: GestureState, { hands: sightings, ...frame }: CameraReading): SelectedReading {
+  const tracked = controllingHand(state, sightings, frame.atMs);
+  const [raised, secondRaised] = sightings.filter((sighting) => sighting.isRaised);
+  const lowered = raised && !secondRaised ? sightings.find((hand) => !hand.isRaised) : null;
+  const hand = lowered ? raised : tracked;
+  const previous = state.handPlace;
+  const isNewNeighbor = state.otherHandPlace?.atMs !== state.lastFrameAtMs;
+  const couldBePrevious = lowered && previous && !areOppositeHands(previous, lowered) && (
+    (previous.handedness && previous.handedness === lowered.handedness) ||
+    (isNewNeighbor && distanceSquared(lowered, previous) <= (2 * lowered.palmWidth) ** 2)
+  );
+  const hasSwitchedHands = !!hand && !!previous && (hand !== tracked || areOppositeHands(previous, hand) || (!hand.handedness && !!couldBePrevious));
+  const isSameHand = (sighting: HandSighting) => hand !== null && sighting.isRaised === hand.isRaised && !areOppositeHands(hand, sighting) && Math.hypot(sighting.x - hand.x, sighting.y - hand.y) <= hand.handUnit;
+  return { ...frame, hand, hasSwitchedHands, otherHands: sightings.filter((sighting) => !isSameHand(sighting)) };
 }
 
 export function isCameraWanted({ phase }: GestureState): boolean {
@@ -209,22 +226,12 @@ function isHandLost({ lastFrameAtMs, handLastSeenMs }: GestureState): boolean {
   return handLastSeenMs === -Infinity || lastFrameAtMs - handLastSeenMs >= HAND_LOST_GRACE_MS;
 }
 
-function isLingering({ phase, lastFrameAtMs, lastActedAtMs }: GestureState): boolean {
-  return phase === 'engaged' && lastFrameAtMs - lastActedAtMs < ENGAGED_LINGER_MS;
-}
-
 export function framesPerSecondFor(state: GestureState): number {
   return state.phase !== 'idle' || !isHandLost(state) ? ATTENTIVE_FRAMES_PER_SECOND : RESTING_FRAMES_PER_SECOND;
 }
 
 export function gripPoseOf({ phase }: Pick<GestureState, 'phase'>): Pose | null {
   return GRIP_POSE_BY_PHASE[phase] ?? null;
-}
-
-function thumbOutcomeOf(thumbAnswer: TerminalPromptAnswer, waitingPrompt: WaitingPrompt | null): PoseOutcome | undefined {
-  if (waitingPrompt === null || questionOf(waitingPrompt)) return undefined;
-  const isPermission = waitingPrompt !== 'by-hand' && waitingPrompt.kind === 'permission';
-  return { holdMs: THUMB_HOLD_MS, phase: 'engaged', effects: [isPermission ? { kind: 'answer-prompt', promptId: waitingPrompt.promptId, answer: thumbAnswer } : { kind: 'ask-by-hand' }] };
 }
 
 function letGoOfAnswerOutcomeOf({ wheel, waitingPrompt }: Pick<GestureState, 'wheel' | 'waitingPrompt'>): PoseOutcome {
@@ -235,15 +242,14 @@ function letGoOfAnswerOutcomeOf({ wheel, waitingPrompt }: Pick<GestureState, 'wh
   return { holdMs: 0, phase: 'engaged', effects: [{ kind: 'answer-prompt', promptId: question.promptId, answer: { kind: 'option', optionIndex: heldIndex, label: question.options[heldIndex] } }] };
 }
 
-export function outcomeOfHeldPose(state: Pick<GestureState, 'phase' | 'heldPose' | 'waitingPrompt' | 'wheel'>): PoseOutcome | undefined {
+export function outcomeOfHeldPose(state: Pick<GestureState, 'phase' | 'heldPose' | 'waitingPrompt' | 'wheel' | 'dictationPalm'>): PoseOutcome | undefined {
   const { phase, heldPose, waitingPrompt, wheel } = state;
   if (heldPose === null) return undefined;
+  if (heldPose === 'fist' && !state.dictationPalm) return undefined;
   if (phase === 'answering') return heldPose === 'palm' ? letGoOfAnswerOutcomeOf(state) : undefined;
   if (phase === 'engaged' && heldPose === 'pinch' && questionOf(waitingPrompt)) {
     return (wheel?.leanedIndex ?? null) === null ? undefined : { holdMs: 0, phase: 'answering', effects: [] };
   }
-  const thumbAnswer = ANSWER_BY_THUMB[heldPose];
-  if (phase === 'engaged' && thumbAnswer) return thumbOutcomeOf(thumbAnswer, waitingPrompt);
   return POSE_OUTCOMES_BY_PHASE[phase]?.[heldPose];
 }
 
@@ -276,7 +282,8 @@ function withHeldPose(state: GestureState, shownPose: Pose | null, atMs: number,
   const isUnbroken = shownPose === state.shownPose && sinceLastFrameMs < TRACKING_GAP_MS;
   const isContinuingHold = (state.phase !== 'idle' && state.hasActedOnHold) || atMs - state.heldPoseLastShownMs < TRACKING_GAP_MS;
   if (shownPose !== null && shownPose === state.heldPose && isContinuingHold) {
-    return { ...state, shownPose, candidateSinceMs: null, heldPoseLastShownMs: atMs, heldForMs: state.heldForMs + (isUnbroken && isHandStill ? sinceLastFrameMs : 0) };
+    const heldForMs = isUnbroken && isHandStill ? state.heldForMs + sinceLastFrameMs : shownPose === 'palm' ? 0 : state.heldForMs;
+    return { ...state, shownPose, candidateSinceMs: null, heldPoseLastShownMs: atMs, heldForMs };
   }
   const sinceMs = isUnbroken ? state.candidateSinceMs ?? atMs : atMs;
   if (shownPose !== null && atMs - sinceMs >= POSE_SETTLE_MS) {
@@ -300,8 +307,7 @@ function withPlace(state: GestureState, hand: HandSighting | null, atMs: number)
   return { recentPlaces, recentPath: steadyPlace ? [...freshPath, steadyPlace] : freshPath };
 }
 
-function withFlickTrail({ phase, flickTrail, lastFrameAtMs, handLastSeenMs }: GestureState, hand: HandSighting | null, atMs: number): readonly SizedPoint[] {
-  if (phase === 'idle') return [];
+function withFlickTrail({ flickTrail, lastFrameAtMs, handLastSeenMs }: GestureState, hand: HandSighting | null, atMs: number): readonly SizedPoint[] {
   const isTrackingUnbroken = atMs - lastFrameAtMs < TRACKING_GAP_MS;
   const recentTrail = isTrackingUnbroken ? flickTrail.filter((point) => atMs - point.atMs <= FLICK_TRAIL_MS) : [];
   if (!hand) return recentTrail;
@@ -309,18 +315,32 @@ function withFlickTrail({ phase, flickTrail, lastFrameAtMs, handLastSeenMs }: Ge
   return [...recentTrail, { x: hand.x, y: hand.y, atMs, palmWidth: hand.palmWidth, wasLostWhileStill }];
 }
 
-function withReading(state: GestureState, { hand: sighting, otherHands, atMs }: HandReading): GestureState {
-  const isUsingWheel = (state.phase === 'engaged' || state.phase === 'answering') && questionOf(state.waitingPrompt) !== null;
-  const needsRaisedHand = state.phase === 'idle' || (isUsingWheel && (state.phase === 'answering' || sighting?.pose !== 'fist'));
-  const hand = needsRaisedHand && !sighting?.isRaised ? null : sighting;
+function dictationPalmOf(state: GestureState, hand: HandSighting | null, atMs: number): HandTrack | null {
+  const palm = state.dictationPalm;
+  if (!palm || !hand || state.waitingPrompt || atMs - state.lastFrameAtMs >= TRACKING_GAP_MS) return null;
+  if (areOppositeHands(palm, hand) || distanceSquared(hand, palm) > hand.palmWidth ** 2) return null;
+  if (hand.pose !== null && hand.pose !== 'fist') return null;
+  return atMs - palm.atMs < HAND_LOST_GRACE_MS ? palm : null;
+}
+
+function withReading(state: GestureState, { hand, otherHands, atMs }: HandReading): GestureState {
   const [otherHand] = otherHands;
   const flickTrail = withFlickTrail(state, hand, atMs);
+  const isStill = isPalmStill(flickTrail);
+  const isStarting = state.phase === 'idle';
+  const isUpright = hand?.pose === 'palm' && Math.abs(hand.wristTiltRadians) <= Math.PI / 4;
+  const needsUprightPalm = isStarting || (state.phase === 'engaged' && !state.waitingPrompt && hand?.pose === 'palm');
+  const pose = (needsUprightPalm && !isUpright) || (isStarting && !isStill) ? null : countedPoseOf(state, hand, atMs);
+  const seen = withHeldPose(state, pose, atMs, isStill);
+  const handPlace = hand ? trackHand(state.handPlace, hand, atMs) : state.handPlace;
+  const canDictate = (isStarting || state.phase === 'engaged') && !state.waitingPrompt && isUpright && isStill && seen.heldPose === 'palm' && seen.heldForMs >= PALM_START_MS;
   return {
-    ...withHeldPose(state, countedPoseOf(state, hand, atMs), atMs, isPalmStill(flickTrail)),
+    ...seen,
+    dictationPalm: canDictate ? handPlace : dictationPalmOf(state, hand, atMs),
     flickTrail,
     lastFrameAtMs: atMs,
     handLastSeenMs: hand ? atMs : state.handLastSeenMs,
-    handPlace: hand ? trackHand(state.handPlace, hand, atMs) : state.handPlace,
+    handPlace,
     otherHandPlace: otherHand ? trackHand(state.otherHandPlace, otherHand, atMs) : state.otherHandPlace,
     ...withPlace(state, hand, atMs),
   };
@@ -349,9 +369,15 @@ function promptIdOf(prompt: WaitingPrompt | null): string | null {
   return prompt === null || prompt === 'by-hand' ? prompt : prompt.promptId;
 }
 
+function snapshotPrompt(prompt: WaitingPrompt | null): WaitingPrompt | null {
+  if (!prompt || prompt === 'by-hand') return prompt;
+  return prompt.kind === 'question' ? { ...prompt, options: [...prompt.options] } : { ...prompt };
+}
+
 function withWaitingPrompt(state: GestureState, waitingPrompt: WaitingPrompt | null): GestureState {
   if (promptIdOf(state.waitingPrompt) === promptIdOf(waitingPrompt)) return state;
-  return { ...state, phase: state.phase === 'answering' ? 'engaged' : state.phase, waitingPrompt, wheel: null, hasActedOnHold: state.hasActedOnHold || ((state.phase === 'engaged' || state.phase === 'answering') && state.heldPose !== null) };
+  const wave = state.phase === 'dictating' ? state.wave : null;
+  return { ...state, phase: state.phase === 'answering' ? 'engaged' : state.phase, waitingPrompt: snapshotPrompt(waitingPrompt), wave, dictationPalm: null, wheel: null, hasActedOnHold: state.hasActedOnHold || ((state.phase === 'engaged' || state.phase === 'answering') && state.heldPose !== null) };
 }
 
 function withWheel(state: GestureState, { hand, atMs }: HandReading): GestureState {
@@ -372,11 +398,42 @@ function canFlick(state: GestureState, atMs: number): boolean {
   return atMs - state.lastFlickAtMs >= AFTER_FLICK_LOCKOUT_MS && atMs - state.gripEndedAtMs >= AFTER_GRIP_LOCKOUT_MS;
 }
 
+function finishWave(state: GestureState, direction: WaveDirection): GestureStep {
+  const isRight = direction === 'wave-right';
+  const next = { ...state, wave: 'spent' as const, flickTrail: [] };
+  if (state.phase === 'dictating') {
+    if (isRight) return { state: next, effects: [{ kind: 'send-dictation' }] };
+    return { state: { ...GESTURES_OFF, phase: 'idle' }, effects: [{ kind: 'scrap-dictation' }] };
+  }
+  const prompt = state.waitingPrompt;
+  if (!prompt || prompt === 'by-hand' || prompt.kind !== 'permission') return { state: next, effects: [{ kind: 'ask-by-hand' }] };
+  return { state: next, effects: [{ kind: 'answer-prompt', promptId: prompt.promptId, answer: { kind: isRight ? 'approve' : 'deny' } }] };
+}
+
+function waveStepOf(state: GestureState, hand: HandSighting | null, previousFrameAtMs: number): GestureStep {
+  const { phase, wave, waitingPrompt, lastFrameAtMs: atMs } = state;
+  if (wave === 'spent') return unchanged(state);
+  const canAnswer = phase === 'engaged' && waitingPrompt !== null && !questionOf(waitingPrompt);
+  if (!canAnswer && phase !== 'dictating') return unchanged(state);
+  const reset = () => unchanged(wave ? { ...state, wave: null } : state);
+  if (hand?.pose !== 'palm' || !hand.isRaised || state.heldPose !== 'palm' || atMs - previousFrameAtMs >= TRACKING_GAP_MS) return reset();
+  if (wave && (wave.handedness !== hand.handedness || distanceSquared(hand, wave) > hand.palmWidth ** 2 || atMs - wave.atMs > WAVE_RETURN_MS)) return reset();
+  const tilt = hand.wristTiltRadians;
+  if (Math.abs(tilt) <= WAVE_UPRIGHT_RADIANS) {
+    if (wave?.isConfirmed && wave.direction) return finishWave(state, wave.direction);
+    return unchanged({ ...state, wave: { ...placeOf(hand, atMs), handedness: hand.handedness, direction: null, isConfirmed: false } });
+  }
+  if (!wave || Math.abs(tilt) < WAVE_TILT_RADIANS) return unchanged(state);
+  const direction = tilt > 0 ? 'wave-right' : 'wave-left';
+  if (wave.direction && wave.direction !== direction) return reset();
+  return unchanged({ ...state, wave: { ...wave, direction, isConfirmed: wave.direction === direction } });
+}
+
 function flickStepOf(state: GestureState, atMs: number): GestureStep | null {
   const direction = canFlick(state, atMs) ? flickOf(state.flickTrail) : null;
   if (direction === null) return null;
   return {
-    state: { ...state, lastFlickAtMs: atMs, lastActedAtMs: atMs, flickTrail: [], hasActedOnHold: true },
+    state: { ...state, lastFlickAtMs: atMs, dictationPalm: null, flickTrail: [], wave: state.wave === 'spent' ? 'spent' : null, hasActedOnHold: true },
     effects: [{ kind: 'shortcut', shortcut: SHORTCUT_BY_FLICK[direction] }],
   };
 }
@@ -393,29 +450,37 @@ function advanceFrame(state: GestureState, frame: FrameEvent): GestureStep {
 function advanceFrameAt(state: GestureState, frame: FrameEvent): GestureStep {
   const { reading, isBlocked } = frame;
   if (state.phase === 'off' || state.phase === 'starting' || state.phase === 'failed') return unchanged(state);
-  if ((state.phase === 'engaged' || state.phase === 'answering') && questionOf(frame.waitingPrompt)) {
-    const hasLostAim = reading.atMs - state.handLastSeenMs >= TRACKING_GAP_MS;
-    const hasSwitchedHands = reading.hand && state.handPlace && areOppositeHands(state.handPlace, reading.hand);
-    if (isBlocked || hasLostAim || hasSwitchedHands) {
-      return unchanged({ ...GESTURES_OFF, phase: 'idle', waitingPrompt: frame.waitingPrompt, wheel: UNTOUCHED_WHEEL, handPlace: state.handPlace, otherHandPlace: state.otherHandPlace, lastFrameAtMs: reading.atMs });
-    }
+  const isAiming = (state.phase === 'engaged' || state.phase === 'answering') && questionOf(frame.waitingPrompt) !== null;
+  const hasGap = reading.atMs - state.handLastSeenMs >= TRACKING_GAP_MS;
+  const hasLostAim = isAiming && (isBlocked || hasGap);
+  const hasLoweredHand = reading.hand ? !reading.hand.isRaised : state.phase === 'engaged' && hasGap;
+  if (hasLostAim || reading.hasSwitchedHands || hasLoweredHand) {
+    const phase = state.phase === 'dictating' ? 'dictating' : 'idle';
+    const wheel = isAiming || (state.wheel && questionOf(frame.waitingPrompt)) ? UNTOUCHED_WHEEL : null;
+    const prompt = withWaitingPrompt(state, frame.waitingPrompt);
+    const reset: GestureState = { ...GESTURES_OFF, phase, waitingPrompt: prompt.waitingPrompt, wheel, lastFrameAtMs: reading.atMs, wave: prompt.wave === 'spent' ? 'spent' : null };
+    return { state: reset, effects: state.phase === 'grabbing' ? [{ kind: 'cancel-aim' }] : [] };
   }
   const seen = withWheel(withWaitingPrompt(withReading(state, reading), frame.waitingPrompt), reading);
-  if (seen.phase !== 'idle' && seen.phase !== 'dictating' && isHandLost(seen) && !isLingering(seen)) return letGoInto(seen, 'idle');
+  if (seen.phase !== 'idle' && seen.phase !== 'dictating' && isHandLost(seen)) return letGoInto(seen, 'idle');
   if (isBlocked) {
-    const spent = { ...seen, hasActedOnHold: seen.heldPose !== null };
+    const spent = { ...seen, wave: seen.wave === 'spent' ? seen.wave : null, dictationPalm: null, heldForMs: 0, hasActedOnHold: seen.heldPose !== null };
     return gripPoseOf(spent) !== null ? letGoInto(spent, 'engaged') : unchanged(spent);
   }
   const flicked = flickStepOf(seen, reading.atMs);
   if (flicked) return flicked;
   const outcome = readyOutcomeOf(seen);
-  if (!outcome) return moveHeldList(seen, frame, state.shownPose === seen.shownPose);
+  if (!outcome) {
+    if (seen.phase === 'engaged' || seen.phase === 'dictating') return waveStepOf(seen, reading.hand, state.lastFrameAtMs);
+    return moveHeldList(seen, frame, state.shownPose === seen.shownPose);
+  }
   const place = reading.hand && (steadyPlaceOf(seen.recentPlaces) ?? placeOf(reading.hand, reading.atMs));
   const isTakingAnswer = outcome.phase === 'answering';
   const grip = gripPoseOf(outcome) !== null && !isTakingAnswer && reading.hand && place ? gripFrom(reading.hand, place) : null;
   const wheel = isTakingAnswer && seen.wheel ? { ...seen.wheel, heldIndex: seen.wheel.leanedIndex } : null;
-  const lastActedAtMs = outcome.effects.length > 0 ? reading.atMs : seen.lastActedAtMs;
-  return { state: { ...seen, phase: outcome.phase, hasActedOnHold: true, lastActedAtMs, grip, wheel, recentPath: [] }, effects: [...settledAimOf(seen), ...outcome.effects] };
+  const next: GestureState = { ...seen, phase: outcome.phase, hasActedOnHold: true, grip, wheel, wave: seen.wave === 'spent' ? 'spent' : null, recentPath: [] };
+  if (seen.phase === 'idle') return waveStepOf(next, reading.hand, state.lastFrameAtMs);
+  return { state: { ...next, dictationPalm: null }, effects: [...settledAimOf(seen), ...outcome.effects] };
 }
 
 export function advanceGesture(state: GestureState, event: GestureEvent): GestureStep {
@@ -427,7 +492,7 @@ export function advanceGesture(state: GestureState, event: GestureEvent): Gestur
     case 'ready':
       return unchanged(state.phase === 'starting' ? { ...state, phase: 'idle' } : state);
     case 'dictation-ended':
-      return unchanged(state.phase === 'dictating' ? { ...state, phase: 'idle' } : state);
+      return unchanged(state.phase === 'dictating' ? { ...GESTURES_OFF, phase: 'idle' } : state);
     case 'trouble':
       return state.phase === 'off' ? unchanged(state) : stopWith(state, 'failed');
     case 'tab-hidden':

@@ -9,12 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Wave to finish dictation or answer a command.** With your palm open, tilt your hand right at the wrist and back to send, or left and back to discard. When a command is waiting, the same waves approve or deny it. A straight swipe still navigates.
 - **Camera gestures start faster.** The dashboard downloads a smaller hand model and recognition engine while the camera opens.
 - **Answer a question with a quick pinch and release.** Lean toward a choice, then pinch and release to send it. Drag off before releasing to cancel. You can lower your hand to read the choices and raise an open palm to aim again.
 - **The dashboard comes back faster on a slow link.** Every connection used to receive the preview image of each pack, about 82 KB with the packs that ship with Glimmervoid, before the terminal could load. Now it receives only the address of each image, and the images load when the Packs tab opens. On a 3G link that had dropped, a terminal comes back in 1.9 seconds instead of 2.4.
 
 ### Fixed
 
+- **The raised hand takes over when you lower the other one.** To start dictation, show a steady open palm and close that same hand into a fist while it is still raised. A resting hand can no longer start the microphone after a gesture.
 - **Camera gestures start with an upright open palm anywhere in the picture.** A resting hand with fingers pointing sideways stays out of the way. A side view is also less likely to register a pinch when your thumb and index finger line up but are far apart.
 - **A stalled macOS service no longer freezes Glimmervoid.** On a Mac, removing a session, or anything else that stops following a folder, made the whole server wait for the macOS file event service. When that service was busy, every terminal and dashboard stood still until it answered, for 10 seconds in one case. Files are now followed in a separate thread, so the server keeps running, and files that changed during the stall are read again once the service answers.
 

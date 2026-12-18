@@ -27,6 +27,7 @@ export interface HandSighting {
   points: readonly PicturePoint[];
   pose: Pose | null;
   isRaised: boolean;
+  wristTiltRadians: number;
   areThumbAndIndexApart: boolean;
   x: number;
   y: number;

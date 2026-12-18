@@ -30,7 +30,7 @@ export interface GestureBarView {
 export type DictationNotice = PromptTrouble | 'pack-ready' | 'pack-failed';
 
 interface GestureBarFacts {
-  gesture: Pick<GestureState, 'phase' | 'heldPose' | 'waitingPrompt' | 'wheel'>;
+  gesture: Pick<GestureState, 'phase' | 'heldPose' | 'waitingPrompt' | 'wheel' | 'wave' | 'dictationPalm'>;
   isBlocked: boolean;
   sessionName: string;
   openSessionName: string;
@@ -42,7 +42,7 @@ interface GestureBarFacts {
   dictationNotice: DictationNotice | null;
 }
 
-type HintRow = readonly [pose: Pose | null, poseName: string, action: string];
+type HintRow = readonly [pose: Pose | 'wave-right' | 'wave-left' | null, poseName: string, action: string];
 
 const START_HINTS: readonly HintRow[] = [
   ['palm', 'Open palm', 'Hand on'],
@@ -50,14 +50,14 @@ const START_HINTS: readonly HintRow[] = [
 
 const MOVE_HINTS: readonly HintRow[] = [
   ['pinch', 'Pinch', 'Move through sessions'],
-  ['fist', 'Fist', 'Dictate'],
+  ['fist', 'Palm to fist', 'Dictate'],
   [null, 'Flick right', 'Next needing you'],
   [null, 'Flick up', 'New session'],
   [null, 'Flick left', 'Close'],
 ];
 const ANSWER_HINTS: readonly HintRow[] = [
-  ['thumb-up', 'Thumb up', 'Approve'],
-  ['thumb-down', 'Thumb down', 'Deny'],
+  ['wave-right', 'Wave right & back', 'Approve'],
+  ['wave-left', 'Wave left & back', 'Deny'],
 ];
 
 const WHEEL_GUIDE_ROWS: readonly HintRow[] = [
@@ -75,8 +75,8 @@ const GRABBING_HINTS: readonly HintRow[] = [
 ];
 
 const DICTATION_HINTS: readonly HintRow[] = [
-  ['thumb-up', 'Thumb up', 'Send'],
-  ['thumb-down', 'Thumb down', 'Scrap'],
+  ['wave-right', 'Wave right & back', 'Send'],
+  ['wave-left', 'Wave left & back', 'Scrap'],
 ];
 
 interface GestureGuideGroup {
@@ -126,7 +126,8 @@ export const DICTATION_NOTICE_TEXT: Readonly<Record<DictationNotice, (sessionNam
 
 function hintsFrom(rows: readonly HintRow[], { gesture, isBlocked }: GestureBarFacts): readonly GestureHint[] {
   if (isBlocked) return [];
-  return rows.map(([pose, poseName, action]) => ({ pose: poseName, action, isHeld: pose !== null && pose === gesture.heldPose }));
+  const direction = gesture.wave && gesture.wave !== 'spent' && gesture.wave.isConfirmed ? gesture.wave.direction : null;
+  return rows.map(([pose, poseName, action]) => ({ pose: poseName, action, isHeld: pose !== null && pose === (direction ?? gesture.heldPose) }));
 }
 
 function lightFrom({ gesture, isBlocked }: GestureBarFacts): HoldLight | null {
@@ -143,7 +144,7 @@ function isAskingToRun({ gesture: { phase, waitingPrompt }, isBlocked, isDeliver
 }
 
 function engagedHintsOf(facts: GestureBarFacts): readonly GestureHint[] {
-  const heldMoveRows = MOVE_HINTS.filter(([pose]) => pose !== null && pose === facts.gesture.heldPose);
+  const heldMoveRows = MOVE_HINTS.filter(([pose]) => pose !== null && pose === facts.gesture.heldPose && (pose !== 'fist' || facts.gesture.dictationPalm));
   const firstRows = isAskingToRun(facts) ? ANSWER_HINTS : [];
   return hintsFrom([...firstRows, ...heldMoveRows], facts);
 }

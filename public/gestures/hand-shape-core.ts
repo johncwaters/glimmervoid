@@ -99,6 +99,7 @@ export function readHandShape({ screen, world, frameWidth, frameHeight }: HandPo
     pose: poseFrom(measures, inPixels),
     areThumbAndIndexApart: measures.fingertipGap > PINCH_OPEN_GAP,
     isRaised: wrist.y - middleTip.y >= RAISED_COSINE * distanceBetween(wrist, middleTip),
+    wristTiltRadians: Math.atan2(wrist.x - palmCentre.x, wrist.y - palmCentre.y),
     x: palmCentre.x,
     y: palmCentre.y,
     palmWidth,
