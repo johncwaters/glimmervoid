@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { AGENT_API_VERBS, AGENT_URL_ENV } from '../shared/contracts/session.ts';
-import { execSync } from '../server/child-process-safe.ts';
+import { execFileSync, execSync } from '../server/child-process-safe.ts';
 import { agentCommandHelpLines } from '../server/core/agent-api-core.ts';
 import { renderTable } from '../server/core/ascii-figure-core.ts';
 import { decideConfigPath, glimmervoidHomeDir } from '../server/core/config-path-core.ts';
@@ -16,8 +16,6 @@ import { nodePtyRebuildHint } from '../server/core/node-pty-preflight-core.ts';
 import { firstLine } from '../server/core/text-core.ts';
 import { errorText } from '../shared/text.ts';
 import { probeNodePty } from '../server/node-pty-preflight.ts';
-import { gitDoctorRows } from '../server/git/core/git-version-core.ts';
-import { probeGitVersion } from '../server/git/git-version.ts';
 import { packageRoot } from '../server/runtime-paths.ts';
 import { findGlimmervoidCommands, formatDuplicateInstallWarning, formatPathNotice, npmGlobalBinDir, onPath, pnpmGlobalBinDir } from './path-doctor.ts';
 
@@ -337,7 +335,6 @@ async function runDoctor(): Promise<boolean> {
   switchSection('Sane YOLO');
   try {
     const { resolvePackageBin, scriptLaunch } = await import('../server/runtime-paths.ts');
-    const { execFileSync } = await import('../server/child-process-safe.ts');
     const binPath = resolvePackageBin('cc-safety-net', 'cc-safety-net');
     line('Sane YOLO', binPath || 'not installed');
     const [saneYoloLauncher, ...saneYoloLaunchArguments] = binPath ? scriptLaunch(binPath, 'cc-safety-net', process.execPath) : [];
@@ -360,7 +357,7 @@ async function runDoctor(): Promise<boolean> {
   for (const [label, outcome] of nativeProbeRows) line(label, outcome);
 
   switchSection('Git');
-  for (const [label, value] of gitDoctorRows(probeGitVersion())) line(label, value);
+  line('git', readGitVersion());
 
   switchSection('Config');
   line('resolved config', resolveConfigPathReadOnly());
@@ -372,6 +369,16 @@ async function runDoctor(): Promise<boolean> {
   const duplicateInstallWarning = formatDuplicateInstallWarning(glimmervoidCommands);
   if (duplicateInstallWarning) console.log(`\n${duplicateInstallWarning}`);
   return nodePty.ok && isEveryProbeLoading(nativeProbeRows);
+}
+
+function readGitVersion(): string {
+  try {
+    const versionOutput = execFileSync('git', ['--version'], { encoding: 'utf8', timeout: 3000 }).trim();
+    const match = /^git version (\d+\.\d+(?:\.\d+)?)/.exec(versionOutput);
+    return match ? match[1] : 'unknown';
+  } catch {
+    return 'unknown';
+  }
 }
 
 function resolveInstalledCommand(commandPath: string): string | null {

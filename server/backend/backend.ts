@@ -83,7 +83,6 @@ import { deleteLeftoverWorktreeTrash } from '../git/git-workspace.ts';
 import { sweepReturnedWorktreeFolders } from '../leftover-sweeps.ts';
 import { removalsJournalPath, trimRemovalJournalSync } from '../removal-journal.ts';
 import { deleteRetiredGuardrailsFolders } from '../session-temp/retired-guardrails.ts';
-import { warnWhenGitIsTooOld } from '../git/git-version.ts';
 import { createOutcomesLane } from '../outcomes-wiring.ts';
 import { createUpdateApplyLane } from '../update-apply.ts';
 import { cleanPostTurnLeftovers, recheckRepositoriesTrackingReports } from '../post-turn-leftovers.ts';
@@ -230,7 +229,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   let removeExitedSession: ((id: string) => void) | null = null;
   let agentApi: AgentApiPort | null = null;
   let gitWorkspace: ReturnType<typeof createBackendLanes>['gitWorkspace'] | null = null;
-  warnWhenGitIsTooOld({ log: console });
   const sessionRuntime = createBackendSessionRuntime({
     config,
     configStore,

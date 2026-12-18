@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Old-git boot warning and doctor hint removed.** The startup warning and `glimmervoid doctor` hint asking for git 2.48 or newer were only for Team Review re-reviews and have been removed; `glimmervoid doctor` still prints the installed git version.
 - **Arena removed.** The Arena tab, race backend, review-case mining, and `arena` agent CLI and MCP commands have been removed. Retired Arena fields on saved sessions (`raceId`, `startSha`, `isStartPinned`, `isDoneMeansOff`) are stripped from `config.json` on load, and stored `races/`, `race-judges/`, and `review-cases/` folders are cleaned up automatically on startup.
 
 ### Added
