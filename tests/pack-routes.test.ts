@@ -16,11 +16,13 @@ import { PACK_DATA_MAX_BYTES, PanelToHost } from '../shared/contracts/pack-bridg
 import { PANEL_ACTION_MAX_BYTES, panelActionDecision } from '../shared/contracts/pack-action-core.ts';
 import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
 
-test('a pack panel file is served only from an approved pack at its current content through its keyed frame URL, even where remote pairing guards every other route, inside a sandbox that allows no connections, and the dashboard frames nothing from another origin', async () => {
+test('a pack panel file is served only from an approved pack at its current content through its keyed frame URL, and before approval only the preview image is, even where remote pairing guards every other route, inside a sandbox that allows no connections, and the dashboard frames nothing from another origin', async () => {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-routes-'));
   const packDir = path.join(homeDir, 'packs', 'ci');
   fs.mkdirSync(path.join(packDir, 'panel'), { recursive: true });
-  fs.writeFileSync(path.join(packDir, 'pack.json'), JSON.stringify({ name: 'ci', version: 1, ui: { panels: [{ id: 'board', label: 'CI', entry: 'panel/index.html' }] } }));
+  fs.writeFileSync(path.join(packDir, 'pack.json'), JSON.stringify({ name: 'ci', version: 1, preview: 'preview.png', ui: { panels: [{ id: 'board', label: 'CI', entry: 'panel/index.html' }] } }));
+  const previewBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+  fs.writeFileSync(path.join(packDir, 'preview.png'), previewBytes);
   fs.writeFileSync(path.join(packDir, 'panel', 'index.html'), '<!doctype html><head><link rel="stylesheet" href="panel.css"></head><p>ci</p><script src="panel.js"></script>');
   fs.writeFileSync(path.join(packDir, 'panel', 'panel.css'), 'p { color: red }');
   fs.writeFileSync(path.join(packDir, 'panel', 'panel.js'), 'document.title = "</script>";');
@@ -38,6 +40,12 @@ test('a pack panel file is served only from an approved pack at its current cont
     const fetchPath = (urlPath: string) => fetch(`http://127.0.0.1:${port}${urlPath}`);
     const pendingRow = packStore.statusFrame().packs[0];
     assert.deepEqual(packStore.statusFrame().panels, []);
+    const previewUrl = pendingRow?.previewUrl ?? '';
+    const servedPreview = await fetchPath(previewUrl);
+    assert.equal(servedPreview.status, 200);
+    assert.equal(servedPreview.headers.get('content-type'), 'image/png');
+    assert.deepEqual(Buffer.from(await servedPreview.arrayBuffer()), previewBytes);
+    for (const unapprovedPath of ['panel/index.html', 'pack.json']) assert.equal((await fetchPath(previewUrl.replace('preview.png', unapprovedPath))).status, 404, unapprovedPath);
     const guardedRoute = await fetchPath('/control-token');
     assert.equal(guardedRoute.status, 401);
     assert.equal(guardedRoute.headers.get('content-security-policy'), "frame-src 'self' blob: data:");

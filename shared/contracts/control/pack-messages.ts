@@ -20,8 +20,7 @@ const PackRowState = z.enum(['pending', 'approved', 'invalid']);
 export const PackThemeSwatch = z.strictObject({ bg: z.string(), card: z.string(), text: z.string(), accent: z.string() });
 export type PackThemeSwatch = z.infer<typeof PackThemeSwatch>;
 
-const PackPreviewDataUrl = z.string().nullable().describe('The manifest preview image as a data:image URL, so an unapproved pack shows it without a route serving its files; null when absent or over the preview budget');
-
+const PackPreviewUrl = z.string().nullable().describe('Where the manifest preview image loads from; never the image itself, because every dashboard connection receives this list. Null when the pack has none its card can show');
 
 export const PackRow = z.strictObject({
   name: z.string(),
@@ -35,7 +34,7 @@ export const PackRow = z.strictObject({
   missingRequires: z.array(z.string()),
   prFlows: PrFlowPendingApproval.nullable(),
   themes: z.array(z.strictObject({ id: z.string(), label: z.string(), mode: ThemePalette.shape.mode, swatch: PackThemeSwatch })),
-  previewDataUrl: PackPreviewDataUrl,
+  previewUrl: PackPreviewUrl,
   panels: z.array(z.strictObject({ id: z.string(), label: z.string(), reads: z.array(PackBridgeTopic), acts: z.array(PackPanelAct) })),
   launchers: z.array(z.strictObject({ id: z.string(), label: z.string(), project: z.string(), agent: z.string(), model: z.string().nullable(), effort: z.string().nullable(), prompt: z.string(), schedule: z.string().nullable() })),
   sessions: z.strictObject({ dangerouslySkipPermissions: z.boolean(), saneYolo: z.boolean().optional() }).nullable(),
@@ -81,7 +80,7 @@ export const PackSourceRow = z.strictObject({
     fingerprint: z.string().nullable().describe('The pack bytes as they are in the source, so a dashboard showing this pack reads it again when a file changes; null when the folder cannot be read'),
     version: z.number().nullable(), description: z.string().nullable(), kinds: z.array(z.string()),
     iconDataUrl: z.string().nullable().describe('The first panel icon as a data:image/svg+xml URL, so an unapproved pack shows its icon without a route serving its files'),
-    themeSwatches: z.array(PackThemeSwatch), previewDataUrl: PackPreviewDataUrl,
+    themeSwatches: z.array(PackThemeSwatch), previewUrl: PackPreviewUrl,
   })),
   error: z.string().nullable(),
 });

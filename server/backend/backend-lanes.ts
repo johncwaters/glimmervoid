@@ -242,7 +242,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   const packStore = createPackStore({ homeDir: glimmervoidHome, statePath: packsStatePath(glimmervoidHome), env: process.env, log: logger, frameSecret });
   packStore.setProviderStatuses(providerStatus.statuses);
   const packSources = createPackSources({
-    homeDir: glimmervoidHome, env: process.env, examplePacksDir, log: logger, packRows: () => packStore.statusFrame().packs, isApproved: (fingerprint) => packStore.isApproved(fingerprint),
+    homeDir: glimmervoidHome, frameSecret, env: process.env, examplePacksDir, log: logger, packRows: () => packStore.statusFrame().packs, isApproved: (fingerprint) => packStore.isApproved(fingerprint),
     freshOperatorMcpServerNames: packStore.freshOperatorMcpServerNames,
     onChange: async () => {
       await packStore.rescanHomePacks();

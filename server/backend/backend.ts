@@ -305,7 +305,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     isLinkPreviewEnabled: () => config.linkPreviews !== false,
     fetchLinkPreview: createLinkPreviewFetcher(),
     speech: { transcribe: speechEngine.transcribe, readStatus: () => speechInstaller.readStatus(dictationModel()), startInstall: () => speechInstaller.startInstall(dictationModel()) },
-    getPackFile: (packName, fingerprint, filePath) => laneAssembly.packStore.servableFile(packName, fingerprint, filePath),
+    getPackFile: (packName, fingerprint, filePath) => laneAssembly.packStore.servableFile(packName, fingerprint, filePath) ?? laneAssembly.packSources.servablePreview(fingerprint, filePath),
     packPreviews: boardPackPreviews,
     isPreviewShown: (sessionId, port) => sessionDisplays.isPortShown(sessionId, port),
     frameSecret,

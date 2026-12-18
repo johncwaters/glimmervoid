@@ -20,7 +20,7 @@ import { LoadCostResultSchema, T3_PROFILE_NAME, T3_ROWS, decideShellCheck, rende
 import type { BoardReady, LoadCostResult, ScenarioResult, ShellCheck, StatusBurst, T3ProfileResult, T3Row, T3RowResult } from './report-core.ts';
 import { CHANNELS, THREE_G_PROFILE, UNSHAPED_PROFILE, median, medianRunIndex } from './shaping-core.ts';
 import { PONG, fillCompleteMarker } from './scrollback-agent.ts';
-import { createShapingProxy } from './shaping-proxy.ts';
+import { PHONE_HOST, createShapingProxy } from './shaping-proxy.ts';
 import { runWhiteboardBench, runWhiteboardLayout, runWhiteboardReopen, runWhiteboardRetained } from './whiteboard-bench.ts';
 import type { ChannelTallies, ShapingProxy } from './shaping-proxy.ts';
 
@@ -285,8 +285,17 @@ async function waitForPaint(page: Page): Promise<void> {
   await page.evaluate(() => new Promise<void>((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => resolve())); }));
 }
 
+function phoneOriginOf(port: number): string {
+  return `http://${PHONE_HOST}:${port}`;
+}
+
+async function allowPhoneOrigin(configPath: string, port: number): Promise<void> {
+  const config: unknown = JSON.parse(await fs.promises.readFile(configPath, 'utf8'));
+  await fs.promises.writeFile(configPath, JSON.stringify({ ...Object(config), remote: { allowedOrigins: [phoneOriginOf(port)] } }));
+}
+
 async function loadDashboard(page: Page, port: number): Promise<void> {
-  await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'commit', timeout: READY_TIMEOUT_MS });
+  await page.goto(`${phoneOriginOf(port)}/`, { waitUntil: 'commit', timeout: READY_TIMEOUT_MS });
   await page.locator('body.app-ready').waitFor({ timeout: READY_TIMEOUT_MS });
 }
 
@@ -957,7 +966,8 @@ async function withFleet<T>(options: HarnessOptions, work: (fleet: Fleet, browse
   try {
     isolateTranscriptHomes(tempDirectory);
     const projectPath = await createProject(tempDirectory, 'load-cost');
-    const { port, reservedListener } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [projectPath], recordSessions: false });
+    const { port, reservedListener, configPath } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [projectPath], recordSessions: false });
+    await allowPhoneOrigin(configPath, port);
     await writeShim(tempDirectory);
     backend = createBackend(httpServer, { staticDir: 'auto' });
     httpServer.on('request', backend.app);

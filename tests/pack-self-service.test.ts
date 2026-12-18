@@ -63,13 +63,14 @@ function selfServiceFixture() {
   fs.cpSync(EXAMPLE_THEME_PACK, path.join(projectDir, 'my-pack'), { recursive: true });
   const bundledExamplesDir = path.join(homeDir, 'bundled-examples');
   fs.cpSync(EXAMPLE_THEME_PACK, path.join(bundledExamplesDir, 'night-shift'), { recursive: true });
-  const packStore = createPackStore({ homeDir, frameSecret: crypto.randomBytes(32), statePath: packsStatePath(homeDir), env, log: { warn: () => {} }, reloadDebounceMs: 10 });
+  const frameSecret = crypto.randomBytes(32);
+  const packStore = createPackStore({ homeDir, frameSecret, statePath: packsStatePath(homeDir), env, log: { warn: () => {} }, reloadDebounceMs: 10 });
   const config: GlimmervoidConfig = { ...DEFAULT_CONFIG, agentApi: { enabled: true }, projects: [] };
   const session = idleSession(projectDir);
   const boardPackPreviews = createBoardPackPreviews({ env: process.env, homeDir, pagesDir: path.join(homeDir, 'pack-previews') });
   const shownOnBoard: Array<{ callerId: string; request: unknown }> = [];
   const newPackSources = () => createPackSources({
-    homeDir, env, examplePacksDir: bundledExamplesDir, log: { warn: () => {} },
+    homeDir, frameSecret, env, examplePacksDir: bundledExamplesDir, log: { warn: () => {} },
     packRows: () => packStore.statusFrame().packs, isApproved: (fingerprint) => packStore.isApproved(fingerprint), freshOperatorMcpServerNames: packStore.freshOperatorMcpServerNames,
     onChange: () => packStore.rescanHomePacks(), runGitFn: gitServedFrom(path.join(homeDir, 'remotes')),
   });
@@ -750,14 +751,17 @@ test('an agent adds a git pack source whose packs stay off until the operator en
     const [source] = fixture.packSources.rows();
     assert.deepEqual(source?.packs.map((pack) => [pack.name, pack.isEnabled]), [['night-shift', false]]);
     assert.deepEqual(source?.packs.map(({ version, kinds, iconDataUrl, themeSwatches }) => ({ version, kinds, iconDataUrl, swatchCount: themeSwatches.length })), [{ version: 1, kinds: ['2 themes'], iconDataUrl: null, swatchCount: 2 }]);
-    assert.equal(source?.packs[0]?.previewDataUrl, 'data:image/png;base64,iVBORw0KGgoA', 'an unapproved source pack carries its manifest preview inline');
+    const sourcePack = source?.packs[0];
+    assert.match(sourcePack?.previewUrl ?? '', new RegExp(`^/frames/[0-9a-f]{64}/packs/night-shift/${sourcePack?.fingerprint}/preview\\.png$`), 'the list every connection receives carries the preview address, not the image');
+    assert.equal(fixture.packSources.servablePreview(sourcePack?.fingerprint ?? '', 'preview.png')?.toString('hex'), '89504e470d0a1a0a00');
+    assert.equal(fixture.packSources.servablePreview(sourcePack?.fingerprint ?? '', 'pack.json'), null, 'no other file of a source pack is served');
     assert.match(source?.packs[0]?.description ?? '', /^Themes only/);
     assert.equal(fixture.rowNamed('night-shift'), undefined, 'adding a source installs nothing');
 
     const enabled = await fixture.packSources.setPackEnabled(source?.slug ?? '', 'night-shift', true);
     assert.ok(enabled.ok, enabled.ok ? '' : enabled.error);
     await waitFor(() => fixture.rowNamed('night-shift')?.state === 'pending');
-    assert.equal(fixture.rowNamed('night-shift')?.previewDataUrl, source?.packs[0]?.previewDataUrl, 'the installed pending row shows the same preview');
+    assert.equal(fixture.rowNamed('night-shift')?.previewUrl, sourcePack?.previewUrl, 'the installed pending row shows the same preview');
     assert.deepEqual(await fixture.packStore.approve(fixture.rowNamed('night-shift')?.fingerprint ?? ''), { ok: true });
     await waitFor(() => fixture.rowNamed('night-shift')?.state === 'approved');
 

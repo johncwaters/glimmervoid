@@ -7,7 +7,7 @@ import type { PackHook, PackJob, PackOnDisk, PackSection, PackSetting, PackWorke
 import { withoutGlimmervoidSecrets } from '../../session/core/spawn-env.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
-import { packCommandRefsOf, packPreviewDataUrl, workerPromptSettingKeys } from './core/pack-core.ts';
+import { packCommandRefsOf, workerPromptSettingKeys } from './core/pack-core.ts';
 import type { z } from 'zod';
 import { firstCommandOnPath } from '../stable-node-path.ts';
 import { packageVersion, runtimeMode } from '../runtime-paths.ts';
@@ -90,11 +90,6 @@ function missingGlimmervoid(oldestVersion: string | undefined): string[] {
   const doesRunCodeAheadOfPackageVersion = runtimeMode === 'source';
   if (doesRunCodeAheadOfPackageVersion) return [];
   return compareReleaseVersions(packageVersion(), oldestVersion) < 0 ? [`glimmervoid ${oldestVersion} or newer`] : [];
-}
-
-function previewDataUrlOf(previewPath: string | undefined, filesByPath: ReadonlyMap<string, Buffer>): string | null {
-  const previewBytes = previewPath === undefined ? undefined : filesByPath.get(previewPath);
-  return previewBytes === undefined ? null : packPreviewDataUrl(previewBytes);
 }
 
 function missingPanelFiles(panel: z.infer<typeof PackPanel>, index: number, filesByPath: ReadonlyMap<string, Buffer>): string[] {
@@ -252,7 +247,6 @@ async function readPackDirUnguarded(packDir: string, env: NodeJS.ProcessEnv): Pr
     pack: {
       dir: packDir, header: header.data, fingerprint: packFingerprint(read.filesByPath), filesByPath: read.filesByPath,
       ...sections, missingRequires: await missingRequires(header.data.requires, env),
-      previewDataUrl: previewDataUrlOf(header.data.preview, read.filesByPath),
     },
   };
 }

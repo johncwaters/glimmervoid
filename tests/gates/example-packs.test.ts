@@ -9,6 +9,7 @@ import { HostToPanel, PackBridgeTopic } from '../../shared/contracts/pack-bridge
 import { PACK_BRIDGE_HELPER_SOURCE } from '../../server/packs/core/pack-page-core.ts';
 import { PREVIEW_FRAME_COUNT, previewSampleTopics, previewThemes } from '../../server/packs/core/pack-preview-core.ts';
 import { checkPack, packCheckHasProblem, packReportText } from '../../server/packs/pack-check.ts';
+import { packPreviewOf } from '../../server/packs/core/pack-core.ts';
 import { readPackDir } from '../../server/packs/pack-files.ts';
 import { readPacksForAgent } from '../../server/packs/pack-agent.ts';
 import { PACKS_REFERENCE_PATH, renderPacksReference } from '../../scripts/generate-packs-docs.ts';
@@ -35,7 +36,7 @@ test('every example pack passes the same check an agent runs, with no problem', 
     assert.equal(manifestOf(exampleName).$schema, PUBLISHED_SCHEMA_ID);
     const read = await readPackDir(path.join(EXAMPLE_PACKS_DIR, exampleName), process.env);
     assert.ok(read.ok);
-    assert.ok(read.pack.previewDataUrl !== null || manifestOf(exampleName).ui?.themes?.length > 0, `${exampleName} needs a preview its card can show (PNG or WebP, at most 32 KiB) or themes of its own`);
+    assert.ok(packPreviewOf(read.pack) !== null || manifestOf(exampleName).ui?.themes?.length > 0, `${exampleName} needs a preview its card can show (PNG or WebP, at most 32 KiB) or themes of its own`);
     assert.ok(read.pack.filesByPath.get('README.md')?.toString('utf8').trim(), `${exampleName} needs a README.md for its page`);
   }
 });

@@ -31,7 +31,7 @@ function packPanels(pack: PackOnDisk): PackUi['panels'] {
   return pack.ui?.ok ? pack.ui.value.panels : [];
 }
 
-type FramePathOf = (innerPath: string) => string | null;
+export type FramePathOf = (innerPath: string) => string | null;
 
 function packFileUrl(pack: PackOnDisk, filePath: string, framePathOf: FramePathOf): string | null {
   return framePathOf(`packs/${pack.header.name}/${pack.fingerprint}/${filePath}`);
@@ -358,7 +358,7 @@ function workerRows(pack: PackOnDisk): PackRow['workers'] {
   }));
 }
 
-function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string>, operatorNames: OperatorMcpServerNames): Omit<PackRow, 'isPlacedByHand'> {
+function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string>, operatorNames: OperatorMcpServerNames, framePathOf: FramePathOf): Omit<PackRow, 'isPlacedByHand'> {
   const { prFlowsPacks, warnings: prFlowsErrors } = prFlowsPacksOf([pack]);
   const sectionErrors = [...prFlowsErrors, ...packSectionErrors(pack)];
   const [prFlowsPack] = prFlowsPacks;
@@ -368,7 +368,7 @@ function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string
     files: [...pack.filesByPath.keys()].sort(), needs: packNeeds(pack), missingRequires: pack.missingRequires,
     prFlows: prFlowsPack ? packApproval(prFlowsPack) : null,
     themes: packThemes(pack).map((theme) => ({ id: theme.id, label: theme.label, mode: theme.mode, swatch: themeSwatchOf(theme) })),
-    previewDataUrl: pack.previewDataUrl,
+    previewUrl: packPreviewUrl(pack, framePathOf),
     panels: packPanels(pack).map((panel) => ({ id: panel.id, label: panel.label, reads: panel.reads, acts: panel.acts })),
     launchers: packLaunchers(pack).map((launcher) => ({ id: launcher.id, label: launcher.label, project: launcher.project, agent: launcher.agent, model: launcher.model ?? null, effort: launcher.effort ?? null, prompt: launcher.prompt, schedule: launcher.schedule ?? null })),
     sessions: packSessionSettings(pack), statusUrls: packStatusUrls(pack), agent: packAgentRow(pack),
@@ -377,18 +377,18 @@ function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string
   };
 }
 
-export function packRow(packDir: string, read: PackRead, approvedFingerprints: ReadonlySet<string>, isPlacedByHand: boolean, operatorNames: OperatorMcpServerNames): PackRow {
-  if (read.ok) return { ...validPackRow(read.pack, approvedFingerprints, operatorNames), isPlacedByHand };
+export function packRow(packDir: string, read: PackRead, approvedFingerprints: ReadonlySet<string>, isPlacedByHand: boolean, operatorNames: OperatorMcpServerNames, framePathOf: FramePathOf): PackRow {
+  if (read.ok) return { ...validPackRow(read.pack, approvedFingerprints, operatorNames, framePathOf), isPlacedByHand };
   return {
     name: path.basename(packDir), version: null, description: null, dir: packDir, state: 'invalid', fingerprint: null,
-    files: [], needs: [], missingRequires: [], prFlows: null, themes: [], previewDataUrl: null, panels: [], launchers: [], sessions: null, statusUrls: [], agent: null, mcpServers: [], hooks: [], agentClis: [], settings: [], jobs: [], engine: null, workers: [], errors: read.errors, isPlacedByHand,
+    files: [], needs: [], missingRequires: [], prFlows: null, themes: [], previewUrl: null, panels: [], launchers: [], sessions: null, statusUrls: [], agent: null, mcpServers: [], hooks: [], agentClis: [], settings: [], jobs: [], engine: null, workers: [], errors: read.errors, isPlacedByHand,
   };
 }
 
 export const PACK_ICON_MAX_BYTES = 16 * 1024;
 export const SOURCE_ICONS_MAX_BYTES = 256 * 1024;
-export const PACK_PREVIEW_MAX_BYTES = 32 * 1024;
-const PACK_PREVIEWS_MAX_BYTES = 256 * 1024;
+export const SOURCE_PREVIEWS_MAX_BYTES = 256 * 1024;
+const PACK_PREVIEW_MAX_BYTES = 32 * 1024;
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -396,29 +396,27 @@ function themeSwatchOf(palette: ThemePalette): PackThemeSwatch {
   return { bg: palette.chrome.bg, card: palette.chrome['bg-card'], text: palette.chrome.text, accent: palette.chrome.accent };
 }
 
-function previewMimeOf(previewBytes: Buffer): string | null {
-  if (previewBytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return 'image/png';
-  const isWebp = previewBytes.toString('latin1', 0, 4) === 'RIFF' && previewBytes.toString('latin1', 8, 12) === 'WEBP';
-  return isWebp ? 'image/webp' : null;
+function isPngOrWebp(imageBytes: Buffer): boolean {
+  if (imageBytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return true;
+  return imageBytes.toString('latin1', 0, 4) === 'RIFF' && imageBytes.toString('latin1', 8, 12) === 'WEBP';
 }
 
-export function packPreviewDataUrl(previewBytes: Buffer): string | null {
-  if (previewBytes.length > PACK_PREVIEW_MAX_BYTES) return null;
-  const mime = previewMimeOf(previewBytes);
-  return mime === null ? null : `data:${mime};base64,${previewBytes.toString('base64')}`;
+export type PackPreview = { filePath: string; bytes: Buffer };
+
+export function packPreviewOf(pack: PackOnDisk): PackPreview | null {
+  const filePath = pack.header.preview;
+  if (filePath === undefined) return null;
+  const bytes = pack.filesByPath.get(filePath);
+  if (bytes === undefined || bytes.length > PACK_PREVIEW_MAX_BYTES || !isPngOrWebp(bytes)) return null;
+  return { filePath, bytes };
 }
 
-export function withinPreviewBudget<Row extends { previewDataUrl: string | null }>(rows: readonly Row[]): Row[] {
-  let remainingPreviewBytes = PACK_PREVIEWS_MAX_BYTES;
-  return rows.map((row) => {
-    if (row.previewDataUrl === null) return row;
-    if (row.previewDataUrl.length > remainingPreviewBytes) return { ...row, previewDataUrl: null };
-    remainingPreviewBytes -= row.previewDataUrl.length;
-    return row;
-  });
+export function packPreviewUrl(pack: PackOnDisk, framePathOf: FramePathOf): string | null {
+  const preview = packPreviewOf(pack);
+  return preview === null ? null : packFileUrl(pack, preview.filePath, framePathOf);
 }
 
-type SourcePackDetails = Pick<PackSourceRow['packs'][number], 'version' | 'description' | 'kinds' | 'themeSwatches'> & { iconPath: string | null; previewPath: string | null };
+type SourcePackDetails = Pick<PackSourceRow['packs'][number], 'version' | 'description' | 'kinds' | 'themeSwatches'> & { iconPath: string | null };
 
 function parsedOrNull<Value>(schema: z.ZodType<Value>, raw: unknown): Value | null {
   if (raw === undefined) return null;
@@ -442,7 +440,7 @@ export function sourcePackDetails(header: PackHeader): SourcePackDetails {
     settings: parsedOrNull(PackSettings, header.settings) ?? [],
   });
   const iconPath = ui?.panels.find((panel) => panel.icon !== undefined)?.icon ?? null;
-  return { version: header.version, description: header.description ?? null, kinds, themeSwatches: (ui?.themes ?? []).map(themeSwatchOf), iconPath, previewPath: header.preview ?? null };
+  return { version: header.version, description: header.description ?? null, kinds, themeSwatches: (ui?.themes ?? []).map(themeSwatchOf), iconPath };
 }
 
 export function packIconDataUrl(iconBytes: Buffer): string {

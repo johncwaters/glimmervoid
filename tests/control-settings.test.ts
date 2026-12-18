@@ -596,7 +596,8 @@ test('pack-data-set and pack-source-enable broadcast before replying with applie
     const payload = JSON.stringify(stamped);
     for (const socket of sockets) sendStampedControlFrame(socket, payload, stamped.seq);
   };
-  const packStore = createPackStore({ homeDir, statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, frameSecret: crypto.randomBytes(32) });
+  const frameSecret = crypto.randomBytes(32);
+  const packStore = createPackStore({ homeDir, statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, frameSecret });
   let lastPacksFrameText = '';
   const broadcastPacksIfChanged = () => {
     const frame = packStore.statusFrame();
@@ -607,6 +608,7 @@ test('pack-data-set and pack-source-enable broadcast before replying with applie
   };
   const packSources = createPackSources({
     homeDir,
+    frameSecret,
     env: process.env,
     examplePacksDir,
     log: { warn: () => {} },

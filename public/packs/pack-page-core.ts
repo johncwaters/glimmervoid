@@ -173,7 +173,7 @@ export function packPageViewOf(status: PacksStatus, target: PackPageTarget, deta
     chip: installedRow === null ? null : packChipOf(installedRow),
     cover: packCoverOf({
       packName: target.packName,
-      previewDataUrl: installedRow?.previewDataUrl ?? offer?.pack.previewDataUrl ?? null,
+      previewUrl: installedRow?.previewUrl ?? offer?.pack.previewUrl ?? null,
       swatches: row?.themes.map((theme) => theme.swatch) ?? offer?.pack.themeSwatches ?? [],
       iconUrl,
       glyphPath: glyphPathOf(kinds),

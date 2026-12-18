@@ -355,7 +355,6 @@ export type PackOnDisk = {
   engine: PackSection<PackEngine> | null;
   workers: PackSection<PackWorker[]> | null;
   missingRequires: string[];
-  previewDataUrl: string | null;
 };
 
 const PackManifestForSchema = PackHeader.extend({

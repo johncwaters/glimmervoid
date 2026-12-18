@@ -109,7 +109,7 @@ function installedCard(row: PackRow, origin: PackOrigin | null, iconUrl: string 
     metaText: [...kinds, ...(originText === null ? [] : [originText])].join(META_SEPARATOR),
     packState: row.state,
     chip: isPlainlyInstalled(row) ? null : packChipOf(row),
-    cover: packCoverOf({ packName: row.name, previewDataUrl: row.previewDataUrl, swatches: row.themes.map((theme) => theme.swatch), iconUrl, glyphPath: glyphPathOf(kinds) }),
+    cover: packCoverOf({ packName: row.name, previewUrl: row.previewUrl, swatches: row.themes.map((theme) => theme.swatch), iconUrl, glyphPath: glyphPathOf(kinds) }),
     problemText: packProblemsOf(row)[0] ?? null,
     descriptionText: row.description,
   };
@@ -125,7 +125,7 @@ function discoverCard(source: PackSourceRow, pack: PackSourceRow['packs'][number
     metaText: [...pack.kinds, originText].join(META_SEPARATOR),
     packState: undefined,
     chip: null,
-    cover: packCoverOf({ packName: pack.name, previewDataUrl: pack.previewDataUrl, swatches: pack.themeSwatches, iconUrl: pack.iconDataUrl, glyphPath: glyphPathOf(pack.kinds) }),
+    cover: packCoverOf({ packName: pack.name, previewUrl: pack.previewUrl, swatches: pack.themeSwatches, iconUrl: pack.iconDataUrl, glyphPath: glyphPathOf(pack.kinds) }),
     problemText: null,
     descriptionText: pack.description,
   };
