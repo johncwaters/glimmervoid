@@ -4,8 +4,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Page, Request } from 'playwright-core';
 import { advanceGesture, GESTURES_OFF, readingInUse } from '../../public/gestures/gesture-core.ts';
-import type { GestureState } from '../../public/gestures/gesture-core.ts';
-import type { HandSighting } from '../../public/gestures/gesture-types.ts';
+import type { GestureEffect, GestureState } from '../../public/gestures/gesture-core.ts';
+import type { HandSighting, TerminalQuestion } from '../../public/gestures/gesture-types.ts';
 import { readHandShape } from '../../public/gestures/hand-shape-core.ts';
 import { CARD_REGISTRY_URL } from './probe.ts';
 import { ingest } from './attention.ts';
@@ -125,6 +125,7 @@ async function replaceCamera(page: Page): Promise<void> {
         pen.save();
         pen.translate(canvas.width / 2 + place.x, canvas.height / 2 + place.y);
         pen.rotate(place.tiltDegrees * Math.PI / 180);
+        if (photo === 'pinch') pen.scale(-1, 1);
         pen.drawImage(image, -image.width * scale / 2, -image.height * scale / 2, image.width * scale, image.height * scale);
         pen.restore();
       };
@@ -451,13 +452,15 @@ async function verifyRecordedHands(): Promise<void> {
   });
   assert.equal(sidePalm.pose, 'palm', 'tips overlapping only in projection leave the hand open');
   assert.ok(sidePalm.areThumbAndIndexApart);
-  const keyboardHand = { ...sidePalm, y: 455 };
+  const restingHand = { ...sidePalm, isRaised: false };
+  const lowPalm = { ...sidePalm, y: 430 };
   const idle = { ...GESTURES_OFF, phase: 'idle' } as const;
   const frame = { atMs: 0, readMs: 0, frameWidth: 640, frameHeight: 480 };
-  const typing = readingInUse(idle, { ...frame, hands: [keyboardHand] });
-  assert.equal(typing.hand, null, 'a low hand alone leaves the camera idle');
-  assert.deepEqual(typing.otherHands, []);
-  assert.equal(readingInUse(idle, { ...frame, hands: [keyboardHand, sidePalm] }).hand, sidePalm);
+  const typing = readingInUse(idle, { ...frame, hands: [restingHand] });
+  const resting = advanceGesture(idle, { kind: 'frame', reading: typing, isBlocked: false, room: { above: 1, below: 1 }, waitingPrompt: null });
+  assert.equal(resting.state.handPlace, null, 'a resting hand does not start tracking');
+  assert.equal(typing.hand, restingHand, 'the camera preview can still explain the posture');
+  assert.equal(readingInUse(idle, { ...frame, hands: [restingHand, lowPalm] }).hand, lowPalm, 'a raised palm can start at the bottom of the picture');
   let state: GestureState = { ...GESTURES_OFF, phase: 'engaged' };
   let shortcutCount = 0;
   function track(atMs: number, ...hands: HandSighting[]) {
@@ -541,6 +544,18 @@ async function verifyRecordedHands(): Promise<void> {
   track(900, pinch);
   track(1000, pinch);
   assert.equal(state.phase, 'grabbing', 'a fresh pinch after the stall can grab');
+
+  const waitingPrompt = questionPrompt('Which way?', ['North', 'South']);
+  state = idle;
+  const answers: GestureEffect[] = [];
+  for (let i = 0; i < 18; i++) {
+    const hand = at(i >= 10 && i < 13 ? pinch : sidePalm, i < 5 ? 320 : 250);
+    const reading = readingInUse(state, { ...frame, atMs: i * 33, hands: [hand] });
+    const next = advanceGesture(state, { kind: 'frame', reading, isBlocked: false, room: { above: 1, below: 1 }, waitingPrompt });
+    state = next.state;
+    answers.push(...next.effects);
+  }
+  assert.deepEqual(answers, [{ kind: 'answer-prompt', promptId: waitingPrompt.promptId, answer: { kind: 'option', optionIndex: 0, label: 'North' } }], 'a 99 ms click answers exactly once');
 }
 
 async function verifyCameraView(page: Page, shotPrefix: string): Promise<void> {
@@ -964,7 +979,7 @@ function commandPrompt(summary: string): Record<string, unknown> & { promptId: s
   return { kind: 'permission', promptId: crypto.randomUUID(), summary };
 }
 
-function questionPrompt(question: string, options: string[]): Record<string, unknown> & { promptId: string } {
+function questionPrompt(question: string, options: string[]): TerminalQuestion {
   return { kind: 'question', promptId: crypto.randomUUID(), question, options };
 }
 
@@ -979,9 +994,9 @@ async function waitForAnswers(page: Page, expected: unknown[], message: string):
 
 async function raiseToWheel(page: Page): Promise<void> {
   await showHand(page, null);
-  await page.locator(WHEEL).waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
+  await page.locator(STATUS, { hasText: 'Raise palm' }).waitFor({ timeout: STEP_TIMEOUT_MS });
   await showHand(page, 'palm');
-  await page.locator(WHEEL, { hasText: 'Lean toward an answer' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.locator(WHEEL, { hasText: 'Lean to highlight' }).waitFor({ timeout: STEP_TIMEOUT_MS });
   await page.waitForTimeout(RELEASE_MS);
 }
 
@@ -1006,10 +1021,19 @@ async function verifyWheel(page: Page, shotPrefix: string): Promise<void> {
   await showHand(page, 'palm', LEANING_RIGHT);
   await page.locator('.answer-wheel-label[data-look="leaned"]', { hasText: 'Redirect them' }).waitFor({ timeout: STEP_TIMEOUT_MS });
   await page.screenshot({ path: `${shotPrefix}-12-wheel-lean.png` });
+  await showHand(page, null);
+  await page.locator(WHEEL, { hasText: 'Raise palm to aim' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.waitForTimeout(LONG_HOLD_MS);
+  assert.equal(await page.locator(WHEEL).getByText('Redirect them').count(), 1, 'the choices stay visible while resting');
+  await page.screenshot({ path: `${shotPrefix}-12-wheel-rest.png` });
+  await showHand(page, 'palm', LEANING_LEFT);
+  await page.locator(WHEEL, { hasText: 'Lean to highlight' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.waitForTimeout(RELEASE_MS);
+  assert.equal(await page.locator('.answer-wheel-label:not([data-look="plain"])').count(), 0, 'a returning hand starts centred');
   await pinchAnswer(page, LEANING_RIGHT, 'Redirect them');
   await page.screenshot({ path: `${shotPrefix}-13-wheel-held.png` });
   await showHand(page, 'pinch', LEANING_DOWN);
-  await page.locator(WHEEL, { hasText: 'Let go to cancel' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.locator(WHEEL, { hasText: 'Release to cancel' }).waitFor({ timeout: STEP_TIMEOUT_MS });
   await showHand(page, 'palm', LEANING_DOWN);
   await page.waitForTimeout(LONG_HOLD_MS);
   assert.deepEqual(await readAnswers(page), [], 'dragging off an answer before letting go cancels it');

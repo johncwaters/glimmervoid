@@ -69,6 +69,7 @@ let hasMounted = false;
 function wheelViewNow(): AnswerWheelView | null {
   const question = questionOf(gesture.waitingPrompt);
   if (!question || isModalOpen() || words?.phase === 'typing') return null;
+  if (gesture.phase === 'idle' && gesture.wheel) return answerWheelViewOf(question, null, 'Raise palm to aim');
   if (gesture.phase !== 'answering' && gesture.phase !== 'engaged') return null;
   const notice = dictationNotice === null || dictationNotice === 'session-asking' ? '' : DICTATION_NOTICE_TEXT[dictationNotice](targetSessionName);
   return answerWheelViewOf(question, gesture.wheel, notice);

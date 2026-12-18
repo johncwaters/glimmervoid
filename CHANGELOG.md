@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Answer a question with a quick pinch and release.** Lean toward a choice, then pinch and release to send it. Drag off before releasing to cancel. You can lower your hand to read the choices and raise an open palm to aim again.
+
 ### Fixed
 
-- **Camera gestures ignore hands near the keyboard while waiting for a raised palm.** Raise your palm above the bottom 15% of the picture to start. A side view is also less likely to register a pinch when your thumb and index finger line up but are far apart.
+- **Camera gestures start with an upright open palm anywhere in the picture.** A resting hand with fingers pointing sideways stays out of the way. A side view is also less likely to register a pinch when your thumb and index finger line up but are far apart.
 
 ## [0.73.3] - 2026-12-18
 

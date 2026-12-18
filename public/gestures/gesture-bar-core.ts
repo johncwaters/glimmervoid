@@ -61,10 +61,11 @@ const ANSWER_HINTS: readonly HintRow[] = [
 ];
 
 const WHEEL_GUIDE_ROWS: readonly HintRow[] = [
-  ['pinch', 'Pinch', 'Open the answers'],
+  ['palm', 'Open palm', 'Show answers'],
+  [null, 'Lower hand', 'Rest and read'],
   [null, 'Lean', 'Aim at one'],
-  ['pinch', 'Pinch', 'Take it'],
-  [null, 'Let go', 'Answer'],
+  ['pinch', 'Pinch and release', 'Answer'],
+  [null, 'Drag off', 'Cancel'],
 ];
 
 const GRABBING_HINTS: readonly HintRow[] = [

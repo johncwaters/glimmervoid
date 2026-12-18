@@ -1,6 +1,6 @@
 import type { ResolvedDashboardShortcut } from '../shortcuts-core.ts';
 import type { TerminalPromptAnswer } from '#shared/contracts/terminal-prompt.ts';
-import { holdWheel, isVoiceChoice, leanWheel, openOverWheel, questionOf, wheelAround } from './answer-wheel-core.ts';
+import { isVoiceChoice, leanWheel, openOverWheel, questionOf, UNTOUCHED_WHEEL, wheelAround } from './answer-wheel-core.ts';
 import type { WheelAim } from './answer-wheel-core.ts';
 import type { CameraReading, HandReading, HandSighting, PicturePoint, Pose, WaitingPrompt } from './gesture-types.ts';
 import { FLICK_TRAIL_MS, flickOf, isPalmStill, palmSpeedOf } from './flick-core.ts';
@@ -8,7 +8,6 @@ import type { FlickDirection, SizedPoint } from './flick-core.ts';
 import { gripFrom, keepHolding, noteOpening, steadyPlaceOf, stepBackToSettledRow, withLatestPlace } from './grip-core.ts';
 import type { Grip, ListRoom, TrackedPoint } from './grip-core.ts';
 
-const IDLE_PALM_HEIGHT_LIMIT = 0.85;
 const POSE_SETTLE_MS = 45;
 const TRACKING_GAP_MS = 300;
 const HAND_LOST_GRACE_MS = 1000;
@@ -163,9 +162,10 @@ function areOppositeHands(first: Pick<HandSighting, 'handedness'>, second: Pick<
 
 function controllingHand(state: GestureState, hands: readonly HandSighting[], atMs: number): HandSighting | null {
   const { handPlace, otherHandPlace, phase } = state;
-  const [first, second] = phase === 'idle' ? idleCandidatesOf(hands) : hands;
+  const isChoosingHand = phase === 'idle' && (!state.wheel || !handPlace || atMs - handPlace.atMs > HAND_LOST_GRACE_MS);
+  const [first, second] = isChoosingHand ? idleCandidatesOf(hands) : hands;
   if (!first || !handPlace || atMs - handPlace.atMs > HAND_LOST_GRACE_MS) return first ?? null;
-  if (phase === 'idle' || !otherHandPlace || atMs - otherHandPlace.atMs > HAND_LOST_GRACE_MS) {
+  if (isChoosingHand || !otherHandPlace || atMs - otherHandPlace.atMs > HAND_LOST_GRACE_MS) {
     return second && distanceSquared(second, handPlace) < distanceSquared(first, handPlace) ? second : first;
   }
   function assignmentCost(active: TrackedPoint, other: TrackedPoint): number {
@@ -196,10 +196,9 @@ function controllingHand(state: GestureState, hands: readonly HandSighting[], at
 }
 
 export function readingInUse(state: GestureState, { hands: sightings, ...frame }: CameraReading): HandReading {
-  const hands = state.phase === 'idle' ? sightings.filter((hand) => hand.y < frame.frameHeight * IDLE_PALM_HEIGHT_LIMIT) : sightings;
-  const hand = controllingHand(state, hands, frame.atMs);
+  const hand = controllingHand(state, sightings, frame.atMs);
   const isSameHand = (sighting: HandSighting) => hand !== null && !areOppositeHands(hand, sighting) && Math.hypot(sighting.x - hand.x, sighting.y - hand.y) <= hand.handUnit;
-  return { ...frame, hand, otherHands: hand ? sightings.filter((sighting) => !isSameHand(sighting)) : hands };
+  return { ...frame, hand, otherHands: sightings.filter((sighting) => !isSameHand(sighting)) };
 }
 
 export function isCameraWanted({ phase }: GestureState): boolean {
@@ -241,7 +240,7 @@ export function outcomeOfHeldPose(state: Pick<GestureState, 'phase' | 'heldPose'
   if (heldPose === null) return undefined;
   if (phase === 'answering') return heldPose === 'palm' ? letGoOfAnswerOutcomeOf(state) : undefined;
   if (phase === 'engaged' && heldPose === 'pinch' && questionOf(waitingPrompt)) {
-    return (wheel?.leanedIndex ?? null) === null ? undefined : { holdMs: PINCH_HOLD_MS, phase: 'answering', effects: [] };
+    return (wheel?.leanedIndex ?? null) === null ? undefined : { holdMs: 0, phase: 'answering', effects: [] };
   }
   const thumbAnswer = ANSWER_BY_THUMB[heldPose];
   if (phase === 'engaged' && thumbAnswer) return thumbOutcomeOf(thumbAnswer, waitingPrompt);
@@ -269,7 +268,6 @@ function countedPoseOf({ phase, recentPath }: GestureState, hand: HandSighting |
   if (!hand) return null;
   const pose = GRIP_POSE_BY_PHASE[phase] === 'pinch' ? (hand.areThumbAndIndexApart ? 'palm' : 'pinch') : hand.pose;
   if (pose !== 'palm') return pose;
-  if (phase === 'idle') return hand.isRaised ? pose : null;
   return gripPoseOf({ phase }) !== null && isLowering(recentPath, hand, atMs) ? null : pose;
 }
 
@@ -311,7 +309,10 @@ function withFlickTrail({ phase, flickTrail, lastFrameAtMs, handLastSeenMs }: Ge
   return [...recentTrail, { x: hand.x, y: hand.y, atMs, palmWidth: hand.palmWidth, wasLostWhileStill }];
 }
 
-function withReading(state: GestureState, { hand, otherHands, atMs }: HandReading): GestureState {
+function withReading(state: GestureState, { hand: sighting, otherHands, atMs }: HandReading): GestureState {
+  const isUsingWheel = (state.phase === 'engaged' || state.phase === 'answering') && questionOf(state.waitingPrompt) !== null;
+  const needsRaisedHand = state.phase === 'idle' || (isUsingWheel && (state.phase === 'answering' || sighting?.pose !== 'fist'));
+  const hand = needsRaisedHand && !sighting?.isRaised ? null : sighting;
   const [otherHand] = otherHands;
   const flickTrail = withFlickTrail(state, hand, atMs);
   return {
@@ -354,11 +355,13 @@ function withWaitingPrompt(state: GestureState, waitingPrompt: WaitingPrompt | n
 }
 
 function withWheel(state: GestureState, { hand, atMs }: HandReading): GestureState {
+  if (state.phase === 'idle') return state;
   const question = questionOf(state.waitingPrompt);
   if (!question || (state.phase !== 'engaged' && state.phase !== 'answering')) return state.wheel ? { ...state, wheel: null } : state;
   if (!hand) return state;
   const place = steadyPlaceOf(state.recentPlaces) ?? placeOf(hand, atMs);
   if (!state.wheel) return { ...state, wheel: wheelAround(place) };
+  if (state.phase === 'engaged' && state.heldPose === 'pinch' && state.wheel.leanedIndex === null) return { ...state, hasActedOnHold: true };
   if (state.phase === 'answering' && state.shownPose === 'palm') return { ...state, wheel: openOverWheel(state.wheel, question, hand, place) };
   const leaningPose = state.phase === 'answering' ? 'pinch' : 'palm';
   return state.shownPose === leaningPose ? { ...state, wheel: leanWheel(state.wheel, question, hand, place) } : state;
@@ -390,6 +393,13 @@ function advanceFrame(state: GestureState, frame: FrameEvent): GestureStep {
 function advanceFrameAt(state: GestureState, frame: FrameEvent): GestureStep {
   const { reading, isBlocked } = frame;
   if (state.phase === 'off' || state.phase === 'starting' || state.phase === 'failed') return unchanged(state);
+  if ((state.phase === 'engaged' || state.phase === 'answering') && questionOf(frame.waitingPrompt)) {
+    const hasLostAim = reading.atMs - state.handLastSeenMs >= TRACKING_GAP_MS;
+    const hasSwitchedHands = reading.hand && state.handPlace && areOppositeHands(state.handPlace, reading.hand);
+    if (isBlocked || hasLostAim || hasSwitchedHands) {
+      return unchanged({ ...GESTURES_OFF, phase: 'idle', waitingPrompt: frame.waitingPrompt, wheel: UNTOUCHED_WHEEL, handPlace: state.handPlace, otherHandPlace: state.otherHandPlace, lastFrameAtMs: reading.atMs });
+    }
+  }
   const seen = withWheel(withWaitingPrompt(withReading(state, reading), frame.waitingPrompt), reading);
   if (seen.phase !== 'idle' && seen.phase !== 'dictating' && isHandLost(seen) && !isLingering(seen)) return letGoInto(seen, 'idle');
   if (isBlocked) {
@@ -403,7 +413,7 @@ function advanceFrameAt(state: GestureState, frame: FrameEvent): GestureStep {
   const place = reading.hand && (steadyPlaceOf(seen.recentPlaces) ?? placeOf(reading.hand, reading.atMs));
   const isTakingAnswer = outcome.phase === 'answering';
   const grip = gripPoseOf(outcome) !== null && !isTakingAnswer && reading.hand && place ? gripFrom(reading.hand, place) : null;
-  const wheel = isTakingAnswer && seen.wheel && reading.hand && place ? holdWheel(seen.wheel, reading.hand, place) : null;
+  const wheel = isTakingAnswer && seen.wheel ? { ...seen.wheel, heldIndex: seen.wheel.leanedIndex } : null;
   const lastActedAtMs = outcome.effects.length > 0 ? reading.atMs : seen.lastActedAtMs;
   return { state: { ...seen, phase: outcome.phase, hasActedOnHold: true, lastActedAtMs, grip, wheel, recentPath: [] }, effects: [...settledAimOf(seen), ...outcome.effects] };
 }
