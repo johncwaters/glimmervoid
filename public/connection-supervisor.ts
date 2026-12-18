@@ -12,6 +12,7 @@ import { closeEveryTerminalUntilShown, onTerminalHandshakeOverdue, reconnectShow
 import { clock } from '#shared/clock.ts';
 import { DOORMAN_WAKE_POLL_HEADER, DoormanWakeStatus } from '#shared/contracts/doorman.ts';
 
+const SLOW_RECONNECT_MS = 2000;
 let supervisorState: SupervisorState = { isVisible: document.visibilityState === 'visible', isFrozen: false, isProbing: false, isRacingLiveControl: false, isReplacing: false, isCheckingWake: false, isTenantWaking: false };
 let hiddenSinceMs = document.visibilityState === 'visible' ? null : clock.nowMs();
 let heartbeatTimer: number | null = null;
@@ -136,7 +137,7 @@ function reportRecoveredOutage() {
   if (!outage || !adopted) return;
   const recovery = reportRecovery(outage, adopted, clock.nowMs(), offlinePageKind(location.hostname));
   reportEveryLineToServerLog('dashboard', `connection: outage ended after ${recovery.ms_to_connected} ms, trigger ${recovery.trigger}, handshake ${recovery.handshake_ms} ms, ${recovery.handshake_attempts} attempts`);
-  reportDashboardTelemetry('dashboard_reconnected', recovery);
+  if (recovery.ms_to_connected >= SLOW_RECONNECT_MS) reportDashboardTelemetry('dashboard_reconnected', recovery);
 }
 
 function noteDashboardOutage(event: ConnectionEvent, actions: readonly ConnectionAction[]): Outage | null {
