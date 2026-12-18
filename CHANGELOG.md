@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Camera gestures start faster.** The dashboard downloads a smaller hand model and recognition engine while the camera opens.
 - **Answer a question with a quick pinch and release.** Lean toward a choice, then pinch and release to send it. Drag off before releasing to cancel. You can lower your hand to read the choices and raise an open palm to aim again.
 - **The dashboard comes back faster on a slow link.** Every connection used to receive the preview image of each pack, about 82 KB with the packs that ship with Glimmervoid, before the terminal could load. Now it receives only the address of each image, and the images load when the Packs tab opens. On a 3G link that had dropped, a terminal comes back in 1.9 seconds instead of 2.4.
 

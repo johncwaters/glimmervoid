@@ -4,7 +4,8 @@ import { loadCameras } from './camera-list.ts';
 import type { CameraTrouble, HandCamera, HandCameraEvents } from './gesture-types.ts';
 import type { CameraFrame, GestureWorkerMessage } from './gesture-worker.ts';
 
-type CameraPhase = 'opening' | 'idle' | 'reading' | 'stopped';
+type ReadySource = 'worker-ready' | 'video-ready';
+type CameraPhase = 'opening' | ReadySource | 'idle' | 'reading' | 'stopped';
 
 const STARTING_FRAMES_PER_SECOND = 10;
 const CAMERA_SIZE: MediaTrackConstraints = { width: { ideal: 640 }, height: { ideal: 480 } };
@@ -72,20 +73,32 @@ export function startHandCamera(cameraId: string, events: HandCameraEvents): Han
     worker?.postMessage(frame, [image]);
   }
 
-  function scheduleFrames() {
-    clearInterval(frameTimer);
-    frameTimer = setInterval(() => {
-      sendFrame().catch((error: unknown) => fail('camera-missing', error));
-    }, 1000 / framesPerSecond);
+  function requestFrame() {
+    sendFrame().catch((error: unknown) => fail('camera-missing', error));
   }
 
-  function receive(message: GestureWorkerMessage, openStream: MediaStream) {
+  function scheduleFrames() {
+    clearInterval(frameTimer);
+    frameTimer = setInterval(requestFrame, 1000 / framesPerSecond);
+  }
+
+  function noteReady(source: ReadySource) {
+    if (phase === 'opening') {
+      phase = source;
+      return;
+    }
+    if (phase !== (source === 'worker-ready' ? 'video-ready' : 'worker-ready') || !stream) return;
+    phase = 'idle';
+    scheduleFrames();
+    events.ready(stream);
+    requestFrame();
+  }
+
+  function receive(message: GestureWorkerMessage) {
     if (hasStopped()) return;
     switch (message.kind) {
       case 'ready':
-        phase = 'idle';
-        scheduleFrames();
-        events.ready(openStream);
+        noteReady('worker-ready');
         return;
       case 'reading':
         phase = 'idle';
@@ -97,9 +110,9 @@ export function startHandCamera(cameraId: string, events: HandCameraEvents): Han
     }
   }
 
-  function startWorker(openStream: MediaStream) {
+  function startWorker() {
     worker = new Worker(new URL('./gesture-worker.ts', import.meta.url), { type: 'module', name: 'hand-gestures' });
-    worker.onmessage = (event: MessageEvent<GestureWorkerMessage>) => receive(event.data, openStream);
+    worker.onmessage = (event: MessageEvent<GestureWorkerMessage>) => receive(event.data);
     worker.onerror = (event) => fail('model-failed', event.message);
   }
 
@@ -120,6 +133,12 @@ export function startHandCamera(cameraId: string, events: HandCameraEvents): Han
       fail('insecure-address', location.origin);
       return;
     }
+    try {
+      startWorker();
+    } catch (error) {
+      fail('model-failed', error);
+      return;
+    }
     stream = await requestStream();
     if (hasStopped()) {
       stop();
@@ -129,7 +148,7 @@ export function startHandCamera(cameraId: string, events: HandCameraEvents): Han
     for (const track of stream.getTracks()) track.onended = handleTrackEnded;
     video.srcObject = stream;
     await video.play();
-    if (!hasStopped()) startWorker(stream);
+    noteReady('video-ready');
   }
 
   queueMicrotask(() => {
@@ -140,7 +159,7 @@ export function startHandCamera(cameraId: string, events: HandCameraEvents): Han
     setFramesPerSecond(nextFramesPerSecond) {
       if (hasStopped() || nextFramesPerSecond === framesPerSecond) return;
       framesPerSecond = nextFramesPerSecond;
-      if (phase !== 'opening') scheduleFrames();
+      if (phase === 'idle' || phase === 'reading') scheduleFrames();
     },
     stop,
   };

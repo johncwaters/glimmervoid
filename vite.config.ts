@@ -98,7 +98,9 @@ function glimmervoidBackendPlugin(): Plugin {
 }
 
 const brotliCompress = promisify(zlib.brotliCompress);
-const BROTLI_EXTENSIONS = new Set(['.html', '.js', '.css', '.svg', '.json', '.txt']);
+const BINARY_BROTLI_EXTENSIONS = new Set(['.wasm', '.task']);
+const BROTLI_EXTENSIONS = new Set(['.html', '.js', '.css', '.svg', '.json', '.txt', ...BINARY_BROTLI_EXTENSIONS]);
+const BINARY_BROTLI_QUALITY = 6;
 const MIN_BROTLI_BYTES = 1024;
 const FLYING_ANIMAL_SPRITE_PATH = /[\\/]public[\\/]animals[\\/][^\\/]+\.png$/;
 
@@ -118,7 +120,8 @@ function brotliOutputPlugin(): Plugin {
       await Promise.all(compressibleFiles.map(async (filePath) => {
         const original = await fs.promises.readFile(filePath);
         if (original.length < MIN_BROTLI_BYTES) return;
-        const compressed = await brotliCompress(original, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: zlib.constants.BROTLI_MAX_QUALITY, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: original.length } });
+        const quality = BINARY_BROTLI_EXTENSIONS.has(path.extname(filePath)) ? BINARY_BROTLI_QUALITY : zlib.constants.BROTLI_MAX_QUALITY;
+        const compressed = await brotliCompress(original, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: quality, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: original.length } });
         await fs.promises.writeFile(`${filePath}.br`, compressed);
       }));
     },
