@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.73.3] - 2026-12-18
+
 ### Added
 
 - **Choose the camera for Camera gestures.** Settings > Camera now has a Camera list. Choosing another one switches to it right away, and this browser remembers it. Cameras are listed once the browser has let Glimmervoid use one. If the camera you chose is not connected, the browser default is used.
