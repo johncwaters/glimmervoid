@@ -300,16 +300,17 @@ function withPlace(state: GestureState, hand: HandSighting | null, atMs: number)
   return { recentPlaces, recentPath: steadyPlace ? [...freshPath, steadyPlace] : freshPath };
 }
 
-function withFlickTrail(trail: readonly SizedPoint[], hand: HandSighting | null, atMs: number): readonly SizedPoint[] {
-  const recentTrail = trail.filter((point) => atMs - point.atMs <= FLICK_TRAIL_MS);
-  if (hand) return [...recentTrail, { x: hand.x, y: hand.y, atMs, palmWidth: hand.palmWidth }];
-  const wasLostMidStroke = palmSpeedOf(recentTrail) >= HOLD_STILL_PALM_WIDTHS_PER_SECOND;
-  return wasLostMidStroke ? recentTrail : [];
+function withFlickTrail({ flickTrail, lastFrameAtMs, handLastSeenMs }: GestureState, hand: HandSighting | null, atMs: number): readonly SizedPoint[] {
+  const isTrackingUnbroken = atMs - lastFrameAtMs < TRACKING_GAP_MS;
+  const recentTrail = isTrackingUnbroken ? flickTrail.filter((point) => atMs - point.atMs <= FLICK_TRAIL_MS) : [];
+  if (!hand) return recentTrail;
+  const wasLostWhileStill = handLastSeenMs !== lastFrameAtMs && palmSpeedOf(recentTrail) < HOLD_STILL_PALM_WIDTHS_PER_SECOND;
+  return [...recentTrail, { x: hand.x, y: hand.y, atMs, palmWidth: hand.palmWidth, wasLostWhileStill }];
 }
 
 function withReading(state: GestureState, { hand, otherHands, atMs }: HandReading): GestureState {
   const [otherHand] = otherHands;
-  const flickTrail = withFlickTrail(atMs - state.lastFrameAtMs >= TRACKING_GAP_MS ? [] : state.flickTrail, hand, atMs);
+  const flickTrail = withFlickTrail(state, hand, atMs);
   return {
     ...withHeldPose(state, countedPoseOf(state, hand, atMs), atMs, isPalmStill(flickTrail)),
     flickTrail,

@@ -5,6 +5,7 @@ export interface SizedPoint {
   y: number;
   atMs: number;
   palmWidth: number;
+  wasLostWhileStill: boolean;
 }
 
 interface FlickRule {
@@ -76,11 +77,14 @@ function peakSpeedOf(stroke: readonly SizedPoint[]): number {
   }, 0);
 }
 
+function isAlongAxis(start: SizedPoint, end: SizedPoint, rule: FlickRule): boolean {
+  const travelX = end.x - start.x;
+  const travelY = end.y - start.y;
+  return travelX * rule.axisX + travelY * rule.axisY >= rule.minCosine * Math.hypot(travelX, travelY);
+}
+
 function hasFlickTravel(start: SizedPoint, end: SizedPoint, rule: FlickRule): boolean {
-  const travelX = (end.x - start.x) / end.palmWidth;
-  const travelY = (end.y - start.y) / end.palmWidth;
-  const travel = Math.hypot(travelX, travelY);
-  return travel >= rule.travelPalmWidths && (travelX * rule.axisX + travelY * rule.axisY) / travel >= rule.minCosine;
+  return Math.hypot(end.x - start.x, end.y - start.y) / end.palmWidth >= rule.travelPalmWidths && isAlongAxis(start, end, rule);
 }
 
 function matchesRule(trail: readonly SizedPoint[], rule: FlickRule): boolean {
@@ -90,9 +94,14 @@ function matchesRule(trail: readonly SizedPoint[], rule: FlickRule): boolean {
   const start = trail[startIndex];
   const previous = trail.at(-2);
   if (!previous || !hasFlickTravel(start, previous, rule) || !hasFlickTravel(start, latest, rule)) return false;
-  const strokeMs = previous.atMs - trail[startIndex + 1].atMs;
-  if (strokeMs > FLICK_MAX_MS + (rule.mustStop ? STOP_WITHIN_MS : 0)) return false;
-  if (peakSpeedOf(trail.slice(startIndex, -1)) < rule.peakPalmWidthsPerSecond) return false;
+  const firstMoving = trail[startIndex + 1];
+  const lossIndex = trail.findLastIndex((point) => point.wasLostWhileStill);
+  const isStrokeStartUnseen = lossIndex > startIndex;
+  if (isStrokeStartUnseen && (lossIndex !== startIndex + 1 || !isAlongAxis(firstMoving, previous, rule))) return false;
+  const strokeStartedAtMs = isStrokeStartUnseen ? Math.min(start.atMs + SLOWEST_FRAME_MS, firstMoving.atMs) : firstMoving.atMs;
+  if (previous.atMs - strokeStartedAtMs > FLICK_MAX_MS + (rule.mustStop ? STOP_WITHIN_MS : 0)) return false;
+  const seenStroke = trail.slice(isStrokeStartUnseen ? lossIndex : startIndex, -1);
+  if (peakSpeedOf(seenStroke) < rule.peakPalmWidthsPerSecond) return false;
   return !rule.mustStop || palmSpeedOf(trail) < STOPPED_PALM_WIDTHS_PER_SECOND;
 }
 

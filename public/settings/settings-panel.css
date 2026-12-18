@@ -280,7 +280,7 @@
 }
 
 .settings-view-setting:has(> .settings-view-setting-control > .settings-view-toggle-wrap > .ui-switch) {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(min(280px, 40%));
 }
 
 .settings-view-setting[data-readout] {

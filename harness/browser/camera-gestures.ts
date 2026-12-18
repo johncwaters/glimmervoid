@@ -80,15 +80,13 @@ const BAR = '.gesture-bar';
 const STATUS = `${BAR} .gesture-bar-status`;
 const PREVIEW_BUTTON = `${BAR} [data-action="toggle-camera-preview"]`;
 const WHEEL = '.answer-wheel';
-const FLICK_EAST: HandPlace = { x: 130, y: 0, tiltDegrees: 0 };
-const FLICK_WEST: HandPlace = { x: -130, y: 0, tiltDegrees: 0 };
+const FLICK_EAST: HandPlace = { x: 95, y: 0, tiltDegrees: 0 };
+const FLICK_WEST: HandPlace = { x: -95, y: 0, tiltDegrees: 0 };
 const FLICK_LOW: HandPlace = { x: 0, y: 90, tiltDegrees: 0 };
 const FLICK_HIGH: HandPlace = { x: 0, y: -90, tiltDegrees: 0 };
 const FLICK_STILL_MS = 400;
 const HAND_OUT_OF_VIEW_MS = 150;
 const FLICK_STROKE_MS = 180;
-const BLURRED_STROKE_MS = 250;
-const LOST_STROKE_SPAN: [number, number] = [0.5, 0.9];
 const LEANING_RIGHT: HandPlace = { x: -65, y: -35, tiltDegrees: 0 };
 const LEANING_DOWN: HandPlace = { x: 0, y: 70, tiltDegrees: 0 };
 const LEANING_LEFT: HandPlace = { x: 65, y: -35, tiltDegrees: 0 };
@@ -254,12 +252,12 @@ async function selectStart(page: Page): Promise<void> {
   await waitForSelected(page, START_SESSION_ID, 'a click selects the starting session');
 }
 
-async function flickPalm(page: Page, from: HandPlace, to: HandPlace, isLostMidStroke = false): Promise<void> {
+async function flickPalm(page: Page, from: HandPlace, to: HandPlace): Promise<void> {
   await showHand(page, null);
   await page.waitForTimeout(HAND_OUT_OF_VIEW_MS);
   await showHand(page, 'palm', from);
   await page.waitForTimeout(FLICK_STILL_MS);
-  await page.evaluate(async ({ start, end, strokeMs, lostSpan }) => {
+  await page.evaluate(async ({ start, end, strokeMs }) => {
     const camera = window.harnessCamera;
     if (!camera) throw new Error('the harness camera is not installed');
     const startedAtMs = performance.now();
@@ -267,13 +265,12 @@ async function flickPalm(page: Page, from: HandPlace, to: HandPlace, isLostMidSt
       const mover = setInterval(() => {
         const progress = Math.min((performance.now() - startedAtMs) / strokeMs, 1);
         camera.place = { x: start.x + (end.x - start.x) * progress, y: start.y + (end.y - start.y) * progress, tiltDegrees: 0 };
-        camera.shownPhoto = lostSpan && progress > lostSpan[0] && progress < lostSpan[1] ? null : 'palm';
         if (progress < 1) return;
         clearInterval(mover);
         resolve();
       }, 10);
     });
-  }, { start: from, end: to, strokeMs: isLostMidStroke ? BLURRED_STROKE_MS : FLICK_STROKE_MS, lostSpan: isLostMidStroke ? LOST_STROKE_SPAN : null });
+  }, { start: from, end: to, strokeMs: FLICK_STROKE_MS });
 }
 
 async function verifyFlicks(page: Page, firstId: string, secondId: string, shotPrefix: string): Promise<void> {
@@ -287,8 +284,8 @@ async function verifyFlicks(page: Page, firstId: string, secondId: string, shotP
   await waitForSelected(page, firstId, 'a flick right opens the next session needing you');
   await page.screenshot({ path: `${shotPrefix}-2-flick-right.png` });
   assert.deepEqual(await selectionsDuring(page, LONG_HOLD_MS), [firstId], 'a palm held still after a flick does nothing more');
-  await flickPalm(page, FLICK_EAST, FLICK_WEST, true);
-  await waitForSelected(page, secondId, 'flicking right again moves on, even when the blurred hand is lost mid-stroke');
+  await flickPalm(page, FLICK_EAST, FLICK_WEST);
+  await waitForSelected(page, secondId, 'flicking right again moves on');
 
   await page.evaluate(() => {
     const sentActions: string[] = [];
@@ -478,6 +475,26 @@ async function verifyRecordedHands(): Promise<void> {
   track(340, at(palm, 222));
   track(400, at(palm, 194));
   assert.equal(shortcutCount, 1, 'a fast flick survives a missing middle frame');
+
+  state = { ...GESTURES_OFF, phase: 'engaged' };
+  for (const atMs of [0, 60, 120, 180]) track(atMs, at(palm, 454));
+  track(246);
+  track(312, at(palm, 280));
+  track(378, at(palm, 194));
+  track(444, at(palm, 194));
+  assert.equal(shortcutCount, 2, 'a fast flick survives losing its first moving frame');
+
+  const returnsElsewhere: [atMs: number, x: number | null][][] = [
+    [[0, 454], [60, 454], [120, 454], [180, 454], [246, null], [312, 194], [378, 194], [444, 194], [510, 194]],
+    [[0, 454], [60, 454], [120, 454], [180, 454], [246, 430], [312, 428], [378, null], [444, 194], [510, 194], [576, 194]],
+    [[0, 454], [60, 454], [120, 454], [180, 454], [246, null], [312, 194], [345, 220], [378, 250]],
+    [[0, 200], [60, 200], [120, 200], [180, 200], [246, null], [279, 480], [312, 460], [345, 430], [378, 400], [411, 400]],
+  ];
+  for (const sightingsInTime of returnsElsewhere) {
+    state = { ...GESTURES_OFF, phase: 'engaged' };
+    for (const [atMs, x] of sightingsInTime) track(atMs, ...(x === null ? [] : [at(palm, x)]));
+  }
+  assert.equal(shortcutCount, 2, 'a palm lost while still and seen elsewhere is no flick unless it is seen finishing one');
 
   state = { ...GESTURES_OFF, phase: 'engaged' };
   for (let i = 0; i < 16; i++) track(i * 33, at({ ...pinch, palmWidth: 80 }, 300 + 3 * (-1) ** i));
@@ -1165,6 +1182,8 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     await setHasPack(page, false);
     await flipSetting(page);
     await page.locator(SETTING, { hasText: 'The speech pack did not download.' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+    const descriptionShare = await page.locator(SETTING).evaluate((row) => (row.querySelector('.settings-view-setting-text')?.clientWidth ?? 0) / row.clientWidth);
+    assert.ok(descriptionShare > 0.5, 'a long error beside a switch leaves the description most of the row');
     await setHasPack(page, true);
     await page.waitForFunction(() => (window.harnessCamera?.tracks.length ?? 0) > 0, undefined, { timeout: STEP_TIMEOUT_MS });
     assert.equal(await page.evaluate(() => window.harnessSpeech?.wasPackAskedForInClick), true, 'the click that switches gestures on asks for the speech pack');

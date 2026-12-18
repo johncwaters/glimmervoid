@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Removing a session no longer disconnects every terminal.** Deleting the worktree of a large repository blocked all other work in the server until the delete ended, so the dashboard lost its connection, held what you typed and could not reconnect, for up to 50 seconds. Files are now deleted one at a time in the background. The same applies to leftover worktrees, build caches, interrupted clones and lane checkouts. Deleting 100,000 files on a devbox delayed a terminal message by 1.9 seconds before and by 7 milliseconds now; the delete itself takes about four times longer, in the background.
+- **Fewer camera flicks are missed.** When a fast flick made the camera lose your palm on its very first frame, the flick was thrown away. It now counts when the camera sees the rest of the flick. A hand that leaves the picture and comes back holding still elsewhere does nothing, as before.
+- **A long error beside a settings switch no longer squeezes the description.** With "The speech pack did not download" showing, the Camera gestures description was pressed into a column a few letters wide. The error now wraps instead.
 - **An agent started inside a session no longer takes that session over.** When an agent ran another agent from its own turn, such as `codex exec` for a review, the inner run's status reports counted as the session's own. The session could save the inner conversation and later fail to wake with `No saved session found`. Those reports are now ignored for every agent. `/new` and `/clear` still switch the session to the new conversation.
 
 ## [0.73.2] - 2026-12-17
