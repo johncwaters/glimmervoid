@@ -217,7 +217,6 @@
   "legacyMutatingActions": {
     "pending": [],
     "frozen": [
-      "github-polling-refresh",
       "my-pr-keep-mergeable",
       "my-pr-merge-when-ready",
       "pr-action-run",

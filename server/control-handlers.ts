@@ -13,7 +13,6 @@ import type { PackData } from './packs/pack-data.ts';
 import type { PackEngines } from './packs/pack-engine.ts';
 import type { PackSettingsStore } from './packs/pack-settings.ts';
 import type { PackLaunchers } from './packs/launchers.ts';
-import type { GithubPollingRefreshResult, GithubPrsFreshness } from '../shared/contracts/github-polling.ts';
 import type { GithubPrsFrame } from '../shared/contracts/github-prs.ts';
 import type { PrFlowsWiring } from './github/pr-flows-wiring.ts';
 import type { UpdateJournal } from '../shared/contracts/update-journal.ts';
@@ -79,7 +78,6 @@ interface RadarFixControl {
 }
 
 interface MyPrMergeControl {
-  refresh?: () => Promise<GithubPollingRefreshResult>;
   mergePr(request: MyPrMergeRequest): Promise<Omit<MyPrMergeResult, 'key'>>;
   setKeepMergeable?: (request: MyPrKeepMergeableRequest) => Promise<Omit<MyPrKeepMergeableResult, 'key'>>;
   setMergeWhenReady?: (request: MyPrMergeWhenReadyRequest) => Promise<Omit<MyPrMergeWhenReadyResult, 'key'>>;
@@ -128,7 +126,7 @@ interface ControlHandlerDeps {
   radarArchiveInvestigation?: ((args: { id: string }) => Promise<Record<string, unknown>>) | null;
   radarFixes?: RadarFixControl | null;
   getMyPrsStatus?: (() => MyPrsSnapshot | null) | null;
-  githubStore?: { snapshotMessage: () => GithubPrsFrame; getFreshness: () => GithubPrsFreshness } | null;
+  githubStore?: { snapshotMessage: () => GithubPrsFrame } | null;
   myPrs?: MyPrMergeControl | null;
   prFlows?: Pick<PrFlowsWiring, 'dispose' | 'undo' | 'saveRule' | 'approve' | 'statusFrame' | 'runPrAction'> | null;
   packs?: { statusFrame: () => PacksStatus; approve: (fingerprint: string) => Promise<{ ok: true } | { ok: false; error: string }>; dismissRequest: (packName: string) => void } | null;

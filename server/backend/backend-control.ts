@@ -1,5 +1,4 @@
 import type { GithubAppGrants } from '../lanes/core/lane-permissions-core.ts';
-import type { GithubPrsFreshness } from '../../shared/contracts/github-polling.ts';
 import type { GithubPrsFrame } from '../../shared/contracts/github-prs.ts';
 import type { WebSocket } from 'ws';
 import type { Session } from '../../session/sessions.ts';
@@ -38,7 +37,7 @@ interface SnapshotLane {
 }
 
 interface LaneReader {
-  githubStore: { snapshotMessage: () => GithubPrsFrame; getFreshness: () => GithubPrsFreshness };
+  githubStore: { snapshotMessage: () => GithubPrsFrame };
   starHint: NonNullable<ControlHandlerDeps['starHint']>;
   prFlows: NonNullable<ControlHandlerDeps['prFlows']>;
   packStore: NonNullable<ControlHandlerDeps['packs']>;

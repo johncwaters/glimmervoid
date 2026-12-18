@@ -242,7 +242,7 @@ export const OPERATOR_ACTIONS_BY_SURFACE = Object.freeze({
   usage: ['sort', 'range', 'period', 'expand', 'refresh'],
   radar: ['report', 'open-session', 'resolve', 'suppress', 'archive-investigation', 'approve-fix', 'dismiss-fix'],
   onboarding: ['rescan', 'add-root-typed', 'add-root-suggested', 'clone-url', 'clone-github', 'create-repository', 'add-session', 'start-session'],
-  reviews: ['merge', 'keep-mergeable', 'merge-when-ready', 'refresh', 'pr-flow-dismiss', 'pr-flow-fix-local', 'pr-flow-undo', 'pr-flow-save-rule', 'pr-flow-approve', 'pr-flow-run'],
+  reviews: ['merge', 'keep-mergeable', 'merge-when-ready', 'pr-flow-dismiss', 'pr-flow-fix-local', 'pr-flow-undo', 'pr-flow-save-rule', 'pr-flow-approve', 'pr-flow-run'],
   star: ['shown', 'open', 'dismiss'],
   'phone-keys': ['more', 'esc', 'left', 'up', 'down', 'right', 'arrow-pad', 'enter', 'attach', 'keyboard', 'alt', 'ctrl', 'tab', 'shift-tab', 'slash', 'pipe', 'tilde', 'dash', 'q', 'paste', 'select', 'copy-screen', 'copy-output'],
 } as const);

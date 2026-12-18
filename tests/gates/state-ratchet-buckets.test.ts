@@ -28,7 +28,7 @@ const RECORDED_MEASURES: { [ListName in keyof StateRatchetData]: Buckets<BucketM
   legacyMutatingWithoutRequestId: { pending: { entries: 0, total: 0 }, frozen: { entries: 0, total: 0 }, excluded: { entries: 0, total: 0 } },
   legacyMutatingRepliesWithoutAppliedSeq: { pending: { entries: 0, total: 0 }, frozen: { entries: 5, total: 5 }, excluded: { entries: 0, total: 0 } },
   legacyCollections: { pending: { entries: 0, total: 0 }, frozen: { entries: 3, total: 3 }, excluded: { entries: 2, total: 2 } },
-  legacyMutatingActions: { pending: { entries: 0, total: 0 }, frozen: { entries: 15, total: 15 }, excluded: { entries: 7, total: 7 }, unsent: { entries: 1, total: 1 } },
+  legacyMutatingActions: { pending: { entries: 0, total: 0 }, frozen: { entries: 14, total: 14 }, excluded: { entries: 7, total: 7 }, unsent: { entries: 1, total: 1 } },
 };
 
 type BucketValue = readonly string[] | Readonly<Record<string, number | Readonly<Record<string, number>>>>;

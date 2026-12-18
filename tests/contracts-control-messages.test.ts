@@ -199,7 +199,6 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'radar-open-session-result', requestId: 'posthog-2', ok: true, error: null, sessionId: 'session-1' },
   { type: 'radar-issue-action-result', requestId: 'posthog-3', ok: true, error: null, status: 'resolved' },
   { type: 'telemetry-deletion-result', requestId: 'telemetry-1', ok: true },
-  { type: 'github-polling-refresh-result', requestId: 'refresh-1', ok: true, appliedSeq: 1 },
   { type: 'my-pr-merge-result', requestId: 'merge-1', key: 'PostHog/wizard#1350', ok: false, error: 'Checks are failing' },
   { type: 'my-pr-keep-mergeable-result', requestId: 'toggle-1', key: 'PostHog/wizard#1350', ok: true, appliedSeq: 1 },
   { type: 'my-pr-merge-when-ready-result', requestId: 'queue-1', key: 'PostHog/wizard#1350', ok: true, appliedSeq: 1 },

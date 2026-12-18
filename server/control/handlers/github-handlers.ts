@@ -37,19 +37,6 @@ function createGithubHandlers(context: ControlContext, deps: ControlHandlerDeps)
     hostReady = null,
   } = deps;
 
-  async function handleGithubPollingRefresh(msg: ClientMessageOf<'github-polling-refresh'>, ws: ControlSocket): Promise<void> {
-    captureOperatorAction('reviews', 'refresh');
-    if (!myPrs?.refresh) {
-      context.replyApplied(ws, msg, 'github-polling-refresh-result', { ok: false, error: 'My pull requests polling is not running.' });
-      return;
-    }
-    const refreshOutcome = await myPrs.refresh();
-    context.replyApplied(ws, msg, 'github-polling-refresh-result', {
-      ...refreshOutcome,
-      ...(githubStore ? { freshness: githubStore.getFreshness() } : {}),
-    });
-  }
-
   async function handleMyPrMerge(msg: ClientMessageOf<'my-pr-merge'>, ws: ControlSocket): Promise<void> {
     const reply = (outcome: Omit<MyPrMergeResult, 'key'>) => replyTo(ws, msg, 'my-pr-merge-result', { key: myPrMergeKey(msg), ...outcome });
     const parsed = MyPrMergeRequest.safeParse(msg);
@@ -118,7 +105,6 @@ function createGithubHandlers(context: ControlContext, deps: ControlHandlerDeps)
     'my-pr-merge': handleMyPrMerge,
     'my-pr-keep-mergeable': handleMyPrKeepMergeable,
     'my-pr-merge-when-ready': handleMyPrMergeWhenReady,
-    'github-polling-refresh': handleGithubPollingRefresh,
     'pr-flow-dispose': (msg: ClientMessageOf<'pr-flow-dispose'>, ws: ControlSocket) => answerPrFlowRequest(msg, ws, PrFlowDisposeRequest.safeParse({ prKey: msg.prKey, itemKey: msg.itemKey, action: msg.action, reason: msg.reason }), (request) => prFlowOperatorAction(request.action), (flows, request) => flows.dispose(request)),
     'pr-flow-undo': (msg: ClientMessageOf<'pr-flow-undo'>, ws: ControlSocket) => answerPrFlowRequest(msg, ws, PrFlowItemRequest.safeParse({ prKey: msg.prKey, itemKey: msg.itemKey }), () => 'pr-flow-undo', (flows, request) => flows.undo(request)),
     'pr-flow-save-rule': handlePrFlowSaveRule,
@@ -136,7 +122,6 @@ function createGithubHandlers(context: ControlContext, deps: ControlHandlerDeps)
   } satisfies ControlHandlerTable;
 
   const invalidReplies = {
-    'github-polling-refresh': (_msg, requestId, message) => ({ type: 'github-polling-refresh-result', requestId, ok: false, error: message }),
     'my-pr-merge': (msg, requestId, message) => ({ type: 'my-pr-merge-result', requestId, key: myPrMergeKey(msg), ok: false, error: message }),
     'my-pr-keep-mergeable': (msg, requestId, message) => ({ type: 'my-pr-keep-mergeable-result', requestId, key: myPrMergeKey(msg), ok: false, error: message }),
     'my-pr-merge-when-ready': (msg, requestId, message) => ({ type: 'my-pr-merge-when-ready-result', requestId, key: myPrMergeKey(msg), ok: false, error: message }),

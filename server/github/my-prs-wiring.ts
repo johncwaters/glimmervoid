@@ -402,11 +402,6 @@ export function createMyPrsWiring({ config, broadcast, log = console, homeDir = 
     const parsed = MyPrsSnapshot.safeParse(runner.getStatus());
     return parsed.success ? parsed.data : emptyStatus();
   }
-  async function refresh() {
-    const poller = runner.getPoller();
-    if (!poller) return { ok: false, error: 'Reviews polling is not running.' };
-    return poller.refresh();
-  }
 
   async function setKeepMergeable(request: MyPrKeepMergeableRequest): Promise<Omit<MyPrKeepMergeableResult, 'key'>> {
     const parsed = MyPrKeepMergeableRequest.safeParse(request);
@@ -457,5 +452,5 @@ export function createMyPrsWiring({ config, broadcast, log = console, homeDir = 
     await runner.stopPoller();
   }
 
-  return { startPoller: runner.startPoller, stopPoller, restartIfConfigChanged: runner.restartIfConfigChanged, setWatcherProblem: runner.setWatcherProblem, getStatus, mergePr, refresh, setKeepMergeable, setMergeWhenReady };
+  return { startPoller: runner.startPoller, stopPoller, restartIfConfigChanged: runner.restartIfConfigChanged, setWatcherProblem: runner.setWatcherProblem, getStatus, mergePr, setKeepMergeable, setMergeWhenReady };
 }

@@ -1,4 +1,3 @@
-import { GithubPollingRefreshRequest, GithubPollingRefreshResult } from '../github-polling.ts';
 import { z } from 'zod';
 import { MyPrKeepMergeableRequest, MyPrKeepMergeableResult, MyPrMergeRequest, MyPrMergeResult, MyPrMergeWhenReadyRequest, MyPrMergeWhenReadyResult, MyPrsStatus } from '../my-prs.ts';
 import { GithubPrsFrame } from '../github-prs.ts';
@@ -24,7 +23,6 @@ export const githubClientVariants = [
   loose('my-pr-merge', { ...MyPrMergeRequest.shape, requestId }),
   loose('my-pr-keep-mergeable', { ...MyPrKeepMergeableRequest.shape, requestId }),
   loose('my-pr-merge-when-ready', { ...MyPrMergeWhenReadyRequest.shape, requestId }),
-  loose('github-polling-refresh', { ...GithubPollingRefreshRequest.shape, requestId }),
   loose('pr-flow-dispose', { ...PrFlowDisposeRequest.shape, requestId }),
   loose('pr-flow-undo', { ...PrFlowItemRequest.shape, requestId }),
   loose('pr-flow-save-rule', { ...PrFlowSaveRuleRequest.shape, requestId }),
@@ -39,7 +37,6 @@ export const githubServerVariants = [
   loose('my-pr-merge-result', { ...MyPrMergeResult.shape, requestId }),
   looseMutatingReply('my-pr-keep-mergeable-result', { ...MyPrKeepMergeableResult.shape, requestId }),
   looseMutatingReply('my-pr-merge-when-ready-result', { ...MyPrMergeWhenReadyResult.shape, requestId }),
-  looseMutatingReply('github-polling-refresh-result', { ...GithubPollingRefreshResult.shape, requestId }),
   looseMutatingReply('pr-flow-dispose-result', { ...PrFlowDisposeResult.shape, requestId }),
   loose('pr-flow-save-rule-result', { ...PrFlowDisposeResult.shape, requestId }),
   loose('github-connection-result', { requestId, connection: GithubConnection.nullable() }),

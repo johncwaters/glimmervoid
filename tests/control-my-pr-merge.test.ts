@@ -110,7 +110,7 @@ function mergeStateResponse(state: string, isInMergeQueue: boolean): CommandResu
 
 const MERGED_STATE = mergeStateResponse('MERGED', false);
 
-test('a store rollup change broadcasts my-prs status and its stage clock without a lane tick, the clock survives a restart and GitHub recomputing mergeability, a merge state GitHub settles later is read again, a pull request and its review items survive GitHub failing, refusing or garbling its reads and leave only once GitHub reports it gone, and Refresh polls its watches', async () => {
+test('a store rollup change broadcasts my-prs status and its stage clock without a lane tick, the clock survives a restart and GitHub recomputing mergeability, a merge state GitHub settles later is read again, and a pull request and its review items survive GitHub failing, refusing or garbling its reads and leave only once GitHub reports it gone', async () => {
   const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), 'control-my-pr-store-'));
   const startedAtMs = Date.parse('2026-11-05T10:10:00Z');
   let nowMs = startedAtMs;
@@ -230,14 +230,6 @@ test('a store rollup change broadcasts my-prs status and its stage clock without
       'is:open author:@me org:Acme sort:updated-desc',
       `is:merged author:@me org:Acme merged:>=${new Date(startedAtMs - 86400000).toISOString().slice(0, 10)} sort:updated-desc`,
     ]);
-    const connection = connectControl<MergeFrame & { freshness?: { lastRefreshedAt: number | null; error: string | null } }>(createControlServer(controlDeps({ projects: [] }, {
-      myPrs: wiring, githubStore,
-    })));
-    const searchCount = searches.length;
-    await connection.send({ type: 'github-polling-refresh', requestId: 'refresh-my-prs', lane: 'my-prs' });
-    assert.equal(searches.length, searchCount + 2);
-    assert.equal(connection.sent.at(-1)?.ok, true);
-    assert.deepEqual(connection.sent.at(-1)?.freshness, store.getSnapshot().freshness);
     await wiring.stopPoller();
     nowMs += STORE_LIGHT_INTERVAL_MS;
     let markRestartedStatus = () => {};

@@ -1,5 +1,5 @@
 import { isRecord } from '../../../shared/coerce.ts';
-import { ACCEPT_EDITS_MODE, LANE_ENVIRONMENT_ARGS, READ_ONLY_GIT_SUBCOMMANDS } from '../../../shared/lane-report-core.ts';
+import { ACCEPT_EDITS_MODE, LANE_ENVIRONMENT_ARGS } from '../../../shared/lane-report-core.ts';
 import type { ResolvedHookTool } from '../../../session/core/hook-tools.ts';
 
 const LANE_CREDENTIAL_ENV: Readonly<Record<string, string>> = Object.freeze({
@@ -212,7 +212,7 @@ function withLaneAccessRules(permissions: Record<string, unknown>, access: Pick<
 }
 
 export {
-  ACCEPT_EDITS_MODE, CLOSED_LANE_ACCESS_CONFIG, LANE_CONFIG_EDIT_DENY_RULES, LANE_ENVIRONMENT_ARGS, NO_GITHUB_APP_GRANTS, READ_ONLY_GIT_SUBCOMMANDS, buildLanePermissions,
+  ACCEPT_EDITS_MODE, CLOSED_LANE_ACCESS_CONFIG, LANE_CONFIG_EDIT_DENY_RULES, NO_GITHUB_APP_GRANTS, buildLanePermissions,
   codexLaneMcpPosture, codexMcpServers, findPosthogServer, laneAccess, laneAccessConfigFor, laneAccessConfigOf, laneAccessEnvBlocker, laneMcpConfig, laneMcpPosture,
   withAllowRules, withLaneAccessRules,
 };
