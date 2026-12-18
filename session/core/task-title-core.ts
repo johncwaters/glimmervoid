@@ -45,7 +45,9 @@ export function extractOscTaskTitle(title: string, cwdBasename: string, vocabula
   const withoutSuffix = suffix && withoutDecoration.toLowerCase().endsWith(suffix.toLowerCase())
     ? withoutDecoration.slice(0, -suffix.length)
     : withoutDecoration;
-  return specificTaskTitle(withoutSuffix, cwdBasename, vocabulary);
+  const projectSuffix = ` | ${cwdBasename}`;
+  const withoutProject = withoutSuffix.endsWith(projectSuffix) ? withoutSuffix.slice(0, -projectSuffix.length) : withoutSuffix;
+  return specificTaskTitle(withoutProject, cwdBasename, vocabulary);
 }
 
 function specificTaskTitle(title: string, cwdBasename: string, vocabulary: TaskTitleVocabulary): string | null {

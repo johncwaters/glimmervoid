@@ -220,7 +220,7 @@ for (const [hooksReportPrompts, ptyInput, expectedTransitions] of [
   [false, '', [STATES.RUNNING, STATES.COMPLETE]],
   [true, '\r', [STATES.RUNNING, STATES.COMPLETE]],
   [true, '\x1b\r', [STATES.RUNNING, STATES.IDLE]],
-] as const) for (const idleTitle of ['quiz-shorts-assets-KG...', 'Video stats review | quiz-shorts-assets-KG...', 'Review server/index.ts | quiz-shorts-assets-KG...']) {
+] as const) for (const [idleTitle, expectedTaskTitle] of [['quiz-shorts-assets-KG...', null], ['Video stats review | quiz-shorts-assets-KG...', 'Video stats review'], ['Review server/index.ts | quiz-shorts-assets-KG...', 'Review server/index.ts']] as const) {
   test(`codex title spin then idle title ${JSON.stringify(idleTitle)} settles to ${expectedTransitions[1]} when hooks report prompts is ${hooksReportPrompts} and pty input is ${JSON.stringify(ptyInput)}`, (t) => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     const session = new Session({ id: 'codex-idle-spin', name: 'Video stats review', path: '/worktrees/quiz-shorts-assets-KGJc7E', agent: 'codex', statusConflictMs: 20, statusDedupMs: 10 });
@@ -242,7 +242,7 @@ for (const [hooksReportPrompts, ptyInput, expectedTransitions] of [
     t.mock.timers.tick(100);
 
     assert.deepEqual(transitions, expectedTransitions);
-    assert.notEqual(session.refinedTaskTitle, idleTitle);
+    assert.equal(session.taskTitle, expectedTaskTitle);
   });
 }
 
