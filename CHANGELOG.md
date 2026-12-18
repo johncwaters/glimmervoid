@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.73.2] - 2026-12-17
+
 ### Removed
 
 - **Old-git boot warning and doctor hint removed.** The startup warning and `glimmervoid doctor` hint asking for git 2.48 or newer were only for Team Review re-reviews and have been removed; `glimmervoid doctor` still prints the installed git version.
