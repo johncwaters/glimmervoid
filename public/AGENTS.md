@@ -48,7 +48,7 @@ The browser dashboard frontend: ES modules bundled by Vite (dev server with HMR 
 | `plan/` | Safe markdown parsing and rendering for docs and board documents (see `plan/AGENTS.md`) |
 | `review/` | Worktree review: `review-store.ts` owns per-session merge status and diff; the change reader only renders it. `selection.ts` is the one source of the selected session |
 | `usage/` | Usage tab: the Solid recorder view, its pure geometry and formatting core, and the frozen store |
-| `github/` | GitHub views: my PRs, team review, the PR queue and status icons, and the shared polling retry text |
+| `github/` | GitHub PR stores, session PR chips, status icons, and PR flow approval detail lines |
 | `settings/` | Settings view: the DOM shell over the shared registry, pure search, hash, draft and phone-screen rules (`public/settings-link.ts` builds `#settings/` and `#settings?q=` links) |
 | `radar/` | Radar panel: the DOM shell, its pure view core and the hold rules |
 | `state/` | Client store core (`seq`, `ingest`, `define-collection`, `define-action`, `persist`) over Solid 2 stores and actions |

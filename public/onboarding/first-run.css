@@ -29,7 +29,6 @@ html:has(:is(.focus-empty, .phone-empty) > .first-run-checklist:not([hidden])) [
   color: var(--text);
 }
 
-.first-run-eyebrow,
 .repo-roots-adder-label {
   display: block;
   font-size: var(--type-meta);
@@ -37,13 +36,6 @@ html:has(:is(.focus-empty, .phone-empty) > .first-run-checklist:not([hidden])) [
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
-}
-
-.first-run-title {
-  margin: 6px 0 8px;
-  font-size: var(--type-title);
-  font-weight: 700;
-  color: var(--text-head);
 }
 
 .first-run-lockup {
@@ -162,39 +154,6 @@ html:has(:is(.focus-empty, .phone-empty) > .first-run-checklist:not([hidden])) [
   white-space: nowrap;
   font-size: var(--type-meta);
   color: var(--text-dim);
-}
-
-.first-run-step-badge {
-  font-size: var(--type-meta);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--state-waiting);
-}
-
-.lane-token-settings {
-  display: grid;
-  grid-template-columns: max-content minmax(0, max-content) max-content; justify-content: start;
-  column-gap: 16px;
-  row-gap: 6px;
-  margin: 0;
-  font-size: var(--type-meta);
-  line-height: 1.5;
-}
-
-.lane-token-setting-label {
-  color: var(--text-muted);
-}
-
-.lane-token-setting-value {
-  margin: 0;
-  color: var(--text-head);
-}
-
-.lane-token-setting-note {
-  margin: 0;
-  color: var(--text-muted);
-  white-space: nowrap;
 }
 
 .first-run-step-body {

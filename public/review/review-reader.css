@@ -144,11 +144,3 @@
 .review-file-path { min-width: 0; color: var(--text-head); font-weight: 700; word-break: break-all; }
 .review-file-counts { flex: 0 0 auto; display: inline-flex; gap: var(--review-stat-gap); }
 .review-file-binary { padding: 8px 10px; color: var(--text-muted); }
-.review-line { display: flex; white-space: pre-wrap; }
-.review-line-gutter { flex: 0 0 1.4em; text-align: center; color: var(--text-muted); user-select: none; }
-.review-line-text { flex: 1; min-width: 0; word-break: break-word; }
-.review-line-add { background: color-mix(in oklab, var(--state-running) 12%, transparent); }
-.review-line-add .review-line-gutter { color: var(--state-running); }
-.review-line-del { background: color-mix(in oklab, var(--state-failed) 12%, transparent); }
-.review-line-del .review-line-gutter { color: var(--state-failed); }
-.review-line-meta { color: var(--text-muted); }

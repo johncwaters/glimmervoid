@@ -545,14 +545,6 @@ html[data-layout="phone"] .resume-key-hint {
   padding-left: 24px;
 }
 
-:is(.review-group-heading, .review-board-column-heading) .shortcut-keys {
-  margin-left: auto;
-}
-
-@container review-board-column (max-width: 299px) {
-  .review-board-column-heading .shortcut-keys { display: none; }
-}
-
 .shortcut-sep {
   color: var(--text-muted);
   font-family: var(--font-mono);
