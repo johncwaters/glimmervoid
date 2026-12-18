@@ -331,7 +331,7 @@ function startCamera() {
       if (cameraRun !== run) return;
       const reading = readingInUse(gesture, cameraReading);
       const isBlocked = areGesturesBlocked();
-      advance({ kind: 'frame', reading, isBlocked, room: roomInRail(targetSessionId), waitingPrompt: waitingPromptOfOpenSession() });
+      advance({ kind: 'frame', sessionId: getFocusedSessionId(), reading, isBlocked, room: roomInRail(targetSessionId), waitingPrompt: waitingPromptOfOpenSession() });
       noteReading(gesture, reading, isBlocked);
     },
     trouble: (trouble) => {

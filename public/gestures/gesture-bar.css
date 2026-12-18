@@ -3,12 +3,14 @@
 .gesture-bar {
   position: relative;
   display: grid;
+  grid-template-rows: min(128px, 24dvh) auto auto;
   border-top: 1px solid var(--border-dim);
   color: var(--text);
   font-size: var(--type-body);
 }
 
 .gesture-bar-row {
+  grid-row: 3;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -42,9 +44,12 @@
 }
 
 .gesture-bar-detail {
+  align-content: start;
+  grid-row: 1;
+  overflow: auto;
   display: grid;
   gap: 8px;
-  padding: 10px 12px 0;
+  padding: 10px 12px;
   animation: gesture-bar-appear 120ms ease-out;
 }
 .gesture-bar[data-trouble] { border-color: var(--state-failed); }
@@ -85,6 +90,7 @@
 }
 
 .camera-view {
+  grid-row: 2;
   display: grid;
   gap: 8px;
   padding: 12px 12px 0;
@@ -168,3 +174,12 @@
   box-shadow: var(--shadow-lg);
 }
 .app-body[data-rail-collapsed] .gesture-bar[data-trouble] { border-color: var(--state-failed); }
+
+.gesture-bar-hints:has(.ui-keycap[data-tone="accent"]) {
+  align-content: start;
+  display: grid;
+  gap: 6px;
+}
+.gesture-bar-hint:has(.ui-keycap[data-tone="accent"]) {
+  color: var(--accent);
+}

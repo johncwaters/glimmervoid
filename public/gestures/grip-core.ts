@@ -138,3 +138,22 @@ export function stepBackToSettledRow({ recentRows, row, openedAtMs }: Grip): num
   const [settled] = rowsSince(recentRows, openedAtMs - OPENING_DRIFT_MS);
   return (settled?.row ?? row) - row;
 }
+
+interface Press {
+  atMs: number;
+  y: number;
+  isConfirmed: boolean;
+}
+
+export interface RowSelection {
+  originY: number;
+  row: number;
+  press: Press | null;
+}
+
+export function selectRow(selection: RowSelection | null, hand: HandSighting, place: TrackedPoint, room: ListRoom): RowSelection {
+  if (!selection) return { originY: place.y, row: 0, press: null };
+  const reach = (place.y - selection.originY) / hand.handUnit;
+  const step = rowFor(rowsReached(reach), selection.row);
+  return { ...selection, row: Math.max(-room.above, Math.min(room.below, step)), press: null };
+}

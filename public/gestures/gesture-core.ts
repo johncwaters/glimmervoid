@@ -3,10 +3,10 @@ import type { TerminalPromptAnswer } from '#shared/contracts/terminal-prompt.ts'
 import { holdWheel, isVoiceChoice, leanWheel, openOverWheel, questionOf, wheelAround } from './answer-wheel-core.ts';
 import type { WheelAim } from './answer-wheel-core.ts';
 import type { CameraReading, HandReading, HandSighting, PicturePoint, Pose, WaitingPrompt } from './gesture-types.ts';
-import { FLICK_TRAIL_MS, flickOf, isPalmStill, palmSpeedOf } from './flick-core.ts';
-import type { FlickDirection, SizedPoint } from './flick-core.ts';
-import { gripFrom, keepHolding, noteOpening, steadyPlaceOf, stepBackToSettledRow, withLatestPlace } from './grip-core.ts';
-import type { Grip, ListRoom, TrackedPoint } from './grip-core.ts';
+import { FLICK_TRAIL_MS, isUpFlick, isPalmStill, palmSpeedOf } from './flick-core.ts';
+import type { SizedPoint } from './flick-core.ts';
+import { gripFrom, keepHolding, noteOpening, selectRow, steadyPlaceOf, stepBackToSettledRow, withLatestPlace } from './grip-core.ts';
+import type { Grip, ListRoom, RowSelection, TrackedPoint } from './grip-core.ts';
 
 const POSE_SETTLE_MS = 45;
 const TRACKING_GAP_MS = 300;
@@ -19,7 +19,7 @@ const LOWERING_WINDOW_MS = 150;
 const RECENT_PATH_MS = 300;
 const THUMB_HOLD_MS = 400;
 const FIST_HOLD_MS = 300;
-const PINCH_HOLD_MS = 250;
+const PINCH_HOLD_MS = 320;
 const HOLD_STILL_PALM_WIDTHS_PER_SECOND = 1.5;
 const AFTER_FLICK_LOCKOUT_MS = 600;
 const AFTER_GRIP_LOCKOUT_MS = 500;
@@ -47,6 +47,8 @@ export interface GestureState {
   heldPoseLastShownMs: number;
   handLastSeenMs: number;
   waitingPrompt: WaitingPrompt | null;
+  sessionId: string | null;
+  selection: RowSelection | null;
   grip: Grip | null;
   wheel: WheelAim | null;
   recentPlaces: readonly TrackedPoint[];
@@ -56,7 +58,7 @@ export interface GestureState {
 }
 
 export type GestureEvent =
-  | { kind: 'frame'; reading: HandReading; isBlocked: boolean; room: ListRoom; waitingPrompt: WaitingPrompt | null }
+  | { kind: 'frame'; sessionId: string | null; reading: HandReading; isBlocked: boolean; room: ListRoom; waitingPrompt: WaitingPrompt | null }
   | { kind: 'switched-on' | 'ready' | 'trouble' | 'dictation-ended' | 'tab-hidden' | 'switched-off' };
 
 export type GestureEffect =
@@ -95,11 +97,22 @@ const POSE_OUTCOMES_BY_PHASE: Partial<Record<GesturePhase, Partial<Record<Pose, 
   },
 };
 
-const SHORTCUT_BY_FLICK: Readonly<Record<FlickDirection, ResolvedDashboardShortcut>> = {
-  right: { action: 'next-attention', step: 0 },
-  up: { action: 'quick-session', step: 0 },
-  left: { action: 'close-session', step: 0 },
-};
+interface GestureChoice {
+  label: string;
+  row: number;
+  effect: GestureEffect;
+}
+
+const SESSION_CHOICES: readonly GestureChoice[] = [
+  { label: 'Dictate', row: -1, effect: { kind: 'start-dictation' } },
+  { label: 'Next needing you', row: 0, effect: { kind: 'shortcut', shortcut: { action: 'next-attention', step: 0 } } },
+  { label: 'Close session', row: 1, effect: { kind: 'shortcut', shortcut: { action: 'close-session', step: 0 } } },
+];
+
+export function choicesOf(state: GestureState): readonly GestureChoice[] {
+  if (state.phase !== 'engaged' || questionOf(state.waitingPrompt)) return [];
+  return SESSION_CHOICES;
+}
 
 const GRIP_POSE_BY_PHASE: Partial<Record<GesturePhase, Pose>> = { grabbing: 'pinch', answering: 'pinch' };
 
@@ -125,6 +138,8 @@ export const GESTURES_OFF: GestureState = {
   heldPoseLastShownMs: -Infinity,
   handLastSeenMs: -Infinity,
   waitingPrompt: null,
+  sessionId: null,
+  selection: null,
   grip: null,
   wheel: null,
   recentPlaces: [],
@@ -251,7 +266,7 @@ function unchanged(state: GestureState): GestureStep {
 }
 
 function letGoInto(state: GestureState, phase: GesturePhase): GestureStep {
-  return { state: { ...state, phase, grip: null, wheel: null, recentPath: [] }, effects: EFFECTS_OF_LETTING_GO[state.phase] ?? [] };
+  return { state: { ...state, phase, selection: null, grip: null, wheel: null, recentPath: [] }, effects: EFFECTS_OF_LETTING_GO[state.phase] ?? [] };
 }
 
 function stopWith(state: GestureState, phase: 'off' | 'failed'): GestureStep {
@@ -366,11 +381,10 @@ function canFlick(state: GestureState, atMs: number): boolean {
 }
 
 function flickStepOf(state: GestureState, atMs: number): GestureStep | null {
-  const direction = canFlick(state, atMs) ? flickOf(state.flickTrail) : null;
-  if (direction === null) return null;
+  if (!canFlick(state, atMs) || state.shownPose === 'pinch' || state.selection?.press || !isUpFlick(state.flickTrail)) return null;
   return {
-    state: { ...state, lastFlickAtMs: atMs, lastActedAtMs: atMs, flickTrail: [], hasActedOnHold: true },
-    effects: [{ kind: 'shortcut', shortcut: SHORTCUT_BY_FLICK[direction] }],
+    state: { ...state, selection: null, lastFlickAtMs: atMs, lastActedAtMs: atMs, flickTrail: [], hasActedOnHold: true },
+    effects: [{ kind: 'shortcut', shortcut: { action: 'quick-session', step: 0 } }],
   };
 }
 
@@ -383,10 +397,52 @@ function advanceFrame(state: GestureState, frame: FrameEvent): GestureStep {
   return withGripEnd(state, advanceFrameAt(state, frame), frame.reading.atMs);
 }
 
+function tapChoice(state: GestureState, choice: GestureChoice): GestureStep {
+  const phase = choice.effect.kind === 'start-dictation' ? 'dictating' : state.phase;
+  return {
+    state: { ...state, phase, selection: null, hasActedOnHold: true, lastActedAtMs: state.lastFrameAtMs, flickTrail: [] },
+    effects: [choice.effect],
+  };
+}
+
+function selectionStep(state: GestureState, frame: FrameEvent): GestureStep | null {
+  const { hand, atMs } = frame.reading;
+  const { selection } = state;
+  const choices = choicesOf(state);
+  if (!hand || !choices.length) return null;
+  const choice = choices.find(({ row }) => row === selection?.row);
+  const press = selection?.press;
+  if (selection && press && choice) {
+    const canGrab = choice.effect.kind === 'shortcut' && choice.effect.shortcut.action === 'next-attention';
+    if (atMs - press.atMs >= PINCH_HOLD_MS) {
+      if (canGrab && hand.pose === 'pinch') return null;
+      return unchanged({ ...state, selection: null, hasActedOnHold: true });
+    }
+    if (Math.abs(hand.y - press.y) > hand.handUnit) return unchanged({ ...state, selection: null, hasActedOnHold: true });
+    if (hand.areThumbAndIndexApart && (hand.pose === 'palm' || hand.pose === null)) {
+      return press.isConfirmed && hand.isRaised ? tapChoice(state, choice) : unchanged({ ...state, selection: null });
+    }
+    if (hand.pose !== 'pinch') return unchanged(state);
+    return unchanged({ ...state, selection: { ...selection, press: { ...press, isConfirmed: true } } });
+  }
+  if (hand.pose === 'pinch' && selection && choice) {
+    return unchanged({ ...state, selection: { ...selection, press: { atMs, y: hand.y, isConfirmed: false } } });
+  }
+  if (hand.pose !== 'palm' || !hand.isRaised || !hand.areThumbAndIndexApart) return null;
+  const place = steadyPlaceOf(state.recentPlaces);
+  if (!place || state.heldPose !== 'palm') return unchanged(state);
+  const room = { above: -choices[0].row, below: choices[choices.length - 1].row };
+  return unchanged({ ...state, selection: selectRow(selection, hand, place, room) });
+}
+
 function advanceFrameAt(state: GestureState, frame: FrameEvent): GestureStep {
   const { reading, isBlocked } = frame;
   if (state.phase === 'off' || state.phase === 'starting' || state.phase === 'failed') return unchanged(state);
-  const seen = withWheel(withWaitingPrompt(withReading(state, reading), frame.waitingPrompt), reading);
+  const hasChangedTarget = frame.sessionId !== state.sessionId || promptIdOf(frame.waitingPrompt) !== promptIdOf(state.waitingPrompt);
+  const hasLostHand = !reading.hand || reading.atMs - state.lastFrameAtMs >= TRACKING_GAP_MS || (state.handPlace && areOppositeHands(state.handPlace, reading.hand));
+  const reset = hasChangedTarget || hasLostHand || isBlocked;
+  const tracked = withReading({ ...state, sessionId: frame.sessionId, selection: reset ? null : state.selection }, reading);
+  const seen = withWheel(withWaitingPrompt(tracked, frame.waitingPrompt), reading);
   if (seen.phase !== 'idle' && seen.phase !== 'dictating' && isHandLost(seen) && !isLingering(seen)) return letGoInto(seen, 'idle');
   if (isBlocked) {
     const spent = { ...seen, hasActedOnHold: seen.heldPose !== null };
@@ -394,6 +450,8 @@ function advanceFrameAt(state: GestureState, frame: FrameEvent): GestureStep {
   }
   const flicked = flickStepOf(seen, reading.atMs);
   if (flicked) return flicked;
+  const selected = selectionStep(seen, frame);
+  if (selected) return selected;
   const outcome = readyOutcomeOf(seen);
   if (!outcome) return moveHeldList(seen, frame, state.shownPose === seen.shownPose);
   const place = reading.hand && (steadyPlaceOf(seen.recentPlaces) ?? placeOf(reading.hand, reading.atMs));
@@ -401,7 +459,7 @@ function advanceFrameAt(state: GestureState, frame: FrameEvent): GestureStep {
   const grip = gripPoseOf(outcome) !== null && !isTakingAnswer && reading.hand && place ? gripFrom(reading.hand, place) : null;
   const wheel = isTakingAnswer && seen.wheel && reading.hand && place ? holdWheel(seen.wheel, reading.hand, place) : null;
   const lastActedAtMs = outcome.effects.length > 0 ? reading.atMs : seen.lastActedAtMs;
-  return { state: { ...seen, phase: outcome.phase, hasActedOnHold: true, lastActedAtMs, grip, wheel, recentPath: [] }, effects: [...settledAimOf(seen), ...outcome.effects] };
+  return { state: { ...seen, selection: null, phase: outcome.phase, hasActedOnHold: true, lastActedAtMs, grip, wheel, recentPath: [] }, effects: [...settledAimOf(seen), ...outcome.effects] };
 }
 
 export function advanceGesture(state: GestureState, event: GestureEvent): GestureStep {

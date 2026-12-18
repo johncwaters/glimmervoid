@@ -123,6 +123,7 @@ async function replaceCamera(page: Page): Promise<void> {
         pen.save();
         pen.translate(canvas.width / 2 + place.x, canvas.height / 2 + place.y);
         pen.rotate(place.tiltDegrees * Math.PI / 180);
+        if (photo === 'pinch') pen.scale(-1, 1);
         pen.drawImage(image, -image.width * scale / 2, -image.height * scale / 2, image.width * scale, image.height * scale);
         pen.restore();
       };
@@ -264,19 +265,28 @@ async function flickPalm(page: Page, from: HandPlace, to: HandPlace, isLostMidSt
   }, { start: from, end: to, strokeMs: isLostMidStroke ? BLURRED_STROKE_MS : FLICK_STROKE_MS, lostSpan: isLostMidStroke ? LOST_STROKE_SPAN : null });
 }
 
+async function tapChoice(page: Page, label: string, place: HandPlace = CENTRED): Promise<void> {
+  await showHand(page, 'palm', place);
+  await page.locator(`${BAR} .gesture-bar-hint:has(.ui-keycap[data-tone="accent"])`, { hasText: label }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await showHand(page, 'pinch', place);
+  await page.waitForTimeout(160);
+  await showHand(page, 'palm', place);
+}
+
 async function verifyFlicks(page: Page, firstId: string, secondId: string, shotPrefix: string): Promise<void> {
   await showHand(page, 'pointing_up', POINTING_RIGHT);
   assert.deepEqual(await selectionsDuring(page, LONG_HOLD_MS), [START_SESSION_ID], 'a hand that is not an open palm does nothing');
   assert.equal(await page.locator(`${BAR} .gesture-bar-detail`).count(), 0, 'a hand that is not an open palm shows no hints');
   assert.equal(await page.locator(STATUS).textContent(), 'Raise palm', 'a hand that is not an open palm leaves the panel waiting for a palm');
 
-  await raisePalm(page, STEP_TIMEOUT_MS, FLICK_EAST);
-  await flickPalm(page, FLICK_EAST, FLICK_WEST);
-  await waitForSelected(page, firstId, 'a flick right opens the next session needing you');
-  await page.screenshot({ path: `${shotPrefix}-2-flick-right.png` });
-  assert.deepEqual(await selectionsDuring(page, LONG_HOLD_MS), [firstId], 'a palm held still after a flick does nothing more');
-  await flickPalm(page, FLICK_EAST, FLICK_WEST, true);
-  await waitForSelected(page, secondId, 'flicking right again moves on, even when the blurred hand is lost mid-stroke');
+  await raisePalm(page);
+  await tapChoice(page, 'Next needing you');
+  await waitForSelected(page, firstId, 'a center tap opens the next session needing you');
+  await page.screenshot({ path: `${shotPrefix}-2-tap.png` });
+  assert.deepEqual(await selectionsDuring(page, LONG_HOLD_MS), [firstId], 'one tap advances once');
+  await tapChoice(page, 'Next needing you');
+  await waitForSelected(page, secondId, 'a fresh tap moves on');
+  await waitForHeld(page, 'Tap');
 
   await page.evaluate(() => {
     const sentActions: string[] = [];
@@ -288,12 +298,20 @@ async function verifyFlicks(page: Page, firstId: string, secondId: string, shotP
     };
   });
   const readSentActions = () => page.evaluate(() => (window.harnessSentActions ?? []).map((message) => JSON.parse(message) as { type: string; id: string; checkOnly?: boolean }));
+  await lowerHand(page);
+  await raisePalm(page, STEP_TIMEOUT_MS, FLICK_LOW);
   await flickPalm(page, FLICK_LOW, FLICK_HIGH);
   await page.waitForTimeout(RELEASE_MS);
   assert.deepEqual((await readSentActions()).map(({ type, id }) => [type, id]), [['quick-session', secondId]], 'a flick up asks once for a session like the open one');
-  await flickPalm(page, FLICK_WEST, FLICK_EAST);
+  await flickPalm(page, FLICK_WEST, FLICK_EAST, true);
   await page.waitForTimeout(RELEASE_MS);
-  assert.deepEqual((await readSentActions()).map(({ type, id, checkOnly }) => [type, id, checkOnly]), [['quick-session', secondId, undefined], ['remove-session', secondId, true]], 'a flick left starts the undoable close of the open session');
+  assert.equal((await readSentActions()).length, 1, 'a horizontal swipe cannot close a session');
+  await lowerHand(page);
+  await raisePalm(page);
+  await waitForHeld(page, 'Tap');
+  await tapChoice(page, 'Close session', LEANING_DOWN);
+  await page.waitForTimeout(RELEASE_MS);
+  assert.deepEqual((await readSentActions()).map(({ type, id, checkOnly }) => [type, id, checkOnly]), [['quick-session', secondId, undefined], ['remove-session', secondId, true]], 'a downward selection and tap start the undoable close of the open session');
   await showHand(page, null);
 }
 
@@ -391,7 +409,7 @@ async function verifyRecordedHands(): Promise<void> {
   let shortcutCount = 0;
   function track(atMs: number, ...hands: HandSighting[]) {
     const reading = readingInUse(state, { hands, atMs, readMs: 0, frameWidth: 640, frameHeight: 480 });
-    const next = advanceGesture(state, { kind: 'frame', reading, isBlocked: false, room: { above: 1, below: 1 }, waitingPrompt: null });
+    const next = advanceGesture(state, { kind: 'frame', sessionId: START_SESSION_ID, reading, isBlocked: false, room: { above: 1, below: 1 }, waitingPrompt: null });
     state = next.state;
     shortcutCount += next.effects.filter((effect) => effect.kind === 'shortcut').length;
     return reading.hand?.pose;
@@ -421,7 +439,7 @@ async function verifyRecordedHands(): Promise<void> {
   track(280);
   track(340, at(palm, 222));
   track(400, at(palm, 194));
-  assert.equal(shortcutCount, 1, 'a fast flick survives a missing middle frame');
+  assert.equal(shortcutCount, 0, 'a sideways flick with a missing middle frame cannot switch sessions');
 
   state = { ...GESTURES_OFF, phase: 'engaged' };
   for (let i = 0; i < 16; i++) track(i * 33, at({ ...pinch, palmWidth: 80 }, 300 + 3 * (-1) ** i));
@@ -449,6 +467,7 @@ async function verifyRecordedHands(): Promise<void> {
   assert.equal(state.phase, 'engaged', 'a partial pinch before a camera stall cannot finish a grab after it');
   track(900, pinch);
   track(1000, pinch);
+  track(1100, pinch);
   assert.equal(state.phase, 'grabbing', 'a fresh pinch after the stall can grab');
 }
 
@@ -1155,7 +1174,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     const guideRow = page.locator('.shortcut-label', { hasText: 'Next needing you' });
     await guideRow.scrollIntoViewIfNeeded({ timeout: STEP_TIMEOUT_MS });
     await page.screenshot({ path: `${shotPrefix}-16-help-gestures.png` });
-    return { ok: true, detail: 'help lists every gesture, off by default with no model loaded, a hand model that fails to start is downloaded again and starts, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a held thumb approves or denies the one command it was shown for, letting go of an answer on the wheel sends it once and dragging off cancels, a spoken answer closes the question and is sent, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types and sends one line into the session open at that moment, listening survives a pause, a hidden tab types without sending, words a session cannot take wait for one that can, a session asking is never typed into, the hand icon stays and switches gestures off, ending every track, and back on, no request leaves the origin' };
+    return { ok: true, detail: 'help lists every gesture, off by default with no model loaded, a hand model that fails to start is downloaded again and starts, palm arms, tap advances once and down plus tap checks close, dialog blocks, a held thumb approves or denies the one command it was shown for, letting go of an answer on the wheel sends it once and dragging off cancels, a spoken answer closes the question and is sent, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types and sends one line into the session open at that moment, listening survives a pause, a hidden tab types without sending, words a session cannot take wait for one that can, a session asking is never typed into, the hand icon stays and switches gestures off, ending every track, and back on, no request leaves the origin' };
   } catch (error) {
     await page.screenshot({ path: `${shotPrefix}-failed.png` });
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };

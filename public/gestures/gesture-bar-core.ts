@@ -1,4 +1,4 @@
-import { gripPoseOf, outcomeOfHeldPose } from './gesture-core.ts';
+import { choicesOf, gripPoseOf, outcomeOfHeldPose } from './gesture-core.ts';
 import type { GestureState } from './gesture-core.ts';
 import type { CameraTrouble, Pose, PromptTrouble } from './gesture-types.ts';
 
@@ -30,7 +30,7 @@ export interface GestureBarView {
 export type DictationNotice = PromptTrouble | 'pack-ready' | 'pack-failed';
 
 interface GestureBarFacts {
-  gesture: Pick<GestureState, 'phase' | 'heldPose' | 'waitingPrompt' | 'wheel'>;
+  gesture: GestureState;
   isBlocked: boolean;
   sessionName: string;
   openSessionName: string;
@@ -49,11 +49,11 @@ const START_HINTS: readonly HintRow[] = [
 ];
 
 const MOVE_HINTS: readonly HintRow[] = [
-  ['pinch', 'Pinch', 'Move through sessions'],
+  ['pinch', 'Hold pinch at center', 'Move through sessions'],
   ['fist', 'Fist', 'Dictate'],
-  [null, 'Flick right', 'Next needing you'],
+  [null, 'Tap thumb to index', 'Next needing you'],
   [null, 'Flick up', 'New session'],
-  [null, 'Flick left', 'Close'],
+  [null, 'Down + tap', 'Close session'],
 ];
 const ANSWER_HINTS: readonly HintRow[] = [
   ['thumb-up', 'Thumb up', 'Approve'],
@@ -144,7 +144,15 @@ function isAskingToRun({ gesture: { phase, waitingPrompt }, isBlocked, isDeliver
 function engagedHintsOf(facts: GestureBarFacts): readonly GestureHint[] {
   const heldMoveRows = MOVE_HINTS.filter(([pose]) => pose !== null && pose === facts.gesture.heldPose);
   const firstRows = isAskingToRun(facts) ? ANSWER_HINTS : [];
-  return hintsFrom([...firstRows, ...heldMoveRows], facts);
+  const { gesture } = facts;
+  const selection = gesture.selection;
+  if (!selection || facts.isBlocked) return hintsFrom([...firstRows, ...heldMoveRows], facts);
+  const rows = choicesOf(gesture).filter(({ row }) => Math.abs(row - selection.row) <= 1);
+  return hintsFrom(firstRows, facts).concat(rows.map(({ label, row }) => ({
+    pose: row === selection.row ? 'Tap' : row < selection.row ? 'Up' : 'Down',
+    action: label,
+    isHeld: row === selection.row,
+  })));
 }
 
 function wordsTroubleText(trouble: PromptTrouble, { openSessionName, boundSessionName }: GestureBarFacts): string {
