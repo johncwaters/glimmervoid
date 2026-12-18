@@ -281,7 +281,6 @@ class Session extends EventEmitter {
   _hooks: ReturnType<typeof createSessionHookLifecycle>;
   _agentDepth: number;
   readonly parent: ParentLink | null;
-  readonly doneMeans: readonly string[];
   agentDoneLines: readonly AgentDoneLine[];
   readonly attentionOwner: AttentionOwner;
   _agentToken: string | null;
@@ -411,7 +410,6 @@ class Session extends EventEmitter {
     const hasBackgroundAgentDetection = detectBackgroundAgents ?? true;
     this.id = id;
     this.parent = parent;
-    this.doneMeans = doneMeans;
     this.agentDoneLines = agentDoneLines.map((line) => ({ ...line }));
     this.attentionOwner = attentionOwnerOf(ownerIdOf(parent));
     this.name = name;
@@ -1494,7 +1492,6 @@ class Session extends EventEmitter {
   get hasOwnWorktree(): boolean { return this.worktreeLifecycle.hasOwnWorktree(); }
 
   effectiveCwd(): string { return this.worktreeLifecycle.effectiveCwd(); }
-  get workingDirectory(): string { return this.effectiveCwd(); }
 
   _provisionWorktree({ fresh = false }: { fresh?: boolean } = {}) { return this.worktreeLifecycle.provision({ fresh }); }
 
@@ -1577,7 +1574,6 @@ class Session extends EventEmitter {
       taskTitle: this.taskTitle,
       taskTitleIsCustom: this.taskTitleIsCustom,
       path: this.path,
-      workingDirectory: this.effectiveCwd(),
       agent: this.agentId,
       hasTerminal: this._driver.hasTerminal,
       state: this.state,
@@ -1596,9 +1592,7 @@ class Session extends EventEmitter {
       usageLimit: this._usageLimit,
       attentionNotes: this.attentionNotes,
       planGate: this.planGate,
-      conversationApproval: this._conversationApproval,
       terminalPrompt: this.terminalPrompt.current(),
-      chatOutbox: this._chatOutbox.entries(),
       mergeStatus: this.mergeStatus,
       mergeReason: this.mergeReason,
       worktreeNotice: this.worktreeNotice,
@@ -1610,8 +1604,6 @@ class Session extends EventEmitter {
       agentSetup: this._agentSetup,
       effectiveBase: this.worktreeLifecycle.snapshot().effectiveBase,
       linkedPrs: this.linkedPrs,
-      doneMeans: this.doneMeans,
-      agentDoneLines: this.agentDoneLines,
       auditLog: this.auditLog,
       detection: {
         ...this.getDetectionStats(),

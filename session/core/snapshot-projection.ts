@@ -1,6 +1,6 @@
 import type { SessionCardFields } from "../../shared/contracts/control-messages.ts";
 import type { TerminalPrompt } from "../../shared/contracts/terminal-prompt.ts";
-import type { AgentDoneLine, AttentionNote, AttentionOwner, ParentLink, ChatOutboxEntry, ConversationApproval, SnoozeCause, UnseenOutcome, UsageLimit } from "../../shared/contracts/session.ts";
+import type { AttentionNote, AttentionOwner, ParentLink, SnoozeCause, UnseenOutcome, UsageLimit } from "../../shared/contracts/session.ts";
 import type { LinkedPr } from "../../shared/contracts/my-prs.ts";
 import type { PlanGate } from "../../shared/contracts/plan-gate.ts";
 import type { AgentSetup, ModelSelection } from "../../shared/contracts/agent-models.ts";
@@ -9,7 +9,6 @@ interface SessionCardSource {
   taskTitle?: string | null;
   taskTitleIsCustom?: boolean;
   path: string;
-  workingDirectory?: string;
   agentId: string;
   hasTerminal?: boolean;
   state: SessionCardFields["state"];
@@ -24,8 +23,6 @@ interface SessionCardSource {
   ephemeral?: boolean;
   attentionOwner?: AttentionOwner;
   linkedPrs?: LinkedPr[];
-  doneMeans?: readonly string[];
-  agentDoneLines?: readonly AgentDoneLine[];
   failureReason?: string | null;
   agentSetup?: AgentSetup | null;
 }
@@ -51,7 +48,6 @@ function projectSessionCard(
     taskTitle: source.taskTitle ?? null,
     taskTitleIsCustom: source.taskTitleIsCustom ?? false,
     path: source.path,
-    ...(source.workingDirectory ? { workingDirectory: source.workingDirectory } : {}),
     agent: source.agentId,
     ...(source.hasTerminal === false ? { hasTerminal: false } : {}),
     state: source.state,
@@ -62,8 +58,6 @@ function projectSessionCard(
     resumeSessionId: source.resumeSessionId || null,
     ...(source.isWorkspace ? { workspace: true } : {}),
     ...(source.linkedPrs?.length ? { linkedPrs: source.linkedPrs } : {}),
-    ...(source.doneMeans?.length ? { doneMeans: [...source.doneMeans] } : {}),
-    ...(source.agentDoneLines?.length ? { agentDoneLines: source.agentDoneLines.map((line) => ({ ...line })) } : {}),
     ...(source.failureReason ? { failureReason: source.failureReason } : {}),
     ...(source.parent ? { parent: { sessionId: source.parent.sessionId, box: source.parent.box ? { ...source.parent.box } : null } } : {}),
     ...(source.attentionOwner && source.attentionOwner !== 'operator' ? { attentionOwner: source.attentionOwner } : {}),
@@ -81,7 +75,6 @@ interface SnapshotSource {
   id: string;
   name: string;
   path: string;
-  workingDirectory?: string | null;
   agent: string;
   hasTerminal?: boolean;
   state: string;
@@ -102,9 +95,7 @@ interface SnapshotSource {
   usageLimit: UsageLimit | null;
   attentionNotes: AttentionNote[];
   planGate: PlanGate | null;
-  conversationApproval: ConversationApproval | null;
   terminalPrompt: TerminalPrompt | null;
-  chatOutbox: ChatOutboxEntry[];
   mergeStatus: string;
   mergeReason: string | null;
   worktreeNotice: string | null;
@@ -115,8 +106,6 @@ interface SnapshotSource {
   agentSetup?: AgentSetup | null;
   effectiveBase: string | null;
   linkedPrs: LinkedPr[];
-  doneMeans: readonly string[];
-  agentDoneLines: readonly AgentDoneLine[];
   auditLog: Record<string, unknown>[];
   detection: Record<string, unknown>;
   decisions: Record<string, unknown>[];
@@ -129,7 +118,6 @@ function projectSessionSnapshots(source: SnapshotSource) {
     taskTitle: source.taskTitle ?? null,
     taskTitleIsCustom: source.taskTitleIsCustom ?? false,
     path: source.path,
-    workingDirectory: source.workingDirectory ?? null,
     agent: source.agent,
     hasTerminal: source.hasTerminal !== false,
     state: source.state,
@@ -150,9 +138,7 @@ function projectSessionSnapshots(source: SnapshotSource) {
     usageLimit: source.usageLimit,
     attentionNotes: source.attentionNotes,
     planGate: source.planGate,
-    conversationApproval: source.conversationApproval,
     terminalPrompt: source.terminalPrompt,
-    chatOutbox: source.chatOutbox,
     mergeStatus: source.mergeStatus,
     mergeReason: source.mergeReason,
     worktreeNotice: source.worktreeNotice,
@@ -164,8 +150,6 @@ function projectSessionSnapshots(source: SnapshotSource) {
     modelSelection: modelSelectionOf(source.agentSetup),
     effectiveBase: source.effectiveBase ?? null,
     linkedPrs: source.linkedPrs,
-    doneMeans: [...source.doneMeans],
-    agentDoneLines: source.agentDoneLines.map((line) => ({ ...line })),
     auditLog: source.auditLog.slice(-100),
   };
   const debug = {

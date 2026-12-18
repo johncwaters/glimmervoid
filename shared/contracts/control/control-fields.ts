@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { PlanGate } from '../plan-gate.ts';
 import { TerminalPrompt } from '../terminal-prompt.ts';
 import { WHITEBOARD_LIMITS } from '../whiteboard.ts';
-import { AgentDoneLine, AttentionNote, ParentLink, AttentionOwner, CHAT_OUTBOX_MAX_ENTRIES, ChatOutboxEntry, ConversationApproval, SESSION_DOC_PATH_MAX_CHARS, SessionState, SnoozeCause, TaskTitle, UnseenOutcome, UsageLimit } from '../session.ts';
+import { AttentionNote, ParentLink, AttentionOwner, SESSION_DOC_PATH_MAX_CHARS, SessionState, SnoozeCause, TaskTitle, UnseenOutcome, UsageLimit } from '../session.ts';
 import { UpdateChannel, UpdateJournalSummary } from '../update-journal.ts';
 import { LinkedPr, SessionPrLinks } from '../my-prs.ts';
 import { AgentAccountId } from '../agent-accounts.ts';
@@ -107,11 +107,8 @@ export const SessionCardFields = z.object({
   parent: ParentLink.optional(),
   attentionOwner: AttentionOwner.optional(),
   linkedPrs: z.array(LinkedPr).optional(),
-  doneMeans: z.array(z.string()).optional(),
-  agentDoneLines: z.array(AgentDoneLine).optional(),
   failureReason: z.string().nullable().optional(),
   modelSelection: ModelSelection.nullable().optional(),
-  workingDirectory: z.string().optional(),
 });
 export type SessionCardFields = z.infer<typeof SessionCardFields>;
 
@@ -140,9 +137,7 @@ export const SessionStatusFields = z.object({
   usageLimit: UsageLimit.nullable().optional(),
   attentionNotes: z.array(AttentionNote).optional(),
   planGate: PlanGate.nullable().optional(),
-  conversationApproval: ConversationApproval.nullable().optional(),
   terminalPrompt: TerminalPrompt.nullable().optional(),
-  chatOutbox: z.array(ChatOutboxEntry).max(CHAT_OUTBOX_MAX_ENTRIES).optional(),
 });
 export type SessionStatusFields = z.infer<typeof SessionStatusFields>;
 

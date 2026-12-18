@@ -163,7 +163,6 @@ export const SessionSnapshot = z.object({
   taskTitle: TaskTitle.nullable().default(null),
   taskTitleIsCustom: z.boolean().default(false),
   path: z.string(),
-  workingDirectory: z.string().nullable().default(null),
   agent: z.string(),
   hasTerminal: z.boolean().default(true),
   state: SessionState,
@@ -195,11 +194,7 @@ export const SessionSnapshot = z.object({
   linkedPrs: z.array(LinkedPr).default([]),
   attentionNotes: z.array(AttentionNote).default([]),
   planGate: PlanGate.nullable().default(null),
-  conversationApproval: ConversationApproval.nullable().default(null),
   terminalPrompt: TerminalPrompt.nullable().default(null),
-  chatOutbox: z.array(ChatOutboxEntry).max(CHAT_OUTBOX_MAX_ENTRIES).default([]),
-  doneMeans: z.array(z.string()).default([]),
-  agentDoneLines: z.array(AgentDoneLine).default([]),
   auditLog: z.array(z.unknown()),
 }).passthrough();
 
