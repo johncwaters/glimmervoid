@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The raised hand takes over when you lower the other one.** To start dictation, show a steady open palm and close that same hand into a fist while it is still raised. A resting hand can no longer start the microphone after a gesture.
 - **Camera gestures start with an upright open palm anywhere in the picture.** A resting hand with fingers pointing sideways stays out of the way. A side view is also less likely to register a pinch when your thumb and index finger line up but are far apart.
+- **A settings save always ends.** When another program kept rewriting `config.json`, saving a setting froze the server for as long as that went on. Glimmervoid now stops after 10 tries, leaves the file as it is, and says the setting was not saved.
 - **A stalled macOS service no longer freezes Glimmervoid.** On a Mac, removing a session, or anything else that stops following a folder, made the whole server wait for the macOS file event service. When that service was busy, every terminal and dashboard stood still until it answered, for 10 seconds in one case. Files are now followed in a separate thread, so the server keeps running, and files that changed during the stall are read again once the service answers.
 
 ## [0.73.3] - 2026-12-18

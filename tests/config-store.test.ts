@@ -10,7 +10,7 @@ import { takeConfigWriteLock } from '../server/config/config-file.ts';
 
 import {
   createConfigStore, ensureProjectIds, glimmervoidHomeDir, validateConfig, loadConfigFile, DEFAULT_CONFIG,
-  CONFIG_FILE_MODE, SECRET_PRESENCE_SUFFIX, saveConfigFileOnce,
+  ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, SECRET_PRESENCE_SUFFIX, saveConfigFileOnce,
 } from '../server/config-store.ts';
 import type { ConfigStore, DefaultConfig, GlimmervoidConfig } from '../server/config-store.ts';
 import { ENV_SECRET_BINDINGS } from '../server/core/config-secrets-core.ts';
@@ -406,6 +406,34 @@ test('saveConfigFileOnce keeps a config.json edit another process writes between
     saveConfigFileOnce(configPath, (cfg) => { writeExternalProject(); cfg.projects.push({ id: 'x1', name: 'x', path: 'C:/x' }); });
     assert.deepEqual(projectIdsOnDisk(configPath), ['ext', 'x1']);
     await assertNoReportedSaveLostToRival(configPath, () => saveConfigFileOnce(configPath, (cfg) => { cfg.projects.push({ id: 'x2', name: 'x2', path: 'C:/x2' }); }));
+  });
+});
+
+test('every config save gives up and says why when config.json changes on each try, leaving the outside edit and stored secrets in place', async () => {
+  await withStoreAsync({ projects: [], telegram: { botToken: 'kept-token' } }, async (store, configPath) => {
+    let tryCount = 0;
+    const keepChangingTheFile = (config: GlimmervoidConfig): void => {
+      tryCount += 1;
+      config.telegram = { botToken: 'refused-token' };
+      assert.ok(tryCount <= 100, 'the save never gave up');
+      fs.writeFileSync(configPath, JSON.stringify({ projects: [{ id: 'x'.repeat(tryCount), name: 'ext', path: 'C:/ext' }] }));
+    };
+    assert.equal(store.save(keepChangingTheFile), null);
+    assert.match(store.lastSaveFailureReason() ?? '', /kept changing/);
+    assert.deepEqual(projectIdsOnDisk(configPath), ['x'.repeat(tryCount)]);
+    assert.deepEqual(storedSecretsAt(configPath), { 'telegram.botToken': 'kept-token' });
+
+    tryCount = 0;
+    store.save(() => ABORT_CONFIG_SAVE);
+    assert.equal(await store.saveAsync(keepChangingTheFile), null);
+    assert.match(store.lastSaveFailureReason() ?? '', /kept changing/);
+    assert.deepEqual(projectIdsOnDisk(configPath), ['x'.repeat(tryCount)]);
+    assert.deepEqual(storedSecretsAt(configPath), { 'telegram.botToken': 'kept-token' });
+
+    tryCount = 0;
+    const commandLineSave = saveConfigFileOnce(configPath, keepChangingTheFile);
+    assert.match(commandLineSave.ok ? '' : commandLineSave.message, /kept changing/);
+    assert.deepEqual(projectIdsOnDisk(configPath), ['x'.repeat(tryCount)]);
   });
 });
 

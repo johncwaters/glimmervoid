@@ -237,9 +237,11 @@ function loadConfigFile(
 }
 
 const CONFIG_WRITE_LOCK_ATTEMPTS = 10;
+const CONFIG_SAVE_ATTEMPTS = 10;
+const CONFIG_KEPT_CHANGING_WARNING = '[config] config.json kept changing while it was being saved - nothing was written';
 
 function writeMutatedConfigFile(configPath: string, mutatorFn: (config: GlimmervoidConfig) => void): ConfigFileSave {
-  for (;;) {
+  for (let attempt = 1; attempt <= CONFIG_SAVE_ATTEMPTS; attempt += 1) {
     const loaded = loadConfigFile(configPath, { exitOnError: false, envSecrets: [] });
     if ('error' in loaded) return { ok: false, message: loaded.message };
     mutatorFn(loaded.config);
@@ -257,6 +259,7 @@ function writeMutatedConfigFile(configPath: string, mutatorFn: (config: Glimmerv
       lock.release();
     }
   }
+  return { ok: false, message: `config.json at ${configPath} was not written: it kept changing while it was being saved. Try again.` };
 }
 
 function takeConfigWriteLock(configPath: string, attempts: number) {
@@ -306,5 +309,5 @@ function ensureProjectIds(projects: { id?: string }[]): boolean {
   return changed;
 }
 
-export { ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, CONFIG_WRITE_LOCK_ATTEMPTS, takeConfigWriteLock, glimmervoidHomeDir, resolveConfigPath, generateProjectId, validateConfig, normalizeConfigFile, writeBackupContent, removeRetiredBackups, readStoredSecrets, writeStoredSecrets, loadConfigFile, saveConfigFileOnce, isSuspectedExternalWipe, invalidConfigWarning, suspectedWipeWarning, warnSuspectedWipe, ensureProjectIds };
+export { ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, CONFIG_KEPT_CHANGING_WARNING, CONFIG_SAVE_ATTEMPTS, CONFIG_WRITE_LOCK_ATTEMPTS, takeConfigWriteLock, glimmervoidHomeDir, resolveConfigPath, generateProjectId, validateConfig, normalizeConfigFile, writeBackupContent, removeRetiredBackups, readStoredSecrets, writeStoredSecrets, loadConfigFile, saveConfigFileOnce, isSuspectedExternalWipe, invalidConfigWarning, suspectedWipeWarning, warnSuspectedWipe, ensureProjectIds };
 export type { LoadedConfig, FailedConfigLoad };

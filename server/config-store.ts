@@ -23,7 +23,7 @@ import type { DefaultConfig } from './config/config-defaults.ts';
 import { resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, dropRetiredUpdateChannel, dropRetiredBenchmarks, dropRetiredHintCards, dropRetiredIssues, dropRetiredHosts, dropRetiredCoderSessions, dropRetiredPlanReview, dropRetiredCoherence, dropRetiredCommunity, dropRetiredSecretReferences, dropRetiredSessionChat, migrateVaultSettings, migrateRemoteEnabled, dropLegacyCodemapChecks, moveCustomAgentsToPack, pointAccountsAtMovedFolders, renameEmailNamedAccounts } from './config/config-migrations.ts';
 import { PACKS_DIR_NAME } from './packs/pack-files.ts';
 import { PACK_FILE_NAME } from '../shared/contracts/pack.ts';
-import { ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, CONFIG_WRITE_LOCK_ATTEMPTS, takeConfigWriteLock, glimmervoidHomeDir, resolveConfigPath, generateProjectId, validateConfig, normalizeConfigFile, writeBackupContent, removeRetiredBackups, readStoredSecrets, writeStoredSecrets, loadConfigFile, saveConfigFileOnce, isSuspectedExternalWipe, invalidConfigWarning, suspectedWipeWarning, warnSuspectedWipe, ensureProjectIds } from './config/config-file.ts';
+import { ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, CONFIG_KEPT_CHANGING_WARNING, CONFIG_SAVE_ATTEMPTS, CONFIG_WRITE_LOCK_ATTEMPTS, takeConfigWriteLock, glimmervoidHomeDir, resolveConfigPath, generateProjectId, validateConfig, normalizeConfigFile, writeBackupContent, removeRetiredBackups, readStoredSecrets, writeStoredSecrets, loadConfigFile, saveConfigFileOnce, isSuspectedExternalWipe, invalidConfigWarning, suspectedWipeWarning, warnSuspectedWipe, ensureProjectIds } from './config/config-file.ts';
 import type { LoadedConfig, FailedConfigLoad } from './config/config-file.ts';
 import { configSecretsPath } from './secrets/core/secret-files-core.ts';
 import { configBackupPathOf, glimmervoidStatePath, glimmervoidStateRootOf } from './glimmervoid-state.ts';
@@ -241,21 +241,23 @@ function createConfigStore({
     return versionAtRead.ino === versionNow.ino && versionAtRead.size === versionNow.size && versionAtRead.mtimeNs === versionNow.mtimeNs && versionAtRead.ctimeNs === versionNow.ctimeNs;
   }
 
-  function commitIfUnchangedSinceRead(staged: StagedTextWrite, versionAtRead: fs.BigIntStats, lock: HeldFileWriteLock): boolean {
+  function commitIfUnchangedSinceRead(staged: StagedTextWrite, versionAtRead: fs.BigIntStats, lock: HeldFileWriteLock, storeSecrets: () => string | null): string | null | typeof CONFIG_CHANGED_DURING_SAVE {
     try {
-      if (!isSameFileVersion(versionAtRead, fs.statSync(configPath, { bigint: true }))) return false;
-      staged.commit();
-      return true;
+      if (!isSameFileVersion(versionAtRead, fs.statSync(configPath, { bigint: true }))) return CONFIG_CHANGED_DURING_SAVE;
+      const storeFailure = storeSecrets();
+      if (storeFailure === null) staged.commit();
+      return storeFailure;
     } finally {
       lock.release();
     }
   }
 
   function save(mutatorFn: (config: GlimmervoidConfig) => unknown): GlimmervoidConfig | null {
-    for (;;) {
-      const attempt = attemptSave(mutatorFn);
-      if (attempt !== CONFIG_CHANGED_DURING_SAVE) return attempt;
+    for (let attempt = 1; attempt <= CONFIG_SAVE_ATTEMPTS; attempt += 1) {
+      const outcome = attemptSave(mutatorFn);
+      if (outcome !== CONFIG_CHANGED_DURING_SAVE) return outcome;
     }
+    return refuseSave(CONFIG_KEPT_CHANGING_WARNING);
   }
 
   function attemptSave(mutatorFn: (config: GlimmervoidConfig) => unknown): GlimmervoidConfig | null | typeof CONFIG_CHANGED_DURING_SAVE {
@@ -272,8 +274,6 @@ function createConfigStore({
     const freshContent = loaded.loadedContent;
     const effectiveConfig = prepareSave(freshConfig, mutatorFn);
     if (!effectiveConfig) return null;
-    const storeFailure = storeSecretsOf(effectiveConfig, secretsInConfigFile);
-    if (storeFailure !== null) return refuseSave(`[config] ${storeFailure}`);
     try {
       const nextContent = JSON.stringify(fileConfigOf(effectiveConfig), null, 2);
       if (freshContent !== nextContent) writeBackupContent(configBackupPathOf(configPath), backupContentOf(freshContent, loaded.config));
@@ -283,6 +283,8 @@ function createConfigStore({
       if (lock === null) return refuseSave(CONFIG_LOCK_HELD_WARNING);
       try {
         if (configFileChangedSince(freshContent)) return CONFIG_CHANGED_DURING_SAVE;
+        const storeFailure = storeSecretsOf(effectiveConfig, secretsInConfigFile);
+        if (storeFailure !== null) return refuseSave(`[config] ${storeFailure}`);
         writeTextAtomicSync(configPath, nextContent, { mode: CONFIG_FILE_MODE });
       } finally {
         lock.release();
@@ -299,8 +301,7 @@ function createConfigStore({
 
   function saveAsync(mutatorFn: (config: GlimmervoidConfig) => unknown): Promise<GlimmervoidConfig | null> {
     const scheduledSave = pendingSaves.then(async () => {
-      let lockAttemptsLeft = CONFIG_WRITE_LOCK_ATTEMPTS;
-      for (;;) {
+      for (let attempt = 1; attempt <= CONFIG_SAVE_ATTEMPTS; attempt += 1) {
         const revision = synchronousWriteRevision;
         try {
           const versionAtRead = await fs.promises.stat(configPath, { bigint: true });
@@ -311,8 +312,6 @@ function createConfigStore({
           const freshConfig = withHeldSecrets(fileConfig);
           const effectiveConfig = prepareSave(freshConfig, mutatorFn);
           if (!effectiveConfig) return null;
-          const storeFailure = storeSecretsOf(effectiveConfig, secretsInConfigFile);
-          if (storeFailure !== null) return refuseSave(`[config] ${storeFailure}`);
           const nextContent = JSON.stringify(fileConfigOf(effectiveConfig), null, 2);
           if (freshContent !== nextContent) {
             try {
@@ -329,16 +328,14 @@ function createConfigStore({
           const lock = takeConfigWriteLock(configPath, 1);
           if (lock === null) {
             await staged.discard();
-            lockAttemptsLeft--;
-            if (lockAttemptsLeft === 0) return refuseSave(CONFIG_LOCK_HELD_WARNING);
+            if (attempt === CONFIG_SAVE_ATTEMPTS) return refuseSave(CONFIG_LOCK_HELD_WARNING);
             await new Promise<void>((resolve) => setTimeoutFn(() => resolve(), FILE_WRITE_LOCK_RETRY_MS));
             continue;
           }
-          const isUnchangedSinceRead = commitIfUnchangedSinceRead(staged, versionAtRead, lock);
-          if (!isUnchangedSinceRead) {
-            await staged.discard();
-            continue;
-          }
+          const commitFailure = commitIfUnchangedSinceRead(staged, versionAtRead, lock, () => storeSecretsOf(effectiveConfig, secretsInConfigFile));
+          if (commitFailure !== null) await staged.discard();
+          if (commitFailure === CONFIG_CHANGED_DURING_SAVE) continue;
+          if (commitFailure !== null) return refuseSave(`[config] ${commitFailure}`);
           const isFoldingInAnOutsideEdit = freshContent !== contentKnownOnDisk();
           _lastWrittenContent = isFoldingInAnOutsideEdit ? null : nextContent;
           if (!isFoldingInAnOutsideEdit) recordSelfWrite(nextContent);
@@ -349,6 +346,7 @@ function createConfigStore({
           return null;
         }
       }
+      return refuseSave(CONFIG_KEPT_CHANGING_WARNING);
     });
     pendingSaves = scheduledSave;
     return scheduledSave;
