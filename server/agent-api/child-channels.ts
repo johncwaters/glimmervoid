@@ -15,6 +15,7 @@ import { CHILD_NEWS_TURN_EVENT } from '../../shared/glimmervoid-lines.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
 import { watchChildLimit } from './child-limit-watch.ts';
 import { AGENT_LANE_TAG, type AgentApiRuntime, type ChannelLink } from './agent-api-context.ts';
+import { onParentStopped } from './parent-stop.ts';
 
 
 interface WakeLineDelivery {
@@ -486,16 +487,10 @@ function createChildChannels(runtime: AgentApiRuntime) {
       parentsWithChannelCleanup.add(parent);
       parent.once('teardown', () => forgetChannelsOf(parent));
     }
-    const closeChildWithParent = () => {
+    return onParentStopped(parent, () => {
       noteEndCause(child.id, 'parent-ended');
       child.destroy();
-    };
-    parent.on('exit', closeChildWithParent);
-    parent.on('teardown', closeChildWithParent);
-    return () => {
-      parent.off('exit', closeChildWithParent);
-      parent.off('teardown', closeChildWithParent);
-    };
+    });
   }
 
   function liveSessionOf(sessionId: string): Session | null {

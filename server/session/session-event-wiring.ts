@@ -264,12 +264,8 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
     });
     function closeSessionAfterExit(exitedOnItsOwn: boolean) {
       const project = dependencies.config.projects.find((candidate) => candidate.id === session.id);
-      const exitClose = decideExitClose({
-        exitedOnItsOwn,
-        isConfiguredSession: project !== undefined,
-        mergeStatus: session.mergeStatus,
-        isWorkspace: session.isWorkspace,
-      });
+      const { mergeStatus, isWorkspace, hasLiveChildren } = session;
+      const exitClose = decideExitClose({ exitedOnItsOwn, isConfiguredSession: project !== undefined, mergeStatus, isWorkspace, hasLiveChildren });
       if (exitClose === 'remove') {
         dependencies.logger.log(`[${session.name}] agent quit on its own, removing the session`);
         dependencies.removeExitedSession?.(session.id);

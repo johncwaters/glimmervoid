@@ -1491,6 +1491,53 @@ test('closing a child holding unpushed work is refused until --discard, which di
   }
 });
 
+test('spawned sessions outlive a parent that restarts or whose agent quits, and close when the parent is stopped or finished', async () => {
+  const fixture = wiringFixture();
+  const { parent } = fixture;
+  notificationWiring([], { projects: [{ id: parent.id, name: parent.name, path: parent.path }], removeExitedSession: () => parent.destroy() })(parent);
+  try {
+    await parent.start();
+    parent.transition('first_output');
+    const spawned = await fixture.spawn(parent, { prompt: 'build the slice' });
+    const childId = String(spawned.body.sessionId);
+    const child = fixture.created[0];
+
+    assert.equal(parent.forceRestart(), true);
+    await parent._handlePtyExit(0, null);
+    await waitFor(() => parent.hasLivePty && parent.state === STATES.STARTING, 'parent to restart');
+    assert.equal(child._destroyed, false, 'a restart keeps the child');
+    parent.transition('first_output');
+
+    await parent._handlePtyExit(0, null);
+    assert.equal(parent.state, STATES.DONE);
+    assert.equal(child._destroyed, false, 'an agent that quits by itself keeps the child');
+
+    assert.equal(parent.restart(), true);
+    await waitFor(() => parent.hasLivePty && parent.state === STATES.STARTING, 'parent to start again');
+    assert.equal((await fixture.wiring.handle(child, 'send', { words: ['slice done'] })).status, 200);
+    const channels = AgentReadReply.parse((await fixture.wiring.handle(parent, 'read', { child: childId })).body).channels;
+    assert.ok(channels[0]?.entries.some(({ text }) => text === 'slice done'), 'the restarted parent still reads its child');
+
+    assert.equal(parent.killSession(), true);
+    assert.equal(child._destroyed, true, 'stopping the parent closes the child');
+    assert.equal((await fixture.spawn(parent, { prompt: 'too late' })).status, 409, 'a stopped parent whose agent has not exited yet spawns nothing');
+    assert.equal(fixture.agentSessions.size, 0);
+
+    assert.equal(parent.restart(), true);
+    await waitFor(() => parent.hasLivePty && parent.state === STATES.STARTING, 'parent to start once more');
+    parent.transition('first_output');
+    await fixture.spawn(parent, { prompt: 'build the next slice' });
+    const nextChild = fixture.created[1];
+    await parent._handlePtyExit(0, null);
+    assert.equal(nextChild._destroyed, false);
+    assert.equal(parent.finishAndMerge().ok, true);
+    await waitFor(() => parent.state === STATES.DORMANT, 'parent to finish');
+    assert.equal(nextChild._destroyed, true, 'finishing a parent whose agent already quit closes the child');
+  } finally {
+    fixture.destroyAll();
+  }
+});
+
 test('a parent that ends discards its clean children and keeps a dirty one, flagging the operator with its branch and path', async () => {
   const fixture = wiringFixture();
   const attentionNotes: string[] = [];
@@ -1501,7 +1548,8 @@ test('a parent that ends discards its clean children and keeps a dirty one, flag
     const clean = stubChildWorktree(fixture.created[0], { dirty: false });
     const dirty = stubChildWorktree(fixture.created[1], { dirty: true });
 
-    fixture.parent.emit('exit', { exitCode: 0, signal: null, reason: null });
+    await fixture.parent.start();
+    assert.equal(fixture.parent.killSession(), true);
     assert.equal(fixture.agentSessions.size, 0, 'the parent ending ends its children');
     clean.finishReap();
     dirty.finishReap();
@@ -2242,11 +2290,12 @@ test('a start-session for an agent child is refused so it cannot race the spawn 
 
 function notificationWiring(
   triggered: { category: string; message: string }[],
-  hooks: { broadcastControl?: (message: unknown) => void; acknowledge?: (id: string) => void } = {},
+  hooks: { broadcastControl?: (message: unknown) => void; acknowledge?: (id: string) => void; projects?: ProjectEntry[]; removeExitedSession?: (id: string) => void } = {},
 ) {
   return createSessionEventWiring({
     configStore: { save: () => null },
-    config: { projects: [] },
+    config: { projects: hooks.projects ?? [] },
+    removeExitedSession: hooks.removeExitedSession,
     recordLane: () => {},
     usage: { refreshSessions: () => {}, nudgeSession: () => {} },
     broadcastControl: hooks.broadcastControl ?? (() => {}),

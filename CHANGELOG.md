@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Switching accounts no longer closes the sessions a session spawned.** Restarting a session, which switching its account does, closed every session it had spawned, even one in the middle of its work. They now keep running and stay linked to it, also when its agent quits or crashes. Stopping, finishing or removing the session still closes them.
+- **A running spawned session keeps its conversation to itself.** Picking an earlier conversation for a session could choose one that a session it spawned was still using. Glimmervoid now refuses and names the session that has it.
 - **The raised hand takes over when you lower the other one.** To start dictation, show a steady open palm and close that same hand into a fist while it is still raised. A resting hand can no longer start the microphone after a gesture.
 - **Camera gestures start with an upright open palm anywhere in the picture.** A resting hand with fingers pointing sideways stays out of the way. A side view is also less likely to register a pinch when your thumb and index finger line up but are far apart.
 - **A settings save always ends.** When another program kept rewriting `config.json`, saving a setting froze the server for as long as that went on. Glimmervoid now stops after 10 tries, leaves the file as it is, and says the setting was not saved.

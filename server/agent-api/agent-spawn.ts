@@ -10,6 +10,7 @@ import type { ProjectEntry } from '../config-store.ts';
 import { decideSpawnAllowance, deriveChildSessionName } from '../core/agent-api-core.ts';
 import type { ChildWorktree } from '../core/agent-api-core.ts';
 import { registerEphemeralSession } from '../lanes/ephemeral-session.ts';
+import { RESTARTABLE_STATES } from '../../shared/states.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { isQueueAdmissionTimeout } from '../spawn-gate.ts';
 import { clock } from '../../shared/clock.ts';
@@ -95,6 +96,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
     if (memoryShortfall) return { ok: false, status: 503, error: memoryShortfall };
     const budgetRefusalAfterMemoryRead = await refuseByBudget(parent);
     if (budgetRefusalAfterMemoryRead) return budgetRefusalAfterMemoryRead;
+    if (parent._destroyed || RESTARTABLE_STATES.includes(parent.state)) return { ok: false, status: 409, error: PARENT_ENDED_MESSAGE };
     const budget = parent.agentSpawnBudget();
 
     const existingNames = listAllSessions().map((session) => session.name);
