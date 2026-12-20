@@ -4,6 +4,7 @@ import type { MyPrsSnapshot } from '../../shared/contracts/my-prs.ts';
 import type { GlimmervoidConfig, ProjectEntry } from '../config-store.ts';
 import type { ControlMessageRecord } from '../core/control-replay-core.ts';
 import type { AgentReplyOf, AgentRequestOf, ChildEndCause } from '../core/agent-api-core.ts';
+import type { AccountReadings } from '../core/account-limits-core.ts';
 import type { AgentChannel, ChannelSide } from '../core/child-channel-core.ts';
 import type { RecordLane, SpawnGate } from '../lanes/ephemeral-session.ts';
 import type { SessionSpawnOverrides } from '../session/session-factory.ts';
@@ -28,6 +29,7 @@ type MakeSession = (
 ) => Session;
 
 interface AgentOperatorStatePort {
+  readAccounts(): AccountReadings;
   myPrsStatus(): MyPrsSnapshot | null;
   readSettings(request: AgentSettingsRequest): AgentSettingsReply;
   readPacks(request: AgentPacksRequest): Promise<{ text: string; hasProblem: boolean }>;

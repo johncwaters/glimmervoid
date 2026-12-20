@@ -66,6 +66,7 @@ Inside a Glimmervoid session:
   answer <child> <ask> <json>|--operator Answer a spawned session's held question, or pass it to the operator with --operator. Use it when a spawned session waits on a question this session can settle
   attention <note>    Flag this session as needing the operator. Use it when the task is blocked on the operator, such as a refused call a retry will not change
   sessions            List the live sessions. Use it to see what other sessions are working on before touching shared code
+  accounts            List agent accounts with usage, reset times and which have room. Use it when a usage limit stops work, or before spawning large work, to pick an account with room
   push                Land this session's commits on the integration branch and push it. Use it when this session's commits are ready to land
   edit <path>         Open a text file for the operator to edit in the dashboard. Use it when the operator should write or correct text, such as a plan or a prompt
   done <lines>        Say what finished means for this request, as lines split by ';', each ending in ' :: <command>', a plain program that exits 0 when the line holds, which glimmervoid check runs; in a session with its own worktree each runs as a check, listed under Checks on the Changes page, and they replace the lines you gave before. Use it once you understand the operator's request, and again when your plan changes

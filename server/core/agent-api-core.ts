@@ -1,7 +1,5 @@
 import crypto from 'node:crypto';
-
 import type { z } from 'zod';
-
 import { pullRequestKeyFromReference } from '../../shared/contracts/control-messages.ts';
 import {
   AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AgentAnswerRequest, AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPullRequestRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentWhyRequest, AgentCheckoutRequest, AgentCommentsRequest, AgentPacksRequest, AgentPushRequest,
@@ -16,9 +14,8 @@ import { AgentDisplayRequest } from '../../shared/contracts/session-displays.ts'
 import { WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
 import { renderOverviewLine } from './cli-spec-core.ts';
 import type { CommandSpec, OptionSpec, PositionalSpec } from './cli-spec-core.ts';
-import { COMMAND_ROUTES, NO_OWN_WORKTREE_REASON } from './session-routes-core.ts';
+import { COMMAND_ROUTES, NO_OWN_WORKTREE_REASON, type SessionRoleFacts } from './session-routes-core.ts';
 import { extractPromptTaskTitle } from './task-title-text-core.ts';
-import type { SessionRoleFacts } from './session-routes-core.ts';
 
 const REMOTE_URL_PATTERN = /^[a-z][a-z0-9+.-]*:\/\/|^[^/\\\s]+@[^/\\\s]+:/i;
 const MAX_LIFETIME_SPAWNS = 100;
@@ -55,6 +52,7 @@ interface AgentRequestByVerb {
   answer: AgentAnswerRequest;
   attention: AgentAttentionRequest;
   sessions: EmptyRequest;
+  accounts: EmptyRequest;
   check: EmptyRequest;
   push: AgentPushRequest;
   edit: AgentEditRequest;
@@ -197,6 +195,7 @@ const REQUEST_PARSERS: { readonly [V in AgentApiVerb]: RequestParser<AgentReques
   answer: bodyParser(AgentAnswerRequest),
   attention: bodyParser(AgentAttentionRequest),
   sessions: parseEmptyBody,
+  accounts: parseEmptyBody,
   check: parseEmptyBody,
   push: bodyParser(AgentPushRequest),
   edit: bodyParser(AgentEditRequest),
@@ -439,6 +438,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     missingArgumentHint: 'this command needs text, for example "glimmervoid attention check the failing test"',
   },
   sessions: { usage: 'sessions', whenToUse: 'Use it to see what other sessions are working on before touching shared code', summary: 'List the live sessions', missingArgumentHint: null },
+  accounts: { usage: 'accounts', whenToUse: 'Use it when a usage limit stops work, or before spawning large work, to pick an account with room', summary: 'List agent accounts with usage, reset times and which have room', missingArgumentHint: null },
   push: { usage: 'push', whenToUse: "Use it when this session's commits are ready to land", summary: "Land this session's commits on the integration branch and push it", missingArgumentHint: null },
   edit: {
     whenToUse: 'Use it when the operator should write or correct text, such as a plan or a prompt',

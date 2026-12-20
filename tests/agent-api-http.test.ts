@@ -45,7 +45,12 @@ import { DEFAULT_CONFIG, glimmervoidHomeDir } from '../server/config-store.ts';
 import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
 import { TraceRecord } from '../shared/contracts/trace.ts';
 import type { GlimmervoidConfig, ProjectEntry } from '../server/config-store.ts';
-import type { AgentAccount } from '../shared/contracts/agent-accounts.ts';
+import claudeCode from '../session/adapters/claude-code.ts';
+import type { AgentAccount, AgentAccountStatus } from '../shared/contracts/agent-accounts.ts';
+import { createUsageWiring } from '../server/usage/usage-wiring.ts';
+import { JoinedSessions } from '../server/session/joined-sessions.ts';
+import { AgentAccountsReply } from '../shared/contracts/agent-account-limits.ts';
+import type { AccountReadings } from '../server/core/account-limits-core.ts';
 import { STATES } from '../shared/states.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../shared/timer-deps.ts';
 import { fakePty } from './helpers/fake-pty.ts';
@@ -312,6 +317,7 @@ interface WiringFixtureOptions {
   agentAccountDefaults?: Record<string, string>;
   agentLocalAccountLabels?: Record<string, string>;
   parentAccountId?: string;
+  readAccounts?: () => AccountReadings;
 }
 
 interface ManualClock {
@@ -364,11 +370,16 @@ function manualClock() {
   return { clock, advanceBy };
 }
 
+function operatorStateReading(readAccounts: (() => AccountReadings) | undefined): AgentApiWiringOptions['operatorState'] {
+  if (readAccounts === undefined) return null;
+  return { readAccounts, myPrsStatus: () => null, readSettings: () => ({ ok: false, error: 'not in this fixture' }), readPacks: async () => ({ text: '', hasProblem: false }), previewPackPage: async () => ({ ok: false, error: 'not in this fixture' }) };
+}
+
 function wiringFixture({
   parentSkipsPermissions = true, spawnFails = false, makeSessionThrowsFirst = false, laneSessions = [],
   holdSpawnGate = false, headroomBytes = 64 * 1024 * 1024 * 1024, holdFirstHeadroomRead = false,
   clock, childGitWorkspace, reviewComments, budgetHoldReason = () => null,
-  agentAccounts = [], agentAccountDefaults = {}, agentLocalAccountLabels, parentAccountId,
+  agentAccounts = [], agentAccountDefaults = {}, agentLocalAccountLabels, parentAccountId, readAccounts,
 }: WiringFixtureOptions = {}) {
   const config: GlimmervoidConfig = { ...DEFAULT_CONFIG, agentApi: { enabled: true }, projects: [], agentAccounts, agentAccountDefaults, ...(agentLocalAccountLabels ? { agentLocalAccountLabels } : {}) };
   const parentAccount = agentAccounts.find((account) => account.id === parentAccountId);
@@ -437,6 +448,7 @@ function wiringFixture({
     memoryAdmission,
     fileClaims: createFileClaims({ findLiveSession: (sessionId) => [parent, ...agentSessions.values()].find((session) => session.id === sessionId) ?? null }),
     reviewComments,
+    operatorState: operatorStateReading(readAccounts),
     budgetHoldReason,
     logger: { warn: () => {} },
     ...clock,
@@ -482,6 +494,112 @@ test('a valid spawn creates exactly one sibling that may not spawn again', async
     });
     const grandchild = await fixture.spawn(child, { prompt: 'go deeper' });
     assert.equal(grandchild.status, 403);
+  } finally {
+    fixture.destroyAll();
+  }
+});
+
+const HOUR_MS = 3_600_000;
+const signedInAccount = (agent: string, accountId: string | null, label: string): AgentAccountStatus => ({
+  accountId, agent, label, plan: null, detail: 'owner@example.com', login: { state: 'signed-in', verificationUrl: null, userCode: null, needsPastedCode: false, reason: null }, usedBy: [], isPending: false, isDefault: false, lanes: [],
+});
+const usedWindow = (pct: number, resetsAtMs: number) => ({ pct, resetsAtMs });
+
+test('accounts lists the ones with room first, soonest weekly reset on top, and tells limited, unread and signed-out accounts apart on every agent', async () => {
+  const nowMs = Date.now();
+  const inHours = (hours: number) => nowMs + hours * HOUR_MS;
+  const fixture = wiringFixture({
+    readAccounts: () => ({
+      accounts: [
+        signedInAccount('claude-code', null, 'Local login'), signedInAccount('claude-code', 'late', 'Late reset'), signedInAccount('claude-code', 'soon', 'Soon reset'), signedInAccount('claude-code', 'unread', 'Unread'),
+        { ...signedInAccount('claude-code', 'gone', 'Gone'), login: { state: 'signed-out', verificationUrl: null, userCode: null, needsPastedCode: false, reason: null } },
+        { ...signedInAccount('claude-code', 'new', 'New'), isPending: true },
+        signedInAccount('codex', null, 'Codex'),
+      ],
+      planLimits: [
+        { vendor: 'claude', accountId: null, ts: nowMs, fiveHour: usedWindow(100, inHours(2)), sevenDay: usedWindow(40, inHours(50)) },
+        { vendor: 'claude', accountId: 'late', ts: nowMs, fiveHour: usedWindow(10, inHours(2)), sevenDay: usedWindow(10, inHours(90)) },
+        { vendor: 'claude', accountId: 'soon', ts: nowMs, fiveHour: usedWindow(100, inHours(-1)), sevenDay: usedWindow(70, inHours(20)) },
+        { vendor: 'codex', accountId: null, ts: nowMs, fiveHour: usedWindow(5, inHours(1)), sevenDay: usedWindow(100, inHours(30)), buckets: [
+          { id: 'codex', label: 'Codex', fiveHour: usedWindow(5, inHours(1)), sevenDay: usedWindow(100, inHours(30)) },
+          { id: 'spark', label: 'Spark', fiveHour: usedWindow(0, inHours(1)), sevenDay: null },
+        ] },
+        { vendor: 'antigravity', accountId: null, ts: nowMs, fiveHour: usedWindow(100, inHours(1)), sevenDay: usedWindow(50, inHours(40)), buckets: [
+          { id: 'gemini', label: 'Gemini', fiveHour: usedWindow(100, inHours(1)), sevenDay: usedWindow(50, inHours(40)) },
+          { id: '3p', label: '3rd-party', fiveHour: usedWindow(0, inHours(1)), sevenDay: usedWindow(0, inHours(40)) },
+        ] },
+      ],
+    }),
+  });
+  const readRows = async () => {
+    const reply = await fixture.wiring.handle(fixture.parent, 'accounts', {});
+    assert.equal(reply.status, 200);
+    assert.doesNotMatch(JSON.stringify(reply.body), /owner@example\.com/);
+    return AgentAccountsReply.parse(reply.body).accounts;
+  };
+  try {
+    const rows = await readRows();
+    assert.deepEqual(rows.map(({ account, status }) => [account, status]), [
+      ['Soon reset', 'open'], ['machine', 'open'], ['Late reset', 'open'], ['Unread', 'unknown'], ['Local login', 'limited'], ['Codex', 'limited'], ['Gone', 'signed-out'],
+    ]);
+    assert.equal(rows[0].windows[0].usedPercent, 0, 'a window past its reset is empty again');
+    assert.equal(rows[4].isCurrent, true);
+    assert.equal(rows[4].limitedUntil, new Date(inHours(2)).toISOString());
+    assert.equal(rows[5].limitedUntil, new Date(inHours(30)).toISOString());
+  } finally {
+    fixture.destroyAll();
+  }
+});
+
+test('usage read from a spawned child counts against the account the child runs on', () => {
+  const child = { id: 'child', agentId: 'claude-code', ephemeral: true, accountIdInUse: 'claude-work' };
+  const usage = createUsageWiring({ config: {}, sessions: new JoinedSessions([new Map(), new Map([[child.id, child]])]) });
+  usage.ingestStatusline({ rate_limits: { five_hour: { used_percentage: 100, resets_at: Math.floor(Date.now() / 1000) + 3600 } } }, child.id);
+  assert.deepEqual(usage.getAccountPlanLimitsMessages().map(({ accountId }) => accountId), ['claude-work']);
+});
+
+test('a child stopped by a usage limit tells its parent to carry on elsewhere, whether its agent reports the limit or only its account reads full', async () => {
+  let fiveHourPercent = 20;
+  const fixture = wiringFixture({
+    readAccounts: () => ({
+      accounts: [signedInAccount('claude-code', null, 'Local login')],
+      planLimits: [{ vendor: 'claude', accountId: null, ts: Date.now(), fiveHour: usedWindow(fiveHourPercent, Date.now() + HOUR_MS), sevenDay: null }],
+    }),
+  });
+  const newNotes = async () => AgentReadReply.parse((await fixture.wiring.handle(fixture.parent, 'read', {})).body).channels.flatMap(({ entries }) => entries.map(({ text }) => text));
+  try {
+    await fixture.spawn(fixture.parent, { prompt: 'build it' });
+    const child = fixture.created[0];
+    const finishTurn = () => child.emit('state-change', { from: STATES.RUNNING, to: STATES.IDLE });
+    finishTurn();
+    assert.doesNotMatch((await newNotes()).join(), /usage limit/);
+    fiveHourPercent = 100;
+    finishTurn();
+    assert.match((await newNotes()).join(), /is Idle, and its account is at its usage limit\. .*run glimmervoid accounts .*do not ask the operator/);
+    fiveHourPercent = 20;
+    await child.start();
+    child.transition('first_output');
+    child.ingestHookSignal({ signal: 'resume', source: 'hook', event: 'UserPromptSubmit', payload: {}, ts: Date.now() });
+    const rateLimitStop = { hook_event_name: 'StopFailure', error: 'rate_limit' };
+    assert.equal(child.state, STATES.RUNNING);
+    const signal = claudeCode.hooks?.mapSignal('StopFailure', rateLimitStop);
+    assert.ok(signal);
+    child.ingestHookSignal({ signal, source: 'hook', event: 'StopFailure', payload: rateLimitStop, ts: Date.now(), promptKind: claudeCode.hooks?.mapPromptKind('StopFailure', rateLimitStop) ?? undefined });
+    assert.equal(child.isWaitingOnRateLimit, true);
+    assert.match((await newNotes()).join(), /stopped at the usage limit of its account\. .*run glimmervoid accounts/);
+    fiveHourPercent = 100;
+    child._pendingPromptKind = 'permission';
+    child.emit('state-change', { from: STATES.RUNNING, to: STATES.WAITING });
+    assert.doesNotMatch((await newNotes()).join(), /usage limit/, 'a permission wait on a full account is still a permission wait');
+    fiveHourPercent = 20;
+    await fixture.spawn(fixture.parent, { prompt: 'build more' });
+    const lateChild = fixture.created[1];
+    await lateChild.start();
+    lateChild.transition('first_output');
+    lateChild.emit('state-change', { from: STATES.RUNNING, to: STATES.IDLE });
+    assert.doesNotMatch((await newNotes()).join(), /usage limit/);
+    lateChild.noteUsageLimit({ resetsAtMs: Date.now() + HOUR_MS, window: 'usage' });
+    assert.match((await newNotes()).join(), /its account is at its usage limit/, 'a limit recorded after the stop still reaches the parent');
   } finally {
     fixture.destroyAll();
   }
@@ -801,13 +919,13 @@ test('limits tells a session which commands answer', async () => {
     const operatorLimits = await limitsOf(fixture.parent);
     assert.deepEqual(operatorLimits.commands, [
       { name: 'push', answers: false, reason: 'this session has no worktree of its own, so there is nothing of its own to land' },
-      ...['spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check'].map((name) => ({ name, answers: true })),
+      ...['spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check', 'accounts'].map((name) => ({ name, answers: true })),
       { name: 'show', answers: true },
     ]);
     const laneLimits = await limitsOf(ephemeralLane);
     assert.deepEqual(laneLimits.commands.map(({ name, answers }) => [name, answers]), [
       ['push', false], ['spawn', false], ['send', false], ['read', false], ['close', false], ['attention', false], ['sessions', true], ['edit', false],
-      ['prs', false], ['link-pr', false], ['settings', false], ['why', true], ['whiteboard', false], ['checkout', false], ['packs', false], ['need', false], ['secrets', false], ['comments', false], ['wake', false], ['memory', false], ['claim', false], ['display', false], ['done', false], ['check', false], ['show', false],
+      ['prs', false], ['link-pr', false], ['settings', false], ['why', true], ['whiteboard', false], ['checkout', false], ['packs', false], ['need', false], ['secrets', false], ['comments', false], ['wake', false], ['memory', false], ['claim', false], ['display', false], ['done', false], ['check', false], ['accounts', false], ['show', false],
     ]);
     const refusedCalls: [Session, AgentLimitsReply, string, Record<string, unknown>][] = [
       [fixture.parent, operatorLimits, 'push', {}],

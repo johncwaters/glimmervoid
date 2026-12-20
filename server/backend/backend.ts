@@ -556,7 +556,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     recordLane,
     sessionDocs,
     operatorState: {
-      myPrsStatus: () => myPrs.getStatus(),
+      myPrsStatus: () => myPrs.getStatus(), readAccounts: () => ({ accounts: agentAccounts.list(), planLimits: usage.getAccountPlanLimitsMessages() }),
       readSettings: (request) => readSettingsForAgent(request, configFileViewOf(configStore.configPath, config, process.env, configStore.secretsFileKeys())),
       readPacks: (request) => readPacksForAgent(request, {
         homeDir: glimmervoidHomeDir(), env: process.env, examplePacksDir,

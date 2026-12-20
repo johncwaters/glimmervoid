@@ -44,8 +44,7 @@ import { createPackLaunchers } from '../packs/launchers.ts';
 import { createPackStore } from '../packs/pack-store.ts';
 import { packPathsOf } from '../github/core/pr-flows-core.ts';
 import { createPrFlowsExternal } from '../github/pr-flows-external.ts';
-import { createPackSettings } from '../packs/pack-settings.ts';
-import type { PackVault } from '../packs/pack-settings.ts';
+import { createPackSettings, type PackVault } from '../packs/pack-settings.ts';
 import { NO_COMMAND_SETTINGS, createPackJobRunner } from '../packs/pack-command.ts';
 import { createPackWorkerRunner, createPackWorkerSpawn, researchWorkerBlocker } from '../packs/pack-worker.ts';
 import { telegramTestRefusal } from '../core/telegram-delivery-core.ts';
@@ -66,6 +65,7 @@ import { createGithubStoreWiring } from '../github/github-store-wiring.ts';
 import type { GithubSourceReader } from '../github/github-source.ts';
 import { GITHUB_CLOCK_INTERVAL_MINUTES } from '../github/core/github-clock-core.ts';
 import { createUsageWiring, USAGE_WAREHOUSE_RETAIN_DAYS } from '../usage/usage-wiring.ts';
+import { JoinedSessions } from '../session/joined-sessions.ts';
 import { createLaneLedger } from '../usage/usage-lane-ledger.ts';
 import { createTraceWiring } from '../trace-wiring.ts';
 import { createTraceChangeBroadcast } from '../trace-control.ts';
@@ -378,7 +378,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   traceWiring.on('trace-appended', ({ id, opensOperatorTurn, usageLimit, transcriptPath }) => {
     if (transcriptPath !== null && allLiveSessions().some((session) => session.id === id && session.agentId === 'claude-code')) usage.nudgeSession(transcriptPath);
     if (opensOperatorTurn) sessions.get(id)?.noteChatPromptRecorded();
-    if (usageLimit !== null) sessions.get(id)?.noteUsageLimit(usageLimit);
+    if (usageLimit !== null) (sessions.get(id) ?? agentSessions.get(id))?.noteUsageLimit(usageLimit);
   });
   const taskTitleSessions = new Map<string, Session>();
   const taskTitleRefiner = createTaskTitleRefiner({
@@ -398,7 +398,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   const pauseSessionsForBudget = createBudgetSessionPauser(allLiveSessions, timeClock.nowMs);
   const usage = createUsageWiring({
     config,
-    sessions,
+    sessions: new JoinedSessions([sessions, agentSessions]),
     broadcast: broadcastControl,
     warehousePath: glimmervoidStatePath('usage-warehouse.json'),
     snapshotPath: glimmervoidStatePath('usage-scan-snapshot.json'),

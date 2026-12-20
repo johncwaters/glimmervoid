@@ -88,6 +88,7 @@ function selfServiceFixture() {
     sessionDocs: createSessionDocsWiring({ broadcastControl: () => {} }),
     operatorState: {
       myPrsStatus: () => null,
+      readAccounts: () => ({ accounts: [], planLimits: [] }),
       readSettings: () => ({ ok: false as const, error: 'not in this fixture' }),
       readPacks: (request) => readPacksForAgent(request, {
         homeDir, env: process.env, examplePacksDir: path.resolve('examples/packs'),

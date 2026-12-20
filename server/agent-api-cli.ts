@@ -8,8 +8,7 @@ import { z } from 'zod';
 import { resolveHookTarget } from '../session/core/hook-relay-core.ts';
 import { formatSessionLimits } from '../session/core/session-routes.ts';
 import { AgentNeedReply, AgentSecretsEnvReply } from '../shared/contracts/secrets.ts';
-import { AgentLimitsReply, AGENT_URL_ENV } from '../shared/contracts/session.ts';
-import { type AgentApiVerb, AgentStillRunningReply, STILL_RUNNING_VERBS } from '../shared/contracts/session.ts';
+import { AGENT_URL_ENV, type AgentApiVerb, AgentLimitsReply, AgentStillRunningReply, STILL_RUNNING_VERBS } from '../shared/contracts/session.ts';
 import { Op, STEP_STATUSES, WhiteboardAgentReply } from '../shared/contracts/whiteboard.ts';
 import type { Board, BoardChange, BoardReview, Op as BoardOp } from '../shared/contracts/whiteboard.ts';
 import { layoutBoard } from '../shared/whiteboard-layout-core.ts';
@@ -170,6 +169,7 @@ const BODY_BUILDERS: Record<AgentApiVerb, BodyBuilder> = {
     return note ? { note } : null;
   },
   sessions: () => ({}),
+  accounts: () => ({}),
   check: () => ({}),
   push: () => ({}),
   edit: ({ positionals }) => {

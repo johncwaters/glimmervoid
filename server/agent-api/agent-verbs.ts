@@ -2,13 +2,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SPAWNED_SESSIONS_DEFAULT } from '../../shared/settings-ranges.ts';
-import { describeSessionLimits } from '../../session/core/session-routes.ts';
+import { COMMAND_ROUTES, describeSessionLimits } from '../../session/core/session-routes.ts';
 import type { SessionRoleFacts } from '../../session/core/session-routes.ts';
 import type { Session } from '../../session/sessions.ts';
 import type { AgentAnswerRequest, AgentCheckoutRequest, AgentAttentionReply, AgentAttentionRequest, AgentBoardRow, AgentCloseRequest, AgentCommentsRequest, AgentDoneRequest, AgentEditRequest, AgentLimitsReply, AgentPacksRequest, AgentPushRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest } from '../../shared/contracts/session.ts';
 import { manualPrLink } from '../../session/core/session-pr-links-core.ts';
 import { REMOTE_URL_PATTERN, crowdedSpawnNote, describePushLanding, describeUnpushedCloseRefusal, projectMyPrs } from '../core/agent-api-core.ts';
 import { parseChannelReadCursor } from '../core/child-channel-core.ts';
+import { accountsReply } from './account-limits.ts';
 import { openComments } from '../review/review-state-core.ts';
 import type { AgentRefusalReply, AgentReplyOf } from '../core/agent-api-core.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
@@ -27,7 +28,6 @@ import { createKeyedSerialQueue } from '../spawn-gate.ts';
 import { createPlanRuns } from '../plan-run-wiring.ts';
 import type { PlanRunPorts } from '../plan-run-wiring.ts';
 import type { WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
-import { COMMAND_ROUTES } from '../../session/core/session-routes.ts';
 import { checkCommand } from 'cc-safety-net/api';
 import { agentDoneCheckIdOf } from '../../shared/contracts/verification.ts';
 
@@ -545,7 +545,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
       const outcome = await memory.handle({ projectPath: session.path, name: session.name }, request);
       return outcome.ok ? { status: 200, body: outcome.reply } : refusal(outcome.status, outcome.error);
     },
-    whiteboard,
+    whiteboard, accounts: (session) => accountsReply(session, runtime),
   };
 
   return { handlers, roleFactsOf };

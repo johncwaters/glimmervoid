@@ -79,7 +79,7 @@ function editRoute(caller: SessionKindFacts): RouteVerdict {
 
 function operatorStateRoute(caller: SessionKindFacts): RouteVerdict {
   if (hasOperatorCard(caller)) return ANSWERS;
-  return { answers: false, reason: "a lane session cannot read the operator's pull requests or settings, because a lane runs on input the operator has not vetted" };
+  return { answers: false, reason: "a lane session cannot read the operator's pull requests, settings or accounts, because a lane runs on input the operator has not vetted" };
 }
 
 function commentsRoute(caller: SessionKindFacts): RouteVerdict {
@@ -171,6 +171,7 @@ const COMMAND_ROUTES: Readonly<Record<AgentApiVerb | SessionCommand, (facts: Ses
   memory: memoryRoute,
   claim: claimRoute,
   display: displayRoute,
+  accounts: operatorStateRoute,
 });
 
 type ToolHintedCommand = 'show' | 'spawn' | 'push' | 'settings' | 'checkout';
