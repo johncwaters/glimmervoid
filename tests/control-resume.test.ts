@@ -20,11 +20,12 @@ interface ResumeFrame {
   resumeSessionId?: string | null;
 }
 
-function harness(sessions: Map<string, Session>, config: GlimmervoidConfig) {
+function harness(sessions: Map<string, Session>, config: GlimmervoidConfig, agentSessions = new Map<string, Session>()) {
   const broadcasts: ControlMessageRecord[] = [];
   const saveCalls: number[] = [];
   const server = createControlServer(controlDeps(config, {
     sessions,
+    agentSessions,
     configStore: testConfigStore(config, { onSave: () => saveCalls.push(1) }),
     broadcastControl: (message) => { broadcasts.push(message); },
   }));
@@ -47,7 +48,7 @@ test('resume-conversation persists the id, sets it on the session and acks witho
   assert.ok(ack && ack.ok === true, 'acked ok');
 });
 
-test('resume-conversation refuses a conversation another live session holds', () => {
+test('resume-conversation refuses a conversation another live or spawned session holds', () => {
   const heldConversation = '33333333-3333-4333-8333-333333333333';
   const focusSession = plainSession('focus');
   focusSession.setResumeConversation(heldConversation);
@@ -62,6 +63,10 @@ test('resume-conversation refuses a conversation another live session holds', ()
   const ack = h.sent.find((m) => m.type === 'resume-conversation-ack');
   assert.equal(ack?.ok, false);
   assert.match(String((ack as { error?: string } | undefined)?.error ?? ''), /belongs to the session "focus"/);
+
+  const spawnedHarness = harness(new Map([['main', studioMain]]), cfg, new Map([['focus', focusSession]]));
+  spawnedHarness.send({ type: 'resume-conversation', id: 'main', conversationId: heldConversation, requestId: 'r2' });
+  assert.equal(studioMain.resumeSessionId, null, 'a running spawned session holds its conversation too');
 });
 
 test('force-restart into an earlier conversation keeps the pick when the old agent reports its own conversation before exiting', () => {
