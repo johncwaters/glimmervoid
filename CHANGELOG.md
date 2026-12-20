@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Answer a question with a quick pinch and release.** Lean toward a choice, then pinch and release to send it. Drag off before releasing to cancel. You can lower your hand to read the choices and raise an open palm to aim again.
 - **The dashboard comes back faster on a slow link.** Every connection used to receive the preview image of each pack, about 82 KB with the packs that ship with Glimmervoid, before the terminal could load. Now it receives only the address of each image, and the images load when the Packs tab opens. On a 3G link that had dropped, a terminal comes back in 1.9 seconds instead of 2.4.
 
+### Removed
+
+- **Glimmervoid Cloud.** The hosted version has closed, and Glimmervoid is again only the app that runs on your own machine. Settings > Privacy no longer offers to link an install to a Cloud account, and the website no longer has a sign-in, a waitlist, terms or a refund policy.
+
 ### Fixed
 
 - **The raised hand takes over when you lower the other one.** To start dictation, show a steady open palm and close that same hand into a fist while it is still raised. A resting hand can no longer start the microphone after a gesture.

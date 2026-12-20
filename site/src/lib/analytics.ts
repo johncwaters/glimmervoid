@@ -3,7 +3,6 @@ import 'posthog-js/dist/posthog-recorder';
 import 'posthog-js/dist/exception-autocapture';
 import 'posthog-js/dist/dead-clicks-autocapture';
 import type { InstallPlatform } from './install-platform.ts';
-import { ACCOUNT_LINK_ATTRIBUTE, SITE_DISTINCT_ID_PARAM } from '../../../shared/cloud-account.ts';
 
 export type ConsentChoice = 'pending' | 'accepted' | 'declined';
 export type InstallLocation = 'hero' | 'install';
@@ -15,13 +14,13 @@ type SiteEvent =
   | { event: 'landing_section_viewed'; properties: { section: string; order: number } }
   | { event: 'github_star_clicked'; properties: { location: InstallLocation } }
   | { event: 'send_to_desktop'; properties: { location: InstallLocation; outcome: SendToDesktopOutcome } }
-  | { event: 'easter_egg_found'; properties: { egg: 'animal_flight'; animal: string } }
-  | { event: 'cloud_waitlist_opened'; properties: { section: 'cloud' } };
+  | { event: 'easter_egg_found'; properties: { egg: 'animal_flight'; animal: string } };
 
 const POSTHOG_PROJECT_TOKEN = 'phc_s68t9vWmeGcrWkx4NkLQaEiVZ9sMBxv8GjQBbAcix2Sf';
 export const CONSENT_CHANGE_EVENT = 'glimmervoid:consent-change';
 const CONSENT_CHOICE_BY_STATUS = { pending: 'pending', granted: 'accepted', denied: 'declined' } as const;
 const INSTALL_ID_PARAM = 'gv';
+const RETIRED_ID_PARAMS = ['link_install', 'ph'];
 const INSTALL_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let pendingInstallId: string | null = null;
 
@@ -41,33 +40,17 @@ export function initAnalytics(): void {
     disable_surveys: true,
   });
   identifyInstallIfConsented();
-  carryVisitorIdToAccountLinks();
   captureSectionViews();
-}
-
-function anonymousVisitorIdOrNull(): string | null {
-  if (consentChoice() !== 'accepted') return null;
-  if (posthog.get_property('$user_state') !== 'anonymous') return null;
-  return posthog.get_distinct_id();
-}
-
-function carryVisitorIdToAccountLinks(): void {
-  const visitorDistinctId = anonymousVisitorIdOrNull();
-  for (const accountLink of document.querySelectorAll<HTMLAnchorElement>(`a[${ACCOUNT_LINK_ATTRIBUTE}]`)) {
-    const accountLinkUrl = new URL(accountLink.href);
-    accountLinkUrl.searchParams.delete(SITE_DISTINCT_ID_PARAM);
-    if (visitorDistinctId !== null) accountLinkUrl.searchParams.set(SITE_DISTINCT_ID_PARAM, visitorDistinctId);
-    accountLink.href = accountLinkUrl.href;
-  }
 }
 
 function keepInstallIdFromUrl(): void {
   const url = new URL(window.location.href);
   const installId = url.searchParams.get(INSTALL_ID_PARAM);
-  if (installId === null) return;
-  url.searchParams.delete(INSTALL_ID_PARAM);
+  const idParams = [INSTALL_ID_PARAM, ...RETIRED_ID_PARAMS].filter((idParam) => url.searchParams.has(idParam));
+  if (idParams.length === 0) return;
+  for (const idParam of idParams) url.searchParams.delete(idParam);
   history.replaceState(history.state, '', url.href);
-  if (INSTALL_ID_PATTERN.test(installId)) pendingInstallId = installId.toLowerCase();
+  if (installId !== null && INSTALL_ID_PATTERN.test(installId)) pendingInstallId = installId.toLowerCase();
 }
 
 function identifyInstallIfConsented(): void {
@@ -103,13 +86,11 @@ export function acceptAnalytics(): void {
   if (!isAnalyticsEnabled) return;
   posthog.opt_in_capturing();
   identifyInstallIfConsented();
-  carryVisitorIdToAccountLinks();
   window.dispatchEvent(new Event(CONSENT_CHANGE_EVENT));
 }
 
 export function declineAnalytics(): void {
   if (!isAnalyticsEnabled) return;
   posthog.opt_out_capturing();
-  carryVisitorIdToAccountLinks();
   window.dispatchEvent(new Event(CONSENT_CHANGE_EVENT));
 }

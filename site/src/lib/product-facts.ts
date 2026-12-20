@@ -53,15 +53,7 @@ export const PRODUCT_VERSION = rootPackage.version;
 
 export const REPOSITORY_URL = 'https://github.com/johncwaters/glimmervoid';
 
-export { ACCOUNT_PAGE_URL } from '../../../shared/cloud-account.ts';
-
 export const SUPPORT_EMAIL = 'support@glimmervoid.dev';
-
-export const ABUSE_EMAIL = 'abuse@glimmervoid.dev';
-
-export const CLOUD_PLAN = { monthlyPriceDollars: 40, includedAwakeHours: 150 } as const;
-
-export const PACK_LIFETIME_MONTHS = 12;
 
 export const AUTHOR = { '@type': 'Person', name: 'John C. Waters', url: 'https://github.com/johncwaters' } as const;
 

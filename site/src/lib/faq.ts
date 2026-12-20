@@ -39,9 +39,8 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
   {
     question: 'Do I have to keep my computer on?',
     answerParagraphs: [
-      'Only if you run Glimmervoid on it.',
-      'Glimmervoid Cloud runs your sessions on a server of your own, so they keep working with your laptop closed, and you open them from any browser or phone.',
-      'It is in an invite-only alpha, free while it lasts.',
+      'Yes. Sessions run on your machine, so they stop while it sleeps.',
+      'To leave work running, install Glimmervoid on a machine that stays on and open it from a paired phone or browser.',
     ],
   },
   {

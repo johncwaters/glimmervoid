@@ -810,13 +810,11 @@ export function nextHiddenAgentIds(
 
 export const SAVED_STATUS_MS = 2200;
 export const TELEMETRY_DELETION_TIMEOUT_MS = 15000;
-export const ACCOUNT_LINK_LABEL = 'Link to my Glimmervoid account';
 
 export const TELEMETRY_SENT_DETAIL: readonly string[] = Object.freeze([
   'Sent: version, platform, app starts, daily activity, session starts and ends with agent kind, exit kind and duration, errors as their type, error code and scrubbed stack frames, and per session token counts, models and estimated costs from the usage scan.',
   'Never sent: prompts, project information, error messages from Glimmervoid or an agent, notice text, paths on your machine, repository or branch names, objectives, terminal output, hashes of account ids, emails, names, or anything read from another tool\'s login.',
   'Used only to improve Glimmervoid: never sold, never used for marketing or sales.',
-  'A Glimmervoid Cloud server tags its usage with its owner\'s Glimmervoid Cloud account id once the owner signs in. A self-hosted install is tagged only after you choose Link to my Glimmervoid account and confirm.',
   'Delete my data asks for everything sent under this install to be erased and starts a new install id.',
 ]);
 
@@ -1029,28 +1027,6 @@ export function decidePushTestOutcome(
 export function decideTelemetryDeletionOutcome(isOk: boolean): ActionFeedbackState {
   if (isOk) return { isBusy: false, tone: 'ok', text: 'Deletion requested. New usage starts under a new id.' };
   return { isBusy: false, tone: 'error', text: 'Not sent: PostHog did not take the request. Try again later.' };
-}
-
-export function accountLinkDisplayOf(
-  telemetryInstallId: unknown,
-  accountPageUrl: string,
-  linkInstallParam: string,
-): { href: string | null; isDisabled: boolean; explanation: string } {
-  const linkableInstallId = typeof telemetryInstallId === 'string' && telemetryInstallId !== '' ? telemetryInstallId : null;
-  if (linkableInstallId === null) {
-    return {
-      href: null,
-      isDisabled: true,
-      explanation: 'Turn on Send usage data to link this install.',
-    };
-  }
-  const accountLinkUrl = new URL(accountPageUrl);
-  accountLinkUrl.searchParams.set(linkInstallParam, linkableInstallId);
-  return {
-    href: accountLinkUrl.href,
-    isDisabled: false,
-    explanation: 'Opens your Glimmervoid account page. Sign in there to count this install as yours. Optional; Delete my data removes it with a new install id.',
-  };
 }
 
 interface SettingsUpdateStateInput {

@@ -14,5 +14,15 @@
 
 [[redirects]]
   from = "/account"
-  to = "https://small-wombat-359.convex.site/"
-  status = 302
+  to = "/"
+  status = 301
+
+[[redirects]]
+  from = "/terms"
+  to = "/"
+  status = 301
+
+[[redirects]]
+  from = "/refunds"
+  to = "/"
+  status = 301

@@ -16,10 +16,5 @@ export const GET: APIRoute = ({ site }) => {
     `- [Source and README](${REPOSITORY_URL})`,
     `- [Changelog](${REPOSITORY_URL}/blob/main/CHANGELOG.md)`,
     '',
-    '## Glimmervoid Cloud',
-    '',
-    `- [Terms of service](${urlOf('terms/')}): the terms for Glimmervoid Cloud`,
-    `- [Refund policy](${urlOf('refunds/')}): how to ask for a refund and what it ends`,
-    '',
   ].join('\n'), 'text/plain');
 };
