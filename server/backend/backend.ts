@@ -74,7 +74,7 @@ import { createBackendHealth, resolveHeadroomReader } from './backend-health.ts'
 import { createBackendNotifications } from './backend-notifications.ts';
 import { createBackendControl } from './backend-control.ts';
 import { createBackendUpdateCheck } from './backend-update.ts';
-import { normalizeManagedBy, normalizeUpdateChannel } from '../core/update-core.ts';
+import { normalizeUpdateChannel } from '../core/update-core.ts';
 import { sendInstallReport } from '../install-report.ts';
 import { detectInstallFlavor, removeRetiredCheckCache } from '../update-check.ts';
 import type { CheckForUpdate } from './backend-update.ts';
@@ -749,7 +749,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     getUpdateJournal: () => updateApply.getJournal(),
     isRestartRequested: () => updateApply.isRestartRequested(),
     isSupervised: () => updateApply.isSupervised(),
-    managedBy: normalizeManagedBy(process.env.GLIMMERVOID_MANAGED_BY),
     getBinaryUpdaterPath: () => updateApply.getBinaryUpdaterPath(),
     probeBinaryUpdater: () => updateApply.probeBinaryUpdater(),
     broadcastControl,

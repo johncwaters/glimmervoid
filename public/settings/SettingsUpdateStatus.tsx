@@ -46,12 +46,10 @@ export function SettingsUpdateStatus(): JSX.Element {
           </Show>
         </div>
       </Show>
-      <Show when={display().showLastChecked}>
-        <div class="settings-update-fact">
-          <span class="settings-update-fact-label">Last checked</span>
-          {display().lastCheckedText}
-        </div>
-      </Show>
+      <div class="settings-update-fact">
+        <span class="settings-update-fact-label">Last checked</span>
+        {display().lastCheckedText}
+      </div>
       <div class="settings-update-actions">
         <Show when={display().actions.length > 0}>
           <div class="settings-update-buttons">

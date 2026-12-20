@@ -159,11 +159,6 @@ function normalizeUpdateChannel(channel: unknown): UpdateChannel {
   return parsed.success ? parsed.data : 'release';
 }
 
-function normalizeManagedBy(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  return value.trim() || null;
-}
-
 function decideUpdateReason({ isReleaseAlreadyCheckedOut, reason }: {
   isReleaseAlreadyCheckedOut: boolean;
   reason: unknown;
@@ -210,4 +205,4 @@ function decideUpdateStatus({ installedSha, latestSha: remoteSha, currentVersion
 }
 
 export type { InstallFlavor };
-export { BINARY_UPDATER_NAME, HOMEBREW_COMMAND, isBinarySwitchFlavor, buildInstallerCommand, installerFileName, installerUrl, normalizeManagedBy, normalizeSha, normalizeUpdateChannel, shortSha, parseResolvedSha, parseRemoteTagSha, decideInstallFlavor, buildUpdateCommand, compareSemver, parseLatestRelease, decideUpdateStatus };
+export { BINARY_UPDATER_NAME, HOMEBREW_COMMAND, isBinarySwitchFlavor, buildInstallerCommand, installerFileName, installerUrl, normalizeSha, normalizeUpdateChannel, shortSha, parseResolvedSha, parseRemoteTagSha, decideInstallFlavor, buildUpdateCommand, compareSemver, parseLatestRelease, decideUpdateStatus };

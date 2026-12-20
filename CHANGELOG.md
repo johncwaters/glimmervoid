@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- **Glimmervoid Cloud.** The hosted version has closed, and Glimmervoid is again only the app that runs on your own machine. Settings > Privacy no longer offers to link an install to a Cloud account, and the website no longer has a sign-in, a waitlist, terms or a refund policy.
+- **Glimmervoid Cloud.** The hosted version has closed, and Glimmervoid is again only the app that runs on your own machine. Settings > Privacy no longer offers to link an install to a Cloud account, and the website no longer has a sign-in, a waitlist, terms or a refund policy. The `GLIMMERVOID_MANAGED_BY` variable, which let a hosting service pin the version, is ignored.
 
 ### Fixed
 

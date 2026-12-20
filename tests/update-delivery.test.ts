@@ -110,7 +110,7 @@ test('a release published while 2.0.0 waits for a restart replaces it, so one re
   const installRecordPath = path.join(root, 'update-install.json');
   const downloadReports: UpdateDownloadReport[] = [];
   let latestRelease = '2.0.0';
-  const statusFor = (): UpdateStatus => ({ ...checkedStatus(latestRelease), platform: 'darwin', managedBy: null, journalSummary: null, applyRefusal: null });
+  const statusFor = (): UpdateStatus => ({ ...checkedStatus(latestRelease), platform: 'darwin', journalSummary: null, applyRefusal: null });
   const lane = createUpdateApplyLane({
     gitWorkspace: { fetchOrigin: refuseGit, mergeFastForwardTo: refuseGit, probeWorktreeDirty: refuseGit, removeWorktreeByPath: refuseGit, resetKeepTo: refuseGit, stageDetachedWorktree: refuseGit },
     packageRoot: path.join(root, 'snapshot'),
@@ -295,7 +295,7 @@ test('on Windows an update overwrites a copy of each running program, and a fail
     gitWorkspace: { fetchOrigin: refuseGit, mergeFastForwardTo: refuseGit, probeWorktreeDirty: refuseGit, removeWorktreeByPath: refuseGit, resetKeepTo: refuseGit, stageDetachedWorktree: refuseGit },
     packageRoot: path.join(root, 'snapshot'),
     journalPath: path.join(root, 'update-journal.json'),
-    getUpdateStatus: () => ({ ...checkedStatus('2.0.0'), platform: 'win32', managedBy: null, journalSummary: null, applyRefusal: null }),
+    getUpdateStatus: () => ({ ...checkedStatus('2.0.0'), platform: 'win32', journalSummary: null, applyRefusal: null }),
     getUpdateChannel: () => 'release',
     broadcastControl: () => {},
     logger: { log: () => {}, warn: () => {} },

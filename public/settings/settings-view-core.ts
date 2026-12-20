@@ -11,7 +11,6 @@ import {
 } from '#shared/settings/registry-core.ts';
 import {
   installedUpdateText,
-  isVersionManaged,
   lastUpdateCheckText,
   latestUpdateDetails,
   projectUpdateProgress,
@@ -1066,7 +1065,6 @@ interface UpdateStatusDisplay {
   showLatest: boolean;
   latestLabel: string;
   latestReleaseUrl: string;
-  showLastChecked: boolean;
   lastCheckedText: string;
   actions: UpdateActionButtonDisplay[];
   checkStatusText: string | null;
@@ -1133,7 +1131,6 @@ export function updateStatusDisplayOf(
     showLatest: shouldShowLatestUpdate(status),
     latestLabel: latest.label,
     latestReleaseUrl: latest.releaseUrl,
-    showLastChecked: !isVersionManaged(status),
     lastCheckedText: lastUpdateCheckText({
       status,
       checkForUpdates,
