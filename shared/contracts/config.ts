@@ -7,7 +7,6 @@ import { BranchGcControlSettings,
   TelemetryFileSettings, VaultFileSettings,
 } from './browser-config.ts';
 import { WorkflowsSettingsUpdate } from './workflows.ts';
-import { isLinkUrlSafe } from './watcher-link.ts';
 import { AgentHomeKind, AgentSetup } from './agent-models.ts';
 import { AGENT_ID_RE, AGENT_ID_SHAPE_MESSAGE } from './agent-cli.ts';
 import { AgentAccountDefaults, AgentAccountId, AgentAccounts, AgentLocalAccountLabels, LaneAccounts } from './agent-accounts.ts';
@@ -146,7 +145,6 @@ export const Config = z.object({
     allowedOrigins: z.array(z.string()).optional(),
     ownerLogin: z.string().optional(),
     trustTailscaleLogin: z.boolean().optional(),
-    doormanUrl: z.string().refine(isLinkUrlSafe, { error: 'remote.doormanUrl must use https, or http only for this machine' }).optional(),
   }).passthrough().optional(),
   vault: VaultFileSettings,
   projects: z.array(ProjectConfig),

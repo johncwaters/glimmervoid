@@ -6,8 +6,7 @@ import { REPO_SLUG_RE } from '../../shared/contracts/github-ids.ts';
 type RepositorySource = { ok: true; url: string; repoName: string; isGithubHttps: boolean; isSsh: boolean } | { ok: false; error: string };
 type ParsedRepositorySource = Extract<RepositorySource, { ok: true }>;
 type RootCheckouts = { root: string; isCheckoutItself: boolean; hasGitCheckout: boolean };
-type GithubCredentialKind = 'gh' | 'app' | 'token';
-type GithubCredential = { kind: 'gh' | 'token' | 'connection'; token: string } | { kind: 'app'; tokens: readonly string[] } | { kind: 'none' };
+type GithubCredential = { kind: 'gh' | 'token' | 'connection'; token: string } | { kind: 'none' };
 type GithubRepo = { fullName: string; cloneUrl: string; isPrivate: boolean; pushedAt: string | null };
 
 const GithubApiRepo = z.object({ full_name: z.string(), clone_url: z.string(), private: z.boolean(), pushed_at: z.string().nullable() });
@@ -15,6 +14,10 @@ const GithubApiRepoList = z.array(GithubApiRepo);
 
 const GITHUB_USER_INSTALLATIONS_PATH = 'user/installations?per_page=100';
 const GITHUB_USER_INSTALLATION_IDS_JQ_FILTER = '.installations[].id';
+const GITHUB_REPO_FIELDS_JQ_FILTER = '{full_name, clone_url, private, pushed_at} | @json';
+const GITHUB_USER_REPOS_PATH = 'user/repos?sort=pushed&per_page=100&affiliation=owner,collaborator,organization_member';
+const GITHUB_USER_REPOS_JQ_FILTER = `.[] | ${GITHUB_REPO_FIELDS_JQ_FILTER}`;
+const GITHUB_INSTALLATION_REPOS_JQ_FILTER = `.repositories[] | ${GITHUB_REPO_FIELDS_JQ_FILTER}`;
 const INSTALLATION_ID_RE = /^[1-9][0-9]*$/;
 
 const REPOSITORY_LOCAL_ENV_NAMES: ReadonlySet<string> = new Set(['GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_CONFIG', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_OBJECT_DIRECTORY', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_IMPLICIT_WORK_TREE', 'GIT_GRAFT_FILE', 'GIT_INDEX_FILE', 'GIT_NO_REPLACE_OBJECTS', 'GIT_REPLACE_REF_BASE', 'GIT_PREFIX', 'GIT_SHALLOW_FILE', 'GIT_COMMON_DIR']);
@@ -92,22 +95,11 @@ function githubPushAuthEnv(originUrl: string, githubToken: string | null, baseEn
   return { GIT_CONFIG_COUNT: String(index + 1), [`GIT_CONFIG_KEY_${index}`]: 'http.https://github.com/.extraheader', [`GIT_CONFIG_VALUE_${index}`]: githubAuthHeaderOf(githubToken) };
 }
 
-function chooseGithubCredential({ ghLoginToken, readToken, userToken, appTokens }: { ghLoginToken: string | null; readToken: string | null; userToken: string | null; appTokens: readonly string[] }): GithubCredential {
+function chooseGithubCredential({ ghLoginToken, readToken, userToken }: { ghLoginToken: string | null; readToken: string | null; userToken: string | null }): GithubCredential {
   if (ghLoginToken) return { kind: 'gh', token: ghLoginToken };
   if (readToken) return { kind: 'token', token: readToken };
   if (userToken) return { kind: 'connection', token: userToken };
-  if (appTokens.length > 0) return { kind: 'app', tokens: appTokens };
   return { kind: 'none' };
-}
-
-function githubOwnerOfSource(source: ParsedRepositorySource): string | null {
-  if (!source.isGithubHttps) return null;
-  return new URL(source.url).pathname.split('/')[1] || null;
-}
-
-function githubReposPath(kind: GithubCredentialKind): string {
-  if (kind === 'app') return 'installation/repositories?per_page=100';
-  return 'user/repos?sort=pushed&per_page=100&affiliation=owner,collaborator,organization_member';
 }
 
 function githubUserInstallationReposPath(installationId: string): string {
@@ -116,11 +108,6 @@ function githubUserInstallationReposPath(installationId: string): string {
 
 function githubInstallationIdsFromLines(idLines: readonly string[]): string[] | null {
   return idLines.every((idLine) => INSTALLATION_ID_RE.test(idLine)) ? [...idLines] : null;
-}
-
-function githubReposJqFilter(kind: GithubCredentialKind): string {
-  const repoStream = kind === 'app' ? '.repositories[]' : '.[]';
-  return `${repoStream} | {full_name, clone_url, private, pushed_at} | @json`;
 }
 
 function githubReposFromLines(apiRepoLines: readonly unknown[]): GithubRepo[] | null {
@@ -144,6 +131,6 @@ function envOutsideAnyRepository(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !REPOSITORY_LOCAL_ENV_NAMES.has(name)));
 }
 
-export { envOutsideAnyRepository, GITHUB_USER_INSTALLATIONS_PATH, GITHUB_USER_INSTALLATION_IDS_JQ_FILTER, chooseGithubCredential, githubInstallationIdsFromLines, githubOwnerOfSource, githubReposFromLines, githubReposJqFilter, githubReposPath, githubUserInstallationReposPath, mergedGithubRepos };
+export { envOutsideAnyRepository, GITHUB_INSTALLATION_REPOS_JQ_FILTER, GITHUB_USER_INSTALLATIONS_PATH, GITHUB_USER_INSTALLATION_IDS_JQ_FILTER, GITHUB_USER_REPOS_JQ_FILTER, GITHUB_USER_REPOS_PATH, chooseGithubCredential, githubInstallationIdsFromLines, githubReposFromLines, githubUserInstallationReposPath, mergedGithubRepos };
 export { CLONE_SAFETY_ARGS, cloneEnvOf, cloneRootOf, defaultRepoRootOf, githubPushAuthEnv, parseRepositorySource };
 export type { GithubCredential, GithubRepo, ParsedRepositorySource, RootCheckouts };

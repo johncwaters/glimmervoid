@@ -86,7 +86,7 @@ export function createPackWorkerSpawn(dependencies: PackWorkerSpawnDependencies)
     });
     const workDirReadRules = ['Read', 'Glob', 'Grep'].map((tool) => absolutePathReadRule(workDir).replace(/^Read/, tool));
     await spawn({
-      id: `${PACK_WORKER_LANE_NAME}:${randomUUID()}`, name, cwd: workDir, repository: null,
+      id: `${PACK_WORKER_LANE_NAME}:${randomUUID()}`, name, cwd: workDir,
       spawnEnv: { GLIMMERVOID_POSTHOG_API_KEY: '', GLIMMERVOID_TELEGRAM_BOT_TOKEN: '', CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0' },
       extraArgs: ['-p', ...selectionArgs(choiceSelection(WORKER_AGENT_ID, { model: worker.model ?? null, effort: null })), ...LANE_ENVIRONMENT_ARGS, '--tools', RESEARCH_WORKER_TOOLS.join(','), '--allowedTools', ...workDirReadRules, '--disallowedTools', ...RESEARCH_WORKER_DENY_RULES],
       settingsPermissions: { deny: [...RESEARCH_WORKER_DENY_RULES], defaultMode: ACCEPT_EDITS_MODE },

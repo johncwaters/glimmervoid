@@ -8,7 +8,7 @@ import { checkForUpdate as defaultCheckForUpdate } from '../update-check.ts';
 import type { UpdateCheckStatus } from '../update-check.ts';
 import { clock } from '../../shared/clock.ts';
 import { startAwakeStopwatch } from '../awake-timer.ts';
-import { isHostWake } from '../core/idle-stop-core.ts';
+import { isHostWake } from '../core/idle-restart-core.ts';
 
 const UPDATE_RECHECK_MS = 15 * 60 * 1000;
 const DOWNLOAD_RETRY_MAX_MS = 24 * 60 * 60 * 1000;

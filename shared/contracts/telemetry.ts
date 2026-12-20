@@ -5,7 +5,7 @@ import type { OperatorAction, OperatorSurface } from './control-messages.ts';
 import { DashboardReconnectedProperties } from './control/control-fields.ts';
 import { UpdateDownloadReport, UpdateInstallReport } from './update-journal.ts';
 import { AGENT_COMMANDS } from './session.ts';
-import { WATCHER_LANE_IDS, WorkosUserId } from './watcher-link.ts';
+import { WATCHER_LANE_IDS } from './watcher-link.ts';
 
 const TELEMETRY_ADAPTERS = Object.freeze([...BUILTIN_AGENT_IDS, 'custom'] as const);
 const SESSION_END_CAUSES = Object.freeze(['removed', 'replaced', 'server_stopped'] as const);
@@ -69,8 +69,6 @@ const AppActiveProperties = z.object({
 
 const DataDeletionRequestedProperties = z.object({}).strict();
 
-const CloudAccountLinkProperties = z.object({ $set: z.object({ cloud_account: WorkosUserId }).strict() }).strict();
-
 export const BOARD_OPEN_STEPS = Object.freeze(['heads ready', 'saved layout tried', 'saved layout read', 'saved layout missed', 'saved layout queued', 'saved routes and warnings read', 'tiles built from saved layout', 'layout world built', 'tile index built', 'store pages read', 'board record built', 'tiles answered', 'tiles sent'] as const);
 export type BoardOpenStep = (typeof BOARD_OPEN_STEPS)[number];
 
@@ -93,12 +91,6 @@ const DependencyInstallFailedProperties = z.object({
   tool: z.enum(DEPENDENCY_INSTALL_TOOLS),
   tool_major: nonNegativeInteger.nullable(),
   cause: z.enum(DEPENDENCY_INSTALL_FAILURE_CAUSES),
-}).strict();
-
-const IdleStopRequestedProperties = z.object({
-  outcome: z.enum(['stopping', 'failed']),
-  expired_subagent_count: nonNegativeInteger,
-  expired_shell_count: nonNegativeInteger,
 }).strict();
 
 const VaultSecretAnsweredProperties = z.object({
@@ -233,12 +225,10 @@ export const TELEMETRY_EVENT_SCHEMAS = Object.freeze({
   radar_investigation_finished: RadarInvestigationFinishedProperties,
   radar_fix_handoff_failed: RadarFixHandoffFailedProperties,
   data_deletion_requested: DataDeletionRequestedProperties,
-  $set: CloudAccountLinkProperties,
   watcher_probe_failing: WatcherProbeFailingProperties,
   vault_secret_answered: VaultSecretAnsweredProperties,
   background_work_outlived_limit: BackgroundWorkOutlivedLimitProperties,
   dependency_install_failed: DependencyInstallFailedProperties,
-  idle_stop_requested: IdleStopRequestedProperties,
   update_download_finished: UpdateDownloadReport,
   update_install_finished: UpdateInstallReport,
 });
@@ -260,17 +250,15 @@ export const TELEMETRY_EVENTS: readonly { name: TelemetryEventName; description:
   { name: 'operator_action', description: 'An action taken in the Usage, Radar or Reviews tab, the first-run checklist or the GitHub star request, or a press of a button in the key row above the phone keyboard: which surface and which action or button, from a fixed list. A held arrow counts once. Never anything typed on the keyboard, and never which repository, pull request, issue or session it was taken on.' },
   { name: 'onboarding_step', description: 'The first-run checklist moved a step to current or done, with which step. Sent once per change while the page is open.' },
   { name: 'notice_shown', description: 'A notice the dashboard showed under its header: which notice (an error or warning, an available update, old reports left in a repository, or the telemetry notice; never a tip such as the GitHub star request or a Your day tip), whether it was an error or a warning, which part of the dashboard raised it and, for a dependency install warning, the failure kind: tool-missing, failed or timed-out. Never the notice text. Each distinct notice is sent once per page load.' },
-  { name: 'dashboard_reconnected', description: 'The dashboard got its connection back 2 seconds or longer after losing or replacing it: what started it (a long hide, a resume, a frozen page, a late or missed heartbeat, a slow handshake, a closed connection or a cloud machine waking), how long until connected, how long the handshake that won took and how many it took, whether the dashboard is on this machine, a tailnet or another host, how long the tab was hidden, and whether a cloud machine was waking. Never the host name or URL.' },
+  { name: 'dashboard_reconnected', description: 'The dashboard got its connection back 2 seconds or longer after losing or replacing it: what started it (a long hide, a resume, a frozen page, a late or missed heartbeat, a slow handshake or a closed connection), how long until connected, how long the handshake that won took and how many it took, whether the dashboard is on this machine, a tailnet or another host, and how long the tab was hidden. Never the host name or URL.' },
   { name: 'board_opened', description: 'The server opened a whiteboard for the dashboard: how long it took in all, how many tiles it sent, whether a saved layout let it skip laying the board out, which step was slowest and how long that took, and the server memory in use. Never the board, its id or its contents.' },
   { name: 'radar_investigation_finished', description: 'A Radar investigation or fix run finished, with its verdict and mode, plus a reason from a fixed list when it ended in ERROR. Never the summary text.' },
   { name: 'radar_fix_handoff_failed', description: 'Committing or checking a Radar fix branch failed, with which step failed. Never the branch or the error text.' },
-  { name: '$set', description: 'Only on a Glimmervoid Cloud server, each time its owner signs in at the doorman: sets cloud_account, the owner\'s Glimmervoid Cloud account id (the WorkOS user id the doorman verified), on this install\'s profile, so usage can be counted per account. The install keeps its own profile, so Delete my data still erases only this install. A self-hosted install never sends it.' },
   { name: 'data_deletion_requested', description: 'Delete my data was confirmed in Settings > Privacy, with no properties. Sent under the old install id even when telemetry is off, unless the maintainers stopped all sending, and then the install id is replaced. PostHog deletes the person and every event under that id on receipt.' },
   { name: 'watcher_probe_failing', description: 'A watcher probe started failing: which lane, and a failure kind from a fixed list. Each lane and failure kind is sent once a day. Never the URL, repository, token or error text.' },
   { name: 'vault_secret_answered', description: 'An agent asked for secrets by name and got its answer: how many names came back delivered, pending, denied, no source chosen or failed. Never the names, values or project.' },
   { name: 'background_work_outlived_limit', description: 'A subagent or background shell finished after the 30 or 60 minute limit past which Glimmervoid stops counting it as working, with which kind of agent, which kind of work and how many whole minutes past the limit. Never the task or its output.' },
   { name: 'dependency_install_failed', description: 'Installing a new worktree\'s dependencies failed in one folder: which tool (npm or pnpm), its major version when Glimmervoid could read it, and the cause, one of tool-missing, timed-out, refused-argument, trust-downgrade, outdated-lockfile, unreadable-lockfile, registry-refused (the registry answered 4xx, such as a missing package or refused login), network or other. Never the folder, the repository, package names or the install output.' },
-  { name: 'idle_stop_requested', description: 'The server asked to put its host to sleep after 20 awake minutes with no agent working, with the answer (stopping or failed) and how many subagents and background shells were still unfinished past their limit at that moment. Not sent once the host has answered that it cannot be stopped, and failures in a row are sent once.' },
   { name: 'update_download_finished', description: 'Downloading a Glimmervoid update ended: the release, whether it became ready, a failure kind from a fixed list, how long it took, which attempt this server run made at that release, and whether it replaced, or left in place, an earlier update waiting for a restart. Never the error text, paths or branches.' },
   { name: 'update_install_finished', description: 'On the first start after a restart that installed a downloaded Glimmervoid update: the release, whether it is now running, a failure kind from a fixed list, and how many whole seconds it was ready before the restart. Never the error text, paths or branches.' },
 ]);

@@ -195,7 +195,7 @@ export const ClientLogReport = z.object({
   text: z.string().min(1).max(CLIENT_LOG_TEXT_MAX_CHARS),
 }).strict();
 
-const RECONNECT_TRIGGERS = Object.freeze(['long-hide', 'resumed', 'frozen', 'late-heartbeat', 'pong-missed', 'handshake-overdue', 'control-closed', 'tenant-woke'] as const);
+const RECONNECT_TRIGGERS = Object.freeze(['long-hide', 'resumed', 'frozen', 'late-heartbeat', 'pong-missed', 'handshake-overdue', 'control-closed'] as const);
 export type ReconnectTrigger = (typeof RECONNECT_TRIGGERS)[number];
 const DASHBOARD_ORIGIN_KINDS = Object.freeze(['local', 'tailnet', 'remote'] as const);
 export const DashboardReconnectedProperties = z.object({
@@ -205,7 +205,6 @@ export const DashboardReconnectedProperties = z.object({
   handshake_attempts: z.number().int().positive(),
   origin_kind: z.enum(DASHBOARD_ORIGIN_KINDS),
   hidden_ms: z.number().int().nonnegative().optional(),
-  was_tenant_waking: z.boolean(),
 }).strict();
 export type DashboardReconnectedProperties = z.infer<typeof DashboardReconnectedProperties>;
 

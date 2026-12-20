@@ -235,15 +235,6 @@ function blockOf(config: Record<string, unknown>, blockName: string): Record<str
   return createdBlock;
 }
 
-function moveWatcherUrlToRemote(config: Record<string, unknown>): string | null {
-  if (!Object.hasOwn(config, 'watcher')) return null;
-  const watcher = config.watcher;
-  delete config.watcher;
-  if (!isRecord(watcher) || !Object.hasOwn(watcher, 'url')) return '[config] Removed the empty watcher block: a doorman on another machine is now remote.doormanUrl.';
-  const outcome = moveKeysIntoBlock(watcher, blockOf(config, 'remote'), [{ from: 'url', to: 'doormanUrl' }]);
-  return keyMoveMessage(outcome, (move) => ({ from: `watcher.${move.from}`, to: `remote.${move.to}` }));
-}
-
 const WORKTREE_KEY_MOVES: readonly KeyMove[] = Object.freeze([
   { from: 'worktreeRoot', to: 'root' },
   { from: 'worktreeShare', to: 'share' },
@@ -298,6 +289,8 @@ const RETIRED_SETTING_PATHS: readonly string[] = Object.freeze([
   'replayBufferKB',
   'cursorBlink',
   'workflows.maxActionsPerPoll',
+  'remote.doormanUrl',
+  'watcher',
 ]);
 
 function deleteRetiredPath(root: Record<string, unknown>, dottedPath: string): boolean {
@@ -457,10 +450,6 @@ function dropRetiredArena(config: Record<string, unknown>): string | null {
   }
   if (touchedProjectCount === 0) return null;
   return `[config] Removed ${[...removedFields].map((field) => `projects[].${field}`).join(', ')} on ${touchedProjectCount} project(s): Arena has been removed.`;
-}
-
-function moveRenamedKeys(config: Record<string, unknown>): string[] {
-  return [moveWatcherUrlToRemote(config), nestWorktreeKeys(config)].filter((message) => message !== null);
 }
 
 function migrateRemoteEnabled(config: GlimmervoidConfig): string | null {
@@ -681,4 +670,4 @@ function moveCustomAgentsToPack(config: Record<string, unknown>, target: CustomA
   }
 }
 
-export { dropRetiredArena, dropRetiredOpenRouterSetup, moveCustomAgentsToPack, dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunity, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropRetiredTeamReview, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };
+export { dropRetiredArena, dropRetiredOpenRouterSetup, moveCustomAgentsToPack, dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunity, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropRetiredTeamReview, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, nestWorktreeKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };

@@ -27,9 +27,8 @@ import { mergeWorkflowsUpdateOverStored } from '../../core/workflows-core.ts';
 import { listFolders, suggestRepoRoots } from '../../repo-root-suggestions.ts';
 import { resolveFromHome } from '../../core/repo-root-suggestions-core.ts';
 import { createCloneJobs, createRepository, listGithubRepos, removeInterruptedCloneFolders, resolveGithubCredential } from '../../repository-clone.ts';
-import { cloneRootOf, defaultRepoRootOf, githubOwnerOfSource, parseRepositorySource } from '../../core/repository-source-core.ts';
-import type { GithubCredential, RootCheckouts } from '../../core/repository-source-core.ts';
-import { NO_GITHUB_APP_GRANTS } from '../../lanes/core/lane-permissions-core.ts';
+import { cloneRootOf, defaultRepoRootOf } from '../../core/repository-source-core.ts';
+import type { RootCheckouts } from '../../core/repository-source-core.ts';
 import { resolvePackageBin, scriptLaunch } from '../../runtime-paths.ts';
 import { machineSkipsPermissionsByDefault } from '../../session/core/session-registry-core.ts';
 import { buildSettingsPayload as buildSettingsPayloadFrom } from '../../settings-payload.ts';
@@ -209,7 +208,6 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     agentAccounts = null,
     remoteSetup = null,
     mintPhonePairingLink = null,
-    githubAppGrants = NO_GITHUB_APP_GRANTS,
     githubUserCredential = async () => null,
   } = deps;
 
@@ -393,7 +391,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
   }
 
   function currentGithubCredential() {
-    return resolveGithubCredential({ readToken: config.github?.readToken || null, userToken: async () => (await githubUserCredential())?.token ?? null, appTokens: githubAppGrants.tokens() });
+    return resolveGithubCredential({ readToken: config.github?.readToken || null, userToken: async () => (await githubUserCredential())?.token ?? null });
   }
 
   async function handleListFolders(msg: ClientMessageOf<'list-folders'>, ws: ControlSocket): Promise<void> {
@@ -419,18 +417,14 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     replyTo(ws, msg, 'github-repos-listed', { source: credential.kind, repos: listed.repos });
   }
 
-  function cloneTokenOf(credential: GithubCredential, source: string): string | null {
-    if (credential.kind === 'none') return null;
-    if (credential.kind !== 'app') return credential.token;
-    const parsedSource = parseRepositorySource(source);
-    return parsedSource.ok ? githubAppGrants.tokenFor(githubOwnerOfSource(parsedSource)) : null;
-  }
-
   const cloneRootFor = async (): Promise<string> => cloneRootOf(await rootCheckoutsOf(config.repoRoots ?? []), defaultRepoRootOf(os.homedir()));
   const hasSavedCloneRoot = (cloneRoot: string): boolean => (config.repoRoots ?? []).includes(cloneRoot) || Boolean(saveAddedRepoRoots([cloneRoot]));
   const cloneJobs = createCloneJobs({
     cloneRootFor,
-    tokenFor: async (source) => cloneTokenOf(await currentGithubCredential(), source),
+    tokenFor: async () => {
+      const credential = await currentGithubCredential();
+      return credential.kind === 'none' ? null : credential.token;
+    },
     onCloned: (cloneRoot) => { hasSavedCloneRoot(cloneRoot); },
   });
   void removeInterruptedCloneFolders([...new Set([...(config.repoRoots ?? []), defaultRepoRootOf(os.homedir())])]);

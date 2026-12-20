@@ -40,5 +40,11 @@
     "digest": "5563d03be1317436",
     "class": "removal",
     "summary": "the operator asked to delete Team Review; merge-celebration drops its dead callback into the deleted Reviews tab and opens the merged PR URL directly"
+  },
+  {
+    "feature": "radar",
+    "digest": "19e689a11d81259e",
+    "class": "removal",
+    "summary": "the operator asked to delete Glimmervoid Cloud; a Radar lane no longer looks up its repository's GitHub origin to pick a Cloud App grant, and reads GitHub only with the operator's read token"
   }
 ]

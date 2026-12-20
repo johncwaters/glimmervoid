@@ -1,4 +1,3 @@
-import type { GithubAppGrants } from '../lanes/core/lane-permissions-core.ts';
 import type { GithubPrsFrame } from '../../shared/contracts/github-prs.ts';
 import type { WebSocket } from 'ws';
 import type { Session } from '../../session/sessions.ts';
@@ -70,7 +69,6 @@ interface BackendControlDependencies {
   agentSessions: Map<string, Session>;
   markChildWorktreeDiscard: (childId: string) => void;
   sessionWakes: SessionWakesControl;
-  githubAppGrants: GithubAppGrants;
   githubUserCredential: () => Promise<{ token: string } | null>;
   config: GlimmervoidConfig;
   configStore: ConfigStore;
@@ -141,7 +139,6 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     agentSessions: dependencies.agentSessions,
     markChildWorktreeDiscard: dependencies.markChildWorktreeDiscard,
     sessionWakes: dependencies.sessionWakes,
-    githubAppGrants: dependencies.githubAppGrants,
     githubUserCredential: dependencies.githubUserCredential,
     config,
     configStore,

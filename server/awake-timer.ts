@@ -1,4 +1,4 @@
-import { advanceAwakeElapsed } from './core/idle-stop-core.ts';
+import { advanceAwakeElapsed } from './core/idle-restart-core.ts';
 import { clock } from '../shared/clock.ts';
 
 const DEFAULT_TICK_MS = 15000;

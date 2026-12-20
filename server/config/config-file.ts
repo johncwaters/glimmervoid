@@ -15,7 +15,7 @@ import { normalizeLegacyConfigNumbers } from '../../shared/contracts/config-numb
 import { WorktreeFileSettings } from '../../shared/contracts/browser-config.ts';
 import type { GlimmervoidConfig, ConfigValidation, ConfigFileSave, EnvSecrets } from './config-types.ts';
 import { DEFAULT_CONFIG, DEFAULT_CONFIG_BY_KEY } from './config-defaults.ts';
-import { dropRetiredArena, dropRetiredOpenRouterSetup, dropRetiredProjectFlags, dropRetiredSettings, dropRetiredTeamReview, dropRetiredWargamesSeats, dropStudioAndAcpConfig, moveLegacyBranchLinks, moveRenamedKeys, resolveBranchGc } from './config-migrations.ts';
+import { dropRetiredArena, dropRetiredOpenRouterSetup, dropRetiredProjectFlags, dropRetiredSettings, dropRetiredTeamReview, dropRetiredWargamesSeats, dropStudioAndAcpConfig, moveLegacyBranchLinks, nestWorktreeKeys, resolveBranchGc } from './config-migrations.ts';
 import { configSecretsPath, retiredConfigBackupPaths } from '../secrets/core/secret-files-core.ts';
 import { configBackupPathOf } from '../glimmervoid-state.ts';
 import { defaultRepoRootOf } from '../core/repository-source-core.ts';
@@ -120,7 +120,8 @@ function invalidValueFallbackOf(key: string, fallback: unknown): unknown {
 function normalizeConfigFile(candidate: unknown, renamedKeyMessages: string[] = [], retiredWargamesMatchFolders: string[] = []): GlimmervoidConfig {
   if (!isRecord(candidate)) throw new Error('config must be a plain object');
   const draft = normalizeLegacyConfigNumbers(candidate);
-  renamedKeyMessages.push(...moveRenamedKeys(draft));
+  const nestedWorktreeMessage = nestWorktreeKeys(draft);
+  if (nestedWorktreeMessage !== null) renamedKeyMessages.push(nestedWorktreeMessage);
   const retiredMessage = dropRetiredSettings(draft);
   if (retiredMessage !== null) renamedKeyMessages.push(retiredMessage);
   const retiredProjectFlagMessage = dropRetiredProjectFlags(draft);

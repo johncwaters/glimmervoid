@@ -41,8 +41,7 @@ type GithubConnectSection = {
 };
 
 function isConnectOffered(connection: ReadConnection): boolean {
-  if (connection === null || connection === 'reading') return false;
-  return connection.state !== 'unavailable' || connection.reason !== 'no-app';
+  return connection !== null && connection !== 'reading';
 }
 
 function userCodeOf(connection: ReadConnection): string | null {

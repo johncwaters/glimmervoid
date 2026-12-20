@@ -76,7 +76,6 @@ type LaneSpawn = (options: {
   name: string;
   prompt: string;
   cwd: string;
-  repository?: string | null;
   agent?: string;
   extraArgs?: string[];
   model?: string | null;
@@ -100,7 +99,7 @@ interface LaneSpawnOptions {
   allowTools?: readonly string[];
   settingsPermissions?: Record<string, unknown>;
   spawnEnv?: Readonly<Record<string, string>> | null;
-  getLaneAccessConfig?: (repositoryFullName: string | null) => LaneAccessConfig;
+  getLaneAccessConfig?: () => LaneAccessConfig;
   createSession?: (options: SessionOptions) => Session;
   prepareMcp?: typeof prepareLaneMcp;
   accountHomeFor?: ((agentId: string) => SessionAccountHome) | null;
@@ -157,7 +156,7 @@ function createLaneSpawn({
   prepareMcp = prepareLaneMcp, getLaneAccessConfig = () => CLOSED_LANE_ACCESS_CONFIG, accountHomeFor = null,
 }: LaneSpawnOptions): LaneSpawn {
   return async function spawnLaneSession({
-    id, name, prompt, cwd, repository = null, agent = DEFAULT_AGENT_ID, extraArgs = [], model = null, effort = null, signal = null,
+    id, name, prompt, cwd, agent = DEFAULT_AGENT_ID, extraArgs = [], model = null, effort = null, signal = null,
     spawnEnv: callSpawnEnv, settingsPermissions: callPermissions, omitDefaultPostureArgs = false,
   }) {
     const isCodex = agent === CODEX_AGENT_ID;
@@ -177,7 +176,7 @@ function createLaneSpawn({
       const skipPermissions = effectivePermissions?.defaultMode === 'bypassPermissions';
       const grantsUnscopedShell = skipPermissions || extraArgs.includes(UNSCOPED_SHELL_TOOL)
         || (Array.isArray(effectivePermissions?.allow) && effectivePermissions.allow.includes(UNSCOPED_SHELL_TOOL));
-      const { readToken, extraFetchDomains } = getLaneAccessConfig(repository);
+      const { readToken, extraFetchDomains } = getLaneAccessConfig();
       const access = laneAccess({
         agent, readToken: grantsUnscopedShell ? null : readToken, extraFetchDomains, ghConfigDir: laneGhConfigDir,
         inheritedEnv: { ...process.env, ...mergedSpawnEnv },

@@ -538,14 +538,11 @@ test('loadConfigFile returns the startup error for corrupt JSON when requested, 
   }
 });
 
-test('a stored watcher.url moves to remote.doormanUrl on load, and a doormanUrl already set wins', () => {
-  withStore({ projects: [], watcher: { url: 'https://doorman.example' } }, (_store, configPath) => {
+test('a doorman address from a hosted or shared setup is dropped on load, and the rest of the remote block stays', () => {
+  withStore({ projects: [], remote: { publicHost: 'host.example', doormanUrl: 'https://doorman.example' }, watcher: { url: 'https://doorman.example' } }, (_store, configPath) => {
     const stored = readJson(configPath);
     assert.equal(Object.hasOwn(stored, 'watcher'), false);
-    assert.equal(block(stored.remote).doormanUrl, 'https://doorman.example');
-  });
-  withStore({ projects: [], remote: { doormanUrl: 'https://kept.example' }, watcher: { url: 'https://dropped.example' } }, (_store, configPath) => {
-    assert.equal(block(readJson(configPath).remote).doormanUrl, 'https://kept.example');
+    assert.deepEqual(stored.remote, { publicHost: 'host.example' });
   });
 });
 

@@ -95,7 +95,7 @@ Runtime: `express`, `ws`, `node-pty` (a real PTY; needs C++ build tools, VS Buil
 
 `@modelcontextprotocol/server` and `@modelcontextprotocol/node` serve the agent MCP endpoint, the one integration every agent CLI speaks.
 
-`httpxy` forwards the doorman's HTTP and WebSocket traffic to each tenant server, so the doorman owns only routing, the wake hold and its header rule.
+`httpxy` forwards a live preview page's HTTP and WebSocket traffic to the app on its local port (`server/preview-proxy.ts`).
 
 `@mediapipe/tasks-vision` reads hand poses for camera gestures (browser-only, lazy-loaded). It stays pinned at 0.10.35 because 1.0.0 and later send usage reports to Google.
 

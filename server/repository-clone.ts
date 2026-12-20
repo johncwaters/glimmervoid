@@ -12,7 +12,7 @@ import { newRepoNameProblem } from '../shared/new-repository-name.ts';
 import type { InFlightCloneOwner } from './core/clone-jobs-core.ts';
 import { runGh, runGit } from './git/git-exec.ts';
 import { isProcessRunning } from './process-running.ts';
-import { CLONE_SAFETY_ARGS, GITHUB_USER_INSTALLATIONS_PATH, GITHUB_USER_INSTALLATION_IDS_JQ_FILTER, chooseGithubCredential, cloneEnvOf, envOutsideAnyRepository, githubInstallationIdsFromLines, githubReposFromLines, githubReposJqFilter, githubReposPath, githubUserInstallationReposPath, mergedGithubRepos, parseRepositorySource } from './core/repository-source-core.ts';
+import { CLONE_SAFETY_ARGS, GITHUB_INSTALLATION_REPOS_JQ_FILTER, GITHUB_USER_INSTALLATIONS_PATH, GITHUB_USER_INSTALLATION_IDS_JQ_FILTER, GITHUB_USER_REPOS_JQ_FILTER, GITHUB_USER_REPOS_PATH, chooseGithubCredential, cloneEnvOf, envOutsideAnyRepository, githubInstallationIdsFromLines, githubReposFromLines, githubUserInstallationReposPath, mergedGithubRepos, parseRepositorySource } from './core/repository-source-core.ts';
 import type { GithubCredential, GithubRepo, ParsedRepositorySource } from './core/repository-source-core.ts';
 import { parseJsonOrNull } from '../shared/coerce.ts';
 import { removeFolderTree } from './trash-folder.ts';
@@ -302,19 +302,17 @@ async function ghLoginToken(): Promise<string | null> {
   return result.out.trim() || null;
 }
 
-async function resolveGithubCredential({ readToken, userToken, appTokens }: { readToken: string | null; userToken: () => Promise<string | null>; appTokens: readonly string[] }): Promise<GithubCredential> {
+async function resolveGithubCredential({ readToken, userToken }: { readToken: string | null; userToken: () => Promise<string | null> }): Promise<GithubCredential> {
   const loginToken = await ghLoginToken();
   const hasEarlierCredential = loginToken !== null || readToken !== null;
-  return chooseGithubCredential({ ghLoginToken: loginToken, readToken, userToken: hasEarlierCredential ? null : await userToken(), appTokens });
+  return chooseGithubCredential({ ghLoginToken: loginToken, readToken, userToken: hasEarlierCredential ? null : await userToken() });
 }
 
 type RepoListing = { ok: true; repos: GithubRepo[] } | { ok: false; error: string };
 
 async function listGithubRepos(credential: Exclude<GithubCredential, { kind: 'none' }>): Promise<RepoListing> {
   if (credential.kind === 'connection') return listConnectionRepos(credential.token);
-  if (credential.kind !== 'app') return listGithubReposAt(githubReposPath(credential.kind), githubReposJqFilter(credential.kind), credential.token);
-  const installationReposPath = githubReposPath('app');
-  return mergedListings(credential.tokens.map((token) => () => listGithubReposAt(installationReposPath, githubReposJqFilter('app'), token)));
+  return listGithubReposAt(GITHUB_USER_REPOS_PATH, GITHUB_USER_REPOS_JQ_FILTER, credential.token);
 }
 
 async function mergedListings(listings: readonly (() => Promise<RepoListing>)[]): Promise<RepoListing> {
@@ -336,7 +334,7 @@ async function listConnectionRepos(userToken: string): Promise<RepoListing> {
   if (!installations.ok) return couldNotList(installations.err);
   const installationIds = githubInstallationIdsFromLines(installations.out.split('\n').filter(Boolean));
   if (!installationIds) return { ok: false, error: 'GitHub answered the installation list in a shape Glimmervoid does not read' };
-  return mergedListings(installationIds.map((installationId) => () => listGithubReposAt(githubUserInstallationReposPath(installationId), githubReposJqFilter('app'), userToken)));
+  return mergedListings(installationIds.map((installationId) => () => listGithubReposAt(githubUserInstallationReposPath(installationId), GITHUB_INSTALLATION_REPOS_JQ_FILTER, userToken)));
 }
 
 async function listGithubReposAt(apiPath: string, jqFilter: string, token: string): Promise<RepoListing> {

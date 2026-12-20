@@ -15,7 +15,6 @@ import { classifyRequestOrigin, decideOwnerAccess, decideRequestAccess, isPageNa
 import type { RequestTrust } from './core/request-trust.ts';
 import type { PairedDevice, PairingsStore, SeenStore } from './pairings-store.ts';
 import type { TailscaleServeWatch } from './tailscale-serve.ts';
-import type { DevicePairingAnswer } from '../shared/contracts/watcher-link.ts';
 import { escapeMarkup } from '../shared/escape-markup.ts';
 import { clock } from '../shared/clock.ts';
 
@@ -50,7 +49,6 @@ interface RemoteAuth {
   mountPairRoutes(app: Express): void;
   authenticate(req: IncomingMessage): AuthOutcome;
   isDeviceTrusted(deviceId: string): boolean;
-  devicePairingFor(presentedCookieHeader: string | null): DevicePairingAnswer | null;
   mintPhonePairingLink(): PhonePairingOutcome;
   trustOf(req: IncomingMessage): RequestTrust;
   stop(): Promise<void> | null;
@@ -127,14 +125,6 @@ function createRemoteAuth({
 
   function isDeviceTrusted(deviceId: string): boolean {
     return decideDeviceAuth({ record: pairingsStore.findDevice(deviceId), now: now(), maxAgeMs: DEFAULT_DEVICE_MAX_AGE_MS, secretMatches: true }).ok;
-  }
-
-  function devicePairingFor(presentedCookieHeader: string | null): DevicePairingAnswer | null {
-    if (presentedCookieHeader !== null && authenticateCookieHeader(presentedCookieHeader).ok) return { state: 'paired' };
-    const minted = pairingsStore.mintPending({ ttlMs: SIGNED_IN_PAIRING_TTL_MS });
-    if (minted === null) return null;
-    log('[remote] minted a pairing link for a device signed in through Glimmervoid Cloud');
-    return { state: 'minted', path: `/pair/${minted.token}` };
   }
 
   function mintPhonePairingLink(): PhonePairingOutcome {
@@ -244,7 +234,7 @@ function createRemoteAuth({
     return seenStore?.pending ?? null;
   }
 
-  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, devicePairingFor, mintPhonePairingLink, trustOf, stop };
+  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, mintPhonePairingLink, trustOf, stop };
 }
 
 export { createRemoteAuth };

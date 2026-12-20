@@ -4,7 +4,7 @@ import { MAX_BOUND_REPOSITORIES, StoredGithubUser } from '../../shared/contracts
 import type { GithubInstallationBinding, GithubUserRecord } from '../../shared/contracts/github-connection.ts';
 import type { DoormanGithubApp } from '../../shared/contracts/doorman.ts';
 import { openSealed, sealBytes } from '../watcher/core/sealed-box.ts';
-import { areInstallationsStale, boundInstallations, connectionOf, deviceCodeRequestBody, deviceTokenRequestBody, installationsPageOf, isAccessTokenUsable, isRefreshTokenExpired, pendingFromDeviceCode, refreshRequestBody, repositoriesPageOf, slowedIntervalMs, tokenOutcomeOf, userOf } from './github-user-core.ts';
+import { boundInstallations, connectionOf, deviceCodeRequestBody, deviceTokenRequestBody, installationsPageOf, isAccessTokenUsable, isRefreshTokenExpired, pendingFromDeviceCode, refreshRequestBody, repositoriesPageOf, slowedIntervalMs, tokenOutcomeOf, userOf } from './github-user-core.ts';
 import type { PendingDeviceCode, UserTokens } from './github-user-core.ts';
 import type { TenantRecordStore } from './tenant-record-store.ts';
 import { clock } from '../../shared/clock.ts';
@@ -42,7 +42,7 @@ function queuedForTenant<T>(store: TenantRecordStore, slug: string, work: () => 
 
 function createGithubUserLink({ slug, app, store, sealKey, fetchFn = fetch, now = clock.nowMs, log = console, onChange = () => {} }: {
   slug: string;
-  app: () => DoormanGithubApp | null;
+  app: DoormanGithubApp;
   store: TenantRecordStore;
   sealKey: Buffer;
   fetchFn?: typeof fetch;
@@ -56,27 +56,15 @@ function createGithubUserLink({ slug, app, store, sealKey, fetchFn = fetch, now 
   let held: UserAccessGrant | null = null;
   let refreshing: Promise<UserAccessGrant | null> | null = null;
   let isStopped = false;
-  let areInstallationsDoubted = false;
-  let indexedRecord: { userId: number; installationIds: ReadonlySet<number> } | null = null;
-
-  function indexRecord(record: GithubUserRecord | null): void {
-    indexedRecord = record === null ? null : { userId: record.userId, installationIds: new Set(record.installations.map((installation) => installation.installationId)) };
-  }
-
   async function loadRecord(): Promise<LoadedRecord> {
     const stored = await store.read(slug, GITHUB_USER_RECORD_NAME);
-    if (stored === null) {
-      indexRecord(null);
-      return { record: null, generation: null };
-    }
+    if (stored === null) return { record: null, generation: null };
     const opened = openSealed(sealKey, stored.bytes);
     const parsed = opened === null ? null : StoredGithubUser.safeParse(parseJsonOrNull(opened.toString('utf8')));
     if (parsed === null || !parsed.success) {
       log.warn(`[doorman] tenant ${slug} GitHub record does not open under this link secret; treating it as disconnected`);
-      indexRecord(null);
       return { record: null, generation: stored.generation };
     }
-    indexRecord(parsed.data.record);
     return { record: parsed.data.record, generation: stored.generation };
   }
 
@@ -179,14 +167,13 @@ function createGithubUserLink({ slug, app, store, sealKey, fetchFn = fetch, now 
   }
 
   async function refreshNow(): Promise<UserAccessGrant | null> {
-    const currentApp = app();
-    const record = (await loadRecord()).record;
-    if (isStopped || currentApp === null || record === null || record.reconnectReason !== null) return null;
+    const { record } = await loadRecord();
+    if (isStopped || record === null || record.reconnectReason !== null) return null;
     if (isRefreshTokenExpired(record, now())) {
       await markReconnectNeeded('expired', record.refreshToken);
       return null;
     }
-    const outcome = tokenOutcomeOf((await postForm(`${GITHUB_WEB_ORIGIN}${ACCESS_TOKEN_PATH}`, refreshRequestBody(currentApp.clientId, record.refreshToken))).body, now());
+    const outcome = tokenOutcomeOf((await postForm(`${GITHUB_WEB_ORIGIN}${ACCESS_TOKEN_PATH}`, refreshRequestBody(app.clientId, record.refreshToken))).body, now());
     if (outcome.kind === 'refresh-refused') {
       await markReconnectNeeded('revoked', record.refreshToken);
       return null;
@@ -274,10 +261,8 @@ function createGithubUserLink({ slug, app, store, sealKey, fetchFn = fetch, now 
   }
 
   async function connect(): Promise<GithubConnection> {
-    const currentApp = app();
-    if (currentApp === null) return { state: 'unavailable', reason: 'no-app' };
     if (pending !== null && now() < pending.expiresAtMs) return connection();
-    const answer = await postForm(`${GITHUB_WEB_ORIGIN}${DEVICE_CODE_PATH}`, deviceCodeRequestBody(currentApp.clientId));
+    const answer = await postForm(`${GITHUB_WEB_ORIGIN}${DEVICE_CODE_PATH}`, deviceCodeRequestBody(app.clientId));
     if (tokenOutcomeOf(answer.body, now()).kind === 'device-flow-off') {
       appSetupProblem = 'device-flow-off';
       return { state: 'unavailable', reason: 'device-flow-off' };
@@ -286,19 +271,17 @@ function createGithubUserLink({ slug, app, store, sealKey, fetchFn = fetch, now 
     if (code === null) throw new Error(`GitHub issued no device code (HTTP ${answer.status})`);
     appSetupProblem = null;
     pending = code;
-    schedulePoll(currentApp.clientId, code);
+    schedulePoll(app.clientId, code);
     return connection();
   }
 
   async function connection(): Promise<GithubConnection> {
-    const currentApp = app();
-    if (currentApp === null) return { state: 'unavailable', reason: 'no-app' };
     if (appSetupProblem !== null && pending === null) return { state: 'unavailable', reason: appSetupProblem };
     const { record } = await loadRecord();
-    const current = connectionOf({ record, pending, appSlug: currentApp.slug, nowMs: now() });
+    const current = connectionOf({ record, pending, appSlug: app.slug, nowMs: now() });
     if (current.state !== 'needs-install') return current;
     await recheckInstallations();
-    return connectionOf({ record: (await loadRecord()).record, pending, appSlug: currentApp.slug, nowMs: now() });
+    return connectionOf({ record: (await loadRecord()).record, pending, appSlug: app.slug, nowMs: now() });
   }
 
   async function recheckInstallations(): Promise<void> {
@@ -322,75 +305,13 @@ function createGithubUserLink({ slug, app, store, sealKey, fetchFn = fetch, now 
     return connection();
   }
 
-  async function bindings(): Promise<GithubInstallationBinding[]> {
-    const { record } = await loadRecord();
-    if (record === null || record.reconnectReason !== null) return [];
-    if (!areInstallationsDoubted && !areInstallationsStale(record, now())) return record.installations;
-    const access = await freshAccessToken().catch((refreshError: unknown) => {
-      log.warn(`[doorman] tenant ${slug} kept stale GitHub installations: ${errorMessage(refreshError)}`);
-      return null;
-    });
-    const refreshed = (await loadRecord()).record;
-    const isRereadDue = refreshed !== null && (areInstallationsDoubted || areInstallationsStale(refreshed, now()));
-    if (access !== null && isRereadDue) await rereadInstallations(access.token);
-    const reloaded = (await loadRecord()).record;
-    return reloaded === null || reloaded.reconnectReason !== null ? [] : reloaded.installations;
-  }
-
-  async function rereadInstallations(accessToken: string): Promise<'changed' | 'unchanged' | 'failed'> {
-    areInstallationsDoubted = false;
-    const freshBindings = await readBindings(accessToken).catch((readError: unknown) => {
-      areInstallationsDoubted = true;
-      log.warn(`[doorman] tenant ${slug} could not reread its GitHub installations: ${errorMessage(readError)}`);
-      return null;
-    });
-    if (freshBindings === null) return 'failed';
-    let installationsBefore: string | null = null;
-    await replaceRecord((current) => {
-      if (current === null) return undefined;
-      installationsBefore = JSON.stringify(current.installations);
-      return { ...current, installations: freshBindings, installationsReadAtMs: now() };
-    });
-    return installationsBefore !== null && installationsBefore !== JSON.stringify(freshBindings) ? 'changed' : 'unchanged';
-  }
-
-  function doubtInstallations(): void {
-    areInstallationsDoubted = true;
-  }
-
-  function isAboutThisTenant(installationId: number | null, senderUserId: number | null): boolean {
-    if (indexedRecord === null) return false;
-    if (senderUserId !== null && senderUserId === indexedRecord.userId) return true;
-    return installationId !== null && indexedRecord.installationIds.has(installationId);
-  }
-
-  async function installationChanged(installationId: number, senderUserId: number | null): Promise<void> {
-    if (isStopped || !isAboutThisTenant(installationId, senderUserId)) return;
-    areInstallationsDoubted = true;
-    const access = await freshAccessToken();
-    if (access === null) return;
-    const reread = await rereadInstallations(access.token);
-    if (reread === 'failed') throw new Error(`tenant ${slug} could not reread its GitHub installations`);
-    if (reread === 'changed') onChange();
-  }
-
-  async function authorizationRevoked(senderUserId: number): Promise<void> {
-    if (isStopped || !isAboutThisTenant(null, senderUserId)) return;
-    const { record } = await loadRecord();
-    if (record === null || record.userId !== senderUserId || record.reconnectReason !== null) return;
-    await exclusively(() => markReconnectNeeded('revoked', record.refreshToken));
-  }
-
   function stop(): void {
     isStopped = true;
     pending = null;
     stopPolling();
   }
 
-  return { connect, connection, disconnect, bindings, userAccessGrant: freshAccessToken, installationChanged, authorizationRevoked, doubtInstallations, stop };
+  return { connect, connection, disconnect, userAccessGrant: freshAccessToken, stop };
 }
 
-type GithubUserLink = ReturnType<typeof createGithubUserLink>;
-
 export { createGithubUserLink };
-export type { GithubUserLink, UserAccessGrant };

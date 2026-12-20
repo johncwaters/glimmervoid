@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import type http from 'node:http';
 import { nextBackoffMs } from '../../shared/backoff.ts';
-import { ALARMS_FEATURE, CREDENTIALS_PATH, GITHUB_CONNECT_PATH, GITHUB_CONNECTION_PATH, GITHUB_DISCONNECT_PATH, GITHUB_TOKEN_PATH, DEVICE_PAIRING_PATH, DevicePairingRequest, GithubConnectionAnswer, GithubTokenAnswer, HOST_STOP_PATH, HostStopAnswer, isGraphqlProbe, MAX_ALARMS, MAX_LINK_BODY_BYTES, Nudge, NUDGES_PATH, OWNER_LINK_PATH, OwnerLinkRequest, PROBE_SET_PATH, STATUS_PATH, WATCHER_FEATURES_HEADER, WatcherStatus } from '../../shared/contracts/watcher-link.ts';
-import type { Alarm, DevicePairingAnswer, GithubTokenGrant, GithubUserGrant, HostStopOutcome, Probe, ProbeFailure, ProbeSet, WatcherCredentials } from '../../shared/contracts/watcher-link.ts';
+import { ALARMS_FEATURE, CREDENTIALS_PATH, GITHUB_CONNECT_PATH, GITHUB_CONNECTION_PATH, GITHUB_DISCONNECT_PATH, GITHUB_TOKEN_PATH, GithubConnectionAnswer, GithubTokenAnswer, MAX_ALARMS, MAX_LINK_BODY_BYTES, Nudge, NUDGES_PATH, PROBE_SET_PATH, STATUS_PATH, WATCHER_FEATURES_HEADER, WatcherStatus } from '../../shared/contracts/watcher-link.ts';
+import type { Alarm, GithubUserGrant, Probe, ProbeFailure, ProbeSet, WatcherCredentials } from '../../shared/contracts/watcher-link.ts';
 import type { Telemetry } from '../../server/telemetry.ts';
 import type { WatcherRollup } from '../../shared/contracts/telemetry.ts';
 import type { GithubConnection, GithubConnectionAction } from '../../shared/contracts/watcher-link.ts';
@@ -27,7 +27,6 @@ interface AlarmSource {
 }
 
 type FetchFn = typeof fetch;
-type HostStopRequestOutcome = HostStopOutcome | 'failed';
 
 const MISSING_CREDENTIAL_NAMES = { github: 'GitHub read token', posthog: 'PostHog read connection' } as const;
 
@@ -46,20 +45,9 @@ const GITHUB_CONNECTION_CALLS: Record<GithubConnectionAction, { method: 'GET' | 
 };
 const DELIVERY_RETRY_BASE_MS = 1_000;
 const DELIVERY_RETRY_MAX_MS = 60_000;
-const GITHUB_TOKEN_CHECK_MS = 5 * 60_000;
-const GITHUB_TOKEN_MIN_LIFE_MS = 45 * 60_000;
 const GITHUB_USER_TOKEN_MIN_LIFE_MS = 3 * 60_000;
-type GithubTokenState = { kind: 'unasked' } | { kind: 'no-app'; answeredAtMs: number } | { kind: 'minting'; grants: readonly GithubTokenGrant[] };
-
-const NO_GITHUB_APP_RECHECK_MS = 60 * 60_000;
 const GITHUB_TOKEN_RETRY_BASE_MS = 5_000;
-const GITHUB_TOKEN_RETRY_MAX_MS = GITHUB_TOKEN_CHECK_MS;
-
-function retryAfterMsOf(headerValue: string | null): number {
-  const seconds = Number(headerValue ?? '');
-  if (!headerValue || !Number.isFinite(seconds) || seconds <= 0) return 0;
-  return Math.min(seconds * 1000, NO_GITHUB_APP_RECHECK_MS);
-}
+const GITHUB_TOKEN_RETRY_MAX_MS = 5 * 60_000;
 
 function requestOf(probe: Probe): string {
   return JSON.stringify([probe.method, probe.url, probe.body, probe.credential, probe.answerField ?? null]);
@@ -101,7 +89,7 @@ function readLimitedBody(request: http.IncomingMessage): Promise<string | null> 
   });
 }
 
-function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clock.nowMs, startWatcher, log = console, telemetry = null, onGithubAppTokenChange = () => {} }: {
+function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clock.nowMs, startWatcher, log = console, telemetry = null, onGithubConnectionChange = () => {} }: {
   credentials: () => WatcherCredentials;
   linkSecret: Buffer;
   fetchFn?: FetchFn;
@@ -109,7 +97,7 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
   startWatcher: WatcherStarter;
   log?: Pick<Console, 'log' | 'warn'>;
   telemetry?: Pick<Telemetry, 'capture'> | null;
-  onGithubAppTokenChange?: () => void;
+  onGithubConnectionChange?: () => void;
 }) {
   const nudgeKey = directionKey(linkSecret, 'watcher-to-server');
   const commandKey = directionKey(linkSecret, 'server-to-watcher');
@@ -135,38 +123,11 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
   let watcherStartCount = 0;
   let statusReadCount = 0;
   let supervisor: ReturnType<WatcherStarter> | null = null;
-  let githubTokenState: GithubTokenState = { kind: 'unasked' };
-  let githubTokenRequest: Promise<void> | null = null;
-  let announcedGithubAppAccounts = '';
-  let announcedUnwatchedProbeIds = '';
-  let githubTokenTimer: NodeJS.Timeout | null = null;
   let githubUserGrant: GithubUserGrant | null = null;
-  let connectedGithubAccounts = '';
   let githubUserRequest: Promise<void> | null = null;
   let githubTokenFailureCount = 0;
   let githubTokenRetryNotBeforeMs = 0;
-
-  function hasCredentialFor(credential: Probe['credential'], heldCredentials: WatcherCredentials): boolean {
-    return heldCredentials[credential] !== null || (credential === 'github' && githubTokenState.kind === 'minting');
-  }
-
-  function liveGithubAppGrants(): readonly GithubTokenGrant[] {
-    if (githubTokenState.kind !== 'minting') return [];
-    return githubTokenState.grants.filter((grant) => now() < grant.expiresAtMs);
-  }
-
-  function githubAppTokenFor(owner: string | null): string | null {
-    if (owner === null) return null;
-    return liveGithubAppGrants().find((grant) => grant.accountLogin.toLowerCase() === owner.toLowerCase())?.token ?? null;
-  }
-
-  function githubAppTokens(): readonly string[] {
-    return liveGithubAppGrants().map((grant) => grant.token);
-  }
-
-  function hasGithubAppGrants(): boolean {
-    return liveGithubAppGrants().length > 0;
-  }
+  let connectedGithubAccounts = '';
 
   function freshGithubUserGrant(): GithubUserGrant | null {
     return isFreshUserGrant(githubUserGrant) ? githubUserGrant : null;
@@ -177,21 +138,18 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
     if (!isStillVouched) githubUserGrant = null;
   }
 
-  function askForGithubTokenOnNewAccounts(connection: GithubConnection): void {
+  function releaseTokenHoldOnNewAccounts(connection: GithubConnection): void {
     const accounts = connection.state === 'connected' ? connection.accounts.join(',') : '';
     if (accounts === connectedGithubAccounts) return;
     connectedGithubAccounts = accounts;
-    if (accounts === '') return;
-    releaseGithubTokenHold();
-    if (githubTokenState.kind === 'no-app') githubTokenState = { kind: 'unasked' };
-    void checkGithubToken();
+    if (accounts !== '') releaseGithubTokenHold();
   }
 
   async function githubUserCredential(): Promise<GithubUserGrant | null> {
     const heldGrant = freshGithubUserGrant();
     if (heldGrant !== null || watcherUrl === null) return heldGrant;
     githubUserRequest ??= requestGithubToken().then((answer) => {
-      if (answer !== null) adoptGithubTokenAnswer(answer);
+      if (answer !== null) githubUserGrant = answer.user;
     }).finally(() => {
       githubUserRequest = null;
     });
@@ -203,7 +161,7 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
     const isLinked = watcherUrl !== null && deliveredProbeSet !== null && deliveredCredentialsDigest !== null;
     const currentCredentials = credentials();
     for (const source of sourcesByLaneId.values()) {
-      const hasCredential = hasCredentialFor(source.credential, currentCredentials);
+      const hasCredential = currentCredentials[source.credential] !== null;
       const deliveredProbes = isLinked && hasCredential ? deliveredProbeSet?.probes.filter((probe) => probe.laneId === source.laneId) ?? [] : [];
       const coveredProbes = deliveredProbes.filter((probe) => !failureByProbeId.has(probe.id));
       const coverageDigest = JSON.stringify(coveredProbes.map((probe) => [probe.id, requestOf(probe)]));
@@ -220,7 +178,7 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
     const isLinked = watcherUrl !== null && deliveredProbeSet !== null && deliveredCredentialsDigest !== null;
     const currentCredentials = credentials();
     for (const source of sourcesByLaneId.values()) {
-      const hasCredential = hasCredentialFor(source.credential, currentCredentials);
+      const hasCredential = currentCredentials[source.credential] !== null;
       const failingProbe = !isLinked || !hasCredential ? undefined : deliveredProbeSet?.probes.find((probe) => probe.laneId === source.laneId && failureByProbeId.has(probe.id));
       const failure = failingProbe === undefined ? undefined : failureByProbeId.get(failingProbe.id);
       const problem = failingProbe === undefined || failure === undefined ? null : watcherProblemOf(failingProbe, failure);
@@ -243,7 +201,7 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
 
   function logMissingCredentialsOnce(heldCredentials: WatcherCredentials): void {
     for (const credential of ['github', 'posthog'] as const) {
-      if (hasCredentialFor(credential, heldCredentials)) {
+      if (heldCredentials[credential] !== null) {
         loggedMissingCredentials.delete(credential);
         continue;
       }
@@ -254,23 +212,9 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
     }
   }
 
-  function isReadableWith(probe: Probe, heldCredentials: WatcherCredentials): boolean {
-    return probe.credential !== 'github' || heldCredentials.github !== null || isGraphqlProbe(probe);
-  }
-
-  function logUnwatchedProbesOnce(unwatchedProbes: readonly Probe[]): void {
-    const unwatchedProbeIds = unwatchedProbes.map((probe) => probe.id).join(', ');
-    if (unwatchedProbeIds === announcedUnwatchedProbeIds) return;
-    announcedUnwatchedProbeIds = unwatchedProbeIds;
-    if (unwatchedProbeIds === '') return;
-    log.log(`[watcher] ${unwatchedProbeIds} is not watched: a GitHub App grant reads only GraphQL`);
-  }
-
   function compileProbeSet(heldCredentials: WatcherCredentials): ProbeSet {
     logMissingCredentialsOnce(heldCredentials);
-    const credentialedProbes = [...sourcesByLaneId.values()].filter((source) => hasCredentialFor(source.credential, heldCredentials)).flatMap((source) => source.probes());
-    const probes = credentialedProbes.filter((probe) => isReadableWith(probe, heldCredentials));
-    logUnwatchedProbesOnce(credentialedProbes.filter((probe) => !probes.includes(probe)));
+    const probes = [...sourcesByLaneId.values()].filter((source) => heldCredentials[source.credential] !== null).flatMap((source) => source.probes());
     const alarms = doesWatcherTakeAlarms ? dueAlarms().map(leadAlarm) : [];
     const revision = revisionOf(probes, alarms);
     return alarms.length === 0 ? { revision, probes } : { revision, probes, alarms };
@@ -305,51 +249,13 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
     return soonestAlarmsOf([...alarmSources].map((source) => source.alarms()));
   }
 
-  function nextAlarmDueAt(): number | null {
-    const soonestAlarm = dueAlarms()[0];
-    return soonestAlarm === undefined ? null : Date.parse(soonestAlarm.at);
-  }
-
   function recheckAlarmSources(): void {
     for (const source of alarmSources) source.onAlarm();
   }
 
-  async function isCurrentProbeSetDelivered(): Promise<boolean> {
-    await deliver();
-    if (compileProbeSet(credentials()).revision === deliveredProbeSet?.revision) return true;
-    await deliver();
-    return compileProbeSet(credentials()).revision === deliveredProbeSet?.revision;
-  }
-
-  async function requestHostStop(): Promise<HostStopRequestOutcome> {
-    if (watcherUrl === null) return 'failed';
-    if (!await isCurrentProbeSetDelivered()) {
-      log.warn('[watcher] the watcher does not hold this server\'s current probe set and alarms yet, so this host stays up');
-      return 'failed';
-    }
-    try {
-      const response = await fetchFn(new URL(HOST_STOP_PATH, watcherUrl), {
-        method: 'POST',
-        headers: signedHeaders(commandKey, { method: 'POST', path: HOST_STOP_PATH, body: '' }, now()),
-        signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        log.warn(`[watcher] ${HOST_STOP_PATH} answered ${response.status}`);
-        return 'failed';
-      }
-      const answer = HostStopAnswer.safeParse(await response.json());
-      return answer.success ? answer.data.outcome : 'failed';
-    } catch (stopError) {
-      log.warn(`[watcher] could not ask the doorman to stop this host: ${(stopError as Error).message}`);
-      return 'failed';
-    }
-  }
-
-  function holdGithubTokenRequests(retryAfterMs: number): void {
+  function holdGithubTokenRequests(): void {
     githubTokenFailureCount += 1;
-    const backoffMs = nextBackoffMs({ attempt: githubTokenFailureCount, baseMs: GITHUB_TOKEN_RETRY_BASE_MS, maxMs: GITHUB_TOKEN_RETRY_MAX_MS, jitter: 'half' });
-    githubTokenRetryNotBeforeMs = now() + Math.max(backoffMs, retryAfterMs);
+    githubTokenRetryNotBeforeMs = now() + nextBackoffMs({ attempt: githubTokenFailureCount, baseMs: GITHUB_TOKEN_RETRY_BASE_MS, maxMs: GITHUB_TOKEN_RETRY_MAX_MS, jitter: 'half' });
   }
 
   function releaseGithubTokenHold(): void {
@@ -372,61 +278,26 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
       if (!response.ok) {
         await response.body?.cancel();
         log.warn(`[watcher] ${GITHUB_TOKEN_PATH} answered ${response.status}`);
-        holdGithubTokenRequests(retryAfterMsOf(response.headers.get('retry-after')));
+        holdGithubTokenRequests();
         return null;
       }
       const answer = GithubTokenAnswer.safeParse(await response.json());
       if (!answer.success) {
         log.warn(`[watcher] the doorman answered ${GITHUB_TOKEN_PATH} in a shape this server does not read; run the same Glimmervoid version on both`);
-        holdGithubTokenRequests(0);
+        holdGithubTokenRequests();
         return null;
       }
       if (!isFreshUserGrant(answer.data.user)) {
-        holdGithubTokenRequests(0);
+        holdGithubTokenRequests();
         return answer.data;
       }
       releaseGithubTokenHold();
       return answer.data;
     } catch (tokenError) {
       log.warn(`[watcher] could not ask the doorman for a GitHub token: ${(tokenError as Error).message}`);
-      holdGithubTokenRequests(0);
+      holdGithubTokenRequests();
       return null;
     }
-  }
-
-  function isGithubTokenDue(): boolean {
-    if (githubTokenState.kind === 'no-app') return now() - githubTokenState.answeredAtMs >= NO_GITHUB_APP_RECHECK_MS;
-    return githubTokenState.kind === 'unasked' || Math.min(...githubTokenState.grants.map((grant) => grant.expiresAtMs)) - now() < GITHUB_TOKEN_MIN_LIFE_MS;
-  }
-
-  function adoptGithubTokenAnswer(answer: GithubTokenAnswer): void {
-    const previousKind = githubTokenState.kind;
-    githubUserGrant = answer.user;
-    githubTokenState = answer.grants.length === 0 ? { kind: 'no-app', answeredAtMs: now() } : { kind: 'minting', grants: answer.grants };
-    if ((previousKind === 'minting') === (githubTokenState.kind === 'minting')) return;
-    log.log(`[watcher] the doorman ${githubTokenState.kind === 'minting' ? 'mints' : 'has no'} GitHub App tokens for this server`);
-    updateCoverage();
-    probesMayHaveChanged();
-  }
-
-  function announceGithubAppTokenChange(): void {
-    const currentGithubAppAccounts = liveGithubAppGrants().map((grant) => grant.accountLogin.toLowerCase()).sort().join(' ');
-    if (currentGithubAppAccounts === announcedGithubAppAccounts) return;
-    announcedGithubAppAccounts = currentGithubAppAccounts;
-    onGithubAppTokenChange();
-  }
-
-  async function checkGithubToken({ isForced = false }: { isForced?: boolean } = {}): Promise<void> {
-    if (githubTokenRequest !== null || watcherUrl === null || credentials().github !== null || (!isForced && !isGithubTokenDue())) return announceGithubAppTokenChange();
-    githubTokenRequest = requestGithubToken().then((answer) => {
-      if (answer !== null) adoptGithubTokenAnswer(answer);
-    });
-    try {
-      await githubTokenRequest;
-    } finally {
-      githubTokenRequest = null;
-    }
-    announceGithubAppTokenChange();
   }
 
   async function readWatcherStatus(): Promise<WatcherStatus | null> {
@@ -470,7 +341,7 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
       const answer = GithubConnectionAnswer.safeParse(await response.json());
       if (answer.success) {
         forgetGithubUserGrantUnlessHeldBy(answer.data.connection);
-        askForGithubTokenOnNewAccounts(answer.data.connection);
+        releaseTokenHoldOnNewAccounts(answer.data.connection);
         return answer.data.connection;
       }
       log.warn(`[watcher] ${path} answered an unreadable connection: ${answer.error.message}`);
@@ -593,9 +464,8 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
   function githubConnectionChanged(): void {
     log.log('[watcher] the doorman says this server\'s GitHub connection changed');
     githubUserGrant = null;
-    connectedGithubAccounts = '';
     releaseGithubTokenHold();
-    void checkGithubToken({ isForced: true });
+    onGithubConnectionChange();
   }
 
   function handleNudge(nudge: Nudge): void {
@@ -645,29 +515,6 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
     return replyJson(response, 200);
   }
 
-  async function replyToDevicePairing(request: http.IncomingMessage, response: http.ServerResponse, devicePairingFor: (presentedCookieHeader: string | null) => DevicePairingAnswer | null): Promise<void> {
-    const signed = await signedBodyOf(request, DEVICE_PAIRING_PATH);
-    if ('refusedWith' in signed) return replyJson(response, signed.refusedWith);
-    const pairingRequest = DevicePairingRequest.safeParse(parseJsonOrNull(signed.body));
-    if (!pairingRequest.success) return replyJson(response, 400);
-    const answer = devicePairingFor(pairingRequest.data.presentedCookieHeader);
-    if (answer === null) return replyJson(response, 503);
-    return replyJson(response, 200, answer);
-  }
-
-  async function replyToOwnerLink(request: http.IncomingMessage, response: http.ServerResponse, linkOwner: (workosUserId: string) => void): Promise<void> {
-    const signed = await signedBodyOf(request, OWNER_LINK_PATH);
-    if ('refusedWith' in signed) return replyJson(response, signed.refusedWith);
-    const ownerLinkRequest = OwnerLinkRequest.safeParse(parseJsonOrNull(signed.body));
-    if (!ownerLinkRequest.success) return replyJson(response, 400);
-    linkOwner(ownerLinkRequest.data.workosUserId);
-    return replyJson(response, 200);
-  }
-
-  function answerOwnerLinkRequest(request: http.IncomingMessage, response: http.ServerResponse, linkOwner: (workosUserId: string) => void): void {
-    answerSignedRequest(replyToOwnerLink(request, response, linkOwner), response);
-  }
-
   function answerSignedRequest(reply: Promise<void>, response: http.ServerResponse): void {
     reply.catch((answerError: unknown) => {
       log.warn(`[watcher] signed link request failed: ${(answerError as Error).message}`);
@@ -677,10 +524,6 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
 
   function answerNudgeRequest(request: http.IncomingMessage, response: http.ServerResponse): void {
     answerSignedRequest(replyToNudge(request, response), response);
-  }
-
-  function answerDevicePairingRequest(request: http.IncomingMessage, response: http.ServerResponse, devicePairingFor: (presentedCookieHeader: string | null) => DevicePairingAnswer | null): void {
-    answerSignedRequest(replyToDevicePairing(request, response, devicePairingFor), response);
   }
 
   function watcherEnded(): void {
@@ -707,21 +550,17 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
         if (isNewLink) releaseGithubTokenHold();
         if (isNewLink) for (const listener of linkedListeners) listener();
         void deliver();
-        void checkGithubToken();
       },
       onEnded: watcherEnded,
       log,
     });
     supervisor.start();
-    githubTokenTimer = setInterval(() => void checkGithubToken(), GITHUB_TOKEN_CHECK_MS);
-    githubTokenTimer.unref();
   }
 
   function stop(): void {
     supervisor?.stop();
     if (deliveryTimer !== null) clearTimeout(deliveryTimer);
     if (recompileTimer !== null) clearTimeout(recompileTimer);
-    if (githubTokenTimer !== null) clearInterval(githubTokenTimer);
   }
 
   function registerProbeSource(source: ProbeSource): void {
@@ -742,10 +581,10 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
     probesMayHaveChanged();
   }
 
-  return { start, stop, registerProbeSource, registerAlarmSource, probesMayHaveChanged, credentialsMayHaveChanged: () => void deliver(), takeRollup, answerNudgeRequest, answerDevicePairingRequest, answerOwnerLinkRequest, requestHostStop, nextAlarmDueAt, githubAppTokenFor, githubAppTokens, hasGithubAppGrants, githubUserCredential, githubConnection, whenLinked, hostWoke };
+  return { start, stop, registerProbeSource, registerAlarmSource, probesMayHaveChanged, credentialsMayHaveChanged: () => void deliver(), takeRollup, answerNudgeRequest, githubUserCredential, githubConnection, whenLinked, hostWoke };
 }
 
 type WatcherLink = ReturnType<typeof createWatcherLink>;
 
 export { createWatcherLink };
-export type { HostStopRequestOutcome, ProbeSource, WatcherLink };
+export type { ProbeSource, WatcherLink };

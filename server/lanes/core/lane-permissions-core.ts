@@ -90,20 +90,8 @@ interface LaneAccessConfig {
 
 const CLOSED_LANE_ACCESS_CONFIG: LaneAccessConfig = Object.freeze({ readToken: null, extraFetchDomains: Object.freeze([]) });
 
-type GithubAppGrants = { tokenFor(owner: string | null): string | null; tokens(): readonly string[]; hasAny(): boolean };
-
-const NO_GITHUB_APP_GRANTS: GithubAppGrants = Object.freeze({ tokenFor: () => null, tokens: () => [], hasAny: () => false });
-
-function ownerOfRepository(repositoryFullName: string | null): string | null {
-  return repositoryFullName?.split('/')[0] || null;
-}
-
-function laneAccessConfigFor(config: { github?: { readToken?: string } | null; lanes?: { fetchDomains?: readonly string[] } | null }, githubAppGrants: GithubAppGrants, repositoryFullName: string | null): LaneAccessConfig {
-  return laneAccessConfigOf(config, githubAppGrants.tokenFor(ownerOfRepository(repositoryFullName)));
-}
-
-function laneAccessConfigOf(config: { github?: { readToken?: string } | null; lanes?: { fetchDomains?: readonly string[] } | null }, githubAppToken: string | null): LaneAccessConfig {
-  return { readToken: config.github?.readToken || githubAppToken || null, extraFetchDomains: config.lanes?.fetchDomains ?? [] };
+function laneAccessConfigOf(config: { github?: { readToken?: string } | null; lanes?: { fetchDomains?: readonly string[] } | null }): LaneAccessConfig {
+  return { readToken: config.github?.readToken || null, extraFetchDomains: config.lanes?.fetchDomains ?? [] };
 }
 
 function laneAccess({ agent, readToken, extraFetchDomains, ghConfigDir, inheritedEnv }: LaneAccessInput): LaneAccess {
@@ -212,8 +200,8 @@ function withLaneAccessRules(permissions: Record<string, unknown>, access: Pick<
 }
 
 export {
-  ACCEPT_EDITS_MODE, CLOSED_LANE_ACCESS_CONFIG, LANE_CONFIG_EDIT_DENY_RULES, NO_GITHUB_APP_GRANTS, buildLanePermissions,
-  codexLaneMcpPosture, codexMcpServers, findPosthogServer, laneAccess, laneAccessConfigFor, laneAccessConfigOf, laneAccessEnvBlocker, laneMcpConfig, laneMcpPosture,
+  ACCEPT_EDITS_MODE, CLOSED_LANE_ACCESS_CONFIG, LANE_CONFIG_EDIT_DENY_RULES, buildLanePermissions,
+  codexLaneMcpPosture, codexMcpServers, findPosthogServer, laneAccess, laneAccessConfigOf, laneAccessEnvBlocker, laneMcpConfig, laneMcpPosture,
   withAllowRules, withLaneAccessRules,
 };
-export type { GithubAppGrants, LaneAccess, LaneAccessConfig, LaneMcpPosture };
+export type { LaneAccess, LaneAccessConfig, LaneMcpPosture };

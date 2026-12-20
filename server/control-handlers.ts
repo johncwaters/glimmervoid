@@ -1,5 +1,4 @@
 import type { StartPicksStore } from './start-picks-store.ts';
-import type { GithubAppGrants } from './lanes/core/lane-permissions-core.ts';
 import type { ReadGithubIssue } from './github/github-issue-reader.ts';
 import type { PackSources } from './packs/pack-sources.ts';
 import type fs from 'node:fs';
@@ -96,7 +95,6 @@ interface ControlHandlerDeps {
   sessionReview?: Pick<SessionReviewWiring, 'latest' | 'run'> | null;
   markChildWorktreeDiscard?: ((childId: string) => void) | null;
   sessionWakes?: SessionWakesControl | null;
-  githubAppGrants?: GithubAppGrants;
   githubUserCredential?: () => Promise<{ token: string } | null>;
 
   makeSession?: (project: ProjectEntry, config: GlimmervoidConfig) => Session;

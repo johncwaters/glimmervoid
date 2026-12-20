@@ -39,7 +39,7 @@ Commands:
   pair                Mint a single-use pairing link for a remote device
   pair --list         List paired devices
   pair --revoke <id>  Revoke a paired device
-  doorman             Run the doorman, which forwards each tenant's traffic, wakes its server and hosts its watcher
+  doorman             Run the doorman, which hosts this server's watcher; the server starts it by itself
 
 Inside a Glimmervoid session:
 ${agentCommandHelpLines().join('\n')}
@@ -138,7 +138,7 @@ const OWNED_COMMAND_RUNNERS: Record<OwnedCommandName, OwnedCommandRunner> = {
   },
   doorman: async ({ values }) => {
     const { runDoormanCli } = await import('../cloud/doorman/doorman.ts');
-    return runDoormanCli({ tablePath: typeof values.tenants === 'string' ? values.tenants : null, stateUrl: typeof values.state === 'string' ? values.state : null, rawPort: typeof values.port === 'string' ? values.port : null });
+    return runDoormanCli({ tablePath: typeof values.tenants === 'string' ? values.tenants : null, rawPort: typeof values.port === 'string' ? values.port : null });
   },
   'ssh-sign': async ({ rawArgs }) => {
     const { runSshSignCli } = await import('../server/ssh-sign-cli.ts');

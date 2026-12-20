@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- **Glimmervoid Cloud.** The hosted version has closed, and Glimmervoid is again only the app that runs on your own machine. Settings > Privacy no longer offers to link an install to a Cloud account, and the website no longer has a sign-in, a waitlist, terms or a refund policy. The `GLIMMERVOID_MANAGED_BY` variable, which let a hosting service pin the version, is ignored.
+- **Glimmervoid Cloud.** The hosted version has closed, and Glimmervoid is again only the app that runs on your own machine. Settings > Privacy no longer offers to link an install to a Cloud account, and the website no longer has a sign-in, a waitlist, terms or a refund policy. The `GLIMMERVOID_MANAGED_BY` variable, which let a hosting service pin the version, is ignored. The server no longer asks a hosting service to stop its machine when nobody is there, `glimmervoid doorman` no longer takes `--state` and only runs this server's watcher, and telemetry no longer carries a Cloud account id.
+- **`remote.doormanUrl` removed.** The server always starts its own doorman on this machine, so the setting (and the older `watcher` block) is dropped from `config.json` on load, with a message that says so. Connect GitHub, lane access through `github.readToken`, remote access and phone pairing work as before.
 
 ### Fixed
 

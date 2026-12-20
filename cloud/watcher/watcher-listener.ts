@@ -1,24 +1,17 @@
 import http from 'node:http';
 import { createRecentRequestIds, signedRequestFromHeaders, verifyRequest } from '../link/core/link-signing-core.ts';
-import { ALARMS_FEATURE, CREDENTIALS_PATH, GITHUB_CONNECT_PATH, GITHUB_CONNECTION_PATH, GITHUB_DISCONNECT_PATH, GITHUB_TOKEN_PATH, HEALTH_PATH, HOST_STOP_PATH, MAX_LINK_BODY_BYTES, PROBE_SET_PATH, ProbeSet, STATUS_PATH, WATCHER_FEATURES_HEADER, WatcherCredentials } from '../../shared/contracts/watcher-link.ts';
-import type { GithubConnection, GithubTokenAnswer, HostStopOutcome } from '../../shared/contracts/watcher-link.ts';
+import { ALARMS_FEATURE, CREDENTIALS_PATH, GITHUB_CONNECT_PATH, GITHUB_CONNECTION_PATH, GITHUB_DISCONNECT_PATH, GITHUB_TOKEN_PATH, HEALTH_PATH, MAX_LINK_BODY_BYTES, PROBE_SET_PATH, ProbeSet, STATUS_PATH, WATCHER_FEATURES_HEADER, WatcherCredentials } from '../../shared/contracts/watcher-link.ts';
+import type { GithubConnection, GithubTokenAnswer } from '../../shared/contracts/watcher-link.ts';
 import type { ProbeRunner } from './probe-runner.ts';
 import { clock } from '../../shared/clock.ts';
 
 const LOOPBACK_HOST = '127.0.0.1';
-const NO_GITHUB_APP: GithubConnection = Object.freeze({ state: 'unavailable', reason: 'no-app' });
 
 type GithubConnectionControl = {
   connect(): Promise<GithubConnection>;
   connection(): Promise<GithubConnection>;
   disconnect(): Promise<GithubConnection>;
 };
-
-const NO_GITHUB_CONNECTION_CONTROL: GithubConnectionControl = Object.freeze({
-  connect: async () => NO_GITHUB_APP,
-  connection: async () => NO_GITHUB_APP,
-  disconnect: async () => NO_GITHUB_APP,
-});
 
 function readBody(request: http.IncomingMessage): Promise<string | null> {
   return new Promise((resolve, reject) => {
@@ -51,17 +44,15 @@ function answer(response: http.ServerResponse, status: number, payload: unknown)
   response.end(JSON.stringify(payload));
 }
 
-function createWatcherListener({ runner, signingKey, stopHost = async () => 'no-adapter', mintGithubToken = async () => ({ grants: [], user: null }), githubConnection = () => NO_GITHUB_CONNECTION_CONTROL, now = clock.nowMs, log = console }: {
+function createWatcherListener({ runner, signingKey, githubToken, githubConnection, now = clock.nowMs, log = console }: {
   runner: Pick<ProbeRunner, 'applyProbeSet' | 'applyCredentials' | 'status'>;
   signingKey: Buffer;
-  stopHost?: () => Promise<HostStopOutcome>;
-  mintGithubToken?: () => Promise<GithubTokenAnswer | null>;
-  githubConnection?: () => GithubConnectionControl;
+  githubToken: () => Promise<GithubTokenAnswer | null>;
+  githubConnection: GithubConnectionControl;
   now?: () => number;
   log?: Pick<Console, 'warn'>;
 }) {
   const seenRequestIds = createRecentRequestIds();
-  const listenerStartedAtMs = now();
 
   async function route(method: string, path: string, body: string): Promise<{ status: number; payload: unknown }> {
     if (method === 'POST' && path === PROBE_SET_PATH) {
@@ -77,18 +68,14 @@ function createWatcherListener({ runner, signingKey, stopHost = async () => 'no-
       return { status: 200, payload: {} };
     }
     if (method === 'GET' && path === STATUS_PATH) return { status: 200, payload: runner.status() };
-    if (method === 'POST' && path === HOST_STOP_PATH) {
-      const outcome = await stopHost();
-      return { status: outcome === 'stopping' ? 202 : 200, payload: { outcome } };
-    }
     if (method === 'POST' && path === GITHUB_TOKEN_PATH) {
-      const tokenAnswer = await mintGithubToken();
-      if (tokenAnswer === null) return { status: 503, payload: { error: 'GitHub token mint failed' } };
+      const tokenAnswer = await githubToken();
+      if (tokenAnswer === null) return { status: 503, payload: { error: 'GitHub token refresh failed' } };
       return { status: 200, payload: tokenAnswer };
     }
-    if (method === 'POST' && path === GITHUB_CONNECT_PATH) return { status: 200, payload: { connection: await githubConnection().connect() } };
-    if (method === 'GET' && path === GITHUB_CONNECTION_PATH) return { status: 200, payload: { connection: await githubConnection().connection() } };
-    if (method === 'POST' && path === GITHUB_DISCONNECT_PATH) return { status: 200, payload: { connection: await githubConnection().disconnect() } };
+    if (method === 'POST' && path === GITHUB_CONNECT_PATH) return { status: 200, payload: { connection: await githubConnection.connect() } };
+    if (method === 'GET' && path === GITHUB_CONNECTION_PATH) return { status: 200, payload: { connection: await githubConnection.connection() } };
+    if (method === 'POST' && path === GITHUB_DISCONNECT_PATH) return { status: 200, payload: { connection: await githubConnection.disconnect() } };
     return { status: 404, payload: { error: 'not found' } };
   }
 
@@ -108,11 +95,6 @@ function createWatcherListener({ runner, signingKey, stopHost = async () => 'no-
     const verdict = verifyRequest(signingKey, signedRequest, now(), seenRequestIds);
     if (!verdict.ok) {
       log.warn(`[watcher] refused ${method} ${path}: ${verdict.reason}`);
-      answer(response, 401, { error: 'unauthorized' });
-      return;
-    }
-    if (path === HOST_STOP_PATH && signedRequest.timestampMs < listenerStartedAtMs) {
-      log.warn(`[watcher] refused ${method} ${path}: signed before this watcher started`);
       answer(response, 401, { error: 'unauthorized' });
       return;
     }

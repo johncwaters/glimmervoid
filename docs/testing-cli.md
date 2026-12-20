@@ -56,7 +56,7 @@ Commands:
   pair                Mint a single-use pairing link for a remote device
   pair --list         List paired devices
   pair --revoke <id>  Revoke a paired device
-  doorman             Run the doorman, which forwards each tenant's traffic, wakes its server and hosts its watcher
+  doorman             Run the doorman, which hosts this server's watcher; the server starts it by itself
 
 Inside a Glimmervoid session:
   spawn <prompt>      Start a session on that prompt, with its own dashboard card, that this session owns until its task is done. An option beside an in-process subagent when the work should run in its own supervised session and worktree

@@ -206,7 +206,7 @@ export function createWorkflowSpawn({
       const writeTarget = writes ? { directory: core.WORKFLOW_WRITE_CHECKOUT_DIRNAME, branch: MY_PRS_FIX_WORK_BRANCH, writes } : null;
       await fs.writeFile(path.join(workDir.dir, core.WORKFLOW_PROMPT_FILENAME), core.workflowSpawnPrompt(action.promptTemplate, event, MY_PRS_FIX_CHECKOUT_DIRNAME, writeTarget), 'utf8');
       const outcome = await staging.runSession({
-        idPrefix: core.WORKFLOWS_LANE_ID, name: sessionName, repository: pr.repo, workDir: workDir.dir, signal,
+        idPrefix: core.WORKFLOWS_LANE_ID, name: sessionName, workDir: workDir.dir, signal,
         onPending: (pending) => { pendingSession = pending; }, initialPrompt: core.WORKFLOW_BOOTSTRAP_PROMPT,
       });
       await drainPending(pendingSession);

@@ -50,8 +50,7 @@ import {
 } from '../session/session-registry.ts';
 import { createBackendLanes } from './backend-lanes.ts';
 import { createWatcherLink } from '../../cloud/link/watcher-link.ts';
-import { startIdleStop } from '../idle-stop-wiring.ts';
-import { isSessionBusy } from '../core/idle-stop-core.ts';
+import { startIdleRestart } from '../idle-restart-wiring.ts';
 import { startGithubConnectionAlerts } from '../github-connection-alerts.ts';
 import { createGithubSource } from '../github/github-source.ts';
 import { startDiskAlerts } from '../disk-headroom.ts';
@@ -61,12 +60,11 @@ import { configuredWorktreeRoot } from '../core/integration-branch-core.ts';
 import { createRemoteWatcherStarter } from '../../cloud/link/remote-watcher-starter.ts';
 import { createCommitSigning, createUnsignedCommitNotices, followingGithubConnection } from '../commit-signing.ts';
 import { createHostReady } from '../ready-host.ts';
-import { ensureDoorman, localDoormanUrl, retireLocalDoorman, whenLocalDoormanStops } from '../../cloud/doorman/ensure-doorman.ts';
+import { ensureDoorman, localDoormanUrl, whenLocalDoormanStops } from '../../cloud/doorman/ensure-doorman.ts';
 import { clock, setOperatorTimezoneSource } from '../../shared/clock.ts';
-import { DEVICE_PAIRING_PATH, NUDGES_PATH, OWNER_LINK_PATH } from '../../shared/contracts/watcher-link.ts';
+import { NUDGES_PATH } from '../../shared/contracts/watcher-link.ts';
 import { loadOrCreateLinkSecret } from '../../cloud/link/link-secret.ts';
-import { laneAccessConfigOf, NO_GITHUB_APP_GRANTS } from '../lanes/core/lane-permissions-core.ts';
-import type { GithubAppGrants } from '../lanes/core/lane-permissions-core.ts';
+import { laneAccessConfigOf } from '../lanes/core/lane-permissions-core.ts';
 import type { GithubUserGrant } from '../../shared/contracts/watcher-link.ts';
 import type { AgentIngressDependencies } from './backend-http.ts';
 import { decideWasActiveFlip, machineSkipsPermissionsByDefault, shouldStartAfterModify } from '../session/core/session-registry-core.ts';
@@ -446,12 +444,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   }
 
   const provenanceWriterId = createProvenanceWriterId(glimmervoidStatePath(PROVENANCE_WRITER_FILE_NAME), console);
-  let githubAppGrantsOfLink: GithubAppGrants = NO_GITHUB_APP_GRANTS;
-  const githubAppGrants: GithubAppGrants = {
-    tokenFor: (owner) => githubAppGrantsOfLink.tokenFor(owner),
-    tokens: () => githubAppGrantsOfLink.tokens(),
-    hasAny: () => githubAppGrantsOfLink.hasAny(),
-  };
   const laneAssembly = createBackendLanes({
     packVault: {
       source: () => {
@@ -464,7 +456,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     config,
     rebaseSigningArgs: hostSigningKeys.serverSigningArgsFor,
     frameSecret,
-    githubAppGrants,
     githubUserCredential: () => githubUserCredentialOfLink(),
     githubSource,
     appVersion: packageJson.version,
@@ -632,11 +623,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   function wireSessionEvents(session: Session): void {
     wireSessionStatusEvents(session);
-    const noteIfBusy = (): void => {
-      if (isSessionBusy(session)) idleStop.noteBusy();
-    };
-    session.on('state-change', noteIfBusy);
-    session.on('agents-change', noteIfBusy);
     session.on('exit', () => heavyCommandGate.releaseSession(session.id));
     session.on('teardown', () => heavyCommandGate.releaseSession(session.id));
     agentApi?.watchSessionWakes(session);
@@ -803,9 +789,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       isRecheckingPostTurnReports = false;
     });
   }
-  const configuredDoormanUrl = config.remote?.doormanUrl ?? null;
   async function prepareLocalDoorman(): Promise<void> {
-    if (configuredDoormanUrl !== null) return retireLocalDoorman(glimmervoidHomeDir(), port);
     const remoteListenerPort = trust.remoteListenerPort();
     if (remoteListenerPort === null) return;
     await ensureDoorman({ glimmervoidHome: glimmervoidHomeDir(), localPort: port, bindHost: bindDecision.host, remoteListenerPort, version: packageJson.version });
@@ -813,24 +797,20 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const announceHostReadyChanged = () => { broadcastControl?.({ type: 'host-ready-changed', timestamp: clock.nowMs() }); };
   const watcherLink = createWatcherLink({
     linkSecret: loadOrCreateLinkSecret(watcherLinkKeyPath(glimmervoidHomeDir()), legacyWatcherLinkKeyPath(glimmervoidHomeDir())),
-    credentials: () => ({ github: laneAccessConfigOf(configStore.config, null).readToken, posthog: readPosthogReadConnection(configStore.config) }),
+    credentials: () => ({ github: laneAccessConfigOf(configStore.config).readToken, posthog: readPosthogReadConnection(configStore.config) }),
     telemetry,
     startWatcher: createRemoteWatcherStarter({
-      resolveWatcherUrl: async () => configuredDoormanUrl ?? localDoormanUrl(glimmervoidHomeDir(), port),
+      resolveWatcherUrl: async () => localDoormanUrl(glimmervoidHomeDir(), port),
       prepareWatcher: prepareLocalDoorman,
-      whenDoormanStops: () => configuredDoormanUrl === null ? whenLocalDoormanStops(glimmervoidHomeDir(), port) : null,
+      whenDoormanStops: () => whenLocalDoormanStops(glimmervoidHomeDir(), port),
     }),
-    onGithubAppTokenChange: () => {
-      laneAssembly.restartServiceLanes();
-      announceHostReadyChanged();
-    },
+    onGithubConnectionChange: announceHostReadyChanged,
   });
-  githubAppGrantsOfLink = { tokenFor: watcherLink.githubAppTokenFor, tokens: watcherLink.githubAppTokens, hasAny: watcherLink.hasGithubAppGrants };
   githubUserCredentialOfLink = watcherLink.githubUserCredential;
   const commitSigning = createCommitSigning({ store: hostSigningKeys, githubUserCredential: () => githubUserCredentialOfLink(), githubConnectionState: () => watcherLink.githubConnection('read'), onChanged: announceHostReadyChanged });
   const githubConnection = followingGithubConnection(watcherLink.githubConnection, commitSigning, announceHostReadyChanged);
   const hostReady = createHostReady({ githubConnection: () => githubConnection('read'), commitSigningStatus: () => commitSigning.act('read'), ghShimDir });
-  const idleStop = startIdleStop({
+  const idleRestart = startIdleRestart({
     liveSessions: allLiveSessions,
     openDashboardCount: viewerControlClientCount,
     restartOntoReadyUpdate: () => {
@@ -840,14 +820,11 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       void requestRestart();
       return true;
     },
-    requestHostStop: watcherLink.requestHostStop,
-    reportStopRequested: (properties) => telemetry.capture('idle_stop_requested', properties),
     onHostWoke: () => {
       watcherLink.hostWoke();
       githubConnectionAlerts.check();
       sessionRuntime.recheckSandboxLogins();
     },
-    nextWakeAt: watcherLink.nextAlarmDueAt,
   });
   const githubConnectionAlerts = startGithubConnectionAlerts({
     githubConnection,
@@ -915,7 +892,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     outcomes,
     telemetry,
     watcherLink,
-    idleStop,
+    idleRestart,
     githubConnectionAlerts,
     diskAlerts,
     telegramInbound: notifications.telegramInbound,
@@ -987,7 +964,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       cancelForOperator: async (sessionId, wakeId) => agentApi ? agentApi.sessionWakes.cancelForOperator(sessionId, wakeId) : 'Wakes are not available yet',
       scheduleAtLimitReset: async (session, fireAt, text) => agentApi ? agentApi.sessionWakes.scheduleAtLimitReset(session, fireAt, text) : 'Wakes are not available yet',
     },
-    githubAppGrants,
     githubUserCredential: () => githubUserCredentialOfLink(),
     config,
     configStore,
@@ -1097,14 +1073,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
         remoteHttpServer.on('request', (request, response) => {
           if (request.url?.split('?')[0] === NUDGES_PATH) {
             watcherLink.answerNudgeRequest(request, response);
-            return;
-          }
-          if (request.url?.split('?')[0] === DEVICE_PAIRING_PATH) {
-            watcherLink.answerDevicePairingRequest(request, response, remoteAuth.devicePairingFor);
-            return;
-          }
-          if (request.url?.split('?')[0] === OWNER_LINK_PATH) {
-            watcherLink.answerOwnerLinkRequest(request, response, (workosUserId) => telemetry.linkOwner(workosUserId));
             return;
           }
           app(request, response);

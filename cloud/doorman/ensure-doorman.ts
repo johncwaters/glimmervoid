@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { spawn } from '../../server/child-process-safe.ts';
 import { selfLaunch } from '../../server/runtime-paths.ts';
 import { loadFileLocks } from '../../server/session-temp/session-temp-locks.ts';
-import { DOORMAN_LOCK_FILE_NAME, DOORMAN_PORT_FILE_NAME, DoormanTableServerUrls, OFFICIAL_GITHUB_APP } from '../../shared/contracts/doorman.ts';
+import { DOORMAN_LOCK_FILE_NAME, DOORMAN_PORT_FILE_NAME, DOORMAN_PROTOCOL_VERSION, DoormanTableServerUrl, OFFICIAL_GITHUB_APP } from '../../shared/contracts/doorman.ts';
 import type { DoormanTenantTable } from '../../shared/contracts/doorman.ts';
 import { GITHUB_API_BASE_ENV } from '../../shared/contracts/watcher-link.ts';
 import { watcherLinkKeyPath } from '../../server/secrets/core/secret-files-core.ts';
@@ -41,7 +41,7 @@ function inheritedEnvironment(): Record<string, string> {
 
 function startedByIdentity(version: string, launchCommand: readonly string[], environment: Record<string, string>): string {
   const launchDigest = crypto.createHash('sha256').update(JSON.stringify({ launchCommand, environment })).digest('hex');
-  return `${version} ${launchDigest}\n`;
+  return `${version} protocol-${DOORMAN_PROTOCOL_VERSION} ${launchDigest}\n`;
 }
 
 function remoteListenerUrl(bindHost: string, remoteListenerPort: number): string {
@@ -56,17 +56,13 @@ function localWatcherHome(glimmervoidHome: string, localPort: number): string {
 
 function localTenantTable({ glimmervoidHome, localPort, bindHost, remoteListenerPort }: { glimmervoidHome: string; localPort: number; bindHost: string; remoteListenerPort: number }): DoormanTenantTable {
   return {
-    tenantDomain: null,
-    githubApp: { ...OFFICIAL_GITHUB_APP, privateKeySecret: null },
-    tenants: [{
+    githubApp: OFFICIAL_GITHUB_APP,
+    tenant: {
       slug: `local${String(localPort).padStart(7, '0')}`,
       serverUrl: remoteListenerUrl(bindHost, remoteListenerPort),
-      linkSecret: { kind: 'file', path: watcherLinkKeyPath(glimmervoidHome) },
+      linkSecretPath: watcherLinkKeyPath(glimmervoidHome),
       watcherHome: localWatcherHome(glimmervoidHome, localPort),
-      awakeHoursPerMonth: null,
-      host: null,
-      owner: null,
-    }],
+    },
   };
 }
 
@@ -162,8 +158,8 @@ function isServerAnswering(serverUrl: string): Promise<boolean> {
 async function tenantServerUrlOf(tablePath: string): Promise<string | null> {
   const tableText = await fsp.readFile(tablePath, 'utf8').catch(() => null);
   if (tableText === null) return null;
-  const table = DoormanTableServerUrls.safeParse(JSON.parse(tableText));
-  return table.success ? table.data.tenants.at(0)?.serverUrl ?? null : null;
+  const serverUrl = DoormanTableServerUrl.safeParse(JSON.parse(tableText));
+  return serverUrl.success ? serverUrl.data : null;
 }
 
 async function retireDoormenOfStoppedServers(glimmervoidHome: string, localPort: number): Promise<void> {
@@ -215,14 +211,10 @@ async function ensureDoorman({ glimmervoidHome, localPort, bindHost, remoteListe
   await fsp.writeFile(path.join(stateDir, STARTED_BY_FILE_NAME), startedBy);
 }
 
-async function retireLocalDoorman(glimmervoidHome: string, localPort: number): Promise<void> {
-  await fsp.rm(path.join(doormanStateDir(glimmervoidHome, localPort), TENANT_TABLE_FILE_NAME), { force: true });
-}
-
 async function stopLocalDoorman(glimmervoidHome: string, localPort: number): Promise<void> {
   const stateDir = doormanStateDir(glimmervoidHome, localPort);
   if (loadFileLocks() === null || !await pathExists(path.join(stateDir, DOORMAN_LOCK_FILE_NAME))) {
-    await retireLocalDoorman(glimmervoidHome, localPort);
+    await fsp.rm(path.join(stateDir, TENANT_TABLE_FILE_NAME), { force: true });
     return;
   }
   await retireDoorman(stateDir);
@@ -242,4 +234,4 @@ async function localDoormanUrl(glimmervoidHome: string, localPort: number): Prom
   return `http://127.0.0.1:${doormanPort}`;
 }
 
-export { ensureDoorman, localDoormanUrl, retireLocalDoorman, stopLocalDoorman, whenLocalDoormanStops };
+export { ensureDoorman, localDoormanUrl, stopLocalDoorman, whenLocalDoormanStops };

@@ -6,7 +6,6 @@ export interface Outage {
   trigger: ReconnectTrigger;
   startedAtMs: number;
   hiddenMs: number | null;
-  wasTenantWaking: boolean;
 }
 
 export interface AdoptedHandshake {
@@ -23,7 +22,6 @@ const TRIGGER_BY_EVENT: Partial<Record<ConnectionEvent['kind'], ReconnectTrigger
   'heartbeat-due': 'late-heartbeat',
   'pong-missed': 'pong-missed',
   'handshake-overdue': 'handshake-overdue',
-  'tenant-wake-status': 'tenant-woke',
 };
 
 function triggerOf(event: ConnectionEvent, actions: readonly ConnectionAction[]): ReconnectTrigger | null {
@@ -33,12 +31,11 @@ function triggerOf(event: ConnectionEvent, actions: readonly ConnectionAction[])
 }
 
 export function noteOutageStart(current: Outage | null, event: ConnectionEvent, actions: readonly ConnectionAction[], nowMs: number): Outage | null {
-  const isTenantWaking = actions.some((action) => action.kind === 'show-tenant-waking' && action.isWaking);
-  if (current) return isTenantWaking ? { ...current, wasTenantWaking: true } : current;
+  if (current) return current;
   const trigger = triggerOf(event, actions);
   if (trigger === null) return null;
   const hiddenMs = event.kind === 'shown' ? Math.round(event.hiddenForMs) : null;
-  return { trigger, startedAtMs: nowMs, hiddenMs, wasTenantWaking: isTenantWaking };
+  return { trigger, startedAtMs: nowMs, hiddenMs };
 }
 
 export function reportRecovery(outage: Outage, adopted: AdoptedHandshake, nowMs: number, originKind: OfflinePageKind): DashboardReconnectedProperties {
@@ -49,6 +46,5 @@ export function reportRecovery(outage: Outage, adopted: AdoptedHandshake, nowMs:
     handshake_attempts: Math.max(1, adopted.attempts),
     origin_kind: originKind,
     ...(outage.hiddenMs === null ? {} : { hidden_ms: outage.hiddenMs }),
-    was_tenant_waking: outage.wasTenantWaking,
   };
 }

@@ -72,8 +72,7 @@ import { createTraceChangeBroadcast } from '../trace-control.ts';
 import { createUploadsWiring } from '../uploads-wiring.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { repoNotesRefFor } from '../commit-sessions.ts';
-import { laneAccessConfigFor } from '../lanes/core/lane-permissions-core.ts';
-import type { GithubAppGrants } from '../lanes/core/lane-permissions-core.ts';
+import { laneAccessConfigOf } from '../lanes/core/lane-permissions-core.ts';
 import { clock as timeClock } from '../../shared/clock.ts';
 import { PACK_SCHEDULED_SESSIONS_DEFAULT } from '../../shared/settings-ranges.ts';
 
@@ -86,7 +85,6 @@ interface BackendLaneDependencies {
   frameSecret: Buffer;
   appVersion: string;
   configStore: ConfigStore;
-  githubAppGrants: GithubAppGrants;
   githubUserCredential: () => Promise<{ token: string } | null>;
   githubSource: GithubSourceReader;
   sessions: Map<string, Session>;
@@ -118,7 +116,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     rebaseSigningArgs,
     frameSecret,
     configStore,
-    githubAppGrants,
     githubUserCredential,
     githubSource,
     sessions,
@@ -186,7 +183,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     liveWorktreePaths,
   });
   const laneTelemetry: Pick<Telemetry, 'capture'> = telemetry;
-  const getLaneAccessConfig = (repositoryFullName: string | null) => laneAccessConfigFor(configStore.config, githubAppGrants, repositoryFullName);
+  const getLaneAccessConfig = () => laneAccessConfigOf(configStore.config);
   const posthog = createRadarWiring({
     config,
     getLaneAccessConfig,
@@ -269,11 +266,11 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     homeDir: glimmervoidHome, packInUse: (packName) => packStore.packInUse(packName), commandSettings: (pack, commandRef) => packSettings.commandSettings(pack, commandRef),
     saveOutput: packData.setFromJob, log: logger,
   });
-  const packResearchBlocker = () => researchWorkerBlocker(getLaneAccessConfig(null), process.env);
+  const packResearchBlocker = () => researchWorkerBlocker(getLaneAccessConfig(), process.env);
   const runPackWorker = createPackWorkerRunner({
     spawn: createPackWorkerSpawn({
       sessions: investigationSessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane, hookToolConfig: config,
-      getLaneAccessConfig: () => getLaneAccessConfig(null), accountHomeFor: laneAccountHomeFor(() => configStore.config, 'packs'),
+      getLaneAccessConfig, accountHomeFor: laneAccountHomeFor(() => configStore.config, 'packs'),
     }),
     commandSettings: (pack, commandRef) => packSettings.commandSettings(pack, commandRef), researchBlocker: packResearchBlocker, budgetHoldReason: () => usage.readBudgetHoldReason(),
   });
