@@ -1,40 +1,19 @@
-<!-- Parent: ../AGENTS.md -->
-<!-- Generated: 2026-06-10 | Updated: 2026-06-10 -->
-
 # session/core
 
 ## Purpose
-Pure cores seam-extracted from `sessions.ts`: no fs, no git, no async, no Session import. The stateful Session class stays at the repo root by design. Everything here is deterministic and unit-testable in isolation.
+Pure cores seam-extracted from the Session class in `session/sessions.ts`: no fs, no git, no async, no Session import.
 
 ## Key Files
 
 | File | Description |
 |------|-------------|
-| `state-machine.ts` | `TRANSITIONS`, `GUARDS`, `ENTRY_HOOKS`, `EXIT_HOOKS` lifecycle tables for the session state machine (states defined in `shared/states.ts`) |
-| `status-mapper.ts` | Pure `mapSignalToEvent(signal, state, confidence, activeAgents)` -> event or null; `activeAgents > 0` suppresses `ready` -> `task_complete` |
-| `exit-transition.ts` | Pure `decideExitTransition(state, exitCode, signal, receivedFirstOutput)` -> `{ event, detail }`: the real-PTY-exit decision extracted from `Session._handlePtyExit` |
-| `spawn-command.ts` | Agent-neutral command resolution and spawn mechanics; agent vocabulary lives in `../adapters/` |
-| `spawn-env.ts` | Pure `buildAgentEnv(baseEnv, extraEnv, profile)`: the adapter's scrub/set profile applied plus the always-on Glimmervoid marker scrub, optional PATH prepend, returns a copy |
-| `agent-tracker.ts` | Live background sub-agent bookkeeping over a `Map<agent_id, ts>` with TTL prune; feeds the completion gate |
-| `gate-release.ts` | Pure `decideGateRelease(...)` -> `cancel` / `gated` / `wait` / `release`: the ONE judge of whether a gate-held (deferred) `ready` may complete the card. Cancels any hold with a newer non-ready signal (by sequence, not clock), so a Stop held across a new turn can never fire |
-| `wakeup-tracker.ts` | Pending self-revival bookkeeping (ScheduleWakeup / CronCreate / CronDelete); advisory metadata only, never gates a transition; self-expiring entries |
-| `session-routes.ts` | The one supervision line, delivered with the first prompt of each conversation because a launch argument is overwritten by an operator's own system prompt or `developer_instructions`, the permission test that withholds it from a launch whose rules stop `glimmervoid --help` (the line would point at a command the session cannot run), the one-time command hints, plus the role rules for `push`, `spawn`, `attention` and `edit`. The line is the only always-on text Glimmervoid adds, so detail belongs in `glimmervoid --help`, never here. The server's refusals and `glimmervoid limits` both read these rules, so a rule written anywhere else lets help promise a command the server refuses |
-| `rebase-gate.ts` | Pure `decideAutoRebase(...)` -> `{ action: 'rebase' }` or a skip with its reason: may a worktree be rebased onto a moved integration branch right now, unattended. `AUTO_REBASE_STATES` excludes WAITING (a paused turn resumes into the files a rebase would rewrite); the guard order is stated only by its test |
-| `hook-relay-core.ts` | Pure rules for `../hook-relay.ts`: the `GLIMMERVOID_HOOK_URL` read, event-token normalization into the URL's last segment, the http/loopback/`/hook/` target refusals, and the payload size cap that matches the ingress body cap |
+| `state-machine.ts`, `status-mapper.ts` | Lifecycle tables (states in `shared/states.ts`) and the signal-to-event decision |
+| `gate-release.ts` | The ONE judge of whether a gate-held `ready` may complete the card; a newer non-ready signal cancels the hold by sequence, not clock |
+| `session-routes.ts` | The one supervision line and the role rules for `push`, `spawn`, `attention` and `edit`. The server's refusals and `glimmervoid limits` both read these rules, so a rule written anywhere else lets help promise a command the server refuses; detail belongs in `glimmervoid --help`, never the line |
 
 ## For AI Agents
 
 ### Working In This Directory
-- Purity is the contract: no IO, no timers, no EventEmitter, no requires from `sessions.ts`. If a change needs IO, it belongs in the root-level shell (`sessions.ts`).
+- If a change needs IO, it belongs in the shell that calls the core, not here.
 - Tracker modules (`agent-tracker.ts`, `wakeup-tracker.ts`) mutate the passed Map and return whether the set changed; follow that shape for any new tracker.
 - Strings destined for the cmd.exe shim spawn path must avoid embedded double quotes.
-
-### Testing Requirements
-- Where a module here has a test in `tests/`, keep it green and extend it with the change.
-
-## Dependencies
-
-### Internal
-- Consumed by `session/sessions.ts`; depends only on siblings.
-
-<!-- MANUAL: Any manually added notes below this line are preserved on regeneration -->

@@ -8,6 +8,7 @@ import { createConfigStore } from '../server/config-store.ts';
 import { createSessionFactory } from '../server/session/session-factory.ts';
 import { createSessionEventWiring } from '../server/session/session-event-wiring.ts';
 import { createReplayLog } from '../server/core/control-replay-core.ts';
+import { clock } from '../shared/clock.ts';
 import { ServerMessage } from '../shared/contracts/control-messages.ts';
 
 test('the dashboard clock of a starting session runs on through its first working turn, live and on reload', async (t) => {
@@ -25,7 +26,7 @@ test('the dashboard clock of a starting session runs on through its first workin
   const session = makeSession(store.config.projects[0], store.config);
   const liveStateSinceByState = new Map<string, unknown>();
   const liveWorkClockByState = new Map<string, { workElapsedMs: unknown; workSince: unknown }>();
-  const replayLog = createReplayLog();
+  const replayLog = createReplayLog({ now: clock.nowMs });
   createSessionEventWiring({
     configStore: store, config: store.config, recordLane: () => {},
     usage: { refreshSessions: () => {}, nudgeSession: () => {} },

@@ -1,5 +1,5 @@
 import { HostToPanel, PACK_LOG_LINES_PER_MINUTE, PanelActionEnvelope, PanelToHost, packStoreAfterSet, packStoreSizeError } from '#shared/contracts/pack-bridge.ts';
-import type { PackBridgeTopic, PackBridgeTopicData, PackPanelAct, PackStoreData, PanelOpenTarget } from '#shared/contracts/pack-bridge.ts';
+import type { PackBridgeTopic, PackBridgeTopicData, PackEngineView, PackPanelAct, PackStoreData, PanelOpenTarget } from '#shared/contracts/pack-bridge.ts';
 import { panelActionDecision, panelActionLogText } from '#shared/contracts/pack-action-core.ts';
 import type { z } from 'zod';
 import { clock } from '#shared/clock.ts';
@@ -8,14 +8,15 @@ import { didServerMaybeRun, sendControlMsg, sendControlRequest } from '../contro
 import { openExternalUrl } from '../external-link.ts';
 import { countAttentionByKind } from '../attention-core.ts';
 import { unknownOutcomeText } from '../updates-view-core.ts';
-import { onReviewQueueRebuilt, reviewQueueNavigation, reviewsSnapshot } from '../github/review-queue-store.ts';
+import { mineReviewsSnapshot } from '../github/github-store-core.ts';
+import { myPrsSnapshot, watchMyPrs } from '../github/my-prs-store.ts';
 import { onSessionCardsChanged, sessionName, sessionUIs } from '../session-card/card-registry.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { currentThemeColors, onThemeShown } from '../theme.ts';
 import { uiState } from '../ui-state-core.ts';
 import { subscribeUsage, usageSnapshot } from '../usage/usage-store.ts';
 import { packsSnapshot, watchPacksCollection } from '../state/collections/packs.ts';
-import { onPackStorePushed, packStoreOf, requestPackStore, watchPackStores } from '../state/collections/pack-data.ts';
+import { onPackStorePushed, packEngineOf, packStoreOf, requestPackStore, watchPackStores } from '../state/collections/pack-data.ts';
 import type { ActionFailure } from '../state/define-action.ts';
 import packDataSetAction from '../state/actions/pack-data-set.ts';
 import packEngineAction from '../state/actions/pack-engine-action.ts';
@@ -52,6 +53,11 @@ const bridgedFrameByViewId = new Map<string, BridgedFrame>();
 const changedTopics = new Set<PackBridgeTopic>();
 let isTopicPushQueued = false;
 let spentLinkClickTimer: ReturnType<typeof setTimeout> | null = null;
+let packBridgeNavigation: { openTerminal: (sessionId: string) => void } | null = null;
+
+export function setPackBridgeNavigation(navigation: { openTerminal: (sessionId: string) => void }): void {
+  packBridgeNavigation = navigation;
+}
 
 function startableProjectOf(ui: SessionUi): string | null {
   const isProjectSession = ui.card.dataset.workspace === undefined && ui.card.dataset.ephemeral === undefined;
@@ -69,7 +75,7 @@ const TOPIC_PROJECTIONS: { [Topic in PackBridgeTopic]: (packName: string) => Pac
   theme: () => currentThemeColors(),
   usage: () => ({
     planLimits: Object.entries(usageSnapshot().planLimitsByVendor).flatMap(([vendor, planLimits]) => {
-      if (planLimits === null || (vendor !== 'claude' && vendor !== 'codex' && vendor !== 'kimi')) return [];
+      if (planLimits === null || (vendor !== 'claude' && vendor !== 'codex')) return [];
       return [{ vendor, fiveHour: planWindowOf(planLimits, 'fiveHour'), sevenDay: planWindowOf(planLimits, 'sevenDay') }];
     }),
   }),
@@ -77,7 +83,10 @@ const TOPIC_PROJECTIONS: { [Topic in PackBridgeTopic]: (packName: string) => Pac
     const counts = countAttentionByKind([...sessionUIs.values()].map((ui) => ({ state: ui.currentState, unseenOutcome: ui.unseenOutcome ?? null, attentionOwner: ui.attentionOwner })));
     return { waiting: counts.waitingCount, finished: counts.finishedCount, failed: counts.failedCount };
   },
-  reviews: () => reviewsSnapshot(),
+  reviews: () => {
+    const { prs, status, sessionsByPrKey } = myPrsSnapshot();
+    return mineReviewsSnapshot(prs, status, new Set(sessionsByPrKey.keys()));
+  },
   providers: (packName) => {
     const status = packsSnapshot();
     const statusByUrl = new Map((status?.providers ?? []).map((provider) => [provider.url, provider]));
@@ -133,19 +142,24 @@ onSessionCardsChanged(() => notePackTopicsChanged(['sessions', 'attention']));
 uiState.subscribe(() => notePackTopicsChanged(['focus']));
 onThemeShown(() => notePackTopicsChanged(['theme']));
 subscribeUsage(() => notePackTopicsChanged(['usage']));
-onReviewQueueRebuilt(() => notePackTopicsChanged(['reviews']));
+watchMyPrs(() => notePackTopicsChanged(['reviews']));
 watchPacksCollection(() => notePackTopicsChanged(['providers']));
 
+function storeMessageJsonOf(packName: string): string {
+  return JSON.stringify({ data: packStoreOf(packName), engine: packEngineOf(packName) });
+}
+
 function postStore(bridged: BridgedFrame, error: string | null): void {
-  const packStoreJson = JSON.stringify(packStoreOf(bridged.packName));
-  bridged.lastPostedStoreJson = packStoreJson;
-  post(bridged, { v: 1, kind: 'store', data: JSON.parse(packStoreJson) as PackStoreData, error });
+  const storeMessageJson = storeMessageJsonOf(bridged.packName);
+  bridged.lastPostedStoreJson = storeMessageJson;
+  const { data, engine } = JSON.parse(storeMessageJson) as { data: PackStoreData; engine: PackEngineView };
+  post(bridged, { v: 1, kind: 'store', data, engine, error });
 }
 
 function postChangedStores(): void {
   for (const bridged of bridgedFrameByViewId.values()) {
     if (bridged.lastPostedStoreJson === null) continue;
-    if (bridged.lastPostedStoreJson === JSON.stringify(packStoreOf(bridged.packName))) continue;
+    if (bridged.lastPostedStoreJson === storeMessageJsonOf(bridged.packName)) continue;
     postStore(bridged, null);
   }
 }
@@ -252,7 +266,7 @@ function openPanelTarget(bridged: BridgedFrame, target: PanelOpenTarget): void {
     forwardPanelLog(bridged, 'warn', `open ignored: no session ${target.sessionId}`);
     return;
   }
-  reviewQueueNavigation()?.openTerminal(target.sessionId);
+  packBridgeNavigation?.openTerminal(target.sessionId);
 }
 
 function subscribe(bridged: BridgedFrame, topics: readonly PackBridgeTopic[]): void {

@@ -200,15 +200,6 @@ const OWNED_COMMAND_SPECS = {
       PORT_OPTION,
     ],
   },
-  agent: {
-    name: 'agent',
-    summary: 'Set up an agent CLI to report to Glimmervoid',
-    subcommands: [{
-      name: 'setup',
-      summary: 'Install an agent hook relay',
-      subcommands: [{ name: 'grok', summary: 'Install the Grok hook relay, which does nothing outside Glimmervoid' }],
-    }],
-  },
   settings: {
     name: 'settings',
     summary: 'Read and change config.json from the command line',
@@ -273,10 +264,9 @@ const OWNED_COMMAND_SPECS = {
   },
   doorman: {
     name: 'doorman',
-    summary: "Run the doorman: forward each tenant's traffic to its server, wake a sleeping server first, and run each tenant's watcher",
+    summary: "Run the doorman, which hosts this server's watcher; the server starts it by itself",
     options: [
       { name: 'tenants', type: 'string', valueName: 'path', summary: 'The tenant table file, reloaded when it changes; the doorman stops when it is deleted' },
-      { name: 'state', type: 'string', valueName: 'gs://bucket', summary: 'The Cloud Storage bucket holding the tenant table, awake ledgers and watcher homes, in place of --tenants' },
       { name: 'port', type: 'string', valueName: 'number', summary: 'The loopback port to listen on (default: any free port)' },
     ],
   },

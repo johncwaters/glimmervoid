@@ -1,6 +1,7 @@
 import { onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { pullRequestKeyFromReference } from '#shared/contracts/control-messages.ts';
+import { SessionPrChips } from '../github/SessionPrChips.tsx';
 import linkSessionPrAction from '../state/actions/link-session-pr.ts';
 import { Dialog } from '../ui/Dialog.tsx';
 import { mountIsland } from '../ui/island.ts';
@@ -12,17 +13,14 @@ const REFUSED_REFERENCE_TEXT = 'Enter a github.com pull request URL or owner/rep
 
 interface LinkPullRequestOptions {
   sessionId: string;
-  paintLinkedPrs: (list: HTMLElement) => void;
 }
 
 function LinkPullRequestDialog(props: LinkPullRequestOptions & { onClose: () => void }): JSX.Element {
   const errorText = createSyncedSignal('');
   let typedReference = '';
   let inputElement: HTMLInputElement | undefined;
-  let listElement: HTMLUListElement | undefined;
 
   onSettled(() => {
-    if (listElement) props.paintLinkedPrs(listElement);
     requestAnimationFrame(() => inputElement?.focus());
   });
 
@@ -44,7 +42,7 @@ function LinkPullRequestDialog(props: LinkPullRequestOptions & { onClose: () => 
 
   return (
     <Dialog title="Pull requests" cancelLabel="Done" confirmLabel="Link" closeOnConfirm={false} defaultAction="autofocus" onConfirm={submitLink} onClose={() => props.onClose()}>
-      <ul ref={(element) => { listElement = element; }} class="linked-pr-rows" aria-label="Linked pull requests" />
+      <SessionPrChips sessionId={props.sessionId} />
       <p class="dialog-message">Link one by pasting a GitHub pull request URL or owner/repo#number.</p>
       <TextInput
         ref={(element) => { inputElement = element; }}

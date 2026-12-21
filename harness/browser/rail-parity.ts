@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import type { Locator, Page } from 'playwright-core';
+import type { Page } from 'playwright-core';
 import { showView } from './show-view.ts';
 
 declare global {
@@ -340,7 +340,8 @@ async function probeRemovalConfirm(page: Page, realSessionId: string, connectBoa
 
   await connectBoard();
   await page.waitForTimeout(SETTLE_MS * 2);
-  await openProjectBoard(page, realSessionId);
+  await showView(page, 'boards');
+  await page.locator(BOARD_PANE_SELECTOR).waitFor();
   await armRemovalConfirmInPlace(page, realSessionId, 'board canvas press');
   await page.locator('#focus-center .pane-group[data-pane="board"] canvas').first().waitFor();
   await pressCenterOf(page, '#focus-center .pane-group[data-pane="board"] canvas');
@@ -667,27 +668,28 @@ async function connectedBoardIdsOf(page: Page, sessionId: string): Promise<strin
   }, { id: sessionId, storeUrl: BOARD_STORE_MODULE_URL });
 }
 
-function groupHeaderOf(page: Page, sessionId: string): Locator {
-  return page.locator(pillSelector(sessionId)).locator('xpath=ancestor::div[@role="listbox"]/preceding-sibling::div[@data-key][1]');
-}
-
-async function openProjectBoard(page: Page, sessionId: string): Promise<void> {
-  const toggle = groupHeaderOf(page, sessionId).locator('[data-action="toggle-group-board"]');
-  if (await toggle.getAttribute('aria-pressed') === 'false') await toggle.click();
+async function openConnectedBoardBesideSession(page: Page, sessionId: string): Promise<void> {
+  const [boardId] = await connectedBoardIdsOf(page, sessionId);
+  assert.ok(boardId, 'the session has a connected board to open beside it');
+  await page.evaluate(async ({ id, connectedBoardId }) => {
+    const chipsUrl = '/whiteboard/board-chips.ts';
+    const chips = await import(chipsUrl) as { openBoardForSession: (boardId: string, sessionId: string) => void };
+    chips.openBoardForSession(connectedBoardId, id);
+  }, { id: sessionId, connectedBoardId: boardId });
   await page.locator(BOARD_PANE_SELECTOR).waitFor();
 }
 
 const BOARD_PANE_SELECTOR = '.pane-group[data-pane="board"]';
 
-async function probeProjectBoard(page: Page, realSessionId: string, shot: (name: string) => Promise<void>): Promise<Record<string, unknown>> {
+async function probeBoardBesideSession(page: Page, realSessionId: string, shot: (name: string) => Promise<void>): Promise<Record<string, unknown>> {
   await page.locator(pillSelector(realSessionId)).click();
   await page.waitForTimeout(SETTLE_MS);
   assert.equal(await page.locator(BOARD_PANE_SELECTOR).count(), 0, 'a board the agent connected does not open beside the session on its own');
   assert.equal(await page.locator('.focus-rail :is(.session-board-chip, [data-member="board"], [data-board-id])').count(), 0, 'no rail row shows a board');
   const boardIdsBefore = await connectedBoardIdsOf(page, realSessionId);
-  await openProjectBoard(page, realSessionId);
+  await openConnectedBoardBesideSession(page, realSessionId);
   await page.waitForTimeout(SETTLE_MS);
-  await shot('project-board-open');
+  await shot('board-beside-session');
   const hide = page.locator(`${BOARD_PANE_SELECTOR} [data-action="hide-session-board"]`);
   assert.equal(await hide.count(), 1, 'the board pane header has one Hide board control');
   await hide.click();
@@ -700,7 +702,7 @@ async function probeProjectBoard(page: Page, realSessionId: string, shot: (name:
 
 async function probeUnsplitSlot(page: Page, realSessionId: string, shot: (name: string) => Promise<void>): Promise<unknown> {
   await page.locator(pillSelector(realSessionId)).click();
-  await openProjectBoard(page, realSessionId);
+  await openConnectedBoardBesideSession(page, realSessionId);
   const header = page.locator('.pane-group[data-pane="board"] > .pane-header');
   await header.waitFor();
   await page.waitForTimeout(SETTLE_MS * 2);
@@ -826,7 +828,7 @@ export async function writeRailParity({ page, sessionId, isPhone, shotPrefix, co
     if (isPhone) recorded.phoneReorder = await probePhoneReorder(page, fixtureRequests, sessionId);
     if (isPhone) recorded.phoneMatchesRail = await probePhoneMatchesRail(page, sessionId, connectBoard, createBoard, shot);
     if (!isPhone) {
-      recorded.projectBoard = await probeProjectBoard(page, sessionId, shot);
+      recorded.boardBesideSession = await probeBoardBesideSession(page, sessionId, shot);
       recorded.unsplit = await probeUnsplitSlot(page, sessionId, shot);
       recorded.fold = await probeFold(page, shot);
       recorded.hasMoveBefore = hasMoveBefore;

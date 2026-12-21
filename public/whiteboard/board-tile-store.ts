@@ -1,14 +1,25 @@
 import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
-import type { AgentChange } from '#shared/contracts/control/whiteboard-messages.ts';
 import type { Board, BoardHead } from '#shared/contracts/whiteboard.ts';
 import type { BoardBackdrop, BoardChrome, PaintedElement, TileKey, TileLod } from '#shared/contracts/whiteboard-tiles.ts';
 import type { BoardLayout, Rect } from '#shared/whiteboard-layout-core.ts';
 import { elementsInViewEstimate, lodForView, paintedBoundsOf, tileIdOf, tileKeysFor, tileRectOf } from '#shared/contracts/whiteboard-tile-core.ts';
 import { sendControlMsg } from '../control-ws.ts';
 import { elementTableOf } from '#shared/contracts/whiteboard-element-table.ts';
+import {
+  agentChangeSentence,
+  dismissAgentChangeForBoard,
+  dropUntrackedAgentChange,
+  followLatestAgentChangeForBoard,
+  forgetAgentChangeForBoard,
+  forgetAgentRing,
+  latestAgentChangeOf,
+  recordLatestAgentChange,
+  registerTileStoreHook,
+  ringAgentChange,
+  ringedAgentBoxIdsOf,
+} from './board-agent-change-store.ts';
 
 const VIEW_SEND_DELAY_MS = 100;
-const AGENT_RING_MS = 8000;
 
 interface HeldTile {
   key: TileKey;
@@ -54,28 +65,6 @@ interface TileState {
 const listeners: (() => void)[] = [];
 let state: TileState | null = null;
 let sendTimer: ReturnType<typeof setTimeout> | null = null;
-
-interface AgentRing {
-  boardId: string;
-  boxIds: ReadonlySet<string>;
-}
-
-interface AgentChip {
-  boardId: string;
-  at: number;
-  change: AgentChange;
-}
-
-interface LatestAgentChange extends AgentChip {
-  trackedVersion: number;
-}
-
-let agentRing: AgentRing | null = null;
-const latestAgentChangeByBoardId = new Map<string, LatestAgentChange>();
-const dismissedAgentChangeAtByBoardId = new Map<string, number>();
-let agentRingTimer: ReturnType<typeof setTimeout> | null = null;
-const agentChangeListeners: ((sessionId: string, boardChange: AgentChip) => void)[] = [];
-const unshownAgentChangeBySessionId = new Map<string, AgentChip>();
 
 function notifyTilesChanged(): void {
   for (const listener of listeners) listener();
@@ -194,17 +183,6 @@ function applyBoardTiles(message: ServerMessageOf<'whiteboard-tiles'>): void {
   followElementCountDetail(current);
 }
 
-function recordLatestAgentChange({ boardId, version, latestAgentChange }: ServerMessageOf<'whiteboard-tiles'>): void {
-  if (!latestAgentChange || dismissedAgentChangeAtByBoardId.get(boardId) === latestAgentChange.at) return;
-  latestAgentChangeByBoardId.set(boardId, { boardId, at: latestAgentChange.at, change: latestAgentChange.change, trackedVersion: version });
-}
-
-function dropUntrackedAgentChange(boardId: string, snapshotVersion: number): void {
-  const latestChange = latestAgentChangeByBoardId.get(boardId);
-  if (!latestChange || latestChange.trackedVersion >= snapshotVersion) return;
-  latestAgentChangeByBoardId.delete(boardId);
-}
-
 function followElementCountDetail(current: TileState): void {
   if (state !== current || lodForView(current.scale, current.elementCount, elementsInViewEstimate(current.view, current.counted)) === current.lod) return;
   showTilesFor(current.boardId, current.view, current.scale);
@@ -255,87 +233,13 @@ function applyBoardTileDiff(message: ServerMessageOf<'whiteboard-tile-diff'>): v
 }
 
 function followLatestAgentChange(removedIds: readonly string[], changed: readonly PaintedElement[], toVersion: number): void {
-  const latestChange = state ? latestAgentChangeByBoardId.get(state.boardId) : undefined;
-  if (!latestChange) return;
-  const removed = new Set(removedIds);
-  const changedById = new Map(changed.map(({ element }) => [element.id, element]));
-  const boxes = latestChange.change.boxes.flatMap((box) => {
-    if (removed.has(box.id)) return [];
-    const changedBox = changedById.get(box.id);
-    if (changedBox?.kind !== 'box') return [box];
-    return [{ ...box, rect: { x: changedBox.x, y: changedBox.y, width: changedBox.width, height: changedBox.height } }];
-  });
-  if (boxes.length === 0) {
-    latestAgentChangeByBoardId.delete(latestChange.boardId);
-    return;
-  }
-  latestAgentChangeByBoardId.set(latestChange.boardId, { ...latestChange, trackedVersion: toVersion, change: { ...latestChange.change, boxes } });
-}
-
-function forgetAgentRing(): void {
-  if (agentRingTimer !== null) clearTimeout(agentRingTimer);
-  agentRingTimer = null;
-  agentRing = null;
-}
-
-function applyAgentChange(message: ServerMessageOf<'whiteboard-agent-change'>): void {
-  const boardChange: AgentChip = { boardId: message.boardId, at: message.at, change: message.change };
-  unshownAgentChangeBySessionId.set(message.change.author.id, boardChange);
-  for (const listener of agentChangeListeners) listener(message.change.author.id, boardChange);
-  latestAgentChangeByBoardId.set(message.boardId, { ...boardChange, trackedVersion: message.version });
-  if (state?.boardId !== message.boardId) {
-    notifyTilesChanged();
-    return;
-  }
-  ringAgentChange(message.boardId, message.change.boxes);
-}
-
-function ringAgentChange(boardId: string, boxes: readonly { id: string }[]): void {
-  if (agentRingTimer !== null) clearTimeout(agentRingTimer);
-  agentRing = { boardId, boxIds: new Set(boxes.map((box) => box.id)) };
-  agentRingTimer = setTimeout(endAgentRing, AGENT_RING_MS);
-  notifyTilesChanged();
-}
-
-function unshownAgentChangeOf(sessionId: string): AgentChip | null {
-  return unshownAgentChangeBySessionId.get(sessionId) ?? null;
-}
-
-function markAgentChangeShown(sessionId: string, shownChange: AgentChange): void {
-  if (unshownAgentChangeBySessionId.get(sessionId)?.change !== shownChange) return;
-  unshownAgentChangeBySessionId.delete(sessionId);
-}
-
-function changedCardsOf(change: AgentChange): string {
-  const [onlyBox] = change.boxes;
-  return change.boxes.length === 1 && onlyBox ? onlyBox.title : `${change.boxes.length} cards`;
-}
-
-function agentChangeSentence(change: AgentChange): string {
-  return `${change.author.name} changed ${changedCardsOf(change)}`;
-}
-
-function endAgentRing(): void {
-  agentRingTimer = null;
-  if (!agentRing) return;
-  agentRing = null;
-  notifyTilesChanged();
-}
-
-function ringedAgentBoxIdsOf(boardId: string): ReadonlySet<string> {
-  return agentRing?.boardId === boardId ? agentRing.boxIds : new Set();
-}
-
-function latestAgentChangeOf(boardId: string): AgentChange | null {
-  return latestAgentChangeByBoardId.get(boardId)?.change ?? null;
+  if (!state) return;
+  followLatestAgentChangeForBoard(state.boardId, removedIds, changed, toVersion);
 }
 
 function dismissAgentChange(): void {
-  const dismissed = state ? latestAgentChangeByBoardId.get(state.boardId) : undefined;
-  if (!dismissed) return;
-  dismissedAgentChangeAtByBoardId.set(dismissed.boardId, dismissed.at);
-  latestAgentChangeByBoardId.delete(dismissed.boardId);
-  notifyTilesChanged();
+  if (!state) return;
+  dismissAgentChangeForBoard(state.boardId);
 }
 
 function tiledBoardOf(boardId: string): TiledBoard | null {
@@ -369,8 +273,7 @@ function resendTilesView(): void {
 }
 
 function forgetTilesOf(boardId: string): void {
-  latestAgentChangeByBoardId.delete(boardId);
-  dismissedAgentChangeAtByBoardId.delete(boardId);
+  forgetAgentChangeForBoard(boardId);
   if (state?.boardId !== boardId) return;
   if (sendTimer !== null) clearTimeout(sendTimer);
   sendTimer = null;
@@ -383,5 +286,14 @@ function onTilesChanged(listener: () => void): void {
   listeners.push(listener);
 }
 
-export { agentChangeSentence, applyAgentChange, markAgentChangeShown, unshownAgentChangeOf, applyBoardTileDiff, applyBoardTiles, dismissAgentChange, forgetTilesOf, latestAgentChangeOf, onTilesChanged, resendTilesView, resyncTilesIfBehind, ringAgentChange, ringedAgentBoxIdsOf, showTilesFor, tiledBoardOf };
+registerTileStoreHook({
+  activeBoardId: () => state?.boardId ?? null,
+  notifyTilesChanged,
+  applyBoardTiles,
+  applyBoardTileDiff,
+  resyncTilesIfBehind,
+  forgetTilesOf,
+});
+
+export { agentChangeSentence, dismissAgentChange, latestAgentChangeOf, onTilesChanged, resendTilesView, ringAgentChange, ringedAgentBoxIdsOf, showTilesFor, tiledBoardOf };
 export type { BlockTile };

@@ -1,5 +1,39 @@
-import { CREDITED_REVIEW_NOTE, hasAutomatedNote, withAutomatedNote } from '../../shared/team-review-markdown.ts';
 import { commentBodyVariableNames, withCommentBodiesRewritten } from './graphql-body-strings-core.ts';
+
+const AUTOMATED_NOTE_TEXT = 'Automated review. Not written by a human.';
+const CREDITED_NOTE_TEXT = 'Automated review by [Glimmervoid](https://glimmervoid.dev). Not written by a human.';
+const HAND_APPROVED_NOTE_TEXT = 'Automated review by [Glimmervoid](https://glimmervoid.dev), not written by a human. Approved by hand after checking it.';
+const NOTE_TEXTS = [AUTOMATED_NOTE_TEXT, CREDITED_NOTE_TEXT, HAND_APPROVED_NOTE_TEXT];
+
+const footerNote = (text: string): string => `<sub>${text.replace(/\.$/, '')}</sub>`;
+const earlierNoteStyles = [(text: string): string => `> [!NOTE]\n> ${text}`, (text: string): string => `> **Obligatory Agent Disclaimer:**\n>\n> ${text}`];
+const EVERY_NOTE = [...NOTE_TEXTS.map(footerNote), ...earlierNoteStyles.flatMap((noteStyle) => NOTE_TEXTS.map(noteStyle))];
+
+const AUTOMATED_REVIEW_NOTE = footerNote(AUTOMATED_NOTE_TEXT);
+const CREDITED_REVIEW_NOTE = footerNote(CREDITED_NOTE_TEXT);
+
+function hasAutomatedNote(body: string): boolean {
+  return EVERY_NOTE.some((note) => body.includes(note));
+}
+
+function withoutAutomatedNote(body: string): string {
+  return EVERY_NOTE.reduce((remaining, note) => remaining.replaceAll(`${note}\n\n`, '').replaceAll(note, ''), body).trim();
+}
+
+function withOpenBlocksClosed(body: string): string {
+  const openFence = body.split('\n').reduce<string | null>((open, line) => {
+    const fence = /^\s*(`{3,}|~{3,})/.exec(line)?.[1] ?? null;
+    if (!fence) return open;
+    if (open === null) return fence;
+    return fence[0] === open[0] && fence.length >= open.length && line.trim() === fence ? null : open;
+  }, null);
+  const unclosedDetailsCount = (body.match(/<details\b/gi)?.length ?? 0) - (body.match(/<\/details>/gi)?.length ?? 0);
+  return [body, openFence ?? '', '</details>'.repeat(Math.max(0, unclosedDetailsCount))].filter(Boolean).join('\n');
+}
+
+function withAutomatedNote(body: string, note: string = AUTOMATED_REVIEW_NOTE): string {
+  return [withOpenBlocksClosed(withoutAutomatedNote(body)), note].filter(Boolean).join('\n\n');
+}
 
 type BodyFileAccess = {
   readText: (filePath: string) => string;
@@ -220,4 +254,4 @@ function withAgentFooter(args: readonly string[], fileAccess: BodyFileAccess): s
   return [...args.slice(0, groupIndex), footedGroup, ...args.slice(groupIndex + 1, subcommandIndex), ...footedRest];
 }
 
-export { withAgentFooter };
+export { CREDITED_REVIEW_NOTE, withAgentFooter, withAutomatedNote };

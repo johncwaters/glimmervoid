@@ -11,7 +11,7 @@ import {
 } from '../../scripts/state-inventory.ts';
 import type { TrackedSourceFile } from '../../scripts/state-inventory.ts';
 
-const DIRECT_STORAGE_REPLACEMENT = 'public/local-store.ts (getJSON/setJSON/getString/setString/getSessionStorage/localStorageBackend) or public/state/persist.ts definePersisted';
+const DIRECT_STORAGE_REPLACEMENT = 'public/local-store.ts (getJSON/setJSON/setString/getSessionStorage/localStorageBackend) or public/state/persist.ts definePersisted';
 const LOCAL_STORE_IMPORT_REPLACEMENT = 'public/state/persist.ts definePersisted';
 
 function storageBoundaryViolationsIn(

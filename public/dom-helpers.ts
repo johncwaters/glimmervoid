@@ -1,8 +1,6 @@
 import type { SessionState } from '#shared/states.ts';
 import { MONITORING_ICON, STATE_ICONS } from '#shared/state-icons.ts';
 import { BADGE_LABELS, STATES } from '#shared/states.ts';
-import { avatarUrlForLogin, monogramFor } from './avatar-core.ts';
-import type { StateTone } from './state-tone-core.ts';
 
 export type AdoptableElement = HTMLElement & { _adoptHome?: { parent: HTMLElement | null; next: Element | null } };
 
@@ -38,51 +36,6 @@ export function elWithMarkup<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, 
 
 export function setStyleProperties(element: HTMLElement, properties: Iterable<readonly [string, string]>): void {
   for (const [propertyName, value] of properties) element.style.setProperty(propertyName, value);
-}
-
-export function createAuthorOrgTag(isAuthorOrgMember: boolean | null | undefined, repo: string): HTMLElement | null {
-  if (isAuthorOrgMember === null || isAuthorOrgMember === undefined) return null;
-  const org = repo.split('/')[0] ?? '';
-  const tag = el('span', 'author-org-tag', isAuthorOrgMember ? org : 'external');
-  tag.dataset.orgMember = String(isAuthorOrgMember);
-  return tag;
-}
-
-export function createAvatar({ login, url, cssPx }: { login: string; url?: string | null; cssPx: number }): HTMLElement {
-  const avatar = el('span', 'avatar');
-  avatar.style.width = `${cssPx}px`;
-  avatar.style.height = `${cssPx}px`;
-  const monogram = () => el('span', 'avatar-monogram', monogramFor(login));
-  const imageUrl = url === undefined ? avatarUrlForLogin(login, cssPx) : url;
-  if (!imageUrl) {
-    avatar.append(monogram());
-    return avatar;
-  }
-  const image = el('img');
-  image.src = imageUrl;
-  image.width = cssPx;
-  image.height = cssPx;
-  image.loading = 'lazy';
-  image.decoding = 'async';
-  image.referrerPolicy = 'no-referrer';
-  image.alt = '';
-  image.addEventListener('error', () => image.replaceWith(monogram()), { once: true });
-  avatar.append(image);
-  return avatar;
-}
-
-export function createReviewerStack(reviews: readonly { login: string; tone: StateTone; title: string; url?: string | null }[], cssPx: number): HTMLElement {
-  const stack = el('span', 'avatar-stack');
-  for (const review of reviews) {
-    const avatar = createAvatar({ login: review.login, url: review.url, cssPx });
-    avatar.setAttribute('role', 'img');
-    avatar.setAttribute('aria-label', review.title);
-    const badge = el('span', 'avatar-badge');
-    badge.dataset.tone = review.tone;
-    avatar.append(badge);
-    stack.append(avatar);
-  }
-  return stack;
 }
 
 export function queryTag<Tag extends keyof HTMLElementTagNameMap>(

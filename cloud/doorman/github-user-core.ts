@@ -23,7 +23,6 @@ const DEVICE_CODE_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code';
 const SLOW_DOWN_STEP_MS = 5_000;
 const DEFAULT_POLL_INTERVAL_MS = 5_000;
 const ACCESS_TOKEN_REFRESH_LEAD_MS = 5 * 60_000;
-const INSTALLATIONS_STALE_AFTER_MS = 60 * 60_000;
 const MS_PER_SECOND = 1000;
 
 const DeviceCodeAnswer = z.object({
@@ -121,10 +120,6 @@ function isRefreshTokenExpired(record: GithubUserRecord, nowMs: number): boolean
   return nowMs >= record.refreshTokenExpiresAtMs;
 }
 
-function areInstallationsStale(record: GithubUserRecord, nowMs: number): boolean {
-  return nowMs - record.installationsReadAtMs >= INSTALLATIONS_STALE_AFTER_MS;
-}
-
 function installUrlFor(appSlug: string): string {
   return `${GITHUB_WEB_ORIGIN}/apps/${appSlug}/installations/new`;
 }
@@ -162,5 +157,5 @@ function connectionOf({ record, pending, appSlug, nowMs }: { record: GithubUserR
   return { state: 'connected', login: record.login, accounts: record.installations.map((installation) => installation.accountLogin), refreshTokenExpiresAtMs: record.refreshTokenExpiresAtMs, installUrl: installUrlFor(appSlug) };
 }
 
-export { areInstallationsStale, boundInstallations, connectionOf, deviceCodeRequestBody, deviceTokenRequestBody, installationsPageOf, installUrlFor, isAccessTokenUsable, isRefreshTokenExpired, pendingFromDeviceCode, refreshRequestBody, repositoriesPageOf, slowedIntervalMs, tokenOutcomeOf, userOf };
+export { boundInstallations, connectionOf, deviceCodeRequestBody, deviceTokenRequestBody, installationsPageOf, installUrlFor, isAccessTokenUsable, isRefreshTokenExpired, pendingFromDeviceCode, refreshRequestBody, repositoriesPageOf, slowedIntervalMs, tokenOutcomeOf, userOf };
 export type { PendingDeviceCode, TokenOutcome, UserTokens };

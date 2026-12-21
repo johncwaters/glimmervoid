@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { STATES } from '../shared/states.ts';
 import { TraceRecord } from '../shared/contracts/trace.ts';
@@ -13,22 +12,17 @@ import { PackWorkers } from '../shared/contracts/pack.ts';
 import { parseAntigravityUsageLine } from '../server/usage/core/usage-antigravity-core.ts';
 import { createCodexUsageState, parseCodexUsageLine } from '../server/usage/core/usage-codex-core.ts';
 import { parseUsageLine } from '../server/usage/core/usage-entry-core.ts';
-import { parseKimiUsageLine } from '../server/usage/core/usage-kimi-core.ts';
-import { applyPiHeaderLine, createPiUsageState, parsePiUsageLine } from '../server/usage/core/usage-pi-core.ts';
 import type { UsageEntry } from '../server/usage/core/usage-entry-core.ts';
-import { relaySourceOf, transcriptSourceOf } from '../server/trace/conversation-sources.ts';
+import { transcriptSourceOf } from '../server/trace/conversation-sources.ts';
 import type { SessionState } from '../shared/states.ts';
 import { replayThroughSession } from './helpers/session-replay.ts';
 import { BUILT_IN_AGENTS } from '../session/adapters/index.ts';
 import { Session } from '../session/sessions.ts';
-import { openCodePluginFiles } from '../session/core/opencode-plugin-core.ts';
-import { CONVERSATION_PERMISSION_HOOK_EVENT } from '../shared/contracts/session.ts';
 import { capturingPty } from './helpers/fake-pty.ts';
 
 type FirstClassAgent = 'claude-code' | 'codex' | 'antigravity';
-type DemotedHookedAgent = 'kimi' | 'opencode' | 'pi';
-type MatrixAgent = FirstClassAgent | DemotedHookedAgent;
-type AgentFixtureMap<Entry> = Record<FirstClassAgent, Entry> & Partial<Record<DemotedHookedAgent, Entry>>;
+type MatrixAgent = FirstClassAgent;
+type AgentFixtureMap<Entry> = Record<FirstClassAgent, Entry>;
 type WaitingExpectation = 'required' | 'forbidden' | 'allowed';
 
 interface UnproducibleScenario {
@@ -54,53 +48,37 @@ interface ConversationFixture {
 }
 
 const FIRST_CLASS_AGENTS: readonly FirstClassAgent[] = ['claude-code', 'codex', 'antigravity'];
-const MATRIX_AGENTS: readonly MatrixAgent[] = [...FIRST_CLASS_AGENTS, 'kimi', 'opencode', 'pi'];
+const MATRIX_AGENTS: readonly MatrixAgent[] = FIRST_CLASS_AGENTS;
 const FIXTURE_DIRECTORY = path.join(import.meta.dirname, 'fixtures');
 const CONVERSATION_FIXTURE_DIRECTORY = path.join(FIXTURE_DIRECTORY, 'conversation');
 const REQUIRED_CONVERSATION_KINDS = ['prompt', 'assistant', 'tool_call', 'tool_result'] as const;
 const CONVERSATION_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': { file: 'claude-transcript.jsonl', vendorSessionId: 'd52a3005-05a6-48f3-a913-180b01ff3daf' },
   codex: { file: 'codex-rollout.jsonl', vendorSessionId: '01a1ea8d-3204-7bf3-a022-1aedf182e1dc' },
-  kimi: { file: 'kimi-wire.jsonl', vendorSessionId: 'session_2c2d0092-eee8-4450-a133-5c9887f826b3' },
-  opencode: { file: 'opencode-relay.jsonl', vendorSessionId: 'ses_e154ce321ffeFtygutuOR5lLPD' },
-  pi: { file: 'pi-session.jsonl', vendorSessionId: '01a1eaa3-6a11-745a-8f7a-862a3b0fdbe9' },
   antigravity: { file: 'antigravity-transcript.jsonl', vendorSessionId: 'e49c4f93-2b16-498c-ac66-a509a837905c' },
 };
 const SPILLED_OUTPUT_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': { file: 'claude-spill.jsonl', vendorSessionId: 'b26ac462-dd87-4b37-bc79-319e6210fc72' },
   codex: { unproducible: 'Codex converts CommandExecution.aggregated_output, the raw command output, which Codex never wraps; its truncation note lives only in the model-facing tool output' },
-  kimi: { file: 'kimi-spill.jsonl', vendorSessionId: 'session_4c392ca0-0483-4142-93eb-2c1724240a36' },
-  opencode: { unproducible: 'OpenCode is not installed on the capture host and its truncation note is not yet known, so no spilled relay event exists to capture' },
-  pi: { file: 'pi-spill.jsonl', vendorSessionId: '01a1eb36-5519-75b2-ad2e-f67b52e126e9' },
   antigravity: { file: 'antigravity-spill.jsonl', vendorSessionId: '36aa83a7-4886-494b-80f8-9aafc4c7c16a' },
 };
 const IMAGE_RESULT_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': { file: 'claude-image-result.jsonl', vendorSessionId: 'd20d65c5-7daf-4816-98db-8b99bd535ae6' },
   codex: { unproducible: 'Codex writes a viewed image as an ImageView item holding only the file path and puts the bytes on a separate response_item line under another call id, so the converter shows a view_image row without a thumbnail' },
-  kimi: { unproducible: 'No Kimi Code session on the capture host has a tool result carrying an image yet; its converter reads image parts through the shared trace-image walker' },
-  opencode: { unproducible: 'OpenCode tool results reach Glimmervoid as relayed plugin events whose strings are cut past 48000 bytes per event (session/core/opencode-plugin-core.ts), so a screenshot arrives as partial base64 and the converter shows no thumbnail' },
-  pi: { unproducible: 'No pi session on the capture host has a tool result carrying an image yet; its converter reads image blocks through the shared trace-image walker' },
   antigravity: { unproducible: 'Antigravity writes tool results as a text-only content string, so no image bytes exist in its transcript' },
 };
 const USAGE_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': CONVERSATION_FIXTURE_BY_AGENT['claude-code'],
   codex: CONVERSATION_FIXTURE_BY_AGENT.codex,
-  kimi: CONVERSATION_FIXTURE_BY_AGENT.kimi,
-  opencode: { unproducible: 'OpenCode is not installed on the capture host, so no live usage fixture can be captured' },
-  pi: CONVERSATION_FIXTURE_BY_AGENT.pi,
   antigravity: CONVERSATION_FIXTURE_BY_AGENT.antigravity,
 };
 const STARTUP_READY_FIXTURE_BY_AGENT: AgentFixtureMap<string | UnproducibleScenario> = {
   'claude-code': { unproducible: 'Claude Code reports input readiness through its SessionStart hook, not its terminal output, which the control-chat startup hook tests pin' },
   codex: 'v2-codex-startup-ready.jsonl',
-  kimi: 'v2-kimi-startup-ready.jsonl',
-  opencode: { unproducible: 'the operator left OpenCode at the first-output default, so no startup capture was taken' },
-  pi: { unproducible: 'the operator left pi at the first-output default, so no startup capture was taken' },
   antigravity: 'v2-antigravity-startup-ready.jsonl',
 };
 const STARTUP_READY_RECORD_BY_FIXTURE: Readonly<Record<string, number>> = {
   'v2-codex-startup-ready.jsonl': 0,
-  'v2-kimi-startup-ready.jsonl': 15,
   'v2-antigravity-startup-ready.jsonl': 13,
 };
 const SPILL_WRAPPER_TEXT = /persisted-output|Output too large|output_path|\[preview: chars \[0,|Full output:|truncated due to being too long/;
@@ -113,7 +91,7 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'forbidden',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-turn-complete.jsonl', codex: 'v2-codex-turn-complete.jsonl', kimi: 'v2-kimi-turn-complete.jsonl', opencode: 'v2-opencode-turn-complete.jsonl', pi: 'v2-pi-turn-complete.jsonl', antigravity: 'v2-antigravity-turn-complete.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-turn-complete.jsonl', codex: 'v2-codex-turn-complete.jsonl', antigravity: 'v2-antigravity-turn-complete.jsonl' },
     additionalFixtures: ['v2-codex-posttooluse-bash.jsonl'],
   },
   {
@@ -121,7 +99,7 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'required',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-permission-wait.jsonl', codex: 'v2-codex-permission-wait.jsonl', kimi: 'v2-kimi-approval-turn.jsonl', opencode: 'v2-opencode-approval-turn.jsonl', pi: 'v2-pi-approval-turn.jsonl', antigravity: 'v2-antigravity-approval-turn.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-permission-wait.jsonl', codex: 'v2-codex-permission-wait.jsonl', antigravity: 'v2-antigravity-approval-turn.jsonl' },
     additionalFixtures: ['v2-antigravity-mcp-tool.jsonl'],
   },
   {
@@ -129,7 +107,7 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'required',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-plan-wait.jsonl', codex: 'v2-codex-plan-wait.jsonl', kimi: 'v2-kimi-plan-wait.jsonl', opencode: 'v2-opencode-plan-wait.jsonl', pi: 'v2-pi-plan-wait.jsonl', antigravity: 'v2-antigravity-plan-wait.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-plan-wait.jsonl', codex: 'v2-codex-plan-wait.jsonl', antigravity: 'v2-antigravity-plan-wait.jsonl' },
   },
   {
     name: 'sign-in-wait',
@@ -139,9 +117,6 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     fixtureByAgent: {
       'claude-code': 'v2-claude-code-sign-in-wait.jsonl',
       codex: { unproducible: 'Codex 0.169.0 has no hook that reports a failed login, and its terminal text may not be read' },
-      kimi: { unproducible: 'Kimi 2.7.0 signed out fails before any turn starts, so no hook fires, and an expired token needs its credentials copied, which Safety Net forbids' },
-      opencode: { unproducible: 'OpenCode is not installed on the recording machine, and its credential store may not be read to expire a login' },
-      pi: { unproducible: 'pi is not installed on the recording machine, and its auth file may not be read to expire a login' },
       antigravity: { unproducible: 'Antigravity agy 1.5.12 has no login command and no hook that reports a failed login' },
     },
   },
@@ -153,9 +128,6 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     fixtureByAgent: {
       'claude-code': 'v2-claude-code-rate-limit-wait.jsonl',
       codex: { unproducible: 'Codex 0.169.0 has no hook that reports a stop on a rate or plan limit, no rollout on the recording machine carries a non-null rate_limit_reached_type, and a rate or plan limit cannot be reached on demand' },
-      kimi: { unproducible: 'Kimi 2.7.0 has no hook that reports a stop on a rate or plan limit, and a rate or plan limit cannot be reached on demand' },
-      opencode: { unproducible: 'OpenCode is not installed on the recording machine, and a rate or plan limit cannot be reached on demand' },
-      pi: { unproducible: 'pi is not installed on the recording machine, and a rate or plan limit cannot be reached on demand' },
       antigravity: { unproducible: 'Antigravity agy 1.5.12 has no hook that reports a stop on a rate or plan limit, and a rate or plan limit cannot be reached on demand' },
     },
   },
@@ -167,9 +139,6 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     fixtureByAgent: {
       'claude-code': 'v2-claude-code-background-stall-wait.jsonl',
       codex: { unproducible: 'Codex 0.169.0: a background agent that never reports its stop cannot be produced on demand, and the one recorded case came from a Claude Code usage dialog' },
-      kimi: { unproducible: 'Kimi 2.7.0: a background agent that never reports its stop cannot be produced on demand, and the one recorded case came from a Claude Code usage dialog' },
-      opencode: { unproducible: 'OpenCode is not installed on the recording machine, and a background agent that never reports its stop cannot be produced on demand, and the one recorded case came from a Claude Code usage dialog' },
-      pi: { unproducible: 'pi is not installed on the recording machine, and a background agent that never reports its stop cannot be produced on demand, and the one recorded case came from a Claude Code usage dialog' },
       antigravity: { unproducible: 'Antigravity agy 1.5.12: a background agent that never reports its stop cannot be produced on demand, and the one recorded case came from a Claude Code usage dialog' },
     },
   },
@@ -178,14 +147,14 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'required',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-structured-question-answered.jsonl', codex: 'v2-codex-request-user-input.jsonl', kimi: 'v2-kimi-ask-question.jsonl', opencode: 'v2-opencode-ask-question.jsonl', pi: 'v2-pi-ask-question.jsonl', antigravity: 'v2-antigravity-ask-question.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-structured-question-answered.jsonl', codex: 'v2-codex-request-user-input.jsonl', antigravity: 'v2-antigravity-ask-question.jsonl' },
   },
   {
     name: 'idle-compaction',
     expectedFinalState: STATES.IDLE,
     expectedCompleteNotifications: 0,
     waitingNotification: 'forbidden',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-idle-compaction.jsonl', codex: 'v2-codex-compaction.jsonl', kimi: 'v2-kimi-idle-compaction.jsonl', opencode: 'v2-opencode-idle-compaction.jsonl', pi: 'v2-pi-idle-compaction.jsonl', antigravity: { unproducible: 'agy has no compaction command and emits no hook when it compacts on its own' } },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-idle-compaction.jsonl', codex: 'v2-codex-compaction.jsonl', antigravity: { unproducible: 'agy has no compaction command and emits no hook when it compacts on its own' } },
     requiresCompactionWindow: true,
   },
   {
@@ -193,15 +162,15 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'allowed',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-subagent-gates-completion.jsonl', codex: 'v2-codex-subagent.jsonl', kimi: 'v2-kimi-subagent.jsonl', opencode: 'v2-opencode-subagent.jsonl', pi: 'v2-pi-subagent.jsonl', antigravity: 'v2-antigravity-subagent.jsonl' },
-    requiredSignalsByAgent: { 'claude-code': ['subagent-start', 'subagent-stop'], codex: ['subagent-start', 'subagent-stop'], opencode: ['subagent-start', 'subagent-stop'], antigravity: ['subagent-start', 'subagent-stop'] },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-subagent-gates-completion.jsonl', codex: 'v2-codex-subagent.jsonl', antigravity: 'v2-antigravity-subagent.jsonl' },
+    requiredSignalsByAgent: { 'claude-code': ['subagent-start', 'subagent-stop'], codex: ['subagent-start', 'subagent-stop'], antigravity: ['subagent-start', 'subagent-stop'] },
   },
   {
     name: 'session-clear',
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 2,
     waitingNotification: 'forbidden',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-session-clear.jsonl', codex: 'v2-codex-session-clear.jsonl', kimi: 'v2-kimi-session-clear.jsonl', opencode: 'v2-opencode-session-clear.jsonl', pi: 'v2-pi-session-clear.jsonl', antigravity: 'v2-antigravity-session-clear.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-session-clear.jsonl', codex: 'v2-codex-session-clear.jsonl', antigravity: 'v2-antigravity-session-clear.jsonl' },
     requiresClearReset: true,
   },
   {
@@ -209,14 +178,14 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'forbidden',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-model-setup-turn.jsonl', codex: 'v2-codex-model-setup-turn.jsonl', kimi: 'v2-kimi-model-setup-turn.jsonl', opencode: 'v2-opencode-model-setup-turn.jsonl', pi: 'v2-pi-model-setup-turn.jsonl', antigravity: 'v2-antigravity-model-setup-turn.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-model-setup-turn.jsonl', codex: 'v2-codex-model-setup-turn.jsonl', antigravity: 'v2-antigravity-model-setup-turn.jsonl' },
   },
   {
     name: 'whiteboard-prompt-context',
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'forbidden',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-whiteboard-prompt-context.jsonl', codex: 'v2-codex-whiteboard-prompt-context.jsonl', kimi: 'v2-kimi-whiteboard-prompt-context.jsonl', opencode: 'v2-opencode-whiteboard-prompt-context.jsonl', pi: 'v2-pi-whiteboard-prompt-context.jsonl', antigravity: 'v2-antigravity-whiteboard-prompt-context.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-whiteboard-prompt-context.jsonl', codex: 'v2-codex-whiteboard-prompt-context.jsonl', antigravity: 'v2-antigravity-whiteboard-prompt-context.jsonl' },
   },
   {
     name: 'background-self-wake',
@@ -224,28 +193,28 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedCompleteNotifications: 1,
     expectedCompleteTransitions: 1,
     waitingNotification: 'allowed',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-background-self-wake.jsonl', codex: 'v2-codex-background-self-wake.jsonl', kimi: 'v2-kimi-background-self-wake.jsonl', opencode: 'v2-opencode-background-self-wake.jsonl', pi: 'v2-pi-background-self-wake.jsonl', antigravity: 'v2-antigravity-background-self-wake.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-background-self-wake.jsonl', codex: 'v2-codex-background-self-wake.jsonl', antigravity: 'v2-antigravity-background-self-wake.jsonl' },
   },
   {
     name: 'pack-agent-context-skills',
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'allowed',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-pack-agent-context-skills.jsonl', codex: 'v2-codex-pack-agent-context-skills.jsonl', kimi: 'v2-kimi-pack-agent-context-skills.jsonl', opencode: 'v2-opencode-pack-agent-context-skills.jsonl', pi: 'v2-pi-pack-agent-context-skills.jsonl', antigravity: 'v2-antigravity-pack-agent-context-skills.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-pack-agent-context-skills.jsonl', codex: 'v2-codex-pack-agent-context-skills.jsonl', antigravity: 'v2-antigravity-pack-agent-context-skills.jsonl' },
   },
   {
     name: 'pack-mcp-servers',
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'allowed',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-pack-mcp-servers.jsonl', codex: 'v2-codex-pack-mcp-servers.jsonl', kimi: 'v2-kimi-pack-mcp-servers.jsonl', opencode: 'v2-opencode-pack-mcp-servers.jsonl', pi: { unproducible: 'no pi model provider is available on the capture host: OpenCode Zen free models refuse pi with 429 FreeUsageLimitError and no other pi login exists, so the pi path is covered by the generated-extension and secret-leak tests only' }, antigravity: 'v2-antigravity-pack-mcp-servers.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-pack-mcp-servers.jsonl', codex: 'v2-codex-pack-mcp-servers.jsonl', antigravity: 'v2-antigravity-pack-mcp-servers.jsonl' },
   },
   {
     name: 'resume-continue',
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'forbidden',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-resume-continue.jsonl', codex: 'v2-codex-resume-continue.jsonl', kimi: 'v2-kimi-resume-continue.jsonl', opencode: 'v2-opencode-resume-continue.jsonl', pi: 'v2-pi-resume-continue.jsonl', antigravity: 'v2-antigravity-resume-continue.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-resume-continue.jsonl', codex: 'v2-codex-resume-continue.jsonl', antigravity: 'v2-antigravity-resume-continue.jsonl' },
   },
   {
     name: 'mid-turn-notice',
@@ -286,8 +255,6 @@ const FIXTURES_PINNED_ELSEWHERE: ReadonlySet<string> = new Set([
   'v2-codex-approval-turn.jsonl',
   'v2-claude-code-command-hint.jsonl',
   'v2-codex-command-hint.jsonl',
-  'v2-kimi-command-hint.jsonl',
-  'v2-kimi-command-hint-delivery.jsonl',
   'v2-complete-stop.jsonl',
   'v2-conflict-title-ready-then-notify.jsonl',
   'v2-background-monitor-stop.jsonl',
@@ -441,9 +408,7 @@ function convertedConversation(agent: MatrixAgent, fixture: ConversationFixture)
   const lines = fs.readFileSync(path.join(CONVERSATION_FIXTURE_DIRECTORY, fixture.file), 'utf8').split('\n').filter((line) => line.length > 0);
   const transcriptSource = transcriptSourceOf(agent);
   if (transcriptSource) return lines.flatMap((line) => transcriptSource.recordsFromLine(line, { vendorSessionId: fixture.vendorSessionId, now: 0 }));
-  const relaySource = relaySourceOf(agent);
-  assert.ok(relaySource, `${agent} has no conversation source`);
-  return lines.map((line) => JSON.parse(line)).filter((relay) => relay.event === relaySource.hookEvent).flatMap((relay) => relaySource.recordsFromPayload(relay.body, 0));
+  assert.fail(`${agent} has no conversation source`);
 }
 
 for (const agent of MATRIX_AGENTS) {
@@ -481,9 +446,6 @@ for (const agent of MATRIX_AGENTS) {
 const SLASH_COMMAND_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': { file: 'claude-commands.jsonl', vendorSessionId: 'd086de86-7fcd-40b7-8b9c-fe3b3857e5cd' },
   codex: { unproducible: 'No Codex rollout on the capture host holds a typed slash command; the Codex TUI runs /model, /status and /diff itself and writes no rollout item for them' },
-  kimi: { unproducible: 'kimi-code 2.7.3 declares no wire record type for a slash command (its wire types are turn, context, compaction, hook and llm records), so a typed command never reaches wire.jsonl' },
-  opencode: { unproducible: 'OpenCode is not installed on the capture host, so no relayed command event exists to capture' },
-  pi: { unproducible: 'pi writes no session entry for a slash command; a model chosen mid-session is written as a model_change entry, which the converter shows as a model change line' },
   antigravity: { unproducible: 'None of the 265 USER_INPUT steps in the 141 Antigravity transcripts on the capture host holds a slash command, and no step type (GENERIC, PLANNER_RESPONSE, USER_INPUT, SYSTEM_MESSAGE, EPHEMERAL_MESSAGE, CHECKPOINT) records one' },
 };
 
@@ -510,9 +472,6 @@ for (const agent of MATRIX_AGENTS) {
 const COMPACTION_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': { file: 'claude-system-events.jsonl', vendorSessionId: 'd20d65c5-7daf-4816-98db-8b99bd535ae6' },
   codex: { file: 'codex-compaction.jsonl', vendorSessionId: '01a11562-2d1f-7050-b101-621264c08ce9' },
-  kimi: { unproducible: 'No Kimi Code session exists on the capture host; kimi-code 2.7.3 declares a compaction.completed wire record whose fields stay unknown until one is captured' },
-  opencode: { unproducible: 'OpenCode is not installed on the capture host, so no relayed compaction event exists to capture' },
-  pi: { unproducible: 'No pi session on the capture host has compacted, so no compaction entry exists to capture' },
   antigravity: { file: 'antigravity-compaction.jsonl', vendorSessionId: '509ff452-883c-4f61-95c9-ddc2042dddec' },
 };
 
@@ -532,9 +491,6 @@ for (const agent of MATRIX_AGENTS) {
 const AGENT_ERROR_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': { file: 'claude-system-events.jsonl', vendorSessionId: 'd20d65c5-7daf-4816-98db-8b99bd535ae6' },
   codex: { unproducible: 'None of the 847 Codex rollouts on the capture host holds an error or stream_error item; Codex shows API errors and retries only in its TUI' },
-  kimi: { unproducible: 'No Kimi Code session exists on the capture host; kimi-code 2.7.3 declares turn.failed and turn.step.retrying wire records whose fields stay unknown until one is captured' },
-  opencode: { unproducible: 'OpenCode is not installed on the capture host, so no relayed session error event exists to capture' },
-  pi: { unproducible: 'No pi session on the capture host has hit an API error, so no error message entry exists to capture' },
   antigravity: { unproducible: 'Antigravity transcripts never record an API error or retry step; a turn that fails reports its error only in the Stop hook payload, which tests/trace-wiring.test.ts replays' },
 };
 
@@ -557,9 +513,6 @@ for (const agent of MATRIX_AGENTS) {
 const HOOK_MESSAGE_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': { file: 'claude-hooks.jsonl', vendorSessionId: 'f0fa2e5d-c713-410b-bbca-9c6c549345f6' },
   codex: { unproducible: 'None of the 847 Codex rollouts on the capture host holds a hook message; the rollout item types are messages, reasoning, tool calls, compaction and token counts' },
-  kimi: { unproducible: 'No Kimi Code session exists on the capture host; kimi-code 2.7.3 declares a hook.failed wire record whose fields stay unknown until one is captured' },
-  opencode: { unproducible: 'OpenCode is not installed on the capture host, so no relayed hook event exists to capture' },
-  pi: { unproducible: 'pi has no hook system; its extensions write custom_message entries, which already show as expansions' },
   antigravity: { unproducible: 'None of the 141 Antigravity transcripts on the capture host records a hook step' },
 };
 
@@ -580,9 +533,6 @@ for (const agent of MATRIX_AGENTS) {
 const PERMISSION_MODE_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': { file: 'claude-permission-mode.jsonl', vendorSessionId: '46110dc0-886a-4d0d-ba14-24fa6ee56690' },
   codex: { unproducible: 'Codex records its approval policy on turn_context lines, which the Codex converter does not read' },
-  kimi: { unproducible: 'No Kimi Code session exists on the capture host to capture a permission mode change' },
-  opencode: { unproducible: 'OpenCode is not installed on the capture host, so no relayed permission mode event exists to capture' },
-  pi: { unproducible: 'pi has no permission modes; every tool runs without asking' },
   antigravity: { unproducible: 'Antigravity transcript steps carry no permission mode field' },
 };
 
@@ -604,8 +554,6 @@ function parsedUsageEntries(agent: MatrixAgent, fixture: ConversationFixture): U
   const lines = fs.readFileSync(fixturePath, 'utf8').split('\n').filter((line) => line.length > 0);
   const entries: UsageEntry[] = [];
   const codexState = createCodexUsageState();
-  const piState = createPiUsageState();
-  const syntheticKimiPath = path.join('sessions', fixture.vendorSessionId, 'agents', 'main', 'wire.jsonl');
   const syntheticAntigravityPath = path.join('brain', fixture.vendorSessionId, '.system_generated', 'logs', 'transcript.jsonl');
   for (const line of lines) {
     if (agent === 'claude-code') {
@@ -616,17 +564,6 @@ function parsedUsageEntries(agent: MatrixAgent, fixture: ConversationFixture): U
     if (agent === 'codex') {
       const entry = parseCodexUsageLine(line, codexState);
       if (entry) entries.push({ ...entry, sessionId: fixture.vendorSessionId });
-      continue;
-    }
-    if (agent === 'kimi') {
-      const entry = parseKimiUsageLine(line, syntheticKimiPath);
-      if (entry) entries.push(entry);
-      continue;
-    }
-    if (agent === 'pi') {
-      if (applyPiHeaderLine(line, piState)) continue;
-      const entry = parsePiUsageLine(line, fixturePath, piState);
-      if (entry) entries.push(entry);
       continue;
     }
     if (agent === 'antigravity') {
@@ -671,48 +608,6 @@ for (const agent of MATRIX_AGENTS) {
     assert.equal(toolResult?.truncated, true);
   });
 }
-
-test('an OpenCode question held for the parent fails the question tool with the parent answers as its reason', async (t) => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-plugin-'));
-  const answeredReason = 'Answered in Glimmervoid: Which color do you prefer? = Blue. Take these as the answers and continue without asking again.';
-  const heldReplyText = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: answeredReason } });
-  const previousHookUrl = process.env.GLIMMERVOID_HOOK_URL;
-  process.env.GLIMMERVOID_HOOK_URL = 'http://127.0.0.1:1/hook/test';
-  Reflect.set(globalThis, 'Bun', {
-    spawn: (argv: string[]) => ({
-      stdin: { write: () => {}, end: () => {} },
-      stdout: new Response(argv.at(-1) === CONVERSATION_PERMISSION_HOOK_EVENT ? heldReplyText : '').body,
-      exited: Promise.resolve(0),
-      kill: () => {},
-    }),
-  });
-  t.after(() => {
-    Reflect.deleteProperty(globalThis, 'Bun');
-    if (previousHookUrl === undefined) delete process.env.GLIMMERVOID_HOOK_URL;
-    if (previousHookUrl !== undefined) process.env.GLIMMERVOID_HOOK_URL = previousHookUrl;
-    fs.rmSync(folder, { recursive: true, force: true });
-  });
-  const pluginFiles = openCodePluginFiles(['relay'], ['tool-relay']);
-  assert.ok(pluginFiles);
-  const pluginPath = path.join(folder, 'index.mjs');
-  fs.writeFileSync(pluginPath, pluginFiles['index.js']);
-  const { default: plugin } = await import(pathToFileURL(pluginPath).href);
-  const toolHooks = new Map<string, (event: Record<string, unknown>) => Promise<void>>();
-  async function* idleUntilStopped({ signal }: { signal: AbortSignal }) {
-    await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
-  }
-  const stopPlugin = plugin.setup({
-    event: { subscribe: idleUntilStopped },
-    session: { get: async () => ({ parentID: null }), hook: () => {} },
-    tool: { hook: (name: string, handler: (event: Record<string, unknown>) => Promise<void>) => toolHooks.set(name, handler) },
-  });
-  t.after(stopPlugin);
-  const beforeToolRuns = toolHooks.get('execute.before');
-  assert.ok(beforeToolRuns);
-  const questionInput = { questions: [{ question: 'Which color do you prefer?', options: [{ label: 'Red' }, { label: 'Blue' }] }] };
-  await assert.rejects(beforeToolRuns({ sessionID: 'ses-1', tool: 'question', input: questionInput }), { message: answeredReason }, 'the held question fails with the parent answers');
-  await beforeToolRuns({ sessionID: 'ses-1', tool: 'bash', input: { command: 'ls' } });
-});
 
 for (const agent of ['codex', 'antigravity']) {
   test(`a pack cannot put a worker on ${agent}, which has no proven way to hold an unattended run to reading the web and GitHub`, () => {

@@ -49,7 +49,6 @@ type AddSessionRequest = ClientMessageOf<'add-session'>;
 type RunSettings = Partial<ProjectEntry>;
 type RemovalRefusal = { ok: false; error: string; canDiscardWork?: boolean; keptPaths?: KeptWorkPath[] };
 type SessionRemoval = { ok: true } | RemovalRefusal;
-type DiscardSession = (id: string) => Promise<SessionRemoval>;
 
 const CONVERSATION_HISTORY_GIT_TIMEOUT_MS = 20000;
 
@@ -62,8 +61,6 @@ async function runGitForConversationHistory(args: string[], cwd: string): Promis
 
 interface SessionHandlerGroup extends ControlHandlerGroup {
   removeExitedSession(id: string): void;
-  closeSession(id: string): Promise<SessionRemoval>;
-  discardSession(id: string): Promise<SessionRemoval>;
 }
 
 function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps): SessionHandlerGroup {
@@ -91,12 +88,12 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     ws: ControlSocket,
     msg: MutatingControlMessage,
     outcome: { ok: boolean; error?: string | null; id?: string },
-    legacyError?: { id?: string; alwaysSendError?: boolean },
+    legacyError?: { id?: string },
   ): void {
     const error = outcome.error ?? null;
     replyApplied(ws, msg, 'session-action-result', { ...(outcome.id ? { id: outcome.id } : {}), ok: outcome.ok, error });
     if (outcome.ok || !error) return;
-    if (legacyError?.alwaysSendError || typeof msg.requestId !== 'string' || msg.requestId.length === 0) {
+    if (typeof msg.requestId !== 'string' || msg.requestId.length === 0) {
       sendError(ws, error, legacyError?.id ? { id: legacyError.id } : {});
     }
   }
@@ -488,7 +485,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
 
   async function removeSession(msg: ClientMessageOf<'remove-session'>): Promise<SessionRemoval> {
     const sess = findSession(msg);
-    if (!sess) return { ok: false, error: 'Session not found' };
+    if (!sess) return { ok: true };
     const isDiscardingWork = msg.discardWork === true;
     const isDiscardingWorkspaceWork = isDiscardingWork && await sess.hasWorkspaceMembers();
     if (isDiscardingWorkspaceWork) sess.killSession();
@@ -525,12 +522,6 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     const removal = await removeSession(msg);
     replyApplied(ws, msg, 'remove-session-result', removal.ok ? { ok: true, error: null } : removal);
     if (!removal.ok && !msg.requestId) sendError(ws, removal.error);
-  }
-
-  async function discardSession(id: string): Promise<SessionRemoval> {
-    const removal = await removeSession({ type: 'remove-session', id, discardWork: true });
-    if (removal.ok || !removal.canDiscardWork) return removal;
-    return removeSession({ type: 'remove-session', id, discardWork: true, confirmedKeptPaths: removal.keptPaths?.map((kept) => kept.path) });
   }
 
   function removeExitedSession(id: string): void {
@@ -844,7 +835,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
       return listRepoConversations({ repoPath: sess.path, projectsDir: conversationProjectsDir, git: conversationGit, fsMod: conversationFs });
     }
     if (sess.agentId === 'codex') {
-      return listCodexRepoConversations({ repoPath: sess.path, rolloutRoots: codexRolloutRoots(sess.launchEnv()), git: conversationGit, fsMod: conversationFs });
+      return listCodexRepoConversations({ repoPath: sess.path, rolloutRoots: codexRolloutRoots(sess.launchEnv()), git: conversationGit, fsMod: conversationFs.promises });
     }
     throw new Error(`${getAdapter(sess.agentId)?.label ?? sess.agentId} conversations cannot be listed`);
   }
@@ -874,7 +865,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
   function resumeConversationRefusal(sess: Session, conversationId: string | null): string | null {
     if (sess.ephemeral) return 'This session cannot resume a conversation';
     if (conversationId && !RESUME_ID_RE.test(conversationId)) return 'Invalid conversation id';
-    const holder = conversationId ? [...sessions.values()].find((other) => other !== sess && other.resumeSessionId === conversationId) : undefined;
+    const holder = conversationId ? [...sessions.values(), ...agentSessions.values()].find((other) => other !== sess && other.resumeSessionId === conversationId) : undefined;
     if (holder) return `That conversation belongs to the session "${holder.name}"; restart that session instead, or pick another conversation.`;
     return null;
   }
@@ -997,8 +988,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
   } satisfies InvalidReplyTable;
 
   packLaunchers?.attachSessionStarter(startSession);
-  return { handlers, invalidReplies, connectFrames: sessionWakeFrames, removeExitedSession, discardSession, closeSession: (id: string) => removeSession({ type: 'remove-session', id }) };
+  return { handlers, invalidReplies, connectFrames: sessionWakeFrames, removeExitedSession };
 }
 
 export { createSessionHandlers };
-export type { DiscardSession };

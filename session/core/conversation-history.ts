@@ -7,7 +7,19 @@ interface TranscriptFsApi {
   closeSync: (fd: number) => void;
   readdirSync: (path: string) => string[];
   statSync: (path: string) => { isFile: () => boolean; mtimeMs: number };
-  realpathSync?: (path: string) => string;
+}
+
+interface RolloutFileHandle {
+  stat: () => Promise<{ size: number }>;
+  read: (buffer: Buffer, offset: number, length: number, position: number) => Promise<{ bytesRead: number }>;
+  close: () => Promise<void>;
+}
+
+interface RolloutFsApi {
+  readdir: (path: string) => Promise<string[]>;
+  stat: (path: string) => Promise<{ isFile: () => boolean; mtimeMs: number }>;
+  realpath: (path: string) => Promise<string>;
+  open: (path: string, flags: string) => Promise<RolloutFileHandle>;
 }
 
 type GitRunner = (args: string[], cwd: string) => Promise<string | Buffer>;
@@ -90,7 +102,18 @@ function cleanTitle(raw: unknown, max = 100): string {
   return s.length > max ? `${s.slice(0, max - 3).trimEnd()}...` : s;
 }
 
-function readHeadLines(filePath: string, fsMod: TranscriptFsApi, maxBytes = 262144): string[] {
+const HEAD_READ_MAX_BYTES = 262144;
+
+function headLinesOf(buffer: Buffer, isCut: boolean): string[] {
+  let text = buffer.toString('utf8');
+  if (isCut) {
+    const lastNl = text.lastIndexOf('\n');
+    if (lastNl !== -1) text = text.slice(0, lastNl);
+  }
+  return text.split(/\r?\n/).filter(Boolean);
+}
+
+function readHeadLines(filePath: string, fsMod: TranscriptFsApi, maxBytes = HEAD_READ_MAX_BYTES): string[] {
   const fd = fsMod.openSync(filePath, 'r');
   try {
     const size = fsMod.fstatSync(fd).size;
@@ -98,14 +121,23 @@ function readHeadLines(filePath: string, fsMod: TranscriptFsApi, maxBytes = 2621
     if (len === 0) return [];
     const buf = Buffer.alloc(len);
     fsMod.readSync(fd, buf, 0, len, 0);
-    let text = buf.toString('utf8');
-    if (size > maxBytes) {
-      const lastNl = text.lastIndexOf('\n');
-      if (lastNl !== -1) text = text.slice(0, lastNl);
-    }
-    return text.split(/\r?\n/).filter(Boolean);
+    return headLinesOf(buf, size > maxBytes);
   } finally {
     fsMod.closeSync(fd);
+  }
+}
+
+async function readHeadLinesAsync(filePath: string, fsMod: RolloutFsApi, maxBytes = HEAD_READ_MAX_BYTES): Promise<string[]> {
+  const file = await fsMod.open(filePath, 'r');
+  try {
+    const { size } = await file.stat();
+    const len = Math.min(size, maxBytes);
+    if (len === 0) return [];
+    const buf = Buffer.alloc(len);
+    const { bytesRead } = await file.read(buf, 0, len, 0);
+    return headLinesOf(buf.subarray(0, bytesRead), size > maxBytes);
+  } finally {
+    await file.close();
   }
 }
 
@@ -186,7 +218,7 @@ interface CodexListOptions {
   repoPath?: string;
   rolloutRoots: readonly string[];
   git: GitRunner;
-  fsMod: TranscriptFsApi;
+  fsMod: RolloutFsApi;
   limit?: number;
   maxRolloutsRead?: number;
 }
@@ -204,15 +236,6 @@ const CODEX_SESSION_META_MAX_BYTES = 65536;
 function comparableDirectoryPath(directory: string): string {
   const resolvedDirectory = path.resolve(directory);
   return path.sep === '\\' ? resolvedDirectory.toLowerCase() : resolvedDirectory;
-}
-
-function canonicalDirectoryKey(directory: string, fsMod: TranscriptFsApi): string {
-  if (typeof fsMod.realpathSync !== 'function') return comparableDirectoryPath(directory);
-  try {
-    return comparableDirectoryPath(fsMod.realpathSync(directory));
-  } catch {
-    return comparableDirectoryPath(directory);
-  }
 }
 
 function sanitizeGitOriginUrl(rawUrl: string): string {
@@ -242,37 +265,35 @@ async function readOriginUrl(repoPath: string, git: GitRunner): Promise<string |
   }
 }
 
-function readNames(directory: string, fsMod: TranscriptFsApi): string[] {
-  try {
-    return fsMod.readdirSync(directory);
-  } catch {
-    return [];
-  }
+async function readNames(directory: string, fsMod: RolloutFsApi): Promise<string[]> {
+  return fsMod.readdir(directory).catch(() => []);
 }
 
-function newestRollouts(rolloutRoots: readonly string[], fsMod: TranscriptFsApi): { rolloutPath: string; mtime: number }[] {
+async function canonicalRootKey(root: string, fsMod: RolloutFsApi): Promise<string> {
+  return comparableDirectoryPath(await fsMod.realpath(root).catch(() => root));
+}
+
+async function rolloutsInFolder(folder: string, fsMod: RolloutFsApi): Promise<{ rolloutPath: string; mtime: number }[]> {
+  const rolloutNames = (await readNames(folder, fsMod)).filter((name) => name.startsWith('rollout-') && name.endsWith('.jsonl'));
+  const rollouts = await Promise.all(rolloutNames.map(async (name) => {
+    const rolloutPath = path.join(folder, name);
+    const stat = await fsMod.stat(rolloutPath).catch(() => null);
+    return stat?.isFile() ? { rolloutPath, mtime: stat.mtimeMs } : null;
+  }));
+  return rollouts.filter((rollout) => rollout !== null);
+}
+
+async function newestRollouts(rolloutRoots: readonly string[], fsMod: RolloutFsApi): Promise<{ rolloutPath: string; mtime: number }[]> {
   const seenRoots = new Set<string>();
-  const seenRollouts = new Set<string>();
   const rollouts: { rolloutPath: string; mtime: number }[] = [];
   for (const root of rolloutRoots) {
-    const rootKey = canonicalDirectoryKey(root, fsMod);
+    const rootKey = await canonicalRootKey(root, fsMod);
     if (seenRoots.has(rootKey)) continue;
     seenRoots.add(rootKey);
-    for (const year of readNames(root, fsMod)) {
-      for (const month of readNames(path.join(root, year), fsMod)) {
-        for (const day of readNames(path.join(root, year, month), fsMod)) {
-          const folder = path.join(root, year, month, day);
-          for (const name of readNames(folder, fsMod)) {
-            if (!name.startsWith('rollout-') || !name.endsWith('.jsonl')) continue;
-            const rolloutPath = path.join(folder, name);
-            const rolloutKey = canonicalDirectoryKey(rolloutPath, fsMod);
-            if (seenRollouts.has(rolloutKey)) continue;
-            let stat: { isFile: () => boolean; mtimeMs: number };
-            try { stat = fsMod.statSync(rolloutPath); } catch { continue; }
-            if (!stat.isFile()) continue;
-            seenRollouts.add(rolloutKey);
-            rollouts.push({ rolloutPath, mtime: stat.mtimeMs });
-          }
+    for (const year of await readNames(root, fsMod)) {
+      for (const month of await readNames(path.join(root, year), fsMod)) {
+        for (const day of await readNames(path.join(root, year, month), fsMod)) {
+          rollouts.push(...await rolloutsInFolder(path.join(root, year, month, day), fsMod));
         }
       }
     }
@@ -312,12 +333,8 @@ function codexTitleOf(lines: readonly string[]): string | null {
   return null;
 }
 
-function readCodexTitle(rolloutPath: string, fsMod: TranscriptFsApi): string | null {
-  try {
-    return codexTitleOf(readHeadLines(rolloutPath, fsMod));
-  } catch {
-    return null;
-  }
+async function readCodexTitle(rolloutPath: string, fsMod: RolloutFsApi): Promise<string | null> {
+  return codexTitleOf(await readHeadLinesAsync(rolloutPath, fsMod).catch(() => []));
 }
 
 async function listCodexRepoConversations({
@@ -332,15 +349,16 @@ async function listCodexRepoConversations({
   const liveWorktreePaths = new Set((await listRepoWorktreePaths(repoPath, git)).map(comparableDirectoryPath));
   const originUrl = await readOriginUrl(repoPath, git);
   const conversationsById = new Map<string, ConversationEntry>();
-  for (const { rolloutPath, mtime } of newestRollouts(rolloutRoots, fsMod).slice(0, maxRolloutsRead)) {
+  for (const { rolloutPath, mtime } of (await newestRollouts(rolloutRoots, fsMod)).slice(0, maxRolloutsRead)) {
     if (conversationsById.size >= limit) break;
-    let meta: CodexSessionMeta | null;
-    try { meta = codexSessionMetaOf(readHeadLines(rolloutPath, fsMod, CODEX_SESSION_META_MAX_BYTES)[0]); } catch { continue; }
+    const headLines = await readHeadLinesAsync(rolloutPath, fsMod, CODEX_SESSION_META_MAX_BYTES).catch(() => null);
+    if (headLines === null) continue;
+    const meta = codexSessionMetaOf(headLines[0]);
     if (!meta || conversationsById.has(meta.id)) continue;
     const metaOriginUrl = meta.repositoryUrl ? sanitizeGitOriginUrl(meta.repositoryUrl) : null;
     const isThisRepo = (originUrl !== null && metaOriginUrl === originUrl) || liveWorktreePaths.has(comparableDirectoryPath(meta.cwd));
     if (!isThisRepo) continue;
-    const title = readCodexTitle(rolloutPath, fsMod);
+    const title = await readCodexTitle(rolloutPath, fsMod);
     conversationsById.set(meta.id, {
       id: meta.id,
       title: title || '(no messages yet)',

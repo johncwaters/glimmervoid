@@ -25,11 +25,9 @@ interface WsSenderSource {
 }
 
 interface WsSenderOptions {
-  maxSendBuffer?: number;
   highWaterMark?: number;
   lowWaterMark?: number;
   stallCloseMs?: number;
-  setImmediateFn?: (fn: () => void) => unknown;
   setTimeoutFn?: SetTimeoutFn;
   clearTimeoutFn?: ClearTimeoutFn;
   source?: WsSenderSource | null;
@@ -63,12 +61,11 @@ interface WsSender {
 
 function createWsSender(ws: WsSenderSocket, opts: WsSenderOptions = {}): WsSender {
   const cfg = {
-    maxSendBuffer: opts.maxSendBuffer ?? DEFAULTS.maxSendBuffer,
+    maxSendBuffer: DEFAULTS.maxSendBuffer,
     highWaterMark: opts.highWaterMark ?? DEFAULTS.highWaterMark,
     lowWaterMark: opts.lowWaterMark ?? DEFAULTS.lowWaterMark,
     stallCloseMs: opts.stallCloseMs ?? DEFAULTS.stallCloseMs,
   };
-  const scheduleImmediate = opts.setImmediateFn || setImmediate;
   const setTimer = opts.setTimeoutFn || ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const clearTimer = opts.clearTimeoutFn || clearTimeout;
 
@@ -161,7 +158,7 @@ function createWsSender(ws: WsSenderSocket, opts: WsSenderOptions = {}): WsSende
   function scheduleFlush(): void {
     if (sendScheduled) return;
     sendScheduled = true;
-    scheduleImmediate(flushSend);
+    setImmediate(flushSend);
   }
 
   function onData(data: string): void {

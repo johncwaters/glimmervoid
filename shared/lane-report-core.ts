@@ -1,15 +1,9 @@
-import type { z } from 'zod';
-
 const ACCEPT_EDITS_MODE = 'acceptEdits';
 
 const LANE_ENVIRONMENT_ARGS: readonly string[] = Object.freeze([
   '--strict-mcp-config',
   '--disable-slash-commands',
   '--setting-sources', 'project,local',
-]);
-
-const READ_ONLY_GIT_SUBCOMMANDS: readonly string[] = Object.freeze([
-  'diff', 'log', 'show', 'merge-base', 'range-diff', 'rev-parse', 'blame', 'ls-files', 'cat-file',
 ]);
 
 const COLON_WITH_EMPHASIS = /^[*_]*:[*_]*/;
@@ -72,18 +66,6 @@ function fencedUntrusted(label: string, text: string, maxChars: number): string 
   return `${fence}${label}\n${bounded}\n${fence}`;
 }
 
-function parsePostingFile<Plan>(json: string, schema: z.ZodType<Plan>, label: string): { ok: true; plan: Plan } | { ok: false; reason: string } {
-  let decoded: unknown;
-  try {
-    decoded = JSON.parse(json);
-  } catch {
-    return { ok: false, reason: `the ${label} is not JSON` };
-  }
-  const parsed = schema.safeParse(decoded);
-  if (!parsed.success) return { ok: false, reason: `the ${label} is invalid: ${parsed.error.issues[0]?.message ?? 'schema mismatch'}` };
-  return { ok: true, plan: parsed.data };
-}
-
 function absolutePathReadRule(absolutePath: string): string {
   const posixPath = absolutePath
     .replace(/\\/g, '/')
@@ -95,12 +77,9 @@ function absolutePathReadRule(absolutePath: string): string {
 export {
   ACCEPT_EDITS_MODE,
   LANE_ENVIRONMENT_ARGS,
-  READ_ONLY_GIT_SUBCOMMANDS,
   absolutePathReadRule,
   bulletsIn,
   fencedUntrusted,
-  isHeadingAmong,
-  parsePostingFile,
   sectionAfter,
   withoutControlCharacters,
 };

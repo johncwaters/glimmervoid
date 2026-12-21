@@ -687,8 +687,8 @@ window.addEventListener('message', (event) => {
   const { data } = event.data;
   if (!hasStoreArrived) view = savedView(data[VIEW_STORE_KEY]);
   hasStoreArrived = true;
-  engineState = data['host:engine'] ?? null;
-  engineError = data['host:engine-error'] ?? null;
+  engineState = event.data.engine?.state ?? null;
+  engineError = event.data.engine?.error ?? null;
   render();
 });
 

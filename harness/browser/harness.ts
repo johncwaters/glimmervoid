@@ -1,7 +1,6 @@
 import '../support/disable-telemetry.ts';
 import '../support/git-local-env.ts';
 import { execFileSync } from 'node:child_process';
-import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -15,15 +14,12 @@ import { stopLocalDoorman } from '../../cloud/doorman/ensure-doorman.ts';
 import { resolveWorktreeGitDir } from '../../detection/worktree-watch.ts';
 import { setDefaultHeadroomReader } from '../../server/backend/backend-health.ts';
 import { BUILT_IN_AGENTS, getAdapter, listAgentIds } from '../../session/adapters/index.ts';
-import { generatedAgentHomePath, realAgentHome } from '../../session/agent-home.ts';
-import kimi from '../../session/adapters/kimi.ts';
-import { KIMI_HOME_PROFILE } from '../../session/core/agent-home-core.ts';
 import { isolateTranscriptHomes } from '../../tests/helpers/transcript-homes.ts';
 import { listen, removeHarnessTempDirectory, reserveListeningPort, safeTextTail } from '../support/backend-harness.ts';
 import { BROWSER_ENGINES, browserEngineNamed, browserTypeOf } from '../support/browser-engines.ts';
 import { GITHUB_LOGIN_VARIABLES, HOST_LOGIN_COMMAND_NAMES, isolateGithubLogin, listAgentCommandsOnPath, pathWithoutAgentCommands } from '../support/host-isolation.ts';
 import { createProject } from '../site-capture/isolated-glimmervoid.ts';
-import { needsEveryPhonePanel, needsGitOrigin, needsPlanGate, needsRepoScan, needsTeamReview, selectCases } from './cases-core.ts';
+import { needsEveryPhonePanel, needsGitOrigin, needsPlanGate, needsRepoScan, needsUsage, selectCases } from './cases-core.ts';
 import { deviceLogPlugin, withoutIpv4MappedPrefix } from './device-log.ts';
 import type { HarnessCase } from './cases-core.ts';
 import {
@@ -35,15 +31,13 @@ import {
   summarize,
 } from './report-core.ts';
 import type { BrowserRunReport, CaseRecord, SurvivorCheck } from './report-core.ts';
-import { FAKE_PR_STATE_ENV, fakePrStatePathIn } from './fake-pr.ts';
 import { COLD_START_PAGE_READY_MS, DEFAULT_DEADLINES, errorText, runCase } from './runner.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const DEFAULT_ARTIFACTS_DIR = path.join(REPO_ROOT, 'harness', 'browser', 'artifacts');
 const FAKE_AGENT_PATH = path.join(import.meta.dirname, 'fake-agent.ts');
 const FAKE_GH_PATH = path.join(import.meta.dirname, 'fake-gh.ts');
-const KIMI_CONFIG_FIXTURE_PATH = path.join(REPO_ROOT, 'tests', 'fixtures', 'agent-models', 'kimi-config.toml');
-const FAKE_AGENT_COMMAND_NAMES = ['claude', 'kimi'];
+const FAKE_AGENT_COMMAND_NAMES = ['claude'];
 const REFUSED_LIFECYCLE_EVENTS = new Set(['build', 'start', 'prepare', 'postinstall']);
 const LEFTOVER_SCAN_ATTEMPTS = 25;
 const LEFTOVER_SCAN_INTERVAL_MS = 200;
@@ -196,18 +190,6 @@ function isInsideFolder(folder: string, candidate: string): boolean {
   return relativePath !== '..' && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath);
 }
 
-function assertKimiHomesInsideRun(runTempRoot: string): void {
-  assert.ok(process.env.KIMI_CODE_HOME, 'the harness sets KIMI_CODE_HOME before a Kimi session can start');
-  const operatorHome = os.userInfo().homedir;
-  assert.notEqual(path.resolve(runTempRoot), path.resolve(operatorHome), 'the run\'s temp folder is not the operator\'s home');
-  const operatorKimiHome = realAgentHome(KIMI_HOME_PROFILE, {}, operatorHome);
-  const kimiHomesTheServerUses = [realAgentHome(KIMI_HOME_PROFILE, process.env), generatedAgentHomePath(KIMI_HOME_PROFILE, process.env)];
-  for (const kimiHome of kimiHomesTheServerUses) {
-    assert.ok(isInsideFolder(runTempRoot, kimiHome), `the Kimi home ${kimiHome} lies inside the run's temp folder ${runTempRoot}`);
-    assert.ok(!isInsideFolder(operatorKimiHome, kimiHome), `the Kimi home ${kimiHome} is not inside the operator's own Kimi home ${operatorKimiHome}`);
-  }
-}
-
 function writeConfigDocument(configPath: string, port: number, cases: HarnessCase[], sessionIds: string[], projectDirs: string[], repoRoots: string[], lanOrigin: string | null): void {
   const projects = cases.map((harnessCase, index) => ({
     id: sessionIds[index],
@@ -221,13 +203,12 @@ function writeConfigDocument(configPath: string, port: number, cases: HarnessCas
     port,
     projects,
     teams: [],
-    teamReview: { enabled: isEveryPhonePanelNeeded || cases.some((harnessCase) => needsTeamReview(harnessCase.scenario)) },
     planGate: { enabled: cases.some((harnessCase) => needsPlanGate(harnessCase.scenario)) },
     repoRoots,
     autoResume: false,
     sessionMemoryReserveMB: 0,
     branchGc: { enabled: false },
-    usage: { enabled: isEveryPhonePanelNeeded },
+    usage: { enabled: isEveryPhonePanelNeeded || cases.some((harnessCase) => needsUsage(harnessCase.scenario)) },
     ...(isEveryPhonePanelNeeded ? { posthog: { enabled: true } } : {}),
     capture: { enabled: false },
     postTurnChecks: { enabled: false },
@@ -247,16 +228,9 @@ function writeAgentShim(shimDirectory: string): void {
     fs.chmodSync(shimPath, 0o755);
   }
   const ghShimPath = path.join(shimDirectory, 'gh');
-  const ghBody = `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_GH_PATH)} ${JSON.stringify(fakePrStatePathIn(shimDirectory))} "$@"\n`;
+  const ghBody = `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_GH_PATH)} "$@"\n`;
   fs.writeFileSync(ghShimPath, ghBody, 'utf8');
   fs.chmodSync(ghShimPath, 0o755);
-}
-
-function seedKimiModelList(runTempRoot: string): void {
-  assertKimiHomesInsideRun(runTempRoot);
-  const kimiConfigPath = kimi.configFilePath();
-  fs.mkdirSync(path.dirname(kimiConfigPath), { recursive: true });
-  fs.copyFileSync(KIMI_CONFIG_FIXTURE_PATH, kimiConfigPath);
 }
 
 interface FakeAgentScan extends SurvivorCheck {
@@ -449,7 +423,6 @@ async function main(): Promise<number> {
     ...Object.fromEntries(XDG_BASE_FOLDER_VARIABLES.map((name) => [name, process.env[name]])),
     GH_CONFIG_DIR: process.env.GH_CONFIG_DIR,
     ...Object.fromEntries(GITHUB_LOGIN_VARIABLES.map((name) => [name, process.env[name]])),
-    [FAKE_PR_STATE_ENV]: process.env[FAKE_PR_STATE_ENV],
     ...Object.fromEntries(agentCredentialEnvNames().map((name) => [name, process.env[name]])),
   };
   for (const name of agentCredentialEnvNames()) delete process.env[name];
@@ -558,13 +531,11 @@ async function main(): Promise<number> {
     if (!isInsideFolder(tempDirectory, os.homedir())) throw new Error(`the harness backend's home ${os.homedir()} is outside the run's temp folder ${tempDirectory}`);
     const shimDirectory = path.join(tempDirectory, 'shim');
     writeAgentShim(shimDirectory);
-    process.env[FAKE_PR_STATE_ENV] = fakePrStatePathIn(shimDirectory);
     const agentCommandNames = new Set([...BUILT_IN_AGENTS.filter(({ tier }) => tier !== 'shell').map(({ adapter }) => adapter.commandName), ...HOST_LOGIN_COMMAND_NAMES]);
     const makeFolderInRunTemp = (prefix: string): string => fs.mkdtempSync(path.join(tempDirectory, prefix));
     process.env.PATH = `${shimDirectory}${path.delimiter}${pathWithoutAgentCommands(previousEnvironment.PATH ?? '', agentCommandNames, makeFolderInRunTemp)}`;
     const reachableAgentCommands = listAgentCommandsOnPath(process.env.PATH, agentCommandNames, [shimDirectory]);
     if (reachableAgentCommands.length > 0) throw new Error(`the harness PATH still reaches a real agent or gh command: ${reachableAgentCommands.join(', ')}`);
-    seedKimiModelList(tempDirectory);
 
     setDefaultHeadroomReader(async () => ({ ok: true, headroomBytes: HARNESS_FIXED_HEADROOM_BYTES }));
     const { createServer } = await import('vite');

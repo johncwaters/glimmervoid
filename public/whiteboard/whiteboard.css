@@ -519,6 +519,7 @@
 .wb-context-separator {
   height: 1px;
   margin: 4px 0;
+  border: 0;
   background: var(--border);
 }
 
@@ -745,7 +746,6 @@
 
 .wb-inspect-hint { margin: 0; color: var(--text-muted); }
 
-.wb-inspect-worth-a-look { margin: 0; color: var(--state-waiting); font-size: var(--type-meta); }
 
 .wb-inspect-link-status { font-size: var(--type-meta); }
 

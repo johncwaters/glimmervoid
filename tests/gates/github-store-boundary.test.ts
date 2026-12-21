@@ -35,8 +35,6 @@ const WRITE_METHODS = new Set([
   'rebasePr',
   'mergePr',
   'resolveReviewThread',
-  'postReview',
-  'dismissReview',
 ]);
 
 const QUOTED_KEY = /'(\w+)'|"(\w+)"/g;

@@ -1,4 +1,4 @@
-import { advanceAwakeElapsed } from './github/core/team-review-core.ts';
+import { advanceAwakeElapsed } from './core/idle-restart-core.ts';
 import { clock } from '../shared/clock.ts';
 
 const DEFAULT_TICK_MS = 15000;
@@ -42,7 +42,7 @@ export function createAwakeTimeoutFn({ tickMs = DEFAULT_TICK_MS, now = clock.now
   };
 }
 
-export interface AwakeStopwatch {
+interface AwakeStopwatch {
   awakeElapsedMs: () => number;
   stop: () => void;
 }

@@ -243,8 +243,7 @@
   overflow-y: auto;
 }
 
-.settings-view-pack-source-add,
-.settings-view-pack-source-pack {
+.settings-view-pack-source-add {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -257,10 +256,6 @@
   min-width: 0;
 }
 
-.settings-view-pack-source-pack .settings-view-setting-description {
-  flex: 1 1 160px;
-  margin: 0;
-}
 
 
 .settings-view-stack {
@@ -285,7 +280,7 @@
 }
 
 .settings-view-setting:has(> .settings-view-setting-control > .settings-view-toggle-wrap > .ui-switch) {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(min(280px, 40%));
 }
 
 .settings-view-setting[data-readout] {
@@ -455,49 +450,6 @@
   display: none;
 }
 
-.settings-view-tab-order {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--border-dim);
-  border-radius: var(--radius);
-  list-style: none;
-}
-
-.settings-view-tab-order-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 4px 2px 6px;
-  border-bottom: 1px solid var(--border-dim);
-  cursor: grab;
-}
-
-.settings-view-tab-order-item:last-child {
-  border-bottom: none;
-}
-
-.settings-view-tab-order-item[data-drop-target="before"] {
-  box-shadow: inset 0 2px 0 var(--accent);
-}
-
-.settings-view-tab-order-item[data-drop-target="after"] {
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-
-.settings-view-tab-order-grip {
-  display: inline-flex;
-  color: var(--text-muted);
-}
-
-.settings-view-tab-order-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: var(--type-meta);
-}
 
 .settings-view-number {
   display: flex;
@@ -653,6 +605,33 @@
 
 .settings-view-status-block > [data-action="set-up-remote-host"] {
   align-self: flex-start;
+}
+
+.settings-pair-phone-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+}
+
+.settings-pair-phone-qr {
+  inline-size: 176px;
+  block-size: 176px;
+  flex: none;
+  border-radius: var(--radius);
+}
+
+.settings-pair-phone-text {
+  display: flex;
+  flex: 1 1 24ch;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.settings-pair-phone-text > p {
+  margin: 0;
 }
 
 .settings-server-power {
@@ -1020,6 +999,22 @@
 
 .settings-telegram-test {
   justify-content: flex-end;
+}
+
+.settings-speech-engine {
+  width: 100%;
+}
+
+.settings-speech-engine > [role="status"] {
+  order: 1;
+  flex: 1 0 100%;
+  height: 2lh;
+  overflow: hidden;
+  text-align: start;
+}
+
+[data-layout="phone"] .settings-speech-engine > [role="status"] {
+  height: 4lh;
 }
 
 .settings-telegram-test > [role="status"] {

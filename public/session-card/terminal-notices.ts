@@ -91,6 +91,26 @@ function copyTextToClipboard(ui: SessionUi, text: string, source: string, succes
     .catch((err) => reportClipboardFailure(ui, source, err));
 }
 
+function withdrawClipboardPrompt(ui: SessionUi) {
+  const notices = terminalNoticesBySessionUi.get(ui);
+  if (!notices) return;
+  notices.pendingClipboardText = null;
+  notices.clipboardPrompt.hidden = true;
+}
+
+function copyAgentClipboardText(ui: SessionUi, text: string) {
+  withdrawClipboardPrompt(ui);
+  const write = writeClipboardText(text);
+  if (!write) {
+    showTerminalNotice(ui, 'clipboard', 'error', CLIPBOARD_UNAVAILABLE_TEXT);
+    return;
+  }
+  write.catch((err) => {
+    if (err instanceof DOMException && err.name === 'NotAllowedError') return offerClipboardCopy(ui, text);
+    reportClipboardFailure(ui, 'osc52 write', err);
+  });
+}
+
 function offerClipboardCopy(ui: SessionUi, text: string) {
   const notices = terminalNoticesBySessionUi.get(ui);
   if (!notices) return;
@@ -99,11 +119,9 @@ function offerClipboardCopy(ui: SessionUi, text: string) {
 }
 
 function copyOfferedClipboardText(ui: SessionUi) {
-  const notices = terminalNoticesBySessionUi.get(ui);
-  const text = notices?.pendingClipboardText;
-  if (!notices || text == null) return;
-  notices.pendingClipboardText = null;
-  notices.clipboardPrompt.hidden = true;
+  const text = terminalNoticesBySessionUi.get(ui)?.pendingClipboardText;
+  if (text == null) return;
+  withdrawClipboardPrompt(ui);
   copyTextToClipboard(ui, text, 'osc52 write', 'Copied to the clipboard.');
 }
 
@@ -133,4 +151,4 @@ function buildTerminalNotices(termWrap: HTMLElement, ui: SessionUi, term: Termin
   terminalNoticesBySessionUi.set(ui, { status, shownKind: null, clearTimerId: null, clipboardPrompt, pendingClipboardText: null, jumpToLatest });
 }
 
-export { CONNECTION_LOST_TEXT, buildTerminalNotices, clearTerminalNotice, copyTextToClipboard, decodeOsc52Payload, isScrolledAwayFromLatest, offerClipboardCopy, refreshJumpToLatest, reportClipboardFailure, showTerminalNotice };
+export { CONNECTION_LOST_TEXT, buildTerminalNotices, clearTerminalNotice, copyAgentClipboardText, copyTextToClipboard, decodeOsc52Payload, isScrolledAwayFromLatest, offerClipboardCopy, refreshJumpToLatest, reportClipboardFailure, showTerminalNotice };

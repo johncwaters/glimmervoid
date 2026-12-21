@@ -1,7 +1,7 @@
 import { el, markAsNotCredential } from '../dom-helpers.ts';
 import { openExternalUrl } from '../external-link.ts';
 import { parsePlanMarkdown } from '../plan/plan-markdown-core.ts';
-import { renderPlanBlocks } from '../plan/plan-render.ts';
+import { renderPlanBlocks } from '../plan/PlanRender.tsx';
 import { CHECK_ICON_PATH, CLOSE_ICON_PATH, COMMENT_ICON_PATH, createLineIcon, REDO_ICON_PATH, UNDO_ICON_PATH } from '../svg-dom.ts';
 import { button } from '../ui/button.ts';
 import { acceptEveryMark, canRevisePart, isEndNote, isParagraphMark, parseCriticMarkup, resolveMark, revisableTextIn, suggestEdit } from './markup-core.ts';

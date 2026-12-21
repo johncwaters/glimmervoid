@@ -1,31 +1,19 @@
-<!-- Parent: ../AGENTS.md -->
-<!-- Generated: 2026-06-10 | Updated: 2026-09-26 -->
-
 # bin
 
 ## Purpose
-The CLI entry point for Glimmervoid, shipped inside the standalone binary (see `../docs/distribution.md`). Parses CLI flags and boots the production server.
+The CLI entry point for Glimmervoid, shipped inside the standalone binary (see `../docs/distribution.md`).
 
 ## Key Files
 
 | File | Description |
 |------|-------------|
-| `glimmervoid.ts` | `#!/usr/bin/env node` launcher: parses flags, sets env vars, dispatches the CLI-only commands listed by `--help`, then boots the server; a new command also goes into the `--help` text, which the cli-docs gate checks the docs against |
+| `glimmervoid.ts` | Launcher: parses flags, sets env vars, dispatches the CLI-only commands listed by `--help`, then boots the server; a new command also goes into the `--help` text, which the cli-docs gate checks the docs against |
+| `binary-main.ts` | Entry of the standalone binary |
+| `glimmervoid-relay.ts` | The `glimmervoid-relay` bin |
 | `path-doctor.ts` | Pure PATH helpers shared by `glimmervoid doctor` and the post-install PATH notice |
 
 ## For AI Agents
 
 ### Working In This Directory
-- Keep this a thin argv parser; real logic belongs in `server/backend/backend.ts` or `server/config-store.ts`.
-- `package.json` `bin` points at the BUILT CLI under `dist/`, so a new local import rides the bundle and needs no `files` entry; the packaged-install job in `.github/workflows/test.yml` is still the gate.
-
-### Testing Requirements
-- `npm test` for behavior; the packaged-install CI job proves the installed CLI runs from `dist/`.
-
-## Dependencies
-
-### Internal
-- `../server/main.ts` / `server/backend/backend.ts` - the server it boots
-- `../server/config-store.ts` - config resolution
-
-<!-- MANUAL: Any manually added notes below this line are preserved on regeneration -->
+- Logic belongs in `server/`; bin only parses and dispatches.
+- `package.json` `bin` points at the BUILT CLI under `dist/`, so a new local import rides the bundle and needs no `files` entry; the packaged-install job in `.github/workflows/test.yml` is the gate.

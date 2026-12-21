@@ -8,7 +8,6 @@ import { githubClientVariants, githubServerVariants } from './control/github-mes
 import { radarClientVariants, radarServerVariants } from './control/radar-messages.ts';
 import { laneClientVariants, laneServerVariants } from './control/lane-messages.ts';
 import { whiteboardClientVariants, whiteboardServerVariants } from './control/whiteboard-messages.ts';
-import { raceClientVariants, raceServerVariants } from './control/race-messages.ts';
 import { systemClientVariants, systemServerVariants } from './control/system-messages.ts';
 import { packClientVariants, packServerVariants } from './control/pack-messages.ts';
 import { pushClientVariants, pushServerVariants } from './control/push-messages.ts';
@@ -17,9 +16,7 @@ import { reviewClientVariants, reviewServerVariants } from './control/review-mes
 export {
   CHANGES_POLL_INTERVAL_MS,
   KeptWorkPath,
-  GithubTeam,
   pullRequestKeyFromReference,
-  CustomAgentSummaryRow,
   PlanLimitsVendor,
   ConnectableAgent,
   AgentLoginStatus,
@@ -55,7 +52,7 @@ export {
 export type { OnboardingStepReport, OperatorSurface, OperatorAction, OperatorActionOf } from './control/control-fields.ts';
 
 const idOnlyClientTypes = [
-  'request-session-diff', 'request-change-map', 'request-verification', 'request-session-review', 'debug-state',
+  'request-session-diff', 'request-verification', 'request-session-review', 'debug-state',
 ] as const;
 
 function idOnlyClientVariant<const Type extends string>(type: Type) {
@@ -75,7 +72,6 @@ const clientVariants = [
   ...radarClientVariants,
   ...laneClientVariants,
   ...whiteboardClientVariants,
-  ...raceClientVariants,
   ...systemClientVariants,
   ...packClientVariants,
   ...pushClientVariants,
@@ -94,7 +90,6 @@ const serverVariants = [
   ...radarServerVariants,
   ...laneServerVariants,
   ...whiteboardServerVariants,
-  ...raceServerVariants,
   ...systemServerVariants,
   ...packServerVariants,
   ...pushServerVariants,
@@ -113,4 +108,3 @@ type OmitKnown<ObjectType, ExcludedKey extends PropertyKey> = {
 export type ClientMessageOf<Type extends ClientMessage['type']> = Extract<ClientMessage, { type: Type }>;
 export type ServerMessageOf<Type extends ServerMessage['type']> = Extract<ServerMessage, { type: Type }>;
 export type UnsentServerMessageOf<Type extends ServerMessage['type']> = OmitKnown<ServerMessageOf<Type>, 'seq'>;
-export type UnsentServerMessage = { [Type in ServerMessage['type']]: UnsentServerMessageOf<Type> }[ServerMessage['type']];

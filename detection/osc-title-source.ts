@@ -240,6 +240,4 @@ function createOscTitleSource(opts?: OscTitleSourceOptions): OscTitleSource {
   return new OscTitleSource(opts);
 }
 
-const { isBrailleChar, isSpinnerChar, isKnownIdleChar } = claudeCode;
-
-export { createOscTitleSource, isBrailleChar, isSpinnerChar, isKnownIdleChar };
+export { createOscTitleSource };

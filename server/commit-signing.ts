@@ -289,13 +289,12 @@ function byHandNotice(login: string): string {
   return `Glimmervoid has no GitHub access for ${login}: delete the key named "${GITHUB_KEY_TITLE}" at github.com/settings/keys.`;
 }
 
-function createCommitSigning({ store, githubUserCredential, githubConnectionState, onChanged = () => {}, githubApiUrl = GITHUB_API_URL, fetchImpl = fetch, log = console }: {
+function createCommitSigning({ store, githubUserCredential, githubConnectionState, onChanged = () => {}, githubApiUrl = GITHUB_API_URL, log = console }: {
   store: HostSigningKeyStore;
   githubUserCredential: () => Promise<GithubUserGrant | null>;
   githubConnectionState: () => Promise<GithubConnection | null>;
   onChanged?: () => void;
   githubApiUrl?: string;
-  fetchImpl?: typeof fetch;
   log?: Pick<Console, 'warn'>;
 }): CommitSigning {
   let actionChain: Promise<unknown> = Promise.resolve();
@@ -328,7 +327,7 @@ function createCommitSigning({ store, githubUserCredential, githubConnectionStat
   }
 
   async function githubRequest(grant: GithubUserGrant, method: string, requestPath: string, body?: unknown): Promise<GithubAnswer> {
-    const response = await fetchImpl(`${githubApiUrl}${requestPath}`, {
+    const response = await fetch(`${githubApiUrl}${requestPath}`, {
       method,
       headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${grant.token}`, 'X-GitHub-Api-Version': GITHUB_API_VERSION, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),

@@ -9,14 +9,12 @@ type LoginState = AgentAccountStatus['login']['state'];
 const ACCOUNT_AGENTS: readonly AccountAgent[] = ['claude-code', 'codex'];
 
 export const LANE_TITLES: Readonly<Record<LaneAccountLane, string>> = Object.freeze({
-  'team-review': 'Team review',
   radar: 'Radar',
   packs: 'Pack workers',
   'task-title': 'Task titles',
 });
 
 const LANE_DESCRIPTIONS: Readonly<Record<LaneAccountLane, string>> = Object.freeze({
-  'team-review': 'Reviews the pull requests your teams are asked on.',
   radar: 'Investigates PostHog errors and traffic spikes.',
   packs: 'Runs the unattended agents that approved packs start.',
   'task-title': 'Names session cards from their first prompt.',

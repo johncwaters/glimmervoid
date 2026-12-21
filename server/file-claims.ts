@@ -48,16 +48,10 @@ function createFileClaims({ findLiveSession }: { findLiveSession: (sessionId: st
     return { ok: true, reply: { ok: true, released: relativePath } };
   }
 
-  function claimsByOthersOf(sessionId: string): FileClaim[] {
-    const self = findLiveSession(sessionId);
-    if (!self) return [];
-    return currentClaims().filter((claim) => claim.projectPath === self.path && claim.holderId !== sessionId);
-  }
-
-  return { handle, claimsByOthersOf };
+  return { handle };
 }
 
 type FileClaims = ReturnType<typeof createFileClaims>;
 
-export { IS_CASE_INSENSITIVE_FILESYSTEM, createFileClaims };
+export { createFileClaims };
 export type { FileClaims };

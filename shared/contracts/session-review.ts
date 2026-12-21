@@ -1,5 +1,22 @@
 import { z } from 'zod';
-import { ReviewFinding, ReviewVerdict } from './team-review.ts';
+
+const FINDING_SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const;
+export const FindingSeverity = z.enum(FINDING_SEVERITIES);
+export type FindingSeverity = z.infer<typeof FindingSeverity>;
+
+export const ReviewVerdict = z.enum(['APPROVE', 'APPROVE WITH NITS', 'REQUEST CHANGES', 'BLOCKED']);
+export type ReviewVerdict = z.infer<typeof ReviewVerdict>;
+
+export const ReviewFinding = z.object({
+  path: z.string().min(1),
+  line: z.number().int().positive().nullable(),
+  side: z.enum(['RIGHT', 'LEFT']),
+  severity: FindingSeverity,
+  reviewer: z.string().min(1),
+  disposition: z.enum(['ACTIONABLE', 'NIT', 'AMBIGUOUS']).nullable(),
+  body: z.string().min(1),
+});
+export type ReviewFinding = z.infer<typeof ReviewFinding>;
 
 export const SESSION_REVIEW_AGENTS = ['claude-code', 'codex'] as const;
 export const SessionReviewAgent = z.enum(SESSION_REVIEW_AGENTS);

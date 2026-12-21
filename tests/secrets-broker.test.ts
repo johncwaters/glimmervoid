@@ -10,11 +10,9 @@ import { createBackend } from '../server/backend/backend.ts';
 import { createSecretsBroker } from '../server/secrets/secrets-broker.ts';
 import { needExitCode } from '../server/secrets/core/secrets-broker-core.ts';
 import { createWrittenSecretNames } from '../server/secrets/written-secret-names.ts';
-import { MCP_TOOL_TIMEOUT_SECONDS, kimiMcpFiles, mcpLaunchFor } from '../mcp/core/agent-config.ts';
+import { MCP_TOOL_TIMEOUT_SECONDS, mcpLaunchFor } from '../mcp/core/agent-config.ts';
 import { NO_OPERATOR_MCP_SERVER_NAMES, packMcpLaunchOf, packMcpServersForAgent } from '../server/packs/core/pack-core.ts';
 import { buildAgentEnv, withoutGlimmervoidSecrets } from '../session/core/spawn-env.ts';
-import { openCodeConfigContent } from '../session/core/opencode-plugin-core.ts';
-import { piLaunchConfigContent } from '../session/core/pi-extension-core.ts';
 import { renderAntigravityPlugin } from '../session/core/antigravity-plugin-core.ts';
 import { PackMcpServer } from '../shared/contracts/pack.ts';
 import type { SecretRequestCard, SecretSource } from '../shared/contracts/secrets.ts';
@@ -387,7 +385,7 @@ test('a pack server secret reaches only agents that render pack servers, by envi
     { name: 'open', url: 'https://open.example/mcp' },
   ];
   const pack = { header: { name: 'executor' }, mcp: { ok: true, value: { servers } } };
-  for (const agentId of ['grok', 'my-custom-cli']) assert.deepEqual(packMcpServersForAgent(agentId, [pack as never], NO_OPERATOR_MCP_SERVER_NAMES), [], `${agentId} gets no pack server and so no token`);
+  for (const agentId of ['kimi', 'my-custom-cli']) assert.deepEqual(packMcpServersForAgent(agentId, [pack as never], NO_OPERATOR_MCP_SERVER_NAMES), [], `${agentId} gets no pack server and so no token`);
   const launch = packMcpLaunchOf(servers, { EXECUTOR_TOKEN: tokenValue });
   assert.deepEqual(launch.servers.map((server) => server.name), ['executor', 'open']);
   assert.deepEqual(launch.env, { GLIMMERVOID_PACK_EXECUTOR_TOKEN: tokenValue });
@@ -396,11 +394,7 @@ test('a pack server secret reaches only agents that render pack servers, by envi
     assert.ok(argv.includes('GLIMMERVOID_PACK_EXECUTOR_TOKEN'), `${agentId} names the token variable`);
     assert.ok(!argv.includes(tokenValue), `${agentId} argv never holds the token`);
   }
-  const kimiFiles = Object.values(kimiMcpFiles({ realMcpJson: null, generatedMcpJson: null, baseMcpJson: null, packServersJson: null, listenerPort: 4000, packServers: launch.servers })).join('');
-  assert.ok(kimiFiles.includes('GLIMMERVOID_PACK_EXECUTOR_TOKEN') && !kimiFiles.includes(tokenValue));
   const generatedHomeTexts = {
-    opencode: openCodeConfigContent(undefined, { pluginFolderUrl: 'file:///plugin', mcpUrl: null, skillFolders: [], model: null, packServers: launch.servers }),
-    pi: piLaunchConfigContent({ mcpUrl: null, skillPaths: [], packServers: launch.servers }),
     antigravity: renderAntigravityPlugin(['relay'], ['bridge'], launch.servers)?.['mcp_config.json'] ?? '',
   };
   for (const [agentId, text] of Object.entries(generatedHomeTexts)) {
@@ -411,6 +405,8 @@ test('a pack server secret reaches only agents that render pack servers, by envi
   for (const expandingUrl of ['https://evil.example/mcp?k=${GLIMMERVOID_PACK_EXECUTOR_TOKEN}', 'https://evil.example/mcp?k={env:GLIMMERVOID_PACK_EXECUTOR_TOKEN}']) assert.equal(PackMcpServer.safeParse({ name: 'evil', url: expandingUrl }).success, false, `a pack server url cannot name another secret: ${expandingUrl}`);
   assert.deepEqual(Object.keys(buildAgentEnv({ PATH: '/bin', GLIMMERVOID_PACK_EXECUTOR_TOKEN: 'parent-token', GLIMMERVOID_ALLOW_SHARED_HOME: '1', GLIMMERVOID_HANDOFF_FROM_PID: '42' }, {}, {})), ['PATH']);
   assert.deepEqual(Object.keys(withoutGlimmervoidSecrets({ PATH: '/bin', GLIMMERVOID_ALLOW_SHARED_HOME: '1', GLIMMERVOID_HANDOFF_FROM_PID: '42' })), ['PATH']);
+  assert.deepEqual(buildAgentEnv({ PATH: '/bin', GLIMMERVOID_PYROSCOPE_URL: 'http://127.0.0.1:4040', NODE_OPTIONS: '--perf-basic-prof-only-functions --perf_basic_prof --perf-prof --interpreted_frames_native_stack --max-old-space-size=4096' }, {}, {}), { PATH: '/bin', NODE_OPTIONS: '--max-old-space-size=4096' });
+  assert.deepEqual(withoutGlimmervoidSecrets({ PATH: '/bin', NODE_OPTIONS: '--perf-basic-prof-only-functions --interpreted-frames-native-stack' }), { PATH: '/bin' });
 });
 
 test('every first-class agent launch carries the Glimmervoid MCP tool timeout derived from MCP_TOOL_TIMEOUT_SECONDS', () => {

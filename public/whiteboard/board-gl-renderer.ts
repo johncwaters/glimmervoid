@@ -32,7 +32,6 @@ interface Camera {
 }
 
 interface ReviewMarks {
-  worthALookIds: ReadonlySet<string>;
   flaggedStepIds: ReadonlySet<string>;
   agentChangedIds: ReadonlySet<string>;
 }
@@ -105,7 +104,7 @@ interface ScenePreview {
   elementById: Map<string, LaidOutElement>;
 }
 
-const NO_REVIEW_MARKS: ReviewMarks = { worthALookIds: new Set(), flaggedStepIds: new Set(), agentChangedIds: new Set() };
+const NO_REVIEW_MARKS: ReviewMarks = { flaggedStepIds: new Set(), agentChangedIds: new Set() };
 const CULL_CELL_SIZE = 512;
 const GRID_HIDDEN_PITCH_PX = 8;
 const GRID_FULL_PITCH_PX = 16;
@@ -455,10 +454,6 @@ export function createBoardRenderer(options: RendererOptions): BoardRenderer {
     if (hovered?.kind === 'box' && hovered.isBorderless) listed.push({ kind: 'linked-box', box: hovered });
     const target = wireTargetId ? elementOf(current, wireTargetId) : undefined;
     if (target) listed.push({ kind: 'wire-target', element: target });
-    for (const elementId of reviewMarks.worthALookIds) {
-      const element = elementOf(current, elementId);
-      if (element && element.kind !== 'wire') listed.push({ kind: 'look', element });
-    }
     return listed;
   }
 

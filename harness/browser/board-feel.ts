@@ -22,7 +22,7 @@ import {
   centerOf,
   clipboardEventText,
   controlReplyOf,
-  createLoneBoard,
+  createGlobalBoard,
   openBoardTitle,
   pinchOn,
   scaleBoardPuts,
@@ -31,7 +31,7 @@ import {
   shownBoardOf,
   startFrameRecorder,
   stopFrameRecorder,
-  openPhoneBoards,
+  openBoardFromMore,
 } from './boards.ts';
 import { pollFor } from './review-changes.ts';
 import { WHITEBOARD_LIMITS } from '../../shared/whiteboard-constants.ts';
@@ -250,12 +250,11 @@ async function installPaintObserver(page: Page): Promise<void> {
 
 async function openFeelBoard(page: Page, viewport: Viewport): Promise<FeelBoard> {
   await page.locator('#loading-screen').waitFor({ state: 'hidden' });
-  const { boardId, toggle } = await createLoneBoard(page, LARGE_MOVE_BOARD_TITLE);
+  const boardId = await createGlobalBoard(page, LARGE_MOVE_BOARD_TITLE);
   for (const ops of scaleBoardPuts(BOARD_FEEL_ELEMENT_COUNT)) await controlReplyOf(page, 'whiteboard-op', { boardId, ops });
   const isPhone = await page.evaluate(() => document.documentElement.dataset.layout === 'phone');
   const panelSelector = isPhone ? '.boards-view' : '#focus-center';
-  if (isPhone) await openPhoneBoards(page);
-  if (!isPhone) await toggle.click();
+  await openBoardFromMore(page);
   const panel = page.locator(panelSelector);
   await openBoardTitle(panel, LARGE_MOVE_BOARD_TITLE).waitFor();
   await page.waitForFunction((selector) => {

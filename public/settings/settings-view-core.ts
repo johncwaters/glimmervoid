@@ -1,16 +1,16 @@
-import { CustomAgentSummaryRow, DeliveryFailure, TelegramDeliveryStatus } from '#shared/contracts/control-messages.ts';
+import type { SpeechEngineStatus, SpeechInstallTrouble } from '#shared/contracts/speech.ts';
+import { DeliveryFailure, TelegramDeliveryStatus } from '#shared/contracts/control-messages.ts';
 import type { UpdateJournal } from '#shared/contracts/update-journal.ts';
 import { WorkflowsSettings } from '#shared/contracts/workflows.ts';
 import type { WorkflowRule } from '#shared/contracts/workflows.ts';
 import type { SettingsRange } from '#shared/settings-ranges.ts';
-import type { SettingsChoicePresentation, SettingsEffect, SettingsSection, SettingsSetting, SettingsVisibleCondition } from '#shared/settings/registry-fields.ts';
+import type { SettingsChoicePresentation, SettingsEffect, SettingsSection, SettingsSetting, SettingsStatusTag, SettingsVisibleCondition } from '#shared/settings/registry-fields.ts';
 import {
   cloneValue, deleteValueAtPath, displayText, displayValue, formatDisplayNumber, hasScaledUnit, isReadOnlySetting, setValueAtPath, settingsOf, valueAtPath,
   settingsGroupOf, wireValue,
 } from '#shared/settings/registry-core.ts';
 import {
   installedUpdateText,
-  isVersionManaged,
   lastUpdateCheckText,
   latestUpdateDetails,
   projectUpdateProgress,
@@ -54,13 +54,12 @@ const STORED_SECRET_MASK = String.fromCharCode(0x2022).repeat(12);
 const POSTHOG_PROJECTS_ERROR = 'Each line must be a positive whole-number PostHog project id, or the one word none.';
 const SEGMENTED_CHOICE_LIMIT = 3;
 const SEGMENTED_LABEL_CHARACTER_BUDGET = 18;
-const PATHS_SUMMARIZED_IN_PAYLOAD: ReadonlySet<string> = new Set(['customAgents']);
 const INTEGER_TOLERANCE = 1e-9;
 const SETTINGS_NAVIGATION_GROUPS = [
   { heading: '', sectionIds: ['machine-home'] },
-  { heading: 'Preferences', sectionIds: ['browser-appearance', 'browser-notifications', 'browser-shortcuts'] },
+  { heading: 'Preferences', sectionIds: ['browser-appearance', 'browser-notifications', 'browser-camera', 'machine-dictation', 'browser-shortcuts'] },
   { heading: 'Agents', sectionIds: ['machine-sessions', 'machine-accounts', 'machine-github', 'machine-hooks', 'machine-packs'] },
-  { heading: 'Lanes', sectionIds: ['lanes-features', 'lanes-background-jobs', 'lanes-team-review', 'lanes-posthog'] },
+  { heading: 'Lanes', sectionIds: ['lanes-features', 'lanes-background-jobs', 'lanes-my-prs', 'lanes-posthog'] },
   { heading: 'Privacy and security', sectionIds: ['machine-safety', 'machine-vault', 'machine-privacy'] },
   { heading: 'System', sectionIds: ['machine-usage', 'machine-updates', 'machine-server', 'browser-about'] },
 ] as const;
@@ -168,7 +167,7 @@ function fileOnlyDefaultText(setting: SettingsSetting): string {
 
 export function fileOnlySearchCard(setting: SettingsSetting, payload: SettingsPayload) {
   const defaultText = fileOnlyDefaultText(setting);
-  const currentValue = PATHS_SUMMARIZED_IN_PAYLOAD.has(setting.path) ? undefined : valueAtPath(payload, setting.path);
+  const currentValue = valueAtPath(payload, setting.path);
   if (currentValue === undefined) return { currentText: null, defaultText, jsonFragment: null };
   const fragment: Record<string, unknown> = {};
   setValueAtPath(fragment, setting.path, currentValue);
@@ -654,7 +653,6 @@ interface TextInputMeta {
   placeholder: string;
   isDisabled: boolean;
   ariaDescription: string | undefined;
-  listId: string | undefined;
 }
 
 export function textInputMetaOf(
@@ -669,16 +667,12 @@ export function textInputMetaOf(
   if (isPassword) {
     placeholder = rawStored ? 'Configured' : 'Not configured';
   }
-  if (!isPassword && setting.suggestionsFrom) {
-    placeholder = setting.suggestionsFrom === 'review-skills' ? 'No skill' : 'Agent default';
-  }
   return {
     inputType: isPassword ? 'password' : 'text',
     storedText: isPassword ? '' : rawStored,
     placeholder,
     isDisabled: Boolean(environmentSource),
     ariaDescription: environmentSource ? `Supplied by ${environmentSource}` : undefined,
-    listId: setting.suggestionsFrom ? `${setting.id}-suggestions` : undefined,
   };
 }
 
@@ -815,46 +809,89 @@ export function nextHiddenAgentIds(
 
 export const SAVED_STATUS_MS = 2200;
 export const TELEMETRY_DELETION_TIMEOUT_MS = 15000;
-export const ACCOUNT_LINK_LABEL = 'Link to my Glimmervoid account';
 
 export const TELEMETRY_SENT_DETAIL: readonly string[] = Object.freeze([
   'Sent: version, platform, app starts, daily activity, session starts and ends with agent kind, exit kind and duration, errors as their type, error code and scrubbed stack frames, and per session token counts, models and estimated costs from the usage scan.',
   'Never sent: prompts, project information, error messages from Glimmervoid or an agent, notice text, paths on your machine, repository or branch names, objectives, terminal output, hashes of account ids, emails, names, or anything read from another tool\'s login.',
   'Used only to improve Glimmervoid: never sold, never used for marketing or sales.',
-  'A Glimmervoid Cloud server tags its usage with its owner\'s Glimmervoid Cloud account id once the owner signs in. A self-hosted install is tagged only after you choose Link to my Glimmervoid account and confirm.',
   'Delete my data asks for everything sent under this install to be erased and starts a new install id.',
 ]);
+
+const BYTES_PER_MB = 1_000_000;
+
+const SPEECH_INSTALL_TROUBLE_LINES: Readonly<Record<SpeechInstallTrouble, string>> = {
+  'download-failed': 'The download failed. Press Install.',
+  'checksum-mismatch': 'The download did not match its checksum and was deleted. Press Install.',
+  'unpack-failed': 'The engine could not be unpacked. Press Install.',
+  'no-prebuilt-engine': 'No ready-made engine exists for this machine. Run brew install whisper-cpp on it, then press Install.',
+};
+
+const megabytesOf = (bytes: number) => Math.round(bytes / BYTES_PER_MB);
+
+export function speechEngineLineOf(status: SpeechEngineStatus | null): string {
+  if (status === null) return 'Could not reach the server.';
+  if (status.phase === 'ready') return 'Ready.';
+  if (status.phase === 'installing' && status.part === null) return 'Waiting to download.';
+  if (status.phase === 'installing') return `Downloading the ${status.part}, ${megabytesOf(status.receivedBytes)} of ${megabytesOf(status.totalBytes)} MB.`;
+  if (status.trouble) return SPEECH_INSTALL_TROUBLE_LINES[status.trouble];
+  return `Not installed. ${megabytesOf(status.totalBytes)} MB to download.`;
+}
+
+type SpeechTestTrouble = 'not-installed' | 'engine-failed' | 'bad-audio' | 'microphone-blocked' | 'microphone-missing';
+
+const SPEECH_TEST_TROUBLE_LINES: Readonly<Record<SpeechTestTrouble, string>> = {
+  'not-installed': 'Whisper is not installed. Press Install.',
+  'engine-failed': 'Whisper did not start. Press Install, or pick a smaller model.',
+  'bad-audio': 'The recording could not be read. Press Test.',
+  'microphone-blocked': 'Microphone is blocked. Allow it in the browser, then press Test.',
+  'microphone-missing': 'No microphone found. Connect one, then press Test.',
+};
+
+export function speechTestLineOf(outcome: { text: string } | { trouble: SpeechTestTrouble } | null): string {
+  if (outcome === null) return 'Could not reach the server.';
+  if ('trouble' in outcome) return SPEECH_TEST_TROUBLE_LINES[outcome.trouble];
+  return outcome.text === '' ? 'Heard nothing. Press Test and speak.' : `Heard: ${outcome.text}`;
+}
 
 type ReadoutKind =
   | 'server-power'
   | 'agent-accounts'
   | 'lane-accounts'
+  | 'pair-phone'
   | 'remote-setup'
   | 'update-actions'
-  | 'custom-agents'
   | 'workflows'
+  | 'speech-engine'
   | 'unavailable';
 
 export const READOUT_HOST_CLASS_BY_KIND: Readonly<Record<ReadoutKind, string>> = Object.freeze({
   'server-power': 'settings-view-status-block settings-server-power',
   'agent-accounts': 'settings-accounts',
   'lane-accounts': 'settings-background-jobs',
+  'pair-phone': 'settings-view-status-block',
   'remote-setup': 'settings-view-status-block',
   'update-actions': 'settings-view-status-block settings-update-status',
-  'custom-agents': 'settings-view-status-block',
   workflows: 'settings-view-status-block',
+  'speech-engine': 'settings-view-status-block',
   unavailable: 'settings-readonly',
 });
 
-export function readoutKindOf(status: string | undefined): ReadoutKind {
-  if (status === 'server-power') return 'server-power';
-  if (status === 'agent-accounts') return 'agent-accounts';
-  if (status === 'lane-accounts') return 'lane-accounts';
-  if (status === 'remote-setup') return 'remote-setup';
-  if (status === 'update-actions') return 'update-actions';
-  if (status === 'custom-agents') return 'custom-agents';
-  if (status === 'workflows') return 'workflows';
-  return 'unavailable';
+const READOUT_KIND_BY_STATUS: Readonly<Record<SettingsStatusTag, ReadoutKind>> = {
+  'server-power': 'server-power',
+  'agent-accounts': 'agent-accounts',
+  'lane-accounts': 'lane-accounts',
+  'pair-phone': 'pair-phone',
+  'remote-setup': 'remote-setup',
+  'update-actions': 'update-actions',
+  workflows: 'workflows',
+  'speech-engine': 'speech-engine',
+  'telegram-delivery': 'unavailable',
+  'usage-last-report': 'unavailable',
+  'vault-connection': 'unavailable',
+};
+
+export function readoutKindOf(status: SettingsStatusTag | undefined): ReadoutKind {
+  return status ? READOUT_KIND_BY_STATUS[status] : 'unavailable';
 }
 
 type StatusSlotKind =
@@ -884,29 +921,6 @@ export function statusSlotKindOf(
     kind: 'secret-env',
     envWarningText: `Supplied by ${environmentSource}. Change the server environment and restart to replace this credential.`,
   };
-}
-
-function resolvabilityLabel(resolvable: boolean | null): string {
-  if (resolvable === null) return 'not probed yet';
-  if (resolvable) return 'resolved';
-  return 'not found on PATH';
-}
-
-export function customAgentLinesOf(customAgents: unknown): string[] {
-  if (!Array.isArray(customAgents)) return ['None declared. Add customAgents to config.json.'];
-  const rows: CustomAgentSummaryRow[] = [];
-  for (const entry of customAgents) {
-    const parsed = CustomAgentSummaryRow.safeParse(entry);
-    if (parsed.success) rows.push(parsed.data);
-  }
-  if (rows.length === 0) return ['None declared. Add customAgents to config.json.'];
-  return rows.map((row) => {
-    const invocation = row.args.length > 0 ? `${row.command} ${row.args.join(' ')}` : row.command;
-    const status = row.isShadowedByBuiltIn
-      ? 'ignored: a built-in agent has this id, rename it'
-      : resolvabilityLabel(row.resolvable);
-    return `${row.id}  ${row.label}  ${invocation}  ${status}`;
-  });
 }
 
 interface WorkflowRuleFeedback {
@@ -1014,28 +1028,6 @@ export function decideTelemetryDeletionOutcome(isOk: boolean): ActionFeedbackSta
   return { isBusy: false, tone: 'error', text: 'Not sent: PostHog did not take the request. Try again later.' };
 }
 
-export function accountLinkDisplayOf(
-  telemetryInstallId: unknown,
-  accountPageUrl: string,
-  linkInstallParam: string,
-): { href: string | null; isDisabled: boolean; explanation: string } {
-  const linkableInstallId = typeof telemetryInstallId === 'string' && telemetryInstallId !== '' ? telemetryInstallId : null;
-  if (linkableInstallId === null) {
-    return {
-      href: null,
-      isDisabled: true,
-      explanation: 'Turn on Send usage data to link this install.',
-    };
-  }
-  const accountLinkUrl = new URL(accountPageUrl);
-  accountLinkUrl.searchParams.set(linkInstallParam, linkableInstallId);
-  return {
-    href: accountLinkUrl.href,
-    isDisabled: false,
-    explanation: 'Opens your Glimmervoid account page. Sign in there to count this install as yours. Optional; Delete my data removes it with a new install id.',
-  };
-}
-
 interface SettingsUpdateStateInput {
   status: UpdateStatusView | null;
   journal: UpdateJournal | null;
@@ -1073,7 +1065,6 @@ interface UpdateStatusDisplay {
   showLatest: boolean;
   latestLabel: string;
   latestReleaseUrl: string;
-  showLastChecked: boolean;
   lastCheckedText: string;
   actions: UpdateActionButtonDisplay[];
   checkStatusText: string | null;
@@ -1140,7 +1131,6 @@ export function updateStatusDisplayOf(
     showLatest: shouldShowLatestUpdate(status),
     latestLabel: latest.label,
     latestReleaseUrl: latest.releaseUrl,
-    showLastChecked: !isVersionManaged(status),
     lastCheckedText: lastUpdateCheckText({
       status,
       checkForUpdates,

@@ -6,7 +6,7 @@ import snoozeSessionAction from '../state/actions/snooze-session.ts';
 import startSessionAction from '../state/actions/start-session.ts';
 import { openTraceForSession } from '../trace-store.ts';
 import { removeActionLabel, SHELL_AGENT_ID } from './agent-core.ts';
-import { canSwitchSessionAccount, openSwitchAccountDialog } from './card-account.ts';
+import { sessionAccountChoices, switchSessionAccount } from './card-account.ts';
 import { runRestartMessage, runSessionAction, showSessionActionFailure } from './card-actions.ts';
 import { openDebugOverlay, showsDebugItems } from './card-debug.ts';
 import { canSwitchSessionModel, openSwitchModelDialog } from './card-model.ts';
@@ -20,13 +20,6 @@ import { sessionMenuEntries } from './session-menu-core.ts';
 import type { SessionMenuAction, SessionMenuEntry } from './session-menu-core.ts';
 import { hasPendingWakes, openSessionWakes } from './session-wakes.ts';
 import { openWorkspaceReposDialog } from './WorkspaceReposDialog.tsx';
-
-type LinkedPrsPainter = (slot: HTMLElement, sessionId: string) => void;
-let paintLinkedPrs: LinkedPrsPainter | null = null;
-
-export function setLinkedPrsPainter(painter: LinkedPrsPainter) {
-  paintLinkedPrs = painter;
-}
 
 function snoozeSession(ui: SessionUi, sessionId: string) {
   const sendSnooze = () => { void showSessionActionFailure(sessionId, snoozeSessionAction({ id: sessionId })); };
@@ -56,11 +49,11 @@ function restartSession(ui: SessionUi, sessionId: string) {
   void loadResumeDialog().then((resumeDialog) => resumeDialog?.openRestartDialog(sessionId, { readState: () => ui.currentState, canListEarlier: ui.card.dataset.ephemeral === undefined }));
 }
 
-const RUN_BY_ACTION: Readonly<Record<SessionMenuAction, (ui: SessionUi, sessionId: string) => void>> = {
+const RUN_BY_ACTION: Readonly<Record<SessionMenuAction, (ui: SessionUi, sessionId: string, entry: SessionMenuEntry) => void>> = {
   'session-workspace-repos': (_ui, sessionId) => openWorkspaceReposDialog(sessionId),
   'session-wakes': (_ui, sessionId) => openSessionWakes(sessionId),
-  'session-pull-requests': (_ui, sessionId) => showLinkPullRequestDialog({ sessionId, paintLinkedPrs: (list) => paintLinkedPrs?.(list, sessionId) }),
-  'session-switch-account': (_ui, sessionId) => openSwitchAccountDialog(sessionId),
+  'session-pull-requests': (_ui, sessionId) => showLinkPullRequestDialog({ sessionId }),
+  'session-use-account': (ui, sessionId, entry) => switchSessionAccount(ui, sessionId, entry.accountId ?? null),
   'session-change-model': (_ui, sessionId) => openSwitchModelDialog(sessionId),
   'session-debug': (ui, sessionId) => openDebugOverlay(ui, sessionId),
   'session-trace': (_ui, sessionId) => openTraceForSession(sessionId),
@@ -69,9 +62,9 @@ const RUN_BY_ACTION: Readonly<Record<SessionMenuAction, (ui: SessionUi, sessionI
   'session-remove': (_ui, sessionId) => requestSessionRemoval(sessionId),
 };
 
-export function runSessionMenuAction(sessionId: string, action: SessionMenuAction) {
+export function runSessionMenuAction(sessionId: string, entry: SessionMenuEntry) {
   const ui = findSessionUi(sessionId);
-  if (ui) RUN_BY_ACTION[action](ui, sessionId);
+  if (ui) RUN_BY_ACTION[entry.action](ui, sessionId, entry);
 }
 
 export function sessionMenuEntriesOf(sessionId: string): SessionMenuEntry[] {
@@ -85,7 +78,7 @@ export function sessionMenuEntriesOf(sessionId: string): SessionMenuEntry[] {
     isShell,
     isWorkspace: ui.card.dataset.workspace !== undefined,
     hasWakes: hasPendingWakes(sessionId),
-    canSwitchAccount: canSwitchSessionAccount(ui),
+    accountChoices: sessionAccountChoices(ui),
     canSwitchModel: canSwitchSessionModel(sessionId),
     showsDebugItems: showsDebugItems(ui),
     canSnooze: (isKillable || state === STATES.DONE) && !ownerIdOf(ui.parent) && ui.card.dataset.ephemeral === undefined && !isShell,

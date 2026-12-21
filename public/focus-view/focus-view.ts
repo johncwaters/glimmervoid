@@ -10,7 +10,7 @@ import { buildNextAttentionKeys, setKeyClaimTest, SHORTCUT_PLATFORM } from '../s
 import { railAriaKeyShortcuts } from '../shortcuts-core.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { sessionIdOf, sessionName, sessionUIs } from '../session-card/card-registry.ts';
-import { queryCardPart } from '../session-card/card-dom.ts';
+import { queryCardPart } from '../session-card/SessionCard.tsx';
 import { writeHiddenIfChanged, writeTextIfChanged } from '../status-paint.ts';
 import { onLiveSessionTick, sessionElapsedText } from '../session-card/session-tick.ts';
 import { setTerminalActiveViewer } from '../session-card/terminal.ts';
@@ -20,8 +20,7 @@ import { uiState } from '../ui-state-core.ts';
 import type { AttentionTile, SessionRow } from '../attention-core.ts';
 import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, orderRoster, pickAdjacent, sessionOrderAfterDrop, sessionOrderOf } from '../attention-core.ts';
 import type { SplitBoardBySession } from './roster-groups-core.ts';
-import { closeSplit, liveShellSplits, liveSplits, openBoardSplit, openSplit, pickNeighborOfRemoved, savedBoardPairsOf, savedShellPairsOf, splitsOfBoards, splitsOfSavedBoardPairs, splitsOfSavedShellPairs, splitsWithoutSession, rosterGroupsOf, sessionRosterOf, visibleOrder, withBoardProjects } from './roster-groups-core.ts';
-import { raceGroupOf, subscribeRaces } from '../arena/race-store.ts';
+import { closeSplit, liveShellSplits, liveSplits, openBoardSplit, openSplit, pickNeighborOfRemoved, savedBoardPairsOf, savedShellPairsOf, splitsOfBoards, splitsOfSavedBoardPairs, splitsOfSavedShellPairs, splitsWithoutSession, rosterGroupsOf, sessionRosterOf, visibleOrder } from './roster-groups-core.ts';
 import type { FocusRailGroup, RosterGroupHeaderModel } from './focus-rail-core.ts';
 import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAfterToggle, memberPaneNamed, railItemsOf, rosterGroupHeaderModel } from './focus-rail-core.ts';
 import { flush } from 'solid-js';
@@ -40,17 +39,16 @@ import type { FocusCenterFacts } from './focus-center-core.ts';
 import { isSameCenterFacts } from './focus-center-core.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
-import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow, tetherAttentionTile } from '../attention-banner.ts';
+import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow, tetherAttentionTile } from './AttentionBanner.tsx';
 import type { SessionRowSource, SessionRowSplit, SessionRowView } from '../SessionRow.tsx';
 import { reportHeaderError } from '../action-status.ts';
 import { describeFailure } from '../client-error-core.ts';
 import { reportToServerLog } from '../control-ws.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
 import { onSettingsPayloadChanged, patchSettingsPayload, settingsPayloadSnapshot } from '../state/collections/settings.ts';
-import { WHITEBOARD_LIMITS } from '#shared/contracts/whiteboard.ts';
 import type { BoardSummary } from '#shared/contracts/whiteboard.ts';
-import { boardIdOfProject, boardSummariesOf, boardsConnectedTo, connectSessionToBoard, createBoard, detachBoardFromSession, isBoardDeleting, onBoardListChanged, pendingBoardDeleteStartedAt, projectsWithActiveBoard, requestBoardFocus, takeOpenBoardRequest } from '../whiteboard/board-store.ts';
-import { markAgentChangeShown, unshownAgentChangeOf } from '../whiteboard/board-tile-store.ts';
+import { boardIdOfGlobal, boardSummariesOf, boardsConnectedTo, connectSessionToBoard, createBoard, detachBoardFromSession, isBoardDeleting, onBoardListChanged, pendingBoardDeleteStartedAt, requestBoardFocus, takeOpenBoardRequest } from '../whiteboard/board-store.ts';
+import { markAgentChangeShown, unshownAgentChangeOf } from '../whiteboard/board-agent-change-store.ts';
 import type { Pane } from '#shared/contracts/focus-layout.ts';
 import type { PaneLayout } from './PaneLayout.tsx';
 import { createPaneLayout } from './PaneLayout.tsx';
@@ -151,7 +149,6 @@ function sessionRosterInputs() {
   return {
     rowsInSavedOrder: sessionsWithAttachedShells(),
     projectOf: projectPathOf,
-    namedGroupOf: raceGroupOf,
     boardSplits: currentLiveSplits(),
     shellSplits: currentShellSplits(),
   };
@@ -260,7 +257,7 @@ export function mountFocusView({ railHost, center, resizer, railParts, showFocus
     railRef: (rail) => { railEl = rail; },
     events: {
       onAdd: quickAddSession,
-      onToggleBoard: (group) => void toggleProjectBoard(group),
+      onToggleBoard: (group) => void toggleGlobalBoard(group),
       onToggleCollapsed: toggleRailCollapsed,
       onMouseDown: (event) => { pressedPane = memberPaneOf(event.target); },
       onPointerOver: (event) => tetherRowOf(event.target, event.relatedTarget, true),
@@ -298,7 +295,6 @@ export function mountFocusView({ railHost, center, resizer, railParts, showFocus
   mountBoardPaneControls(paneLayout.windowOf('board').leadSlot, areBoardPaneControlsShown.read, { onHide: minimizeFocusedBoard });
   syncDisplayDocEditor = mountDisplayPane(paneLayout.windowOf('display'), displayedSessionId.read, { onClose: closeFocusedDisplay }).syncDocEditor;
   mountFocusCenter(mountedCenter, paneLayout.element, centerFacts.read, (empty) => { emptyEl = empty; });
-  subscribeRaces(() => refreshFocusRoster());
   onBoardListChanged(() => {
     const wasBoardCentered = centeredBoardId !== null;
     refreshFocusRoster();
@@ -543,32 +539,42 @@ function openOperatorSplit(sessionId: string, boardId: string) {
   saveSplits(openBoardSplit(splitBoardBySession, sessionId, boardId));
 }
 
+const GLOBAL_BOARD_TITLE = 'Board';
+
+export async function openGlobalBoardInFocus() {
+  await openGlobalBoard(centerBoard);
+}
+
+async function openGlobalBoard(arrive: (boardId: string) => void) {
+  const boardId = boardIdOfGlobal();
+  if (boardId !== null) {
+    inFocus(() => arrive(boardId));
+    return;
+  }
+  if (!active) showFocus();
+  const created = await createBoard(GLOBAL_BOARD_TITLE);
+  if (!created.ok) {
+    reportHeaderError({ source: 'Board', message: created.error });
+    return;
+  }
+  arrive(created.boardId);
+}
+
 function openBoardIdNow(): string | null {
   if (!active) return null;
   return centeredBoardId ?? splitBoardIdOf(getFocusedSessionId());
 }
 
-async function toggleProjectBoard({ projectPath, label }: RosterGroupHeaderModel) {
-  if (projectPath === null) return;
-  const boardId = boardIdOfProject(projectPath);
+async function toggleGlobalBoard({ projectPath }: RosterGroupHeaderModel) {
+  const boardId = boardIdOfGlobal();
   if (boardId !== null && boardId === openBoardIdNow()) {
     closeOpenBoard();
     return;
   }
-  if (boardId !== null) {
-    inFocus(() => openProjectBoard(boardId, projectPath));
-    return;
-  }
-  if (!active) showFocus();
-  const created = await createBoard(label.slice(0, WHITEBOARD_LIMITS.title), projectPath);
-  if (!created.ok) {
-    reportHeaderError({ source: 'Project board', message: created.error });
-    return;
-  }
-  openProjectBoard(created.boardId, projectPath);
+  await openGlobalBoard((openedBoardId) => openBoardBesideProjectSession(openedBoardId, projectPath));
 }
 
-function openProjectBoard(boardId: string, projectPath: string) {
+function openBoardBesideProjectSession(boardId: string, projectPath: string | null) {
   if (!active) return;
   const focusedId = getFocusedSessionId();
   if (!focusedId || sessionUIs.get(focusedId)?.path !== projectPath) {
@@ -838,9 +844,10 @@ function onPillPick(id: string, pane: Pane = 'terminal') {
 function centerPickedSession(id: string, pane: Pane) {
   const ui = requestSessionOpen(id);
   if (!ui) return;
+  const previousFocusedId = getFocusedSessionId();
   activePane = pickablePaneOf(id, pane);
   focusSession(id);
-  repaintRailSplits();
+  if (previousFocusedId === getFocusedSessionId()) repaintRailSplits();
   if (activePane === 'board') {
     focusBoardPaneAfterSettle(id);
     return;
@@ -932,14 +939,12 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
     return { variant: 'session', key: `session:${id}`, source, isFocused: id === focusedSessionId, rail: { isViewed: id === focusedSessionId }, split: railSplitOf(id, roster.shellSplits) };
   });
 
-  const openBoardId = openBoardIdNow();
-  placedRailGroups = withBoardProjects(roster.sessionGroups, projectsWithActiveBoard()).groups.map((group) => {
-    const boardId = group.projectPath === null ? null : boardIdOfProject(group.projectPath);
-    return {
-      header: rosterGroupHeaderModel(group, { isFolded: foldedProjectKeys.has(group.key), hasWaitingSession: countAttentionByKind(group.rows).waitingCount > 0, isBoardOpen: boardId !== null && boardId === openBoardId }),
-      sessionNodes: paintRows(group.rows),
-    };
-  });
+  const globalBoardId = boardIdOfGlobal();
+  const isGlobalBoardOpen = globalBoardId !== null && globalBoardId === openBoardIdNow();
+  placedRailGroups = roster.sessionGroups.groups.map((group) => ({
+    header: rosterGroupHeaderModel(group, { isFolded: foldedProjectKeys.has(group.key), hasWaitingSession: countAttentionByKind(group.rows).waitingCount > 0, isBoardOpen: isGlobalBoardOpen }),
+    sessionNodes: paintRows(group.rows),
+  }));
   for (const id of rowSourceById.keys()) {
     if (seen.has(id)) continue;
     rowSourceById.delete(id);
@@ -1231,12 +1236,13 @@ function focusSession(requestedId: string) {
   if (!active || !ui) return;
   markSessionSeen(id);
   selectSession(id);
-  if (id === getFocusedSessionId()) return;
+  const previousFocusedId = getFocusedSessionId();
+  if (id === previousFocusedId) return;
   releaseCenter();
   centeredBoardId = null;
   uiState.dispatch('focusSession', id);
   railTabStop.update(id);
-  refreshFocusRoster();
+  refreshFocusRoster(new Set(previousFocusedId ? [previousFocusedId, id] : [id]));
 }
 
 function updateCenter(hasSessions: boolean) {

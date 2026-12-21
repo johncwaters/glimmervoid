@@ -34,7 +34,6 @@ export type Step =
   | { kind: 'assert-plan-panel'; viewer?: ViewerId }
   | { kind: 'assert-board-scale'; viewer?: ViewerId }
   | { kind: 'assert-board-feel'; viewer?: ViewerId }
-  | { kind: 'assert-team-review'; viewer?: ViewerId }
   | { kind: 'assert-review-changes'; viewer?: ViewerId }
   | { kind: 'assert-phone-changes'; viewer?: ViewerId }
   | { kind: 'assert-key-strip-contexts'; viewer?: ViewerId }
@@ -61,6 +60,7 @@ export type Step =
   | { kind: 'assert-settings-back'; viewer?: ViewerId }
   | { kind: 'assert-phone-more-menu-reach'; viewer?: ViewerId }
   | { kind: 'assert-phone-limit-reset'; viewer?: ViewerId }
+  | { kind: 'assert-usage-limits-steady'; viewer?: ViewerId }
   | { kind: 'assert-settings-search-focus'; viewer?: ViewerId }
   | { kind: 'resize'; width: number; height: number; viewer?: ViewerId }
   | { kind: 'resize-by'; deltaWidth?: number; deltaHeight?: number; viewer?: ViewerId }
@@ -304,11 +304,6 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'plan-panel',
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'propose-plan' }, { kind: 'assert-plan-panel' }, { kind: 'shot', name: 'plan-panel' }],
-  },
-  {
-    name: 'team-review',
-    viewports: ['phone-393', 'desktop-1280', 'desktop-800', 'desktop-1920'],
-    steps: [{ kind: 'assert-team-review' }, { kind: 'shot', name: 'team-review' }],
   },
   {
     name: 'review-changes',
@@ -875,6 +870,11 @@ export const SCENARIOS: readonly Scenario[] = [
     steps: [{ kind: 'open' }, { kind: 'assert-confirm-dialog' }],
   },
   {
+    name: 'usage-limits-steady',
+    viewports: ['desktop-1280'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-usage-limits-steady' }],
+  },
+  {
     name: 'view-keys',
     viewports: ['desktop-800', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-view-keys' }],
@@ -980,10 +980,9 @@ export function needsPlanGate(scenario: Scenario): boolean {
   return scenario.steps.some((step) => step.kind === 'assert-plan-panel');
 }
 
-export function needsTeamReview(scenario: Scenario): boolean {
-  return scenario.steps.some((step) => step.kind === 'assert-team-review');
+export function needsUsage(scenario: Scenario): boolean {
+  return scenario.steps.some((step) => step.kind === 'assert-usage-limits-steady');
 }
-
 export function needsEveryPhonePanel(scenario: Scenario): boolean {
   return scenario.steps.some((step) => step.kind === 'assert-phone-more-menu-reach');
 }
@@ -1039,8 +1038,6 @@ export function selectCases(options: CasesForOptions = {}): CaseSelection {
   return { cases: resolved, unmatchedOnly };
 }
 
-export const RESUMED_AFTER_QUESTION_TEXT = 'Going with the rollout you picked.';
-export const KEPT_WORKING_AFTER_QUESTION_TEXT = 'Posted the rollout question and kept working.';
 export const BOARD_ASK_QUESTION = 'Should refunds go through the card module too, or keep their own charge path so the two can change apart later?';
 export const LONG_CHECKOUT_REPLY = `I changed src/checkout/checkout.js so the order total adds tax before the charge reaches the card module. ${'The tax table is read once per order, rounded to cents, and logged beside the order id for support. '.repeat(5)}`;
 

@@ -9,11 +9,12 @@ import {
 import {
   DEFAULT_DEVICE_MAX_AGE_MS, decideDeviceAuth, deviceNameFromUserAgent, hashSecret,
 } from './core/pairing-token.ts';
+import { pairUrlOf } from './core/remote-config.ts';
 import type { RemoteConfig } from './core/remote-config.ts';
-import { classifyRequestOrigin, decideOwnerAccess, decideRequestAccess, normalizePathname } from './core/request-trust.ts';
+import { classifyRequestOrigin, decideOwnerAccess, decideRequestAccess, isPageNavigation, normalizePathname } from './core/request-trust.ts';
 import type { RequestTrust } from './core/request-trust.ts';
 import type { PairedDevice, PairingsStore, SeenStore } from './pairings-store.ts';
-import type { DevicePairingAnswer } from '../shared/contracts/watcher-link.ts';
+import type { TailscaleServeWatch } from './tailscale-serve.ts';
 import { escapeMarkup } from '../shared/escape-markup.ts';
 import { clock } from '../shared/clock.ts';
 
@@ -27,13 +28,17 @@ interface AuthOutcome {
   device: PairedDevice | null;
 }
 
+type PhonePairingOutcome = { ok: true; url: string } | { ok: false; error: string };
+
+const NO_PUBLIC_HOST_ERROR = 'A phone reaches this computer through an HTTPS proxy such as Tailscale. Set remote.publicHost in config.json, then restart.';
+
 interface RemoteAuthOptions {
   remote: RemoteConfig;
   remoteListenerPort: () => number | null;
   pairingsStore: PairingsStore;
   seenStore?: SeenStore | null;
+  tailscaleServeWatch?: TailscaleServeWatch | null;
   now?: () => number;
-  deviceMaxAgeMs?: number;
   onPairingsChanged?: () => void;
   log?: (message: string) => void;
 }
@@ -44,7 +49,7 @@ interface RemoteAuth {
   mountPairRoutes(app: Express): void;
   authenticate(req: IncomingMessage): AuthOutcome;
   isDeviceTrusted(deviceId: string): boolean;
-  devicePairingFor(presentedCookieHeader: string | null): DevicePairingAnswer | null;
+  mintPhonePairingLink(): PhonePairingOutcome;
   trustOf(req: IncomingMessage): RequestTrust;
   stop(): Promise<void> | null;
 }
@@ -78,13 +83,19 @@ function describeOwnerCheck(ownerLogin: string): string {
   return `[remote] owner check on: only Tailscale login ${ownerLogin} is answered`;
 }
 
+function rejectUnpaired(response: Response): void {
+  response.status(401)
+    .type('html')
+    .send(htmlPage('Pairing required', 'This device is not paired with Glimmervoid. Run "glimmervoid pair" on the host machine and open the link it prints.'));
+}
+
 function createRemoteAuth({
   remote,
   remoteListenerPort,
   pairingsStore,
   seenStore = null,
+  tailscaleServeWatch = null,
   now = clock.nowMs,
-  deviceMaxAgeMs = DEFAULT_DEVICE_MAX_AGE_MS,
   onPairingsChanged = () => {},
   log = console.log,
 }: RemoteAuthOptions): RemoteAuth {
@@ -106,22 +117,22 @@ function createRemoteAuth({
     const device = pairingsStore.findDevice(parsed.id);
     if (!device) return { ok: false, reason: 'no-device', device: null };
     const secretMatches = hashesMatch(hashSecret(parsed.secret), device.secretHash);
-    const verdict = decideDeviceAuth({ record: device, now: now(), maxAgeMs: deviceMaxAgeMs, secretMatches });
+    const verdict = decideDeviceAuth({ record: device, now: now(), maxAgeMs: DEFAULT_DEVICE_MAX_AGE_MS, secretMatches });
     if (!verdict.ok) return { ok: false, reason: verdict.reason, device: null };
     if (seenStore && !isStopped) seenStore.touch(device.id);
     return { ok: true, reason: null, device };
   }
 
   function isDeviceTrusted(deviceId: string): boolean {
-    return decideDeviceAuth({ record: pairingsStore.findDevice(deviceId), now: now(), maxAgeMs: deviceMaxAgeMs, secretMatches: true }).ok;
+    return decideDeviceAuth({ record: pairingsStore.findDevice(deviceId), now: now(), maxAgeMs: DEFAULT_DEVICE_MAX_AGE_MS, secretMatches: true }).ok;
   }
 
-  function devicePairingFor(presentedCookieHeader: string | null): DevicePairingAnswer | null {
-    if (presentedCookieHeader !== null && authenticateCookieHeader(presentedCookieHeader).ok) return { state: 'paired' };
-    const minted = pairingsStore.mintPending({ ttlMs: SIGNED_IN_PAIRING_TTL_MS });
-    if (minted === null) return null;
-    log('[remote] minted a pairing link for a device signed in through Glimmervoid Cloud');
-    return { state: 'minted', path: `/pair/${minted.token}` };
+  function mintPhonePairingLink(): PhonePairingOutcome {
+    if (!remote.publicHost) return { ok: false, error: NO_PUBLIC_HOST_ERROR };
+    const minted = pairingsStore.mintPending({ name: '' });
+    if (minted === null) return { ok: false, error: 'Could not write the pairing file, so no link was made.' };
+    log('[remote] minted a pairing link from Settings');
+    return { ok: true, url: pairUrlOf(remote, minted.token) };
   }
 
   function isOwner(req: IncomingMessage): boolean {
@@ -149,9 +160,28 @@ function createRemoteAuth({
       pathname: normalizePathname(req.url).pathname,
       authenticated,
       ownerOk,
+      canAutoPair: ownerLogin !== '' && isPageNavigation(req.method, req.headers.accept) && tailscaleServeWatch?.isTrusted() === true,
     });
     if (decision.allow) {
       next();
+      return;
+    }
+    if (decision.action === 'auto-pair' && tailscaleServeWatch) {
+      tailscaleServeWatch.confirmTrusted()
+        .then((isStillTrusted) => {
+          if (!isStillTrusted) {
+            rejectUnpaired(res);
+            return;
+          }
+          const minted = pairingsStore.mintPending({ ttlMs: SIGNED_IN_PAIRING_TTL_MS });
+          if (minted === null) {
+            rejectUnpaired(res);
+            return;
+          }
+          log(`[remote] minted a pairing link for Tailscale login ${ownerLogin}`);
+          res.redirect(303, `/pair/${minted.token}`);
+        })
+        .catch(next);
       return;
     }
     if (decision.action === 'not-owner') {
@@ -160,9 +190,7 @@ function createRemoteAuth({
         .send(htmlPage('Not the owner', 'This Glimmervoid only answers its owner\'s Tailscale login.'));
       return;
     }
-    res.status(401)
-      .type('html')
-      .send(htmlPage('Pairing required', 'This device is not paired with Glimmervoid. Run "glimmervoid pair" on the host machine and open the link it prints.'));
+    rejectUnpaired(res);
   }
 
   function isUpgradeAuthorized(req: IncomingMessage): boolean {
@@ -202,10 +230,12 @@ function createRemoteAuth({
   function stop(): Promise<void> | null {
     isStopped = true;
     stopWatch();
+    tailscaleServeWatch?.stop();
     return seenStore?.pending ?? null;
   }
 
-  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, devicePairingFor, trustOf, stop };
+  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, mintPhonePairingLink, trustOf, stop };
 }
 
 export { createRemoteAuth };
+export type { PhonePairingOutcome };

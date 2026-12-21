@@ -10,6 +10,7 @@ import path from 'node:path';
 import { createConfigStore } from '../server/config-store.ts';
 import type { ConfigStore, DefaultConfig, GlimmervoidConfig } from '../server/config-store.ts';
 import { createReplayLog } from '../server/core/control-replay-core.ts';
+import { clock } from '../shared/clock.ts';
 import type { ControlMessageRecord } from '../server/core/control-replay-core.ts';
 import { sendStampedControlFrame } from '../server/control/control-seq.ts';
 import { createPackData } from '../server/packs/pack-data.ts';
@@ -20,10 +21,8 @@ import { createPackStore } from '../server/packs/pack-store.ts';
 import { settingsBlockSpecFor, validateSettingsBlock } from '../server/core/settings-block-core.ts';
 import { configSecretsPath } from '../server/secrets/core/secret-files-core.ts';
 import { buildSettingsPayload } from '../server/settings-payload.ts';
-import { TeamReviewEnvironment } from '../shared/contracts/team-review-environment.ts';
-import { currentTeamReviewEnvironment, onTeamReviewEnvironmentChanged, teamReviewScanSettled } from '../server/github/team-review-environment.ts';
 import { cachedAgentResolvability, commandFor, getAdapter, resetCommandCache, setCustomAgents, spawnableCommandFor } from '../session/adapters/index.ts';
-import { CustomAgentDeclaration } from '../shared/contracts/index.ts';
+import { AgentCliDeclaration } from '../shared/contracts/agent-cli.ts';
 import type { PackRow } from '../shared/contracts/control/pack-messages.ts';
 import { packGrantSections } from '../shared/pack-approval.ts';
 import { connectControl, controlDeps, createControlServer, testConfigStore } from './helpers/control-harness.ts';
@@ -440,10 +439,10 @@ test('the browser round trip never sees a credential and never blanks one', asyn
 });
 
 test('a settings payload build reads the resolution cache and spawns no PATH probe, and an agent installed after a probed miss resolves on its next lookup', () => {
-  const warm = CustomAgentDeclaration.parse({ id: 'aider', label: 'Aider', command: 'aider' });
-  const missing = CustomAgentDeclaration.parse({ id: 'ghostcode', label: 'GhostCode', command: 'ghostcode' });
-  const unprobed = CustomAgentDeclaration.parse({ id: 'shadowcode', label: 'ShadowCode', command: 'node' });
-  const shadowedByBuiltIn = CustomAgentDeclaration.parse({ id: 'gemini', label: 'My Gemini', command: 'my-gemini' });
+  const warm = AgentCliDeclaration.parse({ id: 'aider', label: 'Aider', command: 'aider' });
+  const missing = AgentCliDeclaration.parse({ id: 'ghostcode', label: 'GhostCode', command: 'ghostcode' });
+  const unprobed = AgentCliDeclaration.parse({ id: 'shadowcode', label: 'ShadowCode', command: 'node' });
+  const shadowedByBuiltIn = AgentCliDeclaration.parse({ id: 'gemini', label: 'My Gemini', command: 'my-gemini' });
   const realExecFileSync = childProcess.execFileSync;
   let probes = 0;
   childProcess.execFileSync = (): never => {
@@ -456,17 +455,10 @@ test('a settings payload build reads the resolution cache and spawns no PATH pro
     commandFor('ghostcode', { platform: process.platform, execFile: () => '', pathExists: () => false });
     commandFor('gemini', { platform: process.platform, execFile: () => '/usr/local/bin/gemini\n' });
     probes = 0;
-    const payload = buildSettingsPayload({
-      configStore: { getSettings: () => ({}), config: { customAgents: [warm, missing, unprobed, shadowedByBuiltIn] } },
+    buildSettingsPayload({
+      configStore: { getSettings: () => ({}), config: {} },
     });
     assert.equal(probes, 0, 'a settings payload build never probes PATH');
-    assert.ok(TeamReviewEnvironment.safeParse(payload.teamReviewEnvironment).success, 'the team review environment matches its wire contract');
-    assert.deepEqual(payload.customAgents, [
-      { id: 'aider', label: 'Aider', command: 'aider', args: [], resolvable: true, isShadowedByBuiltIn: false },
-      { id: 'ghostcode', label: 'GhostCode', command: 'ghostcode', args: [], resolvable: false, isShadowedByBuiltIn: false },
-      { id: 'shadowcode', label: 'ShadowCode', command: 'node', args: [], resolvable: null, isShadowedByBuiltIn: false },
-      { id: 'gemini', label: 'My Gemini', command: 'my-gemini', args: [], resolvable: null, isShadowedByBuiltIn: true },
-    ]);
     const installedLater = commandFor('ghostcode', { platform: process.platform, execFile: () => '/usr/local/bin/ghostcode\n' });
     assert.equal(installedLater.path, '/usr/local/bin/ghostcode');
     assert.equal(cachedAgentResolvability('ghostcode').resolvable, true);
@@ -530,27 +522,8 @@ test('a repo root scan lists a link to a directory once at its real path, skips 
   }
 });
 
-test('the team review environment announces its skill scan once it lands, so the dashboard need not poll for it', async () => {
-  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-review-scan-'));
-  try {
-    const claudeHome = path.join(homeDir, '.claude');
-    fs.mkdirSync(path.join(claudeHome, 'skills', 'reviewing'), { recursive: true });
-    fs.writeFileSync(path.join(claudeHome, 'skills', 'reviewing', 'SKILL.md'), '---\nname: reviewing\ndescription: Reviews a pull request.\n---\nBody.\n');
-    await teamReviewScanSettled();
-    const scanLanded = new Promise<void>((resolve) => {
-      const stopListening = onTeamReviewEnvironmentChanged(() => { stopListening(); resolve(); });
-    });
-    currentTeamReviewEnvironment({ homeDir, env: { CLAUDE_CONFIG_DIR: claudeHome } });
-    await scanLanded;
-    const environment = currentTeamReviewEnvironment({ homeDir, env: { CLAUDE_CONFIG_DIR: claudeHome } });
-    assert.deepEqual(environment.agents[0]?.skills.map((skill) => skill.name), ['reviewing']);
-  } finally {
-    fs.rmSync(homeDir, { recursive: true, force: true });
-  }
-});
-
 test('mutating settings and hook handlers broadcast before replying with appliedSeq', () => {
-  const replayLog = createReplayLog();
+  const replayLog = createReplayLog({ now: clock.nowMs });
   const cfg: GlimmervoidConfig = { projects: [] };
   const store = testConfigStore(cfg);
   const sockets: Parameters<typeof sendStampedControlFrame>[0][] = [];
@@ -614,7 +587,7 @@ test('pack-data-set and pack-source-enable broadcast before replying with applie
     prFlows: { rules: [{ name: 'Drop bot notes', action: 'dismiss', reason: 'noise' }] },
   }));
   fs.writeFileSync(path.join(demoPackDir, 'README.md'), '# Demo');
-  const replayLog = createReplayLog();
+  const replayLog = createReplayLog({ now: clock.nowMs });
   const cfg: GlimmervoidConfig = { projects: [] };
   const store = testConfigStore(cfg);
   const sockets: Parameters<typeof sendStampedControlFrame>[0][] = [];
@@ -623,7 +596,8 @@ test('pack-data-set and pack-source-enable broadcast before replying with applie
     const payload = JSON.stringify(stamped);
     for (const socket of sockets) sendStampedControlFrame(socket, payload, stamped.seq);
   };
-  const packStore = createPackStore({ homeDir, statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, frameSecret: crypto.randomBytes(32) });
+  const frameSecret = crypto.randomBytes(32);
+  const packStore = createPackStore({ homeDir, statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, frameSecret });
   let lastPacksFrameText = '';
   const broadcastPacksIfChanged = () => {
     const frame = packStore.statusFrame();
@@ -634,6 +608,7 @@ test('pack-data-set and pack-source-enable broadcast before replying with applie
   };
   const packSources = createPackSources({
     homeDir,
+    frameSecret,
     env: process.env,
     examplePacksDir,
     log: { warn: () => {} },

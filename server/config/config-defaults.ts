@@ -1,10 +1,11 @@
 import { DEFAULT_BRANCH_GC_PREFIXES } from '../core/branch-gc-core.ts';
-import type { CustomAgentDeclaration } from '../../shared/contracts/index.ts';
 import type { SplitBoardPair, SplitShellPair } from '../../shared/contracts/browser-config.ts';
 import { DEFAULT_WORKFLOW_MAX_CONCURRENT_SESSIONS } from '../../shared/contracts/workflows.ts';
 import type { WorkflowRule } from '../../shared/contracts/workflows.ts';
 import { DEFAULT_SESSION_MEMORY_RESERVE_MB } from '../core/memory-admission-core.ts';
 import { DEFAULT_WORKTREE_DISK_RESERVE_GB } from '../core/disk-headroom-core.ts';
+import { DEFAULT_WHISPER_MODEL } from '../../shared/contracts/speech.ts';
+import type { DictationEngine } from '../../shared/contracts/speech.ts';
 import type { ProjectEntry, GlimmervoidConfig } from './config-types.ts';
 import { PACK_SCHEDULED_SESSIONS_DEFAULT, PHONE_VIEW_KEYS_DEFAULT, SKIP_PERMISSIONS_BY_DEFAULT, SPAWNED_SESSIONS_DEFAULT, VIEW_KEYS_DEFAULT } from '../../shared/settings-ranges.ts';
 
@@ -12,6 +13,8 @@ const DEFAULT_CONFIG = {
   port: 3000,
   debugMode: false,
   linkPreviews: true,
+  dictationEngine: 'browser' as DictationEngine,
+  dictationWhisperModel: DEFAULT_WHISPER_MODEL,
   viewTabOrder: [] as string[],
   viewKeys: [...VIEW_KEYS_DEFAULT],
   phoneViewKeys: [...PHONE_VIEW_KEYS_DEFAULT],
@@ -64,7 +67,6 @@ const DEFAULT_CONFIG = {
   },
   repoRoots: [] as string[],
 
-  customAgents: [] as CustomAgentDeclaration[],
   packs: [] as string[],
 
   remote: {

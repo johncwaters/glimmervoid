@@ -1,4 +1,5 @@
 import './helpers/isolate-home.ts';
+import { createConversationOwnership } from '../session/core/conversation-ownership.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,7 +17,7 @@ import { createSpawnGate } from '../server/spawn-gate.ts';
 import { getAdapter } from '../session/adapters/index.ts';
 import { HOOK_URL_ENV } from '../session/core/hook-relay-core.ts';
 import { main as runHookRelay } from '../session/hook-relay.ts';
-import { Session } from '../session/sessions.ts';
+import type { Session } from '../session/sessions.ts';
 import { AGENT_URL_ENV, AgentReadReply, CONVERSATION_PERMISSION_HOOK_EVENT } from '../shared/contracts/session.ts';
 import { STATES } from '../shared/states.ts';
 import { capturingPty } from './helpers/fake-pty.ts';
@@ -206,9 +207,6 @@ const RECORDED_QUESTION_BY_AGENT: { agent: string; variant?: string; fixture: st
   { agent: 'codex', fixture: 'v2-codex-request-user-input.jsonl', event: 'pretooluse', answers: { 'Should the README be short or long?': 'short' }, replyOf: answeredDenial },
   { agent: 'codex', variant: ' free-text', fixture: 'v2-codex-request-user-input.jsonl', event: 'pretooluse', toolInput: CODEX_FREE_TEXT_QUESTION_INPUT, answers: { 'What should the README title be?': 'Glimmervoid in two lines' }, replyOf: answeredDenial },
   { agent: 'antigravity', fixture: 'v2-antigravity-ask-question.jsonl', event: 'pretooluse-question', answers: { 'Do you prefer red or blue?': 'Blue' }, replyOf: (reason: string) => ({ decision: 'deny', reason }) },
-  { agent: 'kimi', fixture: 'v2-kimi-ask-question.jsonl', event: 'pretooluse', answers: { 'Do you prefer red or blue?': 'Blue' }, replyOf: answeredDenial },
-  { agent: 'opencode', fixture: 'v2-opencode-ask-question.jsonl', event: 'pretooluse-question', answers: { 'Which color do you prefer?': 'Blue' }, replyOf: answeredDenial },
-  { agent: 'pi', fixture: 'v2-pi-ask-question.jsonl', event: 'pretooluse-question', answers: { 'Do you prefer red or blue?': 'Blue' }, replyOf: answeredDenial },
 ];
 
 for (const { agent, variant = '', fixture, event, toolInput, answers, replyOf } of RECORDED_QUESTION_BY_AGENT) {
@@ -234,7 +232,7 @@ for (const { agent, variant = '', fixture, event, toolInput, answers, replyOf } 
       spawnGate: createSpawnGate(),
       sessionDocs: createSessionDocsWiring({ broadcastControl: () => {} }),
     });
-    const enrichPayload = getAdapter(agent)?.hooks?.createPayloadEnricher?.() ?? ((_event: string, payload: Record<string, unknown>) => payload);
+    const enrichPayload = getAdapter(agent)?.hooks?.createPayloadEnricher?.(createConversationOwnership()) ?? ((_event: string, payload: Record<string, unknown>) => payload);
     const app = createAgentIngressApp({
       allowedHosts: [],
       hookRouter: { handle: () => ({ status: 200, reason: 'ok' }), enrich: async ({ event: hookEvent, payload }) => enrichPayload(hookEvent, payload) },
@@ -284,78 +282,4 @@ for (const { agent, variant = '', fixture, event, toolInput, answers, replyOf } 
       fs.rmSync(projectPath, { recursive: true, force: true });
     }
   });
-}
-
-test('a Kimi child question still unanswered near the Kimi hook cap is re-asked, and the repeat call keeps the same parent question and gets an answer given in between', async (context) => {
-  const { child, holdRecorded, reAskAfterMs, ownToolFailure, stillPendingDenial } = kimiQuestionChild();
-  context.mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    const firstCall = holdRecorded();
-    const requestId = child._conversationApproval?.requestId;
-    assert.ok(requestId, 'the Kimi question is held for the parent');
-    context.mock.timers.tick(reAskAfterMs);
-    assert.deepEqual(await firstCall, stillPendingDenial, 'the open call is re-asked before the Kimi cap');
-    assert.equal(child._conversationApproval?.requestId, requestId, 'the re-ask keeps the parent question open');
-
-    let repeatReply: unknown = 'open';
-    const repeatCall = holdRecorded().then((reply) => { repeatReply = reply; return reply; });
-    assert.equal(child._conversationApproval?.requestId, requestId, 'the repeat call attaches to the same pending question');
-    child._approvals.releaseAfterHookEvent('posttoolusefailure', ownToolFailure);
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(repeatReply, 'open', 'the first denied call result arriving late does not release the repeat call');
-    assert.equal(child._conversationApproval?.requestId, requestId);
-    context.mock.timers.tick(reAskAfterMs);
-    assert.deepEqual(await repeatCall, stillPendingDenial);
-    child._approvals.releaseAfterHookEvent('posttoolusefailure', ownToolFailure);
-
-    assert.equal(child.answerConversationApproval(requestId, { 'Do you prefer red or blue?': 'Blue' }), true);
-    assert.equal(child._conversationApproval, null);
-    const reorderedInput = { questions: (recordedKimiQuestion().tool_input as { questions: Record<string, unknown>[] }).questions.map((question) => Object.fromEntries(Object.entries(question).reverse())) };
-    const answeredCall = child.holdConversationPermission({ ...recordedKimiQuestion(), tool_input: reorderedInput }, new AbortController().signal);
-    assert.equal(child._conversationApproval, null, 'a repeat with its keys reordered is the same question, not a new one for the parent');
-    assert.deepEqual(await answeredCall, answeredDenial('Answered in Glimmervoid: Do you prefer red or blue? = Blue. Take these as the answers and continue without asking again.'), 'an answer given while parked reaches the next call');
-  } finally {
-    child.destroy();
-  }
-});
-
-test('a parked Kimi question the parent hands to the operator goes to Kimi\'s own terminal on the repeat call instead of back to the parent', async (context) => {
-  const { child, holdRecorded, reAskAfterMs, stillPendingDenial } = kimiQuestionChild();
-  context.mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    const firstCall = holdRecorded();
-    const requestId = child._conversationApproval?.requestId;
-    assert.ok(requestId);
-    context.mock.timers.tick(reAskAfterMs);
-    assert.deepEqual(await firstCall, stillPendingDenial);
-    assert.equal(child.releaseQuestionHold(requestId), true);
-    const repeatCall = holdRecorded();
-    assert.equal(child._conversationApproval, null, 'the parent is not asked again after handing the question to the operator');
-    assert.equal(await repeatCall, null, 'the repeat call after a hand-off fails open to the terminal');
-  } finally {
-    child.destroy();
-  }
-});
-
-function recordedKimiQuestion(): Record<string, unknown> {
-  return recordedQuestionPayload('v2-kimi-ask-question.jsonl', 'pretooluse');
-}
-
-function kimiQuestionChild() {
-  const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-kimi-re-ask-'));
-  const child = new Session({ id: 'kimi-child', name: 'kimi-child', path: projectPath, agent: 'kimi', holdsQuestionsForParent: true, ptySpawn: () => capturingPty([]) });
-  const capSeconds = getAdapter('kimi')?.hooks?.questionHoldCapSeconds;
-  assert.ok(capSeconds, 'the Kimi adapter declares its question hold cap');
-  const holdRecorded = () => {
-    const held = child.holdConversationPermission(recordedKimiQuestion(), new AbortController().signal);
-    assert.ok(held, 'the recorded Kimi question is held');
-    return held;
-  };
-  return {
-    child,
-    holdRecorded,
-    reAskAfterMs: (capSeconds - 30) * 1000,
-    ownToolFailure: { ...recordedKimiQuestion(), hook_event_name: 'PostToolUseFailure' },
-    stillPendingDenial: answeredDenial('Your parent session has not answered yet. Call this tool again with exactly the same questions to keep waiting for its answer.'),
-  };
 }

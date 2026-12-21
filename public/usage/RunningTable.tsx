@@ -1,4 +1,5 @@
 import { For, Show } from 'solid-js';
+import { UsageAgentMark } from './LimitCard.tsx';
 import type { JSX } from '@solidjs/web';
 import { Pressable } from '../ui/Pressable.tsx';
 import { ChartStrip } from './ChartStrip.tsx';
@@ -27,7 +28,7 @@ export function RunningTable(props: { rows: readonly RunningRowView[]; onOpenSes
                   <td>
                     <Pressable class="usage-session-link" text={row().name} onClick={() => props.onOpenSession(row().id)} />
                   </td>
-                  <td>{row().agent}</td>
+                  <td><span class="usage-agent-cell"><UsageAgentMark markId={row().agentMarkId} label={row().agent} />{row().agent}</span></td>
                   <td class={row().isModelKnown ? 'usage-mono' : 'usage-muted'}>{row().model}</td>
                   <td class={{ 'usage-muted': row().contextStrip === null }}>
                     <Show when={row().contextStrip} fallback={row().contextText}>

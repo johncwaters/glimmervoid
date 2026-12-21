@@ -22,15 +22,6 @@ const MACHINES: OwnedMachine[] = [
     ]),
   },
   {
-    name: 'team review draft',
-    owner: 'server/github/core/team-review-core.ts',
-    handles: /\b(?:ReviewDraft|TeamReviewStateEntry)\b/,
-    writes: [/\bstatus\s*:\s*["'`](?:ready|stale|posted|discarded|error)["'`]/],
-    allowedOffenders: new Map([
-      ['server/packs/core/pack-preview-core.ts', { writeCount: 1, reason: 'builds a sample ready draft for the pack preview, never a stored draft' }],
-    ]),
-  },
-  {
     name: 'pr action run',
     owner: 'server/github/core/pr-flows-core.ts',
     handles: /\bPrActionRun(?:Record|State)\b/,

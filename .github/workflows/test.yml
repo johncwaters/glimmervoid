@@ -42,7 +42,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: node --test tests/seatbelt-sandbox.test.ts
+      - run: node --test tests/seatbelt-sandbox.test.ts tests/path-watch.test.ts
         env:
           GH_TOKEN: ${{ github.token }}
 

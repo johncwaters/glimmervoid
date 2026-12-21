@@ -1,5 +1,4 @@
-import type { CatalogModel, ConfiguredDefault, ModelOption, ModelSelection, RecordedAgentSetup } from './contracts/agent-models.ts';
-import { runsOnRetiredProvider } from './contracts/agent-models.ts';
+import type { CatalogModel, ConfiguredDefault, ModelOption, ModelSelection } from './contracts/agent-models.ts';
 import { isRecord } from './coerce.ts';
 
 export const EFFORT_OPTION_ID = 'effort';
@@ -92,38 +91,7 @@ function parseCodexModels(debugModelsOutput: string): CatalogModel[] | null {
   return listedModels.map((model, index) => ({ ...model, isDefault: index === 0 }));
 }
 
-const TOML_MODELS_HEADER = /^\[\s*models\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))\s*\]\s*(?:#.*)?$/;
 const TOML_STRING_KEY = /^([A-Za-z_]+)\s*=\s*(?:"([^"]*)"|'([^']*)')\s*(?:#.*)?$/;
-
-function parseKimiModels(configToml: string): CatalogModel[] | null {
-  const models: CatalogModel[] = [];
-  let defaultModelId: string | null = null;
-  let currentModel: CatalogModel | null = null;
-  let hasUnreadModelTable = false;
-  for (const rawLine of configToml.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    const header = TOML_MODELS_HEADER.exec(line);
-    if (header) {
-      const id = header[1] ?? header[2] ?? header[3];
-      currentModel = { id, label: id, aliases: [], isDefault: false, options: [] };
-      models.push(currentModel);
-      continue;
-    }
-    if (line.startsWith('[')) {
-      hasUnreadModelTable ||= /^\[\s*models\./.test(line);
-      currentModel = null;
-      continue;
-    }
-    const keyValue = TOML_STRING_KEY.exec(line);
-    if (!keyValue) continue;
-    const key = keyValue[1];
-    const value = keyValue[2] ?? keyValue[3];
-    if (currentModel === null && key === 'default_model') defaultModelId = value;
-    if (currentModel !== null && key === 'display_name' && value.trim() !== '') currentModel.label = value.trim();
-  }
-  if (models.length === 0 && hasUnreadModelTable) return null;
-  return models.map((model) => ({ ...model, isDefault: model.id === defaultModelId }));
-}
 
 const NO_CONFIGURED_DEFAULT: ConfiguredDefault = { model: null, effort: null };
 export const CONTEXT_WINDOW_SUFFIX = /\[[^\]]+\]$/;
@@ -174,32 +142,6 @@ function codexConfiguredDefault(configToml: string, models: CatalogModel[]): Con
   return resolvedConfiguredDefault(models, trimmedText(topLevel.get('model')), () => effort);
 }
 
-const OPENCODE_MODEL_LINE = /^[A-Za-z0-9._-]+\/\S+$/;
-
-function parseOpenCodeModels(modelsOutput: string): CatalogModel[] | null {
-  const lines = modelsOutput.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '');
-  const modelIds = lines.filter((line) => OPENCODE_MODEL_LINE.test(line));
-  if (modelIds.length === 0 && lines.length > 0) return null;
-  return modelIds.map((id) => ({ id, label: id, aliases: [], isDefault: false, options: [] }));
-}
-
-const PI_THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
-const PI_MODEL_ROW = /^(\S+)\s+(\S+)\s+\S+\s+\S+\s+(yes|no)\b/;
-const PI_NO_MODELS_NOTICE = /^No models available\b/;
-
-function parsePiModels(listOutput: string): CatalogModel[] | null {
-  const rows = listOutput.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '');
-  if (rows.length === 0 || PI_NO_MODELS_NOTICE.test(rows[0] ?? '')) return [];
-  if (!/^provider\s+model\b/.test(rows[0] ?? '')) return null;
-  return rows.slice(1).flatMap((row) => {
-    const match = PI_MODEL_ROW.exec(row);
-    if (!match) return [];
-    const id = `${match[1]}/${match[2]}`;
-    if (!SAFE_LAUNCH_ARGUMENT_PATTERN.test(id)) return [];
-    return [{ id, label: id, aliases: [], isDefault: false, options: effortOption(match[3] === 'yes' ? PI_THINKING_LEVELS : [], null) }];
-  });
-}
-
 const ANTIGRAVITY_MODEL_ROW = /^(\S+)\t(.+)$/;
 
 function parseAntigravityModels(modelsOutput: string): CatalogModel[] | null {
@@ -222,9 +164,6 @@ type FlagBuilder = (model: string | null, effort: string | null) => string[];
 const FLAGS_BY_AGENT: Readonly<Record<string, FlagBuilder>> = Object.freeze({
   'claude-code': (model, effort) => [...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : [])],
   codex: (model, effort) => [...(model ? ['-m', model] : []), ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : [])],
-  kimi: (model) => (model ? ['-m', model] : []),
-  grok: (model) => (model ? ['--model', model] : []),
-  pi: (model, effort) => [...(model ? ['--model', model] : []), ...(effort ? ['--thinking', effort] : [])],
   antigravity: (model) => (model ? ['--model', model] : []),
 });
 
@@ -245,11 +184,6 @@ function launchArgsFor(agent: string, setup: ModelSelection | null): string[] {
   return setup?.agent === agent ? selectionArgs(setup) : [];
 }
 
-function providerRefusalOf(setups: readonly RecordedAgentSetup[]): string | null {
-  const retired = setups.find(runsOnRetiredProvider);
-  return retired ? `${retired.agent} was set to run on OpenRouter, which Glimmervoid no longer offers: pick one of its own models` : null;
-}
-
 function cleanHomeArgs(agent: string, isCleanHome: boolean): string[] {
   if (!isCleanHome || agent !== 'claude-code') return [];
   return ['--setting-sources', 'project,local'];
@@ -262,4 +196,4 @@ function choiceSelection(agent: string, choice: { model?: string | null; effort?
   return { agent, model, options: effort === null ? [] : [{ id: EFFORT_OPTION_ID, value: effort }] };
 }
 
-export { choiceSelection, claudeConfiguredDefault, codexConfiguredDefault, cleanHomeArgs, launchArgsFor, providerRefusalOf, parseAntigravityModels, parseClaudeInitialize, parseCodexModels, parseKimiModels, parseOpenCodeModels, parsePiModels, selectionArgs, unsafeLaunchValueOf };
+export { choiceSelection, claudeConfiguredDefault, codexConfiguredDefault, cleanHomeArgs, launchArgsFor, parseAntigravityModels, parseClaudeInitialize, parseCodexModels, selectionArgs, unsafeLaunchValueOf };

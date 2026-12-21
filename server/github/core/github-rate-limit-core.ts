@@ -101,12 +101,3 @@ export function isGraphqlMutation(query: string): boolean {
 export function utcClockText(atMs: number): string {
   return new Date(atMs).toISOString().slice(11, 16);
 }
-
-export function refusingReadsText(nextTryAtMs: number | null): string {
-  const base = 'GitHub is refusing reads (rate limit).';
-  return nextTryAtMs === null ? base : `${base} Next try ${utcClockText(nextTryAtMs)} UTC.`;
-}
-
-export function isRateLimitText(text: string | null | undefined): boolean {
-  return RATE_LIMIT_WORDING.test(text ?? '');
-}

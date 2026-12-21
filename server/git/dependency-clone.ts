@@ -14,6 +14,7 @@ import {
   coherenceSeedVersion,
   INSTALL_TIMEOUT_MS,
   mentionsNodeModulesBeyondCoherence,
+  runsCoherence,
   KNOWN_LOCKFILES,
   installEnvFrom,
   installFailureReasonOf,
@@ -48,7 +49,6 @@ import type {
 
 const CLONE_TIMEOUT_MS = 10 * 60_000;
 const NODE_MODULES = 'node_modules';
-const COHERENCE_CONFIG_FILE = 'coherence.config.json';
 const COHERENCE_SEED_TIMEOUT_MS = 2 * 60_000;
 const COHERENCE_SEED_MARKER = '.glimmervoid-coherence-seed';
 const COHERENCE_SEED_STAGING_KEY = '@coherence-seed';
@@ -70,7 +70,7 @@ export function seedWorktreeDependencies({ mainCheckout, worktreeDir, signal, ho
   const rootSeeding = copyOnWriteCheck
     .then((hasCopyOnWrite) => planCloneFor(mainCheckout, worktreeDir, hasCopyOnWrite))
     .catch(() => skipDependencyClone('failed'))
-    .then((clonePlan) => seedCoherence(worktreeDir, signal, clonePlan.action === 'clone'))
+    .then((clonePlan) => seedCoherence(worktreeDir, signal, clonePlan.action === 'clone', hookConfigRelPaths))
     .catch(() => false);
   const completion = Promise.all([rootSeeding, copyOnWriteCheck])
     .then(([isRootSeeded, hasCopyOnWrite]) => seedQueue.run(() => seedInQueue(mainCheckout, worktreeDir, signal, isRootSeeded, hasCopyOnWrite), { signal }))
@@ -112,16 +112,16 @@ async function seedInQueue(mainCheckout: string, worktreeDir: string, signal: Ab
   return { clone, install: { ...install, unsupportedDirs: [...install.unsupportedDirs, ...emptyDirs] } };
 }
 
-async function seedCoherence(worktreeDir: string, signal: AbortSignal, willCloneRoot: boolean): Promise<boolean> {
+async function seedCoherence(worktreeDir: string, signal: AbortSignal, willCloneRoot: boolean, hookConfigRelPaths: readonly string[]): Promise<boolean> {
   if (process.platform === 'win32' || signal.aborted) return false;
-  const [hasCoherenceConfig, hasRootNodeModules, isSeedLeftover, npmLockText, rootPackageJsonText] = await Promise.all([
-    pathExists(path.join(worktreeDir, COHERENCE_CONFIG_FILE)),
+  const [hookConfigTexts, hasRootNodeModules, isSeedLeftover, npmLockText, rootPackageJsonText] = await Promise.all([
+    readHookConfigTexts(worktreeDir, hookConfigRelPaths),
     pathExists(path.join(worktreeDir, NODE_MODULES)),
     pathExists(path.join(worktreeDir, NODE_MODULES, COHERENCE_SEED_MARKER)),
     readTextOrNull(path.join(worktreeDir, LOCKFILE_BY_KIND.npm.lockfile)),
     readTextOrNull(path.join(worktreeDir, 'package.json')),
   ]);
-  if (!hasCoherenceConfig) return false;
+  if (!hookConfigTexts.some((configText) => configText !== null && runsCoherence(configText))) return false;
   if (hasRootNodeModules) return isSeedLeftover;
   if (willCloneRoot) return false;
   const version = coherenceSeedVersion(npmLockText, rootPackageJsonText);
@@ -148,14 +148,17 @@ async function seedCoherence(worktreeDir: string, signal: AbortSignal, willClone
   }
 }
 
+function readHookConfigTexts(worktreeDir: string, hookConfigRelPaths: readonly string[]): Promise<(string | null)[]> {
+  return Promise.all(hookConfigRelPaths.map((relPath) => readTextOrNull(path.join(worktreeDir, relPath))));
+}
+
 async function hookConfigsNeedNodeModules(worktreeDir: string, hookConfigRelPaths: readonly string[]): Promise<boolean> {
-  if (await pathExists(path.join(worktreeDir, COHERENCE_CONFIG_FILE))) return true;
-  const hookConfigTexts = await Promise.all(hookConfigRelPaths.map((relPath) => readTextOrNull(path.join(worktreeDir, relPath))));
-  return hookConfigTexts.some((configText) => configText?.includes('node_modules') === true);
+  const hookConfigTexts = await readHookConfigTexts(worktreeDir, hookConfigRelPaths);
+  return hookConfigTexts.some((configText) => configText !== null && (configText.includes('node_modules') || runsCoherence(configText)));
 }
 
 async function hookConfigsNeedUnseededPackages(worktreeDir: string, hookConfigRelPaths: readonly string[]): Promise<boolean> {
-  const hookConfigTexts = await Promise.all(hookConfigRelPaths.map((relPath) => readTextOrNull(path.join(worktreeDir, relPath))));
+  const hookConfigTexts = await readHookConfigTexts(worktreeDir, hookConfigRelPaths);
   return hookConfigTexts.some((configText) => configText !== null && mentionsNodeModulesBeyondCoherence(configText));
 }
 

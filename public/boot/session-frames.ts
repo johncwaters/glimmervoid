@@ -1,18 +1,17 @@
 import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-messages.ts';
-import { setSessionPlanGate } from '../plan/plan-gate-panel.ts';
+import { setSessionPlanGate } from '../plan/PlanGatePanel.tsx';
 import { STATES } from '#shared/states.ts';
 import { SessionState } from '#shared/contracts/session.ts';
 import { clearHeaderError, clearHeaderErrorsForSession, reportHeaderError } from '../action-status.ts';
 import { openInstallDetailsDialog } from '../dialogs.ts';
 import { refreshFavicon } from '../favicon.ts';
 import { forgetSessionInSavedOrder, refreshFocusRoster, restoreFocusedSession, setFocusMergeStatus } from '../focus-view/focus-view.ts';
-import { refreshMyPrsSessionState } from '../github/my-prs-store.ts';
-import { forgetSessionLinkedPrs, setSessionLinkedPrs } from '../github/session-pr-chips.ts';
+import { forgetSessionLinkedPrs, setSessionLinkedPrs } from '../github/SessionPrChips.tsx';
 import { refreshPhoneBoard } from '../phone/phone-shell-gate.ts';
 import { decideReloadOnBuild } from '../server-build-core.ts';
-import { setSessionSaneYolo } from '../session-card/card-dom.ts';
+import { setSessionSaneYolo } from '../session-card/SessionCard.tsx';
 import { handleDebugStateRefresh } from '../session-card/card-debug.ts';
-import { resetSessionModelSelections, setSessionAccountId, setSessionModelSelection, setSessionWorkingDirectory } from '../session-card/card-model.ts';
+import { resetSessionModelSelections, setSessionModelSelection } from '../session-card/card-model.ts';
 import { buildSessionCardOptions } from '../session-card/card-options-core.ts';
 import { attentionTally, sessionName, sessionUIs } from '../session-card/card-registry.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
@@ -26,7 +25,7 @@ import { getSelectedId, setSelectedId } from '../review/selection.ts';
 import { markStatusDirty, setStatusPainter } from '../status-paint.ts';
 import { setTraceSessions } from '../trace-store.ts';
 import { pruneTerminalDrafts, setTerminalDraft } from '../ui-prefs.ts';
-import { showBoardSessionFeed } from '../whiteboard/board-session-feed.ts';
+import { notifyBoardSessionFeedChanged, setBoardSessionFeedReader } from '../whiteboard/board-session-feed.ts';
 import { watchCollection } from '../state/define-collection.ts';
 import sessionsCollection, { onSessionsServerMessage } from '../state/collections/sessions.ts';
 import { openLinkedSessionAfterSnapshot } from './hash-routes.ts';
@@ -34,13 +33,21 @@ import { noteSnapshotReceived } from './connection-screen.ts';
 import { markShownPhoneSessionSeen } from './viewer-focus.ts';
 
 
+const VALID_SESSION_STATES: ReadonlySet<string> = new Set(SessionState.options);
+
+function isSessionState(value: string): value is SessionState {
+  return VALID_SESSION_STATES.has(value);
+}
+
+setBoardSessionFeedReader(() => [...sessionUIs.entries()].flatMap(([sessionId, sessionUi]) => (
+  isSessionState(sessionUi.currentState)
+    ? [{ id: sessionId, name: sessionName(sessionUi), agent: sessionUi.agent ?? '', state: sessionUi.currentState }]
+    : []
+)));
+
 function refreshAttentionSurfaces() {
-  refreshMyPrsSessionState();
   refreshPhoneBoard();
-  showBoardSessionFeed([...sessionUIs.entries()].flatMap(([sessionId, sessionUi]) => {
-    const parsedState = SessionState.safeParse(sessionUi.currentState);
-    return parsedState.success ? [{ id: sessionId, name: sessionName(sessionUi), agent: sessionUi.agent ?? '', state: parsedState.data }] : [];
-  }));
+  notifyBoardSessionFeedChanged();
 }
 
 function refreshRosterAndAttentionSurfaces() {
@@ -239,8 +246,6 @@ function handleSessionsCollectionMessage(msg: ServerMessage) {
       setSessionAgent(msg.id, msg.agent, msg.hasTerminal);
     }
     setSessionModelSelection(msg.id, msg.modelSelection ?? null);
-    setSessionAccountId(msg.id, msg.accountId ?? null);
-    setSessionWorkingDirectory(msg.id, msg.workingDirectory);
     refreshFavicon(attentionTally.counts);
     refreshRosterAndAttentionSurfaces();
     syncTraceSessionsFromCards();
@@ -277,8 +282,6 @@ function handleSessionsCollectionMessage(msg: ServerMessage) {
     refreshRosterAndAttentionSurfaces();
     syncTraceSessionsFromCards();
     setSessionModelSelection(msg.id, msg.modelSelection ?? null);
-    setSessionAccountId(msg.id, msg.accountId ?? null);
-    setSessionWorkingDirectory(msg.id, msg.workingDirectory);
     return;
   }
   if (msg.type === 'session-git') {

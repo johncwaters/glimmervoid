@@ -10,7 +10,8 @@ const SOONEST_WAKE_MS = 15_000;
 const BUSY_POLL_ITEMS = 50;
 const ITEMS_PER_POLL_MAX = 200;
 const ENTRY_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
-const STATE_MAX_BYTES = 3.5 * 1024 * 1024;
+const STATE_SHARE_OF_LIMIT = 0.875;
+const JOB_OUTPUT_SHARE_OF_LIMIT = 0.85;
 
 const TITLE_MAX_CHARS = 300;
 const BODY_MAX_CHARS = 20_000;
@@ -254,7 +255,7 @@ function afterEvent(state, event, nowMs) {
   return { state };
 }
 
-function withDuePolls(state, nowMs) {
+function withDuePolls(state, nowMs, host) {
   if (nowMs < state.nextPollAtMs) return { state, start: [] };
   const idleSources = SOURCE_IDS.filter((source) => state.sources[source].pollStartedAt === null && state.sources[source].judging === null);
   const isEverySourceFailing = SOURCE_IDS.every((source) => state.sources[source].failedPolls >= 2);
@@ -262,7 +263,7 @@ function withDuePolls(state, nowMs) {
   const polling = idleSources.reduce((polled, source) => withSource(polled, source, { pollStartedAt: startedAt }), state);
   return {
     state: { ...polling, nextPollAtMs: nowMs + (isEverySourceFailing ? FAILING_POLL_INTERVAL_MS : POLL_INTERVAL_MS) },
-    start: idleSources.map((source) => ({ run: `job:${source}`, key: `poll:${source}`, input: { since: state.sources[source].watermark ?? startedAt } })),
+    start: idleSources.map((source) => ({ run: `job:${source}`, key: `poll:${source}`, input: { since: state.sources[source].watermark ?? startedAt, outputMaxBytes: Math.floor(host.jobOutputMaxBytes * JOB_OUTPUT_SHARE_OF_LIMIT) } })),
   };
 }
 
@@ -297,8 +298,8 @@ function jsonBytes(value) {
   return Buffer.byteLength(JSON.stringify(value));
 }
 
-function withinStateLimit(state) {
-  let excessBytes = jsonBytes(state) - STATE_MAX_BYTES;
+function withinStateLimit(state, host) {
+  let excessBytes = jsonBytes(state) - host.stateMaxBytes * STATE_SHARE_OF_LIMIT;
   if (excessBytes <= 0) return state;
   const isSettled = (entry) => entry.status !== 'queued' && entry.status !== 'running';
   const entries = Object.values(state.entries).sort(byAskedAt);
@@ -313,10 +314,10 @@ function withinStateLimit(state) {
   return { ...state, entries: keptEntries, notice: `The list was full, so the ${removedKeys.size} oldest questions were removed.` };
 }
 
-function answerTo({ nowMs, event, state: savedState }) {
+function answerTo({ nowMs, event, state: savedState, host }) {
   const state = recordOf(savedState).v === 1 ? savedState : emptyState();
   const handled = afterEvent(state, event, nowMs);
-  const polled = withDuePolls(withinStateLimit(withoutExpiredEntries(handled.state, nowMs)), nowMs);
+  const polled = withDuePolls(withinStateLimit(withoutExpiredEntries(handled.state, nowMs), host), nowMs, host);
   const researched = withNextResearch(polled.state);
   return {
     state: researched.state,

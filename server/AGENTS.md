@@ -1,9 +1,4 @@
-<!-- Generated: 2026-07-03 -->
-
 # server
-
-## Purpose
-Backend runtime: the Express + WebSocket server factory and its control plane, plus shared server plumbing (config store, scheduler, spawn gate, WS sender, post-turn checks, safe child-process wrapper).
 
 ## Key Files
 
@@ -16,34 +11,33 @@ Backend runtime: the Express + WebSocket server factory and its control plane, p
 | `server-lifecycle.ts` | Boot/shutdown helpers; restart strategy in `core/restart-strategy.ts` |
 | `ws-sender.ts` | Data-WebSocket sender: batching and backpressure |
 | `data/claude-pricing.json` | Bundled LiteLLM pricing snapshot |
-| `spawn-gate.ts` | Process-wide async serialization of `pty.spawn` initiation (ConPTY wedge avoidance) |
+| `spawn-gate.ts` | Serial start queue, memory admission and heavy-command gate |
 | `lanes/` | Ephemeral and interactive lane spawning, logging and status (`lanes/AGENTS.md`) |
 | `trace/` | Session trace lane behind the `trace-wiring.ts` shell: one context, then record store, checkpoints, transcript drain, subagent capture and session binding factories, each importing only those before it |
 | `usage/` | Usage lane: transcript scanner, pricing loader, lane ledger and wiring (`usage/AGENTS.md`) |
 | `github/` | GitHub lanes: my PRs, team PR review and its reaper and thread judge, `gh` queries, the shared clock and rate limit (`github/AGENTS.md`) |
 | `radar/` | Radar lane: the PostHog API client, poller, wiring and report, with its cores (`radar/AGENTS.md`) |
-| `git/git-workspace.ts` | THE ONLY module allowed to run `git worktree` |
+| `git/git-workspace.ts` | Runs every `git worktree` command (gated) |
 | `config-store.ts` | Runtime config load/save/defaults |
-| `child-process-safe.ts` | THE ONLY importer of `node:child_process` in the server; on Linux it hands buffered and `isShortLived` launches to `session/process-launcher.ts` (`process-launcher/launcher-client.ts`), because fork cost grows with server memory |
+| `child-process-safe.ts` | Sole `node:child_process` importer (gated); on Linux it hands buffered and `isShortLived` launches to `session/process-launcher.ts` (`process-launcher/launcher-client.ts`), because fork cost grows with server memory |
 | `update-check.ts` | Release check at startup and every 15 minutes |
-| `github/core/team-review-core.ts` | Pure team review decisions |
 | `core/branch-sync-core.ts` | Pure ahead/behind decisions for the branch-sync indicator |
 | `core/restart-strategy.ts` | Pure restart strategy, keyed on systemd's `INVOCATION_ID` or `GLIMMERVOID_SUPERVISOR=launchd` |
 | `core/upgrade-route.ts` | Pure WS-upgrade target classification by PATHNAME |
 
 ## For AI Agents
-- The published package ships `dist/` only and runs built `.js`, because Node refuses type stripping inside `node_modules`. Resolve a shipped asset only through `runtime-paths.ts`, never `import.meta.dirname` or a `..` offset: the same module runs from a source checkout and from `dist/`.
+- Every lane's `stop()` is awaited under a bound, or a restart runs a fresh backend while the old one still writes the same state file; an overrunning lane is named and left behind.
+- The published package ships `dist/` only and runs built `.js`, because Node refuses type stripping inside `node_modules`.
 - Environment-provided secrets resolve in the config loader and are stripped from every write, so a dashboard save cannot re-persist them; the bound variables live in `server/core/config-secrets-core.ts`.
-- Session worktrees use the configured integration branch, or each repo's default branch when unset. Origin is the source of truth, as pinned by the git-workspace tests.
+- Session worktrees use the configured integration branch, or each repo's default branch when unset. Origin is the source of truth; never hardcode a branch name (gated).
 - Before saying no newer build exists, read GitHub `releases/latest` (npm stopped at 0.54.0, so `npm view glimmervoid version` misleads) and the `[update]` lines in `~/.glimmervoid/logs/server.log`, which name a staged build and a rollback.
 - One backend holds a Glimmervoid home at a time via an exclusive kernel lock on `server.lock` plus `server.lock.json` metadata (`server/home-lock.ts`), acquired before log/config writes so a second server cannot clobber shims, scratch folders, or state files unless `GLIMMERVOID_ALLOW_SHARED_HOME=1` is explicitly set (scrubbed from all child envs in `session/core/spawn-env.ts`). Within one process a second acquire shares the held lock until its last holder releases, because Vite's dev restart builds the new backend before closing the old one.
 - Only the backend that owns its home (holds `server.lock`, or the sole one where native locks cannot load) writes the CLI shims; a shared-mode backend never writes one, because every session's push and signing run whatever launch line the shims hold. Every session start re-verifies and repairs all three (`server/session/session-factory.ts`), also when the repository has its own credential helper.
 - A backend start from a process carrying a session marker (`GLIMMERVOID_AGENT_URL` and siblings, `server/core/home-lock-core.ts`) refuses the operator's default home, as its home or as its config folder (the shims sit beside the config), inside the lock acquirers before any write, and `GLIMMERVOID_ALLOW_SHARED_HOME` does not lift it: reviewer subagents and their tools inherit the session's env but not its prompt rules (incident 2026-11-27). Client subcommands never take the lock, so they keep working there.
-- See root `AGENTS.md` for architecture and conventions.
+- `server/main.ts` never reads `--port`; only `bin/glimmervoid.ts` turns it into `GLIMMERVOID_PORT`, so a direct `node dist/server/index.js --port N` ignores it.
+- Server cost was measured 2026-11 as the usage scanner's full transcript rescan on every start, not the runtime: Bun and other allocators were measured and dropped, so start-cost work goes to the scan, not a runtime swap.
 
 ## Invariants
-
-Each entry is a rule, its why, and where it is pinned. Mechanism lives in the code.
 
 ### Worktree Auto-Rebase
 
@@ -54,6 +48,8 @@ Each entry is a rule, its why, and where it is pinned. Mechanism lives in the co
 - `rebaseOnly` rewrites only the session's own branch: a branch the agent checked out (a pull request) has a base Glimmervoid does not know.
 - Which paths rerere replayed is deliberately unreported: git clears `MERGE_RR` as it resolves, so any list would be a guess, and a guess in a forensic trace is worse than a silence.
 - rerere config is seeded only when UNSET, an operator who disabled it meaning it. A rebase suppresses the change funnel while it runs, or the review gate self-heals to none mid-rebase.
+
+### Worktree Cleanup
 
 - Every worktree Glimmervoid adds inside its home is locked with its own reason, because guarded sessions are denied that folder yet can write the shared `.git`, so their `git worktree prune` would drop it; only Glimmervoid unlocks it, and branch GC treats that lock as unlocked.
 - A dead session's worktree is deleted only once its work is in git: boot reconcile parks tracked, untracked and ignored `.env` files on `refs/glimmervoid/parked/<session id>/<folder>` first, and any park failure keeps the folder, so cleanup cannot lose work (`server/owned-paths-ledger.ts`).
@@ -66,10 +62,6 @@ Each entry is a rule, its why, and where it is pinned. Mechanism lives in the co
 ### Remote Branch GC
 
 - Deletion needs ancestry or tree-containment proof (`server/core/merge-proof-core.ts`) or staleness, any probe failure keeps it, and the push is a leased qualified refspec on that listed tip, so cleanup cannot lose a branch; `dryRun` traces would-delete.
-
-### Review Cases and Claude Tokens
-
-- The reviewed commit is the mode of the inline comments' commits and the base is the base tip at review time, so a stacked or force-pushed PR replays what reviewers saw.
 
 ### Held Questions
 
@@ -89,9 +81,16 @@ Each entry is a rule, its why, and where it is pinned. Mechanism lives in the co
 - `POST /pr-action/:runId/report` stays on the dashboard port: its caller is a server-started PR action command that outlives restarts, and the session listener's port is fresh each boot.
 - A pairing cookie is RCE as the server account, the control WS accepting any project path plus `dangerouslySkipPermissions`. Pairing URLs are single-use, short-TTL, never logged or stored in plaintext; the store fails CLOSED on corruption.
 - The `/pair/*` and home screen icon exemptions are judged on the DECODED pathname: `express.static` resolves dot segments, so an un-normalized check served the dashboard bundle under `/pair/%2e%2e/`. Home screen icons are exempt by exact path only, because iOS fetches the touch icon without the pairing cookie and a prefix let `..%5C` traverse on Windows.
-- Remote config is unreachable from the control WS. The remote listener is always on, because the doorman is every install's only way in. Binding wider needs `GLIMMERVOID_INSECURE_BIND=1`.
+- Remote config is unreachable from the control WS. The remote listener is always on, because the watcher's nudges and paired devices both enter there. Binding wider needs `GLIMMERVOID_INSECURE_BIND=1`.
 - A dashboard socket reads or saves only a path its session surfaced through `glimmervoid edit`, plus reads an image that doc showed when the agent surfaced it, outside code fences, by an image extension on the real path (capped), and every read and save re-runs containment against the checkout, so the browser never widens file access past what the agent token surfaced.
-- Two HTTP write ingresses. `POST /hook/:glimmervoidId/:event` keeps its per-session bearer token, and its RESPONSE is also an ingress, so only Glimmervoid-authored text may be injected. Each untrusted corpus in a lane prompt gets its OWN `contentMarker` fence, so one cannot close another, and it is a sha256 digest rather than a cheap hash an attacker's text could fix-point. `POST /upload/:sessionId` sits behind remote-auth with a size cap; a non-image upload keeps only a sanitized extension from the client name, never the name itself.
+- Two HTTP write ingresses. `POST /hook/:glimmervoidId/:event` keeps its per-session bearer token, and its RESPONSE is also an ingress, so only Glimmervoid-authored text may be injected. A lane prompt carries untrusted text only in its `untrusted.json` payload, and inline text only inside a fence it cannot close (`fencedUntrusted`, or the digest markers of `fencedUntrustedSections` for titles). `POST /upload/:sessionId` sits behind remote-auth with a size cap; a non-image upload keeps only a sanitized extension from the client name, never the name itself.
+
+### Session Trace
+
+- A new trace may bind before its transcript exists because Claude's first hook precedes file creation; it tails the vendor transcript itself on the pure tail core and never a shared tail source, because one shared cursor and slot table leak one lane's lifecycle into the other; hook bodies are never the source, since they cap at 64 KB and carry no thinking or skill body (`server/core/trace-tail-core.ts`, `server/trace/trace-transcript-drain.ts`).
+- A trace file is keyed by Glimmervoid session UUID under `~/.glimmervoid/traces`, never by project name, because a recording keyed by project name cannot answer what one terminal did (`server/trace/trace-record-store.ts`).
+- Trace bodies cross any authenticated control socket only on explicit request, never as a push, because a paired remote client can already type into the terminal and read the transcript file itself, so a refusal here protects nothing.
+- Subagent transcripts are tailed by a per-path offset kept in the checkpoint, committed only at a complete line, and recovery never resumes at zero for a non-empty trace: an early return on a seen path lost every record a resumed subagent appended, and a lost checkpoint once replayed a whole transcript.
 
 ### Transport and Session Identity
 
@@ -107,4 +106,4 @@ Each entry is a rule, its why, and where it is pinned. Mechanism lives in the co
 
 ### Telemetry
 
-- Never copy a T3 Code (pingdotgg/t3code) design choice. Telemetry sends no hash of an account id, value read from another tool's login, or free notice text: a hash under a public salt still links an install to its account. The one account id it sends is the Glimmervoid Cloud owner's WorkOS id, as the `cloud_account` property of its own profile and only once the doorman verified that owner over the signed link; a self-hosted install is tagged only from the account page on the carbon unit's click. Never merge profiles (`$merge_dangerously`): Delete my data deletes a whole profile, so a merge would let one install's deletion erase the account. The strict schemas in `shared/contracts/telemetry.ts` refuse those fields.
+- Telemetry copies no T3 Code (pingdotgg/t3code) design choice. It sends no hash of an account id, value read from another tool's login, or free notice text: a hash under a public salt still links an install to its account. Never merge profiles (`$merge_dangerously`): Delete my data deletes a whole profile, so a merge would let one install's deletion erase another's. The strict schemas in `shared/contracts/telemetry.ts` refuse those fields.

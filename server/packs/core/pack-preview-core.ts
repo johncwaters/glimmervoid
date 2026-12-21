@@ -2,7 +2,6 @@ import { HOST_WRITTEN_STORE_KEY_PREFIXES, PACK_BRIDGE_VERSION, PACK_DATA_MAX_BYT
 import type { MyPr } from '../../../shared/contracts/my-prs.ts';
 import type { PackOnDisk } from '../../../shared/contracts/pack.ts';
 import type { ReviewsSnapshot } from '../../../shared/contracts/reviews.ts';
-import type { QueuedReview, ReviewDraft } from '../../../shared/contracts/team-review.ts';
 import type { ThemePalette } from '../../../shared/contracts/theme-palette.ts';
 import { myPrMergeBlocker } from '../../../shared/contracts/my-pr-merge.ts';
 import { STATES } from '../../../shared/states.ts';
@@ -46,15 +45,8 @@ function sampleReviews(nowMs: number, frameIndex: number): ReviewsSnapshot {
   const draftPr = sampleMyPr(nowMs, 40, 'Pin the Node version', 'draft', 'SUCCESS');
   const queuedPr: MyPr = { ...sampleMyPr(nowMs, 41, 'Cache the card images', 'ready', 'SUCCESS'), isInMergeQueue: true, mergeQueuePosition: 2, stageSinceMs: nowMs - 12 * 60 * 1000 };
   const mergedPr: MyPr = { ...sampleMyPr(nowMs, 39, 'Drop the legacy exporter', 'merged', 'SUCCESS'), state: 'MERGED', mergedAt: new Date(nowMs - 3 * HOUR_MS).toISOString() };
-  const draft: ReviewDraft = {
-    requestSource: 'direct', key: 'acme/api#9', repo: 'acme/api', number: 9, title: 'Retry webhook deliveries', url: 'https://github.com/acme/api/pull/9', author: 'other-author',
-    tier: 'full', reasons: ['touches webhook delivery'], reviewedHead: SAMPLE_HEAD, verdict: 'APPROVE WITH NITS', summary: 'Retries are bounded; one nit on the backoff constant.',
-    body: 'Looks good. One nit inline.', comments: [{ path: 'src/webhooks.ts', line: 12, side: 'RIGHT', body: 'Name this backoff constant.' }], status: 'ready', reviewedAt: nowMs - 10 * 60 * 1000,
-  };
-  const queued: QueuedReview = { requestSource: 'team', key: 'acme/api#11', repo: 'acme/api', number: 11, title: 'Bump the HTTP client', url: 'https://github.com/acme/api/pull/11', author: 'sample-author' };
   const mineItem = (pr: MyPr, action: 'merge' | 'update' | null, attention: 'finished' | 'waiting' | null) => ({ source: 'mine' as const, key: `mine:${pr.key}`, prKey: pr.key, pr, stackRow: { pr, parentKey: null, depth: 0, stackSize: 1, stackHeight: 0 }, mergeBlocker: myPrMergeBlocker(pr), action, attention });
   const turnItems = [
-    { source: 'team' as const, key: `team:${draft.key}`, prKey: draft.key, kind: 'ready' as const, review: draft, action: 'review' as const, attention: 'waiting' as const },
     mineItem(failingPr, 'update', 'waiting'),
     ...(frameIndex % 2 === 0 ? [mineItem(readyPr, 'merge', 'finished')] : []),
   ];
@@ -62,7 +54,7 @@ function sampleReviews(nowMs: number, frameIndex: number): ReviewsSnapshot {
     groups: [
       { id: 'turn', title: 'Your turn', items: turnItems },
       { id: 'working', title: 'Agent working', items: [] },
-      { id: 'queued', title: 'Queued', items: [{ source: 'team', key: `team:${queued.key}`, prKey: queued.key, kind: 'queued', review: queued, action: null, attention: null }] },
+      { id: 'queued', title: 'Queued', items: [] },
       { id: 'waiting', title: 'Waiting on others', items: [mineItem(queuedPr, null, null)] },
       { id: 'merged', title: 'Merged', items: [mineItem(mergedPr, null, null)] },
       { id: 'parked', title: 'Parked', items: [mineItem({ ...draftPr, isDraft: true }, null, null)] },
@@ -82,11 +74,11 @@ export function previewSampleTopics(nowMs: number, frameIndex = 0): Omit<PackBri
     sessions: [
       { id: 'sample-1', name: 'deck import', agent: 'claude-code', state: STATES.RUNNING, stateSinceMs: nowMs - 4 * 60 * 1000, taskTitle: 'Speed up the deck import', project: '/home/you/deck' },
       { id: 'sample-2', name: 'login bug', agent: 'codex', state: isLoginBugWaiting ? STATES.WAITING : STATES.RUNNING, stateSinceMs: loginBugSinceMs, taskTitle: 'Fix the login redirect', project: '/home/you/deck' },
-      { id: 'sample-3', name: 'docs pass', agent: 'kimi', state: STATES.FAILED, stateSinceMs: nowMs - 20 * 60 * 1000, taskTitle: null, project: '/home/you/docs' },
+      { id: 'sample-3', name: 'docs pass', agent: 'antigravity', state: STATES.FAILED, stateSinceMs: nowMs - 20 * 60 * 1000, taskTitle: null, project: '/home/you/docs' },
       { id: 'sample-4', name: 'search index', agent: 'claude-code', state: STATES.RUNNING, stateSinceMs: nowMs - 45 * 60 * 1000, taskTitle: 'Rebuild the search index', project: '/home/you/deck' },
       { id: 'sample-5', name: 'release notes', agent: 'codex', state: STATES.COMPLETE, stateSinceMs: nowMs - 3 * HOUR_MS, taskTitle: 'Draft the release notes', project: '/home/you/docs' },
       { id: 'sample-6', name: 'scratch', agent: null, state: STATES.IDLE, stateSinceMs: nowMs - 26 * HOUR_MS, taskTitle: null, project: null },
-      { id: 'sample-7', name: 'new session', agent: 'kimi', state: STATES.STARTING, stateSinceMs: nowMs - 5 * 1000, taskTitle: null, project: '/home/you/docs' },
+      { id: 'sample-7', name: 'new session', agent: 'antigravity', state: STATES.STARTING, stateSinceMs: nowMs - 5 * 1000, taskTitle: null, project: '/home/you/docs' },
     ],
   },
   focus: { sessionId: 'sample-1', view: 'focus' },
@@ -94,7 +86,6 @@ export function previewSampleTopics(nowMs: number, frameIndex = 0): Omit<PackBri
     planLimits: [
       { vendor: 'claude', fiveHour: { pct: 42 + frameIndex * 3, resetsAtMs: nowMs + 2 * HOUR_MS }, sevenDay: { pct: 91, resetsAtMs: nowMs + 72 * HOUR_MS } },
       { vendor: 'codex', fiveHour: { pct: 100, resetsAtMs: nowMs + HOUR_MS / 3 }, sevenDay: null },
-      { vendor: 'kimi', fiveHour: { pct: null, resetsAtMs: nowMs + 4 * HOUR_MS }, sevenDay: { pct: 5, resetsAtMs: null } },
     ],
   },
   attention: { waiting: isLoginBugWaiting ? 1 : 0, finished: 1, failed: 1 },
@@ -195,17 +186,17 @@ function isShallowJsonValue(root) {
   return true;
 }
 function saveStoreKey(key, value) {
-  if (preview.hostStoreKeyPrefixes.some((prefix) => key.startsWith(prefix))) return post({ v: 1, kind: 'store', data: savedStore(), error: key + ' is written by Glimmervoid; panels only read it' });
+  if (preview.hostStoreKeyPrefixes.some((prefix) => key.startsWith(prefix))) return post({ v: 1, kind: 'store', engine: { state: null, error: null }, data: savedStore(), error: key + ' is written by Glimmervoid; panels only read it' });
   const next = Object.fromEntries(Object.entries(savedStore()).filter(([existingKey]) => existingKey !== key));
   if (value !== null) next[key] = value;
   const byteCount = new TextEncoder().encode(JSON.stringify(next) + '\\n').length;
-  if (byteCount > preview.storeMaxBytes) return post({ v: 1, kind: 'store', data: savedStore(), error: preview.packName + ' would store ' + byteCount + ' bytes, over the ' + preview.storeMaxBytes + ' byte limit; nothing was saved' });
+  if (byteCount > preview.storeMaxBytes) return post({ v: 1, kind: 'store', engine: { state: null, error: null }, data: savedStore(), error: preview.packName + ' would store ' + byteCount + ' bytes, over the ' + preview.storeMaxBytes + ' byte limit; nothing was saved' });
   try {
     localStorage.setItem(storeKey, JSON.stringify(next));
   } catch {
     storeWithoutStorage = next;
   }
-  post({ v: 1, kind: 'store', data: next, error: null });
+  post({ v: 1, kind: 'store', engine: { state: null, error: null }, data: next, error: null });
 }
 function isStoreSet(request) {
   return request && typeof request === 'object' && Object.keys(request).sort().join() === 'key,kind,v,value'
@@ -265,7 +256,7 @@ window.addEventListener('message', (event) => {
   const refused = request.topics.filter((topic) => !grantedTopics.includes(topic));
   status.textContent = 'Granted: ' + (grantedTopics.join(', ') || 'nothing') + (refused.length > 0 ? '. Not in reads, so never sent: ' + refused.join(', ') : '');
   post({ v: 1, kind: 'hello', granted: grantedTopics });
-  post({ v: 1, kind: 'store', data: savedStore(), error: null });
+  post({ v: 1, kind: 'store', engine: { state: null, error: null }, data: savedStore(), error: null });
   for (const topic of grantedTopics) postTopic(topic);
 });
 setInterval(() => {

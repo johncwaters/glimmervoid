@@ -50,7 +50,7 @@ curl -LsSf https://github.com/johncwaters/glimmervoid/releases/latest/download/g
 - `__GLIMMERVOID__`: absolute path of the installed binary (`$HOME/.glimmervoid/bin/glimmervoid` expanded).
 - `__PATH__`: a `PATH` that reaches `glimmervoid`, `git`, the agent CLIs and the `node` they need, built from absolute directories, never `$PATH`.
 
-Write it to `~/.config/systemd/user/glimmervoid.service`, and copy `app-glimmervoid.slice` beside this file unchanged to `~/.config/systemd/user/app-glimmervoid.slice`: the memory and task caps live on that slice so they cover the server and every session scope under it. Then:
+Write it to `~/.config/systemd/user/glimmervoid.service`, and copy `app-glimmervoid.slice` beside this file unchanged to `~/.config/systemd/user/app-glimmervoid.slice`: the memory caps live on that slice so they cover the server and every session scope under it. Then:
 
 ```bash
 systemctl --user daemon-reload
@@ -66,7 +66,7 @@ journalctl --user -u glimmervoid -n 50
 
 The local listener has no authentication and stays on loopback. Pick one route with the operator:
 
-- **Laptop over ssh**: `ssh -L 3000:127.0.0.1:3000 <host>` on the laptop, then open `http://localhost:3000`. Simplest, laptop only.
+- **Laptop over ssh**: `ssh -C -L 3000:127.0.0.1:3000 <host>` on the laptop, then open `http://localhost:3000`. Simplest, laptop only; `-C` compresses terminal output, which the server sends a loopback viewer uncompressed.
 - **Laptop and phone over Tailscale** (the devbox route):
   1. Install Tailscale on the host and join the tailnet: hand the operator `sudo tailscale up` since it prints a login URL.
   2. On the host, edit `~/.glimmervoid/config.json` by hand (`glimmervoid settings` cannot change `remote`), keeping every other key. Set `"remote": { "enabled": true, "port": 3456, "publicHost": "<machine>.<tailnet>.ts.net" }`. `port` must differ from the dashboard port. Optionally add `"ownerLogin": "<their tailscale login>"`.

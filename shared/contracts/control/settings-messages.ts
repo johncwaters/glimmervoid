@@ -38,6 +38,7 @@ export const settingsClientVariants = [
   loose('list-github-repos', { requestId }),
   loose('list-folders', { requestId, query: z.string().max(4096) }),
   loose('telegram-test', { requestId }),
+  loose('mint-pairing-link', { requestId }),
   loose('request-hooks-report', { requestId }),
   loose('save-hook', { hook: z.record(z.string(), z.unknown()), requestId }),
   loose('delete-hook', { id: z.string(), requestId }),
@@ -84,9 +85,10 @@ export const settingsServerVariants = [
   loose('folders-listed', { requestId, folder: z.string(), entries: z.array(z.object({ name: z.string(), path: z.string(), isGit: z.boolean() })), error: optionalError }),
   loose('github-repos-listed', {
     requestId,
-    source: z.enum(['gh', 'app', 'connection', 'token', 'none']),
+    source: z.enum(['gh', 'connection', 'token', 'none']),
     repos: z.array(z.object({ fullName: z.string(), cloneUrl: z.string(), isPrivate: z.boolean(), pushedAt: z.string().nullable() })),
     error: optionalError,
   }),
+  loose('pairing-link-minted', { requestId, ok: z.boolean(), url: z.string().optional(), error: optionalError }),
   loose('telegram-test-result', { requestId, ok: z.boolean(), error: optionalError, telegramDelivery: TelegramDeliveryStatus.nullable() }),
 ] as const;

@@ -38,14 +38,13 @@ function sleepFor(durationMs: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function watchForLockChange(lockPath: string, signal: AbortSignal): Promise<void> {
+function followLock(lockPath: string): { nextChange: () => Promise<void>; stop: () => void } {
   const lockName = path.basename(lockPath);
-  return new Promise((resolve) => {
-    const stopWatching = watchFolderEntries(path.dirname(lockPath), (changedName) => {
-      if (changedName === null || equalsIgnoringCaseOnWindows(changedName, lockName)) resolve();
-    });
-    signal.addEventListener('abort', stopWatching, { once: true });
+  let announceChange = (): void => {};
+  const stop = watchFolderEntries(path.dirname(lockPath), (changedName) => {
+    if (changedName === null || equalsIgnoringCaseOnWindows(changedName, lockName)) announceChange();
   });
+  return { nextChange: () => new Promise((resolve) => { announceChange = resolve; }), stop };
 }
 
 async function tryTakeConfigLock(lockPath: string, now: () => number): Promise<LockAttempt> {
@@ -74,10 +73,10 @@ function sightingOf(attempt: { instance: string; modifiedAtMs: number }, previou
 async function takeClaudeConfigLock(configuredPath: string, { now = clock.nowMs, sleep = sleepFor }: { now?: () => number; sleep?: Sleep } = {}): Promise<string | null> {
   const lockPath = `${configuredPath}${CLAUDE_CONFIG_LOCK_SUFFIX}`;
   let sighting: LockSighting | null = null;
-  for (;;) {
-    const stopWaiting = new AbortController();
-    try {
-      const lockChange = watchForLockChange(lockPath, stopWaiting.signal);
+  const lock = followLock(lockPath);
+  try {
+    for (;;) {
+      const lockChange = lock.nextChange();
       const attempt = await tryTakeConfigLock(lockPath, now);
       if (attempt.kind === 'taken') return lockPath;
       if (attempt.kind === 'stuck') return null;
@@ -87,11 +86,13 @@ async function takeClaudeConfigLock(configuredPath: string, { now = clock.nowMs,
         const isUntouchedSinceFirstSight = attempt.modifiedAtMs === sighting.modifiedAtMs && attempt.modifiedAtMs <= now();
         if (now() > sighting.giveUpAtMs && !isUntouchedSinceFirstSight) return null;
         const wakeAtMs = isUntouchedSinceFirstSight ? staleAtMs : Math.min(staleAtMs, sighting.giveUpAtMs);
-        await Promise.race([lockChange, sleep(wakeAtMs - now() + 1, stopWaiting.signal)]);
+        const stopSleeping = new AbortController();
+        await Promise.race([lockChange, sleep(wakeAtMs - now() + 1, stopSleeping.signal)]);
+        stopSleeping.abort();
       }
-    } finally {
-      stopWaiting.abort();
     }
+  } finally {
+    lock.stop();
   }
 }
 

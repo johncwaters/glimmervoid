@@ -11,7 +11,7 @@ import type { SnoozeCause, UnseenOutcome, UsageLimit } from '../../shared/contra
 import type { InstallDetail, InstallFailureKind, SessionStatusFields } from '../../shared/contracts/control-messages.ts';
 import type { SessionPrLinks } from '../../shared/contracts/my-prs.ts';
 import { AGENT_ATTENTION_NOTE_SEPARATOR, ATTENTION_NOTE_NOTIFY_CATEGORY } from '../../shared/contracts/session.ts';
-import type { AgentDoneLine, AttentionNote, ChatOutboxEntry, ConversationApproval } from '../../shared/contracts/session.ts';
+import type { AgentDoneLine, AttentionNote } from '../../shared/contracts/session.ts';
 import { decideExitClose } from '../../session/core/exit-close.ts';
 import { STATES } from '../../shared/states.ts';
 import type { SessionState } from '../../shared/states.ts';
@@ -264,12 +264,8 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
     });
     function closeSessionAfterExit(exitedOnItsOwn: boolean) {
       const project = dependencies.config.projects.find((candidate) => candidate.id === session.id);
-      const exitClose = decideExitClose({
-        exitedOnItsOwn,
-        isConfiguredSession: project !== undefined,
-        mergeStatus: session.mergeStatus,
-        isWorkspace: session.isWorkspace,
-      });
+      const { mergeStatus, isWorkspace, hasLiveChildren } = session;
+      const exitClose = decideExitClose({ exitedOnItsOwn, isConfiguredSession: project !== undefined, mergeStatus, isWorkspace, hasLiveChildren });
       if (exitClose === 'remove') {
         dependencies.logger.log(`[${session.name}] agent quit on its own, removing the session`);
         dependencies.removeExitedSession?.(session.id);
@@ -422,9 +418,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
 
     session.on('account-change', ({ accountId }: { accountId: string | null }) => noteStatus({ accountId }));
     session.on('plan-gate-change', ({ planGate }: { planGate: PlanGate | null }) => noteStatus({ planGate }));
-    session.on('conversation-change', ({ conversationApproval }: { conversationApproval: ConversationApproval | null }) => noteStatus({ conversationApproval }));
     session.on('terminal-prompt-change', ({ terminalPrompt }: { terminalPrompt: TerminalPrompt | null }) => noteStatus({ terminalPrompt }));
-    session.on('chat-outbox-change', ({ chatOutbox }: { chatOutbox: ChatOutboxEntry[] }) => noteStatus({ chatOutbox }));
     session.on('plan-proposed', ({ planText }: { planText: string }) => {
       if (isPlanGateEnabled(dependencies.config.planGate)) session.proposePlan(planText);
     });
@@ -449,7 +443,6 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       dependencies.broadcastControl({ type: 'session-title', id: session.id, taskTitle, isCustom });
     });
     session.on('agent-done-lines-change', ({ agentDoneLines }: { agentDoneLines: readonly AgentDoneLine[] }) => {
-      dependencies.broadcastControl({ type: 'session-done-lines', id: session.id, agentDoneLines: [...agentDoneLines] });
       if (!session.ephemeral) persistProjectField('agentDoneLines', agentDoneLines.length > 0 ? [...agentDoneLines] : undefined);
     });
     session.on('pr-links-change', (prLinks: SessionPrLinks) => {
@@ -509,7 +502,6 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       });
     });
     session.on('worktree-ready', ({ branch, base }: { branch: string | null; base?: string | null }) => {
-      if (dependencies.config.projects.some((project) => project.id === session.id && project.startSha)) persistProjectField('startSha', undefined);
       dependencies.broadcastControl({
         type: 'session-worktree-ready',
         id: session.id,

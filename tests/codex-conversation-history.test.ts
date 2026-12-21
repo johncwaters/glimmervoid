@@ -39,7 +39,7 @@ test('a codex card lists its repo conversations by last use, including one from 
       repoPath,
       rolloutRoots: [rolloutRoot, linkedRolloutRoot],
       git,
-      fsMod: fs,
+      fsMod: fs.promises,
       maxRolloutsRead: 3,
     });
 

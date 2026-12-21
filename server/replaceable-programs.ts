@@ -1,10 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { shippedProgramFileNames } from './core/runtime-paths.ts';
 import { isProcessRunning } from './process-running.ts';
 
-const PROGRAM_FILE_RE = /^glimmervoid.*\.exe$/i;
-const UPDATER_FILE_RE = /^glimmervoid-update\.exe$/i;
 const SET_ASIDE_FILE_RE = /^glimmervoid.*\.exe\.(?:running|fresh|partial)-(\d+)-[0-9a-f]{8}$/i;
 
 interface ReplaceablePrograms {
@@ -40,7 +39,8 @@ async function putBack({ programPath, runningPath, partialPath }: SetAsideProgra
 async function makeProgramsReplaceable(folder: string): Promise<ReplaceablePrograms> {
   await removeReplacedPrograms(folder);
   const runId = `${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
-  const programNames = (await fs.promises.readdir(folder)).filter((fileName) => PROGRAM_FILE_RE.test(fileName) && !UPDATER_FILE_RE.test(fileName));
+  const shippedFileNames = new Set(shippedProgramFileNames('win32').map((fileName) => fileName.toLowerCase()));
+  const programNames = (await fs.promises.readdir(folder)).filter((fileName) => shippedFileNames.has(fileName.toLowerCase()));
   const setAsidePrograms: SetAsideProgram[] = [];
   const restore = async (): Promise<void> => {
     const outcomes = await Promise.allSettled(setAsidePrograms.map(putBack));

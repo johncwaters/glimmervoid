@@ -17,7 +17,6 @@ const UNANSWERED_RECHECK_MS = 5_000;
 const AWAITING_CODE_RECHECK_MS = 5_000;
 const NEEDS_INSTALL_RECHECK_MS = 10_000;
 const UNAVAILABLE_TEXT = {
-  'no-app': 'GitHub connect is not set up on this host.',
   'device-flow-off': 'GitHub connect is off: the Glimmervoid App does not allow device sign-in yet.',
   'user-tokens-never-expire': 'GitHub connect is off: the Glimmervoid App does not expire user tokens yet.',
 } as const;
@@ -39,7 +38,7 @@ function githubConnectViewOf(connection: GithubConnection | null | 'reading', no
   if (connection === null) return { ...view, text: 'Waiting for this host to answer about GitHub.', recheckAfterMs: UNANSWERED_RECHECK_MS };
   switch (connection.state) {
     case 'unavailable':
-      return { ...view, text: UNAVAILABLE_TEXT[connection.reason], controls: connection.reason === 'no-app' ? [] : ['connect'] };
+      return { ...view, text: UNAVAILABLE_TEXT[connection.reason], controls: ['connect'] };
     case 'disconnected':
       return { ...view, text: 'Not connected. Agents push as you after you connect.', controls: ['connect'] };
     case 'awaiting-code':
@@ -66,7 +65,7 @@ function githubConnectViewOf(connection: GithubConnection | null | 'reading', no
 }
 
 function githubRepoListHintOf(connection: GithubConnection | null): string {
-  if (connection === null || (connection.state === 'unavailable' && connection.reason === 'no-app')) return 'Run gh auth login on the machine running Glimmervoid to list your repositories.';
+  if (connection === null) return 'Run gh auth login on the machine running Glimmervoid to list your repositories.';
   if (connection.state === 'connected') return 'Reading your repositories.';
   if (connection.state === 'needs-install') return 'Install the App to list your repositories.';
   return 'Connect GitHub to list your repositories.';

@@ -78,14 +78,6 @@ const REPLY_THREAD_MUTATION = `mutation($id: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $id, body: $body }) { comment { id } }
 }`;
 
-const TEAM_THREAD_COMMENT_FIELDS = `pageInfo { hasNextPage endCursor } nodes { body author { login } viewerDidAuthor createdAt url originalCommit { oid } }`;
-
-const TEAM_THREAD_FIELDS = `id path line diffSide isResolved viewerCanResolve comments(first: 100) { ${TEAM_THREAD_COMMENT_FIELDS} }`;
-
-function teamThreadsQuery(prs: readonly PrReference[]): string {
-  return reviewThreadsBatchQuery(prs).replaceAll(REVIEW_THREAD_FIELDS, TEAM_THREAD_FIELDS).replaceAll('pageInfo { hasNextPage }', 'pageInfo { hasNextPage endCursor }');
-}
-
 const REVIEW_THREAD_FIELDS = `id isResolved isOutdated path line
     firstComment: comments(first: 1) { totalCount nodes { author { login } bodyText url createdAt } }
     lastComment: comments(last: 1) { nodes { author { login } createdAt } }`;
@@ -100,28 +92,9 @@ function reviewThreadsBatchQuery(prs: readonly PrReference[]): string {
   return aliasedRepositoriesQuery(prs, (pr) => `pullRequest(number: ${pr.number}) { reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { ${REVIEW_THREAD_FIELDS} } } }`);
 }
 
-const MERGED_PRS_QUERY = `query($searchQuery: String!, $first: Int!, $cursor: String) {
-  search(type: ISSUE, query: $searchQuery, first: $first, after: $cursor) { pageInfo { hasNextPage endCursor } nodes {
-    ... on PullRequest { number title url mergedAt reviewThreads { totalCount } reviews { totalCount } }
-  } }
-}`;
-
-function reviewCaseDataQuery(prs: readonly PrReference[]): string {
-  return aliasedRepositoriesQuery(prs, (pr) => `pullRequest(number: ${pr.number}) {
-      author { __typename login } baseRefOid
-      reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { path line originalLine
-        comments(first: 1) { nodes { databaseId author { __typename login } body createdAt originalCommit { oid } } } } }
-      reviews(first: 100) { pageInfo { hasNextPage } nodes { databaseId author { __typename login } body submittedAt commit { oid } } }
-      timelineItems(first: 100, itemTypes: [BASE_REF_CHANGED_EVENT, BASE_REF_FORCE_PUSHED_EVENT]) { pageInfo { hasNextPage } nodes {
-        __typename ... on BaseRefChangedEvent { createdAt } ... on BaseRefForcePushedEvent { createdAt beforeCommit { oid } } } }
-    }`);
-}
-
-const TEAM_PROFILE_QUERY = 'query($org: String!, $slug: String!) { organization(login: $org) { team(slug: $slug) { name avatarUrl } } }';
-
 function behindCountsQuery(prs: readonly PrHeadReference[]): string {
   return aliasedRepositoriesQuery(prs, (pr) => `pullRequest(number: ${pr.number}) { baseRef { compare(headRef: "${pr.headSha}") { behindBy } } }`);
 }
 
-export { MERGED_PRS_QUERY, MY_PR_CHECK_CONTEXTS_QUERY, MY_PR_MERGE_STATE_QUERY, MY_PR_THREADS_QUERY, REBASE_PR_MUTATION, REPLY_THREAD_MUTATION, RESOLVE_THREAD_MUTATION, REVIEW_THREAD_FIELDS, TEAM_PROFILE_QUERY, UNRESOLVE_THREAD_MUTATION, TEAM_THREAD_COMMENT_FIELDS, TEAM_THREAD_FIELDS, behindCountsQuery, reviewCaseDataQuery, githubPrDetailsQuery, githubPrsLightByKeyQuery, githubPrsLightSearchQuery, reviewThreadsBatchQuery, teamThreadsQuery };
+export { MY_PR_CHECK_CONTEXTS_QUERY, MY_PR_MERGE_STATE_QUERY, MY_PR_THREADS_QUERY, REBASE_PR_MUTATION, REPLY_THREAD_MUTATION, RESOLVE_THREAD_MUTATION, UNRESOLVE_THREAD_MUTATION, behindCountsQuery, githubPrDetailsQuery, githubPrsLightByKeyQuery, githubPrsLightSearchQuery, reviewThreadsBatchQuery };
 export type { PrHeadReference, PrReference };

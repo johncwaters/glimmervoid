@@ -6,19 +6,20 @@ import { ownerIdOf } from '#shared/parent-link.ts';
 import { STATES } from '#shared/states.ts';
 import { describeOwnership } from './attention-core.ts';
 import { stateChip } from './dom-helpers.ts';
-import { createPrStatusIcon } from './github/pr-status-icon.ts';
+import { PrStatusIcon } from './github/PrStatusIcon.tsx';
 import { removeActionLabel, SHELL_AGENT_ID } from './session-card/agent-core.ts';
-import { paintAgentMark } from './session-card/agent-mark.ts';
-import { paintCardOwnership } from './session-card/card-dom.ts';
+import { AgentMark } from './session-card/AgentMark.tsx';
+import { paintCardOwnership } from './session-card/SessionCard.tsx';
 import { attentionTally, sessionName, sessionUIs } from './session-card/card-registry.ts';
 import type { SessionUi } from './session-card/card-registry.ts';
 import { sessionElapsedText } from './session-card/session-tick.ts';
 import { CLOSING_ROW_STATE, CONFIRM_REMOVE_ROW_STATE, SESSION_CLOSE_UNDO_WINDOW_MS, armedRemovalReason, confirmArmedRemoval, keepArmedSession, pendingCloseStartedAt } from './session-actions.ts';
 import { closeStartedAtOf, confirmKeyAction, linksWithoutSplitBoard, mergeSignals, promptStatusLabel, removalReasonOf, sessionRowClassName, sessionRowDisplay, shouldKeepWhenFocusLeaves } from './session-row/core/session-row-core.ts';
-import type { SessionRowFacts, SessionRowGlyphIcon } from './session-row/core/session-row-core.ts';
+import type { SessionRowFacts } from './session-row/core/session-row-core.ts';
 import { onSessionRowSignals, signalsFromSlot } from './session-row/session-row-signals.ts';
-import { createSignal as createSignalBadge, paintSignalLine } from './signal.ts';
-import type { ActivatableSignal } from './signal.ts';
+import { SignalLine } from './Signal.tsx';
+import type { ActivatableSignal } from './Signal.tsx';
+import { signalsSignature } from './signal-core.ts';
 import { paintStatusIcon } from './status-icon.ts';
 import { writeDataIfChanged, writeTextIfChanged } from './status-paint.ts';
 import { CLOSE_ICON_PATH, createLineIcon } from './svg-dom.ts';
@@ -91,8 +92,7 @@ type SessionRowProps = {
   itemRef?: (item: HTMLElement) => void;
 };
 
-type SignalPaint = { sessionId: string; mergeStatus: string; splitBoardId: string | null; notice: number; isLinksRevealed: boolean };
-type SessionPartsPaint = { agentId: string | null; activity: string; elapsedText: string; card: HTMLElement; ownershipText: string | null };
+type SessionPartsPaint = { activity: string; elapsedText: string; card: HTMLElement; ownershipText: string | null };
 
 const FOCUSED_LINK_LIMIT = 5;
 const rowSignalNotices = createSyncedSignal(0);
@@ -141,29 +141,7 @@ function rowFactsOf(input: SessionRowSource | BoardRowView | PillRowView): Sessi
   return { variant: 'board', title: input.title, connectedSessionName: input.connectedSessionName, deleteStartedAt: input.deleteStartedAt };
 }
 
-function paintGlyph(glyph: HTMLElement, icon: SessionRowGlyphIcon): void {
-  if (icon !== 'board') {
-    paintStatusIcon(glyph, icon);
-    return;
-  }
-  if (!glyph.firstChild) glyph.append(createPrStatusIcon('board'));
-}
-
-function buildLinkListItem(signal: ActivatableSignal): HTMLElement {
-  return createSignalBadge({ ...signal, text: signal.detailText ?? signal.text }, { ...signal, className: `${signal.className ?? ''} session-row-link-item`.trim() });
-}
-
-function paintRowSignals(statusSlot: HTMLElement, linksSlot: HTMLElement, paint: SignalPaint, revealLinks: () => void): void {
-  paintSignalLine(statusSlot, [...mergeSignals(paint.mergeStatus), ...signalsFromSlot(paint.sessionId, 'status')]);
-  const links = linksWithoutSplitBoard(signalsFromSlot(paint.sessionId, 'links'), paint.splitBoardId);
-  const lineOptions = paint.isLinksRevealed
-    ? { visibleCount: links.length, variant: 'revealed' }
-    : { visibleCount: FOCUSED_LINK_LIMIT, variant: 'expanded', onRevealOverflow: revealLinks };
-  paintSignalLine(linksSlot, links, buildLinkListItem, lineOptions);
-}
-
-function paintSessionParts(row: HTMLElement, agentMark: HTMLElement, elapsed: HTMLElement, paint: SessionPartsPaint): void {
-  paintAgentMark(agentMark, paint.agentId);
+function paintSessionParts(row: HTMLElement, elapsed: HTMLElement, paint: SessionPartsPaint): void {
   writeDataIfChanged(row, 'activity', paint.activity);
   writeTextIfChanged(elapsed, paint.elapsedText);
   paintCardOwnership(paint.card, paint.ownershipText);
@@ -173,10 +151,7 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
   const [isLinksRevealed, setLinksRevealed] = createSignal(false);
   let rowElement!: HTMLButtonElement;
   let itemElement!: HTMLElement;
-  let glyphElement!: HTMLSpanElement;
-  let agentMarkElement!: HTMLSpanElement;
-  let statusSignalsElement!: HTMLSpanElement;
-  let linksElement!: HTMLSpanElement;
+  let glyphElement: HTMLSpanElement | undefined;
   let elapsedElement!: HTMLSpanElement;
   let countdownElement!: HTMLSpanElement;
   let confirmElement!: HTMLFieldSetElement;
@@ -207,17 +182,27 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
     const current = source();
     const currentFacts = facts();
     if (!current || currentFacts.variant !== 'session') return null;
-    return { agentId: current.ui.agent ?? null, activity: current.ui._activity || '', elapsedText: sessionElapsedText(current.ui), card: current.ui.card, ownershipText: currentFacts.ownershipText };
+    return { activity: current.ui._activity || '', elapsedText: sessionElapsedText(current.ui), card: current.ui.card, ownershipText: currentFacts.ownershipText };
   });
 
-  const signalPaint = (): SignalPaint | null => {
+  const statusSignals = createMemo<readonly ActivatableSignal[]>(() => {
     const current = source();
-    return current && { sessionId: current.sessionId, mergeStatus: current.mergeStatus, splitBoardId: splitBoardId(), notice: rowSignalNotices.read(), isLinksRevealed: isLinksRevealed() };
-  };
+    rowSignalNotices.read();
+    if (!current) return [];
+    return [...mergeSignals(current.mergeStatus), ...signalsFromSlot(current.sessionId, 'status')];
+  }, { equals: (previous, next) => signalsSignature(previous) === signalsSignature(next) });
 
-  createEffect(glyphIcon, (icon) => { paintGlyph(glyphElement, icon); });
-  createEffect(sessionParts, (paint) => { if (paint) paintSessionParts(rowElement, agentMarkElement, elapsedElement, paint); });
-  createEffect(signalPaint, (paint) => { if (paint) paintRowSignals(statusSignalsElement, linksElement, paint, () => setLinksRevealed(true)); });
+  const linkSignals = createMemo<readonly ActivatableSignal[]>(() => {
+    const current = source();
+    rowSignalNotices.read();
+    if (!current) return [];
+    return linksWithoutSplitBoard(signalsFromSlot(current.sessionId, 'links'), splitBoardId());
+  }, { equals: (previous, next) => signalsSignature(previous) === signalsSignature(next) });
+
+  createEffect(glyphIcon, (icon) => {
+    if (icon !== 'board' && glyphElement) paintStatusIcon(glyphElement, icon);
+  });
+  createEffect(sessionParts, (paint) => { if (paint) paintSessionParts(rowElement, elapsedElement, paint); });
   createEffect(isRemovalArmed, (isArmed) => {
     if (!isArmed) return;
     itemElement.scrollIntoView({ block: 'nearest' });
@@ -276,16 +261,23 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
       data-split-board-id={splitBoardId() ?? undefined}
       onClick={(event) => props.onPress(event)}
     >
-      <span ref={(element) => { glyphElement = element; }} class="session-row-glyph" aria-hidden="true" />
+      <Show
+        when={glyphIcon() === 'board'}
+        fallback={<span ref={(element) => { glyphElement = element; }} class="session-row-glyph" aria-hidden="true" />}
+      >
+        <span class="session-row-glyph" aria-hidden="true">
+          <PrStatusIcon icon="board" />
+        </span>
+      </Show>
       <span class="session-row-main">
         <span class="session-row-title" data-member={isSplit() ? 'terminal' : undefined}>
-          <span ref={(element) => { agentMarkElement = element; }} class="agent-mark session-row-agent" aria-hidden="true" hidden />
+          <AgentMark class="session-row-agent" agentId={source()?.ui.agent ?? null} />
           <span class="session-row-name">{display().title}</span>
         </span>
         <Show when={splitBoard()}>
           {(member) => (
             <span class="session-row-split-member" data-member="board" data-member-id={member().id}>
-              {createPrStatusIcon('board')}
+              <PrStatusIcon icon="board" />
               <span class="session-row-split-member-title">{member().title}</span>
             </span>
           )}
@@ -304,9 +296,18 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
         </Show>
         <span class="session-row-meta">
           <span class="session-row-label">{display().statusLabel}</span>
-          <span ref={(element) => { statusSignalsElement = element; }} class="session-row-signals" hidden />
+          <SignalLine class="session-row-signals" signals={statusSignals()} nestedInInteractive />
         </span>
-        <span ref={(element) => { linksElement = element; }} class="session-row-links" hidden data-links-revealed={isLinksRevealed() ? '' : undefined} />
+        <SignalLine
+          class="session-row-links"
+          signals={linkSignals()}
+          visibleCount={isLinksRevealed() ? linkSignals().length : FOCUSED_LINK_LIMIT}
+          useDetailText
+          itemClassName="session-row-link-item"
+          nestedInInteractive
+          dataLinksRevealed={isLinksRevealed()}
+          onRevealOverflow={isLinksRevealed() ? undefined : () => setLinksRevealed(true)}
+        />
       </span>
       <span ref={(element) => { elapsedElement = element; }} class="session-row-elapsed" aria-hidden="true" />
       <span class="session-row-attention-tab" aria-hidden="true" hidden={display().isAttentionTabHidden}>{display().attentionTab}</span>

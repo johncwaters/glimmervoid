@@ -10,11 +10,11 @@ import { grammarWasmPath, treeSitterRuntimeWasmPath } from "../../server/runtime
 const ROOT = path.join(import.meta.dirname, "../..");
 const PUBLIC_DIR = path.join(ROOT, "public");
 const OWNER_TITLE_WRITE_BY_FILE = new Map([
-  [path.join(PUBLIC_DIR, "sandboxed-frame.ts"), "frame.title = title"],
+  [path.join(PUBLIC_DIR, "SandboxedFrame.tsx"), "frame.title = title"],
   [path.join(PUBLIC_DIR, "ui", "pressable.ts"), "pressable.title = shortcutKey ?"],
 ]);
 const LABEL_ICON_PRESSABLE_HOME = path.join(PUBLIC_DIR, "ui", "pressable.ts");
-const LABEL_ICON_PRESSABLE_CALLERS = new Set([path.join(PUBLIC_DIR, "whiteboard", "boards-view.ts")]);
+const LABEL_ICON_PRESSABLE_CALLERS = new Set([path.join(PUBLIC_DIR, "whiteboard", "view", "BoardTopChrome.tsx")]);
 const HOVER_REVEALED_CONTENT = /[^{}]*:(?:hover|focus(?:-visible|-within)?)[^{}]*\{[^}]*\bcontent\s*:[^}]*\}/g;
 const FLOATING_OR_ATTRIBUTE_TEXT = /\bcontent\s*:[^;}]*\battr\(|\bposition\s*:\s*(?:absolute|fixed)/;
 const NEVER_RENDERED_SOURCES = new Set([path.join(PUBLIC_DIR, "perf.html"), path.join(PUBLIC_DIR, "favicon-core.ts")]);
@@ -104,13 +104,21 @@ test("a title prop on a JSX component passes while a title attribute on an intri
   assert.ok((await titleWritesIn("el.innerHTML = '<DIV title=\"hover tip\">hi</DIV>';", true)).length > 0);
 });
 
-test("a title attribute is set only by labelIconPressable, as an icon-only button's native name, and by sandboxed-frame.ts on its frame", async () => {
+test("a title attribute is set only by labelIconPressable, as an icon-only button's native name, and by SandboxedFrame.tsx on its frame", async () => {
   const files = collectDashboardSources(PUBLIC_DIR, []).filter((file) => !file.endsWith(".css"));
   for (const [owner, ownerTitleWrite] of OWNER_TITLE_WRITE_BY_FILE) {
     const ownerName = path.relative(ROOT, owner);
     assert.ok(files.includes(owner), `${ownerName} must exist`);
-    assert.ok(fs.readFileSync(owner, "utf8").includes(ownerTitleWrite), `${ownerName} no longer sets its title, so the gate would pass vacuously`);
-    assert.deepEqual(await titleWritesIn(fs.readFileSync(owner, "utf8")), [".title ="], `${ownerName} may set a title only through ${ownerTitleWrite}`);
+    const ownerSource = fs.readFileSync(owner, "utf8");
+    assert.ok(ownerSource.includes(ownerTitleWrite), `${ownerName} no longer sets its title, so the gate would pass vacuously`);
+    const writes = await titleWritesIn(ownerSource, owner.endsWith(".tsx"));
+    if (owner.endsWith(".tsx")) {
+      assert.equal(writes.length, 2, `${ownerName} may set a title only through ${ownerTitleWrite}`);
+      assert.equal(writes[0], ".title =", `${ownerName} may set a title only through ${ownerTitleWrite}`);
+      assert.ok(writes[1]?.startsWith("<iframe"), `${ownerName} may set a title only on its <iframe>`);
+      continue;
+    }
+    assert.deepEqual(writes, [".title ="], `${ownerName} may set a title only through ${ownerTitleWrite}`);
   }
 
   const offenders: string[] = [];

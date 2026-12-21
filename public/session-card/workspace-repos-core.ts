@@ -1,6 +1,6 @@
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 
-export interface RepoChoice {
+interface RepoChoice {
   name: string;
   path: string;
 }

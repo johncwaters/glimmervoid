@@ -18,7 +18,7 @@ import { awaitBounded } from '../core/shutdown-core.ts';
 import type { OutcomeRecorder } from '../../shared/outcome-names.ts';
 import { classifyRequestOrigin, decideUpgradeAccess } from '../core/request-trust.ts';
 import type { RequestTrust } from '../core/request-trust.ts';
-import { classifyUpgradePath, dataSessionIdFromUrl, upgradeTokenFromUrl } from '../core/upgrade-route.ts';
+import { classifyUpgradePath, dataSessionIdFromUrl, isSameMachineViewer, upgradeTokenFromUrl } from '../core/upgrade-route.ts';
 import { resolveSessionSize } from '../core/viewer-size-core.ts';
 import { hasOpenSessionViewer } from '../core/memory-admission-core.ts';
 import type { DataSocketViewerState } from '../core/memory-admission-core.ts';
@@ -35,7 +35,7 @@ const CONTROL_FLUSH_CAP_MS = 1000;
 
 type ControlSocket = WebSocket & { glimmervoidTrust?: RequestTrust; glimmervoidDeviceId?: string | null };
 
-type UpgradeSocket = Duplex & { localPort?: number };
+type UpgradeSocket = Duplex & { localPort?: number; remoteAddress?: string };
 
 const RETIRED_HUB_ROLE_HEADER = 'x-glimmervoid-role';
 
@@ -150,7 +150,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
       logger.warn(`[control-ws] closed after ${clock.nowMs() - openedAtMs} ms: code ${code}, reason '${reason.toString()}', ${controlWss.clients.size} control clients left`);
     });
   }];
-  const controlReplayLog = createReplayLog();
+  const controlReplayLog = createReplayLog({ now: clock.nowMs });
   controlWss.on('connection', (socket, request) => {
     attachControlSeq(socket as ControlSocket, controlReplayLog);
     for (const handleConnection of controlConnectionHandlers) handleConnection(socket, request);
@@ -241,7 +241,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
     const isReject = code === 1008;
     const session = sessionId === null ? null : getSession(sessionId);
     const sessionKey = session ? session.id : NO_LIVE_SESSION_KEY;
-    const label = session ? session.name : `unknown session ${sessionId ?? '(invalid id)'}`;
+    const label = session ? `${session.name}, session ${session.id},` : `unknown session ${sessionId ?? '(invalid id)'}`;
     const closer = socketsClosedByServer.has(socket) ? 'server' : 'peer';
     const closeLine = `[data-ws] ${label} closed after ${openMs} ms by ${closer}: code ${code}, reason '${reason}', attach ${attachDescription}`;
     if (openMs >= FAST_TERMINAL_CLOSE_MS && !isReject) {
@@ -512,6 +512,9 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
         transferWss.emit('connection', webSocket, request);
       });
       return;
+    }
+    if (isSameMachineViewer({ trust, peerAddress: socket.remoteAddress, hostHeader: request.headers.host })) {
+      delete request.headers['sec-websocket-extensions'];
     }
     dataWss.handleUpgrade(request, socket, head, (webSocket) => {
       dataWss.emit('connection', webSocket, request);

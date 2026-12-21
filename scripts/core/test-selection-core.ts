@@ -1,5 +1,4 @@
-import { readImportsMap } from '../../server/change-map/core/change-map-core.ts';
-import { buildImportGraph, extractImportSpecifiers, extractTypeOnlySpecifiers, originByDependentPath } from '../../server/core/import-graph-core.ts';
+import { buildImportGraph, extractImportSpecifiers, extractTypeOnlySpecifiers, originByDependentPath, readImportsMap } from '../../server/core/import-graph-core.ts';
 
 const ISOLATE_HOME_PATH = 'tests/helpers/isolate-home.ts';
 const FIXTURES_PREFIX = 'tests/fixtures/';

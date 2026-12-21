@@ -1,11 +1,8 @@
-import { clock } from '../../shared/clock.ts';
-
 const DEFAULT_AGENT_TTL_MS = 30 * 60 * 1000;
 
 type TimestampMap = Map<string, number>;
 type AgentStopOutcome = 'removed' | 'orphan' | 'duplicate' | 'ignored';
 type ExpiredWorkKind = 'subagent' | 'shell';
-type ExpiredOpenWork = Record<ExpiredWorkKind, number>;
 type LateFinish = { kind: ExpiredWorkKind; minutesPastLimit: number };
 type ExpiredWork = { kind: ExpiredWorkKind; startedAtMs: number };
 
@@ -303,7 +300,7 @@ interface TaskRegistryOptions {
   agentTtlMs?: number;
   shellTaskTtlMs?: number;
   teammateTaskTtlMs?: number;
-  now?: () => number;
+  now: () => number;
 }
 
 interface TaskRegistryBreakdown {
@@ -341,7 +338,6 @@ interface TaskRegistry {
   regateByAgentId(agentId: unknown): void;
   noteBackgroundTaskLaunched(taskId: string, isService?: boolean): void;
   noteTaskNotificationsDelivered(taskIds: readonly string[]): void;
-  expiredOpenWork(): ExpiredOpenWork;
   agentWorkExpiryCount(): number;
   shellWorkExpiryCount(): number;
   drainLateFinishes(): LateFinish[];
@@ -358,8 +354,8 @@ function createTaskRegistry({
   agentTtlMs = DEFAULT_AGENT_TTL_MS,
   shellTaskTtlMs = DEFAULT_SHELL_TASK_TTL_MS,
   teammateTaskTtlMs = DEFAULT_TEAMMATE_TASK_TTL_MS,
-  now = clock.nowMs,
-}: TaskRegistryOptions = {}): TaskRegistry {
+  now,
+}: TaskRegistryOptions): TaskRegistry {
   const countedAgents: TimestampMap = new Map();
   const observedAgentIdsThisTurn = new Set<string>();
   const orphanAgentStops: TimestampMap = new Map();
@@ -585,13 +581,6 @@ function createTaskRegistry({
       }
     },
 
-    expiredOpenWork() {
-      reap(now());
-      const expiredOpenWork: ExpiredOpenWork = { subagent: 0, shell: 0 };
-      for (const work of expiredWorkById.values()) expiredOpenWork[work.kind] += 1;
-      return expiredOpenWork;
-    },
-
     agentWorkExpiryCount() {
       reap(now());
       return agentWorkExpiries;
@@ -699,4 +688,4 @@ function createTaskRegistry({
 }
 
 export { backgroundTaskChanges, extractBackgroundTasks, isServiceShellLaunch, msUntilNextDrain, createTaskRegistry, DEFAULT_AGENT_TTL_MS, DEFAULT_SHELL_TASK_TTL_MS, DEFAULT_TEAMMATE_TASK_TTL_MS };
-export type { DeclaredEntry, ExpiredOpenWork, LateFinish, TaskRegistryBreakdown };
+export type { DeclaredEntry, LateFinish, TaskRegistryBreakdown };

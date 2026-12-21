@@ -545,14 +545,6 @@ html[data-layout="phone"] .resume-key-hint {
   padding-left: 24px;
 }
 
-:is(.review-group-heading, .review-board-column-heading) .shortcut-keys {
-  margin-left: auto;
-}
-
-@container review-board-column (max-width: 299px) {
-  .review-board-column-heading .shortcut-keys { display: none; }
-}
-
 .shortcut-sep {
   color: var(--text-muted);
   font-family: var(--font-mono);
@@ -622,16 +614,3 @@ html[data-layout="phone"] .resume-key-hint {
   width: 12em;
 }
 
-.dialog-mode-button {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--text-dim);
-  padding: 6px 10px;
-  cursor: pointer;
-}
-
-.dialog-mode-button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--text-head);
-}

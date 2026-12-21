@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { PrFlowPendingApproval } from '../pr-flows.ts';
 import { ThemePalette } from '../theme-palette.ts';
-import { PackBridgeTopic, PackName, PackPanelAct, PackSettingValue, PackSourceSlug, PackStoreData, PackStoreKey, PackStoreValue, ProviderStatus } from '../pack-bridge.ts';
+import { PackBridgeTopic, PackName, PackPanelAct, PackSettingValue, PackSourceSlug, PackEngineView, PackStoreData, PackStoreKey, PackStoreValue, ProviderStatus } from '../pack-bridge.ts';
 import { ENGINE_ACTION_MAX_BYTES } from '../pack-engine.ts';
 import { PackSessionStart } from '../pack-launch.ts';
 import { collectionFields, loose, looseCollection, looseMutatingReply, optionalError, requestId, sessionId } from './control-fields.ts';
@@ -20,8 +20,7 @@ const PackRowState = z.enum(['pending', 'approved', 'invalid']);
 export const PackThemeSwatch = z.strictObject({ bg: z.string(), card: z.string(), text: z.string(), accent: z.string() });
 export type PackThemeSwatch = z.infer<typeof PackThemeSwatch>;
 
-const PackPreviewDataUrl = z.string().nullable().describe('The manifest preview image as a data:image URL, so an unapproved pack shows it without a route serving its files; null when absent or over the preview budget');
-
+const PackPreviewUrl = z.string().nullable().describe('Where the manifest preview image loads from; never the image itself, because every dashboard connection receives this list. Null when the pack has none its card can show');
 
 export const PackRow = z.strictObject({
   name: z.string(),
@@ -35,7 +34,7 @@ export const PackRow = z.strictObject({
   missingRequires: z.array(z.string()),
   prFlows: PrFlowPendingApproval.nullable(),
   themes: z.array(z.strictObject({ id: z.string(), label: z.string(), mode: ThemePalette.shape.mode, swatch: PackThemeSwatch })),
-  previewDataUrl: PackPreviewDataUrl,
+  previewUrl: PackPreviewUrl,
   panels: z.array(z.strictObject({ id: z.string(), label: z.string(), reads: z.array(PackBridgeTopic), acts: z.array(PackPanelAct) })),
   launchers: z.array(z.strictObject({ id: z.string(), label: z.string(), project: z.string(), agent: z.string(), model: z.string().nullable(), effort: z.string().nullable(), prompt: z.string(), schedule: z.string().nullable() })),
   sessions: z.strictObject({ dangerouslySkipPermissions: z.boolean(), saneYolo: z.boolean().optional() }).nullable(),
@@ -46,6 +45,7 @@ export const PackRow = z.strictObject({
   }).nullable(),
   mcpServers: z.array(z.strictObject({ name: z.string(), url: z.string(), notes: z.array(z.string()) })).default([]),
   hooks: z.array(z.strictObject({ id: z.string(), description: z.string(), tools: z.array(z.string()), command: z.array(z.string()) })).default([]),
+  agentClis: z.array(z.strictObject({ id: z.string(), label: z.string(), command: z.array(z.string()) })).default([]),
   settings: z.array(z.strictObject({ key: z.string(), label: z.string(), kind: z.enum(['text', 'secret']), hint: z.string().nullable(), isOptional: z.boolean(), commands: z.array(z.string()) })).default([]),
   engine: z.strictObject({ command: z.array(z.string()), notifies: z.boolean() }).nullable(),
   workers: z.array(z.strictObject({
@@ -80,7 +80,7 @@ export const PackSourceRow = z.strictObject({
     fingerprint: z.string().nullable().describe('The pack bytes as they are in the source, so a dashboard showing this pack reads it again when a file changes; null when the folder cannot be read'),
     version: z.number().nullable(), description: z.string().nullable(), kinds: z.array(z.string()),
     iconDataUrl: z.string().nullable().describe('The first panel icon as a data:image/svg+xml URL, so an unapproved pack shows its icon without a route serving its files'),
-    themeSwatches: z.array(PackThemeSwatch), previewDataUrl: PackPreviewDataUrl,
+    themeSwatches: z.array(PackThemeSwatch), previewUrl: PackPreviewUrl,
   })),
   error: z.string().nullable(),
 });
@@ -126,9 +126,10 @@ export const packServerVariants = [
   PacksStatus.extend(collectionFields),
   looseMutatingReply('pack-approve-result', { requestId, ok: z.boolean(), error: optionalError }),
   loose('pack-request-dismiss-result', { requestId, ok: z.boolean(), error: optionalError }),
-  loose('pack-data-result', { requestId, ok: z.boolean(), data: PackStoreData.optional(), error: optionalError }),
+  loose('pack-data-result', { requestId, ok: z.boolean(), data: PackStoreData.optional(), engine: PackEngineView.optional(), error: optionalError }),
   looseMutatingReply('pack-data-set-result', { requestId, ok: z.boolean(), error: optionalError }),
   looseCollection('pack-data-changed', { pack: PackName, key: PackStoreKey, value: z.unknown().describe('The new value; null when the key was deleted') }).describe('One key of a pack store changed, through a panel, another dashboard, a job or the engine, sent to every dashboard so each open panel of that pack shows it'),
+  looseCollection('pack-engine-changed', { pack: PackName, engine: PackEngineView }).describe('What the engine of a pack left changed, sent to every dashboard so each open panel of the pack sees it'),
   loose('pack-details-result', { requestId, ok: z.boolean(), row: PackRow.optional(), readme: z.string().nullable().optional(), error: optionalError }),
   loose('pack-settings-result', { requestId, ok: z.boolean(), settings: PackSettingsView.optional(), error: optionalError }),
   looseMutatingReply('pack-session-send-result', { requestId, ok: z.boolean(), error: optionalError }),

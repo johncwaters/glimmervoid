@@ -13,6 +13,7 @@ declare module "ws" {
     static readonly CLOSED: 3;
     readonly readyState: number;
     readonly bufferedAmount: number;
+    readonly extensions: string;
     constructor(address: string, options?: { origin?: string; headers?: Record<string, string> });
     send(data: string | Buffer, callback?: (error?: Error) => void): void;
     ping(data?: string | Buffer): void;

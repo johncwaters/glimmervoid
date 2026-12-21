@@ -16,7 +16,7 @@ const POLL_INTERVAL_MS = 25;
 const PROCESS_WARNING = /^\(node:\d+\) (?:\[[\w-]+\] )?\w*Warning: /;
 const UNCAUGHT_ERROR = /^(?:Uncaught )?\w*Error: |^\s+at .+:\d+:\d+\)?$/;
 const SERVER_MARK_VARIABLE = 'GLIMMERVOID_E2E_SERVER_MARK';
-const INHERITED_GLIMMERVOID_NAMES = new Set(['GLIMMERVOID_TELEMETRY']);
+const INHERITED_GLIMMERVOID_NAMES = new Set(['GLIMMERVOID_TELEMETRY', 'GLIMMERVOID_TEST_PATH_WITHOUT_AGENTS']);
 const WARNINGS_EVERY_BOOT_PRINTS = [/ExperimentalWarning: SQLite is an experimental feature/];
 
 interface ServerStartOptions {

@@ -26,6 +26,9 @@ import type { SessionAgentHomeChoice } from "../agent-home.ts";
 import { readCodexHookHashes } from "../codex-hook-trust.ts";
 import type { UserHookTrust } from "../codex-hook-trust.ts";
 import type { CodexAppServerCommand } from "../../server/codex-app-server-request.ts";
+import { requestCodexAppServer } from "../../server/codex-app-server-request.ts";
+import { z } from "zod";
+import type { SpawnEnv } from "../core/spawn-env.ts";
 import { canonicalizePath } from "../../shared/canonical-paths.ts";
 import { errorMessage } from "../../shared/text.ts";
 import { isPathInside } from "../../shared/paths.ts";
@@ -60,15 +63,19 @@ const envProfile: AgentEnvProfile = { scrub: [], set: {} };
 
 const ACTION_REQUIRED_RE = /^\[\s*[.!]\s*\]\s*Action Required\b/;
 
-function classifyActionRequired(title: string, cwdBasename: string): string | null {
-  if (!ACTION_REQUIRED_RE.test(title)) return null;
-  return title.trimEnd().endsWith(cwdBasename) ? "awaiting-input" : "unknown";
+const TASK_PROJECT_SEPARATOR = " | ";
+
+function classifyAgainstCwdBasename(title: string, cwdBasename: string): string | null {
+  const trimmedTitle = title.trimEnd();
+  if (ACTION_REQUIRED_RE.test(title)) return trimmedTitle.endsWith(cwdBasename) ? "awaiting-input" : "unknown";
+  if (trimmedTitle.endsWith(`${TASK_PROJECT_SEPARATOR}${cwdBasename}`)) return "ready";
+  return null;
 }
 
 function classifyTitle(title: string, { cwdBasename = null }: { cwdBasename?: string | null } = {}): string {
   return classifyAgentTitle(title, { cwdBasename }, {
     isSpinnerChar: isBrailleChar,
-    classifyAgainstCwdBasename: classifyActionRequired,
+    classifyAgainstCwdBasename,
   });
 }
 
@@ -568,7 +575,6 @@ function osSandboxArgs({ dangerouslySkipPermissions }: { dangerouslySkipPermissi
 }
 
 const INHERIT_WHOLE_ENVIRONMENT_ARGS = ["-c", 'shell_environment_policy.inherit="all"'];
-const MAX_CODEX_CONFIG_BYTES = 262144;
 const MAX_TOML_NESTING_DEPTH = 32;
 const CMD_UNSAFE_CLI_RE = /[&|<>^%!"'\r\n\x00-\x1f\x7f]/;
 const POSIX_UNSAFE_CLI_RE = /[\r\n\0]/;
@@ -610,63 +616,17 @@ interface ResolvedCodexShellPolicy {
   hasProjectIgnoreDefaultExcludesFalse: boolean;
 }
 
-interface ParsedCodexConfig {
-  shellPolicy: CodexShellPolicy;
-  projectTrustByFolder: Map<string, string>;
-}
-
 interface TomlCursor {
   text: string;
   index: number;
-}
-
-interface SmallFileRead {
-  text: string;
-  truncated: boolean;
 }
 
 function createNullRecord(): Record<string, unknown> {
   return Object.create(null) as Record<string, unknown>;
 }
 
-function createNullStringMap(): Record<string, string> {
-  return Object.create(null) as Record<string, string>;
-}
-
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isStringList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
-}
-
-function readSmallRegularFile(filePath: string, allowSymlinks: boolean): SmallFileRead | null {
-  try {
-    const stat = allowSymlinks ? fs.statSync(filePath) : fs.lstatSync(filePath);
-    if (!stat.isFile()) return null;
-    const noFollowFlag = !allowSymlinks && typeof fs.constants.O_NOFOLLOW === "number" ? fs.constants.O_NOFOLLOW : 0;
-    const fd = fs.openSync(filePath, fs.constants.O_RDONLY | noFollowFlag);
-    try {
-      const fdStat = fs.fstatSync(fd);
-      if (!fdStat.isFile()) return null;
-      const truncated = fdStat.size > MAX_CODEX_CONFIG_BYTES;
-      const maxLength = Math.min(fdStat.size, MAX_CODEX_CONFIG_BYTES);
-      if (maxLength === 0) return { text: "", truncated };
-      const buffer = Buffer.alloc(maxLength);
-      let offset = 0;
-      while (offset < maxLength) {
-        const bytesRead = fs.readSync(fd, buffer, offset, maxLength - offset, offset);
-        if (bytesRead <= 0) break;
-        offset += bytesRead;
-      }
-      return { text: buffer.subarray(0, offset).toString("utf8"), truncated };
-    } finally {
-      fs.closeSync(fd);
-    }
-  } catch {
-    return null;
-  }
 }
 
 function skipInlineWhitespace(cursor: TomlCursor): void {
@@ -934,247 +894,63 @@ function readTomlValue(cursor: TomlCursor, depth = 0): unknown {
   return raw;
 }
 
-function assignFilterEntry(policy: CodexShellPolicy, pattern: string, action: unknown): void {
-  if (typeof action !== "string" || FORBIDDEN_OBJECT_KEYS.has(pattern)) return;
-  const normalizedAction = action.toLowerCase();
-  if (normalizedAction !== "include" && normalizedAction !== "exclude") return;
-  if (!policy.filters) policy.filters = createNullStringMap();
-  policy.filters[pattern] = normalizedAction;
-}
-
-function applyConfigValue(parsed: ParsedCodexConfig, fullPath: readonly string[], value: unknown, foldCase: boolean): void {
-  if (fullPath.length === 0) return;
-  if (fullPath[0] === "shell_environment_policy") {
-    if (fullPath.length === 1 && isPlainRecord(value)) {
-      for (const [key, entry] of Object.entries(value)) {
-        applyConfigValue(parsed, ["shell_environment_policy", key], entry, foldCase);
-      }
-      return;
-    }
-    if (fullPath.length === 2 && fullPath[1] === "set" && isPlainRecord(value)) {
-      for (const [key, entry] of Object.entries(value)) {
-        if (typeof entry !== "string") continue;
-        if (key === "PATH" || (foldCase && key.toLowerCase() === "path")) {
-          parsed.shellPolicy.path = entry;
-          parsed.shellPolicy.pathKey = key;
-        }
-      }
-      return;
-    }
-    if (fullPath.length === 3 && fullPath[1] === "set" && typeof value === "string") {
-      const key = fullPath[2];
-      if (key === "PATH" || (foldCase && key.toLowerCase() === "path")) {
-        parsed.shellPolicy.path = value;
-        parsed.shellPolicy.pathKey = key;
-      }
-      return;
-    }
-    if (fullPath.length === 2 && fullPath[1] === "include_only" && isStringList(value)) {
-      parsed.shellPolicy.includeOnly = value;
-      return;
-    }
-    if (fullPath.length === 2 && fullPath[1] === "exclude" && isStringList(value)) {
-      parsed.shellPolicy.exclude = value;
-      return;
-    }
-    if (fullPath.length === 2 && fullPath[1] === "filters" && isPlainRecord(value)) {
-      for (const [pattern, action] of Object.entries(value)) assignFilterEntry(parsed.shellPolicy, pattern, action);
-      return;
-    }
-    if (fullPath.length === 3 && fullPath[1] === "filters") {
-      assignFilterEntry(parsed.shellPolicy, fullPath[2], value);
-      return;
-    }
-    if (fullPath.length === 2 && fullPath[1] === "ignore_default_excludes" && typeof value === "boolean") {
-      parsed.shellPolicy.ignoreDefaultExcludes = value;
-      return;
-    }
-    return;
-  }
-  if (fullPath[0] !== "projects") return;
-  if (fullPath.length === 1 && isPlainRecord(value)) {
-    for (const [folder, entry] of Object.entries(value)) {
-      applyConfigValue(parsed, ["projects", folder], entry, foldCase);
-    }
-    return;
-  }
-  if (fullPath.length === 2 && isPlainRecord(value)) {
-    if (Object.hasOwn(value, "trust_level") && typeof value.trust_level === "string") {
-      parsed.projectTrustByFolder.set(fullPath[1], value.trust_level);
-    }
-    return;
-  }
-  if (fullPath.length === 3 && fullPath[2] === "trust_level" && typeof value === "string") {
-    parsed.projectTrustByFolder.set(fullPath[1], value);
-  }
-}
-
-function parseCodexConfig(configText: string, foldCase: boolean): ParsedCodexConfig {
-  const parsed: ParsedCodexConfig = { shellPolicy: {}, projectTrustByFolder: new Map() };
-  const cursor: TomlCursor = { text: configText, index: 0 };
-  let currentTable: string[] = [];
-  while (cursor.index < cursor.text.length) {
-    skipWhitespaceAndComments(cursor);
-    if (cursor.index >= cursor.text.length) break;
-    if (cursor.text[cursor.index] === "[") {
-      const isArrayTable = cursor.text[cursor.index + 1] === "[";
-      cursor.index += isArrayTable ? 2 : 1;
-      const headerKey = readDottedKey(cursor);
-      skipInlineWhitespace(cursor);
-      const closing = isArrayTable ? "]]" : "]";
-      if (headerKey !== null && cursor.text.startsWith(closing, cursor.index)) {
-        cursor.index += closing.length;
-        currentTable = isArrayTable ? ["__array__", ...headerKey] : headerKey;
-      }
-      skipToLineEnd(cursor);
-      continue;
-    }
-    const keyPath = readDottedKey(cursor);
-    skipInlineWhitespace(cursor);
-    if (keyPath === null || cursor.text[cursor.index] !== "=") {
-      skipToLineEnd(cursor);
-      continue;
-    }
-    cursor.index += 1;
-    const value = readTomlValue(cursor, 0);
-    if (value !== undefined) applyConfigValue(parsed, [...currentTable, ...keyPath], value, foldCase);
-    skipToLineEnd(cursor);
-  }
-  return parsed;
-}
-
-function hasGitMarker(directory: string): boolean {
-  try {
-    fs.lstatSync(path.join(directory, ".git"));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function projectConfigDirs(cwd: string): string[] {
-  const resolvedCwd = path.resolve(cwd);
-  const walked: string[] = [];
-  let directory = resolvedCwd;
-  for (;;) {
-    walked.push(directory);
-    if (hasGitMarker(directory)) return walked.reverse();
-    const parent = path.dirname(directory);
-    if (parent === directory) return [resolvedCwd];
-    directory = parent;
-  }
-}
-
 function comparableFolderKey(folder: string, foldCase: boolean): string {
   const resolved = path.resolve(folder);
   return foldCase ? resolved.toLowerCase() : resolved;
 }
 
-function buildTrustLookup(projectTrustByFolder: ReadonlyMap<string, string>, foldCase: boolean): Map<string, string> {
-  const lookup = new Map<string, string>();
-  for (const [folder, trustLevel] of projectTrustByFolder) {
-    lookup.set(comparableFolderKey(folder, foldCase), trustLevel);
-    lookup.set(comparableFolderKey(canonicalizePath(folder), foldCase), trustLevel);
-  }
-  return lookup;
+const CONFIG_READ_TIMEOUT_MS = 15_000;
+
+function readLeniently<Schema extends z.ZodType>(schema: Schema) {
+  return schema.nullish().catch(undefined);
 }
 
-function isProjectTrusted(
-  projectDirs: readonly string[],
-  trustLookup: ReadonlyMap<string, string>,
-  foldCase: boolean,
-): boolean {
-  for (let i = projectDirs.length - 1; i >= 0; i -= 1) {
-    const directory = projectDirs[i];
-    const trustLevel = trustLookup.get(comparableFolderKey(directory, foldCase))
-      ?? trustLookup.get(comparableFolderKey(canonicalizePath(directory), foldCase));
-    if (trustLevel !== undefined) return trustLevel === "trusted";
-  }
-  return false;
+const CodexConfigShellPolicy = z.object({
+  set: readLeniently(z.record(z.string(), z.string())),
+  include_only: readLeniently(z.array(z.string())),
+  exclude: readLeniently(z.array(z.string())),
+  filters: readLeniently(z.record(z.string(), z.string())),
+  ignore_default_excludes: readLeniently(z.boolean()),
+});
+type CodexConfigShellPolicy = z.infer<typeof CodexConfigShellPolicy>;
+
+const CodexConfigRead = z.object({
+  config: z.object({ shell_environment_policy: readLeniently(CodexConfigShellPolicy) }),
+  origins: z.record(z.string(), z.unknown()).catch({}),
+});
+
+const CodexConfigOrigin = z.object({ name: z.object({ type: z.string() }) });
+
+function isProjectOwned(origins: Record<string, unknown>, field: string): boolean {
+  return Object.entries(origins).some(([key, origin]) => (key === field || key.startsWith(`${field}.`)) && CodexConfigOrigin.safeParse(origin).data?.name.type === "project");
 }
 
-function isRealSubdirectory(codexDir: string): boolean {
-  try {
-    return fs.lstatSync(codexDir).isDirectory();
-  } catch {
-    return false;
-  }
+function shellPolicyOf(policy: CodexConfigShellPolicy | null | undefined, isWindows: boolean): CodexShellPolicy {
+  const set = policy?.set ?? {};
+  const pathKey = Object.keys(set).find((key) => key === "PATH" || (isWindows && key.toLowerCase() === "path"));
+  return {
+    ...(pathKey === undefined ? {} : { path: set[pathKey], pathKey }),
+    ...(policy?.include_only ? { includeOnly: policy.include_only } : {}),
+    ...(policy?.exclude ? { exclude: policy.exclude } : {}),
+    ...(policy?.filters ? { filters: policy.filters } : {}),
+    ...(typeof policy?.ignore_default_excludes === "boolean" ? { ignoreDefaultExcludes: policy.ignore_default_excludes } : {}),
+  };
 }
 
-function mergeProjectShellPolicy(target: CodexShellPolicy, layer: CodexShellPolicy): void {
-  if (layer.path !== undefined) {
-    target.path = layer.path;
-    target.pathKey = layer.pathKey;
+async function readShellPolicy(cwd: string, env: SpawnEnv): Promise<ResolvedCodexShellPolicy | null> {
+  const response = await requestCodexAppServer(installedAppServerCommand(), env, { method: "config/read", params: { cwd }, timeoutMs: CONFIG_READ_TIMEOUT_MS });
+  const reading = CodexConfigRead.safeParse(response?.result);
+  if (!reading.success) {
+    console.warn(`[codex] config/read gave no shell environment policy for ${cwd}; the agent shell gets no Glimmervoid PATH or env overrides`);
+    return null;
   }
-  if (layer.ignoreDefaultExcludes !== undefined) target.ignoreDefaultExcludes = layer.ignoreDefaultExcludes;
-  if (layer.filters !== undefined) {
-    target.filters = Object.assign(createNullStringMap(), target.filters, layer.filters);
-    target.includeOnly = undefined;
-    target.exclude = undefined;
-  }
-  if (layer.includeOnly !== undefined) {
-    target.includeOnly = layer.includeOnly;
-    target.filters = undefined;
-  }
-  if (layer.exclude !== undefined) {
-    target.exclude = layer.exclude;
-    target.filters = undefined;
-  }
-}
-
-function resolveEffectiveShellPolicy(
-  cwd: string,
-  env: Readonly<Record<string, string | undefined>>,
-  foldCase: boolean,
-): ResolvedCodexShellPolicy {
-  try {
-    const codexHomeOverride = typeof env.CODEX_HOME === "string" ? env.CODEX_HOME.trim() : "";
-    const activeCodexHome = codexHomeOverride ? path.resolve(codexHomeOverride) : path.join(os.homedir(), ".codex");
-    const userConfigRead = readSmallRegularFile(path.join(activeCodexHome, "config.toml"), true);
-    const userConfig = userConfigRead === null
-      ? { shellPolicy: {}, projectTrustByFolder: new Map<string, string>() }
-      : parseCodexConfig(userConfigRead.text, foldCase);
-    const effective: CodexShellPolicy = { ...userConfig.shellPolicy };
-    if (userConfigRead === null || userConfigRead.truncated) {
-      return { effective, hasProjectFilterPolicy: false, hasProjectIgnoreDefaultExcludesFalse: false };
-    }
-    const projectDirs = projectConfigDirs(cwd);
-    const trustLookup = buildTrustLookup(userConfig.projectTrustByFolder, foldCase);
-    if (!isProjectTrusted(projectDirs, trustLookup, foldCase)) {
-      return { effective, hasProjectFilterPolicy: false, hasProjectIgnoreDefaultExcludesFalse: false };
-    }
-
-    const excludedUserDirs = new Set<string>();
-    for (const folder of userConfigFolders({ ...env })) {
-      excludedUserDirs.add(comparableFolderKey(folder, foldCase));
-      excludedUserDirs.add(comparableFolderKey(canonicalizePath(folder), foldCase));
-    }
-
-    const projectMerged: CodexShellPolicy = {};
-    for (const directory of projectDirs) {
-      const codexDir = path.join(directory, ".codex");
-      if (excludedUserDirs.has(comparableFolderKey(codexDir, foldCase))) continue;
-      if (excludedUserDirs.has(comparableFolderKey(canonicalizePath(codexDir), foldCase))) continue;
-      if (!isRealSubdirectory(codexDir)) continue;
-      const configPath = path.join(codexDir, "config.toml");
-      if (!isPathInside(canonicalizePath(directory), canonicalizePath(configPath), { foldCase })) continue;
-      const projectConfigRead = readSmallRegularFile(configPath, false);
-      if (projectConfigRead === null) continue;
-      const projectPolicy = parseCodexConfig(projectConfigRead.text, foldCase).shellPolicy;
-      mergeProjectShellPolicy(effective, projectPolicy);
-      mergeProjectShellPolicy(projectMerged, projectPolicy);
-    }
-    const hasProjectFilterPolicy = projectMerged.filters !== undefined
-      || projectMerged.includeOnly !== undefined
-      || projectMerged.exclude !== undefined;
-    return {
-      effective,
-      hasProjectFilterPolicy,
-      hasProjectIgnoreDefaultExcludesFalse: projectMerged.ignoreDefaultExcludes === false,
-    };
-  } catch {
-    return { effective: {}, hasProjectFilterPolicy: false, hasProjectIgnoreDefaultExcludesFalse: false };
-  }
+  const { config, origins } = reading.data;
+  const effectivePolicy = config.shell_environment_policy;
+  return {
+    effective: shellPolicyOf(effectivePolicy, process.platform === "win32"),
+    hasProjectFilterPolicy: ["filters", "include_only", "exclude"].some((field) => isProjectOwned(origins, `shell_environment_policy.${field}`)),
+    hasProjectIgnoreDefaultExcludesFalse: effectivePolicy?.ignore_default_excludes === false && isProjectOwned(origins, "shell_environment_policy.ignore_default_excludes"),
+  };
 }
 
 function containsGlimmervoidExecutable(directory: string, isWindows: boolean): boolean {
@@ -1344,6 +1120,7 @@ function shellEnvironmentArgs({
   shellEnv,
   injectedEnvKeys,
   platform,
+  shellPolicyReading,
 }: {
   cwd: string | null;
   shellPath: string | null;
@@ -1351,13 +1128,14 @@ function shellEnvironmentArgs({
   shellEnv: Readonly<Record<string, string | undefined>> | null;
   injectedEnvKeys: readonly string[];
   platform: NodeJS.Platform;
+  shellPolicyReading: ResolvedCodexShellPolicy | null;
 }): string[] {
   const args = [...INHERIT_WHOLE_ENVIRONMENT_ARGS];
-  if (!cwd) return args;
+  if (!cwd || !shellPolicyReading) return args;
   const effectiveEnv = shellEnv ?? process.env;
   const isWindows = platform === "win32";
   const delimiter = isWindows ? ";" : ":";
-  const resolved = resolveEffectiveShellPolicy(cwd, effectiveEnv, isWindows);
+  const resolved = shellPolicyReading;
   const effectivePolicy = resolved.effective;
 
   if (effectivePolicy.path !== undefined) {
@@ -1399,8 +1177,9 @@ function buildArgs({
   platform = process.platform,
   extraArgs = [],
   initialPrompt = null,
+  shellPolicyReading = null,
 }: AgentArgsOptions = {}): string[] {
-  const args = [...UPDATE_CHECK_ARGS, ...shellEnvironmentArgs({ cwd, shellPath, prependPathDirs, shellEnv, injectedEnvKeys, platform })];
+  const args = [...UPDATE_CHECK_ARGS, ...shellEnvironmentArgs({ cwd, shellPath, prependPathDirs, shellEnv, injectedEnvKeys, platform, shellPolicyReading })];
   if (resumeSessionId) args.push("resume", resumeSessionId);
   if (resumeSessionId && cwd) args.push("-C", cwd);
   if (dangerouslySkipPermissions) args.push(...SKIP_PERMISSIONS_ARGS);
@@ -1422,23 +1201,12 @@ const codex = {
   buildSpawnCommand,
   buildEnv,
   buildArgs,
+  readShellPolicy,
   osSandboxArgs,
   accountHomeProfile: CODEX_HOME_PROFILE,
   buildHookArgs,
-  buildHookCommand,
-  mayContributeHooks,
-  PROJECT_CONFIG_CANDIDATES,
-  classifyTitle,
-  mapHookToSignal,
-  mapHookConfidence,
-  mapHookPromptKind,
   sessionIdOf,
-  HOOK_EVENTS,
-  RELAY_LAUNCH,
-  HOOK_TOOL_RELAY_LAUNCH,
   TRUST_BYPASS_FLAG,
-  SKIP_PERMISSIONS_ARGS,
-  UPDATE_CHECK_ARGS,
   capabilities: {
     hooks: true,
     awaitingInput: true,
@@ -1447,7 +1215,6 @@ const codex = {
     planLimits: true,
     saneYolo: true,
     compactQuiet: true,
-    skipPermissionsFlag: true,
     headless: true,
     toolHookContext: true,
   },
@@ -1457,3 +1224,4 @@ const codex = {
 
 export default codex;
 export { codexRolloutRoots };
+export type { ResolvedCodexShellPolicy };

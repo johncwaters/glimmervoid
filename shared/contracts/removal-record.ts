@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const REMOVAL_CAUSES = [
   'branch-gc', 'boot-reconcile', 'owned-paths', 'host-scratch', 'guardrails-temp', 'session-temp', 'guardrails-leftovers', 'aged-files',
-  'update-apply', 'team-review', 'benchmark', 'plan-review', 'issues', 'remote-sessions', 'wargames', 'radar', 'session', 'session-create', 'merge', 'build-cache',
+  'update-apply', 'team-review', 'arena', 'benchmark', 'plan-review', 'issues', 'remote-sessions', 'wargames', 'radar', 'session', 'session-create', 'merge', 'build-cache', 'acp', 'retired-agent',
 ] as const;
 
 export const RemovalRecord = z.object({

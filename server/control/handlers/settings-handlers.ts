@@ -27,9 +27,8 @@ import { mergeWorkflowsUpdateOverStored } from '../../core/workflows-core.ts';
 import { listFolders, suggestRepoRoots } from '../../repo-root-suggestions.ts';
 import { resolveFromHome } from '../../core/repo-root-suggestions-core.ts';
 import { createCloneJobs, createRepository, listGithubRepos, removeInterruptedCloneFolders, resolveGithubCredential } from '../../repository-clone.ts';
-import { cloneRootOf, defaultRepoRootOf, githubOwnerOfSource, parseRepositorySource } from '../../core/repository-source-core.ts';
-import type { GithubCredential, RootCheckouts } from '../../core/repository-source-core.ts';
-import { NO_GITHUB_APP_GRANTS } from '../../lanes/core/lane-permissions-core.ts';
+import { cloneRootOf, defaultRepoRootOf } from '../../core/repository-source-core.ts';
+import type { RootCheckouts } from '../../core/repository-source-core.ts';
 import { resolvePackageBin, scriptLaunch } from '../../runtime-paths.ts';
 import { machineSkipsPermissionsByDefault } from '../../session/core/session-registry-core.ts';
 import { buildSettingsPayload as buildSettingsPayloadFrom } from '../../settings-payload.ts';
@@ -208,7 +207,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     webPush = null,
     agentAccounts = null,
     remoteSetup = null,
-    githubAppGrants = NO_GITHUB_APP_GRANTS,
+    mintPhonePairingLink = null,
     githubUserCredential = async () => null,
   } = deps;
 
@@ -392,7 +391,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
   }
 
   function currentGithubCredential() {
-    return resolveGithubCredential({ readToken: config.github?.readToken || null, userToken: async () => (await githubUserCredential())?.token ?? null, appTokens: githubAppGrants.tokens() });
+    return resolveGithubCredential({ readToken: config.github?.readToken || null, userToken: async () => (await githubUserCredential())?.token ?? null });
   }
 
   async function handleListFolders(msg: ClientMessageOf<'list-folders'>, ws: ControlSocket): Promise<void> {
@@ -418,18 +417,14 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     replyTo(ws, msg, 'github-repos-listed', { source: credential.kind, repos: listed.repos });
   }
 
-  function cloneTokenOf(credential: GithubCredential, source: string): string | null {
-    if (credential.kind === 'none') return null;
-    if (credential.kind !== 'app') return credential.token;
-    const parsedSource = parseRepositorySource(source);
-    return parsedSource.ok ? githubAppGrants.tokenFor(githubOwnerOfSource(parsedSource)) : null;
-  }
-
   const cloneRootFor = async (): Promise<string> => cloneRootOf(await rootCheckoutsOf(config.repoRoots ?? []), defaultRepoRootOf(os.homedir()));
   const hasSavedCloneRoot = (cloneRoot: string): boolean => (config.repoRoots ?? []).includes(cloneRoot) || Boolean(saveAddedRepoRoots([cloneRoot]));
   const cloneJobs = createCloneJobs({
     cloneRootFor,
-    tokenFor: async (source) => cloneTokenOf(await currentGithubCredential(), source),
+    tokenFor: async () => {
+      const credential = await currentGithubCredential();
+      return credential.kind === 'none' ? null : credential.token;
+    },
     onCloned: (cloneRoot) => { hasSavedCloneRoot(cloneRoot); },
   });
   void removeInterruptedCloneFolders([...new Set([...(config.repoRoots ?? []), defaultRepoRootOf(os.homedir())])]);
@@ -475,6 +470,13 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
       return;
     }
     replyApplied(ws, msg, 'create-repository-result', {});
+  }
+
+  function handleMintPairingLink(msg: ClientMessageOf<'mint-pairing-link'>, ws: ControlSocket): void {
+    if (!mintPhonePairingLink) { replyTo(ws, msg, 'pairing-link-minted', { ok: false, error: 'Pairing is not available on this server.' }); return; }
+    const outcome = mintPhonePairingLink();
+    if (!outcome.ok) { replyTo(ws, msg, 'pairing-link-minted', { ok: false, error: outcome.error }); return; }
+    replyTo(ws, msg, 'pairing-link-minted', { ok: true, url: outcome.url });
   }
 
   async function handleTelegramTest(msg: ClientMessageOf<'telegram-test'>, ws: ControlSocket): Promise<void> {
@@ -648,6 +650,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     'list-github-repos': handleListGithubRepos,
     'list-folders': handleListFolders,
     'telegram-test': handleTelegramTest,
+    'mint-pairing-link': handleMintPairingLink,
     'request-hooks-report': handleRequestHooksReport,
     'save-hook': handleSaveHook,
     'delete-hook': handleDeleteHook,
@@ -688,6 +691,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     'cancel-repository-clone': (_msg, requestId, message) => ({ type: 'repository-clones-result', requestId, error: message }),
     'list-folders': (_msg, requestId, message) => ({ type: 'folders-listed', requestId, folder: '', entries: [], error: message }),
     'list-github-repos': (_msg, requestId, message) => ({ type: 'github-repos-listed', requestId, source: 'none', repos: [], error: message }),
+    'mint-pairing-link': (_msg, requestId, message) => ({ type: 'pairing-link-minted', requestId, ok: false, error: message }),
     'telegram-test': (_msg, requestId, message) => ({ type: 'telegram-test-result', requestId, ok: false, error: message, telegramDelivery: null }),
     'request-hooks-report': (_msg, requestId, message) => ({ type: 'hooks-report', requestId, error: message }),
     'save-hook': (_msg, requestId, message) => ({ type: 'save-hook-result', requestId, ok: false, error: message }),

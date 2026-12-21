@@ -35,7 +35,7 @@ import { createRebaseOps } from './workspace/rebase-ops.ts';
 import { createProbeOps } from './workspace/probe-ops.ts';
 import { createIntegrationOps } from './workspace/integration-ops.ts';
 import { clock } from '../../shared/clock.ts';
-import { deleteLeftoverTrash, moveFolderToTrash, moveFolderToTrashSync } from '../trash-folder.ts';
+import { deleteLeftoverTrash, moveFolderToTrash, moveFolderToTrashSync, removeFolderTree } from '../trash-folder.ts';
 import { readDiskHeadroom } from '../disk-headroom.ts';
 import { diskShortNotice, isDiskShort } from '../core/disk-headroom-core.ts';
 import { addCowWorktree, warmCowTemplateFromWorktree } from './cow-worktree.ts';
@@ -530,7 +530,7 @@ function createGitWorkspace(opts: {
       ownership: { owner, projectPath, branch },
     });
     if (!add.ok) {
-      try { fs.rmSync(wtDir, { recursive: true, force: true }); } catch {}
+      await removeFolderTree(wtDir).catch(() => {});
       return { cwd: projectPath, isGit: false, error: add.err };
     }
 
@@ -741,7 +741,7 @@ function createGitWorkspace(opts: {
     if (!admission.admitted) return keptRemovalResult(admission.reason);
     await removeSharedLinks(cwd, shareList);
     const removed = await removeWorktreeEntry(runInProject(projectPath), cwd, discardWork ? ['--force', '--force'] : []);
-    if (discardWork && await directoryExists(cwd)) await fsp.rm(cwd, { recursive: true, force: true });
+    if (discardWork && await directoryExists(cwd)) await removeFolderTree(cwd);
     await pruneWorktreeEntries(runInProject(projectPath));
     await forgetRemovedPath(cwd);
     if (discardWork && !(await directoryExists(cwd))) return { ok: true, out: removed.out };

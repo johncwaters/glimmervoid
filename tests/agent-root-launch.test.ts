@@ -33,3 +33,15 @@ for (const [agent, skipFlag] of Object.entries(SKIP_FLAG_BY_AGENT)) {
     assert.equal(await doesLaunchSkipPermissions(), true);
   });
 }
+
+test('a saved session on an agent no pack provides spawns nothing and says the agent is not installed', async (context) => {
+  const launches: SpawnCall[] = [];
+  const session = new Session({ id: 'gone-agent', name: 'gone', path: process.cwd(), agent: 'gone-agent', ptySpawn: spawnCapture(launches) });
+  context.after(() => session.destroy());
+  const errors: string[] = [];
+  session.on('error', (error: Error) => errors.push(error.message));
+  await session.start();
+  assert.equal(launches.length, 0);
+  assert.equal(session.agentId, 'gone-agent');
+  assert.match(errors.join('\n'), /gone-agent is not installed/);
+});

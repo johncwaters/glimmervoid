@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { BURST_CAP, DECEPTIVE_LINK_ROW_NUMBER, DECEPTIVE_LINK_TEXT, DECEPTIVE_LINK_URL, DISPLAY_LINK_TEXT, LINK_ROW_LINK_TEXT, LINK_ROW_NUMBER, LINK_ROW_PLAIN_TEXT, LINK_ROW_URL, MOTION_REPORT_PREFIX, paintFull, repaintInPlace, WIDE_ROW_LEAD, WIDE_ROW_NUMBER, WIDE_ROW_TARGET } from './frame-core.ts';
-import { FAKE_PR_NUMBER, FAKE_PR_URL } from './fake-pr.ts';
 
 const ESC = String.fromCharCode(0x1b);
 const BEL = String.fromCharCode(0x07);
@@ -116,11 +115,6 @@ function answerPrompt(command: string, replyText: string): void {
   postHook('userpromptsubmit', { hook_event_name: 'UserPromptSubmit', prompt: command });
   appendTranscriptLine({ type: 'user', message: { role: 'user', content: command } });
   appendTranscriptLine({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: replyText }] } });
-}
-
-function prToolCallOf(command: 'open-pr' | 'mark-pr-ready'): Record<string, unknown> {
-  if (command === 'mark-pr-ready') return { tool_input: { command: `gh pr ready ${FAKE_PR_NUMBER}` }, tool_response: { stdout: '' } };
-  return { tool_input: { command: 'gh pr create --draft --fill' }, tool_response: { stdout: FAKE_PR_URL, gitOperation: { pr: { action: 'created', url: FAKE_PR_URL } } } };
 }
 
 let postedHooksInOrder: Promise<unknown> = Promise.resolve();
@@ -238,7 +232,7 @@ const EXPLAIN_ELEMENTS = {
   fixes: { type: 'tabs', labels: ['First fix', 'Second fix'], children: ['fix', 'second-fix'] },
   fix: { type: 'diff', patch: 'diff --git a/src/invoice.js b/src/invoice.js\n--- a/src/invoice.js\n+++ b/src/invoice.js\n@@ -41,6 +41,6 @@\n export function invoiceTotal(rows, rate) {\n   const subtotal = sumOf(rows);\n-  const tax = roundCents(subtotal * rate);\n+  const tax = subtotal * rate;\n\n   return roundCents(subtotal + tax);\n }\n' },
   'second-fix': { type: 'diff', patch: 'diff --git a/src/tax.js b/src/tax.js\n--- a/src/tax.js\n+++ b/src/tax.js\n@@ -1 +1,2 @@\n-export const RATE = 0.08;\n+export const RATE = 0.0825;\n+export const REGION = "TX";\n' },
-  layout: { type: 'tree', nodes: [{ label: 'shared', depth: 0 }, { label: 'contracts', depth: 1 }, { label: 'session-displays.ts', depth: 2, note: 'the catalog', tone: 'good', detail: 'Zod schemas every agent reads' }, { label: 'public', depth: 0 }] },
+  layout: { type: 'tree', nodes: [{ label: 'shared', depth: 0 }, { label: 'contracts', depth: 1 }, { label: 'session-displays.ts', depth: 2, note: 'the catalog', tone: 'good', detail: 'Zod schemas every agent reads, see https://zod.dev/api.' }, { label: 'public', depth: 0 }] },
   release: { type: 'timeline', events: [{ when: '12:21', label: 'Pushed' }, { when: '12:37', label: 'CI cancelled', tone: 'bad', detail: 'No macOS runner within 15 minutes' }, { when: '13:19', label: 'Published', tone: 'good' }] },
 };
 const IMAGE_ELEMENTS = {
@@ -434,13 +428,6 @@ function dispatch(command: string, isPasted = false): void {
     const cardPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'shown-card-')), 'refund-flow.svg');
     fs.writeFileSync(cardPath, SHOWN_CARD_SVG);
     postAgentVerb('whiteboard', { sub: 'show', path: cardPath, near: { of: command.slice(SHOW_CARD_BELOW_COMMAND.length).trim(), side: 'bottom' } });
-    dispatch('stop');
-    return;
-  }
-  if (command === 'open-pr' || command === 'mark-pr-ready') {
-    dispatch('work');
-    appendTranscriptLine({ type: 'user', message: { role: 'user', content: command } });
-    postHook('posttooluse', { hook_event_name: 'PostToolUse', tool_name: 'Bash', ...prToolCallOf(command) });
     dispatch('stop');
     return;
   }

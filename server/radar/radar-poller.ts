@@ -168,7 +168,6 @@ interface RadarPollerDependencies {
   trafficSpikeMinUsers?: number;
   trafficSpikeCooldownMinutes?: number;
   trafficSpikeBaselineDays?: number;
-  waitForTrafficRetry?: () => Promise<void>;
   releasePendingFix?: (fix: PendingFix) => Promise<void>;
 }
 
@@ -233,9 +232,9 @@ function createRadarPoller(deps: RadarPollerDependencies): RadarPoller {
   const trafficSpikeMinUsers = deps.trafficSpikeMinUsers ?? traffic.DEFAULT_TRAFFIC_SPIKE_MIN_USERS;
   const trafficSpikeCooldownMinutes = deps.trafficSpikeCooldownMinutes ?? traffic.DEFAULT_TRAFFIC_SPIKE_COOLDOWN_MINUTES;
   const trafficSpikeBaselineDays = deps.trafficSpikeBaselineDays ?? traffic.DEFAULT_TRAFFIC_BASELINE_DAYS;
-  const waitForTrafficRetry = deps.waitForTrafficRetry ?? (() => new Promise<void>((resolve) => {
+  const waitForTrafficRetry = () => new Promise<void>((resolve) => {
     setTimeoutFn(resolve, TRAFFIC_RETRY_DELAY_MS);
-  }));
+  });
 
   let state: PosthogState = {};
   const trails = new Map<string, InvestigationTrail>();

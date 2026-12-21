@@ -3,11 +3,11 @@
   "name": "pr-radar",
   "version": 1,
   "preview": "preview.webp",
-  "description": "A panel of the Reviews queue, your pull requests and the team reviews waiting on you, that opens a review session for a team pull request, plus a My PRs action that prints a review checklist from a script in the pack.",
+  "description": "A panel of your pull requests grouped by what needs you next, plus a My PRs action that prints a review checklist from a script in the pack.",
   "requires": { "programs": ["node"] },
   "ui": {
     "panels": [
-      { "id": "radar", "label": "PR radar", "entry": "panel/index.html", "icon": "icon.svg", "reads": ["reviews", "theme"], "acts": ["reviews"] }
+      { "id": "radar", "label": "PR radar", "entry": "panel/index.html", "icon": "icon.svg", "reads": ["reviews", "theme"] }
     ]
   },
   "prFlows": {

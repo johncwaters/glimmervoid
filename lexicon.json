@@ -3,7 +3,7 @@
   "concepts": [
     {
       "name": "session",
-      "definition": "One supervised agent process (Claude Code, Codex, Antigravity CLI, Kimi Code, Grok or a custom CLI) that glimmervoid spawns on a PTY in Focus or over ACP on stdio in Studio, keyed by a stable UUID and shown on the dashboard",
+      "definition": "One supervised agent process (Claude Code, Codex, Antigravity CLI or a pack agent CLI) that glimmervoid spawns on a PTY in Focus or over ACP on stdio in Studio, keyed by a stable UUID and shown on the dashboard",
       "aliases": [
         "agent session"
       ]
@@ -51,7 +51,7 @@
     },
     {
       "name": "agent adapter",
-      "definition": "The per-agent module (first-class: Claude Code, Codex, Antigravity CLI; best effort: Kimi Code, OpenCode, pi, Gemini CLI, Qwen Code, Copilot CLI, Grok, custom CLI) that tells glimmervoid how to spawn, resume and read the status of one agent kind"
+      "definition": "The per-agent module (built in: Claude Code, Codex, Antigravity CLI; best effort: a pack agent CLI) that tells glimmervoid how to spawn, resume and read the status of one agent kind"
     },
     {
       "name": "visions",
@@ -126,13 +126,6 @@
       "definition": "An operator choice to pass over a step Glimmervoid would otherwise take, as in skipping permission prompts or the skip-to-main link."
     },
     {
-      "name": "kimi code",
-      "definition": "Moonshot's Kimi Code CLI, one of the agent CLIs glimmervoid supervises through its kimi agent adapter",
-      "aliases": [
-        "kimi"
-      ]
-    },
-    {
       "name": "antigravity cli",
       "definition": "Google's Antigravity CLI (agy), one of the agent CLIs glimmervoid supervises through its antigravity agent adapter",
       "aliases": [
@@ -142,7 +135,7 @@
     },
     {
       "name": "question",
-      "definition": "An agent's request for the operator's answer (Claude Code AskUserQuestion, Codex request_user_input, Kimi Code AskUserQuestion), carried as the question kind of a session's ConversationApproval and putting the session in waiting until answered"
+      "definition": "An agent's request for the operator's answer (Claude Code AskUserQuestion, Codex request_user_input), carried as the question kind of a session's ConversationApproval and putting the session in waiting until answered"
     },
     {
       "name": "community question",
@@ -184,7 +177,7 @@
     },
     {
       "name": "trust",
-      "definition": "An agent CLI's own record that a folder may run its project config and tools without asking, such as Kimi Code's Trust this folder? dialog, which Glimmervoid pre-grants for the sessions it spawns"
+      "definition": "An agent CLI's own record that a folder may run its project config and tools without asking, such as Claude Code's folder trust prompt, which Glimmervoid pre-grants for the sessions it spawns"
     },
     {
       "name": "verdict",
@@ -223,18 +216,6 @@
       "definition": "A folder with a pack.json that adds PR flows, color themes or sandboxed HTML panels to Glimmervoid once the operator approves it in the Packs tab"
     },
     {
-      "name": "gemini cli",
-      "definition": "Google's Gemini CLI, an agent CLI glimmervoid supervises through its gemini agent adapter, with hook status from a generated GEMINI_CLI_HOME"
-    },
-    {
-      "name": "qwen code",
-      "definition": "Alibaba's Qwen Code CLI, an agent CLI glimmervoid supervises through its qwen agent adapter, with hook status from a generated QWEN_HOME"
-    },
-    {
-      "name": "copilot cli",
-      "definition": "GitHub's Copilot CLI, an agent CLI glimmervoid supervises through its copilot agent adapter, with hook status from a generated COPILOT_HOME"
-    },
-    {
       "name": "queued",
       "definition": "The Reviews group for a team review waiting its turn for the review lane, before an agent starts on it"
     },
@@ -248,7 +229,7 @@
     },
     {
       "name": "watcher",
-      "definition": "The always-on process that runs no sessions, dashboard or lane logic: it runs the probes the server sends it and nudges the server when one changes; it runs inside a doorman, the local one the server starts or one on its own box so the server can sleep",
+      "definition": "The process that runs no sessions, dashboard or lane logic: it runs the probes the server sends it and nudges the server when one changes; it runs inside the local doorman the server starts",
       "aliases": [
         "watch"
       ]
@@ -297,7 +278,7 @@
     },
     {
       "name": "home",
-      "definition": "A folder that holds an agent's or Glimmervoid's own state: the glimmervoid home (~/.glimmervoid), the per-agent homes Glimmervoid generates under its agent-homes folder (a Kimi Code, Codex, Gemini, Qwen or Copilot home), or the watcher home"
+      "definition": "A folder that holds an agent's or Glimmervoid's own state: the glimmervoid home (~/.glimmervoid), the per-agent homes Glimmervoid generates under its agent-homes folder (a Codex home), or the watcher home"
     },
     {
       "name": "action",
@@ -390,10 +371,8 @@
     },
     {
       "name": "agent",
-      "definition": "A coding agent CLI Glimmervoid supervises in a session (Claude Code, Codex, Antigravity CLI first-class; Kimi Code, OpenCode, pi, Gemini CLI, Qwen Code, Copilot CLI, Grok and custom CLIs best effort), read through its agent adapter",
-      "aliases": [
-        "opencode"
-      ]
+      "definition": "A coding agent CLI Glimmervoid supervises in a session (Claude Code, Codex, Antigravity CLI built in; pack agent CLIs best effort), read through its agent adapter",
+      "aliases": []
     },
     {
       "name": "status",
@@ -467,7 +446,7 @@
     },
     {
       "name": "remote",
-      "definition": "Remote access: the always-on remote listener (config remote), behind pairing, that lets a paired device or a doorman reach the server from another machine"
+      "definition": "Remote access: the always-on remote listener (config remote), behind pairing, that lets a paired device reach the server from another machine and takes the watcher's nudges"
     },
     {
       "name": "shown",
@@ -729,11 +708,7 @@
     },
     {
       "name": "app",
-      "definition": "The Glimmervoid GitHub App whose private key only the doorman holds; it mints read-only installation tokens scoped to a hosted tenant's repositories"
-    },
-    {
-      "name": "secret manager",
-      "definition": "Google Cloud Secret Manager, where the GitHub App private key lives; the doorman reads its current alias at runtime"
+      "definition": "The Glimmervoid GitHub App that Connect GitHub signs the operator in to, through GitHub's device flow"
     },
     {
       "name": "hint card",
@@ -795,10 +770,6 @@
       "definition": "A git checkout a session works in; the dashboard's Add a repository step clones one from GitHub or a pasted URL into a repository root, or adds a folder that holds checkouts"
     },
     {
-      "name": "cloud storage",
-      "definition": "Google Cloud Storage, where a hosted doorman's state bucket keeps its tenant table, awake ledgers and watcher files"
-    },
-    {
       "name": "tone",
       "definition": "Whether a notice under the dashboard header is an error (Failed red) or a warning (Needs Input amber); carried as tone on notice_shown telemetry"
     },
@@ -848,22 +819,11 @@
     },
     {
       "name": "doorman",
-      "definition": "The always-on process in front of each tenant's server, run as glimmervoid doorman: it forwards the tenant's dashboard traffic, wakes and stops its host, meters its awake hours and hosts its watcher. It holds a credential only when one of those jobs needs it while the server sleeps: the GitHub App key, the tenant's GitHub connection, each tenant's link secret, and the sealed probe credentials the server sends its watcher (a GitHub read token and a PostHog key). It is not a broker of secrets for sessions or lanes on an awake server, so vault reads, notification tokens and agent logins never move into it"
-    },
-    {
-      "name": "glimmervoid cloud",
-      "definition": "The hosted service that runs a Glimmervoid per paying account on its own VM behind the doorman, with sign-in and billing on the account page",
-      "aliases": [
-        "cloud"
-      ]
+      "definition": "The process beside the server, run as glimmervoid doorman and started by the server itself, that hosts its watcher and the operator's GitHub connection; it outlives server restarts and stops when its tenant table is deleted"
     },
     {
       "name": "board file",
       "definition": "A .glimmerboard file: one board with its media, written by whiteboard export so an operator on another machine opens it as a new board with whiteboard import"
-    },
-    {
-      "name": "managed version",
-      "definition": "A Glimmervoid whose release someone other than the operator installs and pins, declared by GLIMMERVOID_MANAGED_BY holding the manager's name; Settings > Updates names the manager and offers no update"
     },
     {
       "name": "register",
@@ -990,7 +950,7 @@
     },
     {
       "name": "tick",
-      "definition": "One beat of a recurring timer, such as the idle-stop tick or a poll; also to check a checkbox, as in ticking repositories to clone"
+      "definition": "One beat of a recurring timer, such as the idle-restart tick or a poll; also to check a checkbox, as in ticking repositories to clone"
     },
     {
       "name": "author",
@@ -1504,7 +1464,7 @@
     },
     {
       "name": "session sandbox",
-      "definition": "The OS sandbox (srt, bubblewrap) a hosted Linux box starts every session inside when sessionSandbox is on, keeping the Glimmervoid home, the vault and the box's credentials out of the agent's reach while the agent keeps its repos and logins"
+      "definition": "The OS sandbox (srt, bubblewrap) a Linux machine starts every session inside when sessionSandbox is on, keeping the Glimmervoid home, the vault and the machine's credentials out of the agent's reach while the agent keeps its repos and logins"
     },
     {
       "name": "recommended",
@@ -1516,10 +1476,6 @@
       "aliases": [
         "checked"
       ]
-    },
-    {
-      "name": "cold start",
-      "definition": "The doorman's wake of a cloud host whose zone refused to resume it: it stops the host and starts it fresh on the first machine type with room, keeping its disks and losing its memory"
     },
     {
       "name": "details",
@@ -1591,7 +1547,7 @@
     },
     {
       "name": "replay",
-      "definition": "Running recorded events again in order: a session's terminal replay buffer is re-sent on attach; the doorman replays a held request once its tenant wakes"
+      "definition": "Running recorded events again in order: a session's terminal replay buffer is re-sent on attach"
     },
     {
       "name": "jump",

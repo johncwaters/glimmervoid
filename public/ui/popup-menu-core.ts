@@ -1,7 +1,7 @@
 import { nextRovingIndex } from '../roving-keys-core.ts';
 
 export type MenuItemTone = 'neutral' | 'warning' | 'danger';
-export type MenuItemRole = 'menuitem' | 'menuitemcheckbox' | 'menuitemradio';
+type MenuItemRole = 'menuitem' | 'menuitemcheckbox' | 'menuitemradio';
 
 interface MenuItemDescriptorOptions {
   label: string;
@@ -19,17 +19,11 @@ interface MenuItemDescriptor {
   ariaChecked?: 'true' | 'false';
 }
 
-interface PopupMenuStateAttributes {
-  hidden: boolean;
-  dataState: 'open' | 'closed';
-  ariaExpanded: 'true' | 'false';
-}
-
 const TYPEAHEAD_RESET_MS = 500;
 
 export function menuItemDescriptor(options: MenuItemDescriptorOptions): MenuItemDescriptor {
-  const extraClassName = options.className?.trim() ?? '';
-  const className = extraClassName ? `popup-menu-item ${extraClassName}` : 'popup-menu-item';
+  const extraTokens = (options.className?.trim() ?? '').split(/\s+/).filter((token) => token && token !== 'popup-menu-item');
+  const className = extraTokens.length > 0 ? `popup-menu-item ${extraTokens.join(' ')}` : 'popup-menu-item';
   const role = options.role ?? 'menuitem';
   const tone = options.tone && options.tone !== 'neutral' ? options.tone : null;
   const descriptor: MenuItemDescriptor = {
@@ -44,33 +38,29 @@ export function menuItemDescriptor(options: MenuItemDescriptorOptions): MenuItem
   return descriptor;
 }
 
-export function popupMenuStateAttributes(isOpen: boolean): PopupMenuStateAttributes {
-  return {
-    hidden: !isOpen,
-    dataState: isOpen ? 'open' : 'closed',
-    ariaExpanded: isOpen ? 'true' : 'false',
-  };
-}
-
-export function isMenuArrowKey(key: string): boolean {
+function isMenuArrowKey(key: string): boolean {
   return key === 'ArrowDown' || key === 'ArrowUp';
 }
 
-export function isMenuJumpKey(key: string): boolean {
+function isMenuJumpKey(key: string): boolean {
   return key === 'Home' || key === 'End';
 }
 
-export function isTypeaheadKey(key: string, hasModifier: boolean): boolean {
+function isTypeaheadKey(key: string, hasModifier: boolean): boolean {
   if (hasModifier) return false;
   if (key.length !== 1) return false;
   return key.trim().length > 0;
+}
+
+export function hasShortcutModifier(event: { metaKey: boolean; altKey: boolean; ctrlKey: boolean }): boolean {
+  return event.metaKey || event.altKey || event.ctrlKey;
 }
 
 export function nextMenuItemIndex(key: string, currentIndex: number, count: number): number | null {
   return nextRovingIndex(key, currentIndex, count, 'vertical');
 }
 
-export function nextTypeaheadQuery(
+function nextTypeaheadQuery(
   previousQuery: string,
   key: string,
   elapsedMs: number,

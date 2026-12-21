@@ -60,6 +60,36 @@ export const BROWSER_NOTIFICATIONS: SettingsSection = {
       description: 'Notify this phone or computer when a session has waited five minutes for you, even with the dashboard closed.',
       control: 'toggle', keywords: ['phone', 'mobile', 'iphone', 'android', 'web push', 'alert'], defaultValue: false, ...BROWSER_NOW,
     },
+    {
+      id: 'next-attention-key', path: 'pref:nextAttentionKeyCode', title: 'Jump to the next session needing you',
+      legacyIds: [{ sectionId: 'browser-shortcuts', settingId: 'next-attention-key' }],
+      description: 'Key held with Cmd on a Mac, or Alt elsewhere, to jump to the next session that needs you.',
+      control: 'shortcut-key', keywords: ['shortcut', 'shortcuts', 'keyboard', 'hotkey', 'jump', 'next', 'attention'], defaultValue: 'KeyJ', ...BROWSER_NOW,
+    },
+  ],
+};
+
+export const BROWSER_CAMERA: SettingsSection = {
+  id: 'browser-camera',
+  level: 'browser',
+  title: 'Camera',
+  description: 'Hand signs and dictation through this browser.',
+  settings: [
+    {
+      id: 'camera-gestures', path: 'pref:cameraGesturesEnabled', title: 'Camera gestures',
+      description: 'Raise an open palm, then flick right for the next session needing you, up for a new session or left to close one, pinch to move through the session list, or make a fist to dictate. Thumb up means yes and thumb down means no. Video stays in this browser, and so does speech unless Dictation is set to Whisper. The hand icon under the session list turns this on and off.',
+      control: 'toggle', keywords: ['camera', 'hand', 'gesture', 'webcam', 'voice', 'dictation', 'speech', 'microphone'], defaultValue: false, ...BROWSER_NOW,
+    },
+    {
+      id: 'camera', path: 'pref:cameraId', title: 'Camera',
+      description: 'Camera that Camera gestures watches through. Cameras are listed here once the browser has let Glimmervoid use one, so turn Camera gestures on first. If the one you choose is not connected, the browser default is used.',
+      control: 'select', optionsFrom: 'cameras', presentation: 'select', keywords: ['camera', 'webcam', 'device', 'source', 'switch', 'gesture'], defaultValue: '', ...BROWSER_NOW,
+    },
+    {
+      id: 'camera-view', path: 'pref:cameraViewEnabled', title: 'Camera debug view',
+      description: 'While Camera gestures is on, show what the camera sees and which sign it reads.',
+      control: 'toggle', keywords: ['camera', 'debug', 'hand', 'gesture', 'webcam', 'log'], defaultValue: false, ...BROWSER_NOW,
+    },
   ],
 };
 
@@ -69,16 +99,5 @@ export const BROWSER_SHORTCUTS: SettingsSection = {
   title: 'Help',
   description: 'Keyboard shortcuts, and what each session status and pull request icon means.',
   legacyIds: ['shortcuts'],
-  settings: [
-    {
-      id: 'next-attention-key', path: 'pref:nextAttentionKeyCode', title: 'Jump to the next session needing you',
-      description: 'Key held with Cmd on a Mac, or Alt elsewhere, to jump to the next session that needs you.',
-      control: 'shortcut-key', keywords: ['shortcut', 'shortcuts', 'keyboard', 'hotkey', 'jump', 'next', 'attention'], defaultValue: 'KeyJ', ...BROWSER_NOW,
-    },
-    {
-      id: 'camera-gestures', path: 'pref:cameraGesturesEnabled', title: 'Camera gestures',
-      description: 'Hold up an open palm until the light fills, then point right for the next session needing you, pinch to move through the session list, or make a phone hand to dictate. Video and speech stay in this browser.',
-      control: 'toggle', keywords: ['camera', 'hand', 'gesture', 'webcam', 'voice', 'dictation', 'speech', 'microphone'], defaultValue: false, ...BROWSER_NOW,
-    },
-  ],
+  settings: [],
 };

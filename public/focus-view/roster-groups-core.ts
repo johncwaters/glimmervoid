@@ -16,7 +16,7 @@ interface GroupedRoster<Row> {
   groups: RosterGroup<Row>[];
 }
 
-export function basename(p: unknown): string {
+function basename(p: unknown): string {
   if (!p) return NO_PATH_KEY;
   const s = String(p).replace(/[/\\]+$/, '');
   const i = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
@@ -27,19 +27,15 @@ export function basename(p: unknown): string {
 function groupRoster<Row extends { id: string }>(
   orderedRows: readonly Row[] | null | undefined,
   pathOf: (row: Row) => unknown,
-  namedGroupOf: (row: Row) => { key: string; label: string; title: string } | null = () => null,
 ): GroupedRoster<Row> {
   const rows = Array.isArray(orderedRows) ? orderedRows : [];
   const byKey = new Map<string, RosterGroup<Row>>();
   for (const row of rows) {
-    const namedGroup = namedGroupOf(row);
     const raw = pathOf(row);
-    const key = namedGroup?.key ?? (raw ? String(raw) : NO_PATH_KEY);
+    const key = raw ? String(raw) : NO_PATH_KEY;
     let g = byKey.get(key);
     if (!g) {
-      g = namedGroup
-        ? { ...namedGroup, key, projectPath: null, rows: [] }
-        : { key, label: key === NO_PATH_KEY ? NO_PATH_KEY : basename(key), title: key, projectPath: key === NO_PATH_KEY ? null : key, rows: [] };
+      g = { key, label: key === NO_PATH_KEY ? NO_PATH_KEY : basename(key), title: key, projectPath: key === NO_PATH_KEY ? null : key, rows: [] };
       byKey.set(key, g);
     }
     g.rows.push(row);
@@ -54,7 +50,7 @@ function sortedRoster<Row>(groups: RosterGroup<Row>[]): GroupedRoster<Row> {
   return { flat: groups.length <= 1, order: groups.map((g) => g.key), groups };
 }
 
-export function withBoardProjects<Row>(roster: GroupedRoster<Row>, boardProjectKeys: Iterable<string>): GroupedRoster<Row> {
+function withBoardProjects<Row>(roster: GroupedRoster<Row>, boardProjectKeys: Iterable<string>): GroupedRoster<Row> {
   const presentKeys = new Set(roster.order);
   const missingKeys = [...new Set(boardProjectKeys)].filter((key) => !presentKeys.has(key));
   if (missingKeys.length === 0) return roster;
@@ -218,7 +214,6 @@ function boardsByProject<Board extends RailBoard>(boards: readonly Board[], spli
 interface SessionRosterInputs<Row extends { id: string }> {
   rowsInSavedOrder: readonly Row[];
   projectOf: (row: Row) => unknown;
-  namedGroupOf: (row: Row) => { key: string; label: string; title: string } | null;
   boardSplits: SplitBoardBySession;
   shellSplits: SplitBoardBySession;
 }
@@ -226,7 +221,7 @@ interface SessionRosterInputs<Row extends { id: string }> {
 export function sessionRosterOf<Row extends { id: string }>(inputs: SessionRosterInputs<Row>) {
   const attachedShellIds = new Set(Object.values(inputs.shellSplits));
   const order = inputs.rowsInSavedOrder.filter((row) => !attachedShellIds.has(row.id));
-  const sessionGroups = groupRoster(order, inputs.projectOf, inputs.namedGroupOf);
+  const sessionGroups = groupRoster(order, inputs.projectOf);
   const groupKeyBySessionId = new Map(sessionGroups.groups.flatMap((group) => group.rows.map((row) => [row.id, group.key] as const)));
   return { rowsInSavedOrder: inputs.rowsInSavedOrder, order, sessionGroups, groupKeyBySessionId, boardSplits: inputs.boardSplits, shellSplits: inputs.shellSplits };
 }

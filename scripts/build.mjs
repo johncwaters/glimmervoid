@@ -5,6 +5,7 @@ import { build } from 'vite';
 import { fetchFnox, hostTarget } from './fetch-fnox.ts';
 import { assertBinariesFitGlibcFloor } from './check-glibc-floor.ts';
 import { packJsonSchemaText } from '../shared/contracts/pack.ts';
+import { shippedProgramFileNames } from '../server/core/runtime-paths.ts';
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const distDir = path.join(repoRoot, 'dist');
@@ -12,6 +13,7 @@ const distDir = path.join(repoRoot, 'dist');
 const REQUIRED_OUTPUTS = [
   'client/index.html',
   'server/index.js',
+  'server/watch-worker.js',
   'server/whiteboard/board-store-worker.js',
   'server/whiteboard/layout-worker.js',
   'server/whiteboard/workbook-worker.js',
@@ -76,7 +78,7 @@ async function buildBinary() {
       },
     },
   });
-  const binaryName = process.platform === 'win32' ? 'glimmervoid.exe' : 'glimmervoid';
+  const [binaryName, , fnoxName] = shippedProgramFileNames(process.platform);
   const binaryOutputDirectory = path.resolve(repoRoot, optionValue('--binary-out') ?? 'dist-binary');
   const binaryPath = path.join(binaryOutputDirectory, binaryName);
   fs.rmSync(binaryPath, { force: true });
@@ -84,7 +86,7 @@ async function buildBinary() {
   const pkgTarget = `node${BINARY_NODE_MAJOR}-${pkgPlatform}-${process.arch}`;
   const binaryPkgConfigPath = path.join(repoRoot, 'pkg.binary.json');
   const packageManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
-  const binaryPkgConfig = { ...packageManifest, pkg: { ...packageManifest.pkg, ignore: binaryPackageIgnores(process.platform, process.arch) } };
+  const binaryPkgConfig = { ...packageManifest, pkg: { ...packageManifest.pkg, ignore: binaryPackageIgnores(process.platform, process.arch, process.argv.includes('--profiling')) } };
   fs.writeFileSync(binaryPkgConfigPath, `${JSON.stringify(binaryPkgConfig, null, 2)}\n`);
   try {
     await packageExecutable([
@@ -103,10 +105,9 @@ async function buildBinary() {
   }
   console.log(`build: standalone binary at ${path.relative(repoRoot, binaryPath)}`);
   await buildRelayBinary(packageExecutable, pkgTarget, binaryOutputDirectory);
-  const fnoxName = process.platform === 'win32' ? 'glimmervoid-fnox.exe' : 'glimmervoid-fnox';
   await fetchFnox({ target: hostTarget(), outputPath: path.join(binaryOutputDirectory, fnoxName) });
   if (process.platform !== 'linux') return;
-  const builtBinaryPaths = [binaryName, 'glimmervoid-relay', fnoxName].map((fileName) => path.join(binaryOutputDirectory, fileName));
+  const builtBinaryPaths = shippedProgramFileNames(process.platform).map((fileName) => path.join(binaryOutputDirectory, fileName));
   try {
     assertBinariesFitGlibcFloor({ repoRoot, builtBinaryPaths });
   } catch (error) {
@@ -119,7 +120,7 @@ function asLiteralGlob(text) {
   return text.replace(/[()[\]{}*?!+@|]/g, (globCharacter) => `[${globCharacter}]`);
 }
 
-function binaryPackageIgnores(platform, arch) {
+function binaryPackageIgnores(platform, arch, shouldIncludeProfiler) {
   const target = `${platform}-${arch}`;
   const otherArchitectures = `!(${arch})`;
   const windowsHelperArchitectures = platform === 'win32' ? otherArchitectures : '*';
@@ -130,6 +131,7 @@ function binaryPackageIgnores(platform, arch) {
     '**/*.d.{ts,mts,cts}',
     `@img/sharp-!(${target}|libvips-${target})/**`,
     `node-pty/prebuilds/!(${target})/**`,
+    ...(shouldIncludeProfiler ? [`@datadog/pprof/prebuilds/!(${target})/**`] : ['@pyroscope/**', '@datadog/pprof/**', 'pprof-format/**']),
     ...(platform === 'win32' ? [] : ['node-pty/third_party/**']),
     `@anthropic-ai/sandbox-runtime/vendor/srt-win/${windowsHelperArchitectures}/**`,
     `@anthropic-ai/sandbox-runtime/vendor/seccomp/${seccompArchitectures}/**`,
@@ -160,7 +162,7 @@ async function buildRelayBinary(packageExecutable, pkgTarget, binaryOutputDirect
   });
   const relayPkgConfigPath = path.join(relayBundleDirectory, 'pkg.json');
   fs.writeFileSync(relayPkgConfigPath, `${JSON.stringify({ name: 'glimmervoid-relay', pkg: { scripts: ['**/*.mjs'] } }, null, 2)}\n`);
-  const relayName = process.platform === 'win32' ? 'glimmervoid-relay.exe' : 'glimmervoid-relay';
+  const [, relayName] = shippedProgramFileNames(process.platform);
   const relayBinaryPath = path.join(binaryOutputDirectory, relayName);
   fs.rmSync(relayBinaryPath, { force: true });
   await packageExecutable([
@@ -242,6 +244,9 @@ if (missing.length > 0) fail(`missing from dist/: ${missing.join(', ')}`);
 
 const declaredBin = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')).bin;
 const declaredBins = typeof declaredBin === 'string' ? [declaredBin] : Object.values(declaredBin ?? {});
+const declaredProgramNames = Object.keys(declaredBin ?? {}).toSorted();
+const shippedProgramNames = shippedProgramFileNames('linux').toSorted();
+if (declaredProgramNames.join() !== shippedProgramNames.join()) fail(`package.json bin names ${declaredProgramNames.join(', ')} but server/core/runtime-paths.ts ships ${shippedProgramNames.join(', ')}; the Windows update sets aside and the glibc check covers only the second list`);
 const builtBins = declaredBins.filter((relativePath) => fs.existsSync(path.join(repoRoot, relativePath)));
 for (const relativePath of builtBins) fs.chmodSync(path.join(repoRoot, relativePath), 0o755);
 

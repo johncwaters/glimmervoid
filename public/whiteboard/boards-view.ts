@@ -1,26 +1,20 @@
 import './whiteboard.css';
-import type { Board, BoardReview, BoardSummary, BoxMedia, DialValue, Element, Frame, LinkStateOfBox, Op, OperatorOp, WorthALookPath } from '#shared/contracts/whiteboard.ts';
-import { refPathOf, refsOfElement } from '#shared/whiteboard-anchor-core.ts';
+import type { Board, BoardReview, BoardSummary, BoxMedia, DialValue, Element, Frame, LinkStateOfBox, Op, OperatorOp } from '#shared/contracts/whiteboard.ts';
+import { refPathOf } from '#shared/whiteboard-anchor-core.ts';
 import { ElementInput } from '#shared/contracts/whiteboard.ts';
 import { noteBoxTextOf } from '#shared/contracts/whiteboard-ops-core.ts';
 import { SHAPE_TRAITS } from '#shared/whiteboard-shapes.ts';
 import { BoardPageArrow, BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_TUNED_QUERY, BoardPageContentWidth, BOARD_PAGE_ZOOMED_MESSAGE, BoardPageGesture, BOARD_MEDIA_EXTENSION_BY_MIME, BOARD_MEDIA_MAX_EDGE_PX, boardMediaNamedPath, boardMediaSavedName, BOARD_PAGE_SAVED_NAME_QUERY, boardPagePath, dialValuesOfBox, BOARD_LINK_PATH_MAX_LENGTH, WHITEBOARD_LIMITS } from '#shared/contracts/whiteboard.ts';
 import { COMPACT_FLOORED_AGO, elapsedText } from '#shared/display-text.ts';
-import { createActionStatus } from '../action-status.ts';
-import { el, isRealInputOwningKey, markAsNotCredential } from '../dom-helpers.ts';
-import { textInput } from '../ui/text-input.ts';
-import { createSandboxedFrame } from '../sandboxed-frame.ts';
+import type { ActionStatusTone } from '../action-status.ts';
+import { isRealInputOwningKey } from '../dom-helpers.ts';
+import { createSandboxedFrame } from '../SandboxedFrame.tsx';
 import { SHEET_WIDTH_HANDLE_PX, sheetWidthHandle, wireSheetWidth } from '../sheet-width.ts';
-import { button, menuButton } from '../ui/button.ts';
 import { createDeckFrame, forwardDeckKey } from './deck-frame.ts';
-import { emptyState } from '../ui/empty-state.ts';
-import { field } from '../ui/field.ts';
-import { createPressable, labelIconPressable } from '../ui/pressable.ts';
-import { buildMenuItem, popupMenu } from '../ui/popup-menu.ts';
 import { findSessionUi, sessionName } from '../session-card/card-registry.ts';
-import { buildDialogShell, isModalOpen, openConfirmDialog } from '../session-card/modal.ts';
+import { openConfirmDialog } from '../session-card/modal.ts';
+import { isModalOpen } from '../ui/modal-state.ts';
 import { onSessionTick } from '../session-card/session-tick.ts';
-import { CLOSE_ICON_PATH, createLineIcon, UNDO_ICON_PATH } from '../svg-dom.ts';
 import type { ViewModule, ViewRefreshReason } from '../view-registry-core.ts';
 import { createBoardEditor, newElementId, NUDGE_DIRECTION_BY_KEY, stacksByTopBoxIdOf } from './board-edit.ts';
 import { nextWiredBoxId } from './media-walk-core.ts';
@@ -30,24 +24,28 @@ import type { DiffBefore, WhiteboardPatch } from '#shared/contracts/control/whit
 import type { Rect } from '#shared/whiteboard-layout-core.ts';
 import { rectAround } from './board-snap-core.ts';
 import type { UndoDirection, UndoHistory } from '#shared/contracts/whiteboard-undo-core.ts';
-import { createBoardInspector } from './board-inspect.ts';
-import { createBoardContextMenu } from './board-context-menu.ts';
-import type { BoardContextMenu, ContextMenuGroup } from './board-context-menu.ts';
+import { createBoardInspector } from './BoardInspector.tsx';
+import { createBoardContextMenu } from './BoardContextMenu.tsx';
+import type { BoardContextMenu, ContextMenuGroup } from './BoardContextMenu.tsx';
 import { SHORTCUT_PLATFORM } from '../shortcuts.ts';
-import type { BoardInspector } from './board-inspect.ts';
+import type { BoardInspector } from './BoardInspector.tsx';
 import { createBoardRenderer } from './board-gl-renderer.ts';
 import type { BoardRenderer, Camera } from './board-gl-renderer.ts';
 import { agentChangeSentence, dismissAgentChange, latestAgentChangeOf, onTilesChanged, resendTilesView, ringAgentChange, ringedAgentBoxIdsOf, showTilesFor, tiledBoardOf } from './board-tile-store.ts';
 import { followBoardSessionFeed } from './board-session-feed.ts';
 import { createBoardMediaLayer, fetchBoardDocText, fetchBoardSheetText, tunePageOnLoad } from './board-media-layer.ts';
-import type { BoardMediaLayer } from './board-media-layer.ts';
 import { applyPageGesture, attachMediaZoom } from './media-zoom.ts';
 import { disposeMediaViewerIslands, mountMediaViewerHeader } from './MediaViewerHeader.tsx';
+import { mountBoardHostView } from './view/BoardHostView.tsx';
+import type { MountedBoardHostView } from './view/BoardHostView.tsx';
+import { createImageViewerStage, createPaneViewerPanel, createViewerImage, createViewerVideo, triggerBoardDownload } from './view/BoardMediaViewer.tsx';
+import { openBoardTextDialog } from './view/BoardTextDialog.tsx';
+import type { BoardStatusDisplay } from './view/BoardTopChrome.tsx';
 import type { MediaZoomControl } from './media-zoom.ts';
 import { MAX_MEDIA_SCALE } from './media-zoom-core.ts';
 import { applyDocsToOpenEditor, openDocEditorOn } from '../doc-editor/doc-editor.ts';
-import { openSheetEditor } from './sheet-editor.ts';
-import type { SheetSaveOutcome } from './sheet-editor.ts';
+import { openSheetEditor } from './SheetEditor.tsx';
+import type { SheetSaveOutcome } from './SheetEditor.tsx';
 import type { DocSource } from '../doc-editor/doc-editor.ts';
 import {
   boardSummariesOf, boardsConnectedTo, createBoard, deleteBoard, disconnectSessionFromBoard, onBoardChanged, onBoardListChanged, openFileInReview, requestBoardReview, requestBoardSlides, saveLinkedBoardDoc, onBoardFocusRequested, sendBoardOps, takeBoardFocusFor, takeOpenBoardRequest, uploadBoardMedia,
@@ -55,10 +53,8 @@ import {
 import { clock } from '#shared/clock.ts';
 import { getPhoneSessionId } from '../phone/phone-shell-gate.ts';
 
-const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const EMPTY_TEXT = 'No boards yet. Make one here, or have an agent run glimmervoid whiteboard new <title>.';
 const PICK_TEXT = 'Pick a board above.';
-const TITLE_RENAME_CLASS = 'wb-board-title-rename';
 const STACKED_MEDIA_OFFSET_PX = 32;
 const BOARD_DOC_CONFLICT_TEXT = 'This document changed on the board since you opened it. Reload to see that version.';
 const BOARD_DOC_GONE_TEXT = 'This document is no longer on the board, so it cannot be saved.';
@@ -66,7 +62,6 @@ const BOARD_DOC_UNREAD_TEXT = 'This document could not be read from the board.';
 const BOARD_DOC_NOT_MARKDOWN_TEXT = 'Not saved: this text starts like a picture or an HTML page, so the board would not keep it as a document.';
 const BOARD_MEDIA_FILE_TYPES = new Set(['video/mp4', 'video/webm', 'text/html']);
 const BOARD_MEDIA_FILE_NAME_RE = /\.(png|jpe?g|gif|webp|svg|mp4|webm|html?)$/i;
-const FIT_ICON_PATH = 'M2.5 6V2.5H6 M10 2.5h3.5V6 M13.5 10v3.5H10 M6 13.5H2.5V10';
 const TOO_BIG_TO_UNDO_TEXT = 'Saved, but that change is too big to undo.';
 const CLIPBOARD_NOTICE_TEXT = {
   cut: 'Pasted, but the text ran past what a box holds, so the rest was left out.',
@@ -80,42 +75,6 @@ const TOOL_HINTS: Readonly<Record<BoardTool, string | null>> = {
   pen: 'Drag on the board to draw. Esc to stop drawing.',
   eraser: 'Drag across elements to erase them. Esc to stop.',
 };
-
-interface TextDialogOptions {
-  title: string;
-  label: string;
-  placeholder: string;
-  maxLength: number;
-  confirmLabel: string;
-  initialValue?: string;
-  message?: string;
-  onSubmit: (value: string) => Promise<string | null>;
-}
-
-interface BoardsViewParts {
-  boardIsland: HTMLElement;
-  boardMenu: ReturnType<typeof buildBoardMenu>;
-  boardTitle: HTMLButtonElement;
-  boardMeta: HTMLElement;
-  boardLink: HTMLButtonElement;
-  host: HTMLElement;
-  chrome: HTMLElement;
-  canvas: HTMLElement;
-  empty: HTMLElement;
-  emptyText: HTMLElement;
-  agentIsland: HTMLElement;
-  agentChangeIsland: HTMLElement;
-  agentChangeText: HTMLElement;
-  queuedForSession: HTMLElement;
-  pairedDisconnect: HTMLElement;
-  buttons: Record<'fit' | 'undo', HTMLButtonElement>;
-  viewIsland: HTMLElement;
-  toolHint: HTMLElement;
-  emptyBoardHint: HTMLElement;
-  mediaLayer: BoardMediaLayer;
-  viewport: HTMLElement;
-  world: HTMLElement;
-}
 
 type GuestFirstView = { isReady: false } | { isReady: true; camera: Camera | null };
 
@@ -140,7 +99,7 @@ interface ClickOpenedStack {
   phase: 'opening' | 'left while opening' | 'open' | 'left while unseen';
 }
 const clickOpenedStacksByFrameId = new Map<string, ClickOpenedStack>();
-let parts: BoardsViewParts | null = null;
+let parts: MountedBoardHostView | null = null;
 let renderer: BoardRenderer | null = null;
 let editor: BoardEditor | null = null;
 let contextMenu: BoardContextMenu | null = null;
@@ -155,47 +114,21 @@ let openDocBox: { boardId: string; box: Extract<Element, { kind: 'box' }> } | nu
 type RecordedSend = { ok: true; isUndoable: boolean; version: number | null } | { ok: false; error: string };
 type SentOps = { isSent: boolean; version: number | null };
 
-const status = createActionStatus('action-status wb-status');
+let latestStatus: BoardStatusDisplay = { tone: null, text: '' };
+const status = {
+  show: (tone: ActionStatusTone, text: string): void => {
+    latestStatus = { tone, text };
+    parts?.update({ status: latestStatus });
+  },
+  clear: (): void => {
+    if (latestStatus.tone === null && latestStatus.text === '') return;
+    latestStatus = { tone: null, text: '' };
+    parts?.update({ status: latestStatus });
+  },
+};
 type UndoEntry = { ops: OperatorOp[]; expected: DiffBefore };
 const historyByBoardId = new Map<string, UndoHistory<UndoEntry>>();
 let historyQueue: Promise<unknown> = Promise.resolve();
-
-function openTextDialog(options: TextDialogOptions): void {
-  const { dialog, close, actions, btnCancel } = buildDialogShell({ title: options.title });
-  const input = textInput({ placeholder: options.placeholder, value: options.initialValue ?? '' });
-  input.maxLength = options.maxLength;
-  const inputField = field({ label: options.label, control: input });
-  const btnConfirm = button({ variant: 'primary', label: options.confirmLabel, action: 'confirm-board-dialog' });
-  actions.append(btnConfirm);
-  if (options.message) dialog.append(el('p', 'dialog-message', options.message));
-  dialog.append(inputField.element, actions);
-
-  async function submit(): Promise<void> {
-    if (btnConfirm.disabled) return;
-    const value = input.value.trim();
-    if (!value) {
-      inputField.setError(`${options.label} is empty.`);
-      return;
-    }
-    btnConfirm.disabled = true;
-    const error = await options.onSubmit(value);
-    btnConfirm.disabled = false;
-    if (error) {
-      inputField.setError(error);
-      return;
-    }
-    close();
-  }
-
-  btnCancel.addEventListener('click', close);
-  btnConfirm.addEventListener('click', () => void submit());
-  input.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    void submit();
-  });
-  requestAnimationFrame(() => input.focus());
-}
 
 function heldBoardOf(boardId: string): Board | null {
   return tiledBoardOf(boardId)?.board ?? null;
@@ -229,14 +162,28 @@ function commandChord(key: string): string {
   return `${SHORTCUT_PLATFORM === 'mac' ? 'Cmd' : 'Ctrl'}+${key}`;
 }
 
-async function copySelectionToClipboard(copiedTextOf: () => string | null | undefined, chordKey: string): Promise<void> {
+async function copySelectionToClipboard(copiedTextOf: () => string | null | undefined, chordKey: string): Promise<boolean> {
   if (!navigator.clipboard?.writeText) {
     status.show('error', `This page cannot reach the clipboard here. Press ${commandChord(chordKey)} on the board instead.`);
-    return;
+    return false;
   }
   const copiedText = copiedTextOf();
-  if (!copiedText) return;
-  await navigator.clipboard.writeText(copiedText).catch(() => status.show('error', 'Could not copy: the browser refused the clipboard.'));
+  if (!copiedText) return false;
+  return navigator.clipboard.writeText(copiedText).then(() => true, () => {
+    status.show('error', 'Could not copy: the browser refused the clipboard.');
+    return false;
+  });
+}
+
+async function cutSelectionToClipboard(activeEditor: BoardEditor): Promise<void> {
+  const copiedText = activeEditor.copySelection();
+  const isCopied = await copySelectionToClipboard(() => copiedText, 'X');
+  if (!isCopied) return;
+  if (activeEditor.copySelection() !== copiedText) {
+    status.show('error', 'Copied, not cut: the selection changed.');
+    return;
+  }
+  activeEditor.cutSelection();
 }
 
 async function pasteFromClipboard(): Promise<void> {
@@ -252,7 +199,7 @@ function selectionMenuGroups(activeEditor: BoardEditor): ContextMenuGroup[] {
   const selectedBoxCount = selectedElementsOfKind('box').length;
   return [
     [
-      { label: 'Cut', shortcut: commandChord('X'), run: () => void copySelectionToClipboard(() => activeEditor.cutSelection(), 'X') },
+      { label: 'Cut', shortcut: commandChord('X'), run: () => void cutSelectionToClipboard(activeEditor) },
       { label: 'Copy', shortcut: commandChord('C'), run: () => void copySelectionToClipboard(() => activeEditor.copySelection(), 'C') },
       { label: 'Paste', shortcut: commandChord('V'), run: () => void pasteFromClipboard() },
       { label: 'Duplicate', shortcut: commandChord('D'), run: () => activeEditor.duplicateSelection() },
@@ -376,8 +323,8 @@ function selectedElementsOfKind<Kind extends Element['kind']>(kind: Kind): Extra
 
 function paintToolbar(): void {
   if (!parts) return;
-  const board = selectedBoard();
-  for (const button of [parts.buttons.fit, parts.buttons.undo]) button.disabled = !board;
+  const isDisabled = !selectedBoard();
+  if (parts.readState().isToolbarDisabled !== isDisabled) parts.update({ isToolbarDisabled: isDisabled });
   inspector?.paint(editor?.selectedIds() ?? new Set());
 }
 
@@ -390,116 +337,75 @@ function paintList(): void {
   paintHead();
 }
 
-function isRenamingTitle(): boolean {
-  return Boolean(parts?.boardIsland.querySelector(`.${TITLE_RENAME_CLASS}`));
+let activeRename: { boardId: string; initialTitle: string } | null = null;
+
+function cancelTitleRename(): void {
+  if (activeRename === null) return;
+  activeRename = null;
+  if (parts?.readState().isRenaming) parts.update({ isRenaming: false });
 }
 
 function startTitleRename(): void {
   const summary = selectedSummary();
-  if (!parts || !summary || isRenamingTitle()) return;
-  const { boardTitle } = parts;
-  const input = markAsNotCredential(el('input', TITLE_RENAME_CLASS));
-  input.type = 'text';
-  input.value = summary.title;
-  input.maxLength = WHITEBOARD_LIMITS.title;
-  input.setAttribute('aria-label', 'Board title');
-  boardTitle.replaceWith(input);
-  input.focus();
-  input.select();
-  let isFinished = false;
-
-  function finish(shouldSave: boolean): void {
-    if (isFinished || !summary) return;
-    isFinished = true;
-    const newTitle = input.value.trim();
-    input.replaceWith(boardTitle);
-    paintHead();
-    if (shouldSave && newTitle && newTitle !== summary.title) void sendOps([{ op: 'board', title: newTitle }]);
-  }
-
-  input.addEventListener('blur', () => finish(true));
-  input.addEventListener('keydown', (event) => {
-    event.stopPropagation();
-    if (event.key !== 'Enter' && event.key !== 'Escape') return;
-    event.preventDefault();
-    finish(event.key === 'Enter');
-  });
+  if (!parts || !summary || activeRename !== null) return;
+  activeRename = { boardId: summary.id, initialTitle: summary.title };
+  parts.update({ isRenaming: true });
 }
 
-function buildBoardMenu(onBoardSettings: () => void) {
-  const menuRoot = el('div', 'session-overflow wb-board-menu');
-  const menu = el('div', 'popup-menu session-overflow-menu');
-  menu.setAttribute('role', 'menu');
-  menu.setAttribute('aria-label', 'Board menu');
-  const trigger = menuButton({ label: 'Board actions', action: 'open-board-menu' });
-  const actionItem = (label: string, onChoose: () => void, tone?: 'danger') => {
-    const item = buildMenuItem(label, 'visible', { tone });
-    item.addEventListener('click', onChoose);
-    return item;
-  };
-  const boardSettingsItem = actionItem('Board settings', onBoardSettings);
-  const unlinkItem = actionItem('Unlink folder', unlinkBoardFolder);
-  const actionItems = [
-    actionItem('New board', newBoardFromDialog),
-    actionItem('Present', () => void presentBoard()),
-    actionItem('Link to folder', linkBoardFromDialog),
-    unlinkItem,
-    boardSettingsItem,
-    actionItem('Delete board', confirmDeleteBoard, 'danger'),
-  ];
-  menuRoot.append(trigger, menu);
-  popupMenu({
-    trigger,
-    menu,
-    onOpen: () => {
-      boardSettingsItem.classList.toggle('visible', !isPhoneLayout());
-      unlinkItem.classList.toggle('visible', Boolean(selectedSummary()?.link));
-    },
-  });
-  menu.append(...actionItems);
-  return { menuRoot, trigger };
+function finishTitleRename(shouldSave: boolean, newTitle: string): void {
+  const started = activeRename;
+  if (!parts || started === null) return;
+  activeRename = null;
+  if (parts.readState().isRenaming) parts.update({ isRenaming: false });
+  paintHead();
+  if (!shouldSave || selectedBoardId !== started.boardId) return;
+  if (!newTitle || newTitle === started.initialTitle) return;
+  void sendOps([{ op: 'board', title: newTitle }]);
 }
-
-
-
 
 function paintHead(): void {
   if (!parts) return;
   const summary = selectedSummary();
+  if (!summary || (activeRename !== null && activeRename.boardId !== summary.id)) cancelTitleRename();
   const hasBoards = boardSummariesOf().length > 0;
-  parts.canvas.hidden = !summary && !guest;
-  parts.empty.hidden = Boolean(summary) || Boolean(guest);
-  parts.emptyText.textContent = hasBoards ? PICK_TEXT : EMPTY_TEXT;
-  if (!summary) return;
-  parts.boardTitle.textContent = summary.title;
-  parts.boardMeta.dataset.boardVersion = String(summary.version);
-  paintBoardEditedAge();
-  paintBoardLink(summary);
+  const nextCanvasHidden = !summary && !guest;
+  const nextEmptyHidden = Boolean(summary) || Boolean(guest);
+  const nextEmptyText = hasBoards ? PICK_TEXT : EMPTY_TEXT;
+  if (!summary) {
+    parts.update({
+      isCanvasHidden: nextCanvasHidden,
+      isEmptyHidden: nextEmptyHidden,
+      emptyText: nextEmptyText,
+    });
+    return;
+  }
+  const editedAge = editedAgeTextOf(summary);
+  const link = summary.link ? { path: summary.link.path, text: summary.link.text, state: summary.link.state } : null;
+  parts.update({
+    isCanvasHidden: nextCanvasHidden,
+    isEmptyHidden: nextEmptyHidden,
+    emptyText: nextEmptyText,
+    title: summary.title,
+    boardVersion: String(summary.version),
+    editedAge,
+    link,
+  });
   paintToolbar();
   paintPairedSession();
 }
 
 const EDITED_JUST_NOW_BELOW_SECONDS = 60;
 
-function paintBoardLink(summary: BoardSummary): void {
-  if (!parts) return;
-  const { boardLink } = parts;
-  boardLink.hidden = summary.link === null;
-  if (summary.link === null) {
-    delete boardLink.dataset.linkState;
-    return;
-  }
-  const linkText = `${summary.link.path}: ${summary.link.text}`;
-  boardLink.dataset.linkState = summary.link.state;
-  if (boardLink.textContent !== linkText) boardLink.textContent = linkText;
+function editedAgeTextOf(summary: BoardSummary): string {
+  return `edited ${elapsedText(clock.nowMs() - summary.updatedAt, { ...COMPACT_FLOORED_AGO, justNowBelowSeconds: EDITED_JUST_NOW_BELOW_SECONDS })}`;
 }
 
 function paintBoardEditedAge(): void {
   if (!parts) return;
   const summary = selectedSummary();
   if (!summary) return;
-  const editedText = `edited ${elapsedText(clock.nowMs() - summary.updatedAt, { ...COMPACT_FLOORED_AGO, justNowBelowSeconds: EDITED_JUST_NOW_BELOW_SECONDS })}`;
-  if (parts.boardMeta.textContent !== editedText) parts.boardMeta.textContent = editedText;
+  const editedText = editedAgeTextOf(summary);
+  if (parts.readState().editedAge !== editedText) parts.update({ editedAge: editedText });
 }
 
 function confirmDisconnectSession(boardId: string, sessionId: string): void {
@@ -517,14 +423,6 @@ function confirmDisconnectSession(boardId: string, sessionId: string): void {
   });
 }
 
-function disconnectControl(sessionName: string, onChoose: () => void): HTMLElement {
-  const disconnect = createPressable('wb-presence-disconnect');
-  disconnect.setAttribute('aria-label', `Disconnect ${sessionName}`);
-  disconnect.append(createLineIcon(CLOSE_ICON_PATH));
-  disconnect.addEventListener('click', onChoose);
-  return disconnect;
-}
-
 function disconnectPairedSession(): void {
   const summary = selectedSummary();
   if (!summary || !pairedSessionId) return;
@@ -539,20 +437,31 @@ function queuedForSessionText(summary: BoardSummary | null, sessionId: string): 
   return `${queuedCount} board ${queuedCount === 1 ? 'edit' : 'edits'} queued for ${name}`;
 }
 
-function paintAgentIslandVisibility(): void {
-  if (!parts) return;
-  parts.agentIsland.hidden = !pairedSessionId || !parts.agentChangeIsland.hidden;
-}
-
 function paintPairedSession(): void {
   if (!parts) return;
   const summary = selectedSummary();
-  paintAgentIslandVisibility();
-  if (!pairedSessionId) return;
-  parts.agentIsland.toggleAttribute('data-idle', !hasNewsForPairedSession(summary, pairedSessionId));
-  parts.queuedForSession.textContent = queuedForSessionText(summary, pairedSessionId);
-  parts.pairedDisconnect.hidden = !summary?.connectedSessionIds.includes(pairedSessionId);
-  parts.pairedDisconnect.setAttribute('aria-label', `Disconnect ${sessionLabel(pairedSessionId)}`);
+  const current = parts.readState();
+  const isShown = Boolean(pairedSessionId) && !current.agentChange.isShown;
+  if (!pairedSessionId) {
+    if (current.pairedSession.isShown !== isShown) parts.update({ pairedSession: { ...current.pairedSession, isShown } });
+    return;
+  }
+  const nextPaired = {
+    isShown,
+    isIdle: !hasNewsForPairedSession(summary, pairedSessionId),
+    text: queuedForSessionText(summary, pairedSessionId),
+    isDisconnectShown: Boolean(summary?.connectedSessionIds.includes(pairedSessionId)),
+    disconnectLabel: `Disconnect ${sessionLabel(pairedSessionId)}`,
+  };
+  const prev = current.pairedSession;
+  if (
+    prev.isShown === nextPaired.isShown
+    && prev.isIdle === nextPaired.isIdle
+    && prev.text === nextPaired.text
+    && prev.isDisconnectShown === nextPaired.isDisconnectShown
+    && prev.disconnectLabel === nextPaired.disconnectLabel
+  ) return;
+  parts.update({ pairedSession: nextPaired });
 }
 
 function hasNewsForPairedSession(summary: BoardSummary | null, sessionId: string): boolean {
@@ -569,18 +478,6 @@ function linkStateOf(boardId: string, boxId: string): LinkStateOfBox | null {
   return shownReview.review.linkStates.find((linkState) => linkState.boxId === boxId) ?? null;
 }
 
-function worthALookReasonOf(ref: string): string | null {
-  const refPath = refPathOf(ref);
-  return shownReviewOf(selectedBoard())?.worthALook.find((worth) => worth.path === refPath)?.reason ?? null;
-}
-
-function worthALookIdsOf(board: Board, worthALook: readonly WorthALookPath[]): Set<string> {
-  const worthALookPaths = new Set(worthALook.map((worth) => worth.path));
-  return new Set([...board.elements.values()]
-    .filter((element) => refsOfElement(element).some((ref) => worthALookPaths.has(refPathOf(ref) ?? '')))
-    .map((element) => element.id));
-}
-
 function openRefInReview(ref: string): void {
   const codeSessionId = selectedBoard()?.codeSessionId;
   const openPath = refPathOf(ref);
@@ -593,7 +490,6 @@ function paintReview(): void {
   const board = selectedBoard();
   const review = shownReviewOf(board);
   renderer.setReviewMarks({
-    worthALookIds: board && review ? worthALookIdsOf(board, review.worthALook) : new Set(),
     flaggedStepIds: new Set(review?.flaggedStepIds ?? []),
     agentChangedIds: new Set([...(selectedBoardId ? ringedAgentBoxIdsOf(selectedBoardId) : []), ...(guest?.markedBoxIds() ?? [])]),
   });
@@ -624,10 +520,19 @@ function requestReviewOf(board: Board): void {
 function paintAgentChange(): void {
   if (!parts) return;
   const change = selectedBoardId ? latestAgentChangeOf(selectedBoardId) : null;
-  parts.agentChangeIsland.hidden = !change;
-  paintAgentIslandVisibility();
-  if (!change) return;
-  parts.agentChangeText.textContent = agentChangeSentence(change);
+  const nextShown = Boolean(change);
+  const nextText = change ? agentChangeSentence(change) : '';
+  const current = parts.readState();
+  const nextPairedShown = Boolean(pairedSessionId) && !nextShown;
+  if (
+    current.agentChange.isShown === nextShown
+    && current.agentChange.text === nextText
+    && current.pairedSession.isShown === nextPairedShown
+  ) return;
+  parts.update({
+    agentChange: { isShown: nextShown, text: nextText },
+    pairedSession: { ...current.pairedSession, isShown: nextPairedShown },
+  });
 }
 
 const FOCUSED_CHANGE_BREATHING_RATIO = 1.02;
@@ -672,7 +577,7 @@ export function paintBoard(): void {
   if (!renderer) return;
   const tiled = selectedBoardId ? tiledBoardOf(selectedBoardId) : null;
   if (!tiled) {
-    if (parts) parts.emptyBoardHint.hidden = true;
+    if (parts && !parts.readState().isEmptyBoardHintHidden) parts.update({ isEmptyBoardHintHidden: true });
     return;
   }
   renderer.renderLayout(tiled.layout, tiled.blocks);
@@ -681,7 +586,8 @@ export function paintBoard(): void {
   const { board } = tiled;
   requestReviewOf(board);
   editor?.pruneSelection(board);
-  if (parts) parts.emptyBoardHint.hidden = tiled.elementCount > 0;
+  const isEmptyBoardHintHidden = tiled.elementCount > 0;
+  if (parts && parts.readState().isEmptyBoardHintHidden !== isEmptyBoardHintHidden) parts.update({ isEmptyBoardHintHidden });
   paintReview();
   paintAgentChange();
   editor?.afterBoardPaint(tiled.version);
@@ -725,6 +631,7 @@ function pickBoard(boardId: string): void {
 
 function selectBoard(boardId: string): void {
   if (selectedBoardId === boardId) return;
+  cancelTitleRename();
   editor?.endPresenting();
   openViewer?.close();
   gatherClickOpenedStacksOfSelectedBoard();
@@ -774,19 +681,8 @@ function enlargedMediaOf(pressedImage: PressedImage, media: BoxMedia | null, lis
     tunePageOnLoad(pageFrame, document.body, () => pressedDialValuesOf(pressedImage));
     return pageFrame;
   }
-  if (media?.kind === 'video') {
-    const video = el('video', 'wb-image-viewer-video');
-    video.src = originalHref;
-    video.controls = true;
-    video.playsInline = true;
-    video.autoplay = true;
-    return video;
-  }
-  const picture = el('img', 'wb-image-viewer-picture');
-  picture.src = originalHref;
-  picture.alt = pressedImage.alt;
-  picture.draggable = false;
-  return picture;
+  if (media?.kind === 'video') return createViewerVideo(originalHref);
+  return createViewerImage(originalHref, pressedImage.alt);
 }
 
 function postZoomedState(pageFrame: HTMLIFrameElement, isZoomed: boolean): void {
@@ -1036,10 +932,7 @@ function wireViewerWidth(zoomStage: HTMLElement, mediaSheet: HTMLElement, widthH
 function downloadOriginalOf(pressedImage: PressedImage, media: BoxMedia | null): void {
   if (!media) return;
   const boxTitle = pressedBoxTitleOf(pressedImage);
-  const download = el('a');
-  download.href = boardMediaNamedPath(media, boxTitle);
-  download.download = boardMediaSavedName(media, boxTitle);
-  download.click();
+  triggerBoardDownload(boardMediaNamedPath(media, boxTitle), boardMediaSavedName(media, boxTitle));
 }
 
 const UNWIRED_PRESENT_TEXT = 'Wire boxes in order, from each slide to the next, to present them.';
@@ -1083,12 +976,8 @@ function isViewerOpen(): boolean {
 
 function openPaneViewer(host: HTMLElement, onClosed: () => void, panelClass = 'dialog wb-image-viewer') {
   openViewer?.close();
-  const panel = el('div', panelClass);
   const titleId = `wb-pane-viewer-title-${Math.random().toString(36).slice(2)}`;
-  panel.tabIndex = -1;
-  panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-modal', 'false');
-  panel.setAttribute('aria-labelledby', titleId);
+  const panel = createPaneViewerPanel(panelClass, titleId);
   let externalCloseHandler: (() => void) | null = null;
   const viewer = { close };
 
@@ -1133,11 +1022,8 @@ function openImageViewer(pressedImage: PressedImage): void {
   viewerPanel.addEventListener('wheel', (event) => {
     if (event.ctrlKey || event.metaKey) event.preventDefault();
   }, { passive: false });
-  const zoomStage = el('div', 'wb-image-viewer-stage');
-  const mediaSheet = el('div', 'wb-image-viewer-sheet');
   const widthHandle = sheetWidthHandle('Media width');
-  mediaSheet.append(widthHandle);
-  zoomStage.append(mediaSheet);
+  const { zoomStage, mediaSheet } = createImageViewerStage(widthHandle);
   viewerPanel.append(zoomStage);
   const viewerSizing = createViewerSizing(zoomStage, mediaSheet);
   wireViewerWidth(zoomStage, mediaSheet, widthHandle, viewerSizing);
@@ -1193,7 +1079,7 @@ function openImageViewer(pressedImage: PressedImage): void {
 const NOTE_GAP_BESIDE_BOX = 24;
 
 function addNoteOn(boxId: string): void {
-  openTextDialog({
+  openBoardTextDialog({
     title: 'Pin a note',
     label: 'Note',
     placeholder: 'what about retries?',
@@ -1320,7 +1206,7 @@ function gatherStack(boardId: string, frameId: string, gatherOps: Op[]): void {
 function addFrame(): void {
   const contains = selectedElementsOfKind('box').map((box) => box.id);
   if (contains.length === 0) return;
-  openTextDialog({
+  openBoardTextDialog({
     title: 'Frame the selected boxes',
     label: 'Frame title',
     placeholder: 'intake',
@@ -1347,7 +1233,7 @@ function suggestedLinkPathOf(summary: BoardSummary): string {
 function linkBoardFromDialog(): void {
   const summary = selectedSummary();
   if (!summary) return;
-  openTextDialog({
+  openBoardTextDialog({
     title: 'Link the board to a folder',
     label: 'Folder in the code session worktree',
     placeholder: 'boards/login-flow',
@@ -1386,7 +1272,7 @@ function newBoardFromDialog(): void {
 }
 
 function createBoardFromDialog(onCreated: (boardId: string) => void): void {
-  openTextDialog({
+  openBoardTextDialog({
     title: 'New board',
     label: 'Board title',
     placeholder: 'knowledge writer',
@@ -1401,25 +1287,10 @@ function createBoardFromDialog(onCreated: (boardId: string) => void): void {
   });
 }
 
-function iconButton(label: string, shortcutKey: string | undefined, iconPath: string, action: string, onClick: () => void): HTMLButtonElement {
-  const iconOnlyButton = button({ variant: 'icon', label, icon: createLineIcon(iconPath, '1.5'), action, onClick });
-  labelIconPressable(iconOnlyButton, label, shortcutKey);
-  return iconOnlyButton;
-}
-
-function island(className: string, label: string, ...children: HTMLElement[]): HTMLElement {
-  const container = el('div', `wb-island ${className}`);
-  container.setAttribute('role', 'toolbar');
-  container.setAttribute('aria-label', label);
-  container.append(...children);
-  return container;
-}
-
 function paintActiveTool(activeTool: BoardTool): void {
   if (!parts) return;
   const hint = TOOL_HINTS[activeTool];
-  parts.toolHint.textContent = hint ?? '';
-  parts.toolHint.hidden = hint === null;
+  if (parts.readState().toolHint !== hint) parts.update({ toolHint: hint });
 }
 
 function historyDirectionOf(event: KeyboardEvent): UndoDirection | null {
@@ -1520,38 +1391,6 @@ function isTextEntryFocused(): boolean {
 
 export function mountBoardHost(): HTMLElement {
   if (parts) return parts.host;
-  const host = el('div', 'boards-view');
-  const boardMenu = buildBoardMenu(() => {
-    editor?.clearSelection();
-    inspector?.openBoardSettings();
-  });
-  boardMenu.trigger.dataset.phoneVisible = '';
-  const boardTitle = createPressable('wb-board-title pane-header-title');
-  boardTitle.addEventListener('click', startTitleRename);
-  const boardMeta = el('span', 'wb-board-meta pane-header-subtitle');
-  const boardLink = createPressable('wb-board-link pane-header-subtitle');
-  boardLink.addEventListener('click', linkBoardFromDialog);
-  boardLink.hidden = true;
-  const boardIsland = island('wb-island-board', 'Board', boardMenu.menuRoot, boardTitle, boardMeta, boardLink, status.element);
-
-  const buttons = {
-    fit: iconButton('Fit', 'Shift+1', FIT_ICON_PATH, 'fit-board', () => editor?.fit()),
-    undo: iconButton('Undo', commandChord('Z'), UNDO_ICON_PATH, 'undo-board-edit', () => void stepHistory('undo')),
-  };
-  buttons.fit.dataset.phoneVisible = '';
-  const toolHint = el('p', 'wb-tool-hint');
-  toolHint.setAttribute('aria-live', 'polite');
-  toolHint.hidden = true;
-  const viewIsland = island('wb-island-view', 'View', buttons.fit, buttons.undo);
-
-  const canvas = el('div', 'wb-canvas');
-  const viewport = el('div', 'wb-viewport');
-  viewport.setAttribute('role', 'application');
-  viewport.setAttribute('aria-label', 'Whiteboard');
-  const world = el('div', 'wb-world');
-  const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
-  svg.setAttribute('class', 'wb-svg');
-  svg.setAttribute('aria-hidden', 'true');
   const mediaLayer = createBoardMediaLayer({
     onEscapeFromPage: () => {
       editor?.clearSelection();
@@ -1561,48 +1400,31 @@ export function mountBoardHost(): HTMLElement {
     onPanFromPage: (deltaX, deltaY) => editor?.panByPixels(deltaX, deltaY),
   });
   followBoardSessionFeed(mediaLayer.showFeed);
-  world.append(svg, mediaLayer.element);
-  const glCanvas = el('canvas', 'wb-gl');
-  glCanvas.setAttribute('aria-hidden', 'true');
-  const flowCanvas = el('canvas', 'wb-flow');
-  flowCanvas.setAttribute('aria-hidden', 'true');
-  viewport.append(mediaLayer.backdrop, glCanvas, flowCanvas, world);
-  const inspectPanel = el('aside', 'wb-inspect');
-  const queuedForSession = el('span', 'wb-session-queued');
-  const pairedDisconnect = disconnectControl('session', disconnectPairedSession);
-  pairedDisconnect.hidden = true;
-  const agentIsland = island('wb-island-agent', 'Session', queuedForSession, pairedDisconnect);
-  agentIsland.hidden = true;
-  const agentChangeText = el('span', 'wb-agent-change-text');
-  const goToAgentChangeButton = button({ variant: 'secondary', size: 'small', label: 'Show me', action: 'go-to-agent-change', onClick: goToAgentChange });
-  const dismissAgentChangeButton = button({ variant: 'icon', size: 'small', label: 'Dismiss', icon: createLineIcon(CLOSE_ICON_PATH), action: 'dismiss-agent-change', onClick: dismissAgentChange });
-  const agentChangeIsland = island('wb-island-agent-change', 'Agent change', agentChangeText, goToAgentChangeButton, dismissAgentChangeButton);
-  agentChangeIsland.hidden = true;
-  const bottomLeftStack = el('div', 'wb-bottom-left');
-  bottomLeftStack.append(agentChangeIsland, agentIsland);
-  const chrome = el('div', 'wb-top-left');
-  chrome.append(boardIsland, viewIsland, toolHint);
-  const topRightStack = el('div', 'wb-top-right');
-  topRightStack.append(inspectPanel);
-  const topChrome = el('div', 'wb-top');
-  topChrome.append(chrome, topRightStack);
-  const emptyBoardHint = el('div', 'wb-empty-board');
-  emptyBoardHint.hidden = true;
-  emptyBoardHint.append(emptyState({
-    title: 'This board is empty.',
-    text: [
-      el('span', 'wb-empty-board-keys', 'Pick note (S) and click the board to place one, or ask a session to draw here.'),
-      el('span', 'wb-empty-board-touch', 'Ask a session to draw here.'),
-    ],
-    variant: 'centered',
-  }));
-  canvas.append(viewport, emptyBoardHint, topChrome, bottomLeftStack);
-  const emptyText = el('span', null, EMPTY_TEXT);
-  const empty = emptyState({ text: emptyText, actions: [button({ variant: 'secondary', label: 'new board', action: 'new-board', onClick: newBoardFromDialog })], variant: 'boxed' });
-  empty.classList.add('wb-empty');
-
-  host.replaceChildren(canvas, empty);
-  parts = { boardIsland, boardMenu, boardTitle, boardMeta, boardLink, host, chrome, canvas, empty, emptyText, agentIsland, agentChangeIsland, agentChangeText, queuedForSession, pairedDisconnect, buttons, viewIsland, toolHint, emptyBoardHint, mediaLayer, viewport, world };
+  const mounted = mountBoardHostView({
+    initialEmptyText: EMPTY_TEXT,
+    initialStatus: latestStatus,
+    undoShortcut: commandChord('Z'),
+    hasLink: () => Boolean(selectedSummary()?.link),
+    isPhoneLayout,
+    onPresent: () => void presentBoard(),
+    onLinkFolder: linkBoardFromDialog,
+    onUnlinkFolder: unlinkBoardFolder,
+    onBoardSettings: () => {
+      editor?.clearSelection();
+      inspector?.openBoardSettings();
+    },
+    onDeleteBoard: confirmDeleteBoard,
+    onStartRename: startTitleRename,
+    onFinishRename: finishTitleRename,
+    onFit: () => editor?.fit(),
+    onUndo: () => void stepHistory('undo'),
+    onGoToAgentChange: goToAgentChange,
+    onDismissAgentChange: dismissAgentChange,
+    onDisconnectPairedSession: disconnectPairedSession,
+    onNewBoard: newBoardFromDialog,
+  }, mediaLayer);
+  parts = mounted;
+  const { host, canvas, viewport, world, svg, glCanvas, flowCanvas, inspectPanel } = mounted;
   onSessionTick(paintBoardEditedAge);
   const boardRenderer = createBoardRenderer({
     canvas: glCanvas,
@@ -1618,7 +1440,7 @@ export function mountBoardHost(): HTMLElement {
     },
   });
   renderer = boardRenderer;
-  inspector = createBoardInspector({ container: inspectPanel, currentBoard: selectedBoard, layout: () => boardRenderer.layout(), sendOps, codeSessionChoices, openRef: openRefInReview, worthALookReasonOf, linkStateOf: (boxId) => (selectedBoardId ? linkStateOf(selectedBoardId, boxId) : null), addNoteOn, frameSelectedBoxes: addFrame, stackSelectedBoxes, removeSelected: () => editor?.removeSelected() });
+  inspector = createBoardInspector({ container: inspectPanel, currentBoard: selectedBoard, layout: () => boardRenderer.layout(), sendOps, codeSessionChoices, openRef: openRefInReview, linkStateOf: (boxId) => (selectedBoardId ? linkStateOf(selectedBoardId, boxId) : null), addNoteOn, frameSelectedBoxes: addFrame, stackSelectedBoxes, removeSelected: () => editor?.removeSelected() });
   editor = createBoardEditor({
     viewport,
     world,
@@ -1679,8 +1501,8 @@ function isPhoneLayout(): boolean {
 
 export function placeBoardTitle(titleSlot: HTMLElement | null, isBesideSession: boolean): void {
   if (!parts) return;
-  parts.boardTitle.hidden = isBesideSession;
-  const { menuRoot } = parts.boardMenu;
+  if (parts.readState().isTitleHidden !== isBesideSession) parts.update({ isTitleHidden: isBesideSession });
+  const menuRoot = parts.boardMenuRoot;
   if (!titleSlot) {
     if (parts.boardIsland.firstElementChild !== menuRoot) parts.boardIsland.prepend(menuRoot);
     if (parts.chrome.firstElementChild !== parts.boardIsland) parts.chrome.prepend(parts.boardIsland);

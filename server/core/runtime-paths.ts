@@ -17,6 +17,7 @@ export interface RuntimePaths {
   boardStoreWorkerPath: string;
   layoutWorkerPath: string;
   workbookWorkerPath: string;
+  watchWorkerPath: string;
   seatbeltLauncherPath: string;
   selfLaunch: (entry: SelfEntry, launcherPath: string, relayRunnerPath?: string) => string[];
   fnoxPath: (fnoxLocation: FnoxLocation) => string;
@@ -53,6 +54,11 @@ function withExecutableSuffix(name: string, platform: NodeJS.Platform): string {
 }
 
 const SHIPPED_RELAY_NAME = 'glimmervoid-relay';
+const SHIPPED_PROGRAM_NAMES: readonly string[] = Object.freeze(['glimmervoid', SHIPPED_RELAY_NAME, SHIPPED_FNOX_NAME]);
+
+function shippedProgramFileNames(platform: NodeJS.Platform): string[] {
+  return SHIPPED_PROGRAM_NAMES.map((name) => withExecutableSuffix(name, platform));
+}
 const BINARY_RUN_SUBCOMMAND = '__run';
 const WINDOWS_EXECUTABLE_EXTENSION = '.exe';
 
@@ -118,11 +124,12 @@ function computeRuntimePaths({ moduleFile, hasPackageJson, isBinary }: RuntimePa
     boardStoreWorkerPath: path.join(assetRoot, 'server', 'whiteboard', `board-store-worker${sourceExtension}`),
     layoutWorkerPath: path.join(assetRoot, 'server', 'whiteboard', `layout-worker${sourceExtension}`),
     workbookWorkerPath: path.join(assetRoot, 'server', 'whiteboard', `workbook-worker${sourceExtension}`),
+    watchWorkerPath: path.join(assetRoot, 'server', `watch-worker${sourceExtension}`),
     seatbeltLauncherPath: path.join(assetRoot, 'server', 'sandbox', `seatbelt-launcher${sourceExtension}`),
     selfLaunch,
     fnoxPath,
   };
 }
 
-export { BINARY_RUN_SUBCOMMAND, computeRuntimePaths, relayExecutableBeside, relayExecutableProblemOf, relayRunnerOf };
+export { BINARY_RUN_SUBCOMMAND, computeRuntimePaths, relayExecutableBeside, relayExecutableProblemOf, relayRunnerOf, shippedProgramFileNames };
 export type { RelayRunner, SelfEntry };

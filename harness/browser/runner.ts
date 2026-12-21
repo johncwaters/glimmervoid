@@ -7,7 +7,7 @@ import { safeTextTail } from '../support/backend-harness.ts';
 import { heightWithKeyboardUp, layoutFor, needsSocketRoute } from './cases-core.ts';
 import type { HarnessCase, Layout, ResolvedStep, Step, ViewerId, Viewport } from './cases-core.ts';
 import { DECEPTIVE_LINK_ROW_NUMBER, DECEPTIVE_LINK_TEXT, DECEPTIVE_LINK_URL, LINK_ROW_LINK_TEXT, LINK_ROW_NUMBER, LINK_ROW_PLAIN_TEXT, MOTION_REPORT_PREFIX, expectedRows, parseStatusRow } from './frame-core.ts';
-import { controlReplyOf, createBoardOverControl, verifyBoardPane, verifyRailDrag, verifyBoardScale, verifyBoards } from './boards.ts';
+import { controlReplyOf, createSeparateBoardOverControl, verifyBoardPane, verifyRailDrag, verifyBoardScale, verifyBoards } from './boards.ts';
 import { verifyFullScreenAppRow, verifyTerminalTyping, verifyTouchSelectCopy, verifyKeyStripContexts, verifyTouchDesktopKeyBar } from './key-strip.ts';
 import { searchTerminalTyping } from './typing-search.ts';
 import type { TypingSearchOptions } from './typing-search.ts';
@@ -24,6 +24,7 @@ import { controlServerFrameDelayMs, isControlPushFrame } from './control-faults-
 import { SCREEN_KEEPER_ATTACH_SCROLLBACK } from '../../session/core/screen-keeper-core.ts';
 import { verifyPacks } from './packs.ts';
 import { verifyPhoneLimitReset } from './phone-limit-reset.ts';
+import { verifyUsageLimitsSteady } from './usage-limits.ts';
 import { verifySettingsSearchFocus } from './settings-search-focus.ts';
 import { verifyPhoneMoreMenuReach } from './phone-more-menu.ts';
 import { writeCardDialogParity, writeOverlayFocus, writeSecondEnter, writeSecondViewerParity } from './card-dialog-parity.ts';
@@ -47,7 +48,6 @@ import { verifyPaneLayout } from './pane-layout.ts';
 import { verifyDisplayPane } from './display-pane.ts';
 import { verifyLazyViews } from './lazy-views.ts';
 import { verifyConfirmDialog } from './confirm-dialog.ts';
-import { verifyTeamReviewRows } from './team-review.ts';
 import { CARD_REGISTRY_URL, boardRowIds, sessionCardIds, dispatchWindowBlur, dropDataSocket, holdConfirmedSessionRemovals, pillIds, readDocumentEngagement, readGrid, readLayout, readSettingsHistory, readTerminalFocus, readTerminalWatch, scrollTerminalToTop, setDocumentEngagement, setFitMeasurement, watchTerminal } from './probe.ts';
 import type { GridReading } from './probe.ts';
 import { caseKey } from './report-core.ts';
@@ -1724,10 +1724,6 @@ export async function runCase({
       await verifyPlanPanel(viewer.page, sessionId, viewer.controlFaults);
       return passedOutcome('plan-panel', 'Approve pressed on a closed control socket is never sent and keeps the panel, and the next press sends one decision');
     }
-    if (step.kind === 'assert-team-review') {
-      await verifyTeamReviewRows(viewer.page, viewer.layout, sessionId);
-      return passedOutcome('team-review-rows', 'quiet rows, accessible names, repo refs and detail presentation verified');
-    }
     if (step.kind === 'assert-review-changes') {
       await verifyReviewChanges(viewer.page, projectDirectory);
       return passedOutcome('review-changes', 'the change reader opens with no Merge or Discard, j steps files, and the Changes button and Escape both close it');
@@ -1759,10 +1755,10 @@ export async function runCase({
     if (step.kind === 'assert-rail-focus-kept') return passedOutcome('rail-focus-kept', await assertRailFocusKept({ page: viewer.page, sessionId }));
     if (step.kind === 'probe-rail-parity') {
       const connectBoard = async () => {
-        const boardId = await createBoardOverControl(viewer.page, 'Rail parity board');
+        const boardId = await createSeparateBoardOverControl(viewer.page, 'Rail parity board');
         await controlReplyOf(viewer.page, 'whiteboard-connect', { boardId, sessionId });
       };
-      const createBoard = async (title: string) => { await createBoardOverControl(viewer.page, title); };
+      const createBoard = async (title: string) => { await createSeparateBoardOverControl(viewer.page, title); };
       return passedOutcome('rail-parity', await writeRailParity({ page: viewer.page, sessionId, isPhone: viewer.width <= 600, shotPrefix: path.join(artifacts.shotsDir, key), connectBoard, createBoard }));
     }
     if (step.kind === 'assert-card-chrome') return passedOutcome('card-chrome', await verifyCardChrome({ page: viewer.page, faults: viewer.controlFaults, sessionId, shotPrefix: path.join(artifacts.shotsDir, key) }));
@@ -1784,6 +1780,7 @@ export async function runCase({
     if (step.kind === 'back') return runBack(viewer, sessionId, deadlines);
     if (step.kind === 'assert-settings-back') return runAssertSettingsBack(viewer, deadlines);
     if (step.kind === 'assert-phone-more-menu-reach') return passedOutcome('phone-more-menu-reach', await verifyPhoneMoreMenuReach(viewer.page, artifacts.shotsDir, key));
+    if (step.kind === 'assert-usage-limits-steady') return passedOutcome('usage-limits-steady', await verifyUsageLimitsSteady(viewer.page, artifacts.shotsDir, key));
     if (step.kind === 'assert-phone-limit-reset') return passedOutcome('phone-limit-reset', await verifyPhoneLimitReset(viewer.page, sessionId, artifacts.shotsDir, key));
     if (step.kind === 'resize') {
       await viewer.page.setViewportSize({ width: step.width, height: step.height });

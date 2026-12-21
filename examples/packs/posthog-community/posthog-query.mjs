@@ -1,6 +1,5 @@
 const ROW_LIMIT = 200;
 const REQUEST_TIMEOUT_MS = 45_000;
-const OUTPUT_MAX_BYTES = 900_000;
 
 function requiredSetting(name) {
   const value = (process.env[name] ?? '').trim();
@@ -8,12 +7,14 @@ function requiredSetting(name) {
   return value;
 }
 
-async function sinceIsoFromStdin() {
+async function pollInputFromStdin() {
   let inputText = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) inputText += chunk;
-  const since = JSON.parse(inputText)?.since ?? '';
+  const input = JSON.parse(inputText);
+  const since = input?.since ?? '';
   if (Number.isNaN(Date.parse(since))) throw new Error('the job input has no since timestamp');
-  return new Date(since).toISOString();
+  if (!Number.isSafeInteger(input.outputMaxBytes) || input.outputMaxBytes <= 0) throw new Error('the job input has no outputMaxBytes');
+  return { sinceIso: new Date(since).toISOString(), outputMaxBytes: input.outputMaxBytes };
 }
 
 export async function runHogQL(query, values) {
@@ -34,8 +35,8 @@ export async function runHogQL(query, values) {
   return rows.map((row) => Object.fromEntries(columns.map((column, index) => [column, Array.isArray(row) ? row[index] : undefined])));
 }
 
-function itemsWithinOutputLimit(items) {
-  let bytesLeft = OUTPUT_MAX_BYTES;
+function itemsWithinOutputLimit(items, outputMaxBytes) {
+  let bytesLeft = outputMaxBytes;
   const firstItemOver = items.findIndex((item) => {
     bytesLeft -= Buffer.byteLength(JSON.stringify(item));
     return bytesLeft < 0;
@@ -45,8 +46,9 @@ function itemsWithinOutputLimit(items) {
 
 export async function runSource(readItemsSince) {
   try {
-    const { items, readUntil } = await readItemsSince(await sinceIsoFromStdin());
-    const printedItems = itemsWithinOutputLimit(items);
+    const { sinceIso, outputMaxBytes } = await pollInputFromStdin();
+    const { items, readUntil } = await readItemsSince(sinceIso);
+    const printedItems = itemsWithinOutputLimit(items, outputMaxBytes);
     process.stdout.write(`${JSON.stringify({ items: printedItems, readUntil: printedItems.length === items.length ? readUntil : null })}\n`);
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);

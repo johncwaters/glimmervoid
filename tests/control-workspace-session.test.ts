@@ -222,4 +222,8 @@ test('remove-session asks before removing a session waiting for input, then remo
   await waitFor(() => replyTo('confirmed') !== undefined, 'confirmed removal replied');
   assert.equal(replyTo('confirmed')?.ok, true);
   assert.deepEqual(config.projects, []);
+
+  control.send({ type: 'remove-session', id: 'already-removed-session', requestId: 'already-removed', discardWork: true });
+  await waitFor(() => replyTo('already-removed') !== undefined, 'removal of an absent session replied');
+  assert.equal(replyTo('already-removed')?.ok, true);
 });

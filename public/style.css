@@ -247,7 +247,6 @@ body {
 
 .sr-only,
 .phone-topbar .connection-label,
-.phone-terminal-badge .session-account,
 html[data-layout="phone"] .add-session-actions .action-status-text,
 .header-connection:is([data-state="connected"], [data-state="connecting"]) .connection-label {
   position: absolute;
@@ -304,14 +303,6 @@ html[data-layout="phone"] .add-session-actions .action-status-text,
 
 .header-connection[data-state="connecting"] .connection-dot {
   background: var(--state-waiting);
-}
-
-.header-connection[data-state="waking"] .connection-dot {
-  background: var(--accent);
-}
-
-.header-connection[data-state="waking"] {
-  color: var(--text-muted);
 }
 
 .header-connection[data-state="shutdown"] .connection-dot {

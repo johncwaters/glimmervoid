@@ -1,6 +1,6 @@
 import { describeFailure } from './client-error-core.ts';
 import { reportToServerLog } from './control-ws.ts';
-import type { MergeCelebrationText } from './github/my-prs-view-core.ts';
+import type { MergeCelebrationText } from './github/github-store-core.ts';
 import type { OutlineIconButton } from './ui/button.ts';
 
 type CelebrationPlayer = typeof import('./merge-celebration/celebration-player.ts');

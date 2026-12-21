@@ -1,5 +1,5 @@
 import { BOARD_DECK_BYTES_MESSAGE, BOARD_DECK_KEY_MESSAGE, BOARD_DECK_KEYS, BoardDeckReady } from '#shared/contracts/whiteboard.ts';
-import { createSandboxedFrame } from '../sandboxed-frame.ts';
+import { createSandboxedFrame } from '../SandboxedFrame.tsx';
 
 const DECK_FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: data:; font-src blob: data:";
 const UNLOADED_DECK_DOCUMENT = '<!doctype html><meta charset="utf-8"><p style="font: 13px system-ui, sans-serif; color: #f4f2fb; text-align: center; margin-top: 40vh">This deck could not be loaded.</p>';

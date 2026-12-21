@@ -155,5 +155,5 @@ function createControlContext(deps: ControlHandlerDeps, resolveAnsweringSocket?:
   return { sessions, agentSessions, findSession, liveSessionNames, findConfiguredProject, createProjectSession, captureOperatorAction, replyApplied: boundReplyApplied };
 }
 
-export { SESSION_GONE_TEXT, createControlContext, isExistingDirectory, missingFolderError, replyApplied, replyTo, sendError };
+export { SESSION_GONE_TEXT, createControlContext, isExistingDirectory, missingFolderError, replyTo, sendError };
 export type { ControlContext, MutatingClientMessageType, MutatingControlMessage, RequestWithId };

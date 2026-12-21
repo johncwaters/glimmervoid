@@ -19,8 +19,6 @@ import {
 import type { PlanLimitsVendor, RateLimitWindows, StatuslineSnapshot } from './core/usage-statusline-core.ts';
 import { CODEX_PLAN_LIMIT_ID, mergeCodexRateLimitBuckets } from './core/usage-codex-core.ts';
 import type { CodexRateLimitSnapshot } from './core/usage-codex-core.ts';
-import { createKimiPlanLimitsReader } from './usage-kimi-limits.ts';
-import type { KimiPlanLimitsSnapshot } from './core/usage-kimi-limits-core.ts';
 import { createJsonStateStore } from '../json-file.ts';
 import { createLaneLog } from '../lanes/lane-log.ts';
 import { loadPricing } from './usage-pricing.ts';
@@ -30,7 +28,7 @@ import type { UnsentServerMessageOf } from '../../shared/contracts/index.ts';
 import type { PricingResult } from './usage-pricing.ts';
 import type { Telemetry } from '../telemetry.ts';
 import { createUsageScanner } from './usage-scanner.ts';
-import type { UsageScannerApi, UsageScannerOptions } from './usage-scanner.ts';
+import type { UsageScannerApi } from './usage-scanner.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { DEFAULT_TIMER_FNS, unrefTimer } from '../../shared/timer-deps.ts';
@@ -43,7 +41,7 @@ const USAGE_SCAN_INTERVAL_MINUTES = 5;
 const USAGE_WAREHOUSE_RETAIN_DAYS = 365;
 const USAGE_SESSION_BLOCK_HOURS = 5;
 const USAGE_COST_MODE = 'auto';
-const USAGE_VENDORS = Object.freeze({ codex: true, grok: true, kimi: true, antigravity: true, pi: true, opencode: true });
+const USAGE_VENDORS = Object.freeze({ codex: true, antigravity: true });
 
 const DEFAULT_USAGE_CONFIG = Object.freeze({
   enabled: true,
@@ -61,9 +59,6 @@ const PARTIAL_CONTINUE_MS = 15000;
 const FORCE_PASS_MIN_INTERVAL_MS = 3000;
 const IO_FAILURE_EVALUATION_LIMIT = 3;
 
-const KIMI_IDLE_POLL_MS = 15 * 60 * 1000;
-const KIMI_VIEWED_POLL_MS = 60 * 1000;
-const KIMI_AGENT_ID = 'kimi';
 const CODEX_AGENT_ID = 'codex';
 
 interface UsageLaneConfig {
@@ -125,12 +120,7 @@ interface UsageWiringOptions {
   laneMap?: (() => Map<string, string>) | null;
   telemetry?: Pick<Telemetry, 'captureAiGenerations'> | null;
   fsPromises?: typeof nodeFsPromises;
-  createScanner?: (deps?: UsageScannerOptions) => UsageScannerApi;
-  loadPricingFn?: typeof loadPricing;
-  readKimiPlanLimits?: () => Promise<KimiPlanLimitsSnapshot | null>;
-  scannerDeps?: Record<string, unknown>;
   nowFn?: () => number;
-  partialContinueMs?: number;
   setIntervalFn?: SetIntervalFn;
   clearIntervalFn?: ClearIntervalFn;
   setTimeoutFn?: SetTimeoutFn;
@@ -201,12 +191,7 @@ function createUsageWiring({
   laneMap = null,
   telemetry = null,
   fsPromises = nodeFsPromises,
-  createScanner = createUsageScanner,
-  loadPricingFn = loadPricing,
-  readKimiPlanLimits,
-  scannerDeps = {},
   nowFn = clock.nowMs,
-  partialContinueMs = PARTIAL_CONTINUE_MS,
   setIntervalFn = DEFAULT_TIMER_FNS.setIntervalFn,
   clearIntervalFn = DEFAULT_TIMER_FNS.clearIntervalFn,
   setTimeoutFn = DEFAULT_TIMER_FNS.setTimeoutFn,
@@ -215,7 +200,6 @@ function createUsageWiring({
   debug = false,
 }: UsageWiringOptions) {
   const laneLog = createLaneLog({ prefix: '[usage]', logger, debugFlag: debug });
-  const readKimiLimits = readKimiPlanLimits ?? createKimiPlanLimitsReader({ logger }).readPlanLimits;
   let cfg = resolveUsageConfig(config.usage);
   let budgetHold: { kind: 'unread' } | { kind: 'read'; holdReason: string | null } = { kind: 'unread' };
   let lastPassOutcome: PassOutcome | null = null;
@@ -237,11 +221,9 @@ function createUsageWiring({
   let ioFailureStreak = 0;
   let ioFailureStreakId = 0;
 
-  const planLimitsByVendor: Record<PlanLimitsVendor, PlanLimitsSnapshot | null> = { claude: null, codex: null, kimi: null, antigravity: null };
+  const planLimitsByVendor: Record<PlanLimitsVendor, PlanLimitsSnapshot | null> = { claude: null, codex: null, antigravity: null };
   const codexAccountBucketsByKey = new Map<string, Map<string, CodexRateLimitSnapshot>>();
   const accountPlanLimitsByKey = new Map<string, { vendor: PlanLimitsVendor; accountId: string | null; snapshot: PlanLimitsSnapshot }>();
-  let lastKimiPollMs: number | null = null;
-  let kimiPollInFlight: Promise<void> | null = null;
   const officialCostByClaudeId = new Map<string, number>();
   const sessionMeterById = new Map<string, StoredSessionMeter>();
   let budgetEvaluation:
@@ -267,7 +249,7 @@ function createUsageWiring({
 
   async function loadPricingSafely(): Promise<PricingResult> {
     try {
-      return await loadPricingFn({ fetchEnabled: true, logger });
+      return await loadPricing({ fetchEnabled: true, logger });
     } catch (error) {
       laneLog.warn('pricing load failed', { error: errorMessage(error) });
       return { table: new Map(), source: 'unavailable', fetchedAt: null };
@@ -282,7 +264,6 @@ function createUsageWiring({
 
   function onIntervalTick(): void {
     if (stopped || !scanner) return;
-    void pollKimiPlanLimits(KIMI_IDLE_POLL_MS);
     if (passInFlight) return;
     void runPassAndPush({ force: false });
   }
@@ -303,7 +284,7 @@ function createUsageWiring({
       pricing = loadedPricing;
       repriceSessionMeters();
       if (stopped) return;
-      scanner = createScanner({
+      scanner = createUsageScanner({
         pricingTable: loadedPricing.table,
         costMode: USAGE_COST_MODE,
         blockHours: USAGE_SESSION_BLOCK_HOURS,
@@ -317,7 +298,6 @@ function createUsageWiring({
         budget: cfg.budget,
         laneMap,
         logger,
-        ...scannerDeps,
       });
       await runPassAndPush({ force: false });
       armInterval();
@@ -395,7 +375,7 @@ function createUsageWiring({
   }
 
   function scheduleContinuation(outcome: PassOutcome): void {
-    const delayMs = continuationDelayMs({ outcome, ioFailureStreak, partialMs: partialContinueMs });
+    const delayMs = continuationDelayMs({ outcome, ioFailureStreak, partialMs: PARTIAL_CONTINUE_MS });
     if (delayMs === null) return;
     if (stopped || !scanner || continueTimer) return;
     continueTimer = setTimeoutFn(() => {
@@ -450,7 +430,6 @@ function createUsageWiring({
 
   function vendorForAgentId(agentId: string | undefined): string {
     if (!agentId || agentId === 'claude-code') return 'claude';
-    if (agentId === 'kimi-code') return 'kimi';
     return agentId;
   }
 
@@ -665,31 +644,6 @@ function createUsageWiring({
     adoptPlanLimits('codex', snapshot);
   }
 
-  function hasLiveKimiSession(): boolean {
-    for (const session of sessions.values()) {
-      if (session.agentId === KIMI_AGENT_ID && session.hasLivePty !== false) return true;
-    }
-    return false;
-  }
-
-  async function runKimiPoll(): Promise<void> {
-    lastKimiPollMs = nowFn();
-    const snapshot = await readKimiLimits();
-    if (stopped || snapshot === null) return;
-    adoptPlanLimits('kimi', snapshot, { isFreshPoll: true });
-  }
-
-  function pollKimiPlanLimits(minIntervalMs: number): Promise<void> {
-    if (kimiPollInFlight) return kimiPollInFlight;
-    if (stopped || !cfg.enabled) return Promise.resolve();
-    if (!hasLiveKimiSession()) return Promise.resolve();
-    if (lastKimiPollMs !== null && nowFn() - lastKimiPollMs < minIntervalMs) return Promise.resolve();
-    kimiPollInFlight = runKimiPoll()
-      .catch((error: unknown) => laneLog.warn('kimi plan limits poll failed', { error: errorMessage(error) }))
-      .finally(() => { kimiPollInFlight = null; });
-    return kimiPollInFlight;
-  }
-
   function getPlanLimitsMessage(vendor: PlanLimitsVendor = 'claude') {
     if (!cfg.enabled) return null;
     return buildPlanLimitsMessage(planLimitsByVendor[vendor], vendor);
@@ -795,7 +749,6 @@ function createUsageWiring({
     const allowForce = force && nowFn() - lastForcedPassMs >= FORCE_PASS_MIN_INTERVAL_MS;
     if (allowForce) lastForcedPassMs = nowFn();
     if (force) await runPassAndPush({ force: allowForce });
-    void pollKimiPlanLimits(KIMI_VIEWED_POLL_MS);
     let report: ReturnType<ReturnType<typeof createUsageScanner>['buildReport']>;
     try {
       report = scanner.buildReport({ days });

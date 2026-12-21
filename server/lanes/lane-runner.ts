@@ -35,9 +35,7 @@ interface TickLoopOptions {
   firstTickDelayMs?: () => number;
   setTimeoutFn?: SetTimeoutFn;
   clearTimeoutFn?: ClearTimeoutFn;
-  backoffBaseMs?: number;
   backoffMaxMs?: number;
-  minFailureWaitMs?: number;
   now?: () => number;
   random?: () => number;
   log?: Pick<Console, 'warn'>;
@@ -71,9 +69,7 @@ function createTickLoop({
   firstTickDelayMs = () => 0,
   setTimeoutFn = DEFAULT_TIMER_FNS.setTimeoutFn,
   clearTimeoutFn = DEFAULT_TIMER_FNS.clearTimeoutFn,
-  backoffBaseMs = Math.max(intervalMs, DEFAULT_BASE_MS),
   backoffMaxMs = DEFAULT_MAX_MS,
-  minFailureWaitMs = 0,
   now = timeClock.nowMs,
   random = Math.random,
   log = console,
@@ -140,7 +136,6 @@ function createTickLoop({
 
   async function runTick(trigger: TickTrigger, beforeTick?: () => Promise<GithubPollingRefreshResult>): Promise<GithubPollingRefreshResult> {
     const isManual = trigger === 'manual';
-    const tickStartedAt = now();
     if (stopped) return { ok: false, error: 'Reviews polling is stopped.' };
     if (tickPhase !== 'idle') {
       if (isManual) {
@@ -194,12 +189,12 @@ function createTickLoop({
       hasTransientFailure = outcome.retryAfterMs === undefined;
       if (hasTransientFailure) clock?.githubStatus?.noteTransientFailure();
       const scheduled = nextRetrySchedule({
-        failureStreak, quickRetryCount, quickRetries, baseMs: backoffBaseMs, maxMs: backoffMaxMs,
+        failureStreak, quickRetryCount, quickRetries, baseMs: Math.max(intervalMs, DEFAULT_BASE_MS), maxMs: backoffMaxMs,
         retryAfterMs: outcome.retryAfterMs, random,
       });
       if (scheduled.retry) quickRetryCount += 1;
       if (outcome.retryAfterMs && outcome.retryAfterMs > 0) rateLimitedUntil = now() + outcome.retryAfterMs;
-      const waitMs = Math.max(scheduled.waitMs, minFailureWaitMs - (now() - tickStartedAt));
+      const { waitMs } = scheduled;
       scheduleAttempt(waitMs, scheduled.retry);
       log.warn(`[${tag}] poll failed (${failureStreak} in a row)${outcome.error ? `: ${outcome.error}` : ''} - backing off ${Math.round(waitMs / 1000)}s`);
       return { ok: false, error: 'Could not refresh from GitHub.' };

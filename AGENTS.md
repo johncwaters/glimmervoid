@@ -21,7 +21,6 @@ Glimmervoid is a local agent orchestrator, not a harness: a Node.js background p
 | `cloud/` | The watcher and the server's link to it (`cloud/AGENTS.md`) |
 | `server/` | Backend runtime and lanes (`server/AGENTS.md`) |
 | `session/` | Session domain (`session/AGENTS.md`) |
-| `session/sessions.ts` | Session lifecycle over a driver |
 | `session/adapters/`, `session/core/` | Agent adapters and pure session cores |
 | `detection/`, `notifications/` | Status signals and notification lifecycle |
 | `shared/` | Shared constants and wire contracts |
@@ -41,7 +40,7 @@ Glimmervoid is a local agent orchestrator, not a harness: a Node.js background p
 - All sessions share one event loop: no sync git or fs on recurring paths (polls, turn-end, watchers). Use async `execFile` with yields. One-shot cold paths may stay sync.
 - House character style: no literal em dash, en dash, ellipsis character, or emoji anywhere (source, tests, docs, commits). When code must emit one, build it via `String.fromCharCode`.
 - Prefer the seam pattern: pure logic in `session/core/` or a `*-core` module, thin IO shells around it. A pure core imports no Session and reads no clock.
-- Inter-module communication via Node `EventEmitter`, not globals or direct coupling.
+- Modules import their collaborators directly. A source many modules react to (a `Session`, status sources, the notification manager) is a Node `EventEmitter`, so a new listener never edits the emitter.
 - Sessions are keyed by stable UUID `id`; `name` is display-only.
 - Wire and persisted shapes are Zod schemas in `shared/contracts/`; boundaries parse and fail closed, and types come from `z.infer`, never hand-duplicated.
 
@@ -52,7 +51,7 @@ Glimmervoid is a local agent orchestrator, not a harness: a Node.js background p
 
 ### Feature freeze
 
-Arena, Radar, Team Review, Usage's data side (`server/usage/` and the usage store) and the celebration extras (flying animals, nyan cat, merge celebration) stay on as today and take fixes for crashes, data loss, security and performance, or removals the operator asks for, with no feature work (Packs and the Usage view are not frozen). When asked to add to one, stop and tell the operator. `tests/gates/frozen-paths.json` lists their paths; the frozen-features gate fails a change under them that `tests/gates/frozen-changes.json` does not record as `crash`, `data-loss`, `security`, `performance` or `removal`.
+Radar, Usage's data side (`server/usage/` and the usage store) and the celebration extras (flying animals, nyan cat, merge celebration) stay on as today and take fixes for crashes, data loss, security and performance, or removals the operator asks for, with no feature work (Packs and the Usage view are not frozen). When asked to add to one, stop and tell the operator. `tests/gates/frozen-paths.json` lists their paths; the frozen-features gate fails a change under them that `tests/gates/frozen-changes.json` does not record as `crash`, `data-loss`, `security`, `performance` or `removal`.
 
 ### Testing Requirements
 
@@ -63,14 +62,14 @@ Arena, Radar, Team Review, Usage's data side (`server/usage/` and the usage stor
 
 | Subsystem | Rules live in |
 |---|---|
-| Status Detection, Operator Hooks, Session Recording, Session Trace | `detection/AGENTS.md` |
+| Status Detection, Operator Hooks | `detection/AGENTS.md` |
 | Agent Adapters | `session/adapters/AGENTS.md` |
-| Session Spawning, Auto-Resume and Shutdown | `session/AGENTS.md` |
+| Session Spawning, Auto-Resume and Shutdown, Session Recording | `session/AGENTS.md` |
 | Notifications | `notifications/AGENTS.md` |
-| Worktree Auto-Rebase, Worktree Base Branch, Remote Branch GC, Review Cases and Claude Tokens, Held Questions, Security: Trust Boundary, Transport and Session Identity, Session Temp Folders, Telemetry | `server/AGENTS.md` |
+| Worktree Auto-Rebase, Worktree Cleanup, Worktree Base Branch, Remote Branch GC, Held Questions, Session Trace, Security: Trust Boundary, Transport and Session Identity, Session Temp Folders, Telemetry | `server/AGENTS.md` |
 | Ephemeral Lane Write Boundaries, Lane PostHog MCP | `server/lanes/AGENTS.md` |
 | Usage Tracking | `server/usage/AGENTS.md` |
-| Team PR Review, Shared GitHub Store | `server/github/AGENTS.md` |
+| Shared GitHub Store | `server/github/AGENTS.md` |
 | Radar / PostHog Auto-Fix | `server/radar/AGENTS.md` |
 | Dashboard Layouts | `public/AGENTS.md` |
 | Watcher Link | `cloud/AGENTS.md` |
@@ -78,7 +77,7 @@ Arena, Radar, Team Review, Usage's data side (`server/usage/` and the usage stor
 ## Coding Style
 
 - No classes unless the pattern genuinely requires instance state.
-- Propagate errors via EventEmitter `error` events or callbacks, not thrown exceptions in async paths.
+- Async code throws or rejects; the route, timer or listener that started the work catches it, because an escaped throw is only logged on its way to killing the one process every session shares.
 
 ## Development Workflow
 
@@ -96,11 +95,13 @@ Runtime: `express`, `ws`, `node-pty` (a real PTY; needs C++ build tools, VS Buil
 
 `@modelcontextprotocol/server` and `@modelcontextprotocol/node` serve the agent MCP endpoint, the one integration every agent CLI speaks.
 
-`httpxy` forwards the doorman's HTTP and WebSocket traffic to each tenant server, so the doorman owns only routing, the wake hold and its header rule.
+`httpxy` forwards a live preview page's HTTP and WebSocket traffic to the app on its local port (`server/preview-proxy.ts`).
 
 `@mediapipe/tasks-vision` reads hand poses for camera gestures (browser-only, lazy-loaded). It stays pinned at 0.10.35 because 1.0.0 and later send usage reports to Google.
 
 `croner` parses wake times and cron patterns.
+
+`@pyroscope/nodejs` is a dev dependency: only a source checkout or a `--binary --profiling` build can stream the server's profiles to `GLIMMERVOID_PYROSCOPE_URL`, so installs never carry its native code.
 
 `@anthropic-ai/sandbox-runtime` sandboxes sessions (`sessionSandbox`; on macOS only its proxy), keeping the server's home, vault and credentials from agents.
 

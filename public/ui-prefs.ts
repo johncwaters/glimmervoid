@@ -1,7 +1,6 @@
 import { normalizeExcludedSprites, normalizeFlyingAnimalsOptions } from './flying-animals-core.ts';
 import { DEFAULT_SOUND_ID } from './alert-sound-core.ts';
 import type { FocusLayout } from '#shared/contracts/focus-layout.ts';
-import { REVIEWS_TURN_LIMIT_DEFAULT, REVIEWS_TURN_LIMIT_RANGE } from '#shared/settings-ranges.ts';
 import { getJSON, getSessionString, localStorageBackend, removeSessionKeysWithPrefix, setJSON, setSessionString } from './local-store.ts';
 import { claimKey, claimNotification, isNotificationClaimed } from './notify-dedupe-core.ts';
 import { parseFocusLayout, withDisplayGrownUnderMovedRight } from './focus-view/pane-layout-core.ts';
@@ -10,8 +9,6 @@ import { parseSplitBoardBySession, parseSplitShellBySession } from './focus-view
 import { DEFAULT_NEXT_ATTENTION_KEY_CODE, isNextAttentionKeyCode } from './shortcuts-core.ts';
 
 const STORAGE_KEY = 'glimmervoid-ui-prefs';
-
-export type ReviewsLayout = 'board' | 'list';
 
 interface UiPrefs {
   soundEnabled: boolean;
@@ -27,6 +24,8 @@ interface UiPrefs {
   phoneArrowPad: boolean;
   nextAttentionKeyCode: string;
   cameraGesturesEnabled: boolean;
+  cameraViewEnabled: boolean;
+  cameraId: string;
   activeView: string;
   lastFocusedSessionId: string | null;
   railWidth: number | null;
@@ -34,20 +33,11 @@ interface UiPrefs {
   boardInspectMoreOpen: boolean;
   railFoldedProjectKeys: string[];
   focusLayout: FocusLayout;
-  prsQueueWidth: number | null;
-  reviewsLayout: ReviewsLayout;
-  reviewsBoardDetailWidth: number | null;
-  reviewsTurnLimit: number;
-  reviewsPulledKeys: string[];
-  reviewsCardOrder: string[];
-  reviewsMovedToWaiting: string[];
   traceHiddenKinds: string[];
   dismissedUpdate: string | null;
   telemetryNoticeDismissed: boolean;
   hasShownSessions: boolean;
   radarAttentionAck: string;
-  prsAttentionAck: string;
-  prsUnseenRows: string;
   usageAttentionAck: string;
 }
 
@@ -61,11 +51,6 @@ const asCustomPropertyMap = (value: unknown): Record<string, string> => {
 };
 const asStringList = (value: unknown): string[] =>
   Array.isArray(value) ? [...new Set(value.filter((entry): entry is string => typeof entry === 'string' && entry !== ''))] : [];
-
-function normalizeReviewsTurnLimit(value: unknown): number {
-  const isInRange = typeof value === 'number' && Number.isInteger(value) && value >= REVIEWS_TURN_LIMIT_RANGE.min && value <= REVIEWS_TURN_LIMIT_RANGE.max;
-  return isInRange ? value : REVIEWS_TURN_LIMIT_DEFAULT;
-}
 
 const PREFS: { [Key in keyof UiPrefs]: (value: unknown) => UiPrefs[Key] } = {
   soundEnabled: asBoolean(true),
@@ -81,27 +66,20 @@ const PREFS: { [Key in keyof UiPrefs]: (value: unknown) => UiPrefs[Key] } = {
   phoneArrowPad: asBoolean(false),
   nextAttentionKeyCode: (value: unknown): string => (isNextAttentionKeyCode(value) ? value : DEFAULT_NEXT_ATTENTION_KEY_CODE),
   cameraGesturesEnabled: asBoolean(false),
-  activeView: (value: unknown): string => (typeof value === 'string' && value !== 'boards' ? value : 'focus'),
+  cameraViewEnabled: asBoolean(false),
+  cameraId: asString(''),
+  activeView: (value: unknown): string => (typeof value === 'string' && value !== 'boards' && value !== 'prs' ? value : 'focus'),
   lastFocusedSessionId: asNullableString,
   railWidth: asNullableNumber,
   railCollapsed: asBoolean(false),
   boardInspectMoreOpen: asBoolean(false),
   railFoldedProjectKeys: asStringList,
   focusLayout: parseFocusLayout,
-  prsQueueWidth: asNullableNumber,
-  reviewsLayout: (value: unknown): ReviewsLayout => (value === 'list' ? 'list' : 'board'),
-  reviewsBoardDetailWidth: asNullableNumber,
-  reviewsTurnLimit: normalizeReviewsTurnLimit,
-  reviewsPulledKeys: asStringList,
-  reviewsCardOrder: asStringList,
-  reviewsMovedToWaiting: asStringList,
   traceHiddenKinds: asStringList,
   dismissedUpdate: asNullableString,
   telemetryNoticeDismissed: asBoolean(false),
   hasShownSessions: asBoolean(false),
   radarAttentionAck: asString(''),
-  prsAttentionAck: asString(''),
-  prsUnseenRows: asString(''),
   usageAttentionAck: asString(''),
 };
 
@@ -163,6 +141,22 @@ export const setCameraGesturesEnabled = (enabled: boolean) => {
 };
 export const onCameraGesturesEnabledChange = (listener: () => void) => { cameraGesturesListeners.add(listener); };
 
+const cameraViewListeners = new Set<() => void>();
+export const isCameraViewEnabled = () => read('cameraViewEnabled');
+export const setCameraViewEnabled = (enabled: boolean) => {
+  write('cameraViewEnabled', enabled);
+  for (const listener of cameraViewListeners) listener();
+};
+export const onCameraViewEnabledChange = (listener: () => void) => { cameraViewListeners.add(listener); };
+
+const cameraIdListeners = new Set<() => void>();
+export const getCameraId = () => read('cameraId');
+export const setCameraId = (cameraId: string) => {
+  write('cameraId', cameraId);
+  for (const listener of cameraIdListeners) listener();
+};
+export const onCameraIdChange = (listener: () => void) => { cameraIdListeners.add(listener); };
+
 const GLIMMER_MOVE_DONE_KEY = 'glimmervoid-theme-moved-to-glimmer';
 
 export function getThemeId(): string {
@@ -216,26 +210,6 @@ export function forgetSplitsSavedInThisBrowser() {
   setJSON(STORAGE_KEY, load());
 }
 
-export const getPrsQueueWidth = () => read('prsQueueWidth');
-export const setPrsQueueWidth = (px: number | null) => write('prsQueueWidth', px);
-
-export const getReviewsLayout = () => read('reviewsLayout');
-export const setReviewsLayout = (layout: ReviewsLayout) => write('reviewsLayout', layout);
-
-export const getReviewsTurnLimit = () => read('reviewsTurnLimit');
-export const setReviewsTurnLimit = (limit: number) => write('reviewsTurnLimit', limit);
-
-export const getReviewsPulledKeys = () => read('reviewsPulledKeys');
-export const setReviewsPulledKeys = (queueKeys: string[]) => write('reviewsPulledKeys', queueKeys);
-export const getReviewsCardOrder = () => read('reviewsCardOrder');
-export const setReviewsCardOrder = (queueKeys: string[]) => write('reviewsCardOrder', queueKeys);
-export const getReviewsMovedToWaiting = () => read('reviewsMovedToWaiting');
-export const setReviewsMovedToWaiting = (activityEntries: string[]) => write('reviewsMovedToWaiting', activityEntries);
-
-export const getReviewsBoardDetailWidth = () => read('reviewsBoardDetailWidth');
-export const setReviewsBoardDetailWidth = (px: number | null) => write('reviewsBoardDetailWidth', px);
-
-
 export const getTraceHiddenKinds = () => read('traceHiddenKinds');
 export const setTraceHiddenKinds = (kinds: string[]) => write('traceHiddenKinds', kinds);
 
@@ -249,12 +223,6 @@ export const setHasShownSessions = (hasShown: boolean) => write('hasShownSession
 
 export const getRadarAttentionAck = () => read('radarAttentionAck');
 export const setRadarAttentionAck = (signature: string) => write('radarAttentionAck', signature);
-
-export const getPrsAttentionAck = () => read('prsAttentionAck');
-export const setPrsAttentionAck = (signature: string) => write('prsAttentionAck', signature);
-
-export const getPrsUnseenRows = () => read('prsUnseenRows');
-export const setPrsUnseenRows = (signature: string) => write('prsUnseenRows', signature);
 
 export const getUsageAttentionAck = () => read('usageAttentionAck');
 export const setUsageAttentionAck = (signature: string) => write('usageAttentionAck', signature);
@@ -285,3 +253,7 @@ export const claimStarRequest = (now: number) => claimNotification(localStorageB
 const PUSH_TIP_CLAIM_KEY = claimKey('push-tip', 'phone');
 export const isPushTipClaimed = (now: number) => isNotificationClaimed(localStorageBackend, PUSH_TIP_CLAIM_KEY, now, Number.POSITIVE_INFINITY);
 export const claimPushTip = (now: number) => claimNotification(localStorageBackend, PUSH_TIP_CLAIM_KEY, now, Number.POSITIVE_INFINITY);
+
+const NOTIFY_PERMISSION_TIP_CLAIM_KEY = claimKey('notify-permission-tip', 'desktop');
+export const isNotifyPermissionTipClaimed = (now: number) => isNotificationClaimed(localStorageBackend, NOTIFY_PERMISSION_TIP_CLAIM_KEY, now, Number.POSITIVE_INFINITY);
+export const claimNotifyPermissionTip = (now: number) => claimNotification(localStorageBackend, NOTIFY_PERMISSION_TIP_CLAIM_KEY, now, Number.POSITIVE_INFINITY);

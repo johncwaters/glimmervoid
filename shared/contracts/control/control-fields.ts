@@ -1,9 +1,8 @@
 import { z } from 'zod';
 import { PlanGate } from '../plan-gate.ts';
 import { TerminalPrompt } from '../terminal-prompt.ts';
-import { GH_SEGMENT } from '../github-ids.ts';
 import { WHITEBOARD_LIMITS } from '../whiteboard.ts';
-import { AgentDoneLine, AttentionNote, ParentLink, AttentionOwner, CHAT_OUTBOX_MAX_ENTRIES, ChatOutboxEntry, ConversationApproval, SESSION_DOC_PATH_MAX_CHARS, SessionState, SnoozeCause, TaskTitle, UnseenOutcome, UsageLimit } from '../session.ts';
+import { AttentionNote, ParentLink, AttentionOwner, SESSION_DOC_PATH_MAX_CHARS, SessionState, SnoozeCause, TaskTitle, UnseenOutcome, UsageLimit } from '../session.ts';
 import { UpdateChannel, UpdateJournalSummary } from '../update-journal.ts';
 import { LinkedPr, SessionPrLinks } from '../my-prs.ts';
 import { AgentAccountId } from '../agent-accounts.ts';
@@ -12,8 +11,8 @@ import { ModelSelection } from '../agent-models.ts';
 export const CHANGES_POLL_INTERVAL_MS = 4_000;
 
 export const requestId = z.string().nullable().optional();
-export const seq = z.number().int().positive();
-export const appliedSeq = z.number().int().nonnegative();
+const seq = z.number().int().positive();
+const appliedSeq = z.number().int().nonnegative();
 export const collectionFields = { seq };
 const mutatingReplyFields = { appliedSeq };
 export const ResentRequest = z.looseObject({ requestId: z.string(), resent: z.literal(true), madeAgoMs: z.number().nonnegative().optional().catch(undefined) });
@@ -21,8 +20,6 @@ export const FORGOTTEN_RESEND_SCOPE = 'forgotten-resend';
 export const sessionId = z.string();
 export const KeptWorkPath = z.object({ path: z.string(), reason: z.string() }).strict();
 export type KeptWorkPath = z.infer<typeof KeptWorkPath>;
-export const GithubTeam = z.object({ org: z.string().regex(GH_SEGMENT), slug: z.string().regex(GH_SEGMENT), name: z.string() });
-export type GithubTeam = z.infer<typeof GithubTeam>;
 
 export const PullRequestKey = SessionPrLinks.shape.unlinkedKeys.unwrap().element;
 
@@ -66,17 +63,8 @@ export const trailSteps = z.array(z.union([
   openObject({ at: timestamp, tool: z.string(), detail: z.string() }),
   openObject({ at: timestamp, note: z.string() }),
 ]));
-export const CustomAgentSummaryRow = z.object({
-  id: z.string(),
-  label: z.string(),
-  command: z.string(),
-  args: z.array(z.string()),
-  resolvable: z.boolean().nullable(),
-  isShadowedByBuiltIn: z.boolean(),
-}).strict();
-export type CustomAgentSummaryRow = z.infer<typeof CustomAgentSummaryRow>;
 
-export const PlanLimitsVendor = z.enum(['claude', 'codex', 'kimi', 'antigravity']);
+export const PlanLimitsVendor = z.enum(['claude', 'codex', 'antigravity']);
 export type PlanLimitsVendor = z.infer<typeof PlanLimitsVendor>;
 export const ConnectableAgent = z.enum(['claude-code', 'codex']);
 export type ConnectableAgent = z.infer<typeof ConnectableAgent>;
@@ -119,11 +107,8 @@ export const SessionCardFields = z.object({
   parent: ParentLink.optional(),
   attentionOwner: AttentionOwner.optional(),
   linkedPrs: z.array(LinkedPr).optional(),
-  doneMeans: z.array(z.string()).optional(),
-  agentDoneLines: z.array(AgentDoneLine).optional(),
   failureReason: z.string().nullable().optional(),
   modelSelection: ModelSelection.nullable().optional(),
-  workingDirectory: z.string().optional(),
 });
 export type SessionCardFields = z.infer<typeof SessionCardFields>;
 
@@ -152,9 +137,7 @@ export const SessionStatusFields = z.object({
   usageLimit: UsageLimit.nullable().optional(),
   attentionNotes: z.array(AttentionNote).optional(),
   planGate: PlanGate.nullable().optional(),
-  conversationApproval: ConversationApproval.nullable().optional(),
   terminalPrompt: TerminalPrompt.nullable().optional(),
-  chatOutbox: z.array(ChatOutboxEntry).max(CHAT_OUTBOX_MAX_ENTRIES).optional(),
 });
 export type SessionStatusFields = z.infer<typeof SessionStatusFields>;
 
@@ -187,7 +170,6 @@ export const updateStatusShape = {
   channel: UpdateChannel,
   reason: nullableString,
   deprecation: nullableString,
-  managedBy: nullableString,
   journalSummary: UpdateJournalSummary.nullable(),
   applyRefusal: UpdateApplyRefusal.nullable(),
 };
@@ -213,7 +195,7 @@ export const ClientLogReport = z.object({
   text: z.string().min(1).max(CLIENT_LOG_TEXT_MAX_CHARS),
 }).strict();
 
-const RECONNECT_TRIGGERS = Object.freeze(['long-hide', 'resumed', 'frozen', 'late-heartbeat', 'pong-missed', 'handshake-overdue', 'control-closed', 'tenant-woke'] as const);
+const RECONNECT_TRIGGERS = Object.freeze(['long-hide', 'resumed', 'frozen', 'late-heartbeat', 'pong-missed', 'handshake-overdue', 'control-closed'] as const);
 export type ReconnectTrigger = (typeof RECONNECT_TRIGGERS)[number];
 const DASHBOARD_ORIGIN_KINDS = Object.freeze(['local', 'tailnet', 'remote'] as const);
 export const DashboardReconnectedProperties = z.object({
@@ -223,7 +205,6 @@ export const DashboardReconnectedProperties = z.object({
   handshake_attempts: z.number().int().positive(),
   origin_kind: z.enum(DASHBOARD_ORIGIN_KINDS),
   hidden_ms: z.number().int().nonnegative().optional(),
-  was_tenant_waking: z.boolean(),
 }).strict();
 export type DashboardReconnectedProperties = z.infer<typeof DashboardReconnectedProperties>;
 
@@ -232,7 +213,7 @@ export const InstallFailureKind = z.enum(INSTALL_FAILURE_KINDS);
 export type InstallFailureKind = z.infer<typeof InstallFailureKind>;
 export const HeaderNoticeTone = z.enum(['error', 'warning']);
 export type HeaderNoticeTone = z.infer<typeof HeaderNoticeTone>;
-const NOTICE_IDS = Object.freeze(['header-error-notice', 'update-notice', 'post-turn-leftovers-notice', 'telemetry-notice', 'star-notice', 'push-notice'] as const);
+const NOTICE_IDS = Object.freeze(['header-error-notice', 'update-notice', 'post-turn-leftovers-notice', 'telemetry-notice', 'star-notice', 'push-notice', 'notify-permission-notice'] as const);
 export const NoticeId = z.enum(NOTICE_IDS);
 export type NoticeId = z.infer<typeof NoticeId>;
 export const NoticeTone = z.enum(['failed', 'warning']);
@@ -249,16 +230,16 @@ export const InstallDetail = z.object({
 export type InstallDetail = z.infer<typeof InstallDetail>;
 
 export const DASHBOARD_TELEMETRY_EVENTS = Object.freeze(['view_shown', 'operator_action', 'onboarding_step', 'notice_shown', 'dashboard_reconnected'] as const);
-export const DASHBOARD_VIEWS = Object.freeze(['focus', 'prs', 'usage', 'radar', 'display', 'boards', 'trace', 'benchmarks', 'packs', 'settings', 'more'] as const);
+export const DASHBOARD_VIEWS = Object.freeze(['focus', 'usage', 'radar', 'display', 'boards', 'trace', 'packs', 'settings', 'more'] as const);
 export const OPERATOR_ACTIONS_BY_SURFACE = Object.freeze({
   usage: ['sort', 'range', 'period', 'expand', 'refresh'],
   radar: ['report', 'open-session', 'resolve', 'suppress', 'archive-investigation', 'approve-fix', 'dismiss-fix'],
-  onboarding: ['rescan', 'add-root-typed', 'add-root-suggested', 'clone-url', 'clone-github', 'create-repository', 'add-session', 'start-session', 'allow-notifications', 'skip-notifications', 'check-github-again', 'save-github-teams', 'save-github-org', 'save-lane-read-token', 'save-review-skill'],
-  reviews: ['open-session', 'approve', 'approve-only', 'comment', 'request-changes', 'discard', 'requeue', 'restore', 'resolve-thread', 'merge', 'keep-mergeable', 'merge-when-ready', 'refresh', 'pr-flow-dismiss', 'pr-flow-fix-local', 'pr-flow-undo', 'pr-flow-save-rule', 'pr-flow-approve', 'pr-flow-run'],
+  onboarding: ['rescan', 'add-root-typed', 'add-root-suggested', 'clone-url', 'clone-github', 'create-repository', 'add-session', 'start-session'],
+  reviews: ['merge', 'keep-mergeable', 'merge-when-ready', 'pr-flow-dismiss', 'pr-flow-fix-local', 'pr-flow-undo', 'pr-flow-save-rule', 'pr-flow-approve', 'pr-flow-run'],
   star: ['shown', 'open', 'dismiss'],
   'phone-keys': ['more', 'esc', 'left', 'up', 'down', 'right', 'arrow-pad', 'enter', 'attach', 'keyboard', 'alt', 'ctrl', 'tab', 'shift-tab', 'slash', 'pipe', 'tilde', 'dash', 'q', 'paste', 'select', 'copy-screen', 'copy-output'],
 } as const);
-export const ONBOARDING_STEPS = Object.freeze(['agent', 'repo_roots', 'notifications', 'first_session'] as const);
+export const ONBOARDING_STEPS = Object.freeze(['agent', 'repo_roots', 'first_session'] as const);
 export const ONBOARDING_STEP_STATES = Object.freeze(['current', 'done'] as const);
 export type OnboardingStepReport = { step: (typeof ONBOARDING_STEPS)[number]; state: (typeof ONBOARDING_STEP_STATES)[number] };
 export const OPERATOR_SURFACES = Object.freeze(['usage', 'radar', 'onboarding', 'reviews', 'star', 'phone-keys'] as const);

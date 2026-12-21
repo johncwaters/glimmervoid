@@ -214,7 +214,6 @@
   min-width: 0;
 }
 .session-pr-chips[hidden] { display: none; }
-.dialog-linked-prs { flex-wrap: wrap; margin-bottom: 10px; }
 .session-pr-chip {
   display: inline-flex;
   align-items: center;
@@ -236,8 +235,6 @@
 }
 .session-pr-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .signal-overflow { font-size: var(--type-meta); font-weight: 700; color: var(--text-dim); white-space: nowrap; }
-.session-pr-chip-item { display: inline-flex; align-items: center; }
-.session-pr-chip-item .session-pr-chip { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .session-pr-chip-unlink {
   display: inline-flex;
   align-items: center;
@@ -289,9 +286,6 @@
 .session-wake-chip-slot { display: inline-flex; }
 .session-wake-chip-slot:empty { display: none; }
 .session-wake-chip { color: var(--text-muted); cursor: pointer; }
-.session-account-slot { display: contents; }
-.session-account { padding: 0 6px; font-size: var(--type-meta); color: var(--text-muted); white-space: nowrap; }
-.session-account[hidden], .session-account-switch[hidden] { display: none; }
 .session-wake-rows { display: flex; flex-direction: column; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
 .session-wake-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .session-wake-row-details { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; flex: 1; min-width: 0; }
@@ -514,15 +508,12 @@ body:not([data-server-unreachable]) .terminal-unreachable-notice,
 .settings-about-link:focus-visible,
 .settings-view-nav-item:focus-visible,
 .settings-view-search-open:focus-visible,
-.settings-view-checkbox:focus-visible,
 .dialog-advanced-toggle:focus-visible,
 .menu-item:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-.settings-view-input:focus-visible,
-.project-picker:focus-visible,
 .dialog-input:focus-visible {
   outline: none;
   border-color: var(--accent);
@@ -577,7 +568,7 @@ body:not([data-server-unreachable]) .terminal-unreachable-notice,
 }
 .session-pr-chip-unlink .line-icon { width: 10px; height: 10px; }
 
-.session-model-controls > .arena-setup {
+.session-model-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

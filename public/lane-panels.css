@@ -1,5 +1,3 @@
-.arena-view { --phone-panel-max-width: none; }
-
 :has(> .action-status-icon):not([hidden]) { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .action-status-icon { flex: 0 0 12px; display: grid; place-items: center; width: 12px; height: 12px; }
 [data-tone="busy"] > .action-status-icon { color: var(--state-running); }
@@ -38,7 +36,6 @@
 .hooks-filter { max-width: 360px; }
 
 .hooks-builtin { display: flex; flex-direction: column; gap: 10px; }
-.hooks-form .settings-view-input:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .hooks-type-row,
 .hooks-projects {
@@ -67,7 +64,6 @@ html[data-layout="phone"] .hooks-stat {
 html[data-layout="phone"] .hooks-stat-value { display: block; font-size: var(--type-display); line-height: 1.1; }
 html[data-layout="phone"] .hooks-stat-label { display: block; margin: 2px 0 0; font-size: var(--type-meta); }
 
-html[data-layout="phone"] .hooks-form .settings-view-input { font-size: var(--type-field); min-height: 44px; }
 html[data-layout="phone"] .hooks-type-row,
 html[data-layout="phone"] .hooks-projects { flex-direction: column; gap: 0; }
 
@@ -116,24 +112,3 @@ html[data-layout="phone"] .trace-section-hint { flex-basis: 100%; font-size: var
   min-width: 0;
 }
 
-.usage-section-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  border-bottom: 1px solid var(--border-dim);
-  padding-bottom: 4px;
-}
-
-.usage-section-title {
-  margin: 0;
-  font-size: var(--type-meta);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-dim);
-}
-
-.usage-section-hint {
-  font-size: var(--type-meta);
-  color: var(--text-muted);
-}

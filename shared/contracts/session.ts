@@ -1,18 +1,16 @@
 import { z } from 'zod';
 import { TerminalPrompt } from './terminal-prompt.ts';
 import { PlanGate } from './plan-gate.ts';
-
 import { STATES } from '../states.ts';
 import { ModelSelection, SAFE_LAUNCH_ARGUMENT_PATTERN } from './agent-models.ts';
 import { LinkedPr, MyPr } from './my-prs.ts';
 import { AgentAccountId } from './agent-accounts.ts';
+import { AgentAccountsReply } from './agent-account-limits.ts';
 import { AgentNeedReply, AgentSecretsEnvReply } from './secrets.ts';
-import { AgentArenaReply } from './race.ts';
 import { AgentWakeReply } from './wakes.ts';
 import { AgentMemoryReply } from './memory.ts';
 import { AgentClaimReply } from './file-claims.ts';
 import { AgentDisplayReply } from './session-displays.ts';
-import { InFlightReview, QueuedReview, ReviewDraft } from './team-review.ts';
 import { REVIEW_TEXT_MAX_CHARS, ReviewCommentId } from './review-state.ts';
 import { WhiteboardAgentReply } from './whiteboard.ts';
 
@@ -121,7 +119,7 @@ export type AttentionOrigin = z.infer<typeof AttentionOrigin>;
 export type AttentionNoteOrigin = z.infer<typeof AttentionNoteOrigin>;
 export type AttentionNote = z.infer<typeof AttentionNote>;
 
-export const AttentionOwner = z.enum(['operator', 'parent', 'race']);
+export const AttentionOwner = z.enum(['operator', 'parent']);
 export type AttentionOwner = z.infer<typeof AttentionOwner>;
 
 export const DONE_MEANS_MAX_LINES = 12;
@@ -165,7 +163,6 @@ export const SessionSnapshot = z.object({
   taskTitle: TaskTitle.nullable().default(null),
   taskTitleIsCustom: z.boolean().default(false),
   path: z.string(),
-  workingDirectory: z.string().nullable().default(null),
   agent: z.string(),
   hasTerminal: z.boolean().default(true),
   state: SessionState,
@@ -197,11 +194,7 @@ export const SessionSnapshot = z.object({
   linkedPrs: z.array(LinkedPr).default([]),
   attentionNotes: z.array(AttentionNote).default([]),
   planGate: PlanGate.nullable().default(null),
-  conversationApproval: ConversationApproval.nullable().default(null),
   terminalPrompt: TerminalPrompt.nullable().default(null),
-  chatOutbox: z.array(ChatOutboxEntry).max(CHAT_OUTBOX_MAX_ENTRIES).default([]),
-  doneMeans: z.array(z.string()).default([]),
-  agentDoneLines: z.array(AgentDoneLine).default([]),
   auditLog: z.array(z.unknown()),
 }).passthrough();
 
@@ -253,7 +246,7 @@ export const GitCredentialReply = z.union([
 
 export type GitCredentialRequest = z.infer<typeof GitCredentialRequest>;
 export type GitCredentialReply = z.infer<typeof GitCredentialReply>;
-const CLI_SESSION_COMMANDS = ['push', 'spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'review', 'reviews', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'arena', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check'] as const;
+const CLI_SESSION_COMMANDS = ['push', 'spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check', 'accounts'] as const;
 export const SESSION_COMMANDS = [...CLI_SESSION_COMMANDS, 'show'] as const;
 export const AGENT_API_VERBS = [...CLI_SESSION_COMMANDS, 'limits', 'answer'] as const;
 export const AGENT_COMMANDS = [...AGENT_API_VERBS, 'show'] as const;
@@ -354,10 +347,6 @@ export const AgentPullRequestRequest = z.object({
   pr: z.string({ error: 'pr must be a string' }).min(1, { error: 'pr must not be empty' }).max(300, { error: 'pr must be at most 300 characters' }),
 }).strict();
 
-export const AgentReviewsRequest = z.object({
-  pr: AgentPullRequestRequest.shape.pr.optional(),
-}).strict();
-
 const AGENT_SETTINGS_COMMANDS = ['list', 'get'] as const;
 
 export const AgentSettingsRequest = z.object({
@@ -409,32 +398,6 @@ export const AgentSettingsReply = z.union([
   z.object({ ok: z.literal(true), text: z.string(), readout: z.unknown() }).strict(),
   z.object({ ok: z.literal(false), error: z.string() }).strict(),
 ]);
-
-const PullRequestIdentity = QueuedReview.pick({ key: true, title: true, url: true, author: true });
-
-export const AgentReviewsReply = z.object({
-  ok: z.literal(true),
-  configured: z.boolean(),
-  reason: z.string().nullable(),
-  reviewing: z.array(PullRequestIdentity.extend({ phase: InFlightReview.shape.phase })),
-  queued: z.array(PullRequestIdentity),
-  drafts: z.array(PullRequestIdentity.extend({
-    status: ReviewDraft.shape.status,
-    verdict: z.string(),
-    summary: ReviewDraft.shape.summary,
-    comments: z.number().int().nonnegative(),
-    isOutOfDate: z.boolean(),
-  })),
-}).strict();
-
-export const AgentReviewDetailReply = z.object({
-  ok: z.literal(true),
-  key: z.string(),
-  state: z.enum(['drafted', 'reviewing', 'queued']),
-  phase: InFlightReview.shape.phase.nullable(),
-  note: z.string().nullable(),
-  draft: ReviewDraft.nullable(),
-}).strict();
 
 export const AgentPrsReply = z.object({
   ok: z.literal(true),
@@ -504,8 +467,6 @@ export const AGENT_REPLY_SCHEMAS = Object.freeze({
   edit: z.union([z.object({ ok: z.literal(true), path: z.string(), name: z.string() }).strict(), AgentRefusal]),
   done: z.union([z.object({ ok: z.literal(true), note: z.string() }).strict(), AgentRefusal]),
   check: z.union([AgentCheckReply, AgentRefusal]),
-  review: z.union([z.object({ ok: z.literal(true), key: z.string(), status: z.enum(['queued', 'running']), note: z.string() }).strict(), AgentRefusal]),
-  reviews: z.union([AgentReviewsReply, AgentReviewDetailReply, AgentRefusal]),
   prs: z.union([AgentPrsReply, AgentRefusal]),
   'link-pr': z.union([z.object({ ok: z.literal(true), key: z.string(), url: z.string() }).strict(), AgentRefusal]),
   settings: z.union([AgentSettingsReply, AgentRefusal]),
@@ -517,12 +478,12 @@ export const AGENT_REPLY_SCHEMAS = Object.freeze({
   secrets: z.union([AgentSecretsEnvReply, AgentRefusal]),
   limits: z.union([AgentLimitsReply, AgentRefusal]),
   answer: z.union([AgentOkReply, AgentRefusal]),
-  arena: z.union([AgentArenaReply, AgentRefusal]),
   comments: z.union([z.object({ ok: z.literal(true), comments: z.array(AgentReviewCommentRow) }).strict(), AgentOkReply, AgentRefusal]),
   wake: z.union([AgentWakeReply, AgentRefusal]),
   memory: z.union([AgentMemoryReply, AgentRefusal]),
   claim: z.union([AgentClaimReply, AgentRefusal]),
   display: z.union([AgentDisplayReply, AgentRefusal]),
+  accounts: z.union([AgentAccountsReply, AgentRefusal]),
 }) satisfies { readonly [V in AgentApiVerb]: z.ZodType };
 
 export type AgentRefusal = z.infer<typeof AgentRefusal>;
@@ -548,7 +509,4 @@ export type AgentCommentsRequest = z.infer<typeof AgentCommentsRequest>;
 export type AgentCheckoutRequest = z.infer<typeof AgentCheckoutRequest>;
 export type AgentPushRequest = z.infer<typeof AgentPushRequest>;
 export type AgentSettingsReply = z.infer<typeof AgentSettingsReply>;
-export type AgentReviewsRequest = z.infer<typeof AgentReviewsRequest>;
-export type AgentReviewsReply = z.infer<typeof AgentReviewsReply>;
-export type AgentReviewDetailReply = z.infer<typeof AgentReviewDetailReply>;
 export type AgentPrsReply = z.infer<typeof AgentPrsReply>;

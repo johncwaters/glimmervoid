@@ -12,8 +12,6 @@ type GhLoginAnswer = 'present' | 'absent' | 'unknown';
 
 interface GithubSourceDependencies {
   userCredential: () => Promise<{ token: string } | null>;
-  readGhLogin?: () => Promise<GhLoginAnswer>;
-  followGhLogin?: (onChange: () => void) => void;
   now?: () => number;
 }
 
@@ -55,7 +53,7 @@ async function readGhLoginFromGh(): Promise<GhLoginAnswer> {
   return ghLoginAnswerOfViewerRead(await runGh(['api', 'user', '--silent'], { timeoutMs: GH_LOGIN_READ_TIMEOUT_MS }), tokenAnswer);
 }
 
-function createGithubSource({ userCredential, readGhLogin = readGhLoginFromGh, followGhLogin = followGhHostsFile, now = clock.nowMs }: GithubSourceDependencies): GithubSourceReader {
+function createGithubSource({ userCredential, now = clock.nowMs }: GithubSourceDependencies): GithubSourceReader {
   let settledAnswer: { ghLogin: Exclude<GhLoginAnswer, 'unknown'>; readAtMs: number } | null = null;
   let pendingRead: Promise<GhLoginAnswer> | null = null;
   let loginChangeCount = 0;
@@ -69,13 +67,13 @@ function createGithubSource({ userCredential, readGhLogin = readGhLoginFromGh, f
 
   async function readAndKeepGhLogin(): Promise<GhLoginAnswer> {
     const changeCountAtRead = loginChangeCount;
-    const ghLogin = await readGhLogin().catch((): GhLoginAnswer => 'unknown');
+    const ghLogin = await readGhLoginFromGh().catch((): GhLoginAnswer => 'unknown');
     if (ghLogin !== 'unknown' && changeCountAtRead === loginChangeCount) settledAnswer = { ghLogin, readAtMs: now() };
     return ghLogin;
   }
 
   function ghLoginNow(): Promise<GhLoginAnswer> {
-    if (!isFollowingGhLogin) followGhLogin(forgetGhLogin);
+    if (!isFollowingGhLogin) followGhHostsFile(forgetGhLogin);
     isFollowingGhLogin = true;
     if (settledAnswer !== null && now() - settledAnswer.readAtMs < GH_LOGIN_ANSWER_TTL_MS) return Promise.resolve(settledAnswer.ghLogin);
     const read = pendingRead ?? readAndKeepGhLogin().finally(() => {
@@ -95,5 +93,5 @@ function createGithubSource({ userCredential, readGhLogin = readGhLoginFromGh, f
   return { current };
 }
 
-export { GH_LOGIN_SOURCE, NO_GITHUB_SOURCE_TEXT, createGithubSource, ghLoginAnswerOfViewerRead };
+export { GH_LOGIN_SOURCE, NO_GITHUB_SOURCE_TEXT, createGithubSource };
 export type { GithubSource, GithubSourceKind, GithubSourceReader };

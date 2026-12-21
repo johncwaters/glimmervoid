@@ -1,10 +1,10 @@
 import type { Session } from '../../session/sessions.ts';
 import type { AgentApiVerb, AgentPacksRequest, AgentSettingsReply, AgentSettingsRequest } from '../../shared/contracts/session.ts';
 import type { MyPrsSnapshot } from '../../shared/contracts/my-prs.ts';
-import type { TeamReviewStatus } from '../../shared/contracts/team-review.ts';
 import type { GlimmervoidConfig, ProjectEntry } from '../config-store.ts';
 import type { ControlMessageRecord } from '../core/control-replay-core.ts';
 import type { AgentReplyOf, AgentRequestOf, ChildEndCause } from '../core/agent-api-core.ts';
+import type { AccountReadings } from '../core/account-limits-core.ts';
 import type { AgentChannel, ChannelSide } from '../core/child-channel-core.ts';
 import type { RecordLane, SpawnGate } from '../lanes/ephemeral-session.ts';
 import type { SessionSpawnOverrides } from '../session/session-factory.ts';
@@ -12,8 +12,6 @@ import type { SessionDocsPort } from '../session/session-docs-wiring.ts';
 import type { MemoryAdmission } from '../spawn-gate.ts';
 import type { WhiteboardPort } from '../whiteboard/whiteboard-wiring.ts';
 import type { SecretsBroker } from '../secrets/secrets-broker.ts';
-import type { RaceLauncher } from '../race/race-launch.ts';
-import type { RaceWiring } from '../race/race-wiring.ts';
 import type { WhyLookup } from '../why-lookup.ts';
 import type { ReviewPort } from '../review/review-wiring.ts';
 import type { GitWorkspaceInstance } from '../git/git-workspace.ts';
@@ -30,11 +28,8 @@ type MakeSession = (
   overrides?: SessionSpawnOverrides,
 ) => Session;
 
-type ReviewRequestReply = { ok: true; key: string; status: 'queued' | 'running' } | { ok: false; error: string };
-
 interface AgentOperatorStatePort {
-  requestReview(reference: { repo: string; number: number }): Promise<ReviewRequestReply>;
-  teamReviewStatus(): TeamReviewStatus;
+  readAccounts(): AccountReadings;
   myPrsStatus(): MyPrsSnapshot | null;
   readSettings(request: AgentSettingsRequest): AgentSettingsReply;
   readPacks(request: AgentPacksRequest): Promise<{ text: string; hasProblem: boolean }>;
@@ -58,8 +53,6 @@ interface AgentApiWiringOptions {
   whiteboards?: Pick<WhiteboardPort, 'handleAgent' | 'putWithoutReadCheck' | 'readPlanBoard'> | null;
   lookupWhy?: ((request: { target: string; cwd: string }) => Promise<WhyLookup>) | null;
   secrets?: Pick<SecretsBroker, 'needWithin' | 'envFor'> | null;
-  races?: Pick<RaceWiring, 'status' | 'judge' | 'contestantDiffText'> | null;
-  startRace?: RaceLauncher['start'] | null;
   reviewComments?: Pick<ReviewPort, 'read' | 'reply' | 'resolve'> | null;
   repoClones?: Pick<GitWorkspaceInstance, 'originUrl' | 'cloneRepository'> | null;
   wakesFilePath?: string | null;

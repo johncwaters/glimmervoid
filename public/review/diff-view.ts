@@ -10,9 +10,9 @@ export interface DiffFileContents {
   newContents: string | null;
 }
 
-export type DiffSide = 'old' | 'new';
+type DiffSide = 'old' | 'new';
 
-export interface DiffAnnotation {
+interface DiffAnnotation {
   side: DiffSide;
   line: number;
   key: string;

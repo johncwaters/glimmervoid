@@ -39,6 +39,7 @@ interface FocusRailRowEvents {
 export interface RailParts {
   brand: HTMLElement;
   viewKeys: HTMLElement;
+  gestures: HTMLElement;
   tools: HTMLElement;
 }
 
@@ -69,7 +70,7 @@ function mountedSessionIdOf(view: SessionRowView, recordMounted: (sessionId: str
   if (sessionId !== null) recordMounted(sessionId);
 }
 
-export function FocusRail(props: FocusRailProps): JSX.Element {
+function FocusRail(props: FocusRailProps): JSX.Element {
   const railRow = (view: () => SessionRowView): JSX.Element => (
     <SessionRow
       view={view()}
@@ -132,6 +133,7 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
           )}
         </For>
       </nav>
+      {props.parts.gestures}
       <div class="rail-foot">
         <AddSessionRow />
         {props.parts.tools}

@@ -1,4 +1,5 @@
 import './helpers/isolate-home.ts';
+import { createConversationOwnership } from '../session/core/conversation-ownership.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -125,7 +126,7 @@ test('an agy session records each new operator prompt once for auto-naming and s
 });
 
 test('AgentState idle stays working while background tasks or subagents run and drops subagents from enriched payloads', () => {
-  const enrich = antigravity.hooks.createPayloadEnricher?.();
+  const enrich = antigravity.hooks.createPayloadEnricher?.(createConversationOwnership());
   assert.ok(enrich);
   enrich('PreInvocation', { conversationId: 'conv-bg', invocationNum: 0, lastUserInput: 'Run tests in background' });
 
@@ -176,7 +177,7 @@ test('Antigravity plugin wires Sane YOLO PreToolUse hook and describes its insta
 });
 
 test('Antigravity enriches subagent metadata, transcript path, PR refresh, and command hints', () => {
-  const enrich = antigravity.hooks.createPayloadEnricher?.();
+  const enrich = antigravity.hooks.createPayloadEnricher?.(createConversationOwnership());
   assert.ok(enrich);
   enrich('PreInvocation', { conversationId: 'parent-1', invocationNum: 0, lastUserInput: 'Review diff' });
   enrich('PreToolUse', {
@@ -240,7 +241,7 @@ test('a killed agy subagent that never fires Stop does not hold the finished tur
   const session = new Session({ id: 'agy-killed-subagent', name: 'agy-killed-subagent', path: process.cwd(), agent: 'antigravity', statusConflictMs: 20, statusDedupMs: 10, agentTtlMs: 60_000, gateReleaseSettleMs: 10_000 });
   context.after(() => session.destroy());
   session.state = STATES.IDLE;
-  const enrichPayload = antigravity.hooks.createPayloadEnricher?.();
+  const enrichPayload = antigravity.hooks.createPayloadEnricher?.(createConversationOwnership());
   assert.ok(enrichPayload);
   const router = new HookRouter();
   router.register(session.id, {
@@ -281,7 +282,7 @@ test('a trailing AgentState working poll after parent Stop does not cancel the C
   const session = new Session({ id: 'agy-trailing-working', name: 'agy-trailing-working', path: process.cwd(), agent: 'antigravity', statusConflictMs: 750, statusDedupMs: 10 });
   context.after(() => session.destroy());
   session.state = STATES.IDLE;
-  const enrichPayload = antigravity.hooks.createPayloadEnricher?.();
+  const enrichPayload = antigravity.hooks.createPayloadEnricher?.(createConversationOwnership());
   assert.ok(enrichPayload);
   const router = new HookRouter();
   router.register(session.id, {
@@ -313,7 +314,7 @@ test('hooks from a nested agy conversation mid-turn never complete the main sess
   const session = new Session({ id: 'agy-nested', name: 'agy-nested', path: process.cwd(), agent: 'antigravity', statusConflictMs: 750, statusDedupMs: 10 });
   context.after(() => session.destroy());
   session.state = STATES.IDLE;
-  const enrichPayload = antigravity.hooks.createPayloadEnricher?.();
+  const enrichPayload = antigravity.hooks.createPayloadEnricher?.(createConversationOwnership());
   assert.ok(enrichPayload);
   const observedConversationIds: string[] = [];
   const router = new HookRouter();

@@ -8,7 +8,7 @@ import { checkForUpdate as defaultCheckForUpdate } from '../update-check.ts';
 import type { UpdateCheckStatus } from '../update-check.ts';
 import { clock } from '../../shared/clock.ts';
 import { startAwakeStopwatch } from '../awake-timer.ts';
-import { isHostWake } from '../core/idle-stop-core.ts';
+import { isHostWake } from '../core/idle-restart-core.ts';
 
 const UPDATE_RECHECK_MS = 15 * 60 * 1000;
 const DOWNLOAD_RETRY_MAX_MS = 24 * 60 * 60 * 1000;
@@ -33,7 +33,6 @@ interface BackendUpdateDependencies {
   logger: Pick<Console, 'log'>;
   now?: () => number;
   downloadUpdate?: () => Promise<UpdateApplyOutcome>;
-  managedBy?: string | null;
 }
 
 interface BackendUpdateCheck {
@@ -60,7 +59,6 @@ function journalSummary(journal: UpdateJournal | null | undefined): UpdateJourna
 }
 
 function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): BackendUpdateCheck {
-  const managedBy = dependencies.managedBy ?? null;
   let recordedStatus: RecordedUpdateStatus | null = null;
   let lastLaneSignature: string | null = null;
   let updateAbort: AbortController | null = null;
@@ -141,12 +139,12 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
     broadcastStatus(status);
   }
 
-  function uncheckedStatus(channel: UpdateChannel, lastCheckAt: number, reason: string | null): UpdateCheckStatus {
+  function failedStatus(channel: UpdateChannel, lastCheckAt: number): UpdateCheckStatus {
     return {
       ...decideUpdateStatus({
         currentVersion: dependencies.currentVersion,
         channel,
-        reason,
+        reason: 'update-check-failed',
       }),
       installedBranch: null,
       upstream: null,
@@ -155,12 +153,8 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
     };
   }
 
-  function failedStatus(channel: UpdateChannel, lastCheckAt: number): UpdateCheckStatus {
-    return uncheckedStatus(channel, lastCheckAt, 'update-check-failed');
-  }
-
   function recordStatus(updateResult: UpdateCheckStatus | null, checkedAt: number, channel: UpdateChannel): UpdateStatus {
-    recordedStatus = { ...(updateResult || failedStatus(channel, checkedAt)), platform, lastCheckAt: checkedAt, managedBy };
+    recordedStatus = { ...(updateResult || failedStatus(channel, checkedAt)), platform, lastCheckAt: checkedAt };
     const status = projectStatus(recordedStatus);
     broadcastStatus(status);
     return status;
@@ -231,7 +225,6 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
     if (inFlight) return inFlight;
     const channel = normalizeUpdateChannel(dependencies.config.updateChannel);
     const checkedAt = now();
-    if (managedBy) return Promise.resolve(recordStatus(uncheckedStatus(channel, checkedAt, null), checkedAt, channel));
     updateAbort = new AbortController();
     const runUpdateCheck = dependencies.checkForUpdate || defaultCheckForUpdate;
     const updaterProbe = Promise.resolve(dependencies.probeBinaryUpdater?.()).catch(() => null);
@@ -244,7 +237,7 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
       .then(async (updateResult) => {
         await updaterProbe;
         if (stopped || channel !== normalizeUpdateChannel(dependencies.config.updateChannel)) {
-          return projectStatus({ ...failedStatus(channel, checkedAt), platform, managedBy });
+          return projectStatus({ ...failedStatus(channel, checkedAt), platform });
         }
         const status = recordStatus(updateResult, checkedAt, channel);
         surfaceAvailableUpdate(status);
@@ -287,10 +280,6 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
   function applySettings(): void {
     if (stopped) return;
     const hasChannelChanged = resetRecordedStateOnChannelChange();
-    if (managedBy) {
-      void runCheck();
-      return;
-    }
     if (dependencies.config.checkForUpdates === false) {
       pendingChannelRefresh = false;
       cancelAutomaticChecks();
@@ -302,10 +291,6 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
 
   function start(): void {
     if (stopped) return;
-    if (managedBy) {
-      void runCheck();
-      return;
-    }
     if (updateRecheckInterval || dependencies.config.checkForUpdates === false) return;
     void runCheck();
     updateRecheckInterval = setInterval(() => {

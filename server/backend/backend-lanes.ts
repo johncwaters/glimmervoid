@@ -1,24 +1,14 @@
 import path from 'node:path';
 import { parseJsonOrNull } from '../core/json-core.ts';
-import { sessionLinkedToPr } from '../github/core/team-review-core.ts';
+import { sessionLinkedToPr } from '../github/core/my-prs-core.ts';
 import type { HookRouter } from '../../detection/hook-source.ts';
 import type { Session } from '../../session/sessions.ts';
 import type { ControlBroadcast, ControlConnectionHandler } from './backend-websockets.ts';
 import { comparableDirectoryPath } from '../../shared/canonical-paths.ts';
 import { sanitizeWorktreeName } from '../../shared/paths.ts';
 import { comparablePrKey } from '../../shared/contracts/github-prs.ts';
-import { deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredWargamesSeats } from './retired-feature-data.ts';
-import { createRaceWiring } from '../race/race-wiring.ts';
-import { contestantDiff, contestantDiffStats } from '../race/race-diff.ts';
-import { REMOVED_CONTESTANT } from '../../shared/race-core.ts';
-import { selectionArgs } from '../../shared/agent-models-core.ts';
-import { absolutePathReadRule } from '../github/core/team-review-core.ts';
-import { createRaceStore } from '../race/race-store.ts';
-import { createReviewCaseLibrary } from '../race/review-cases.ts';
-import { checkOutcomeOf, raceIdsOf } from '../race/core/race-core.ts';
-import { runCommandSafely } from '../child-process-safe.ts';
-import { buildAllowlistedChildEnv } from '../git/core/git-invocation-core.ts';
-import { configuredIntegrationBranch } from '../core/integration-branch-core.ts';
+import { deleteRetiredAcpHomes, deleteRetiredAgentHomes, deleteRetiredArenaData, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredTeamReviewData, deleteRetiredWargamesSeats } from './retired-feature-data.ts';
+import { absolutePathReadRule } from '../../shared/lane-report-core.ts';
 import { KILLABLE_STATES } from '../../shared/states.ts';
 import { createBranchGcWiring } from '../branch-gc-wiring.ts';
 import { ABORT_CONFIG_SAVE, glimmervoidHomeDir } from '../config-store.ts';
@@ -38,9 +28,7 @@ import { readMemoryHeadroom } from '../memory-probe.ts';
 import { memoryReserveBytes } from '../core/memory-admission-core.ts';
 import { diskReserveBytes } from '../core/disk-headroom-core.ts';
 import type { Telemetry } from '../telemetry.ts';
-import { createTeamReviewSpawn } from '../github/team-review-spawn.ts';
-import { createTeamReviewWiring } from '../github/team-review-wiring.ts';
-import { sweepLeftoverCheckouts } from '../github/team-review-checkouts.ts';
+import { sweepLeftoverCheckouts } from '../lanes/lane-reaper.ts';
 import { createPrGh } from '../github/pr-gh.ts';
 import { createGithubIssueReader } from '../github/github-issue-reader.ts';
 import { createBudgetSessionPauser } from '../session/session-budget-pause.ts';
@@ -56,8 +44,7 @@ import { createPackLaunchers } from '../packs/launchers.ts';
 import { createPackStore } from '../packs/pack-store.ts';
 import { packPathsOf } from '../github/core/pr-flows-core.ts';
 import { createPrFlowsExternal } from '../github/pr-flows-external.ts';
-import { createPackSettings } from '../packs/pack-settings.ts';
-import type { PackVault } from '../packs/pack-settings.ts';
+import { createPackSettings, type PackVault } from '../packs/pack-settings.ts';
 import { NO_COMMAND_SETTINGS, createPackJobRunner } from '../packs/pack-command.ts';
 import { createPackWorkerRunner, createPackWorkerSpawn, researchWorkerBlocker } from '../packs/pack-worker.ts';
 import { telegramTestRefusal } from '../core/telegram-delivery-core.ts';
@@ -78,25 +65,18 @@ import { createGithubStoreWiring } from '../github/github-store-wiring.ts';
 import type { GithubSourceReader } from '../github/github-source.ts';
 import { GITHUB_CLOCK_INTERVAL_MINUTES } from '../github/core/github-clock-core.ts';
 import { createUsageWiring, USAGE_WAREHOUSE_RETAIN_DAYS } from '../usage/usage-wiring.ts';
+import { JoinedSessions } from '../session/joined-sessions.ts';
 import { createLaneLedger } from '../usage/usage-lane-ledger.ts';
 import { createTraceWiring } from '../trace-wiring.ts';
 import { createTraceChangeBroadcast } from '../trace-control.ts';
 import { createUploadsWiring } from '../uploads-wiring.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { repoNotesRefFor } from '../commit-sessions.ts';
-import { laneAccessConfigFor } from '../lanes/core/lane-permissions-core.ts';
-import type { GithubAppGrants } from '../lanes/core/lane-permissions-core.ts';
+import { laneAccessConfigOf } from '../lanes/core/lane-permissions-core.ts';
 import { clock as timeClock } from '../../shared/clock.ts';
 import { PACK_SCHEDULED_SESSIONS_DEFAULT } from '../../shared/settings-ranges.ts';
 
-const RACE_JUDGE_TOOLS = Object.freeze(['Read', 'Glob', 'Grep', 'Write']);
-const SESSION_REVIEW_TOOLS = RACE_JUDGE_TOOLS;
-const RACE_CHECK_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
-
-interface BackendLaneOptions {
-  branchGcWiringOptions?: Record<string, unknown>;
-  usageWiringOptions?: Record<string, unknown>;
-}
+const SESSION_REVIEW_TOOLS = Object.freeze(['Read', 'Glob', 'Grep', 'Write']);
 
 interface BackendLaneDependencies {
   packVault: PackVault;
@@ -105,7 +85,6 @@ interface BackendLaneDependencies {
   frameSecret: Buffer;
   appVersion: string;
   configStore: ConfigStore;
-  githubAppGrants: GithubAppGrants;
   githubUserCredential: () => Promise<{ token: string } | null>;
   githubSource: GithubSourceReader;
   sessions: Map<string, Session>;
@@ -120,7 +99,6 @@ interface BackendLaneDependencies {
   onControlConnection: (handleConnection: ControlConnectionHandler) => void;
   viewerControlClientCount: () => number;
   isViewerConnected: () => boolean;
-  options: BackendLaneOptions;
   notificationManager: { trigger(sessionName: string, category: string, message: string): unknown };
   telemetry: Telemetry;
   logger: Console;
@@ -138,7 +116,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     rebaseSigningArgs,
     frameSecret,
     configStore,
-    githubAppGrants,
     githubUserCredential,
     githubSource,
     sessions,
@@ -153,7 +130,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     onControlConnection,
     viewerControlClientCount,
     isViewerConnected,
-    options,
     notificationManager,
     telemetry,
     logger,
@@ -185,9 +161,8 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   });
   void laneLedger.load();
   const recordLane = laneLedger.record;
-  const raceSessions = new Map<string, Session>();
   const liveSessionMaps = (): Map<string, Session>[] => [
-    sessions, agentSessions, reviewSessions, investigationSessions, taskTitleSessions, raceSessions,
+    sessions, agentSessions, reviewSessions, investigationSessions, taskTitleSessions,
   ];
   const allLiveSessions = (): Session[] => liveSessionMaps().flatMap((sessionsById) => [...sessionsById.values()]);
   const findLiveSession = (id: string): Session | null => {
@@ -206,10 +181,9 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     gitWorkspace,
     liveSessionIds: () => new Set(allLiveSessions().map((session) => session.id)),
     liveWorktreePaths,
-    ...(options.branchGcWiringOptions || {}),
   });
   const laneTelemetry: Pick<Telemetry, 'capture'> = telemetry;
-  const getLaneAccessConfig = (repositoryFullName: string | null) => laneAccessConfigFor(configStore.config, githubAppGrants, repositoryFullName);
+  const getLaneAccessConfig = () => laneAccessConfigOf(configStore.config);
   const posthog = createRadarWiring({
     config,
     getLaneAccessConfig,
@@ -240,25 +214,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   });
   const sharedRepoCacheRoot = path.join(glimmervoidHome, 'team-review-repos');
   const sharedRepoCache = createRepoCache({ rootDir: sharedRepoCacheRoot });
-  const teamReview = createTeamReviewWiring({
-    config, githubAppGrants, store: githubStore.laneStore,
-    github,
-    requestPrRefresh: githubStore.laneStore.requestRefresh,
-    reviewSessions,
-    closeSessionDataClients,
-    hookRouter,
-    getHookPort,
-    spawnGate,
-    recordLane,
-    gitWorkspace,
-    broadcast: broadcastControl,
-    log: logger,
-    clock: githubClock,
-    repoCacheRoot: sharedRepoCacheRoot,
-    repoCache: sharedRepoCache,
-    telemetry: laneTelemetry,
-    accountHomeFor: laneAccountHomeFor(() => configStore.config, 'team-review'),
-  });
   const sessionPrLink = createSessionPrLinkWiring({ store: githubStore.laneStore, git: gitWorkspace, log: logger });
   const starHint = createStarHintWiring({ statePath: glimmervoidStatePath('feature-hints.json'), broadcast: broadcastControl, log: logger, controlClientCount: viewerControlClientCount });
   const myPrsWorkRoot = path.join(glimmervoidHome, 'my-prs-work');
@@ -275,16 +230,16 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
       timeoutSeconds: () => keepMergeableTimeoutSeconds(config),
       repoCache: sharedRepoCache,
       log: logger,
-      spawnSession: createTeamReviewSpawn({
-        reviewSessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane,
-        laneName: 'my-prs', hookToolConfig: config,
+      spawnSession: createLaneSpawn({
+        sessions: reviewSessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane,
+        laneName: 'my-prs', getSaneYoloUnreadablePaths: () => configStore.config.saneYoloUnreadablePaths ?? [], getLaneAccessConfig,
       }),
     }),
   });
   const packStore = createPackStore({ homeDir: glimmervoidHome, statePath: packsStatePath(glimmervoidHome), env: process.env, log: logger, frameSecret });
   packStore.setProviderStatuses(providerStatus.statuses);
   const packSources = createPackSources({
-    homeDir: glimmervoidHome, env: process.env, examplePacksDir, log: logger, packRows: () => packStore.statusFrame().packs, isApproved: (fingerprint) => packStore.isApproved(fingerprint),
+    homeDir: glimmervoidHome, frameSecret, env: process.env, examplePacksDir, log: logger, packRows: () => packStore.statusFrame().packs, isApproved: (fingerprint) => packStore.isApproved(fingerprint),
     freshOperatorMcpServerNames: packStore.freshOperatorMcpServerNames,
     onChange: async () => {
       await packStore.rescanHomePacks();
@@ -298,7 +253,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     const pack = owner === null ? null : packStore.packInUse(owner.packName);
     return owner === null || pack === null ? NO_COMMAND_SETTINGS : packSettings.commandSettings(pack, packCommandRef(kind, owner.localId));
   };
-  const packData = createPackData({ homeDir: glimmervoidHome, panelPackDir: (packName) => packStore.panelPackDir(packName), packDirInUse: (packName) => packStore.packDirInUse(packName), onWritten: (pack, key, value) => broadcastControl({ type: 'pack-data-changed', pack, key, value }) });
+  const packData = createPackData({ homeDir: glimmervoidHome, panelPackDir: (packName) => packStore.panelPackDir(packName), packDirInUse: (packName) => packStore.packDirInUse(packName), onWritten: (pack, key, value) => broadcastControl({ type: 'pack-data-changed', pack, key, value }), onEngineWritten: (pack, engine) => broadcastControl({ type: 'pack-engine-changed', pack, engine }) });
   let lastPacksFrameText = '';
   const broadcastPacksIfChanged = () => {
     const frame = packStore.statusFrame();
@@ -311,11 +266,11 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     homeDir: glimmervoidHome, packInUse: (packName) => packStore.packInUse(packName), commandSettings: (pack, commandRef) => packSettings.commandSettings(pack, commandRef),
     saveOutput: packData.setFromJob, log: logger,
   });
-  const packResearchBlocker = () => researchWorkerBlocker(getLaneAccessConfig(null), process.env);
+  const packResearchBlocker = () => researchWorkerBlocker(getLaneAccessConfig(), process.env);
   const runPackWorker = createPackWorkerRunner({
     spawn: createPackWorkerSpawn({
       sessions: investigationSessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane, hookToolConfig: config,
-      getLaneAccessConfig: () => getLaneAccessConfig(null), accountHomeFor: laneAccountHomeFor(() => configStore.config, 'packs'),
+      getLaneAccessConfig, accountHomeFor: laneAccountHomeFor(() => configStore.config, 'packs'),
     }),
     commandSettings: (pack, commandRef) => packSettings.commandSettings(pack, commandRef), researchBlocker: packResearchBlocker, budgetHoldReason: () => usage.readBudgetHoldReason(),
   });
@@ -380,7 +335,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
         return applied;
       },
     },
-    sweepLeftovers: () => sweepLeftoverCheckouts({ worktreeRoot: workflowsWorkRoot, workRoot: workflowsWorkRoot, keepPaths: new Set(), repoCache: sharedRepoCache, gitWorkspace, log: logger }),
+    sweepLeftovers: () => sweepLeftoverCheckouts({ workRoot: workflowsWorkRoot, repoCache: sharedRepoCache, gitWorkspace, log: logger }),
     spawnSession: createWorkflowSpawn({
       workRoot: workflowsWorkRoot,
       log: logger,
@@ -390,47 +345,11 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
       notify: ({ sessionName, message }) => { notificationManager.trigger(sessionName, WORKFLOW_NOTIFY_CATEGORY, message); },
       staging: createGuardedPrStaging({
         repoCache: sharedRepoCache,
-        spawnSession: createTeamReviewSpawn({
-          reviewSessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane,
-          laneName: 'workflows', hookToolConfig: config,
+        spawnSession: createLaneSpawn({
+          sessions: reviewSessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane,
+          laneName: 'workflows', getSaneYoloUnreadablePaths: () => configStore.config.saneYoloUnreadablePaths ?? [], getLaneAccessConfig,
         }),
       }),
-    }),
-  });
-  const races = createRaceWiring({
-    store: createRaceStore({ directory: path.join(glimmervoidHome, 'races'), log: logger }),
-    git: gitWorkspace,
-    integrationBranch: () => configuredIntegrationBranch(configStore.config),
-    broadcast: broadcastControl,
-    log: logger,
-    sessionStateOf: (sessionId) => findLiveSession(sessionId)?.state ?? REMOVED_CONTESTANT,
-    sessionWatchOf: (sessionId) => {
-      const session = findLiveSession(sessionId);
-      if (!session) return null;
-      return { state: session.state, stateSince: session.stateSince, waitingOn: session._conversationApproval?.summary ?? null };
-    },
-    worktreeOf: (sessionId) => findLiveSession(sessionId)?.worktreeDir ?? null,
-    transitionsOf: (sessionId) => findLiveSession(sessionId)?.auditLog.flatMap((entry) => (typeof entry.to === 'string' && typeof entry.timestamp === 'number' ? [{ to: entry.to, at: entry.timestamp }] : [])) ?? null,
-    usageLookup: () => usage.sessionUsageLookup(),
-    diffOf: contestantDiff,
-    statsOf: contestantDiffStats,
-    judgeRoot: path.join(glimmervoidHome, 'race-judges'),
-    reviewCases: createReviewCaseLibrary({ minedRoot: path.join(glimmervoidHome, 'review-cases'), legacySuitesRoot: path.join(glimmervoidHome, 'benchmarks'), store: githubStore.laneStore, log: logger }),
-    runCheck: async ({ worktreeDir, check }) => {
-      const startedAt = timeClock.nowMs();
-      const run = await runCommandSafely(check.program, check.args, { cwd: worktreeDir, env: buildAllowlistedChildEnv(process.env, process.platform), timeoutMs: check.timeoutSeconds * 1000, maxBufferBytes: RACE_CHECK_MAX_BUFFER_BYTES });
-      return checkOutcomeOf(check, run, timeClock.nowMs() - startedAt, worktreeDir);
-    },
-    spawnJudge: ({ setup, readPaths, ...request }) => createLaneSpawn({
-      sessions: raceSessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane,
-      laneName: 'race', getSaneYoloUnreadablePaths: () => configStore.config.saneYoloUnreadablePaths ?? [], getLaneAccessConfig,
-      allowTools: RACE_JUDGE_TOOLS,
-    })({
-      ...request, agent: setup.agent, model: setup.model,
-      extraArgs: [
-        ...(setup.agent === 'claude-code' ? ['--allowedTools', ...readPaths.flatMap((readPath) => ['Read', 'Glob', 'Grep'].map((tool) => absolutePathReadRule(readPath).replace(/^Read/, tool)))] : []),
-        ...selectionArgs({ agent: setup.agent, model: null, options: setup.options }),
-      ],
     }),
   });
 
@@ -459,7 +378,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   traceWiring.on('trace-appended', ({ id, opensOperatorTurn, usageLimit, transcriptPath }) => {
     if (transcriptPath !== null && allLiveSessions().some((session) => session.id === id && session.agentId === 'claude-code')) usage.nudgeSession(transcriptPath);
     if (opensOperatorTurn) sessions.get(id)?.noteChatPromptRecorded();
-    if (usageLimit !== null) sessions.get(id)?.noteUsageLimit(usageLimit);
+    if (usageLimit !== null) (sessions.get(id) ?? agentSessions.get(id))?.noteUsageLimit(usageLimit);
   });
   const taskTitleSessions = new Map<string, Session>();
   const taskTitleRefiner = createTaskTitleRefiner({
@@ -479,7 +398,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   const pauseSessionsForBudget = createBudgetSessionPauser(allLiveSessions, timeClock.nowMs);
   const usage = createUsageWiring({
     config,
-    sessions,
+    sessions: new JoinedSessions([sessions, agentSessions]),
     broadcast: broadcastControl,
     warehousePath: glimmervoidStatePath('usage-warehouse.json'),
     snapshotPath: glimmervoidStatePath('usage-scan-snapshot.json'),
@@ -496,7 +415,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     },
     logger,
     debug: () => configStore.getSettings().debugMode === true,
-    ...(options.usageWiringOptions || {}),
   });
   onControlConnection(() => {
     void usage.start();
@@ -504,7 +422,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   const fixedLaneEntries = {
     'branch-gc': branchGc,
     posthog,
-    'team-review': teamReview,
     'my-prs': myPrs,
     workflows,
     usage,
@@ -523,7 +440,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     const startSteps = [
       () => branchGc.start(),
       () => posthog.startPoller(),
-      () => teamReview.startPoller(),
       () => myPrs.startPoller(),
       () => {
         const syncPackSessionFiles = () => packSessionFiles.sync(packStore.agentContributionsInUse()).then(
@@ -547,9 +463,12 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
       () => void deleteRetiredBenchmarkRuns(glimmervoidHome, gitWorkspace, logger),
       () => void deleteRetiredPlans(glimmervoidStatePath('plans'), logger),
       () => void deleteRetiredIssuesCache(glimmervoidHome, logger),
+      () => void deleteRetiredTeamReviewData(glimmervoidHome, logger),
+      () => void deleteRetiredArenaData(glimmervoidHome, logger),
       () => void deleteRetiredRemoteSessionData(glimmervoidHome, glimmervoidStatePath('agent-logins'), logger),
-      () => void races.loadRaces(raceIdsOf(configStore.config.projects)).then(() => races.startWatching()),
       () => void deleteRetiredWargamesSeats(configStore.retiredWargamesMatchFolders, logger),
+      () => void deleteRetiredAcpHomes(glimmervoidHome, logger),
+      () => void deleteRetiredAgentHomes(glimmervoidHome, logger),
       () => traceWiring?.start().catch((error: unknown) => logger.warn(`[trace] start failed: ${errorMessage(error)}`)),
       () => uploadsWiring.start().catch((error: unknown) => logger.warn(`[uploads] start failed: ${errorMessage(error)}`)),
     ];
@@ -560,7 +479,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     const restartSteps = [
       () => branchGc.restartIfConfigChanged(),
       () => posthog.restartIfConfigChanged(),
-      () => teamReview.restartIfConfigChanged(),
       () => myPrs.restartIfConfigChanged(),
       () => workflows.restartIfConfigChanged(),
       () => usage.restartIfConfigChanged(),
@@ -574,8 +492,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     allLiveSessions,
     liveWorktreePaths,
     findLiveSession,
-    raceSessions,
-    races,
     branchGc,
     taskTitleRefiner,
     taskTitleSessions,
@@ -596,7 +512,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     reviewSessions,
     spawnGate,
     memoryAdmission,
-    teamReview,
     myPrs,
     prFlows,
     packStore,
@@ -616,4 +531,3 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
 }
 
 export { createBackendLanes };
-export type { BackendLaneOptions };

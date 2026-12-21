@@ -1,17 +1,16 @@
+import { flush } from 'solid-js';
 import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from './action-status.ts';
 import { sendControlRequest } from './control-ws.ts';
 import { onSettingsPayloadChanged } from './state/collections/settings.ts';
 import { ConnectableAgent } from '#shared/contracts/control-messages.ts';
 import type { InstallDetail, ServerMessage } from '#shared/contracts/control-messages.ts';
 import { agentAccountOf, agentAccountSummary, CONNECTABLE_AGENT_NAMES, onAgentAccountsChanged, refreshAgentAccounts } from './agent-logins.ts';
-import { el } from './dom-helpers.ts';
-import { createSandboxedFrame } from './sandboxed-frame.ts';
-import { button } from './ui/button.ts';
-import { emptyState } from './ui/empty-state.ts';
-import { applyDialogAria, buildDialogShell, createModalOverlay } from './session-card/modal.ts';
+import { applyDialogAria, createModalOverlay } from './session-card/modal.ts';
 import { mountAddSessionPicker } from './add-session/AddSessionPicker.tsx';
 import { mountAgentSignInDialog } from './dialogs/AgentSignInDialog.tsx';
 import { mountInstallDetailsDialog } from './dialogs/InstallDetailsDialog.tsx';
+import { mountInvestigationDialog } from './dialogs/InvestigationDialog.tsx';
+import { mountRadarReportDialog } from './dialogs/RadarReportDialog.tsx';
 import { mountRemoteSetupDialog } from './dialogs/RemoteSetupDialog.tsx';
 import type { InstalledAgentList } from './dialogs/RemoteSetupDialog.tsx';
 import type { AgentSignInView, SignInLogin } from './dialogs/AgentSignInDialog.tsx';
@@ -23,8 +22,6 @@ import agentAccountSignInAction from './state/actions/agent-account-sign-in.ts';
 import startRemoteSetupAction from './state/actions/start-remote-setup.ts';
 import type { ActionFailure, ActionResult } from './state/define-action.ts';
 import { onSessionTick } from './session-card/session-tick.ts';
-import { formatAgo } from './poll-ago.ts';
-import { formatTrailOffset, trailContentKey, trailStatusText, trailTimelineRows } from './radar/radar-core.ts';
 import type { InvestigationView } from './radar/radar-core.ts';
 
 interface SignInDialogBinding {
@@ -197,6 +194,8 @@ export function refreshOpenAddSessionDialog() {
   openAddSessionSheet.refresh();
 }
 
+const RADAR_REPORT_TITLE_ID = 'radar-report-title';
+
 export function createRadarReportDialog({
   issueId,
   issueTitle,
@@ -212,22 +211,9 @@ export function createRadarReportDialog({
   message?: string;
   error?: string;
 }) {
-  const { dialog, close, actions, btnCancel: btnClose } = buildDialogShell({
-    title: 'Investigation report',
-    dialogClass: 'dialog dialog-report',
-    cancelLabel: 'Close',
-  });
-  const metaEl = el('div', 'dialog-report-meta', issueTitle || issueId || '');
-  let bodyEl: HTMLIFrameElement | HTMLPreElement | null = null;
-  if (format === 'html' && !error && !message) {
-    bodyEl = createSandboxedFrame({ source: { kind: 'srcdoc', html: content || '' }, className: 'dialog-report-frame', title: 'Investigation report', allowsScripts: false });
-  }
-  if (!bodyEl) {
-    bodyEl = el('pre', error ? 'dialog-report-body dialog-report-error' : 'dialog-report-body', error || message || content || '');
-  }
-  dialog.append(metaEl, bodyEl, actions);
-  btnClose.addEventListener('click', close);
-  requestAnimationFrame(() => btnClose.focus());
+  const { dialog, close } = createModalOverlay({ dialogClass: 'dialog dialog-report' });
+  applyDialogAria(dialog, RADAR_REPORT_TITLE_ID);
+  mountRadarReportDialog(dialog, { titleId: RADAR_REPORT_TITLE_ID, issueId, issueTitle, format, content, message, error, close });
 }
 
 const INSTALL_KIND_TEXT: Record<InstallDetail['kind'], string> = {
@@ -264,78 +250,48 @@ export interface InvestigationDialog {
   close: () => void;
 }
 
+const INVESTIGATION_TITLE_ID = 'investigation-dialog-title';
+
 export function createInvestigationDialog({ issueTitle, projectLabel, onOpenReport }: {
   issueTitle: string;
   projectLabel: string;
   onOpenReport: () => void;
 }): InvestigationDialog {
-  const { dialog, close, actions, btnCancel: btnClose } = buildDialogShell({
-    title: 'Investigation',
-    dialogClass: 'dialog dialog-report',
-    cancelLabel: 'Close',
-  });
-  const metaEl = el('div', 'dialog-report-meta', projectLabel ? `${projectLabel}: ${issueTitle}` : issueTitle);
-  const statusEl = el('p', 'dialog-trail-status');
-  const summaryEl = el('p', 'dialog-trail-summary');
-  const listEl = el('ol', 'dialog-trail-steps');
-  const emptyEl = emptyState({ text: 'No tool calls yet; the session is reading the issue.' });
-  const btnReport = button({ variant: 'secondary', label: 'Open report', hidden: true });
-  btnReport.addEventListener('click', () => { close(); onOpenReport(); });
-  actions.prepend(btnReport);
-  dialog.append(metaEl, statusEl, summaryEl, listEl, emptyEl, actions);
-  btnClose.addEventListener('click', close);
-  requestAnimationFrame(() => btnClose.focus());
-
-  let current: InvestigationView | null = null;
-  let renderedKey = '';
-
-  function renderSteps(view: InvestigationView) {
-    const wasAtBottom = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 24;
-    const key = trailContentKey(view);
-    if (renderedKey !== key) {
-      listEl.textContent = '';
-      for (const row of trailTimelineRows(view.steps)) {
-        const item = el('li', `dialog-trail-step dialog-trail-${row.kind}`);
-        const text = row.kind === 'note' ? row.text : `${row.stepCount} ${row.stepCount === 1 ? 'step' : 'steps'}`;
-        item.append(
-          el('span', 'dialog-trail-at', formatTrailOffset(view.startedAt, row.at)),
-          el('span', 'dialog-trail-detail', text),
-        );
-        listEl.append(item);
-      }
-      renderedKey = key;
-    }
-    emptyEl.hidden = view.steps.length > 0 || !view.inFlight;
-    listEl.hidden = view.steps.length === 0;
-    if (wasAtBottom) listEl.scrollTop = listEl.scrollHeight;
-  }
-
-  function paintStatus(view: InvestigationView) {
-    statusEl.textContent = trailStatusText(view, formatAgo(view.startedAt));
-  }
-
-  function paint() {
-    if (!current) return;
-    paintStatus(current);
-    statusEl.dataset.tone = current.inFlight ? 'live' : 'done';
-    summaryEl.textContent = current.summaryLine;
-    summaryEl.hidden = !current.summaryLine;
-    btnReport.hidden = current.inFlight || !current.verdict;
-    renderSteps(current);
-  }
+  const { dialog, close } = createModalOverlay({ dialogClass: 'dialog dialog-report' });
+  applyDialogAria(dialog, INVESTIGATION_TITLE_ID);
+  const currentView = createSyncedSignal<InvestigationView | null>(null);
+  const tick = createSyncedSignal(0);
 
   const stopTicking = onSessionTick(() => {
-    if (!dialog.isConnected) { stopTicking(); return; }
-    if (!current?.inFlight) return;
-    paintStatus(current);
+    if (!dialog.isConnected) {
+      stopTicking();
+      return;
+    }
+    if (!currentView.peek()?.inFlight) return;
+    tick.update((count) => count + 1);
+  });
+
+  const closeDialog = () => {
+    stopTicking();
+    close();
+  };
+
+  mountInvestigationDialog(dialog, {
+    titleId: INVESTIGATION_TITLE_ID,
+    issueTitle,
+    projectLabel,
+    view: currentView,
+    tick,
+    onOpenReport,
+    close: closeDialog,
   });
 
   return {
     update(view) {
-      current = view;
-      paint();
+      currentView.update(() => view);
+      flush();
     },
     isOpen: () => dialog.isConnected,
-    close: () => { stopTicking(); close(); },
+    close: closeDialog,
   };
 }

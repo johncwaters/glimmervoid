@@ -7,6 +7,7 @@ import type { ScheduledPackJob } from './core/pack-core.ts';
 import { PACK_DIR_PLACEHOLDER } from '../../shared/contracts/pack.ts';
 import type { PackJob, PackOnDisk } from '../../shared/contracts/pack.ts';
 import { PackStoreValue } from '../../shared/contracts/pack-bridge.ts';
+import { JOB_OUTPUT_MAX_BYTES } from '../../shared/contracts/pack-engine.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
 
 const ERROR_MAX_CHARACTERS = 200;
@@ -54,7 +55,6 @@ export function packCommandWords(command: readonly string[], packDir: string): s
   return command.map((word) => word.replaceAll(PACK_DIR_PLACEHOLDER, packDir));
 }
 
-const JOB_OUTPUT_MAX_BYTES = 1024 * 1024;
 
 export type PackRunOutcome = { ok: true; output: unknown } | { ok: false; error: string; isTimedOut: boolean; missingKeys: string[] };
 

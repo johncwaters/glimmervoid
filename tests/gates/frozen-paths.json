@@ -1,14 +1,5 @@
 {
-  "arena": ["public/arena/", "server/race/"],
   "radar": ["server/radar/", "public/radar/"],
-  "team-review": [
-    "server/github/team-review-",
-    "server/github/core/team-review-",
-    "server/github/core/github-teams-core.ts",
-    "public/github/team-review-",
-    "public/github/review",
-    "public/github/pr-queue-columns.ts"
-  ],
   "usage": ["server/usage/", "public/usage/usage-store"],
   "celebration": ["public/animals/", "public/flying-animal", "public/nyan-", "public/merge-celebration"]
 }

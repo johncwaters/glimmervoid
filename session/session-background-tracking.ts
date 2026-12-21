@@ -6,7 +6,7 @@ import { mapSignalToEvent } from "./core/status-mapper.ts";
 import { extractNotifiedTaskIds } from "./core/task-title-core.ts";
 import * as wakeupTracker from "./core/wakeup-tracker.ts";
 import type { WakeupMap } from "./core/wakeup-tracker.ts";
-import type { ExpiredOpenWork, TaskRegistryBreakdown } from "./core/agent-tracker.ts";
+import type { TaskRegistryBreakdown } from "./core/agent-tracker.ts";
 import { STATES } from "../shared/states.ts";
 import type { SessionState } from "../shared/states.ts";
 import type { HookSignal } from "../detection/hook-source.ts";
@@ -68,7 +68,6 @@ interface SessionBackgroundTracking {
   activeAgentCount(): number;
   awaitingBackgroundTasks(): boolean;
   hasBackgroundWork(): boolean;
-  expiredOpenWork(): ExpiredOpenWork;
   emitAgentsChange(): void;
   clearAgents(): void;
   stopAnnouncedBackgroundTasks(): void;
@@ -116,7 +115,7 @@ function createSessionBackgroundTracking({
   detectScheduledWakeups,
   port,
 }: BackgroundTrackingOptions): SessionBackgroundTracking {
-  const tasks = agentTracker.createTaskRegistry({ agentTtlMs, shellTaskTtlMs, teammateTaskTtlMs });
+  const tasks = agentTracker.createTaskRegistry({ agentTtlMs, shellTaskTtlMs, teammateTaskTtlMs, now: clock.nowMs });
 
   const announcedBackgroundTaskTypes = new Map<string, string | null>();
   let gateHeldReady: GateHeldReady | null = null;
@@ -277,11 +276,6 @@ function createSessionBackgroundTracking({
 
   function emitLateFinishes(): void {
     for (const lateFinish of tasks.drainLateFinishes()) port.emit("background-work-outlived-limit", lateFinish);
-  }
-
-  function expiredOpenWork(): ExpiredOpenWork {
-    if (!detectBackgroundAgents) return { subagent: 0, shell: 0 };
-    return tasks.expiredOpenWork();
   }
 
   function emitBackgroundTaskSignal(phase: BackgroundTaskSignal["phase"], taskId: string): void {
@@ -519,7 +513,6 @@ function createSessionBackgroundTracking({
     activeAgentCount,
     awaitingBackgroundTasks,
     hasBackgroundWork,
-    expiredOpenWork,
     emitAgentsChange,
     clearAgents,
     stopAnnouncedBackgroundTasks,

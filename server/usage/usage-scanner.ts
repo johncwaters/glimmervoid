@@ -28,18 +28,6 @@ import {
   parseAntigravityConversationMetadata,
   parseAntigravityUsageLine,
 } from './core/usage-antigravity-core.ts';
-import { grokDedupIdentity, parseGrokUsageLine } from './core/usage-grok-core.ts';
-import { kimiDedupIdentity, parseKimiUsageLine } from './core/usage-kimi-core.ts';
-import { openCodeDbPaths, openCodeDedupIdentity } from './core/usage-opencode-core.ts';
-import { readOpenCodeDbPage } from './usage-opencode-reader.ts';
-import type { OpenCodeDbCursor } from './usage-opencode-reader.ts';
-import {
-  applyPiHeaderLine,
-  createPiUsageState,
-  parsePiUsageLine,
-  piDedupIdentity,
-} from './core/usage-pi-core.ts';
-import type { PiUsageState } from './core/usage-pi-core.ts';
 import { laneRollup } from './core/usage-lane-core.ts';
 import type { UsageCoverageRow } from '../../shared/contracts/usage-report.ts';
 import { costForEntry, lookupModelPrice } from './core/usage-pricing-core.ts';
@@ -53,25 +41,25 @@ import {
   codexRootCandidates,
   codexSessionIdFromPath,
   decideFileRead,
-  decodeScanSnapshot,
+  decodeScanSnapshotHeader,
+  decodeSnapshotEntryBatch,
+  snapshotEntryBatchText,
+  snapshotTextOf,
+  SNAPSHOT_ENTRY_BATCH_SIZE,
   dedupeCodexFiles,
-  grokHomes,
-  kimiHomes,
-  piSessionRootCandidates,
-  sessionsRootCandidates,
   isUsageFile,
   passOutcome,
   projectDirCandidates,
   resolveProjectsDirs,
   scanConfigKey,
-  scopedClaudeRoots,
+  scopedScanRoots,
   SCAN_SNAPSHOT_MIN_INTERVAL_MS,
   SCAN_SNAPSHOT_VERSION,
   shouldPersistSnapshot,
   shouldPersistWarehouse,
   splitLines,
 } from './core/usage-scan-core.ts';
-import type { PassOutcome, VendorRoot } from './core/usage-scan-core.ts';
+import type { PassOutcome, UsageScanSnapshotHeader, VendorRoot } from './core/usage-scan-core.ts';
 import {
   mergeWarehouse,
   pruneWarehouse,
@@ -98,11 +86,7 @@ const SUPPORTED_COVERAGE_VENDORS: readonly {
 }[] = Object.freeze([
   { vendor: 'claude', limitSource: 'statusline', costSource: 'list-price' },
   { vendor: 'codex', limitSource: 'transcript', costSource: 'list-price' },
-  { vendor: 'kimi', limitSource: 'account', costSource: 'list-price' },
   { vendor: 'antigravity', limitSource: 'agentstate', costSource: 'list-price' },
-  { vendor: 'pi', limitSource: 'none', costSource: 'reported' },
-  { vendor: 'opencode', limitSource: 'none', costSource: 'reported' },
-  { vendor: 'grok', limitSource: 'none', costSource: 'reported' },
 ]);
 
 const noopLogger = Object.freeze({ warn: () => {} });
@@ -122,6 +106,7 @@ type ScannerFileSystem =
   Pick<typeof nodeFsPromises, 'mkdir' | 'writeFile' | 'rename' | 'rm' | 'appendFile' | 'readFile'>
   & {
     stat(filePath: string): Promise<ScannerFileStat>;
+    realpath(filePath: string): Promise<string>;
     readdir(dir: string, options: { withFileTypes: true }): Promise<Dirent[]>;
     open(filePath: string, flags: string): Promise<ScannerFileHandle>;
   };
@@ -144,7 +129,6 @@ interface FileState {
   carry: string;
   lineOrdinal: number;
   vendorState: CodexUsageState | null;
-  piState?: PiUsageState | null;
 }
 
 type FileJournalAction =
@@ -188,7 +172,7 @@ interface UsageScannerOptions {
   blockHours?: number;
   retainDays?: number;
   extraProjectsDirs?: string[];
-  vendors?: { codex?: boolean; grok?: boolean; kimi?: boolean; antigravity?: boolean; pi?: boolean; opencode?: boolean };
+  vendors?: { codex?: boolean; antigravity?: boolean };
   warehousePath?: string | null;
   warehouseRetainDays?: number;
   snapshotPath?: string | null;
@@ -197,7 +181,6 @@ interface UsageScannerOptions {
   budget?: { dailyUsd?: unknown; monthlyUsd?: unknown } | null;
   laneMap?: (() => Map<string, string>) | null;
   logger?: Pick<Console, 'warn'>;
-  byteBudget?: number;
   chunkSize?: number;
   yieldNowFn?: () => Promise<void>;
 }
@@ -252,7 +235,6 @@ function shouldTrackMissingModel(
     costMode: string;
   },
 ): boolean {
-  if (entry?.vendor === 'grok') return false;
   if (costMode === 'display') return false;
   if (resolved) return false;
   if (priced.priced) return false;
@@ -312,11 +294,7 @@ function relativeToProjects(file: string, dirs: string[]): string {
 
 function keysForEntry(entry: StoredEntry, syntheticPrimary: string | null = null): EntryKeys {
   if (entry?.vendor === 'codex') return { primary: codexDedupIdentity(entry), collision: null };
-  if (entry?.vendor === 'grok') return { primary: grokDedupIdentity(entry), collision: null };
-  if (entry?.vendor === 'kimi') return { primary: kimiDedupIdentity(entry), collision: null };
   if (entry?.vendor === 'antigravity') return { primary: antigravityDedupIdentity(entry), collision: null };
-  if (entry?.vendor === 'pi') return { primary: piDedupIdentity(entry), collision: null };
-  if (entry?.vendor === 'opencode') return { primary: openCodeDedupIdentity(entry), collision: null };
   const keys = dedupKeys(entry);
   return { primary: keys.primary || syntheticPrimary || entry?.[SYNTHETIC_PRIMARY] || null, collision: keys.collision };
 }
@@ -381,7 +359,7 @@ async function resolveVendorRootsAsync(
     fsPromises: ScannerFileSystem;
     env: NodeJS.ProcessEnv;
     homeDir: string;
-    vendors: { codex?: boolean; grok?: boolean; kimi?: boolean; antigravity?: boolean; pi?: boolean } | null | undefined;
+    vendors: { codex?: boolean; antigravity?: boolean } | null | undefined;
     laneLog: LaneLog;
   },
 ): Promise<{ roots: ScanRoot[]; ioFailures: number }> {
@@ -394,27 +372,24 @@ async function resolveVendorRootsAsync(
     ioFailures += surviving.ioFailures + fallback.ioFailures;
     for (const root of [...surviving.roots, ...fallback.roots]) roots.push({ vendor: 'codex', dir: root.dir, kind: root.kind });
   }
-  if (vendors?.grok !== false) {
-    const surviving = await existingRoots(sessionsRootCandidates(grokHomes(env, homeDir)), fsPromises, laneLog);
-    ioFailures += surviving.ioFailures;
-    for (const root of surviving.roots) roots.push({ vendor: 'grok', dir: root.dir, kind: root.kind });
-  }
-  if (vendors?.kimi !== false) {
-    const surviving = await existingRoots(sessionsRootCandidates(kimiHomes(env, homeDir)), fsPromises, laneLog);
-    ioFailures += surviving.ioFailures;
-    for (const root of surviving.roots) roots.push({ vendor: 'kimi', dir: root.dir, kind: root.kind });
-  }
   if (vendors?.antigravity !== false) {
     const surviving = await existingRoots(antigravityBrainRootCandidates(env, homeDir), fsPromises, laneLog);
     ioFailures += surviving.ioFailures;
     for (const root of surviving.roots) roots.push({ vendor: 'antigravity', dir: root.dir, kind: root.kind });
   }
-  if (vendors?.pi !== false) {
-    const surviving = await existingRoots(piSessionRootCandidates(env, homeDir), fsPromises, laneLog);
-    ioFailures += surviving.ioFailures;
-    for (const root of surviving.roots) roots.push({ vendor: 'pi', dir: root.dir, kind: root.kind });
-  }
   return { roots, ioFailures };
+}
+
+async function scopeRootsToDirs(
+  scopeDirs: readonly string[],
+  roots: readonly ScanRoot[],
+  fsPromises: ScannerFileSystem,
+): Promise<ScanRoot[] | null> {
+  const realDirOf = (dir: string) => fsPromises.realpath(dir).catch(() => path.resolve(dir));
+  return scopedScanRoots(
+    await Promise.all(scopeDirs.map(async (dir) => ({ dir, realDir: await realDirOf(dir) }))),
+    await Promise.all(roots.map(async (root) => ({ ...root, realDir: await realDirOf(root.dir) }))),
+  );
 }
 
 async function probeAntigravityBrainRoot(
@@ -540,7 +515,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     blockHours = 5,
     retainDays = 90,
     extraProjectsDirs = [],
-    vendors = { codex: true, grok: true, kimi: true, antigravity: true, pi: true, opencode: true },
+    vendors = { codex: true, antigravity: true },
     warehousePath = null,
     warehouseRetainDays = 365,
     snapshotPath = null,
@@ -549,7 +524,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     budget: budgetDep = null,
     laneMap = null,
     logger = noopLogger,
-    byteBudget = DEFAULT_BYTE_BUDGET,
     chunkSize = DEFAULT_CHUNK_SIZE,
     yieldNowFn = yieldNow,
   } = deps;
@@ -558,7 +532,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
 
   const budget = normalizeBudgetConfig(budgetDep);
   const fileStates = new Map<string, FileState | null>();
-  const openCodeCursors = new Map<string, OpenCodeDbCursor>();
   let antigravityCwdByConversation = new Map<string, string>();
   let vendorFileCounts: Record<string, number> = {};
   const primaryIndex = new Map<string, number>();
@@ -601,7 +574,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
   });
 
   const snapshotConfigKey = scanConfigKey({ appVersion, vendors, extraProjectsDirs, costMode, retainDays, hasMonthlyBudget: budget.monthlyUsd !== null, env, homeDir });
-  let loadedSnapshot: UsageScanSnapshot | null | undefined;
+  let loadedSnapshotRaw: { raw: unknown } | null | undefined;
   let snapshotLoad: Promise<void> | null = null;
   let startupSnapshotRead: 'pending' | 'read' | 'unreadable' = 'pending';
   let lastSnapshotAttemptMs: number | null = null;
@@ -615,7 +588,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     warn: laneLog.warn,
     parse: (raw) => ({ raw }),
     adopt: (loaded) => {
-      loadedSnapshot = loaded ? decodeScanSnapshot(loaded.raw, snapshotConfigKey) : null;
+      loadedSnapshotRaw = loaded;
     },
   });
 
@@ -687,7 +660,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
 
   function resetStore(): void {
     fileStates.clear();
-    openCodeCursors.clear();
     primaryIndex.clear();
     collisionIndex.clear();
     entries.length = 0;
@@ -712,7 +684,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
   }
 
   function priceEntry(entry: StoredEntry): StoredEntry {
-    if (entry.vendor === 'grok') return entry;
     const resolved = lookupModelPrice(pricingTable, entry.model, { aliases });
     const priced = costForEntry(entry, resolved?.price || null, { costMode });
     if (shouldTrackMissingModel({ entry, resolved, priced, costMode }) && entry.model) missingModels.add(entry.model);
@@ -801,12 +772,11 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
   }
 
   function ingestLine(
-    { line, file, vendor, vendorState, piState, dirs: claudeRoots, lineOrdinal }: {
+    { line, file, vendor, vendorState, dirs: claudeRoots, lineOrdinal }: {
       line: string;
       file: string;
       vendor: string;
       vendorState: CodexUsageState | null;
-      piState: PiUsageState | null;
       dirs: string[];
       lineOrdinal: number;
     },
@@ -819,14 +789,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
       if (!parsedCodexEntry) return 0;
       return ingestVendorLine({ ...parsedCodexEntry, sessionId: codexSessionIdFromPath(file) }, file);
     }
-    if (vendor === 'grok') return ingestVendorLine(parseGrokUsageLine(line), file);
-    if (vendor === 'kimi') return ingestVendorLine(parseKimiUsageLine(line, file), file);
     if (vendor === 'antigravity') return ingestVendorLine(parseAntigravityUsageLine(line, file, antigravityCwdByConversation), file);
-    if (vendor === 'pi') {
-      const activePiState = piState ?? createPiUsageState();
-      if (applyPiHeaderLine(line, activePiState)) return 0;
-      return ingestVendorLine(parsePiUsageLine(line, file, activePiState), file);
-    }
     const parsed = parseUsageLine(line);
     if (!parsed) return 0;
     const relPath = relativeToProjects(file, claudeRoots);
@@ -855,7 +818,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
       vendor: string;
       force: boolean;
       maxBytes: number;
-      onLine: (line: string, lineOrdinal: number, vendorState: CodexUsageState | null, piState: PiUsageState | null) => void;
+      onLine: (line: string, lineOrdinal: number, vendorState: CodexUsageState | null) => void;
       shouldYieldAfterLine: () => boolean;
     },
   ): Promise<{ bytesRead: number; partial: boolean; failed: boolean; skipped: boolean }> {
@@ -873,11 +836,10 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     const decision = decideFileRead(prior, { size: stat.size, mtimeMs: stat.mtimeMs });
     if (decision.action === 'skip') return { bytesRead: 0, partial: false, failed: false, skipped: true };
 
-    const defaultPiState = vendor === 'pi' ? createPiUsageState() : null;
     const state: FileState = decision.action === 'restart'
-      ? { size: stat.size, mtimeMs: stat.mtimeMs, offset: 0, carry: '', lineOrdinal: 0, vendorState: createVendorState(vendor), piState: defaultPiState }
-      : { ...(prior || {}), size: stat.size, mtimeMs: stat.mtimeMs, offset: decision.readFrom, carry: prior?.carry || '', lineOrdinal: prior?.lineOrdinal || 0, vendorState: prior?.vendorState || createVendorState(vendor), piState: prior?.piState ? { ...prior.piState } : defaultPiState };
-    const priorSnapshot = prior ? { ...prior, vendorState: cloneVendorState(prior.vendorState), piState: prior.piState ? { ...prior.piState } : null } : null;
+      ? { size: stat.size, mtimeMs: stat.mtimeMs, offset: 0, carry: '', lineOrdinal: 0, vendorState: createVendorState(vendor) }
+      : { ...(prior || {}), size: stat.size, mtimeMs: stat.mtimeMs, offset: decision.readFrom, carry: prior?.carry || '', lineOrdinal: prior?.lineOrdinal || 0, vendorState: prior?.vendorState || createVendorState(vendor) };
+    const priorSnapshot = prior ? { ...prior, vendorState: cloneVendorState(prior.vendorState) } : null;
     fileStates.set(file, state);
 
     let handle: ScannerFileHandle | undefined;
@@ -913,7 +875,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
         state.carry = split.carry;
         for (const line of split.lines) {
           state.lineOrdinal = (state.lineOrdinal || 0) + 1;
-          onLine(line, state.lineOrdinal, state.vendorState, state.piState ?? null);
+          onLine(line, state.lineOrdinal, state.vendorState);
           if (shouldYieldAfterLine()) await yieldNowFn();
         }
       }
@@ -926,7 +888,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
         state.carry = split.carry;
         for (const line of split.lines) {
           state.lineOrdinal = (state.lineOrdinal || 0) + 1;
-          onLine(line, state.lineOrdinal, state.vendorState, state.piState ?? null);
+          onLine(line, state.lineOrdinal, state.vendorState);
         }
       }
       state.size = stat.size;
@@ -943,26 +905,37 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     return { bytesRead, partial, failed: false, skipped: false };
   }
 
-  function restoreSnapshot(snapshot: UsageScanSnapshot): void {
+  function restoreSnapshotEntries(snapshotEntries: UsageScanSnapshotEntry[]): void {
+    for (const { syntheticPrimary, ...snapshotEntry } of snapshotEntries) {
+      const storedEntry: StoredEntry = priceEntry(snapshotEntry);
+      if (syntheticPrimary) storedEntry[SYNTHETIC_PRIMARY] = syntheticPrimary;
+      indexEntry(entries.push(storedEntry) - 1, storedEntry);
+    }
+  }
+
+  async function restoreSnapshot(raw: unknown): Promise<void> {
+    await yieldNowFn();
+    const decoded = decodeScanSnapshotHeader(raw, snapshotConfigKey);
+    if (!decoded) return;
+    const { header: snapshot, rawEntries } = decoded;
+    await yieldNowFn();
+    for (let batchStart = 0; batchStart < rawEntries.length; batchStart += SNAPSHOT_ENTRY_BATCH_SIZE) {
+      const snapshotEntries = decodeSnapshotEntryBatch(rawEntries.slice(batchStart, batchStart + SNAPSHOT_ENTRY_BATCH_SIZE));
+      if (!snapshotEntries) {
+        resetStore();
+        return;
+      }
+      restoreSnapshotEntries(snapshotEntries);
+      await yieldNowFn();
+    }
     for (const [file, cursor] of Object.entries(snapshot.files)) {
       fileStates.set(file, {
         ...cursor,
         vendorState: cursor.vendorState ? { ...cursor.vendorState } : null,
-        piState: cursor.piState ? { ...cursor.piState } : null,
       });
     }
-    for (const [dbPath, cursor] of Object.entries(snapshot.openCodeCursors ?? {})) {
-      openCodeCursors.set(dbPath, { ...cursor });
-    }
-    for (const { syntheticPrimary, ...snapshotEntry } of snapshot.entries) {
-      const storedEntry: StoredEntry = priceEntry(snapshotEntry);
-      if (syntheticPrimary) storedEntry[SYNTHETIC_PRIMARY] = syntheticPrimary;
-      entries.push(storedEntry);
-    }
     noteCodexRateLimits(snapshot.codexRateLimits);
-    rebuildIndexes();
     sessionTotalsByVendorKey = null;
-    rebuildMissingModels();
     const savedAtMs = Date.parse(snapshot.savedAt);
     lastSnapshotAttemptMs = Number.isFinite(savedAtMs) ? savedAtMs : null;
   }
@@ -971,37 +944,40 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     if (!snapshotPath) return Promise.resolve();
     snapshotLoad ??= (async () => {
       await snapshotStore.load();
-      const snapshot = loadedSnapshot;
-      loadedSnapshot = null;
-      startupSnapshotRead = snapshot === undefined ? 'unreadable' : 'read';
-      if (snapshot && !force) restoreSnapshot(snapshot);
+      const loaded = loadedSnapshotRaw;
+      loadedSnapshotRaw = null;
+      startupSnapshotRead = loaded === undefined ? 'unreadable' : 'read';
+      if (loaded && !force) await restoreSnapshot(loaded.raw);
     })();
     return snapshotLoad;
   }
 
   function snapshotEntryOf(entry: StoredEntry): UsageScanSnapshotEntry {
     const { [SYNTHETIC_PRIMARY]: syntheticPrimary, [REPORTED_COST]: reportedCost, iterations, ...pricedEntry } = entry;
-    const snapshotEntry = { ...pricedEntry, costUSD: entry.vendor === 'grok' ? entry.costUSD : reportedCost ?? null };
+    const snapshotEntry = { ...pricedEntry, costUSD: reportedCost ?? null };
     if (!syntheticPrimary) return snapshotEntry;
     return { ...snapshotEntry, syntheticPrimary };
   }
 
-  function buildSnapshot(): UsageScanSnapshot {
+  async function buildSnapshotText(): Promise<string> {
+    const entryBatchTexts: string[] = [];
+    for (let batchStart = 0; batchStart < entries.length; batchStart += SNAPSHOT_ENTRY_BATCH_SIZE) {
+      entryBatchTexts.push(snapshotEntryBatchText(entries.slice(batchStart, batchStart + SNAPSHOT_ENTRY_BATCH_SIZE).map(snapshotEntryOf)));
+      await yieldNowFn();
+    }
+    return `${snapshotTextOf(buildSnapshotHeader(), entryBatchTexts)}\n`;
+  }
+
+  function buildSnapshotHeader(): UsageScanSnapshotHeader {
     const files: UsageScanSnapshot['files'] = {};
     for (const [file, cursor] of fileStates) {
       if (cursor) files[file] = cursor;
-    }
-    const serializedOpenCodeCursors: NonNullable<UsageScanSnapshot['openCodeCursors']> = {};
-    for (const [dbPath, cursor] of openCodeCursors) {
-      serializedOpenCodeCursors[dbPath] = { ...cursor };
     }
     return {
       version: SCAN_SNAPSHOT_VERSION,
       configKey: snapshotConfigKey,
       savedAt: new Date(nowFn()).toISOString(),
       files,
-      openCodeCursors: serializedOpenCodeCursors,
-      entries: entries.map(snapshotEntryOf),
       codexRateLimits: latestCodexRateLimits(),
     };
   }
@@ -1009,10 +985,11 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
   async function persistSnapshot(): Promise<void> {
     lastSnapshotAttemptMs = nowFn();
     await snapshotStore.load();
-    loadedSnapshot = null;
+    loadedSnapshotRaw = null;
     snapshotWriteCount += 1;
     const bytesCoveredByWrite = bytesReadSinceSnapshot;
-    const isWritten = await snapshotStore.write(snapshotWriteCount, () => `${JSON.stringify(buildSnapshot())}\n`);
+    const snapshotText = await buildSnapshotText();
+    const isWritten = await snapshotStore.write(snapshotWriteCount, () => snapshotText);
     if (isWritten) bytesReadSinceSnapshot -= bytesCoveredByWrite;
   }
 
@@ -1027,7 +1004,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     const pruned = pruneEntries(entries, { now: nowFn(), retainDays: entryRetentionDays() });
     if (pruned.kept.length === entries.length) return;
     entries.length = 0;
-    entries.push(...(pruned.kept as StoredEntry[]));
+    for (const keptEntry of pruned.kept as StoredEntry[]) entries.push(keptEntry);
     rebuildIndexes();
     sessionTotalsByVendorKey = null;
     rebuildMissingModels();
@@ -1256,13 +1233,15 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     claudeDirs = resolved.dirs;
     resolutionError = resolved.error;
     ioFailures += resolved.ioFailures;
-    const scopedRoots = force || !isHistoryCaughtUp ? null : scopedClaudeRoots(scopeDirs, claudeDirs);
-    const vendorRoots = scopedRoots ? { roots: [], ioFailures: 0 } : await resolveVendorRootsAsync({ fsPromises, env, homeDir, vendors, laneLog });
+    const vendorRoots = await resolveVendorRootsAsync({ fsPromises, env, homeDir, vendors, laneLog });
     ioFailures += vendorRoots.ioFailures;
-    const roots: ScanRoot[] = scopedRoots ?? [
+    const allRoots: ScanRoot[] = [
       ...claudeDirs.map((dir) => ({ vendor: 'claude', dir, kind: 'active' })),
       ...vendorRoots.roots,
     ];
+    const canScope = !force && isHistoryCaughtUp && scopeDirs !== null && scopeDirs.length > 0;
+    const scopedRoots = canScope ? await scopeRootsToDirs(scopeDirs, allRoots, fsPromises) : null;
+    const roots = scopedRoots ?? allRoots;
     if (!scopedRoots) dirs = roots.map((root) => root.dir);
     const walked = await walkSourceFiles(roots, fsPromises, laneLog);
     const files = walked.files;
@@ -1270,14 +1249,13 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     if (!scopedRoots) {
       lastFileCount = files.length;
       const countsByVendor: Record<string, number> = {};
-      if (vendorFileCounts.opencode !== undefined) countsByVendor.opencode = vendorFileCounts.opencode;
       for (const file of files) countsByVendor[file.vendor] = (countsByVendor[file.vendor] ?? 0) + 1;
       vendorFileCounts = countsByVendor;
       antigravityCwdByConversation = await loadAntigravityCwdMap(roots, fsPromises, laneLog);
     }
 
     for (const file of files) {
-      const remainingBudget = byteBudget - bytesReadThisPass;
+      const remainingBudget = DEFAULT_BYTE_BUDGET - bytesReadThisPass;
       if (remainingBudget <= 0) {
         partial = true;
         break;
@@ -1289,9 +1267,9 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
         vendor: file.vendor,
         force,
         maxBytes: remainingBudget,
-        onLine: (line, lineOrdinal, vendorState, piState) => {
+        onLine: (line, lineOrdinal, vendorState) => {
           parsedLineCount += 1;
-          fileNewEntryCount += ingestLine({ line, file: file.file, vendor: file.vendor, vendorState, piState, dirs: claudeDirs, lineOrdinal });
+          fileNewEntryCount += ingestLine({ line, file: file.file, vendor: file.vendor, vendorState, dirs: claudeDirs, lineOrdinal });
         },
         shouldYieldAfterLine: () => parsedLineCount % LINE_YIELD_INTERVAL === 0,
       });
@@ -1315,41 +1293,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
       if (partial) break;
     }
 
-    if (!scopedRoots && !partial && vendors?.opencode !== false) {
-      let openCodeDbCount = 0;
-      for (const dbPath of openCodeDbPaths(env, homeDir)) {
-        const dbPass = await readOpenCodeDbPage({
-          dbPath,
-          cursor: force ? null : openCodeCursors.get(dbPath) ?? null,
-          force,
-          fsPromises,
-          yieldNowFn,
-          laneLog,
-        });
-        if (!dbPass.exists) {
-          openCodeCursors.delete(dbPath);
-          continue;
-        }
-        openCodeDbCount += 1;
-        if (dbPass.failed) {
-          ioFailures += 1;
-          continue;
-        }
-        if (dbPass.nextCursor) openCodeCursors.set(dbPath, dbPass.nextCursor);
-        currentFileGenerationRollup = shouldCollectGenerations ? new Map() : null;
-        for (const parsedEntry of dbPass.entries) {
-          newEntryCount += ingestVendorLine(parsedEntry, dbPath);
-        }
-        if (dbPass.entries.length > 0) bytesReadThisPass += dbPass.entries.length;
-        if (currentFileGenerationRollup) mergeGenerationRollups(passGenerationRollup, currentFileGenerationRollup);
-        currentFileGenerationRollup = null;
-        if (dbPass.partial) partial = true;
-      }
-      const { opencode: _previousOpenCode, ...nonOpenCodeCounts } = vendorFileCounts;
-      vendorFileCounts = openCodeDbCount > 0 ? { ...nonOpenCodeCounts, opencode: openCodeDbCount } : nonOpenCodeCounts;
-      if (openCodeDbCount > 0) lastFileCount += openCodeDbCount;
-    }
-
     if (didRollBackAnyFile) rebuildMissingModels();
     pruneStoredEntries();
     lastScanMs = nowFn();
@@ -1358,7 +1301,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     lastOutcome = outcome;
     if (outcome === 'complete') isHistoryCaughtUp = true;
     lastIoFailures = ioFailures;
-    if (shouldPersistWarehouse({ outcome, storeReset: force })) await persistWarehouse();
+    if (!scopedRoots && shouldPersistWarehouse({ outcome, storeReset: force })) await persistWarehouse();
     if (!scopedRoots && outcome === 'complete') forgetVanishedFiles(files);
     bytesReadSinceSnapshot += bytesReadThisPass;
     const canOverwriteSnapshot = startupSnapshotRead !== 'unreadable' || isHistoryCaughtUp;
@@ -1428,4 +1371,4 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
 type UsageScannerApi = Omit<ReturnType<typeof createUsageScanner>, '_entriesForTest'>;
 
 export { createUsageScanner };
-export type { UsageScannerApi, UsageScannerOptions };
+export type { UsageScannerApi };

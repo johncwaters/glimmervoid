@@ -47,6 +47,7 @@ test('a dashboard request whose control socket is replaced before the answer arr
     WebSocket: class extends NodeWebSocket {
       constructor(url: string) {
         super(url, { origin: dashboardOrigin });
+        this.on('error', () => {});
       }
 
       override send(frame: string): void {
@@ -128,5 +129,23 @@ test('a dashboard request whose control socket is replaced before the answer arr
     const failureCause = await strandedMessage;
     assert.equal(failureCause, control.ANSWER_UNKNOWN_TEXT);
     assert.equal(control.didServerMaybeRun(failureCause), true);
+  });
+
+  await testContext.test('a frame sent while a missed heartbeat races the live socket is written once, after the race settles, to the socket that won', async () => {
+    const raceFrameCount = (text: string) => sentFrames.filter((frame) => JSON.parse(frame).text === text).length;
+    control.connectControl();
+    await waitUntil(() => openedSocketCount === 5);
+
+    control.raceLiveControlSocket();
+    assert.equal(control.sendControlMsg({ type: 'client-log', scope: 'race-test', text: 'sent before the fresh socket won' }), true);
+    assert.equal(raceFrameCount('sent before the fresh socket won'), 0, 'nothing is written into the challenged socket');
+    await waitUntil(() => openedSocketCount === 6);
+    assert.equal(raceFrameCount('sent before the fresh socket won'), 1);
+
+    control.raceLiveControlSocket();
+    assert.equal(control.sendControlMsg({ type: 'client-log', scope: 'race-test', text: 'sent before the live socket answered' }), true);
+    assert.equal(raceFrameCount('sent before the live socket answered'), 0);
+    control.dropLiveControlRace();
+    assert.equal(raceFrameCount('sent before the live socket answered'), 1);
   });
 });

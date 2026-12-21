@@ -41,7 +41,7 @@ function boardRowAccessibleLabel(title: string, connectedSessionName: string | n
   return [title, BOARD_LABEL, connectedSessionName].filter((part) => part !== null).join(', ');
 }
 
-export type SessionRowGlyphIcon = StatusIcon | 'board';
+type SessionRowGlyphIcon = StatusIcon | 'board';
 
 interface SessionRowStatusChip {
   icon: StatusIcon;

@@ -25,7 +25,6 @@ interface OutcomesLaneOptions {
   logger?: LaneLogger | null;
   setIntervalFn?: SetIntervalFn;
   clearIntervalFn?: ClearIntervalFn;
-  createLoopLagHistogram?: () => LoopLagHistogram | null;
 }
 
 function defaultLoopLagHistogram(): LoopLagHistogram {
@@ -36,14 +35,13 @@ function createOutcomesLane({
   logger = console,
   setIntervalFn = DEFAULT_TIMER_FNS.setIntervalFn,
   clearIntervalFn = DEFAULT_TIMER_FNS.clearIntervalFn,
-  createLoopLagHistogram = defaultLoopLagHistogram,
 }: OutcomesLaneOptions = {}) {
   const { note } = createLaneLog({ prefix: '[outcomes]', logger });
   let counts: OutcomeCounts = emptyOutcomeCounts();
   let stopped = false;
   let worstLoopLagP99Ms: number | null = null;
 
-  const histogram = createLoopLagHistogram();
+  const histogram = defaultLoopLagHistogram();
   histogram?.enable();
 
   function record(name: OutcomeName): void {

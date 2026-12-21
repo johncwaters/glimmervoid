@@ -33,7 +33,7 @@ test('every built-in agent but the shell has a vendored icon', () => {
   const iconDirectory = path.join(import.meta.dirname, '..', 'public', 'agent-icons');
   for (const { adapter, tier } of BUILT_IN_AGENTS) {
     if (tier === 'shell') continue;
-    assert.ok(fs.existsSync(path.join(iconDirectory, `${adapter.id}.svg`)), `${adapter.id}: add public/agent-icons/${adapter.id}.svg from @lobehub/icons-static-svg (MIT, credited in assets/lobe-icons-LICENSE.txt), then import it in public/session-card/agent-mark.ts`);
+    assert.ok(fs.existsSync(path.join(iconDirectory, `${adapter.id}.svg`)), `${adapter.id}: add public/agent-icons/${adapter.id}.svg from @lobehub/icons-static-svg (MIT, credited in assets/lobe-icons-LICENSE.txt), then import it in public/session-card/AgentMark.tsx`);
   }
 });
 
@@ -41,7 +41,7 @@ for (const { adapter, tier } of hookedAgents) {
   test(`${adapter.id} (${tier}) carries its hooks and replays a live fixture to ready${adapter.capabilities.awaitingInput ? ' and awaiting-input' : ''}`, async () => {
     assert.ok(adapter.capabilities.hooks && adapter.hooks?.injection, `${adapter.id}: a ${tier} agent needs capabilities.hooks and a hooks.injection`);
     const fixtures = fixturesOf(adapter.id);
-    assert.ok(fixtures.length > 0, `${adapter.id}: capture a live fixture with node harness/probe-agent-session.ts ${adapter.id} --write-fixtures`);
+    assert.ok(fixtures.length > 0, `${adapter.id}: capture a live fixture with its harness/probe-*-session.ts --write-fixtures`);
     const hookSignals = new Set<string>();
     for (const fixture of fixtures) {
       const { records } = parseRecording(fs.readFileSync(path.join(FIXTURE_DIRECTORY, fixture), 'utf8'));

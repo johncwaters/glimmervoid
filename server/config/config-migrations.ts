@@ -1,6 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
-import { BUILTIN_AGENT_IDS, BranchGcFileSettings, configIssueMessage } from '../../shared/contracts/index.ts';
+import { BranchGcFileSettings, configIssueMessage } from '../../shared/contracts/index.ts';
+import { dropRetiredProvider } from '../../shared/retired-provider-core.ts';
 import { repoParts } from '../../shared/contracts/github-ids.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { isPathInside } from '../../shared/paths.ts';
@@ -9,6 +10,7 @@ import { DEFAULT_LOCAL_ACCOUNT_LABEL, defaultAccountLabelOf, isEmailShapedLabel,
 import { CONNECT_RECIPES } from '../agent-login/core/agent-connect-core.ts';
 import { ConnectableAgent } from '../../shared/contracts/control-messages.ts';
 import type { GlimmervoidConfig } from './config-types.ts';
+import { PackAgentClis } from '../../shared/contracts/pack.ts';
 import { DEFAULT_CONFIG } from './config-defaults.ts';
 import type { DefaultConfig } from './config-defaults.ts';
 
@@ -84,7 +86,7 @@ function dropRetiredUpdateChannel(config: GlimmervoidConfig): string | null {
 function dropRetiredBenchmarks(config: GlimmervoidConfig): string | null {
   if (!Object.hasOwn(config, 'benchmarks')) return null;
   delete config.benchmarks;
-  return '[config] Removed benchmarks: Benchmarks folded into Arena, which races on review cases with no setting.';
+  return '[config] Removed benchmarks: Benchmarks and Arena have been removed.';
 }
 
 function dropRetiredHintCards(config: GlimmervoidConfig): string | null {
@@ -233,15 +235,6 @@ function blockOf(config: Record<string, unknown>, blockName: string): Record<str
   return createdBlock;
 }
 
-function moveWatcherUrlToRemote(config: Record<string, unknown>): string | null {
-  if (!Object.hasOwn(config, 'watcher')) return null;
-  const watcher = config.watcher;
-  delete config.watcher;
-  if (!isRecord(watcher) || !Object.hasOwn(watcher, 'url')) return '[config] Removed the empty watcher block: a doorman on another machine is now remote.doormanUrl.';
-  const outcome = moveKeysIntoBlock(watcher, blockOf(config, 'remote'), [{ from: 'url', to: 'doormanUrl' }]);
-  return keyMoveMessage(outcome, (move) => ({ from: `watcher.${move.from}`, to: `remote.${move.to}` }));
-}
-
 const WORKTREE_KEY_MOVES: readonly KeyMove[] = Object.freeze([
   { from: 'worktreeRoot', to: 'root' },
   { from: 'worktreeShare', to: 'share' },
@@ -263,9 +256,6 @@ const RETIRED_SETTING_PATHS: readonly string[] = Object.freeze([
   'worktreeRerere',
   'telegramNotifications',
   'slack.enabled',
-  'teamReview.keepMergeableEnabled',
-  'teamReview.mergeQueueEnabled',
-  'teamReview.keepMergeableTimeoutMinutes',
   'usage.yourDay',
   'posthog.intervalMinutes',
   'posthog.investigationTimeoutSeconds',
@@ -298,8 +288,9 @@ const RETIRED_SETTING_PATHS: readonly string[] = Object.freeze([
   'laneAccounts.question-manager',
   'replayBufferKB',
   'cursorBlink',
-  'teamReview.team',
   'workflows.maxActionsPerPoll',
+  'remote.doormanUrl',
+  'watcher',
 ]);
 
 function deleteRetiredPath(root: Record<string, unknown>, dottedPath: string): boolean {
@@ -382,25 +373,83 @@ function nestWorktreeKeys(config: Record<string, unknown>): string | null {
   return keyMoveMessage(outcome, (move) => ({ from: move.from, to: `worktree.${move.to}` }));
 }
 
-function moveLegacyTeamReviewTeam(config: Record<string, unknown>): string | null {
-  const teamReview = config.teamReview;
-  if (!isRecord(teamReview) || !Object.hasOwn(teamReview, 'team')) return null;
-  const legacyTeam = typeof teamReview.team === 'string' ? teamReview.team.trim() : '';
+function migrateTeamReviewGithubFields(teamReview: Record<string, unknown>, config: Record<string, unknown>): string[] {
+  if (teamReview.enabled === false) return [];
+  const moved: string[] = [];
   const legacyOrg = typeof teamReview.org === 'string' ? teamReview.org.trim() : '';
-  delete teamReview.team;
-  if (Object.keys(teamReview).length === 0) delete config.teamReview;
-  const github = config.github;
-  const existingTeams = isRecord(github) && Array.isArray(github.teams) ? github.teams : [];
-  if (existingTeams.length > 0) return '[config] Dropped teamReview.team (github.teams is already set and takes its place).';
-  if (!legacyOrg || !legacyTeam) return '[config] Removed teamReview.team: github.teams takes its place.';
-  const teamEntry = `${legacyOrg}/${legacyTeam}`;
-  if (repoParts(teamEntry) === null) return '[config] Removed invalid teamReview.team: set github.teams as org/team-slug instead.';
-  blockOf(config, 'github').teams = [teamEntry];
-  return `[config] Moved teamReview.team to github.teams (${teamEntry}).`;
+  const legacyTeam = typeof teamReview.team === 'string' ? teamReview.team.trim() : '';
+  const github = isRecord(config.github) ? config.github : null;
+  const hasExistingTeams = github !== null && Array.isArray(github.teams) && github.teams.length > 0;
+  if (!hasExistingTeams && legacyOrg && legacyTeam) {
+    const teamEntry = `${legacyOrg}/${legacyTeam}`;
+    if (repoParts(teamEntry) !== null) {
+      blockOf(config, 'github').teams = [teamEntry];
+      moved.push(`teamReview.team to github.teams (${teamEntry})`);
+    }
+  }
+  const hasExistingOrg = github !== null && typeof github.org === 'string' && github.org.trim() !== '';
+  if (!hasExistingOrg && legacyOrg) {
+    blockOf(config, 'github').org = legacyOrg;
+    moved.push('teamReview.org to github.org');
+  }
+  const hasExistingAutoRebase = github !== null && typeof github.autoRebaseMyPrs === 'boolean';
+  if (!hasExistingAutoRebase && typeof teamReview.autoRebaseMyPrs === 'boolean') {
+    blockOf(config, 'github').autoRebaseMyPrs = teamReview.autoRebaseMyPrs;
+    moved.push('teamReview.autoRebaseMyPrs to github.autoRebaseMyPrs');
+  }
+  return moved;
 }
 
-function moveRenamedKeys(config: Record<string, unknown>): string[] {
-  return [moveWatcherUrlToRemote(config), nestWorktreeKeys(config), moveLegacyTeamReviewTeam(config)].filter((message) => message !== null);
+function dropRetiredTeamReview(config: Record<string, unknown>): string | null {
+  const hasTeamReview = Object.hasOwn(config, 'teamReview');
+  const laneAccounts = isRecord(config.laneAccounts) ? config.laneAccounts : null;
+  const hasLaneAccount = laneAccounts !== null && Object.hasOwn(laneAccounts, 'team-review');
+  if (!hasTeamReview && !hasLaneAccount) return null;
+  const moved = hasTeamReview && isRecord(config.teamReview) ? migrateTeamReviewGithubFields(config.teamReview, config) : [];
+  if (hasTeamReview) delete config.teamReview;
+  if (hasLaneAccount) {
+    delete laneAccounts['team-review'];
+    if (Object.keys(laneAccounts).length === 0) delete config.laneAccounts;
+  }
+  const removed = [
+    ...(hasTeamReview ? ['teamReview'] : []),
+    ...(hasLaneAccount ? ['laneAccounts.team-review'] : []),
+  ];
+  const movedSuffix = moved.length > 0 ? ` Moved ${moved.join(', ')}.` : '';
+  return `[config] Removed ${removed.join(' and ')}: Team Review has been removed.${movedSuffix}`;
+}
+
+function dropRetiredOpenRouterSetup(config: Record<string, unknown>): string | null {
+  if (!Array.isArray(config.projects)) return null;
+  let changedCount = 0;
+  for (const project of config.projects) {
+    if (!isRecord(project)) continue;
+    const dropped = dropRetiredProvider(project.agentSetup);
+    if (dropped === null) continue;
+    changedCount += 1;
+    if (dropped === 'openrouter' && project.agent === 'codex') delete project.resumeSessionId;
+  }
+  if (changedCount === 0) return null;
+  return `[config] Moved ${changedCount} saved agent setup${changedCount === 1 ? '' : 's'} off OpenRouter, which Glimmervoid no longer offers, onto the agent's own default model.`;
+}
+
+const RETIRED_ARENA_PROJECT_FIELDS: readonly string[] = Object.freeze(['raceId', 'startSha', 'isStartPinned', 'isDoneMeansOff']);
+
+function dropRetiredArena(config: Record<string, unknown>): string | null {
+  const projects = Array.isArray(config.projects) ? config.projects.filter(isRecord) : [];
+  const removedFields = new Set<string>();
+  let touchedProjectCount = 0;
+  for (const project of projects) {
+    const presentFields = RETIRED_ARENA_PROJECT_FIELDS.filter((field) => Object.hasOwn(project, field));
+    if (presentFields.length === 0) continue;
+    touchedProjectCount += 1;
+    for (const field of presentFields) {
+      delete project[field];
+      removedFields.add(field);
+    }
+  }
+  if (touchedProjectCount === 0) return null;
+  return `[config] Removed ${[...removedFields].map((field) => `projects[].${field}`).join(', ')} on ${touchedProjectCount} project(s): Arena has been removed.`;
 }
 
 function migrateRemoteEnabled(config: GlimmervoidConfig): string | null {
@@ -486,9 +535,11 @@ function pointAccountsAtMovedFolders(config: GlimmervoidConfig, { movedFrom, mov
   return `[config] Pointed ${movedAccounts.length} agent account${movedAccounts.length === 1 ? '' : 's'} at ${movedTo}, where the login folders moved.`;
 }
 
+const ACP_ERA_BUILTIN_AGENT_IDS: readonly string[] = Object.freeze(['claude-code', 'codex', 'gemini', 'grok', 'kimi', 'qwen', 'copilot', 'opencode', 'pi', 'antigravity', 'goose', 'cursor', 'shell']);
+
 function retiredAcpAgentIdsOf(config: Record<string, unknown>): Set<string> {
   if (!Array.isArray(config.acpAgents)) return new Set();
-  const liveAgentIds = new Set<string>(BUILTIN_AGENT_IDS);
+  const liveAgentIds = new Set<string>(ACP_ERA_BUILTIN_AGENT_IDS);
   if (Array.isArray(config.customAgents)) {
     for (const declaration of config.customAgents) {
       if (isRecord(declaration) && typeof declaration.id === 'string') liveAgentIds.add(declaration.id);
@@ -552,4 +603,71 @@ function dropStudioAndAcpConfig(config: Record<string, unknown>): string | null 
   return `[config] ${parts.join(' and ')}: Studio and ACP have been removed.`;
 }
 
-export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunity, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };
+interface PackOnDiskSummary {
+  folder: string;
+  name: string | null;
+  agentCliIds: readonly string[];
+}
+
+interface CustomAgentsPackTarget {
+  packsDir: string;
+  packsOnDisk: readonly PackOnDiskSummary[];
+  writePackManifest: (packDir: string, manifestText: string) => void;
+  keepDeclarationsWithArgs: (declarationsText: string) => string;
+}
+
+const CUSTOM_AGENTS_PACK_NAME = 'custom-agents';
+
+function freeCustomAgentsPackName(packsDir: string, packsOnDisk: readonly PackOnDiskSummary[]): string {
+  const takenNames = new Set(packsOnDisk.flatMap(({ folder, name }) => [path.basename(folder), ...(name === null ? [] : [name])]));
+  for (let suffix = 1; ; suffix += 1) {
+    const packName = suffix === 1 ? CUSTOM_AGENTS_PACK_NAME : `${CUSTOM_AGENTS_PACK_NAME}-${suffix}`;
+    if (!takenNames.has(packName) && !packsOnDisk.some(({ folder }) => folder === path.join(packsDir, packName))) return packName;
+  }
+}
+
+function customAgentsManifestText(packName: string, declarations: readonly unknown[]): string {
+  return `${JSON.stringify({ name: packName, version: 1, agentClis: declarations }, null, 2)}\n`;
+}
+
+function withoutArgs(declaration: unknown): unknown {
+  if (!isRecord(declaration)) return declaration;
+  const { args: _args, ...rest } = declaration;
+  return rest;
+}
+
+function hasArgs(declaration: unknown): boolean {
+  return isRecord(declaration) && Array.isArray(declaration.args) && declaration.args.length > 0;
+}
+
+function moveCustomAgentsToPack(config: Record<string, unknown>, target: CustomAgentsPackTarget): string | null {
+  if (!Object.hasOwn(config, 'customAgents')) return null;
+  const declarations = Array.isArray(config.customAgents) ? config.customAgents : [];
+  if (declarations.length === 0) {
+    delete config.customAgents;
+    return '[config] Removed the empty customAgents list: a pack adds any agent now.';
+  }
+  const idsInOtherPacks = new Set(target.packsOnDisk.flatMap(({ agentCliIds }) => agentCliIds));
+  const declaredId = (declaration: unknown) => (isRecord(declaration) && typeof declaration.id === 'string' ? declaration.id : null);
+  const movable = declarations.map(withoutArgs).filter((declaration) => !idsInOtherPacks.has(declaredId(declaration) ?? ''));
+  const skippedIds = declarations.map(declaredId).filter((id) => id !== null && idsInOtherPacks.has(id));
+  const packName = freeCustomAgentsPackName(target.packsDir, target.packsOnDisk);
+  const checked = PackAgentClis.safeParse(movable);
+  if (movable.length > 0 && !checked.success) {
+    console.warn(`[config] customAgents stay in config.json, unused, because a pack cannot hold them as they are (${checked.error.issues.map((issue) => issue.message).join('; ')}). Move them into a pack by hand.`);
+    return null;
+  }
+  try {
+    const argsNote = declarations.some(hasArgs) ? ` Their args are left out of the pack, which sessions can read; copy them back from ${target.keepDeclarationsWithArgs(JSON.stringify(declarations, null, 2))} before approving.` : '';
+    if (movable.length > 0) target.writePackManifest(path.join(target.packsDir, packName), customAgentsManifestText(packName, movable));
+    delete config.customAgents;
+    const skippedNote = skippedIds.length > 0 ? ` Left out ${skippedIds.join(', ')}, which another pack already adds.` : '';
+    if (movable.length === 0) return `[config] Removed customAgents: every entry is an agent another pack already adds.${argsNote}`;
+    return `[config] Moved ${movable.length} customAgents entr${movable.length === 1 ? 'y' : 'ies'} into the pack ${packName}; approve it on the Packs tab to use them.${skippedNote}${argsNote}`;
+  } catch (err) {
+    console.warn(`[config] Could not move customAgents into the pack ${packName}, so they stay in config.json until the next start: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
+export { dropRetiredArena, dropRetiredOpenRouterSetup, moveCustomAgentsToPack, dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunity, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropRetiredTeamReview, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, nestWorktreeKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };

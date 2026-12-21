@@ -1,8 +1,9 @@
-import { createMemo, onSettled } from 'solid-js';
+import { Show, createMemo, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { AgentModelCatalog, AgentSetup } from '#shared/contracts/agent-models.ts';
-import { setupControls } from '../arena/setup-controls.ts';
+import { effortOf, effortsOf, modelsOf, withEffortChoice, withModel } from '../agent-setup-core.ts';
 import { Dialog } from '../ui/Dialog.tsx';
+import { Select } from '../ui/Select.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { INITIAL_SWITCH_MODEL_STATE, MODEL_SWITCH_STARTED, SWITCH_MODEL_HINT, modelSwitchRefused, switchModelDisplayOf, unlistedModelChoice } from './switch-model-core.ts';
@@ -13,19 +14,17 @@ interface SwitchModelOptions {
   switchModel: (setup: AgentSetup) => Promise<string | null>;
 }
 
-function modelControls(catalog: AgentModelCatalog, setup: AgentSetup, onPick: (next: AgentSetup) => void): HTMLElement {
-  const controls = setupControls(catalog, setup, onPick, { showsAgent: false });
-  const unlistedModel = unlistedModelChoice(catalog, setup);
-  const modelSelect = controls.querySelector<HTMLSelectElement>('select[aria-label="Model"]');
-  if (unlistedModel && modelSelect) modelSelect.prepend(new Option(unlistedModel.label, unlistedModel.value, true, true));
-  return controls;
-}
-
 function SwitchModelDialog(props: SwitchModelOptions & { onClose: () => void }): JSX.Element {
   const dialogState = createSyncedSignal(INITIAL_SWITCH_MODEL_STATE);
   const pickedSetup = createSyncedSignal(props.setup);
   const display = () => switchModelDisplayOf(dialogState.read());
-  const controls = createMemo(() => modelControls(props.catalog, pickedSetup.read(), pickedSetup.update));
+  const modelChoices = createMemo(() => {
+    const setup = pickedSetup.read();
+    const unlistedModel = unlistedModelChoice(props.catalog, setup);
+    const listedModels = modelsOf(props.catalog, setup.agent).map((model) => ({ value: model.id, label: model.label }));
+    return unlistedModel ? [unlistedModel, ...listedModels] : listedModels;
+  });
+  const effortChoices = createMemo(() => effortsOf(props.catalog, pickedSetup.read()).map((effort) => ({ value: effort, label: effort })));
   let isMounted = true;
 
   onSettled(() => () => { isMounted = false; });
@@ -52,7 +51,22 @@ function SwitchModelDialog(props: SwitchModelOptions & { onClose: () => void }):
       onConfirm={() => { void switchToPicked(); }}
       onClose={() => props.onClose()}
     >
-      <div class="session-model-controls">{controls()}</div>
+      <div class="session-model-controls">
+        <Select
+          label="Model"
+          options={modelChoices()}
+          value={pickedSetup.read().model}
+          onChange={(modelId) => pickedSetup.update((current) => withModel(props.catalog, current, modelId))}
+        />
+        <Show when={effortChoices().length > 0}>
+          <Select
+            label="Effort"
+            options={effortChoices()}
+            value={effortOf(pickedSetup.read())}
+            onChange={(effort) => pickedSetup.update((current) => withEffortChoice(current, effort))}
+          />
+        </Show>
+      </div>
       <div class="dialog-hint" role="status">{display().statusText}</div>
       <div class="dialog-error">{display().errorText}</div>
     </Dialog>

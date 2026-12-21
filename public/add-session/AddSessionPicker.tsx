@@ -12,7 +12,7 @@ import { markAsNotCredential } from '../dom-helpers.ts';
 import { cloneJobOf, cloneJobStatusText, isCloneJobUnsettled, onCloneJobsChanged, requestGithubRepos, requestRepositoryClones } from '../onboarding/clone-jobs.ts';
 import { createRepoRootsAdder } from '../onboarding/RepoRootsAdder.tsx';
 import { addSessionRefusalText, revealAddedSession } from '../session-actions.ts';
-import { paintAgentChoiceMark } from '../session-card/agent-mark.ts';
+import { AgentMark } from '../session-card/AgentMark.tsx';
 import { sessionUIs } from '../session-card/card-registry.ts';
 import { suggestSessionName } from '../session-card/naming.ts';
 import addSessionAction, {
@@ -161,7 +161,6 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   let pathInputEl: HTMLInputElement | undefined;
   let launchersEl: HTMLFieldSetElement | undefined;
   let confirmBtnEl: HTMLButtonElement | undefined;
-  let agentMarkEl: HTMLSpanElement | undefined;
   let repoRootsHostEl: HTMLDivElement | undefined;
   const wordElements = new Set<HTMLButtonElement>();
 
@@ -367,12 +366,6 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   const repoRootsAdder = createRepoRootsAdder({ onAdded: () => { void fillProjectList(); }, lifecycleHost: props.dialog });
 
   createEffect(
-    () => [display().agentMarkId, display().agentMarkLabel] as const,
-    ([markId, markLabel]) => {
-      if (agentMarkEl) paintAgentChoiceMark(agentMarkEl, markId, markLabel);
-    },
-  );
-  createEffect(
     () => pickerState.read().scanState,
     (scanState) => {
       if (scanState.kind === 'empty') repoRootsAdder.setSuggestions(scanState.suggestions);
@@ -423,14 +416,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           aria-expanded={display().expandedBySlot.agent}
           onClick={() => openSlotFromWord('agent')}
         >
-          <span
-            class="agent-mark"
-            hidden={display().agentMarkId === null}
-            ref={(element) => {
-              agentMarkEl = element;
-              element.setAttribute('aria-hidden', 'true');
-            }}
-          />
+          <AgentMark agentId={display().agentMarkId} label={display().agentMarkLabel} showShell />
           <span>{display().agentWordText}</span>
         </Pressable>
         <Show when={display().accountWordShown}>

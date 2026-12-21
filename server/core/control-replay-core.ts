@@ -1,4 +1,3 @@
-import { clock } from '../../shared/clock.ts';
 import { SERVER_MESSAGE_CLASS } from '../../shared/contracts/control/message-classes.ts';
 
 type ControlMessageRecord = Record<string, unknown> & { type?: unknown; seq?: number };
@@ -38,11 +37,12 @@ function shouldStampSeq(type: unknown): boolean {
   return SERVER_MESSAGE_CLASS[type as keyof typeof SERVER_MESSAGE_CLASS] === 'collection';
 }
 
-function createReplayLog({ maxEntries = 500, maxAgeMs = 5 * 60_000, firstSeq = clock.nowMs() }: {
+function createReplayLog({ now: readNow, maxEntries = 500, maxAgeMs = 5 * 60_000, firstSeq = readNow() }: {
+  now: () => number;
   maxEntries?: number;
   maxAgeMs?: number;
   firstSeq?: number;
-} = {}): ReplayLog {
+}): ReplayLog {
   const ring: ReplayEntry[] = [];
   const cursorRecords: HandshakeCursorRecord[] = [];
   const cursorBySentSeq = new Map<number, number>();
@@ -87,7 +87,7 @@ function createReplayLog({ maxEntries = 500, maxAgeMs = 5 * 60_000, firstSeq = c
     return seq;
   }
 
-  function stamp(msg: ControlMessageRecord, now: number = clock.nowMs()): StampedControlMessageRecord {
+  function stamp(msg: ControlMessageRecord, now: number = readNow()): StampedControlMessageRecord {
     const stampedSeq = nextSeq();
     const stamped: StampedControlMessageRecord = { ...msg, seq: stampedSeq };
     if (!isReplayable(stamped.type)) return stamped;
@@ -96,12 +96,12 @@ function createReplayLog({ maxEntries = 500, maxAgeMs = 5 * 60_000, firstSeq = c
     return stamped;
   }
 
-  function resolveSince(since: number, now: number = clock.nowMs()): number {
+  function resolveSince(since: number, now: number = readNow()): number {
     evictStale(now);
     return cursorBySentSeq.get(since) ?? since;
   }
 
-  function recordHandshakeCursors(mappings: ReadonlyArray<{ sentSeq: number; cursor: number }>, now: number = clock.nowMs()): void {
+  function recordHandshakeCursors(mappings: ReadonlyArray<{ sentSeq: number; cursor: number }>, now: number = readNow()): void {
     const sentSeqs: number[] = [];
     let maxSentSeq = 0;
     for (const { sentSeq, cursor } of mappings) {
@@ -115,7 +115,7 @@ function createReplayLog({ maxEntries = 500, maxAgeMs = 5 * 60_000, firstSeq = c
     evictStale(now);
   }
 
-  function entriesSince(since: number, now: number = clock.nowMs()): { entries: StampedControlMessageRecord[]; evicted: boolean } {
+  function entriesSince(since: number, now: number = readNow()): { entries: StampedControlMessageRecord[]; evicted: boolean } {
     evictStale(now);
     if (!Number.isFinite(since) || since < 0) return { entries: [], evicted: false };
     const mappedCursor = cursorBySentSeq.get(since);

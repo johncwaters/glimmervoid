@@ -196,15 +196,22 @@ test('a late original is dropped only on an older socket than its resend, and a 
     const isAnswer = (frame: BoardCreateFrame) => frame.type === 'whiteboard-result' && frame.requestId === requestId && socket.received.indexOf(frame) >= alreadyReceived;
     return (await waitForMessage(socket.received, isAnswer, `the answer to ${requestId}`)).summary?.id;
   };
+  const deleteBoard = async (boardId: string | undefined) => {
+    const requestId = `delete-${boardId}`;
+    newer.ws.send(JSON.stringify({ type: 'whiteboard-delete', requestId, boardId }));
+    await waitForMessage(newer.received, (frame) => frame.type === 'whiteboard-result' && frame.requestId === requestId, `the answer to ${requestId}`);
+  };
 
   const resentBoardId = await createBoard(newer, 'reused', { resent: true, madeAgoMs: 0 });
+  await deleteBoard(resentBoardId);
   older.ws.send(JSON.stringify({ type: 'whiteboard-create', requestId: 'reused', title: 'Made once' }));
-  await createBoard(older, 'sent-after-late-original');
+  await deleteBoard(await createBoard(older, 'sent-after-late-original'));
   const answersTo = (requestId: string) => [...older.received, ...newer.received].filter((frame) => frame.type === 'whiteboard-result' && frame.requestId === requestId);
   assert.deepEqual(answersTo('reused').map((frame) => frame.summary?.id), [resentBoardId], 'a late original makes no second board');
 
   const reusedOnNewerId = await createBoard(newer, 'reused');
   assert.notEqual(reusedOnNewerId, resentBoardId, 'a reused id on the newer socket runs');
+  await deleteBoard(reusedOnNewerId);
   const reusedOnOlderId = await createBoard(older, 'reused');
   assert.notEqual(reusedOnOlderId, reusedOnNewerId, 'a reused id on an older socket runs when its entry was created unmarked');
 

@@ -1,5 +1,6 @@
 import fsp from 'node:fs/promises';
 import os from 'node:os';
+import path from 'node:path';
 
 import { runCommandSafely } from './child-process-safe.ts';
 import {
@@ -76,15 +77,24 @@ async function resolveTool(toolName: string): Promise<ResolvedTool> {
   return { name: toolName, path: null, source: null };
 }
 
-function resolvedTool(toolName: string): Promise<ResolvedTool> {
-  const known = resolvedToolsByName.get(toolName);
-  if (known) return known;
+function startResolving(toolName: string): Promise<ResolvedTool> {
+  const pending = resolvedToolsByName.get(toolName);
+  if (pending) return pending;
   const resolving = resolveTool(toolName).then((tool) => {
     if (!tool.path) resolvedToolsByName.delete(toolName);
     return tool;
   });
   resolvedToolsByName.set(toolName, resolving);
   return resolving;
+}
+
+async function resolvedTool(toolName: string): Promise<ResolvedTool> {
+  const known = resolvedToolsByName.get(toolName);
+  if (!known) return startResolving(toolName);
+  const tool = await known;
+  if (tool.path === null || await firstExecutable([tool.path]) !== null) return tool;
+  if (resolvedToolsByName.get(toolName) === known) resolvedToolsByName.delete(toolName);
+  return startResolving(toolName);
 }
 
 async function resolveInstallPath(toolNames: readonly string[]): Promise<InstallPath> {
@@ -96,4 +106,9 @@ async function resolveInstallPath(toolNames: readonly string[]): Promise<Install
   return { extraPathEntries, searchedPathEntries: mergePathEntries(serverEntries, extraPathEntries), tools };
 }
 
-export { resolveInstallPath };
+async function widenedPathText(toolNames: readonly string[]): Promise<string> {
+  const { extraPathEntries } = await resolveInstallPath(toolNames);
+  return mergePathEntries(serverPathEntries(), extraPathEntries).join(path.delimiter);
+}
+
+export { resolveInstallPath, widenedPathText };

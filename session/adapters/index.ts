@@ -1,18 +1,13 @@
 import fs from "node:fs";
 
 import type { ResolvedHookTool } from '../core/hook-tools.ts';
+import type { ConversationOwnership } from '../core/conversation-ownership.ts';
 import type { InputReadyCondition } from '../core/input-ready-core.ts';
 import type { InstalledHookFlags, InstalledHooks, UserHook } from '../core/user-hooks-core.ts';
 import type { SessionAgentHomeChoice } from "../agent-home.ts";
 import claudeCode from "./claude-code.ts";
 import codex from "./codex.ts";
-import gemini from "./gemini.ts";
-import qwen from "./qwen.ts";
-import copilot from "./copilot.ts";
-import grok from "./grok.ts";
-import kimi from "./kimi.ts";
-import opencode from "./opencode.ts";
-import pi from "./pi.ts";
+import type { ResolvedCodexShellPolicy } from "./codex.ts";
 import antigravity from "./antigravity.ts";
 import shell from "./shell.ts";
 import { createCustomAdapter } from "./custom.ts";
@@ -26,7 +21,8 @@ import type { PathLookupExecFile, PathProbe, ResolvedCommand } from "../core/spa
 import type { AgentEnvOptions, AgentEnvProfile, SpawnEnv } from "../core/spawn-env.ts";
 import type { TaskTitleVocabulary } from "../core/task-title-core.ts";
 import type { AgentHomeProfile } from "../core/agent-home-core.ts";
-import type { CustomAgentDeclaration, HookPayload } from "../../shared/contracts/index.ts";
+import type { HookPayload } from "../../shared/contracts/index.ts";
+import type { AgentCliDeclaration } from "../../shared/contracts/agent-cli.ts";
 import type { PromptContextReply } from "../../shared/contracts/refocus.ts";
 import type { ModelSelection } from "../../shared/contracts/agent-models.ts";
 
@@ -38,7 +34,6 @@ interface AgentCapabilities {
   planLimits: boolean;
   saneYolo: boolean;
   compactQuiet: boolean;
-  skipPermissionsFlag: boolean;
   headless: boolean;
   subagentTurnStops?: boolean;
   announcesFinishedBackgroundWork?: boolean;
@@ -95,12 +90,6 @@ interface HomeHooksFileInjection {
   mayContributeHooks(configText: unknown): boolean;
 }
 
-interface ScratchAgentHome {
-  home: string;
-  configSuffix: string;
-  files: Readonly<Record<string, string>>;
-}
-
 interface GeneratedHomeLaunch {
   listenerPort: number;
   folderTrustRoot: string;
@@ -119,7 +108,6 @@ interface GeneratedHomeInjection {
   kind: "generated-home";
   homeEnvName: string;
   prepareHome(env: Record<string, string | undefined>, launch: GeneratedHomeLaunch): { home: string; homeEnvValue?: string; args?: string[]; env?: Record<string, string> } | { refusal: string };
-  prepareScratchHome(env: Record<string, string | undefined>, scratch: ScratchAgentHome): { home: string; homeEnvValue?: string; args?: string[]; env?: Record<string, string> } | { refusal: string };
   releaseHome(home: string): void;
   projectConfigCandidates: readonly ProjectConfigCandidate[];
   userConfigFolders(env: Record<string, string | undefined>): string[];
@@ -142,7 +130,7 @@ interface AgentHookProfile extends HookProfile {
   injection: HookInjection;
   describeInstalledHooks?(flags: InstalledHookFlags): InstalledHooks;
   enrichPayload?(event: string, payload: HookPayload, agentEnv: Record<string, string | undefined>): Promise<HookPayload>;
-  createPayloadEnricher?(): (event: string, payload: HookPayload) => HookPayload;
+  createPayloadEnricher?(ownership: ConversationOwnership): (event: string, payload: HookPayload) => HookPayload;
   questionToolName?: string;
   questionHoldCapSeconds?: number;
   terminalPromptKeys?: TerminalPromptKeys;
@@ -165,6 +153,7 @@ interface AgentArgsOptions {
   platform?: NodeJS.Platform;
   extraArgs?: string[];
   initialPrompt?: string | null;
+  shellPolicyReading?: ResolvedCodexShellPolicy | null;
 }
 
 interface AgentSpawnCommandOptions {
@@ -199,10 +188,12 @@ interface AgentAdapter {
   osSandboxArgs?(options: { dangerouslySkipPermissions: boolean }): string[];
   settingsArgs?(settingsPath: string): string[];
   trustFolder?(sessionFolder: string, env: SpawnEnv): Promise<void>;
+  readShellPolicy?(sessionFolder: string, env: SpawnEnv): Promise<ResolvedCodexShellPolicy | null>;
   sessionIdOf?(payload: HookPayload): unknown;
   accountHomeProfile?: AgentHomeProfile;
   accountHomeEnvName?: string;
   credentialEnvNames?: readonly string[];
+  unavailableReason?: string;
   browserArgs?: readonly string[];
 }
 
@@ -214,16 +205,7 @@ function canRunUnderAccount(adapter: Pick<AgentAdapter, "accountHomeProfile" | "
 
 const DEFAULT_AGENT_ID = claudeCode.id;
 
-type AgentTier = "first-class" | "hooked" | "title-only" | "shell";
-
-const GOOSE = createCustomAdapter(
-  { id: "goose", label: "Goose", command: "goose", args: ["session"] },
-  { initialPromptArgs: (initialPrompt) => ["run", "--interactive", `--text=${initialPrompt}`] },
-);
-const CURSOR = createCustomAdapter(
-  { id: "cursor", label: "Cursor CLI", command: "agent", args: [] },
-  { initialPromptArgs: (initialPrompt) => ["--", initialPrompt] },
-);
+type AgentTier = "first-class" | "shell";
 
 interface BuiltInAgent {
   adapter: AgentAdapter;
@@ -234,15 +216,6 @@ const BUILT_IN_AGENTS: readonly BuiltInAgent[] = Object.freeze([
   { adapter: claudeCode, tier: "first-class" },
   { adapter: codex, tier: "first-class" },
   { adapter: antigravity, tier: "first-class" },
-  { adapter: kimi, tier: "hooked" },
-  { adapter: opencode, tier: "hooked" },
-  { adapter: pi, tier: "hooked" },
-  { adapter: gemini, tier: "hooked" },
-  { adapter: qwen, tier: "hooked" },
-  { adapter: copilot, tier: "hooked" },
-  { adapter: grok, tier: "hooked" },
-  { adapter: GOOSE, tier: "title-only" },
-  { adapter: CURSOR, tier: "title-only" },
   { adapter: shell, tier: "shell" },
 ]);
 const ADAPTERS = new Map(BUILT_IN_AGENTS.map(({ adapter }) => [adapter.id, adapter]));
@@ -257,7 +230,7 @@ const customAgentFingerprints = new Map<string, string>();
 const resolvedCommands = new Map<string, ResolvedCommand>();
 const scannedAgentIds = new Set<string>();
 
-function declarationFingerprint(declaration: CustomAgentDeclaration): string {
+function declarationFingerprint(declaration: AgentCliDeclaration): string {
   return JSON.stringify([
     declaration.command,
     declaration.args,
@@ -275,9 +248,10 @@ function isBuiltInAgentId(agentId: string): boolean {
   return ADAPTERS.has(agentId);
 }
 
-function setCustomAgents(allDeclared: readonly CustomAgentDeclaration[]): string[] {
-  const shadowedIds = allDeclared.filter(({ id }) => isBuiltInAgentId(id)).map(({ id }) => id);
-  const declared = allDeclared.filter(({ id }) => !isBuiltInAgentId(id));
+function setCustomAgents(allDeclared: readonly AgentCliDeclaration[]): string[] {
+  const isTakenEarlier = (declaration: AgentCliDeclaration, index: number) => isBuiltInAgentId(declaration.id) || allDeclared.findIndex(({ id }) => id === declaration.id) < index;
+  const shadowedIds = allDeclared.filter(isTakenEarlier).map(({ id }) => id);
+  const declared = allDeclared.filter((declaration, index) => !isTakenEarlier(declaration, index));
   const nextFingerprintById = new Map<string, string>();
   for (const declaration of declared) nextFingerprintById.set(declaration.id, declarationFingerprint(declaration));
   for (const [customId, previousFingerprint] of customAgentFingerprints) {
@@ -292,6 +266,10 @@ function setCustomAgents(allDeclared: readonly CustomAgentDeclaration[]): string
     customAgentFingerprints.set(declaration.id, nextFingerprintById.get(declaration.id) ?? declarationFingerprint(declaration));
   }
   return shadowedIds;
+}
+
+function reportedSessionIdOf(adapter: AgentAdapter, payload: HookPayload): unknown {
+  return typeof adapter.sessionIdOf === "function" ? adapter.sessionIdOf(payload) : payload.session_id;
 }
 
 function hookProfileOf(adapter: AgentAdapter): AgentHookProfile | null {
@@ -329,8 +307,16 @@ function resolveAdapter(
 ): AgentAdapter | null {
   const adapter = getAdapter(agentId);
   if (adapter) return adapter;
-  warn(`[glimmervoid]${label ? ` ${label}:` : ""} unknown agent "${agentId}", falling back to ${DEFAULT_AGENT_ID}`);
-  return ADAPTERS.get(DEFAULT_AGENT_ID) ?? null;
+  warn(`[glimmervoid]${label ? ` ${label}:` : ""} the agent "${agentId}" is not installed`);
+  return missingAgentAdapter(String(agentId));
+}
+
+function missingAgentAdapter(agentId: string): AgentAdapter {
+  return {
+    ...createCustomAdapter({ id: agentId, label: agentId, command: agentId, args: [] }),
+    resolveCommand: () => ({ path: null, kind: "unresolved" }),
+    unavailableReason: `${agentId} is not installed: Glimmervoid runs Claude Code, Codex and Antigravity CLI, and a pack can add any other agent`,
+  };
 }
 
 function commandFor(adapterOrId: AgentAdapter | string, options?: AgentCommandOptions): ResolvedCommand {
@@ -496,6 +482,7 @@ export {
   isKnownAgentId,
   getAdapter,
   hookProfileOf,
+  reportedSessionIdOf,
   projectHookConfigRelPaths,
   resolveAdapter,
   cachedAgentResolvability,
@@ -511,7 +498,6 @@ export {
   scanAgentCommands,
   setCustomAgents,
   spawnableCommandFor,
-  isBuiltInAgentId,
   isFirstClassAgent,
 };
-export type { TerminalPromptKeys, AgentAdapter, AgentAdapterShape, AgentArgsOptions, AgentCapabilities, AgentCommandOptions, AgentHookProfile, AgentSpawnCommandOptions, AgentTitleProfile, ArgvConfigInjection, GeneratedHomeInjection, GeneratedHomeLaunch, HomeHooksFileInjection, HookedAgentHome, ProjectConfigCandidate, ScratchAgentHome };
+export type { TerminalPromptKeys, AgentAdapter, AgentAdapterShape, AgentArgsOptions, AgentCapabilities, AgentCommandOptions, AgentHookProfile, AgentSpawnCommandOptions, AgentTitleProfile, ArgvConfigInjection, GeneratedHomeInjection, GeneratedHomeLaunch, HomeHooksFileInjection, HookedAgentHome, ProjectConfigCandidate };

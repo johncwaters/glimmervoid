@@ -1,17 +1,11 @@
 import path from 'node:path';
 import { matchPathPatterns } from './tsconfig-paths-core.ts';
 import { importLanguageOf } from './import-language-core.ts';
-import type { EmbeddedScriptHost } from './import-language-core.ts';
 import { manifestPackageIndexOf, packagePrefixMatches, packagesOfManifest } from './import-resolvers/manifest-prefix.ts';
 import type { ManifestPackageIndex } from './import-resolvers/manifest-prefix.ts';
 import { fileCandidatesOf } from './import-resolvers/file-candidates.ts';
 import { declaredNamespaceIndexOf, resolveDeclaredName } from './import-resolvers/declared-namespace.ts';
 import type { DeclaredNamespaceIndex } from './import-resolvers/declared-namespace.ts';
-import {
-  CHANGE_MAP_LIST_CAP,
-  changeMapFactId,
-  type BlastRadiusFact,
-} from '../../shared/contracts/change-map.ts';
 
 export const CALL_IMPORT = /\b(?:require|import)\s*\(\s*(['"])([^'"]+)\1\s*\)/g;
 export const STATIC_IMPORT = /\bimport\b(?:(?:(?!\b(?:import|export)\b)[^'";])*?\bfrom)?\s*(['"])([^'"]+)\1/g;
@@ -209,196 +203,8 @@ export function extractTypeOnlySpecifiers(sourceText: string): string[] {
   return [...new Set(typeOnlySpecifiers)].filter((specifier) => !valueSpecifiers.has(specifier));
 }
 
-const SCRIPT_TAG_START = /<script\b/gi;
-const SCRIPT_CLOSING_TAG = /<\/script\s*>/gi;
-const SCRIPT_TYPE_ATTRIBUTE = /\btype\s*=\s*["']?([^"'\s>]+)/i;
-const SCRIPT_SOURCE_ATTRIBUTE = /\bsrc\s*=\s*["']([^"']+)["']/i;
-const SCRIPT_TYPES = new Set(['module', 'text/javascript', 'application/javascript', 'text/typescript', 'application/typescript', 'ts', 'text/babel', 'text/jsx']);
-const ASTRO_FRONTMATTER = /^\s*---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
-const MDX_FENCE = /^ {0,3}(`{3,}|~{3,})/;
-const MDX_MODULE_LINE = /^(?:import|export)(?=[\s{*])/;
-const MDX_SINGLE_LINE_BLOCK = /^(?:\s*(?:-{3,}|\+{3,}|\*{3,}|_{3,})\s*$| {0,3}#{1,6}(?:\s|$))/;
-
-interface TextRange {
-  start: number;
-  end: number;
-}
-
-function isScriptType(openingAttributes: string): boolean {
-  const scriptType = SCRIPT_TYPE_ATTRIBUTE.exec(openingAttributes)?.[1]?.toLowerCase();
-  return scriptType === undefined || SCRIPT_TYPES.has(scriptType);
-}
-
-interface ScriptTag {
-  attributes: string;
-  content: TextRange;
-}
-
-function scriptTagsOf(sourceText: string): ScriptTag[] {
-  const tags: ScriptTag[] = [];
-  SCRIPT_TAG_START.lastIndex = 0;
-  for (let opening = SCRIPT_TAG_START.exec(sourceText); opening; opening = SCRIPT_TAG_START.exec(sourceText)) {
-    const openingEnd = sourceText.indexOf('>', opening.index);
-    if (openingEnd < 0) break;
-    const attributes = sourceText.slice(opening.index + opening[0].length, openingEnd);
-    const contentStart = openingEnd + 1;
-    if (attributes.trimEnd().endsWith('/')) {
-      tags.push({ attributes, content: { start: contentStart, end: contentStart } });
-      SCRIPT_TAG_START.lastIndex = contentStart;
-      continue;
-    }
-    SCRIPT_CLOSING_TAG.lastIndex = contentStart;
-    const closing = SCRIPT_CLOSING_TAG.exec(sourceText);
-    tags.push({ attributes, content: { start: contentStart, end: closing ? closing.index : sourceText.length } });
-    SCRIPT_TAG_START.lastIndex = closing ? closing.index + closing[0].length : sourceText.length;
-  }
-  return tags;
-}
-
-function scriptTagRanges(sourceText: string): TextRange[] {
-  return scriptTagsOf(sourceText).filter((tag) => isScriptType(tag.attributes) && tag.content.end > tag.content.start).map((tag) => tag.content);
-}
-
-function closesFence(line: string, openFence: string): boolean {
-  const closing = MDX_FENCE.exec(line)?.[1] ?? '';
-  return closing[0] === openFence[0] && closing.length >= openFence.length && line.trim() === closing;
-}
-
-function mdxModuleRanges(sourceText: string): TextRange[] {
-  const ranges: TextRange[] = [];
-  let openFence = '';
-  let moduleBlockStart = -1;
-  let lastBlockEndLineIndex = -1;
-  let lineStart = 0;
-  for (const [lineIndex, line] of sourceText.split('\n').entries()) {
-    const currentLineStart = lineStart;
-    const isBlank = line.trim() === '';
-    const startsBlock = lastBlockEndLineIndex === lineIndex - 1;
-    lineStart += line.length + 1;
-    if (isBlank || MDX_SINGLE_LINE_BLOCK.test(line)) lastBlockEndLineIndex = lineIndex;
-    if (openFence) {
-      lastBlockEndLineIndex = lineIndex;
-      if (closesFence(line, openFence)) openFence = '';
-      continue;
-    }
-    if (moduleBlockStart >= 0) {
-      if (!isBlank) continue;
-      ranges.push({ start: moduleBlockStart, end: currentLineStart });
-      moduleBlockStart = -1;
-      continue;
-    }
-    openFence = MDX_FENCE.exec(line)?.[1] ?? '';
-    if (!openFence && startsBlock && MDX_MODULE_LINE.test(line)) moduleBlockStart = currentLineStart;
-  }
-  if (moduleBlockStart >= 0) ranges.push({ start: moduleBlockStart, end: sourceText.length });
-  return ranges;
-}
-
-function scriptRangesOf(sourceText: string, host: EmbeddedScriptHost): TextRange[] {
-  if (host === 'mdx') return mdxModuleRanges(sourceText);
-  const frontmatter = host === 'astro' ? ASTRO_FRONTMATTER.exec(sourceText) : null;
-  const frontmatterBody = frontmatter?.[1] ?? '';
-  const frontmatterStart = frontmatter ? frontmatter[0].indexOf(frontmatterBody) : 0;
-  const frontmatterRanges = frontmatter ? [{ start: frontmatterStart, end: frontmatterStart + frontmatterBody.length }] : [];
-  return [...frontmatterRanges, ...scriptTagRanges(sourceText)];
-}
-
-export function blankOutsideScriptRegions(sourceText: string, host: EmbeddedScriptHost): string {
-  const keptParts: string[] = [];
-  let blankFrom = 0;
-  for (const range of scriptRangesOf(sourceText, host).sort((left, right) => left.start - right.start)) {
-    if (range.start < blankFrom) continue;
-    keptParts.push(blankedRange(sourceText, blankFrom, range.start), sourceText.slice(range.start, range.end));
-    blankFrom = range.end;
-  }
-  keptParts.push(blankedRange(sourceText, blankFrom, sourceText.length));
-  return keptParts.join('');
-}
-
-export function scriptSourceSpecifiers(sourceText: string): string[] {
-  const specifiers: string[] = [];
-  for (const { attributes } of scriptTagsOf(sourceText)) {
-    const source = SCRIPT_SOURCE_ATTRIBUTE.exec(attributes)?.[1];
-    if (!source || !isScriptType(attributes) || source.startsWith('//') || source.includes(':')) continue;
-    const isRelative = source.startsWith('./') || source.startsWith('../');
-    specifiers.push(isRelative ? source : source.startsWith('/') ? `.${source}` : `./${source}`);
-  }
-  return [...new Set(specifiers)];
-}
-
 export function relativeImportBasePath(fromPath: string, specifier: string): string {
   return path.posix.normalize(path.posix.join(path.posix.dirname(fromPath), specifier.split('?')[0] ?? specifier));
-}
-
-export function extractPythonImportSpecifiers(sourceText: string): string[] {
-  const specifiers: string[] = [];
-  let pendingFrom = '';
-  let pendingNames = '';
-  let stringQuote = '';
-  let isTripleString = false;
-  for (const originalLine of sourceText.split('\n')) {
-    let line = '';
-    for (let index = 0; index < originalLine.length; index++) {
-      const character = originalLine[index];
-      if (stringQuote) {
-        if (character === '\\') { index++; continue; }
-        if (isTripleString && originalLine.slice(index, index + 3) === stringQuote.repeat(3)) {
-          index += 2;
-          stringQuote = '';
-          isTripleString = false;
-          continue;
-        }
-        if (!isTripleString && character === stringQuote) stringQuote = '';
-        continue;
-      }
-      if (character === '#') break;
-      if (character === '"' || character === "'") {
-        stringQuote = character;
-        isTripleString = originalLine.slice(index, index + 3) === character.repeat(3);
-        if (isTripleString) index += 2;
-        continue;
-      }
-      line += character;
-    }
-    const trimmed = line.trim();
-    if (pendingFrom) {
-      pendingNames += trimmed;
-      if (!trimmed.includes(')')) continue;
-      specifiers.push(...fromImportSpecifiers(pendingFrom, pendingNames));
-      pendingFrom = '';
-      pendingNames = '';
-      continue;
-    }
-    if (trimmed.startsWith('import ')) {
-      for (const name of trimmed.slice(7).split(',')) {
-        const importedName = name.trim().split(/\s+/)[0];
-        if (importedName) specifiers.push(importedName);
-      }
-      continue;
-    }
-    if (!trimmed.startsWith('from ')) continue;
-    const importIndex = trimmed.indexOf(' import ');
-    if (importIndex < 0) continue;
-    const moduleName = trimmed.slice(5, importIndex).trim();
-    if (!moduleName) continue;
-    const names = trimmed.slice(importIndex + 8);
-    if (names.includes('(') && !names.includes(')')) {
-      pendingFrom = moduleName;
-      pendingNames = names;
-      continue;
-    }
-    specifiers.push(...fromImportSpecifiers(moduleName, names));
-  }
-  return [...new Set(specifiers)];
-}
-
-function fromImportSpecifiers(moduleName: string, importedNames: string): string[] {
-  const separator = moduleName.endsWith('.') ? '' : '.';
-  const submodules = importedNames.replace(/[()]/g, '').split(',')
-    .map((name) => name.trim().split(/\s+/)[0])
-    .filter((importedName) => importedName && importedName !== '*')
-    .map((importedName) => `${moduleName}${separator}${importedName}`);
-  return [moduleName, ...submodules];
 }
 
 function resolvePythonSpecifier(fromPath: string, specifier: string, knownPaths: Set<string>): string | null {
@@ -438,7 +244,6 @@ interface RepoResolution {
   sourcePaths: Set<string>;
   filesByDirectory: Map<string, string[]>;
   importsMap: Record<string, string>;
-  tsconfigTargets: (fromPath: string, specifier: string) => string[];
   packages: ManifestPackageIndex;
   packageFilesByKey: Map<string, string[]>;
   packageKeyBySpecifier: Map<string, string | null>;
@@ -583,7 +388,7 @@ function resolveSpecifier(fromPath: string, specifier: string, repo: RepoResolut
   const aliasTargets = specifier.startsWith('#')
     ? matchPathPatterns(specifier, Object.fromEntries(Object.entries(repo.importsMap).map(([alias, target]) => [alias, [target]])))
     : [];
-  const targets = isRelative ? [path.posix.join(path.posix.dirname(fromPath), specifier)] : specifier.startsWith('#') ? aliasTargets : repo.tsconfigTargets(fromPath, specifier);
+  const targets = isRelative ? [path.posix.join(path.posix.dirname(fromPath), specifier)] : specifier.startsWith('#') ? aliasTargets : [];
   for (const target of targets) {
     const candidatePath = path.posix.normalize(target.replace(/^\.\//, ''));
     if (candidatePath.startsWith('../') || candidatePath === '..' || path.posix.isAbsolute(candidatePath)) continue;
@@ -596,21 +401,17 @@ function resolveSpecifier(fromPath: string, specifier: string, repo: RepoResolut
 export function buildImportGraph({
   specifiersByPath,
   importsMap,
-  tsconfigTargets = () => [],
   manifestTextByPath = new Map(),
   declaredNamesByPath = new Map(),
-  unscannedSourcePaths = [],
 }: {
   specifiersByPath: Map<string, string[]>;
   importsMap: Record<string, string>;
-  tsconfigTargets?: (fromPath: string, specifier: string) => string[];
   manifestTextByPath?: ReadonlyMap<string, string>;
   declaredNamesByPath?: ReadonlyMap<string, readonly string[]>;
-  unscannedSourcePaths?: readonly string[];
 }): ImportGraph {
   const knownPaths = new Set(specifiersByPath.keys());
-  const sourcePaths = new Set([...knownPaths, ...unscannedSourcePaths]);
-  const repo: RepoResolution = { knownPaths, sourcePaths, filesByDirectory: filesByDirectoryOf(knownPaths), importsMap, tsconfigTargets, packages: manifestPackageIndexOf(manifestTextByPath), packageFilesByKey: new Map(), packageKeyBySpecifier: new Map(), targetFilesByLanguage: new Map(), declaredNamespaceByFamily: declaredNamespacesOf(declaredNamesByPath, knownPaths), pathsByBasename: pathsByBasenameOf(sourcePaths), suffixMatchBySuffix: new Map() };
+  const sourcePaths = new Set(knownPaths);
+  const repo: RepoResolution = { knownPaths, sourcePaths, filesByDirectory: filesByDirectoryOf(knownPaths), importsMap, packages: manifestPackageIndexOf(manifestTextByPath), packageFilesByKey: new Map(), packageKeyBySpecifier: new Map(), targetFilesByLanguage: new Map(), declaredNamespaceByFamily: declaredNamespacesOf(declaredNamesByPath, knownPaths), pathsByBasename: pathsByBasenameOf(sourcePaths), suffixMatchBySuffix: new Map() };
   const dependentsByPath = new Map(
     [...knownPaths].map((knownPath): [string, Set<string>] => [knownPath, new Set()]),
   );
@@ -643,46 +444,6 @@ export function buildImportGraph({
   return { dependentsByPath, dependentsByPackage, packageKeysByPath };
 }
 
-function directDependentsOf(graph: ImportGraph, importedPath: string): Set<string> {
-  const directDependents = new Set(graph.dependentsByPath.get(importedPath));
-  for (const packageKey of graph.packageKeysByPath.get(importedPath) ?? []) {
-    for (const dependentPath of graph.dependentsByPackage.get(packageKey) ?? []) {
-      if (dependentPath !== importedPath) directDependents.add(dependentPath);
-    }
-  }
-  return directDependents;
-}
-
-const TEST_PATH_PATTERN = '(^|/)(tests|test|__tests__)/|(^|/)spec/.*[.]rb$|[.](test|spec)[.][^/]*$|(^|/)(test_[^/]*|[^/]*_test|conftest)[.]py$|_test[.]go$|_spec[.]rb$|(^|/)src/[A-Za-z]+Test/|_test[.]exs$|(^|/)[^/]*[.]Tests?/.*[.]cs$';
-const TEST_PATH = new RegExp(TEST_PATH_PATTERN);
-
-function isTestPath(repoPath: string): boolean {
-  return TEST_PATH.test(repoPath);
-}
-
-function collectTransitiveDependents(graph: ImportGraph, changedPath: string, maxDepth: number): Set<string> {
-  const visitedPaths = new Set([changedPath]);
-  const queuedPaths = [{ repoPath: changedPath, depth: 0 }];
-
-  const expandedPackageKeys = new Set<string>();
-
-  for (let index = 0; index < queuedPaths.length; index++) {
-    const { repoPath, depth } = queuedPaths[index];
-    if (depth >= maxDepth) continue;
-    const unexpandedPackageKeys = (graph.packageKeysByPath.get(repoPath) ?? []).filter((packageKey) => !expandedPackageKeys.has(packageKey));
-    for (const packageKey of unexpandedPackageKeys) expandedPackageKeys.add(packageKey);
-    const packageDependents = unexpandedPackageKeys.flatMap((packageKey) => [...(graph.dependentsByPackage.get(packageKey) ?? [])]);
-    for (const dependentPath of [...(graph.dependentsByPath.get(repoPath) ?? []), ...packageDependents]) {
-      if (visitedPaths.has(dependentPath)) continue;
-      visitedPaths.add(dependentPath);
-      queuedPaths.push({ repoPath: dependentPath, depth: depth + 1 });
-    }
-  }
-
-  visitedPaths.delete(changedPath);
-  return visitedPaths;
-}
-
 export function originByDependentPath(dependentsByPath: ReadonlyMap<string, ReadonlySet<string>>, startPaths: Iterable<string>): Map<string, string> {
   const originByPath = new Map([...startPaths].map((startPath): [string, string] => [startPath, startPath]));
   const queuedPaths = [...originByPath.keys()];
@@ -698,45 +459,19 @@ export function originByDependentPath(dependentsByPath: ReadonlyMap<string, Read
   return originByPath;
 }
 
-function compareRepoPaths(leftPath: string, rightPath: string): number {
-  if (leftPath < rightPath) return -1;
-  if (leftPath > rightPath) return 1;
-  return 0;
-}
-
-export function computeBlastRadius({
-  repoName,
-  graph,
-  changedPaths,
-  maxDepth = 6,
-}: {
-  repoName: string;
-  graph: ImportGraph;
-  changedPaths: string[];
-  maxDepth?: number;
-}): BlastRadiusFact[] {
-  const blastRadius: BlastRadiusFact[] = [];
-
-  for (const changedPath of new Set(changedPaths)) {
-    if (isTestPath(changedPath)) continue;
-    const transitiveDependents = collectTransitiveDependents(graph, changedPath, maxDepth);
-    const dependentTests = [...transitiveDependents].filter(isTestPath).sort();
-
-    if (!graph.dependentsByPath.has(changedPath)) continue;
-    const directDependents = directDependentsOf(graph, changedPath);
-    if (directDependents.size === 0 && dependentTests.length === 0) continue;
-
-    blastRadius.push({
-      factId: changeMapFactId('blast', repoName, changedPath),
-      path: changedPath,
-      directDependents: [...directDependents].sort().slice(0, CHANGE_MAP_LIST_CAP),
-      directDependentCount: directDependents.size,
-      transitiveDependentCount: transitiveDependents.size,
-      dependentTests: dependentTests.slice(0, CHANGE_MAP_LIST_CAP),
-      dependentTestCount: dependentTests.length,
-    });
+export function readImportsMap(packageJsonText: string | null): Record<string, string> {
+  if (!packageJsonText) return {};
+  try {
+    const parsed: unknown = JSON.parse(packageJsonText);
+    if (!parsed || typeof parsed !== 'object' || !('imports' in parsed)) return {};
+    const imports = parsed.imports;
+    if (!imports || typeof imports !== 'object') return {};
+    const importsMap: Record<string, string> = {};
+    for (const [alias, target] of Object.entries(imports)) {
+      if (typeof target === 'string') importsMap[alias] = target;
+    }
+    return importsMap;
+  } catch {
+    return {};
   }
-
-  blastRadius.sort((left, right) => right.transitiveDependentCount - left.transitiveDependentCount || compareRepoPaths(left.path, right.path));
-  return blastRadius;
 }

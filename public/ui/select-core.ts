@@ -33,7 +33,7 @@ type SelectDescriptor<V extends string> = {
   selection: SelectSelection<V>;
 };
 
-export function resolveSelectSelection<V extends string>(
+function resolveSelectSelection<V extends string>(
   choices: readonly SelectChoice<V>[],
   value: V | null | undefined,
   missingValue?: SelectMissingValue,

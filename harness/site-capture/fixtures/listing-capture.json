@@ -111,7 +111,11 @@
     },
     {
       "atMs": 16500,
-      "click": ".session-group-header:has-text(\"shop\") [data-action=\"toggle-group-board\"]"
+      "click": "#view-key-more"
+    },
+    {
+      "atMs": 16750,
+      "click": "#more-row-boards"
     },
     {
       "atMs": 17000,
@@ -132,7 +136,11 @@
     },
     {
       "atMs": 29500,
-      "click": ".session-group-header:has-text(\"shop\") [data-action=\"toggle-group-board\"]"
+      "click": "#view-key-more"
+    },
+    {
+      "atMs": 29750,
+      "click": "#more-row-boards"
     },
     {
       "atMs": 30500,

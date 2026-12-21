@@ -10,7 +10,7 @@ export interface AgentCard {
   support: string;
 }
 
-const MONOGRAMS_BY_AGENT_ID: Readonly<Record<string, string>> = { antigravity: 'AG', 'claude-code': 'CC', codex: 'CX', copilot: 'CP', cursor: 'CU', gemini: 'GM', goose: 'GS', grok: 'GK', kimi: 'KM', opencode: 'OC', pi: 'PI', qwen: 'QW', shell: 'SH' };
+const MONOGRAMS_BY_AGENT_ID: Readonly<Record<string, string>> = { antigravity: 'AG', 'claude-code': 'CC', codex: 'CX', shell: 'SH' };
 
 const builtInAdapters: AgentAdapter[] = listAgentIds().flatMap((agentId) => {
   const adapter = getAdapter(agentId);
@@ -53,15 +53,7 @@ export const PRODUCT_VERSION = rootPackage.version;
 
 export const REPOSITORY_URL = 'https://github.com/johncwaters/glimmervoid';
 
-export { ACCOUNT_PAGE_URL } from '../../../shared/cloud-account.ts';
-
 export const SUPPORT_EMAIL = 'support@glimmervoid.dev';
-
-export const ABUSE_EMAIL = 'abuse@glimmervoid.dev';
-
-export const CLOUD_PLAN = { monthlyPriceDollars: 40, includedAwakeHours: 150 } as const;
-
-export const PACK_LIFETIME_MONTHS = 12;
 
 export const AUTHOR = { '@type': 'Person', name: 'John C. Waters', url: 'https://github.com/johncwaters' } as const;
 

@@ -8,15 +8,14 @@ import type { ChildEndCause, ChildWorktree } from '../core/agent-api-core.ts';
 import { childToolRequestOf, decideWake, describeQuestionNote, describeStopNote, describeWaitingRequest, describeWakeLine, drainChannelPage, findOwnedChild, findSibling, hasWakingUnread, highestWakingSeq, isWakeLineAwaitingTurnStart, matchesMailboxCursor, WAKE_TURN_START_TIMEOUT_MS, openChannel, postToChannel, quietUnread, readLastAssistantMessage, shouldPostStopNote, shouldReuseWithheldWakeLine, shouldStopNoteWake, takeSessionInTurnNotices, withdrawUnreadNote } from '../core/child-channel-core.ts';
 import type { AgentChannel, ChannelEntry, ChildToolRequest, ChannelPageCursor, ChannelSide } from '../core/child-channel-core.ts';
 import { errorMessage, isMissingFileError } from '../../shared/text.ts';
-import { STATES } from '../../shared/states.ts';
-import type { SessionState } from '../../shared/states.ts';
-import { unrefTimer } from '../../shared/timer-deps.ts';
-import type { TimerHandle } from '../../shared/timer-deps.ts';
+import { STATES, type SessionState } from '../../shared/states.ts';
+import { unrefTimer, type TimerHandle } from '../../shared/timer-deps.ts';
 import { SUBMIT_DELAY_MS } from '../../session/core/input-delivery-core.ts';
 import { CHILD_NEWS_TURN_EVENT } from '../../shared/glimmervoid-lines.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
-import { AGENT_LANE_TAG } from './agent-api-context.ts';
-import type { AgentApiRuntime, ChannelLink } from './agent-api-context.ts';
+import { watchChildLimit } from './child-limit-watch.ts';
+import { AGENT_LANE_TAG, type AgentApiRuntime, type ChannelLink } from './agent-api-context.ts';
+import { onParentStopped } from './parent-stop.ts';
 
 
 interface WakeLineDelivery {
@@ -417,9 +416,9 @@ function createChildChannels(runtime: AgentApiRuntime) {
       if (conversationApproval?.kind !== 'question' || conversationApproval.requestId === lastRelayedQuestionId) return;
       lastRelayedQuestionId = conversationApproval.requestId;
       withdrawWaitingStopNote(childId, link);
-      const text = describeQuestionNote(link.child.name, childId, conversationApproval);
-      post(childId, 'toParent', { author: 'glimmervoid', text, at: now(), wakes: true });
+      post(childId, 'toParent', { author: 'glimmervoid', text: describeQuestionNote(link.child.name, childId, conversationApproval), at: now(), wakes: true });
     };
+    const limitWatch = watchChildLimit(link.child, runtime, (text) => post(childId, 'toParent', { author: 'glimmervoid', text, at: now(), wakes: true }));
     let lastToolRequest: ChildToolRequest | null = null;
     const keepHookFacts = ({ event, payload }: HookEvent) => {
       const eventKey = event.toLowerCase();
@@ -430,10 +429,9 @@ function createChildChannels(runtime: AgentApiRuntime) {
       lastToolRequest = toolRequest;
     };
     const describeStateChangeNote = (to: SessionState) => {
-      const stopNote = describeStopNote({ childName: link.child.name, state: to, lastMessage: link.lastChildMessage });
+      const stopNote = describeStopNote({ childName: link.child.name, state: to, lastMessage: link.lastChildMessage, isAtUsageLimit: limitWatch.isStoppedByLimit(to) });
       if (to !== STATES.WAITING || link.child._pendingPromptKind !== 'permission') return stopNote;
-      const agentLabel = getAdapter(link.child.agentId)?.label ?? link.child.agentId;
-      return [stopNote, describeWaitingRequest({ childName: link.child.name, agentLabel, toolRequest: lastToolRequest, isSaneYoloOn: link.child.saneYolo })].join('\n');
+      return [stopNote, describeWaitingRequest({ childName: link.child.name, agentLabel: getAdapter(link.child.agentId)?.label ?? link.child.agentId, toolRequest: lastToolRequest, isSaneYoloOn: link.child.saneYolo })].join('\n');
     };
     const wakeBothSides = () => {
       wakeRecipient(childId, 'toParent');
@@ -457,6 +455,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     link.child.on('state-change', relayStateChange);
     link.child.on('turn-end-held', wakeBothSides);
     return () => {
+      limitWatch.stopWatching();
       link.child.off('conversation-change', relayQuestion);
       link.child.off('hook-event', keepHookFacts);
       link.child.off('state-change', relayStateChange);
@@ -488,16 +487,10 @@ function createChildChannels(runtime: AgentApiRuntime) {
       parentsWithChannelCleanup.add(parent);
       parent.once('teardown', () => forgetChannelsOf(parent));
     }
-    const closeChildWithParent = () => {
+    return onParentStopped(parent, () => {
       noteEndCause(child.id, 'parent-ended');
       child.destroy();
-    };
-    parent.on('exit', closeChildWithParent);
-    parent.on('teardown', closeChildWithParent);
-    return () => {
-      parent.off('exit', closeChildWithParent);
-      parent.off('teardown', closeChildWithParent);
-    };
+    });
   }
 
   function liveSessionOf(sessionId: string): Session | null {

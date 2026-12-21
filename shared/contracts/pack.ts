@@ -1,6 +1,8 @@
 import { Cron } from 'croner';
 import { z } from 'zod';
 import { ThemePalette } from './theme-palette.ts';
+import { AgentCliDeclarations } from './agent-cli.ts';
+import type { AgentCliDeclaration } from './agent-cli.ts';
 import { LaunchAgent, LaunchEffort, LaunchModel, LaunchPrompt, LauncherLabel, LauncherProject } from './pack-launch.ts';
 import { PACK_ID_PATTERN, PackBridgeTopic, PackName, PackPanelAct, PackSettingValue, PackSourceSlug, SESSIONS_ACT_GRANT_TEXT, ENGINE_ACT_GRANT_TEXT } from './pack-bridge.ts';
 import { REVIEW_ACTIONS_GRANT_TEXT } from './reviews.ts';
@@ -30,6 +32,7 @@ export const PackHeader = z.strictObject({
   sessions: z.unknown().optional(),
   status: z.unknown().optional(),
   agent: z.unknown().optional(),
+  agentClis: z.unknown().optional(),
   mcp: z.unknown().optional(),
   hooks: z.unknown().optional(),
   settings: z.unknown().optional(),
@@ -138,7 +141,7 @@ const PackSkillFolder = PackFilePath.refine((skillFolder) => SKILL_NAME_PATTERN.
 
 export const PackAgent = z.strictObject({
   context: PackFilePath.optional().describe('A file in the pack that every session\'s first prompt names, so the agent reads it when the task touches what it covers; the operator reads it word for word before approving'),
-  skills: z.array(PackSkillFolder).max(PACK_AGENT_SKILLS_MAX).default([]).describe('Skill folders in the pack, each holding a SKILL.md; every session gets them, as /<pack>:<folder name> on Claude Code and <pack>-<folder name> on Codex and Kimi Code'),
+  skills: z.array(PackSkillFolder).max(PACK_AGENT_SKILLS_MAX).default([]).describe('Skill folders in the pack, each holding a SKILL.md; every session gets them, as /<pack>:<folder name> on Claude Code and <pack>-<folder name> on Codex'),
 }).superRefine((section, context) => {
   const seenNames = new Set<string>();
   section.skills.forEach((skillFolder, index) => {
@@ -171,7 +174,7 @@ export const PackMcpServer = z.strictObject({
     .refine((url) => !/[${}]/.test(url), { error: 'a server url holds no $, { or }, since agents expand ${VAR} and {env:VAR} in it' })
     .meta({ pattern: PACK_MCP_URL_PATTERN, description: 'The streamable HTTP MCP endpoint; with no secret the agent signs in through its own MCP OAuth login' }),
   secret: SecretName.refine((name) => !isPackVaultName(name), { error: 'a GLIMMERVOID_PACK_ secret belongs to pack settings' }).optional()
-    .describe('A bearer token sent to this server: glimmervoid reads the name from the vault at session start once the operator allows it for the project, and passes it by environment variable, never argv; while it is denied or cannot be read, a Gemini CLI or Kimi Code session fails its sign-in and any other session leaves the server out'),
+    .describe('A bearer token sent to this server: glimmervoid reads the name from the vault at session start once the operator allows it for the project, and passes it by environment variable, never argv; while it is denied or cannot be read, a session leaves the server out'),
 });
 export type PackMcpServer = z.infer<typeof PackMcpServer>;
 export type PackMcpLaunch = { servers: PackMcpServer[]; env: Record<string, string> };
@@ -192,7 +195,7 @@ export const PACK_DIR_PLACEHOLDER = '{packDir}';
 const PACK_HOOKS_MAX = 16;
 const PACK_HOOK_TIMEOUT_SECONDS_MAX = 60;
 
-export const PACK_HOOK_AGENTS = ['claude', 'codex', 'kimi', 'antigravity', 'opencode', 'pi'] as const;
+export const PACK_HOOK_AGENTS = ['claude', 'codex', 'antigravity'] as const;
 export type PackHookAgent = (typeof PACK_HOOK_AGENTS)[number];
 export const PACK_HOOK_AGENTS_TEXT = PACK_HOOK_AGENTS.join(', ');
 export const PACK_HOOK_INPUT_TEXT = `one JSON object on stdin: {"version":1,"event":"beforeTool","agent":"${PACK_HOOK_AGENTS.join('|')}","sessionId","cwd","tool":{"kind":"edit|shell|other","name","command","filePaths","input"}}`;
@@ -328,7 +331,10 @@ export type PackSourcesFile = z.infer<typeof PackSourcesFile>;
 
 export type PackSection<Value> = { ok: true; value: Value } | { ok: false; errors: string[] };
 
-export const PACK_SECTION_NAMES = ['prFlows', 'ui', 'launchers', 'sessions', 'status', 'agent', 'mcp', 'hooks', 'settings', 'jobs', 'engine', 'workers'] as const;
+const PACK_AGENT_CLIS_MAX = 8;
+export const PackAgentClis = AgentCliDeclarations.min(1).max(PACK_AGENT_CLIS_MAX);
+
+export const PACK_SECTION_NAMES = ['prFlows', 'ui', 'launchers', 'sessions', 'status', 'agent', 'agentClis', 'mcp', 'hooks', 'settings', 'jobs', 'engine', 'workers'] as const;
 
 export type PackOnDisk = {
   dir: string;
@@ -341,6 +347,7 @@ export type PackOnDisk = {
   sessions: PackSection<PackSessions> | null;
   status: PackSection<PackStatus> | null;
   agent: PackSection<PackAgent> | null;
+  agentClis: PackSection<AgentCliDeclaration[]> | null;
   mcp: PackSection<PackMcp> | null;
   hooks: PackSection<PackHook[]> | null;
   settings: PackSection<PackSetting[]> | null;
@@ -348,7 +355,6 @@ export type PackOnDisk = {
   engine: PackSection<PackEngine> | null;
   workers: PackSection<PackWorker[]> | null;
   missingRequires: string[];
-  previewDataUrl: string | null;
 };
 
 const PackManifestForSchema = PackHeader.extend({
@@ -357,6 +363,7 @@ const PackManifestForSchema = PackHeader.extend({
   sessions: PackSessions.optional().describe('Permission settings for every session this pack starts'),
   status: PackStatus.optional().describe('Status pages its panels read through the providers topic'),
   agent: PackAgent.optional().describe('Context and skills every session\'s agent gets once the operator approves the pack'),
+  agentClis: PackAgentClis.optional().describe('Agent CLIs this pack adds to the add-session picker once the operator approves it. Each runs in a terminal, and Glimmervoid reads its state from the terminal title alone: no hooks, resume, usage or model picker. A running session keeps its agent until it ends. Glimmervoid releases after 0.73.0 read it; older ones refuse a manifest that sets it'),
   mcp: PackMcp.optional().describe('MCP servers every session gets once the pack is approved. Glimmervoid releases after 0.62.8 read it; older ones refuse a manifest that sets it'),
   hooks: PackHooks.optional().describe(`Checks a session's agent runs before a tool call once the operator approves the pack, on ${PACK_HOOK_AGENTS_TEXT}; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it`),
   settings: PackSettings.optional().describe('Values the operator fills in the pack Settings once the pack is approved, plain text or vault secrets, each reaching pack commands as an environment variable. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it'),

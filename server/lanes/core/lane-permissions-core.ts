@@ -1,6 +1,5 @@
 import { isRecord } from '../../../shared/coerce.ts';
-import { ACCEPT_EDITS_MODE, LANE_ENVIRONMENT_ARGS, READ_ONLY_GIT_SUBCOMMANDS } from '../../../shared/lane-report-core.ts';
-import { HOOK_TOOLS } from '../../../session/core/hook-tools.ts';
+import { ACCEPT_EDITS_MODE, LANE_ENVIRONMENT_ARGS } from '../../../shared/lane-report-core.ts';
 import type { ResolvedHookTool } from '../../../session/core/hook-tools.ts';
 
 const LANE_CREDENTIAL_ENV: Readonly<Record<string, string>> = Object.freeze({
@@ -12,11 +11,6 @@ const LANE_CONFIG_EDIT_DENY_RULES: readonly string[] = Object.freeze([
   'Edit(**/.git/**)',
   'Edit(**/.claude/**)',
 ]);
-
-function readOnlyGitAllowRules(checkoutPath: string, envPrefixes: readonly string[] = []): string[] {
-  const commandPrefixes = ['', ...envPrefixes.map((envPrefix) => `${envPrefix} `)];
-  return commandPrefixes.flatMap((commandPrefix) => READ_ONLY_GIT_SUBCOMMANDS.map((subcommand) => `Bash(${commandPrefix}git -C ${checkoutPath} ${subcommand}:*)`));
-}
 
 interface LanePermissions {
   permissions: { deny: string[]; defaultMode: string };
@@ -96,24 +90,8 @@ interface LaneAccessConfig {
 
 const CLOSED_LANE_ACCESS_CONFIG: LaneAccessConfig = Object.freeze({ readToken: null, extraFetchDomains: Object.freeze([]) });
 
-type GithubAppGrants = { tokenFor(owner: string | null): string | null; tokens(): readonly string[]; hasAny(): boolean };
-
-const NO_GITHUB_APP_GRANTS: GithubAppGrants = Object.freeze({ tokenFor: () => null, tokens: () => [], hasAny: () => false });
-
-function ownerOfRepository(repositoryFullName: string | null): string | null {
-  return repositoryFullName?.split('/')[0] || null;
-}
-
-function laneAccessConfigFor(config: { github?: { readToken?: string } | null; lanes?: { fetchDomains?: readonly string[] } | null }, githubAppGrants: GithubAppGrants, repositoryFullName: string | null): LaneAccessConfig {
-  return laneAccessConfigOf(config, githubAppGrants.tokenFor(ownerOfRepository(repositoryFullName)));
-}
-
-function canLanesReadGithub(config: { github?: { readToken?: string } | null }, githubAppGrants: GithubAppGrants): boolean {
-  return Boolean(config.github?.readToken) || githubAppGrants.hasAny();
-}
-
-function laneAccessConfigOf(config: { github?: { readToken?: string } | null; lanes?: { fetchDomains?: readonly string[] } | null }, githubAppToken: string | null): LaneAccessConfig {
-  return { readToken: config.github?.readToken || githubAppToken || null, extraFetchDomains: config.lanes?.fetchDomains ?? [] };
+function laneAccessConfigOf(config: { github?: { readToken?: string } | null; lanes?: { fetchDomains?: readonly string[] } | null }): LaneAccessConfig {
+  return { readToken: config.github?.readToken || null, extraFetchDomains: config.lanes?.fetchDomains ?? [] };
 }
 
 function laneAccess({ agent, readToken, extraFetchDomains, ghConfigDir, inheritedEnv }: LaneAccessInput): LaneAccess {
@@ -132,7 +110,6 @@ function laneAccess({ agent, readToken, extraFetchDomains, ghConfigDir, inherite
 
 const MCP_SERVER_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const CODEX_MCP_SERVER_NAME_RE = /^[A-Za-z0-9_-]+$/;
-const KIMI_QUALIFIED_TOOL_NAME_MAX_LENGTH = 64;
 const STRICT_MCP_CONFIG_ARG = '--strict-mcp-config';
 const HOOK_COMMAND_SAFE_PATH_RE = /^[A-Za-z0-9_.:/\\ -]+$/;
 
@@ -146,7 +123,6 @@ interface LaneMcpPosture {
   allowRules: string[];
   hookTool: ResolvedHookTool;
   bypassHookTrust: boolean;
-  laneHome: { configSuffix: string; files: Record<string, string> } | null;
 }
 
 function urlHostname(value: unknown): string | null {
@@ -193,7 +169,6 @@ function laneMcpPosture({ server, mcpConfigPath, gatePath, gateLaunch, laneArgs 
     allowRules: [`mcp__${server.name}__exec`],
     hookTool,
     bypassHookTrust: false,
-    laneHome: null,
   };
 }
 
@@ -208,40 +183,9 @@ function codexLaneMcpPosture({ server, otherServerNames, gatePath, gateLaunch }:
     allowRules: [],
     hookTool,
     bypassHookTrust: true,
-    laneHome: null,
   };
 }
 
-function kimiLaneMcpConfig(server: LaneMcpServer): { mcpServers: Record<string, Record<string, unknown>> } {
-  return { mcpServers: { [server.name]: { ...server.entry, enabledTools: ['exec'] } } };
-}
-
-function kimiGateHookTable(gateHook: { matcher: string; command: string }): string | null {
-  if (/['\r\n]/.test(gateHook.command)) return null;
-  return `\n[[hooks]]\nevent = "PreToolUse"\nmatcher = '${gateHook.matcher}'\ncommand = '${gateHook.command}'\n`;
-}
-
-function keepsKimiToolName(serverName: string): boolean {
-  return !serverName.includes('__') && `mcp__${serverName}__exec`.length <= KIMI_QUALIFIED_TOOL_NAME_MAX_LENGTH;
-}
-
-function kimiLaneMcpPosture({ server, gatePath, gateLaunch }: {
-  server: LaneMcpServer; gatePath: string; gateLaunch: readonly string[];
-}): LaneMcpPosture | null {
-  if (!keepsKimiToolName(server.name)) return null;
-  const hookTool = gatedPosthogTool({ server, gatePath, gateLaunch });
-  if (!hookTool) return null;
-  const gateHook = HOOK_TOOLS.posthogReadGate.claudeEntry(hookTool);
-  const gateHookTable = kimiGateHookTable({ matcher: gateHook.matcher, command: gateHook.hooks[0]?.command ?? '' });
-  if (gateHookTable === null) return null;
-  return {
-    args: [],
-    allowRules: [],
-    hookTool,
-    bypassHookTrust: false,
-    laneHome: { configSuffix: gateHookTable, files: { 'mcp.json': `${JSON.stringify(kimiLaneMcpConfig(server), null, 2)}\n` } },
-  };
-}
 
 function withAllowRules(permissions: Record<string, unknown>, allowRules: readonly string[]): Record<string, unknown> {
   if (allowRules.length === 0) return permissions;
@@ -256,8 +200,8 @@ function withLaneAccessRules(permissions: Record<string, unknown>, access: Pick<
 }
 
 export {
-  ACCEPT_EDITS_MODE, CLOSED_LANE_ACCESS_CONFIG, LANE_CONFIG_EDIT_DENY_RULES, LANE_ENVIRONMENT_ARGS, NO_GITHUB_APP_GRANTS, READ_ONLY_GIT_SUBCOMMANDS, buildLanePermissions, canLanesReadGithub,
-  codexLaneMcpPosture, codexMcpServers, findPosthogServer, kimiLaneMcpPosture, laneAccess, laneAccessConfigFor, laneAccessConfigOf, laneAccessEnvBlocker, laneMcpConfig, laneMcpPosture,
-  readOnlyGitAllowRules, withAllowRules, withLaneAccessRules,
+  ACCEPT_EDITS_MODE, CLOSED_LANE_ACCESS_CONFIG, LANE_CONFIG_EDIT_DENY_RULES, buildLanePermissions,
+  codexLaneMcpPosture, codexMcpServers, findPosthogServer, laneAccess, laneAccessConfigOf, laneAccessEnvBlocker, laneMcpConfig, laneMcpPosture,
+  withAllowRules, withLaneAccessRules,
 };
-export type { GithubAppGrants, LaneAccess, LaneAccessConfig, LaneMcpPosture };
+export type { LaneAccess, LaneAccessConfig, LaneMcpPosture };

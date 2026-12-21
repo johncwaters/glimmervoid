@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { ChangeMap } from '../change-map.ts';
 import { VerificationRun } from '../verification.ts';
 import { SessionReviewResult } from '../session-review.ts';
 import { MergeStatus } from '../session.ts';
@@ -49,6 +48,7 @@ export const worktreeServerVariants = [
     commits: z.array(SessionCommit),
     id: sessionId,
     patch: z.string(),
+    omittedPaths: z.array(z.string()).optional(),
     contentHashByPath: z.record(z.string(), z.string().nullable()),
     generatedPaths: z.array(z.string()),
     hasCommits: z.boolean(),
@@ -64,7 +64,6 @@ export const worktreeServerVariants = [
     newContents: z.string().nullable(),
     error: optionalError,
   }),
-  loose('change-map', { id: sessionId, map: ChangeMap }),
   looseCollection('verification-run', { id: sessionId, run: VerificationRun.nullable() }),
   looseCollection('session-review', { id: sessionId, result: SessionReviewResult.nullable() }),
   loose('session-changed', { id: sessionId }),

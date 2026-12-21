@@ -38,7 +38,7 @@ export function isLabelableTagName(tagName: string): boolean {
   return LABELABLE_TAG_NAMES.has(tagName.toUpperCase());
 }
 
-export function fieldMessageState(text: string): { readonly text: string; readonly hidden: boolean } {
+function fieldMessageState(text: string): { readonly text: string; readonly hidden: boolean } {
   return { text, hidden: text === '' };
 }
 

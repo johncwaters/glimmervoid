@@ -1,6 +1,5 @@
 ---
 import Base from '../layouts/Base.astro';
-import Arena from '../components/Arena.astro';
 import Display from '../components/Display.astro';
 import SaneYolo from '../components/SaneYolo.astro';
 import Status from '../components/Status.astro';
@@ -11,7 +10,6 @@ import Features from '../components/Features.astro';
 import Footer from '../components/Footer.astro';
 import Install from '../components/Install.astro';
 import UsedBy from '../components/UsedBy.astro';
-import NextCloud from '../components/next/NextCloud.astro';
 import NextHero from '../components/next/NextHero.astro';
 import NextPacks from '../components/next/NextPacks.astro';
 import { HOME_TITLE, homeStructuredData } from '../lib/home-structured-data.ts';
@@ -24,14 +22,12 @@ import { HOME_DESCRIPTION } from '../lib/product-facts.ts';
     <NextPacks />
     <Display />
     <Status />
-    <Arena />
     <SaneYolo />
     <Celebrations />
     <AsTheyAre />
     <Features />
     <Install />
     <Faq />
-    <NextCloud />
     <Footer />
   </div>
 </Base>

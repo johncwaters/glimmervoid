@@ -126,7 +126,9 @@ test('a JSON board moves into the board store once, keeps its edits across resta
   const chainIds = [...nearOfByBoxId.keys()];
   assert.deepEqual(chainIds.map((boxId) => drawnAfterRestart.get(boxId)), chainIds.map((boxId) => [expectedRectById.get(boxId)?.x, expectedRectById.get(boxId)?.y]), 'a stored near chain is pinned where it was drawn, from a JSON row and from a compact row alike');
 
+  assert.equal((await restarted.handleOperator.put('legacy-board', z.array(Op).parse([{ op: 'board', link: 'boards/legacy' }]))).ok, true);
   const smallBoardId = (await restarted.handleOperator.create('Order')).summary?.id ?? '';
+  assert.notEqual(smallBoardId, 'legacy-board');
   const boxAt = (id: string) => ({ op: 'add', element: { kind: 'box', id, title: id, place: { at: { x: 0, y: 0 } } } });
   assert.equal((await restarted.handleOperator.put(smallBoardId, z.array(Op).parse([boxAt('a'), boxAt('b')]))).ok, true);
   const readded = await restarted.handleOperator.put(smallBoardId, z.array(Op).parse([boxAt('n'), { op: 'remove', id: 'b' }, boxAt('b'), { op: 'remove', id: 'a' }, boxAt('a')]));
@@ -238,6 +240,7 @@ test('a restart lists stored boards without reading their elements, answers a vi
   await first.loaded;
   const boxOf = (id: string) => z.array(Op).parse([{ op: 'add', element: { kind: 'box', id, title: id, place: { at: { x: 0, y: 0 } } } }]);
   const damagedId = (await first.handleOperator.create('Damaged rows')).summary?.id ?? '';
+  assert.equal((await first.handleOperator.put(damagedId, z.array(Op).parse([{ op: 'board', link: 'boards/damaged' }]))).ok, true);
   const healthyId = (await first.handleOperator.create('Healthy rows')).summary?.id ?? '';
   assert.equal((await first.handleOperator.put(damagedId, boxOf('a'))).ok, true);
   assert.equal((await first.handleOperator.put(healthyId, boxOf('b'))).ok, true);
@@ -266,9 +269,14 @@ test('an upgrade that cannot read a board keeps that board listed with its pictu
   await first.loaded;
   fs.mkdirSync(path.join(boardsRoot, 'assets'), { recursive: true });
   fs.writeFileSync(path.join(boardsRoot, 'assets', `${pictureAssetId}.png`), 'png');
-  const picturesId = (await first.handleOperator.create('Pictures')).summary?.id ?? '';
+  const linkedBoardIdOf = async (title: string, link: string) => {
+    const boardId = (await first.handleOperator.create(title)).summary?.id ?? '';
+    assert.equal((await first.handleOperator.put(boardId, z.array(Op).parse([{ op: 'board', link }]))).ok, true);
+    return boardId;
+  };
+  const picturesId = await linkedBoardIdOf('Pictures', 'boards/pictures');
+  const damagedPageId = await linkedBoardIdOf('Damaged page', 'boards/damaged-page');
   const healthyId = (await first.handleOperator.create('Healthy')).summary?.id ?? '';
-  const damagedPageId = (await first.handleOperator.create('Damaged page')).summary?.id ?? '';
   assert.equal((await first.handleOperator.put(healthyId, z.array(Op).parse([{ op: 'add', element: { kind: 'box', id: 'h', title: 'h', place: { at: { x: 0, y: 0 } } } }]))).ok, true);
   const databasePath = path.join(boardsRoot, 'boards.sqlite');
   const storeWrittenBeforeCompactRows = new DatabaseSync(databasePath);
@@ -423,7 +431,9 @@ test('a restart draws a viewed board from its saved layout and edits it without 
   const stagePut = await resuming.handleOperator.put(boardId, z.array(Op).parse([{ op: 'add', element: stage }]));
   assert.equal(stagePut.ok, true, JSON.stringify(stagePut));
   await tilesSeenBy(resuming, boardId);
+  assert.equal((await resuming.handleOperator.put(boardId, z.array(Op).parse([{ op: 'board', link: 'boards/cached' }]))).ok, true);
   const otherBoardId = (await resuming.handleOperator.create('Other plan')).summary?.id ?? '';
+  assert.notEqual(otherBoardId, boardId);
   assert.equal((await resuming.handleOperator.put(otherBoardId, boxesFrom(0, 2))).ok, true);
   const savedVersionOf = (): number => {
     const cache = new DatabaseSync(cachePath, { readOnly: true });

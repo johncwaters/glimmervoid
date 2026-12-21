@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import { createBackendUpdateCheck } from '../server/backend/backend-update.ts';
 import { createUpdateApplyLane } from '../server/update-apply.ts';
-import { startIdleStop } from '../server/idle-stop-wiring.ts';
+import { startIdleRestart } from '../server/idle-restart-wiring.ts';
 import { STATES } from '../shared/states.ts';
 import type { SessionState } from '../shared/states.ts';
 import { glimmervoidHomeDir } from '../server/config-store.ts';
@@ -110,7 +110,7 @@ test('a release published while 2.0.0 waits for a restart replaces it, so one re
   const installRecordPath = path.join(root, 'update-install.json');
   const downloadReports: UpdateDownloadReport[] = [];
   let latestRelease = '2.0.0';
-  const statusFor = (): UpdateStatus => ({ ...checkedStatus(latestRelease), platform: 'darwin', managedBy: null, journalSummary: null, applyRefusal: null });
+  const statusFor = (): UpdateStatus => ({ ...checkedStatus(latestRelease), platform: 'darwin', journalSummary: null, applyRefusal: null });
   const lane = createUpdateApplyLane({
     gitWorkspace: { fetchOrigin: refuseGit, mergeFastForwardTo: refuseGit, probeWorktreeDirty: refuseGit, removeWorktreeByPath: refuseGit, resetKeepTo: refuseGit, stageDetachedWorktree: refuseGit },
     packageRoot: path.join(root, 'snapshot'),
@@ -249,13 +249,10 @@ test('a ready update restarts the server only once no agent is open and no dashb
   let sessionStates: SessionState[] = [STATES.IDLE];
   let openDashboardCount = 0;
   let restartCount = 0;
-  let stopRequestCount = 0;
-  const idleStop = startIdleStop({
-    liveSessions: () => sessionStates.map((state) => ({ state, hasBackgroundWork: false, expiredOpenWork: { subagent: 0, shell: 0 } })),
+  const idleRestart = startIdleRestart({
+    liveSessions: () => sessionStates.map((state) => ({ state, hasBackgroundWork: false })),
     openDashboardCount: () => openDashboardCount,
     restartOntoReadyUpdate: () => { restartCount += 1; return true; },
-    requestHostStop: async () => { stopRequestCount += 1; return 'no-adapter'; },
-    reportStopRequested: () => {},
     now: () => nowMs,
     log: { log: () => {} },
   });
@@ -267,17 +264,17 @@ test('a ready update restarts the server only once no agent is open and no dashb
     }
   }
   await passQuietMinutes(20);
-  assert.deepEqual([restartCount, stopRequestCount], [0, 1], 'an idle agent was restarted away');
+  assert.equal(restartCount, 0, 'an idle agent was restarted away');
   sessionStates = [STATES.DONE];
   openDashboardCount = 1;
   await passQuietMinutes(20);
-  assert.deepEqual([restartCount, stopRequestCount], [0, 2], 'the server restarted under an open dashboard');
+  assert.equal(restartCount, 0, 'the server restarted under an open dashboard');
   openDashboardCount = 0;
   await passQuietMinutes(19);
   assert.equal(restartCount, 0, 'the server restarted before 20 minutes with nobody there');
   await passQuietMinutes(1);
-  assert.deepEqual([restartCount, stopRequestCount], [1, 2]);
-  idleStop.stop();
+  assert.equal(restartCount, 1);
+  idleRestart.stop();
 });
 
 test('on Windows an update overwrites a copy of each running program, and a failed one puts the running programs back', async () => {
@@ -295,7 +292,7 @@ test('on Windows an update overwrites a copy of each running program, and a fail
     gitWorkspace: { fetchOrigin: refuseGit, mergeFastForwardTo: refuseGit, probeWorktreeDirty: refuseGit, removeWorktreeByPath: refuseGit, resetKeepTo: refuseGit, stageDetachedWorktree: refuseGit },
     packageRoot: path.join(root, 'snapshot'),
     journalPath: path.join(root, 'update-journal.json'),
-    getUpdateStatus: () => ({ ...checkedStatus('2.0.0'), platform: 'win32', managedBy: null, journalSummary: null, applyRefusal: null }),
+    getUpdateStatus: () => ({ ...checkedStatus('2.0.0'), platform: 'win32', journalSummary: null, applyRefusal: null }),
     getUpdateChannel: () => 'release',
     broadcastControl: () => {},
     logger: { log: () => {}, warn: () => {} },

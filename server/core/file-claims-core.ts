@@ -1,6 +1,4 @@
 import path from 'node:path';
-import { changeMapFactId } from '../../shared/contracts/change-map.ts';
-import type { CollisionFact } from '../../shared/contracts/change-map.ts';
 
 const MAX_CLAIMS_PER_SESSION = 100;
 
@@ -47,29 +45,5 @@ function releaseFile(claims: readonly FileClaim[], projectPath: string, relative
   return kept.length === claims.length ? null : kept;
 }
 
-function claimCollisions({ repoName, sessionPathPrefix, changedPaths, claimsByOthers, knownCollisions, isCaseInsensitive }: {
-  repoName: string;
-  sessionPathPrefix: string;
-  changedPaths: readonly string[];
-  claimsByOthers: readonly FileClaim[];
-  knownCollisions: readonly CollisionFact[];
-  isCaseInsensitive: boolean;
-}): CollisionFact[] {
-  const changedPathByKey = new Map(changedPaths.map((changedPath) => [pathKeyOf(`${sessionPathPrefix}${changedPath}`, isCaseInsensitive), changedPath]));
-  return claimsByOthers.flatMap((claim) => {
-    const changedPath = changedPathByKey.get(pathKeyOf(claim.path, isCaseInsensitive));
-    if (changedPath === undefined) return [];
-    if (knownCollisions.some((fact) => fact.path === changedPath && fact.otherSessionId === claim.holderId)) return [];
-    return [{
-      factId: changeMapFactId('collision', repoName, changedPath, claim.holderId),
-      path: changedPath,
-      otherSessionId: claim.holderId,
-      otherSessionName: claim.holderName,
-      conflictRisk: 'medium' as const,
-      conflictEvidence: `${claim.holderName} claimed this file and may be editing it`,
-    }];
-  });
-}
-
-export { claimCollisions, claimFile, claimRelativePath, liveClaims, releaseFile };
+export { claimFile, claimRelativePath, liveClaims, releaseFile };
 export type { FileClaim };

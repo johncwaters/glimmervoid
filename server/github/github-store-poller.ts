@@ -10,7 +10,7 @@ import type { SharedClock, TickOutcome } from '../lanes/lane-runner.ts';
 import { nextRetrySchedule, secondaryRateLimitWaitMs, shouldSkipTick } from '../lanes/core/lane-backoff.ts';
 import { GITHUB_RATE_LIMIT_WINDOW_MS, githubStoreRateLimitedError } from './core/github-rate-limit-core.ts';
 import { hasUnresolvedThreads } from './core/my-prs-core.ts';
-import { applyGithubPrDetails, GITHUB_STORE_BEHIND_INTERVAL_MS, githubPrChangeSet, githubPrsWithChangedBehindCounts, githubStoreCacheEvictionKey, githubStoreFixedLightIntervalMsByKey, githubStoreLightIntervalMs, githubStorePrReference, githubStoreWatchNodes, githubStoreWatchesWithGroupMates, githubStoreWatchUnion, isGithubStoreFixedLightDue, isGithubStoreMembershipDue, isGithubStorePollDue, normalizeGithubPr } from './core/github-store-core.ts';
+import { applyGithubPrDetails, GITHUB_STORE_BEHIND_INTERVAL_MS, githubPrChangeSet, githubPrsWithChangedBehindCounts, githubStoreFixedLightIntervalMsByKey, githubStoreLightIntervalMs, githubStorePrReference, githubStoreWatchNodes, githubStoreWatchesWithGroupMates, githubStoreWatchUnion, isGithubStoreFixedLightDue, isGithubStoreMembershipDue, isGithubStorePollDue, normalizeGithubPr } from './core/github-store-core.ts';
 import type { SetTimeoutFn, TimerHandle } from '../../shared/timer-deps.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { withGithubTrigger } from './github-call-scope.ts';
@@ -28,7 +28,7 @@ interface GithubStoreWatch {
 }
 
 interface GithubStoreDependencies {
-  github: Pick<PrGh, 'searchPrsLight' | 'prsLightByKey' | 'prDetails' | 'notificationsSince' | 'behindCounts' | 'reviewThreadsBatch' | 'rateLimitWaitMs' | 'viewPr' | 'prDiff' | 'prHead'> & Partial<Pick<PrGh, 'sourceKind' | 'teamReviewCompare' | 'teamReviewThreads' | 'viewer' | 'viewerTeams' | 'teamProfile' | 'teamMembers' | 'listMergedPrs' | 'reviewCaseData' | 'compareCommits' | 'viewIssue'>>;
+  github: Pick<PrGh, 'searchPrsLight' | 'prsLightByKey' | 'prDetails' | 'notificationsSince' | 'behindCounts' | 'reviewThreadsBatch' | 'rateLimitWaitMs'> & Partial<Pick<PrGh, 'sourceKind' | 'viewer' | 'viewIssue'>>;
   now: () => number;
   isDashboardConnected: () => boolean;
   exclusive: SharedClock['exclusive'];
@@ -38,7 +38,7 @@ interface GithubStoreDependencies {
 
 type GithubStoreSnapshot = Pick<GithubPrsFrame, 'prs' | 'freshness'>;
 type GithubStoreReadMode = 'wait' | 'no-wait' | 'priority';
-export type GithubStoreRead<Value> = ({ isRateLimited: false; value: Value } | { isRateLimited: true; waitMs: number }) & { queueWaitMs?: number; readMs?: number };
+type GithubStoreRead<Value> = ({ isRateLimited: false; value: Value } | { isRateLimited: true; waitMs: number }) & { queueWaitMs?: number; readMs?: number };
 type GithubStorePollDue = 'by-timer' | GithubStorePoll;
 type WatchState = GithubStoreWatch & { nodes: readonly GithubPrLightSearchNode[]; returnedKeys: readonly string[]; returnedCount: number; totalCount: number; isComplete: boolean; isLoaded: boolean; lastMembershipPolledAt: number | null; membershipRevision: number };
 
@@ -58,9 +58,6 @@ export function createGithubStorePoller({ github, now, isDashboardConnected, exc
   const watchedKeysByOwner = new Map<string, Set<string>>();
   const requestedRefreshKeys = new Set<string>();
   let refreshFlushTimer: TimerHandle | null = null;
-  const prViewsByHead = new Map<string, NonNullable<Awaited<ReturnType<PrGh['viewPr']>>>>();
-  const diffsByHead = new Map<string, string>();
-  const teamReviewComparisonsByHeads = new Map<string, Extract<Awaited<ReturnType<PrGh['teamReviewCompare']>>, { ok: true }>>();
   let viewerLogin: string | null = null;
   let coveredProbeKeys: ReadonlySet<string> = new Set();
   let prs: GithubStoreSnapshot['prs'] = {};
@@ -504,18 +501,6 @@ export function createGithubStorePoller({ github, now, isDashboardConnected, exc
     }
   }
 
-  function requestCached<Value>(cache: Map<string, Value>, key: string, read: () => Promise<Value | null>, mode: GithubStoreReadMode = 'wait'): Promise<GithubStoreRead<Value | null>> {
-    return requestRead<Value | null>(async () => {
-      if (cache.has(key)) return cache.get(key) ?? null;
-      const value = await read();
-      if (value === null) return null;
-      const evictionKey = githubStoreCacheEvictionKey(cache, key);
-      if (evictionKey !== null) cache.delete(evictionKey);
-      cache.set(key, value);
-      return value;
-    }, null, () => cache.has(key), mode);
-  }
-
   function requestViewer(mode: GithubStoreReadMode = 'wait') {
     return requestRead(async () => {
       if (viewerLogin !== null) return viewerLogin;
@@ -525,76 +510,10 @@ export function createGithubStorePoller({ github, now, isDashboardConnected, exc
     }, null, () => viewerLogin !== null, mode, ['core']);
   }
 
-  function requestViewerTeams(mode: GithubStoreReadMode = 'wait') {
-    return requestRead(() => github.viewerTeams?.() ?? Promise.resolve(null), null, () => false, mode, ['core']);
-  }
-
-  function requestTeamProfile(org: string, slug: string, mode: GithubStoreReadMode = 'wait') {
-    return requestRead(() => github.teamProfile?.(org, slug) ?? Promise.resolve(null), null, () => false, mode, ['graphql']);
-  }
-
-  function requestTeamMembers(org: string, slug: string, mode: GithubStoreReadMode = 'wait') {
-    return requestRead(() => github.teamMembers?.(org, slug) ?? Promise.resolve(null), null, () => false, mode, ['core']);
-  }
-
-  function requestMergedPrs(repo: string, limit: number, mode: GithubStoreReadMode = 'wait'): Promise<GithubStoreRead<Awaited<ReturnType<PrGh['listMergedPrs']>>>> {
-    const fallback = { ok: false as const, reason: 'gh graphql search failed' };
-    return requestRead(() => github.listMergedPrs?.(repo, limit) ?? Promise.resolve(fallback), fallback, () => false, mode, ['graphql']);
-  }
-
-  function requestReviewCaseData(repo: string, numbers: readonly number[], mode: GithubStoreReadMode = 'wait'): Promise<GithubStoreRead<Awaited<ReturnType<PrGh['reviewCaseData']>>>> {
-    return requestRead(() => github.reviewCaseData?.(repo, numbers) ?? Promise.resolve(new Map()), new Map(), () => false, mode, ['graphql']);
-  }
-
-  function requestCompareCommits(repo: string, base: string, head: string, mode: GithubStoreReadMode = 'wait') {
-    return requestRead(() => github.compareCommits?.(repo, base, head) ?? Promise.resolve(null), null, () => false, mode, ['core']);
-  }
-
-  function requestPrView(repo: string, number: number, headSha: string, mode: GithubStoreReadMode = 'wait') {
-    return requestCached(prViewsByHead, `${comparablePrKey({ repo, number })}@${headSha}`, async () => {
-      const pr = await github.viewPr(repo, number);
-      return pr?.headRefOid === headSha ? pr : null;
-    }, mode);
-  }
-
-  function requestPrDiff(repo: string, number: number, headSha: string, mode: GithubStoreReadMode = 'wait') {
-    return requestCached(diffsByHead, `${comparablePrKey({ repo, number })}@${headSha}`, async () => {
-      if (await github.prHead(repo, number) !== headSha) return null;
-      const diff = await github.prDiff(repo, number);
-      if (await github.prHead(repo, number) !== headSha) return null;
-      return diff;
-    }, mode);
-  }
-
-  function requestTeamReviewCompare(repo: string, baseSha: string, headSha: string, mode: GithubStoreReadMode = 'wait'): Promise<GithubStoreRead<Awaited<ReturnType<PrGh['teamReviewCompare']>>>> {
-    const key = `${repo.toLowerCase()}@${baseSha}...${headSha}`;
-    return requestRead(async () => {
-      const cached = teamReviewComparisonsByHeads.get(key);
-      if (cached) {
-        teamReviewComparisonsByHeads.delete(key);
-        teamReviewComparisonsByHeads.set(key, cached);
-        return cached;
-      }
-      if (!github.teamReviewCompare) return { ok: false as const, err: 'GitHub compare failed' };
-      const comparison = await github.teamReviewCompare(repo, baseSha, headSha).catch((error: unknown) => ({ ok: false as const, err: errorMessage(error) }));
-      if (!comparison.ok) return comparison;
-      const evictionKey = githubStoreCacheEvictionKey(teamReviewComparisonsByHeads, key);
-      if (evictionKey !== null) teamReviewComparisonsByHeads.delete(evictionKey);
-      teamReviewComparisonsByHeads.set(key, comparison);
-      return comparison;
-    }, { ok: false, err: 'GitHub compare failed' }, () => teamReviewComparisonsByHeads.has(key), mode);
-  }
-
-  function requestTeamReviewThreads(prs: Parameters<PrGh['teamReviewThreads']>[0], mode: GithubStoreReadMode = 'wait'): Promise<GithubStoreRead<Awaited<ReturnType<PrGh['teamReviewThreads']>>>> {
-    return requestRead(() => github.teamReviewThreads?.(prs) ?? Promise.resolve(new Map()), new Map(), () => false, mode);
-  }
-
   return {
     events, registerWatch, unregisterWatch, setWatchedKeys, tick, requestRefresh, refreshWatches, getSnapshot, probeInputs, setCoveredProbes,
-    requestViewer, requestViewerTeams, requestTeamProfile, requestTeamMembers, requestMergedPrs, requestReviewCaseData, requestCompareCommits,
+    requestViewer,
     rateLimitWaitMs: (nowMs: number, resources: readonly string[]) => github.rateLimitWaitMs(nowMs, resources),
-    requestPrView, requestPrDiff, requestTeamReviewCompare, requestTeamReviewThreads,
-    requestPrHead: (repo: string, number: number, mode: GithubStoreReadMode = 'wait') => requestRead(() => github.prHead(repo, number), null, () => false, mode),
     requestIssueView: (repo: string, number: number, mode: GithubStoreReadMode = 'wait') => requestRead(() => github.viewIssue?.(repo, number) ?? Promise.resolve(null), null, () => false, mode),
   };
 }

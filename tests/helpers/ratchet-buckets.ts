@@ -18,20 +18,15 @@ export const LOCAL_STORE_IMPORT_REASONS: Readonly<Record<string, string>> = {
   'public/notifications.ts': 'claims a notification across tabs, which a collection of one tab cannot',
   'public/ui/store-signal.ts': 'is the adapter over the local store itself',
   'public/ui-prefs.ts': 'holds local preferences of this browser with no server state',
-  'public/review/review-reader.ts': 'holds the diff layout, a local preference with no server state',
 };
 
-export const FROZEN_STORE_REASONS: Readonly<Record<string, string>> = {
-  'public/github/github-prs-store.ts': 'the frozen public/github/team-review-store.ts subscribes to it',
-  'public/github/my-prs-store.ts': 'the frozen public/github/review-queue-store.ts subscribes to it',
-};
+export const FROZEN_STORE_REASONS: Readonly<Record<string, string>> = {};
 
 export const UNREAD_SOCKET_REASONS: Readonly<Record<string, string>> = {
   'public/action-status.ts': 'sends the type its caller names, one of a closed union, and a frozen panel is one of those callers',
   'public/app.ts': 'hands the sender to the frozen usage store, which owns the message',
-  'public/github/my-prs-panel.ts': 'sends one of a closed union of frozen review item types',
   'public/packs/pack-bridge-host.ts': 'sends the panel action type a pack chose, one of the parsed request enum',
-  'public/review/review-reader.ts': 'sends one of a closed union of frozen review types, left as team review code',
+  'public/review/review-store.ts': 'sends one of a closed union of session review types',
   'public/whiteboard/board-store.ts': 'sends one of a closed union of whiteboard types, on the drag and ink path',
 };
 

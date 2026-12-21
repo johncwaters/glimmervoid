@@ -51,7 +51,8 @@ const ADDRESS_DOMAIN = 3;
 const ADDRESS_IPV6 = 4;
 const SOCKS_SUCCEEDED = Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
 const SOCKS_REFUSED = Buffer.from([5, 2, 0, 1, 0, 0, 0, 0, 0, 0]);
-const LOOPBACK_TARGETS = new Set(['127.0.0.1', 'localhost']);
+export const PHONE_HOST = 'phone.localhost';
+const LOOPBACK_TARGETS = new Set(['127.0.0.1', 'localhost', PHONE_HOST]);
 const LIVE_REQUEST_SEND_GRACE_MS = 100;
 
 function emptyTally(): ChannelTally {

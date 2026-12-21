@@ -1,6 +1,5 @@
 export {
   COMMAND_ROUTES,
-  NO_OWN_WORKTREE_REASON,
   describeSessionLimits,
   formatSessionLimits,
   hintFor,

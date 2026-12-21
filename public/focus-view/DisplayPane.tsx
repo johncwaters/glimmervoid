@@ -24,7 +24,7 @@ import { createDisplayDocEditor } from './display-doc-editor.ts';
 import { mountDisplayPage } from './display-page-frame.ts';
 import type { FittedHeight } from './display-page-frame.ts';
 import type { TreeBranch } from './display-pane-core.ts';
-import { FLOW_NODE_HEIGHT, LINE_CHART_HEIGHT, LINE_CHART_WIDTH, withBlankContextLines, codeRowsOf, flowLayoutOf, displayCellText, displayOfItem, docOfItem, linePointsOf, paneItemOf, progressShare, progressText, shareOfLargest, tagToneOf, treeBranchesOf } from './display-pane-core.ts';
+import { FLOW_NODE_HEIGHT, LINE_CHART_HEIGHT, LINE_CHART_WIDTH, withBlankContextLines, codeRowsOf, flowLayoutOf, displayCellText, displayOfItem, docOfItem, linePointsOf, paneItemOf, progressShare, progressText, shareOfLargest, tagToneOf, textRunsOf, treeBranchesOf } from './display-pane-core.ts';
 
 type ElementOf<Type extends DisplayElement['type']> = Extract<DisplayElement, { type: Type }>;
 type ElementsById = Readonly<Record<string, DisplayElement>>;
@@ -68,6 +68,14 @@ function TabsView(props: { elements: ElementsById; elementId: string; element: E
   );
 }
 
+function LinkedText(props: { text: string }): JSX.Element {
+  return (
+    <For each={textRunsOf(props.text)}>
+      {(run) => (run.kind === 'link' ? <a class="display-link" href={run.href} target="_blank" rel="noopener noreferrer">{run.text}</a> : run.text)}
+    </For>
+  );
+}
+
 function TableView(props: { element: ElementOf<'table'> }): JSX.Element {
   return (
     <div class="display-table-scroll">
@@ -82,7 +90,7 @@ function TableView(props: { element: ElementOf<'table'> }): JSX.Element {
                 <For each={props.element.columns}>
                   {(_column, columnIndex) => {
                     const cell = () => row[columnIndex()] ?? '';
-                    return <td data-numeric={typeof cell() === 'number' ? '' : undefined}>{displayCellText(cell())}</td>;
+                    return <td data-numeric={typeof cell() === 'number' ? '' : undefined}>{typeof cell() === 'number' ? displayCellText(cell()) : <LinkedText text={String(cell())} />}</td>;
                   }}
                 </For>
               </tr>
@@ -308,7 +316,7 @@ function DetailDisclosure(props: { detail: string | undefined; children: JSX.Ele
         {(detail) => (
           <details class="display-detail">
             <summary class="display-detail-summary">{props.children}</summary>
-            <p class="display-detail-text">{detail()}</p>
+            <p class="display-detail-text"><LinkedText text={detail()} /></p>
           </details>
         )}
       </Match>
@@ -409,7 +417,7 @@ function ElementView(props: { elements: ElementsById; elementId: string }): JSX.
       </Match>
       <Match when={ofType('tabs')}>{(tabs) => <TabsView elements={props.elements} elementId={props.elementId} element={tabs()} />}</Match>
       <Match when={ofType('heading')}>{(heading) => <h3 class="display-heading">{heading().text}</h3>}</Match>
-      <Match when={ofType('text')}>{(text) => <p class="display-text" data-muted={text().muted ? '' : undefined}>{text().text}</p>}</Match>
+      <Match when={ofType('text')}>{(text) => <p class="display-text" data-muted={text().muted ? '' : undefined}><LinkedText text={text().text} /></p>}</Match>
       <Match when={ofType('metric')}>
         {(metric) => (
           <div class="display-stat">
@@ -444,8 +452,8 @@ function ElementView(props: { elements: ElementsById; elementId: string }): JSX.
         {(callout) => (
           <aside class="display-callout" data-tone={callout().tone}>
             <span class="display-callout-icon" aria-hidden="true" />
-            <span class="display-callout-title">{callout().title}</span>
-            <span class="display-callout-text" hidden={callout().text === undefined}>{callout().text ?? ''}</span>
+            <span class="display-callout-title"><LinkedText text={callout().title} /></span>
+            <span class="display-callout-text" hidden={callout().text === undefined}><LinkedText text={callout().text ?? ''} /></span>
           </aside>
         )}
       </Match>

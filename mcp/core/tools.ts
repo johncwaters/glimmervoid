@@ -8,7 +8,6 @@ import { HeldAskId, type AgentApiVerb } from '../../shared/contracts/session.ts'
 import { BoardRegion, Near, Op, WHITEBOARD_LIMITS } from '../../shared/contracts/whiteboard.ts';
 import { BOX_SHAPES } from '../../shared/whiteboard-shapes.ts';
 import { BUILTIN_AGENT_IDS, SHELL_AGENT_ID } from '../../shared/contracts/config.ts';
-import { RaceId } from '../../shared/contracts/race.ts';
 import { MAX_WAKE_TEXT_CHARS, MAX_WAKE_WHEN_CHARS, WakeId } from '../../shared/contracts/wakes.ts';
 import { MEMORY_KEY_MAX_CHARS, MemoryText } from '../../shared/contracts/memory.ts';
 import { DISPLAY_FIELD_SCHEMAS } from '../../shared/contracts/session-displays.ts';
@@ -114,7 +113,7 @@ function boardRenderRoute(): ActionRoute {
 const SESSION_TOOL: GroupedTool = {
   name: 'session',
   title: 'Glimmervoid sessions',
-  description: 'Spawn, message and manage Glimmervoid sessions. spawn starts a new supervised session with its own dashboard card and worktree, an option beside an in-process subagent. send and read talk with a spawned child (or, from a child, its parent, or with to a sibling the same parent spawned); answer replies to a question a child asked; close ends a child; sessions lists every live session; edit opens a file for the operator to write or correct, such as a plan or a prompt; done says what finished means for the request, and in a session with its own worktree the command of each line runs as a check, listed under Checks on the Changes page; check runs the repo checks and the done commands now and returns each result; limits reports what this session may do.',
+  description: 'Spawn, message and manage Glimmervoid sessions. spawn starts a new supervised session with its own dashboard card and worktree, an option beside an in-process subagent. send and read talk with a spawned child (or, from a child, its parent, or with to a sibling the same parent spawned); answer replies to a question a child asked; close ends a child; sessions lists every live session; accounts lists the agent accounts with usage, reset times and which have room; edit opens a file for the operator to write or correct, such as a plan or a prompt; done says what finished means for the request, and in a session with its own worktree the command of each line runs as a check, listed under Checks on the Changes page; check runs the repo checks and the done commands now and returns each result; limits reports what this session may do.',
   loadsUpfront: true,
   fields: {
     prompt: AgentSpawnRequest.shape.prompt.optional().describe('spawn: the task for the new session'),
@@ -144,6 +143,7 @@ const SESSION_TOOL: GroupedTool = {
     close: routeTo('close', ['child', 'discard'], { required: ['child'], hints: DESTROYS }),
     answer: { verb: 'answer', required: ['child', 'ask'], accepts: ['child', 'ask', 'answers', 'toOperator'], hints: WRITES, toPayload: answerPayload },
     sessions: routeTo('sessions', [], { hints: READS }),
+    accounts: routeTo('accounts', [], { hints: READS }),
     edit: { verb: 'edit', required: ['path'], accepts: ['path'], hints: WRITES, toPayload: editPayload },
     done: routeTo('done', ['lines'], { required: ['lines'], hints: WRITES }),
     check: routeTo('check', [], { hints: WRITES }),
@@ -154,7 +154,7 @@ const SESSION_TOOL: GroupedTool = {
 const WHITEBOARD_TOOL: GroupedTool = {
   name: 'whiteboard',
   title: 'Glimmervoid whiteboards',
-  description: `Draw on a shared dashboard whiteboard, only when the operator asks for the board, else use display. new joins the board this project's sessions share, or creates it; list names project boards (all: true for every board); other actions need an existing board. get reads a board with changes since your last read (boards over ${WHITEBOARD_LIMITS.readPage} elements return an outline plus the focus region); query pages elements by region, ids or text; view returns an inline PNG (pass region on large boards); render writes a PNG (scale 1-3) or SVG file and returns its path. put applies ops (add, set, remove, board, align, order); box place is {at}, {near}, aside, or plan (for a box with step); shapes: ${BOX_SHAPES.join(', ')}; wire steps to order them or wire slide boxes for Present; notes use shape note wired dashed to their subject. get, put and view return layout warnings (shouldIncludePlan: true for plan steps); get adds each box's drawn rect. connect/disconnect follow changes; delete removes a project board; attach stores media and returns media for a box; doc reads a saved Markdown, Fountain, CSV, TSV or XLSX box; run spawns sessions for ready planned steps.`,
+  description: `Draw on a shared dashboard whiteboard, only when the operator asks for the board, else use display. new joins the one board every Glimmervoid session shares, or creates it; list names boards in use (all: true for every board); other actions need an existing board. get reads a board with changes since your last read (boards over ${WHITEBOARD_LIMITS.readPage} elements return an outline plus the focus region); query pages elements by region, ids or text; view returns an inline PNG (pass region on large boards); render writes a PNG (scale 1-3) or SVG file and returns its path. put applies ops (add, set, remove, board, align, order); box place is {at}, {near}, aside, or plan (for a box with step); shapes: ${BOX_SHAPES.join(', ')}; wire steps to order them or wire slide boxes for Present; notes use shape note wired dashed to their subject. get, put and view return layout warnings (shouldIncludePlan: true for plan steps); get adds each box's drawn rect. connect/disconnect follow changes; delete removes the shared board or a board of your own project; attach stores media and returns media for a box; doc reads a saved Markdown, Fountain, CSV, TSV or XLSX box; run spawns sessions for ready planned steps.`,
   loadsUpfront: true,
   fields: {
     board: BoardField.optional(),
@@ -192,8 +192,8 @@ const WHITEBOARD_TOOL: GroupedTool = {
 
 const REVIEW_TOOL: GroupedTool = {
   name: 'review',
-  title: 'Glimmervoid pull request reviews',
-  description: 'Team pull request reviews and the operator\'s review comments on this session\'s changes. review queues a review of a pull request whose draft waits in the Reviews tab for the operator to post; reviews lists queued and finished reviews, or one review\'s detail; prs lists the operator\'s own open pull requests; link-pr links a pull request to this session\'s card. comments lists the open comments the operator left in Changes; reply answers one by commentId, shown under it in Changes; resolve closes one by commentId.',
+  title: 'Glimmervoid pull requests and review comments',
+  description: 'The operator\'s pull requests and review comments on this session\'s changes. prs lists the operator\'s own open pull requests; link-pr links a pull request to this session\'s card; comments lists the open comments the operator left in Changes; reply answers one by commentId, shown under it in Changes; resolve closes one by commentId.',
   loadsUpfront: false,
   fields: {
     pr: AgentPullRequestRequest.shape.pr.optional().describe('A GitHub pull request url or owner/repo#number'),
@@ -201,8 +201,6 @@ const REVIEW_TOOL: GroupedTool = {
     text: AgentCommentsRequest.shape.text.describe('reply: the answer to show under the comment'),
   },
   actions: {
-    review: routeTo('review', ['pr'], { required: ['pr'], hints: { ...WRITES, openWorld: true } }),
-    reviews: routeTo('reviews', ['pr'], { hints: READS }),
     prs: routeTo('prs', [], { hints: { ...READS, openWorld: true } }),
     'link-pr': routeTo('link-pr', ['pr'], { required: ['pr'], hints: REWRITES }),
     comments: { verb: 'comments', required: [], accepts: [], hints: READS, toPayload: () => ({ command: 'list' }) },
@@ -253,7 +251,7 @@ function showPayload(toolArguments: ToolArguments, context: CallContext): Record
 const SHOW_TOOL: GroupedTool = {
   name: 'show',
   title: 'Glimmervoid show',
-  description: 'Put a video, HTML page, Markdown document, Fountain screenplay, CSV, TSV or XLSX sheet, PowerPoint deck or image on a whiteboard as a card. Use it only when the operator asks for the board, else display. It puts the card on the board this session is connected to, or for a spawned session on the board of the session that spawned it, else on the board the sessions of this project share, in an area of its own, creating one titled after the file when there is none, and returns the board and the box id so whiteboard put can change it. Pass near {"of":<box id>,"side":"right"} to put the card beside the box it belongs to; without near, on a board no other session is on, a new card lines up beside a card already in the operator view, or beside your previous shown card. Accepts PNG, JPEG, WebP, GIF, SVG, MP4, WebM, HTML, Markdown, Fountain, CSV, TSV, XLSX or PPTX on this machine; the operator can edit a Markdown or Fountain document or a CSV or TSV sheet on the board. An HTML page, image or video sits on the board with no card frame, so draw it at the size it should read and leave its background transparent. An HTML page brings the images, styles, fonts and scripts it refers to by a relative path in its folder or below, and the reply names each local file that did not load; a file the page loads only from script at run time (fetch, a Worker, new URL) is not brought, so put its contents in the page. With link, a Markdown, Fountain, CSV, TSV, XLSX or HTML file in the board code session worktree stays tied to the file: the card follows every change to it and to the files in its folder, live, and an operator save of a linked Markdown, Fountain, CSV or TSV card writes the file. A mockup of UI is the project\'s own components, never a lookalike: write one harness HTML page per component under .glimmervoid/ in the worktree whose script imports the real component module and the project\'s stylesheet entry and renders every variant and state it takes, each labelled, with no style or token retyped; build the pages in watch mode in the background with the project\'s mockup package script when it has one (npm run mockup -- <harness folder> --outDir <out folder> --watch), or its own bundler with relative asset paths; then show each built page with link, one card per component, in a row with near. Each edit to a component, or a new component file the harness imports, rebuilds its page and its card follows; a failed build shows its error on the card.',
+  description: 'Put a video, HTML page, Markdown document, Fountain screenplay, CSV, TSV or XLSX sheet, PowerPoint deck or image on a whiteboard as a card. Use it only when the operator asks for the board, else display. It puts the card on the board this session is connected to, or for a spawned session on the board of the session that spawned it, else on the board every Glimmervoid session shares, in an area of its own, creating one titled after the file when there is none, and returns the board and the box id so whiteboard put can change it. Pass near {"of":<box id>,"side":"right"} to put the card beside the box it belongs to; without near, on a board no other session is on, a new card lines up beside a card already in the operator view, or beside your previous shown card. Accepts PNG, JPEG, WebP, GIF, SVG, MP4, WebM, HTML, Markdown, Fountain, CSV, TSV, XLSX or PPTX on this machine; the operator can edit a Markdown or Fountain document or a CSV or TSV sheet on the board. An HTML page, image or video sits on the board with no card frame, so draw it at the size it should read and leave its background transparent. An HTML page brings the images, styles, fonts and scripts it refers to by a relative path in its folder or below, and the reply names each local file that did not load; a file the page loads only from script at run time (fetch, a Worker, new URL) is not brought, so put its contents in the page. With link, a Markdown, Fountain, CSV, TSV, XLSX or HTML file in the board code session worktree stays tied to the file: the card follows every change to it and to the files in its folder, live, and an operator save of a linked Markdown, Fountain, CSV or TSV card writes the file. A mockup of UI is the project\'s own components, never a lookalike: write one harness HTML page per component under .glimmervoid/ in the worktree whose script imports the real component module and the project\'s stylesheet entry and renders every variant and state it takes, each labelled, with no style or token retyped; build the pages in watch mode in the background with the project\'s mockup package script when it has one (npm run mockup -- <harness folder> --outDir <out folder> --watch), or its own bundler with relative asset paths; then show each built page with link, one card per component, in a row with near. Each edit to a component, or a new component file the harness imports, rebuilds its page and its card follows; a failed build shows its error on the card.',
   loadsUpfront: true,
   fields: {
     path: z.string().min(1).max(4096).describe('The file, absolute or relative to this session\'s directory'),
@@ -314,25 +312,6 @@ function subcommandRoute(verb: AgentApiVerb, sub: string, keys: readonly string[
   return { verb, required, accepts: keys, hints, toPayload: (toolArguments) => ({ sub, ...definedEntries(toolArguments, keys) }) };
 }
 
-const ARENA_TOOL: GroupedTool = {
-  name: 'arena',
-  title: 'Glimmervoid Arena',
-  description: 'Start, follow and judge Arena races, where one prompt runs on 2 to 5 agent setups, each in its own session and worktree from the same commit, and a judge ranks the contestants that changed something. start races a prompt in this session\'s project and returns the race id; races lists the loaded races newest first; race reads one with its phase (running, judging, judged), contestant sessions, finishes, diff stats, check results and judge panel; judge starts judging a race now instead of waiting for every contestant to settle; diff reads one contestant\'s diff against the start commit. The operator picks the winner in the Arena tab.',
-  loadsUpfront: false,
-  fields: {
-    spec: z.record(z.string(), z.unknown()).optional().describe('start: the race, as {title, prompt, contestants: [{id, label, setup: {agent, model (null for the default), options: [], instructions: \'\'}, home: operator, doneMeans: off to withhold session done from that contestant (omit for on)}] (2 to 5), judges: [{setup}] on claude-code or codex, optional check, timeLimitMinutes and rounds}; the project is this session\'s'),
-    race: RaceId.optional().describe('race, judge, diff: the race id'),
-    contestant: RaceId.optional().describe('diff: the contestant id, such as c1'),
-  },
-  actions: {
-    start: subcommandRoute('arena', 'start', ['spec'], { required: ['spec'], hints: WRITES }),
-    races: subcommandRoute('arena', 'races', [], { hints: READS }),
-    race: subcommandRoute('arena', 'race', ['race'], { required: ['race'], hints: READS }),
-    judge: subcommandRoute('arena', 'judge', ['race'], { required: ['race'], hints: WRITES }),
-    diff: subcommandRoute('arena', 'diff', ['race', 'contestant'], { required: ['race', 'contestant'], hints: READS }),
-  },
-};
-
 const WAKE_TOOL: GroupedTool = {
   name: 'wake',
   title: 'Glimmervoid wake',
@@ -372,7 +351,7 @@ const MEMORY_TOOL: GroupedTool = {
 const CLAIM_TOOL: GroupedTool = {
   name: 'claim',
   title: 'Glimmervoid file claims',
-  description: "Advisory file claims shared by every session in this project. add claims a file this session is editing and names any session that already claimed it; release drops a claim; list shows every claim in the project. Claims never block anyone and end with the session; a claimed file another session changes shows as a collision in its change map.",
+  description: "Advisory file claims shared by every session in this project. add claims a file this session is editing and names any session that already claimed it; release drops a claim; list shows every claim in the project. Claims never block anyone and end with the session.",
   loadsUpfront: false,
   fields: {
     path: z.string().min(1).max(1000).optional().describe("add, release: the file, absolute or relative to this session's directory"),
@@ -387,7 +366,7 @@ const CLAIM_TOOL: GroupedTool = {
 const DISPLAY_TOOL: GroupedTool = {
   name: 'display',
   title: 'Glimmervoid display',
-  description: 'Show the operator one view in the Display pane beside this session in Focus, laid out your way from a fixed catalog: a few metrics over a chart beside a table, a comparison in tabs. A view is a title, a root element id and elements by id. Containers (stack, grid, card, tabs, compare: two sides) list children by id; content elements are heading, text, metric, badge, progress, table, bar-chart, line-chart, flow (boxes and arrows, top to bottom), code (lines with marked notes), diff (a git patch of one file), tree, timeline, callout, image (a picture by path) and page (a live page the operator presses and tries in the pane: an HTML file by path, or an app on a local port); a detail on a flow box, tree node or event opens on click. Each show replaces the whole view; clear removes it. It is the default for everything you show the operator. Pick by intent: how it works a flow, before and after a compare, where things live a tree, what happened when a timeline, which lines matter code, a code change a diff, the one takeaway a callout, numbers a metric or chart, a component, mockup or app to try a page. A component is the project\'s own, built with relative asset paths, never a lookalike; a shown page follows its files and a dev server\'s hot reload. Labels and cells are a few words, text is a caption, and the view never repeats your chat answer.',
+  description: 'Show the operator one view in the Display pane beside this session in Focus, laid out your way from a fixed catalog: a few metrics over a chart beside a table, a comparison in tabs. A view is a title, a root element id and elements by id. Containers (stack, grid, card, tabs, compare: two sides) list children by id; content elements are heading, text, metric, badge, progress, table, bar-chart, line-chart, flow (boxes and arrows, top to bottom), code (lines with marked notes), diff (a git patch of one file), tree, timeline, callout, image (a picture by path) and page (a live page the operator presses and tries in the pane: an HTML file by path, or an app on a local port); a detail on a flow box, tree node or event opens on click. Each show replaces the whole view; clear removes it. It is the default for everything you show the operator. Pick by intent: how it works a flow, before and after a compare, where things live a tree, what happened when a timeline, which lines matter code, a code change a diff, the one takeaway a callout, numbers a metric or chart, a component, mockup or app to try a page. A component is the project\'s own, built with relative asset paths, never a lookalike; a shown page follows its files and a dev server\'s hot reload. A view holds only what the operator must judge or act on, never bookkeeping (commit hashes, branches, ids, session states, line counts). Labels and cells are a few words, text is a caption, and the view never repeats your chat answer.',
   loadsUpfront: true,
   fields: {
     title: DISPLAY_FIELD_SCHEMAS.title.optional().describe('show: the title over the view'),
@@ -400,7 +379,7 @@ const DISPLAY_TOOL: GroupedTool = {
   },
 };
 
-const GROUPED_TOOLS: readonly GroupedTool[] = Object.freeze([SESSION_TOOL, WHITEBOARD_TOOL, REVIEW_TOOL, SHOW_TOOL, PUSH_TOOL, ATTENTION_TOOL, SECRETS_TOOL, SETTINGS_TOOL, PACKS_TOOL, WHY_TOOL, ARENA_TOOL, WAKE_TOOL, MEMORY_TOOL, CLAIM_TOOL, DISPLAY_TOOL]);
+const GROUPED_TOOLS: readonly GroupedTool[] = Object.freeze([SESSION_TOOL, WHITEBOARD_TOOL, REVIEW_TOOL, SHOW_TOOL, PUSH_TOOL, ATTENTION_TOOL, SECRETS_TOOL, SETTINGS_TOOL, PACKS_TOOL, WHY_TOOL, WAKE_TOOL, MEMORY_TOOL, CLAIM_TOOL, DISPLAY_TOOL]);
 
 function allowedActionNames(tool: GroupedTool, isVerbAllowed: (verb: AgentApiVerb) => boolean): string[] {
   return Object.entries(tool.actions).filter(([, route]) => isVerbAllowed(route.verb)).map(([actionName]) => actionName);

@@ -1,4 +1,4 @@
-import { isCredentialLikePath, isGithubDirectoryPath } from '../../../shared/git-text.ts';
+import { isCredentialLikePath } from '../../../shared/git-text.ts';
 
 const WORKFLOW_PATH_PREFIX = '.github/workflows/';
 const WORKFLOW_ANCESTOR_ENTRIES = new Set(['.github', '.github/workflows']);
@@ -16,7 +16,7 @@ export function isWorkflowPath(filePath: string): boolean {
   return WORKFLOW_ANCESTOR_ENTRIES.has(normalizedPath) || normalizedPath.startsWith(WORKFLOW_PATH_PREFIX);
 }
 
-export { isCredentialLikePath, isGithubDirectoryPath };
+export { isCredentialLikePath };
 
 const COHERENCE_RECORD_STORE_DIRECTORIES = ['.coherence/journal', '.coherence/runs', '.coherence/work'];
 const COHERENCE_RECORD_EXTENSIONS = ['jsonl', 'jsonseq'];

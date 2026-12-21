@@ -1,14 +1,13 @@
 import '../helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildImportGraph, extractStaticSpecifiers, extractTypeOnlySpecifiers } from '../../server/core/import-graph-core.ts';
-import { readImportsMap } from '../../server/change-map/core/change-map-core.ts';
+import { buildImportGraph, extractStaticSpecifiers, extractTypeOnlySpecifiers, readImportsMap } from '../../server/core/import-graph-core.ts';
 import { readTracked, trackedFiles } from '../helpers/tracked-files.ts';
 
 const VIEW_REGISTRY_FILE = 'public/boot/view-registry.ts';
 const LAZY_VIEW_IMPORT = /import\('\.\.\/([^']+)'\)/g;
 const PUBLIC_SOURCE_PATH = /^public\/.*\.tsx?$/;
-const MINIMUM_LAZY_VIEW_COUNT = 9;
+const MINIMUM_LAZY_VIEW_COUNT = 7;
 
 interface ToleratedImport {
   importer: string;

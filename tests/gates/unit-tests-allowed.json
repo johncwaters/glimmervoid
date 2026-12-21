@@ -1,7 +1,6 @@
 {
   "allowed": {
     "tests/contracts-my-prs.test.ts": "contract",
-    "tests/contracts-team-review.test.ts": "contract",
     "tests/contracts-trace.test.ts": "contract",
     "tests/credential-decider-core.test.ts": "security",
     "tests/data-messages-contract.test.ts": "contract",

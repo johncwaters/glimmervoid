@@ -8,7 +8,19 @@ const REPO_ROOT = path.join(import.meta.dirname, '../..');
 const BOARD_EDIT_PATH = 'public/whiteboard/board-edit.ts';
 const BOARD_RENDERER_PATH = 'public/whiteboard/board-gl-renderer.ts';
 const BOARDS_VIEW_PATH = 'public/whiteboard/boards-view.ts';
-const BOARD_INSPECT_PATH = 'public/whiteboard/board-inspect.ts';
+const BOARD_INSPECT_ROOT_PATH = 'public/whiteboard/BoardInspector.tsx';
+const BOARD_INSPECT_CORE_PATH = 'public/whiteboard/board-inspect-core.ts';
+const BOARD_INSPECT_DIR = 'public/whiteboard/inspect';
+const BOARD_INSPECT_BOX_PATH = 'public/whiteboard/inspect/BoardInspectBox.tsx';
+
+function boardInspectorPaths(): string[] {
+  const inspectDirFullPath = path.join(REPO_ROOT, BOARD_INSPECT_DIR);
+  const childFiles = fs.readdirSync(inspectDirFullPath)
+    .filter((entry) => entry.endsWith('.ts') || entry.endsWith('.tsx'))
+    .sort()
+    .map((entry) => `${BOARD_INSPECT_DIR}/${entry}`);
+  return [BOARD_INSPECT_ROOT_PATH, BOARD_INSPECT_CORE_PATH, ...childFiles];
+}
 
 const ALLOWED_BOARD_TOOLS = ['eraser', 'hand', 'note', 'pen', 'select'];
 const ALLOWED_GESTURE_KINDS = ['drag', 'erase', 'ink', 'marquee', 'pan', 'pinch'];
@@ -207,17 +219,22 @@ test('board context menus expose only allowlisted operator actions', () => {
 });
 
 test('board inspector keeps non-note box titles read-only and commits only allowlisted fields', () => {
-  const source = readSource(BOARD_INSPECT_PATH);
-  const boxSectionsBody = extractFunctionBody(source, 'boxSections');
-  const noteTitleGate = /box\.shape\s*===\s*['"]note['"]\s*\?\s*titleField\([^)]+\)\s*:\s*heading\(box\.title\)/;
-  assert.match(boxSectionsBody, noteTitleGate, `${BOARD_INSPECT_PATH} boxSections must keep non-note titles read-only with heading(box.title). ${RULE_AND_FIX}`);
+  const boxSource = readSource(BOARD_INSPECT_BOX_PATH);
+  const boxBody = extractFunctionBody(boxSource, 'BoardInspectBox');
+  const noteTitleGate = /<Show\s+when=\{props\.box\.shape\s*===\s*['"]note['"]\}\s+fallback=\{<h3 class="wb-inspect-heading">\{props\.box\.title\}<\/h3>\}>/;
+  assert.match(boxBody, noteTitleGate, `${BOARD_INSPECT_BOX_PATH} BoardInspectBox must keep non-note titles read-only with <h3 class="wb-inspect-heading">{props.box.title}</h3>. ${RULE_AND_FIX}`);
   const committedKeys: string[] = [];
-  for (const match of source.matchAll(/\bset\(\s*\{/g)) {
-    const openBraceIndex = (match.index ?? 0) + match[0].length - 1;
-    const objectLiteral = extractBalancedObject(source, openBraceIndex);
-    committedKeys.push(...topLevelObjectKeys(objectLiteral));
+  for (const inspectPath of boardInspectorPaths()) {
+    const source = readSource(inspectPath);
+    for (const match of source.matchAll(/\bset\(\s*\{/g)) {
+      const openBraceIndex = (match.index ?? 0) + match[0].length - 1;
+      const objectLiteral = extractBalancedObject(source, openBraceIndex);
+      committedKeys.push(...topLevelObjectKeys(objectLiteral));
+    }
+    if (inspectPath === BOARD_INSPECT_ROOT_PATH) continue;
+    assert.doesNotMatch(stripComments(source), /\bop:\s*['"](?:set|add)['"]/, `${inspectPath} constructs a raw set/add op outside BoardInspector.tsx. ${RULE_AND_FIX}`);
   }
-  assert.ok(committedKeys.length > 0, `expected set() calls in ${BOARD_INSPECT_PATH} so this gate cannot pass vacuously`);
+  assert.ok(committedKeys.length > 0, `expected set() calls in board inspector files so this gate cannot pass vacuously`);
   const disallowedKeys = [...new Set(committedKeys.filter((key) => !ALLOWED_INSPECTOR_SET_KEYS.has(key)))].sort();
-  assert.deepEqual(disallowedKeys, [], `${BOARD_INSPECT_PATH} commits disallowed authoring fields (${disallowedKeys.join(', ')}). ${RULE_AND_FIX}`);
+  assert.deepEqual(disallowedKeys, [], `board inspector commits disallowed authoring fields (${disallowedKeys.join(', ')}). ${RULE_AND_FIX}`);
 });

@@ -81,4 +81,4 @@ function codexHomes(env: NodeJS.ProcessEnv = process.env, homeDir: string | null
   return vendorHomes(env, 'CODEX_HOME', '.codex', homeDir);
 }
 
-export { codexHomes, configDirOverride, expandTilde, listClaudeGlobalConfigPathCandidates, normalizeHomeCandidates, projectDirCandidates, resolveHomeDir, vendorHomes };
+export { codexHomes, configDirOverride, expandTilde, listClaudeGlobalConfigPathCandidates, normalizeHomeCandidates, projectDirCandidates, resolveHomeDir };

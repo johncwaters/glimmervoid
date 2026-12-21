@@ -184,7 +184,7 @@ test('a merge pushes the shared notes, a re-clone keeps pushing them, and why on
     cloneWriter();
     commitFile(writerCloneDir, 'base.txt');
     git(['push', '-q', 'origin', 'main'], writerCloneDir);
-    await mergeSessionCommit('shared.txt', 'kimi');
+    await mergeSessionCommit('shared.txt', 'antigravity');
     const pushedNotesRefs = git(['ls-remote', 'origin', 'refs/notes/glimmervoid/*'], writerCloneDir);
     assert.match(pushedNotesRefs, /refs\/notes\/glimmervoid\//);
     assert.ok(!pushedNotesRefs.includes(writerId), pushedNotesRefs);
@@ -197,7 +197,7 @@ test('a merge pushes the shared notes, a re-clone keeps pushing them, and why on
     git(['clone', '-q', remoteDir, readerCloneDir], sandbox);
     const readerConfigPath = path.join(sandbox, 'reader-config', 'config.json');
     const firstAnswer = await askWhy('shared.txt:1', readerCloneDir, readerConfigPath);
-    assert.match(firstAnswer.answer, sharedSessionLineOf('kimi'));
+    assert.match(firstAnswer.answer, sharedSessionLineOf('antigravity'));
     assert.ok(firstAnswer.subcommands.includes('fetch'), firstAnswer.subcommands.join(' '));
     const secondAnswer = await askWhy('again.txt:1', readerCloneDir, readerConfigPath);
     assert.match(secondAnswer.answer, sharedSessionLineOf('codex'));

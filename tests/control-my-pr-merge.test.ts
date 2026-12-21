@@ -110,7 +110,7 @@ function mergeStateResponse(state: string, isInMergeQueue: boolean): CommandResu
 
 const MERGED_STATE = mergeStateResponse('MERGED', false);
 
-test('a store rollup change broadcasts my-prs status and its stage clock without a lane tick, the clock survives a restart and GitHub recomputing mergeability, a merge state GitHub settles later is read again, a pull request and its review items survive GitHub failing, refusing or garbling its reads and leave only once GitHub reports it gone, and Refresh polls its watches', async () => {
+test('a store rollup change broadcasts my-prs status and its stage clock without a lane tick, the clock survives a restart and GitHub recomputing mergeability, a merge state GitHub settles later is read again, and a pull request and its review items survive GitHub failing, refusing or garbling its reads and leave only once GitHub reports it gone', async () => {
   const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), 'control-my-pr-store-'));
   const startedAtMs = Date.parse('2026-11-05T10:10:00Z');
   let nowMs = startedAtMs;
@@ -185,7 +185,7 @@ test('a store rollup change broadcasts my-prs status and its stage clock without
   let markFirstStatus = () => {};
   const firstStatus = new Promise<void>((resolve) => { markFirstStatus = resolve; });
   const wiring = createMyPrsWiring({
-    homeDir, config: { teamReview: { enabled: true, org: 'Acme' } }, github, store, clock, log: { warn() {} },
+    homeDir, config: { github: { org: 'Acme' } }, github, store, clock, log: { warn() {} },
     broadcast: (status) => { statuses.push(status); if (status.prs.length > 0 && !status.isRefreshing) markFirstStatus(); },
     createPoller: (dependencies) => {
       const poller = createMyPrsPoller({ ...dependencies, now: () => nowMs, firstTickDelayMs: () => 0, setIntervalFn: () => ({ unref() {} }) as NodeJS.Timeout, clearIntervalFn: () => {} });
@@ -230,20 +230,12 @@ test('a store rollup change broadcasts my-prs status and its stage clock without
       'is:open author:@me org:Acme sort:updated-desc',
       `is:merged author:@me org:Acme merged:>=${new Date(startedAtMs - 86400000).toISOString().slice(0, 10)} sort:updated-desc`,
     ]);
-    const connection = connectControl<MergeFrame & { freshness?: { lastRefreshedAt: number | null; error: string | null } }>(createControlServer(controlDeps({ projects: [] }, {
-      myPrs: wiring, githubStore,
-    })));
-    const searchCount = searches.length;
-    await connection.send({ type: 'github-polling-refresh', requestId: 'refresh-my-prs', lane: 'my-prs' });
-    assert.equal(searches.length, searchCount + 2);
-    assert.equal(connection.sent.at(-1)?.ok, true);
-    assert.deepEqual(connection.sent.at(-1)?.freshness, store.getSnapshot().freshness);
     await wiring.stopPoller();
     nowMs += STORE_LIGHT_INTERVAL_MS;
     let markRestartedStatus = () => {};
     const restartedStatus = new Promise<void>((resolve) => { markRestartedStatus = resolve; });
     const restarted = createMyPrsWiring({
-      homeDir, config: { teamReview: { enabled: true, org: 'Acme' } }, github, store, clock, log: { warn() {} },
+      homeDir, config: { github: { org: 'Acme' } }, github, store, clock, log: { warn() {} },
       broadcast: (status) => { if (status.prs.length > 0 && !status.isRefreshing) markRestartedStatus(); },
       createPoller: (dependencies) => createMyPrsPoller({ ...dependencies, now: () => nowMs, firstTickDelayMs: () => 0, setIntervalFn: () => ({ unref() {} }) as NodeJS.Timeout, clearIntervalFn: () => {} }),
     });
@@ -394,7 +386,7 @@ test('a stage the store shows while a rebase is in flight keeps its clock when t
   let markFirstStatus = () => {};
   const firstStatus = new Promise<void>((resolve) => { markFirstStatus = resolve; });
   const wiring = createMyPrsWiring({
-    homeDir, config: { teamReview: { enabled: true, org: 'Acme', autoRebaseMyPrs: true } }, github, store: githubStore.laneStore, clock, log: { warn() {} },
+    homeDir, config: { github: { org: 'Acme', autoRebaseMyPrs: true } }, github, store: githubStore.laneStore, clock, log: { warn() {} },
     broadcast: (status) => { if (status.prs.length > 0 && !status.isRefreshing) markFirstStatus(); },
     createPoller: (dependencies) => {
       const poller = createMyPrsPoller({ ...dependencies, now: () => nowMs, firstTickDelayMs: () => 0, setIntervalFn: () => ({ unref() {} }) as NodeJS.Timeout, clearIntervalFn: () => {} });
@@ -442,7 +434,7 @@ test('keep mergeable control reaches the real lane, persists across restarts, an
     const firstPoll = new Promise<void>((resolve) => { markPolled = resolve; });
     const store = createTestStore(github);
     const wiring = createMyPrsWiring({
-      store, homeDir, config: { teamReview: { enabled: true, org: 'Acme' } }, github,
+      store, homeDir, config: { github: { org: 'Acme' } }, github,
       log: { warn() {} },
       broadcast: (status) => { statuses.push(status); if (status.prs[0]?.keepMergeableAttempt?.outcome === 'pushed' && !status.prs[0]?.isKeepMergeableFixInFlight) markRepairFinished(); if (status.prs.length > 0 && !status.isRefreshing) markPolled(); },
       createPoller: (dependencies) => createMyPrsPoller({
@@ -517,7 +509,7 @@ test('merge when ready control reaches the real lane and persists the queue', as
   };
   const store = createTestStore(github);
   const wiring = createMyPrsWiring({
-    store, homeDir, config: { teamReview: { enabled: true, org: 'Acme' } }, github, log: { warn() {} },
+    store, homeDir, config: { github: { org: 'Acme' } }, github, log: { warn() {} },
     broadcast: (status) => { statuses.push(status); if (status.prs.length > 0 && !status.isRefreshing) markPolled(); },
     createPoller: (dependencies) => createMyPrsPoller({ ...dependencies, firstTickDelayMs: () => 0, setIntervalFn: () => ({ unref() {} }) as NodeJS.Timeout, clearIntervalFn: () => {} }),
   });
@@ -550,7 +542,7 @@ async function harness({ trackedPrs = [toMyPr(readyNode(), 0)], ghOutcome = { ok
   });
   const myPrs = createMyPrsWiring({
     store: { ...createTestStore(github), requestRefresh: (key: string) => { requestedPrRefreshes.push(key); } },
-    config: { teamReview: { enabled: true, org: 'Acme' } },
+    config: { github: { org: 'Acme' } },
     broadcast: () => {},
     log: { warn() {} },
     github,
@@ -611,7 +603,7 @@ function queueMergeHarness(trackedPr: MyPr) {
   });
   const myPrs = createMyPrsWiring({
     store: { ...createTestStore(github), requestRefresh: () => {} },
-    config: { teamReview: { enabled: true, org: 'Acme' } }, broadcast: () => {}, log: { warn() {} }, github,
+    config: { github: { org: 'Acme' } }, broadcast: () => {}, log: { warn() {} }, github,
     createPoller: ({ onTickComplete, mergePr }) => {
       queueMerge = mergePr;
       return {

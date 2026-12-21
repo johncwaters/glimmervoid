@@ -11,7 +11,7 @@
 
 Glimmervoid takes a feature from start to finish. Every agent works in its own git worktree, status comes from the agent's own hooks, and the one session that needs you comes to the front. Review and merge from the same page.
 
-It is an orchestrator, not a harness. Your coding agents run unmodified with your own login, subscription, skills, hooks and settings, talking straight to their model: Focus keeps the terminal and Packs add tabs. Run it free on your own computer, or on [Glimmervoid Cloud](https://glimmervoid.dev/#cloud), where your sessions keep working after you close the laptop and you open them from any browser or phone. Glimmervoid is developed inside Glimmervoid.
+It is an orchestrator, not a harness. Your coding agents run unmodified with your own login, subscription, skills, hooks and settings, talking straight to their model: Focus keeps the terminal and Packs add tabs. It runs free on your own computer. Glimmervoid is developed inside Glimmervoid.
 
 ![Glimmervoid dashboard replaying scripted sessions: one answers why an invoice is off by a cent with a flow diagram in the Display pane beside its terminal, while six more work in the session rail](assets/pictures/glimmervoid-demo.gif)
 
@@ -46,7 +46,7 @@ Glimmervoid is no longer published to npm; 0.54.0 was the last npm release. An n
 
 The first start puts a Glimmervoid icon on your desktop. Double-clicking it opens the dashboard, starting Glimmervoid in the background first when it is not running, so after that you never need a terminal; shut it down from Settings when you are done. Deleted the icon? `glimmervoid shortcut` puts it back.
 
-**3. Follow the checklist.** The empty dashboard walks you through three steps: an agent CLI it can find, the folder that holds your git checkouts, and your first session. It suggests folders such as `~/Projects` that already hold git repos, or you can type a path. With no repository yet, it can create one for you. Each subfolder becomes a project. For a folder outside your repository roots, open **Run in a folder outside your repository roots** in the **+ Session** dialog.
+**3. Follow the checklist.** The empty dashboard walks you through three steps: an agent CLI it can find, the folder that holds your git checkouts, and your first session. It suggests folders such as `~/Projects` that already hold git repos, or you can type a path. With no repository yet, it can create one for you. Each subfolder becomes a project. For a folder outside your repository roots, pick **Any folder** in the **+ Session** dialog.
 
 That is the whole setup. Allow notifications when the dashboard asks, and keep a dashboard tab open: a notification appears whenever that tab is in the background.
 
@@ -66,23 +66,11 @@ npm start
 
 To update, run `git pull --ff-only && npm ci && npm run build` and restart. The dashboard's update banner shows the right command for however you installed.
 
-## Two ways to run it
-
-| | On your computer | Glimmervoid Cloud |
-|---|---|---|
-| Sessions run | While your computer is on | With your laptop closed |
-| Open it from | This computer, or a phone you pair over your own proxy | Any browser or phone |
-| Setup | The install command above | Sign in with GitHub |
-| Features | All of them | All of them |
-| Price | Free, open source | Free during the invite-only alpha |
-
-Cloud is in an invite-only alpha. [Join the waitlist](https://glimmervoid.dev/#cloud).
-
 ## Requirements
 
 - **Node.js 24.15 or newer**, only for a source build; the standalone binary carries its own. Distro-packaged Node is usually older; use nvm, NodeSource or the official installer. Coherence, when a repository uses it, runs with the `node` on your PATH.
 - **Windows 11, Linux or macOS.** CI runs the suite on Linux and installs and starts the package on Windows; macOS is tested by hand.
-- **An agent CLI** on PATH: Claude Code, Codex, Kimi Code, OpenCode, pi, Grok or another terminal agent.
+- **An agent CLI** on PATH: Claude Code, Codex, Antigravity CLI, or another terminal agent added through a pack.
 - **git** on PATH, for per-session worktrees.
 
 `glimmervoid doctor` checks all of these.
@@ -94,25 +82,21 @@ Cloud is in an invite-only alpha. [Join the waitlist](https://glimmervoid.dev/#c
 | Claude Code (default) | `claude` | Hooks |
 | Codex CLI | `codex` | Hooks, plus its session log for a plan awaiting approval |
 | Antigravity CLI | `agy` | Hooks from a plugin Glimmervoid writes at each start, plus its title command for a permission dialog |
-| Kimi Code (best effort) | `kimi` | Hooks |
-| OpenCode (best effort) | `opencode` | A plugin Glimmervoid generates for each session |
-| pi (best effort) | `pi` | An extension Glimmervoid generates, which also asks before shell commands and file edits |
-| Grok Build (best effort) | `grok` | Hooks, after running `glimmervoid agent setup grok` once |
-| Any other terminal agent (best effort) | your own | Terminal title only |
+| Any other terminal agent, from a pack (best effort) | your own | Terminal title only |
 
 Claude Code, Codex and Antigravity CLI are first-class: every feature is checked against live recordings of each, so a waiting prompt, a plan, a question, compaction, sub-agents and `/clear` look the same on each card. Antigravity CLI has no compaction to show.
 
-Declare another agent under `customAgents` in `config.json` with an `id`, `label` and `command`, plus optional `args`, `idleTitle` and `busyTitle`. The **+ Session** dialog offers only the agents it finds on PATH, and a project can default to one with `projects[].agent`.
+Add another agent with a pack: its `agentClis` section names each agent's `id`, `label` and `command`, plus optional `args`, `idleTitle` and `busyTitle`, and the agent appears once you approve the pack. The **+ Session** dialog offers only the agents it finds on PATH, and a project can default to one with `projects[].agent`.
 
 ## Features
 
 - **Focus view.** A rail of every session on the left, the selected session's live terminal in the middle, its changes on the right. The top of the rail counts what needs you, and `Cmd/Alt+J` jumps straight to the next one from any tab.
-- **A worktree per agent.** Every session in a git repo gets its own worktree, so agents never step on your checkout or each other. Review the diff and merge with one click while the agent keeps working. A conflicted merge parks, and **Resolve in session** hands it back to the agent that wrote it.
+- **A worktree per agent.** Every session in a git repo gets its own worktree, so agents never step on your checkout or each other. Review the diff while the agent keeps working; merging is the agent's job. A conflicted merge parks as **Needs manual merge** for the agent or you to resolve.
 - **Exact status.** Hooks report every state change and the terminal title fills the gaps. The screen is never scraped ([how](#how-status-detection-works)).
 - **Notifications.** Browser notifications when a session needs input, finishes or fails, with your own alert sounds if you like (drop `.ogg`, `.mp3`, `.wav`, `.m4a` or `.webm` files into `~/.glimmervoid/sounds/`). Push notifications on your phone, or Telegram, cover you when no dashboard is open.
 - **Phone layout.** Board, terminal and review screens, attention first, with a terminal that resizes around the keyboard.
 - **Sane YOLO.** It runs in every session and lane whose agent supports it, refusing commands like `git reset --hard` and `git push --force` and reads of credentials such as SSH keys and `.env` files. It catches accidents; it is not a sandbox.
-- **Usage.** Tokens and estimated cost from local Claude Code, Codex, Kimi Code and Grok transcripts, with optional budgets.
+- **Usage.** Tokens and estimated cost from local Claude Code, Codex and Antigravity CLI transcripts, with optional budgets.
 - **Auto-resume.** Sessions live when Glimmervoid stopped come back with their conversation resumed.
 - **Remote access** (opt-in). Reach the dashboard from another device through single-use pairing links.
 - **Radar** (opt-in). Watches PostHog error tracking, pings Telegram on a spike, regression or new issue, and sends an agent to investigate. Optional auto-fix leaves a local branch; a pull request opens only after you approve it.
@@ -183,6 +167,8 @@ Remote access is a second listener on `127.0.0.1`, always on and answering paire
 `glimmervoid pair --list` shows paired devices, and `glimmervoid pair --revoke <id>` removes one without a restart.
 
 A paired device has full control of the machine as your account, so treat pairing links like passwords. Behind HTTP-mode `tailscale serve`, you can also set `"ownerLogin": "you@example.com"` in the `remote` block so only that Tailscale login gets through, on top of pairing. Only HTTP-mode `tailscale serve` strips a forged `Tailscale-User-Login` header; behind any other proxy, or `tailscale serve --tcp` or `--tls-terminated-tcp`, `ownerLogin` proves nothing.
+
+To skip pairing links on Tailscale, also set `"trustTailscaleLogin": true`: your login then pairs a device just by opening the dashboard. Glimmervoid checks `tailscale serve status` every minute and pairs this way only while an HTTP-mode serve handler is what reaches the remote port. Any other proxy you point at the remote port defeats this, since it can pass a forged login header through. The `tailscale` command must be on the server's PATH (on macOS, use Install CLI in the Tailscale app). With this on, `glimmervoid pair --revoke` does not lock a device out while it is still signed in to your Tailscale login; remove it from your tailnet instead.
 
 ## Running as a service (Linux)
 

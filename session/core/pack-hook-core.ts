@@ -13,7 +13,6 @@ const PACK_COPY_FOLDER_NAME = 'pack';
 const PACK_HOOK_USER_HOOK_AGENTS: Readonly<Record<string, PackHookAgent>> = { 'claude-code': 'claude', codex: 'codex' };
 const PACK_HOOK_RELAY_TOOL_ID = 'packHooks';
 const ANTIGRAVITY_PACK_HOOK_FLAVOR: PackHookAgent = 'antigravity';
-const KIMI_PACK_HOOK_FLAVOR: PackHookAgent = 'kimi';
 const MAX_DENY_REASON_CHARACTERS = 4000;
 const PACK_HOOK_RELAY_TIMEOUT_SECONDS = 600;
 const PACK_HOOK_RELAY_BUDGET_MS = (PACK_HOOK_RELAY_TIMEOUT_SECONDS - 30) * 1000;
@@ -24,13 +23,10 @@ type PackHookCallKind = PackHookToolKind | 'other';
 const PACK_HOOK_TOOL_KINDS_BY_AGENT: Readonly<Record<PackHookAgent, Readonly<Record<string, PackHookToolKind>>>> = {
   claude: { Bash: 'shell', PowerShell: 'shell', Monitor: 'shell', Edit: 'edit', Write: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit' },
   codex: { Bash: 'shell', shell: 'shell', local_shell: 'shell', exec_command: 'shell', apply_patch: 'edit' },
-  kimi: { Bash: 'shell', Write: 'edit', Edit: 'edit' },
   antigravity: {
     run_command: 'shell', write_file: 'edit', write_to_file: 'edit', edit_file: 'edit', create_file: 'edit', delete_file: 'edit',
     apply_patch: 'edit', replace_file_content: 'edit', multi_replace_file_content: 'edit',
   },
-  opencode: { bash: 'shell', edit: 'edit', write: 'edit', patch: 'edit', multiedit: 'edit' },
-  pi: { bash: 'shell', edit: 'edit', write: 'edit' },
 };
 const FILE_PATH_KEYS: readonly string[] = ['file_path', 'filePath', 'path', 'notebook_path', 'TargetFile', 'Path', 'AbsolutePath'];
 const SESSION_ID_KEYS: readonly string[] = ['session_id', 'sessionID', 'sessionId', 'conversationId'];
@@ -159,4 +155,4 @@ function packHookArgv(command: readonly string[], packDir: string): string[] {
 }
 
 export type { ResolvedPackHook };
-export { ANTIGRAVITY_PACK_HOOK_FLAVOR, KIMI_PACK_HOOK_FLAVOR, PACK_COPY_FOLDER_NAME, PACK_HOOK_RELAY_BUDGET_MS, PACK_HOOK_RELAY_TIMEOUT_SECONDS, PACK_HOOKS_FILE_NAME, PACK_HOOK_FILES_ENV, PACK_HOOK_RELAY_TOOL_ID, hooksForCall, packHookDenyOutput, packHookToolNamesOf, packHookDenyReason, packHookFilesEnv, packHookFilesOf, packHookInputOf, packHookUserHooks, packHooksFileText, preToolDenyReply, resolvedPackHooksOf };
+export { ANTIGRAVITY_PACK_HOOK_FLAVOR, PACK_COPY_FOLDER_NAME, PACK_HOOK_RELAY_BUDGET_MS, PACK_HOOK_RELAY_TIMEOUT_SECONDS, PACK_HOOKS_FILE_NAME, PACK_HOOK_FILES_ENV, PACK_HOOK_RELAY_TOOL_ID, hooksForCall, packHookDenyOutput, packHookToolNamesOf, packHookDenyReason, packHookFilesEnv, packHookFilesOf, packHookInputOf, packHookUserHooks, packHooksFileText, preToolDenyReply, resolvedPackHooksOf };

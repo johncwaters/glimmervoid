@@ -1,19 +1,20 @@
 import type { ClientMessageOf } from '../../../shared/contracts/index.ts';
-import type { ChangeMap } from '../../../shared/contracts/change-map.ts';
 import { errorMessage } from '../../../shared/text.ts';
 import type { ControlSocket } from '../../backend/backend-websockets.ts';
 import { createChangesWatch } from '../../changes-watch.ts';
 import type { ControlHandlerDeps } from '../../control-handlers.ts';
 import { firstGitErrorLine } from '../../core/branch-sync-core.ts';
+import { boundPatchForWire, serializedBytesOf } from '../../../session/core/patch-wire-bound-core.ts';
+import { DEFAULT_HARD_CEILING } from '../../core/control-send-core.ts';
 import type { ControlContext } from '../control-context.ts';
 import { SESSION_GONE_TEXT } from '../control-context.ts';
 import type { ControlHandlerGroup, ControlHandlerTable, InvalidReplyTable } from '../core/control-dispatch-core.ts';
-import { clock } from '../../../shared/clock.ts';
+
+const SESSION_DIFF_FRAME_BUDGET_BYTES = DEFAULT_HARD_CEILING / 2;
 
 function createWorktreeHandlers(context: ControlContext, deps: ControlHandlerDeps): ControlHandlerGroup {
   const { sessions, agentSessions, findSession, replyApplied } = context;
 
-  const { changeMaps } = deps;
   const changesWatch = createChangesWatch<ControlSocket>({
     findSession: (id) => sessions.get(id) ?? agentSessions.get(id) ?? null,
   });
@@ -25,7 +26,9 @@ function createWorktreeHandlers(context: ControlContext, deps: ControlHandlerDep
 
       try {
         const diff = await s.getDiff();
-        ws.send(JSON.stringify({ ...diff, type: 'session-diff', id: s.id }));
+        const frameBytesBesidesPatch = serializedBytesOf({ ...diff, patch: '', type: 'session-diff', id: s.id });
+        const { patch, omittedPaths } = boundPatchForWire(diff.patch, SESSION_DIFF_FRAME_BUDGET_BYTES - frameBytesBesidesPatch);
+        ws.send(JSON.stringify({ ...diff, patch, omittedPaths, type: 'session-diff', id: s.id }));
       } catch (error) {
         console.warn(`[control] request-session-diff failed: id=${s.id}: ${errorMessage(error)}`);
         ws.send(JSON.stringify({ type: 'session-diff-error', id: s.id, message: firstGitErrorLine(error) }));
@@ -44,18 +47,6 @@ function createWorktreeHandlers(context: ControlContext, deps: ControlHandlerDep
       }
     },
     'watch-session-changes': (msg: ClientMessageOf<'watch-session-changes'>, ws: ControlSocket) => changesWatch.request(ws, msg.id),
-    'request-change-map': async (msg: ClientMessageOf<'request-change-map'>, ws: ControlSocket) => {
-      const s = findSession(msg);
-      if (!s) return;
-      const map = await changeMaps.build(s).catch((error: unknown): ChangeMap => {
-        console.warn(`[control] request-change-map build failed: id=${s.id}: ${errorMessage(error)}`);
-        return {
-          sessionId: s.id, sig: null, generatedAt: clock.nowMs(), repos: [],
-          error: `Change map could not be built: ${errorMessage(error)}`,
-        };
-      });
-      ws.send(JSON.stringify({ type: 'change-map', id: s.id, map }));
-    },
     'request-verification': (msg: ClientMessageOf<'request-verification'>, ws: ControlSocket) => {
       const s = findSession(msg);
       if (!s) return;
@@ -86,7 +77,7 @@ function createWorktreeHandlers(context: ControlContext, deps: ControlHandlerDep
     'run-session-review': (msg, requestId, message) => ({ type: 'session-action-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
   } satisfies InvalidReplyTable;
 
-  return { handlers, invalidReplies, genericErrorTypes: ['request-session-diff', 'request-change-map'] };
+  return { handlers, invalidReplies, genericErrorTypes: ['request-session-diff'] };
 }
 
 export { createWorktreeHandlers };

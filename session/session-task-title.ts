@@ -1,13 +1,11 @@
 import { open } from 'node:fs/promises';
 import type { PersistedTaskTitle } from '../shared/contracts/config.ts';
-import type { HookPayload } from '../shared/contracts/index.ts';
 import { maskSecrets } from '../shared/secret-patterns.ts';
 import type { AgentAdapter } from './adapters/index.ts';
 import {
   buildPersistedTaskTitle,
   cleanTaskPrompt,
   extractAiTitle,
-  extractHookTaskTitle,
   extractOscTaskTitle,
   extractPromptTaskTitle,
   isSubstantivePrompt,
@@ -86,7 +84,6 @@ interface SessionTaskTitleController {
   setCustomTitle(title: string | null): void;
   applyRefinement(refinement: TaskTitleRefinementResult): void;
   noteOscTitle(title: string, projectName: string): void;
-  noteHookPayload(payload: HookPayload, cwdBasename: string): void;
   notePrompt(prompt: unknown): void;
   refreshFromTranscript(): Promise<void>;
   resetAutomatic(): void;
@@ -162,18 +159,6 @@ function createSessionTaskTitle({
     updateTaskTitle();
   }
 
-  function noteHookPayload(payload: HookPayload, cwdBasename: string): void {
-    const field = titleProfile.taskTitle.hookTitleField;
-    const rawTitle = field !== undefined ? payload[field] : undefined;
-    const maskedPayload = field !== undefined && typeof rawTitle === 'string'
-      ? { ...payload, [field]: maskSecrets(rawTitle, port.deliveredSecretValues()) }
-      : payload;
-    const hookTitle = extractHookTaskTitle(maskedPayload, cwdBasename, titleProfile.taskTitle);
-    if (!hookTitle || hookTitle === sources.aiTitle) return;
-    sources.aiTitle = hookTitle;
-    updateTaskTitle();
-  }
-
   function notePrompt(prompt: unknown): void {
     const maskedPrompt = typeof prompt === 'string' ? maskSecrets(prompt, port.deliveredSecretValues()) : prompt;
     if (!sources.promptTitle) {
@@ -219,7 +204,6 @@ function createSessionTaskTitle({
     setCustomTitle,
     applyRefinement,
     noteOscTitle,
-    noteHookPayload,
     notePrompt,
     refreshFromTranscript,
     resetAutomatic,

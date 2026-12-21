@@ -2,6 +2,7 @@ import path from "node:path";
 
 import { QUESTION_TOOL_HOLD_TIMEOUT_MS } from "../../shared/question-tool-hold.ts";
 import { CONVERSATION_PERMISSION_HOOK_EVENT } from "../../shared/contracts/session.ts";
+import type { ConversationOwnership } from "./conversation-ownership.ts";
 import { buildHookCommand } from "./hook-command-core.ts";
 import { PACK_SECRET_ENV_FLAG, PACK_URL_FLAG, packSecretEnvName } from "../../server/core/mcp-env-core.ts";
 import type { PackMcpServer } from "../../shared/contracts/pack.ts";
@@ -155,12 +156,10 @@ function subagentMetadataOf(callId: string | null, args: unknown): PendingSubage
   return { callId, typeName: rawTypeName || null, role: rawRole || null };
 }
 
-function createConversationTagger(): (event: string, payload: HookPayloadRecord) => HookPayloadRecord {
+function createConversationTagger(ownership: ConversationOwnership, signalOf: (event: string, payload: HookPayloadRecord) => string | null): (event: string, payload: HookPayloadRecord) => HookPayloadRecord {
   const subagentConversationIds = new Set<string>();
   const subagentMetadataById = new Map<string, PendingSubagentMetadata>();
   const pendingSubagentQueue: PendingSubagentMetadata[] = [];
-  const foreignConversationIds = new Set<string>();
-  let mainConversationId: string | null = null;
   let isTurnOpen = false;
   let pendingToolName: string | null = null;
   let openToolCalls: ReturnType<typeof toolCallOf>[] = [];
@@ -174,10 +173,7 @@ function createConversationTagger(): (event: string, payload: HookPayloadRecord)
 
   function tagAgentState(payload: HookPayloadRecord): HookPayloadRecord {
     const stateConversationId = agentStateConversationIdOf(payload);
-    if (stateConversationId !== null) {
-      mainConversationId = stateConversationId;
-      foreignConversationIds.delete(stateConversationId);
-    }
+    if (stateConversationId !== null) ownership.claim(stateConversationId);
     const { subagents, ...withoutSubagents } = payload;
     const isSubagentRunning = payload.hasRunningSubagent === true || hasRunningSubagent(subagents);
     const isAllIdle = payload.agent_state === "idle" && !isSubagentRunning && !hasRunningTask(payload.task_count);
@@ -190,6 +186,7 @@ function createConversationTagger(): (event: string, payload: HookPayloadRecord)
       ...(isAllIdle ? { background_tasks: [] } : {}),
     };
     if (isAllIdle) {
+      ownership.endTurn();
       isTurnOpen = false;
       pendingSubagentQueue.length = 0;
       pendingToolName = null;
@@ -274,15 +271,8 @@ function createConversationTagger(): (event: string, payload: HookPayloadRecord)
       subagentMetadataById.set(conversationId, metadata);
     }
     if (subagentConversationIds.has(conversationId)) return tagSubagentEvent(normalizedEvent, conversationId, toolCallPayload);
-    if (foreignConversationIds.has(conversationId)) return { ...toolCallPayload, isForeignConversation: true };
-    if (mainConversationId === null) mainConversationId = conversationId;
-    if (conversationId !== mainConversationId) {
-      if (isTurnOpen || normalizedEvent !== "sessionstart") {
-        foreignConversationIds.add(conversationId);
-        return { ...toolCallPayload, isForeignConversation: true };
-      }
-      mainConversationId = conversationId;
-    }
+    const isAdmitted = ownership.admits({ conversationId, event, signal: signalOf(event, payload), payload });
+    if (!isAdmitted) return { ...toolCallPayload, isForeignConversation: true };
     trackParentTurn(normalizedEvent, payload);
     const parentPayload = withOperatorPrompt(normalizedEvent, toolCallPayload);
     if (normalizedEvent === "stop" && payload.fullyIdle === true) return { ...parentPayload, background_tasks: [] };

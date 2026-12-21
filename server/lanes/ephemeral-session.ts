@@ -18,10 +18,9 @@ interface SpawnGate {
   run: (task: () => unknown, options?: { claimant?: Session; isStillWanted?: () => boolean; admissionTimeoutMs?: number }) => Promise<unknown>;
 }
 
-async function awaitSessionExit(sess: Session, { signal = null, spawnGate = null, reapCapMs = ABORT_REAP_CAP_MS }: {
+async function awaitSessionExit(sess: Session, { signal = null, spawnGate = null }: {
   signal?: AbortSignal | null;
   spawnGate?: SpawnGate | null;
-  reapCapMs?: number;
 } = {}): Promise<void> {
   let onAbort: (() => void) | null = null;
   try {
@@ -35,7 +34,7 @@ async function awaitSessionExit(sess: Session, { signal = null, spawnGate = null
         onAbort = () => {
           try { sess.destroy(); } catch {  }
           if (!sess._killReap) { done(); return; }
-          void awaitBounded([sess._killReap], { capMs: reapCapMs }).then(done, done);
+          void awaitBounded([sess._killReap], { capMs: ABORT_REAP_CAP_MS }).then(done, done);
         };
         if (signal.aborted) onAbort();
         if (!signal.aborted) signal.addEventListener('abort', onAbort, { once: true });

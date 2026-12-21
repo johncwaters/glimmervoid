@@ -1,7 +1,7 @@
 import { createMemo, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Button, OutlineIconButton } from '../ui/Button.tsx';
-import { createPrStatusIcon } from '../github/pr-status-icon.ts';
+import { PrStatusIcon } from '../github/PrStatusIcon.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
 import { PLUS_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { groupHeaderAttributes } from './focus-rail-core.ts';
@@ -47,8 +47,8 @@ export function RosterGroupHeader(props: RosterGroupHeaderProps): JSX.Element {
             states={['idle', 'pressed']}
             state={props.group.isBoardOpen ? 'pressed' : 'idle'}
             size="small"
-            label="Project board"
-            icon={createPrStatusIcon('board')}
+            label="Board"
+            icon={<PrStatusIcon icon="board" />}
             action="toggle-group-board"
             hidden={attributes().isBoardToggleHidden}
             onClick={() => onToggleBoard()(props.group)}

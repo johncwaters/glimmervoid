@@ -8,17 +8,17 @@ type TimerClass = { watcherBackedBy: string } | { awakeOnly: string };
 const TIMER_CLASS_BY_FILE: Record<string, TimerClass> = {
   'server/github/github-clock.ts': { watcherBackedBy: 'githubStore' },
   'server/github/my-prs-poller.ts': { watcherBackedBy: 'githubStore' },
-  'server/github/team-review-poller.ts': { watcherBackedBy: 'githubStore' },
   'server/workflows-poller.ts': { watcherBackedBy: 'githubStore' },
   'server/radar/radar-poller.ts': { watcherBackedBy: 'posthog' },
   'server/lanes/lane-runner.ts': { awakeOnly: 'the shared tick loop; each lane that starts one is classified in its own file' },
+  'server/tailscale-serve.ts': { awakeOnly: 'tailscale serve status recheck; while asleep no request arrives to auto-pair, and the next tick reads again' },
   'server/github/github-status.ts': { awakeOnly: 'status page refresh for pack panels; a missed read while asleep is fine, the next tick reads again' },
   'server/branch-gc-poller.ts': { awakeOnly: 'housekeeping git fetch; nothing the operator acts on while the host sleeps' },
   'server/usage/usage-wiring.ts': { awakeOnly: 'scans local transcripts and pricing for a view read on an open dashboard' },
   'server/backend/backend-update.ts': { awakeOnly: 'update recheck runs only while a dashboard is connected' },
   'server/backend/backend-health.ts': { awakeOnly: 'snoozes idle sessions when this host runs low on memory; asleep, nothing runs to free' },
   'server/awake-timer.ts': { awakeOnly: 'counts awake time; reads nothing outside' },
-  'server/idle-stop-wiring.ts': { awakeOnly: 'decides when to ask the doorman to stop this host' },
+  'server/idle-restart-wiring.ts': { awakeOnly: 'decides when nobody is here, so the server may restart onto a ready update' },
   'server/disk-headroom.ts': { awakeOnly: 'reads free disk space for session worktrees; asleep, no session writes, and the check runs again on wake' },
   'server/github-connection-alerts.ts': { awakeOnly: 'reads the GitHub connection from its doorman; asleep, no session pushes, and the check runs again on wake' },
   'server/telemetry.ts': { awakeOnly: 'flushes usage data out; reads nothing to act on' },
@@ -28,7 +28,6 @@ const TIMER_CLASS_BY_FILE: Record<string, TimerClass> = {
   'server/trace-wiring.ts': { awakeOnly: 'prunes local trace files' },
   'server/uploads-wiring.ts': { awakeOnly: 'prunes local uploads' },
   'server/ws-heartbeat.ts': { awakeOnly: 'pings connected dashboard sockets' },
-  'server/sandbox/login-refresh.ts': { awakeOnly: 'keeps a held Kimi Code refresh lock fresh for the seconds a refresh takes; a sleeping host refreshes nothing' },
   'server/packs/core/pack-preview-core.ts': { awakeOnly: 'browser script text for a pack preview page, not a server timer' },
 };
 

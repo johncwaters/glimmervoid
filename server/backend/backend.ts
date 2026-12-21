@@ -19,6 +19,9 @@ import { execFileAsync, spawn } from '../child-process-safe.ts';
 import { createAgentIngressApp, createBackendHttpApp, serveBoardPageFile } from './backend-http.ts';
 import { isPlanGateEnabled } from '../../session/core/plan-gate-core.ts';
 import { createLinkPreviewFetcher } from '../link-preview-fetcher.ts';
+import { createSpeechEngine } from '../speech/speech-engine.ts';
+import { createSpeechInstaller } from '../speech/speech-install.ts';
+import { DEFAULT_WHISPER_MODEL } from '../../shared/contracts/speech.ts';
 import { createHostUrlOpener } from '../host-url-opener.ts';
 import { createAgentApiWiring } from '../agent-api-wiring.ts';
 import { createFileClaims } from '../file-claims.ts';
@@ -27,12 +30,11 @@ import { createWhiteboardWiring, WHITEBOARDS_FOLDER_NAME } from '../whiteboard/w
 import { createReviewWiring, REVIEWS_FOLDER_NAME } from '../review/review-wiring.ts';
 import type { ProvisionalBoardNaming } from '../whiteboard/whiteboard-wiring.ts';
 import { createPageDrawer } from '../whiteboard/page-drawing.ts';
-import { createChangeMapService, joinSessionRegistries } from '../change-map/change-map-wiring.ts';
 import { createRemoteSetupWiring } from '../remote-setup-wiring.ts';
 import type { AgentApiPort } from '../agent-api-wiring.ts';
 import { configFileViewOf, readSettingsForAgent } from '../core/settings-readout-core.ts';
 import { readPacksForAgent } from '../packs/pack-agent.ts';
-import { createPreviewUpgrades } from '../preview-proxy.ts';
+import { createPreviewUpgrades, probePreview } from '../preview-proxy.ts';
 import { createBackendWebSockets } from './backend-websockets.ts';
 import { attachTransferConnections } from './transfer-socket.ts';
 import type { ControlBroadcast } from './backend-websockets.ts';
@@ -48,8 +50,7 @@ import {
 } from '../session/session-registry.ts';
 import { createBackendLanes } from './backend-lanes.ts';
 import { createWatcherLink } from '../../cloud/link/watcher-link.ts';
-import { startIdleStop } from '../idle-stop-wiring.ts';
-import { isSessionBusy } from '../core/idle-stop-core.ts';
+import { startIdleRestart } from '../idle-restart-wiring.ts';
 import { startGithubConnectionAlerts } from '../github-connection-alerts.ts';
 import { createGithubSource } from '../github/github-source.ts';
 import { startDiskAlerts } from '../disk-headroom.ts';
@@ -59,22 +60,19 @@ import { configuredWorktreeRoot } from '../core/integration-branch-core.ts';
 import { createRemoteWatcherStarter } from '../../cloud/link/remote-watcher-starter.ts';
 import { createCommitSigning, createUnsignedCommitNotices, followingGithubConnection } from '../commit-signing.ts';
 import { createHostReady } from '../ready-host.ts';
-import { ensureDoorman, localDoormanUrl, retireLocalDoorman, whenLocalDoormanStops } from '../../cloud/doorman/ensure-doorman.ts';
+import { ensureDoorman, localDoormanUrl, whenLocalDoormanStops } from '../../cloud/doorman/ensure-doorman.ts';
 import { clock, setOperatorTimezoneSource } from '../../shared/clock.ts';
-import { DEVICE_PAIRING_PATH, NUDGES_PATH, OWNER_LINK_PATH } from '../../shared/contracts/watcher-link.ts';
+import { NUDGES_PATH } from '../../shared/contracts/watcher-link.ts';
 import { loadOrCreateLinkSecret } from '../../cloud/link/link-secret.ts';
-import { laneAccessConfigOf, NO_GITHUB_APP_GRANTS } from '../lanes/core/lane-permissions-core.ts';
-import type { GithubAppGrants } from '../lanes/core/lane-permissions-core.ts';
+import { laneAccessConfigOf } from '../lanes/core/lane-permissions-core.ts';
 import type { GithubUserGrant } from '../../shared/contracts/watcher-link.ts';
-import type { BackendLaneOptions } from './backend-lanes.ts';
 import type { AgentIngressDependencies } from './backend-http.ts';
 import { decideWasActiveFlip, machineSkipsPermissionsByDefault, shouldStartAfterModify } from '../session/core/session-registry-core.ts';
 import { createBackendHealth, resolveHeadroomReader } from './backend-health.ts';
 import { createBackendNotifications } from './backend-notifications.ts';
 import { createBackendControl } from './backend-control.ts';
-import type { RaceLauncher } from '../race/race-launch.ts';
 import { createBackendUpdateCheck } from './backend-update.ts';
-import { normalizeManagedBy, normalizeUpdateChannel } from '../core/update-core.ts';
+import { normalizeUpdateChannel } from '../core/update-core.ts';
 import { sendInstallReport } from '../install-report.ts';
 import { detectInstallFlavor, removeRetiredCheckCache } from '../update-check.ts';
 import type { CheckForUpdate } from './backend-update.ts';
@@ -83,7 +81,6 @@ import { deleteLeftoverWorktreeTrash } from '../git/git-workspace.ts';
 import { sweepReturnedWorktreeFolders } from '../leftover-sweeps.ts';
 import { removalsJournalPath, trimRemovalJournalSync } from '../removal-journal.ts';
 import { deleteRetiredGuardrailsFolders } from '../session-temp/retired-guardrails.ts';
-import { warnWhenGitIsTooOld } from '../git/git-version.ts';
 import { createOutcomesLane } from '../outcomes-wiring.ts';
 import { createUpdateApplyLane } from '../update-apply.ts';
 import { cleanPostTurnLeftovers, recheckRepositoriesTrackingReports } from '../post-turn-leftovers.ts';
@@ -99,7 +96,6 @@ import { createSessionDocsWiring } from '../session/session-docs-wiring.ts';
 import { glimmervoidStatePath, prepareConfigFolder } from '../glimmervoid-state.ts';
 import { COMMIT_SESSIONS_FOLDER_NAME, PROVENANCE_WRITER_FILE_NAME, createCommitSessions, createProvenanceWriterId } from '../commit-sessions.ts';
 import { buildSettingsPayload, startLiveSettingsSources } from '../settings-payload.ts';
-import { onTeamReviewEnvironmentChanged } from '../github/team-review-environment.ts';
 import { glimmervoidHomeDir as resolveGlimmervoidHomeDir, isOperatorHomeUnderTest } from '../core/config-path-core.ts';
 import { buildSetupSnapshot, decideIsDevInstall, parsePosthogReleaseId } from '../core/telemetry-core.ts';
 import { promptContextReplyOf } from '../../session/core/refocus-core.ts';
@@ -121,17 +117,17 @@ import { createLoopGuardWiring } from '../session/loop-guard-wiring.ts';
 import { createReactionsWiring } from '../reactions-wiring.ts';
 import { legacyVaultCompanionPath, legacyWatcherLinkKeyPath, vaultCompanionPath, watcherLinkKeyPath } from '../secrets/core/secret-files-core.ts';
 import { HANDOFF_FROM_PID_ENV } from '../core/home-lock-core.ts';
+import { withBootNodeOptions } from '../boot-node-options.ts';
 import { acquireHomeLockSync, claimBootHomeLock } from '../home-lock.ts';
 import type { HomeLockHandle } from '../home-lock.ts';
 
-interface CreateBackendOptions extends BackendLaneOptions {
+interface CreateBackendOptions {
   staticDir?: string | null;
   settingsDefaults?: Record<string, unknown>;
   checkForUpdate?: CheckForUpdate | null;
   onRestart?: (() => void) | null;
   exit?: (code?: number) => unknown;
   downloadUpdatesInBackground?: boolean;
-  configReloadDebounceMs?: number;
   localPort?: number;
 }
 
@@ -165,7 +161,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const configStore = createConfigStore({ settingsDefaults, readTelemetryInstallId: () => telemetry.currentInstallId() });
   const { config } = configStore;
   setOperatorTimezoneSource(() => config.operatorTimezone);
-  applyCustomAgents(config);
   void scanAgentCommands();
   const port = options.localPort ?? resolveLocalPort({ envPort: process.env.GLIMMERVOID_PORT, configPort: config.port, defaultPort: DEFAULT_CONFIG.port });
   homeLock.updatePort(port);
@@ -207,7 +202,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     packageRoot,
     version: packageJson.version,
     installFlavor,
-    isBundled: bundled,
     isDevInstall: decideIsDevInstall({
       installFlavor,
       isBundled: bundled,
@@ -230,10 +224,8 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   let broadcastControl: ControlBroadcast | null = null;
   let removeExitedSession: ((id: string) => void) | null = null;
-  let raceLauncher: RaceLauncher | null = null;
   let agentApi: AgentApiPort | null = null;
   let gitWorkspace: ReturnType<typeof createBackendLanes>['gitWorkspace'] | null = null;
-  warnWhenGitIsTooOld({ log: console });
   const sessionRuntime = createBackendSessionRuntime({
     config,
     configStore,
@@ -291,6 +283,9 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   };
   const frameSecret = crypto.randomBytes(32);
   const boardPackPreviews = createBoardPackPreviews({ env: process.env, homeDir: glimmervoidHomeDir(), pagesDir: path.join(glimmervoidHomeDir(), 'pack-previews') });
+  const dictationModel = () => configStore.config.dictationWhisperModel ?? DEFAULT_WHISPER_MODEL;
+  const speechInstaller = createSpeechInstaller({ speechDir: glimmervoidStatePath('speech') });
+  const speechEngine = createSpeechEngine({ installer: speechInstaller, readModel: dictationModel });
   const app = createBackendHttpApp({
     ...agentIngressDependencies,
     staticDir,
@@ -307,7 +302,8 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     }),
     isLinkPreviewEnabled: () => config.linkPreviews !== false,
     fetchLinkPreview: createLinkPreviewFetcher(),
-    getPackFile: (packName, fingerprint, filePath) => laneAssembly.packStore.servableFile(packName, fingerprint, filePath),
+    speech: { transcribe: speechEngine.transcribe, readStatus: () => speechInstaller.readStatus(dictationModel()), startInstall: () => speechInstaller.startInstall(dictationModel()) },
+    getPackFile: (packName, fingerprint, filePath) => laneAssembly.packStore.servableFile(packName, fingerprint, filePath) ?? laneAssembly.packSources.servablePreview(fingerprint, filePath),
     packPreviews: boardPackPreviews,
     isPreviewShown: (sessionId, port) => sessionDisplays.isPortShown(sessionId, port),
     frameSecret,
@@ -372,7 +368,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   };
   const sessionDocs = createSessionDocsWiring({ broadcastControl: broadcastControlFromWebSockets });
   const dashboardOrigin = () => webSockets.dashboardOrigin() ?? `http://localhost:${boundDashboardPort()}`;
-  const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null, ingestFile: (sourcePath, sessionId) => whiteboards.assets.ingestFile(sourcePath, sessionId), memberPathsOf: (assetId) => whiteboards.assets.memberPathsOf(assetId), onShownPortsChanged: previewUpgrades.closeUnshown, logger: console, previewBasePathOf: (sessionId, port) => previewBasePath(frameSecret, { sessionId, port }), dashboardOrigin });
+  const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null, ingestFile: (sourcePath, sessionId) => whiteboards.assets.ingestFile(sourcePath, sessionId), memberPathsOf: (assetId) => whiteboards.assets.memberPathsOf(assetId), onShownPortsChanged: previewUpgrades.closeUnshown, logger: console, previewBasePathOf: (sessionId, port) => previewBasePath(frameSecret, { sessionId, port }), probePreview, dashboardOrigin });
   const whiteboards = createWhiteboardWiring({
     boardsRoot: glimmervoidStatePath(WHITEBOARDS_FOLDER_NAME),
     displayAssetIds: () => sessionDisplays.assetIds(),
@@ -380,7 +376,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     reportBoardOpened: (report) => telemetry.capture('board_opened', report),
     codeContextOf: (sessionId) => {
       const session = getSessionAny(sessionId);
-      return session ? { root: session.effectiveCwd(), buildChangeMap: () => changeMaps.build(session) } : null;
+      return session ? { root: session.effectiveCwd(), readChangeScopes: () => session.getChangeScopes() } : null;
     },
     projectOf: (sessionId) => getSessionAny(sessionId)?.path ?? null,
     parentIdOf: (sessionId) => getSessionAny(sessionId)?.parent?.sessionId ?? null,
@@ -397,7 +393,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const sessions = new Map<string, Session>();
   const agentSessions = new Map<string, Session>();
   const fileClaims = createFileClaims({ findLiveSession: (sessionId) => allLiveSessions().find((session) => session.id === sessionId && session.state !== STATES.DONE && session.state !== STATES.FAILED) ?? null });
-  const changeMaps = createChangeMapService({ sessions: joinSessionRegistries(sessions, agentSessions), claimsByOthersOf: fileClaims.claimsByOthersOf });
   const verification = createVerificationWiring({
     getVerificationConfig: () => configStore.config.verification,
     builtInChecks: { outcomesOf: async (session) => whiteboards.layoutChecksOf(session.id), requiredIdsOf: async () => [], freshnessOf: (session) => whiteboards.layoutFreshnessOf(session.id) },
@@ -449,12 +444,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   }
 
   const provenanceWriterId = createProvenanceWriterId(glimmervoidStatePath(PROVENANCE_WRITER_FILE_NAME), console);
-  let githubAppGrantsOfLink: GithubAppGrants = NO_GITHUB_APP_GRANTS;
-  const githubAppGrants: GithubAppGrants = {
-    tokenFor: (owner) => githubAppGrantsOfLink.tokenFor(owner),
-    tokens: () => githubAppGrantsOfLink.tokens(),
-    hasAny: () => githubAppGrantsOfLink.hasAny(),
-  };
   const laneAssembly = createBackendLanes({
     packVault: {
       source: () => {
@@ -467,7 +456,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     config,
     rebaseSigningArgs: hostSigningKeys.serverSigningArgsFor,
     frameSecret,
-    githubAppGrants,
     githubUserCredential: () => githubUserCredentialOfLink(),
     githubSource,
     appVersion: packageJson.version,
@@ -485,7 +473,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     onControlConnection,
     viewerControlClientCount,
     isViewerConnected,
-    options,
     notificationManager,
     telemetry,
     logger: console,
@@ -503,7 +490,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     recordLane,
     spawnGate,
     attachSessionPrLink,
-    teamReview,
     myPrs,
     packStore,
     traceChangeBroadcast,
@@ -570,9 +556,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     recordLane,
     sessionDocs,
     operatorState: {
-      requestReview: (reference) => teamReview.requestReview(reference),
-      teamReviewStatus: () => teamReview.getStatus(),
-      myPrsStatus: () => myPrs.getStatus(),
+      myPrsStatus: () => myPrs.getStatus(), readAccounts: () => ({ accounts: agentAccounts.list(), planLimits: usage.getAccountPlanLimitsMessages() }),
       readSettings: (request) => readSettingsForAgent(request, configFileViewOf(configStore.configPath, config, process.env, configStore.secretsFileKeys())),
       readPacks: (request) => readPacksForAgent(request, {
         homeDir: glimmervoidHomeDir(), env: process.env, examplePacksDir,
@@ -587,8 +571,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     reviewComments: reviews,
     repoClones: assembledGitWorkspace,
     secrets: secretsBroker,
-    races: laneAssembly.races,
-    startRace: (spec, permissions) => (raceLauncher ? raceLauncher.start(spec, permissions) : Promise.resolve({ ok: false as const, error: 'Races are not running' })),
     wakesFilePath: glimmervoidStatePath('wakes.json'),
     memoryFilePath: glimmervoidStatePath('memory.json'),
     fileClaims,
@@ -641,12 +623,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   function wireSessionEvents(session: Session): void {
     wireSessionStatusEvents(session);
-    laneAssembly.races.attachSession(session);
-    const noteIfBusy = (): void => {
-      if (isSessionBusy(session)) idleStop.noteBusy();
-    };
-    session.on('state-change', noteIfBusy);
-    session.on('agents-change', noteIfBusy);
     session.on('exit', () => heavyCommandGate.releaseSession(session.id));
     session.on('teardown', () => heavyCommandGate.releaseSession(session.id));
     agentApi?.watchSessionWakes(session);
@@ -698,16 +674,20 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       ledger: laneAssembly.ownedPaths,
     })),
   ];
+  laneAssembly.packStore.on('changed', () => {
+    registerPackAgents();
+    sessionRegistry.recreateSessionsWithChangedAgents();
+    void scanAgentCommands();
+  });
   laneAssembly.startRuntimeLanes();
 
-  function applyCustomAgents(sourceConfig: GlimmervoidConfig): void {
-    for (const shadowedId of setCustomAgents(sourceConfig.customAgents ?? [])) {
-      console.warn(`[glimmervoid] customAgents entry "${shadowedId}" is ignored: a built-in agent now has that id; rename the entry to keep using it`);
+  function registerPackAgents(): void {
+    for (const shadowedId of setCustomAgents(laneAssembly.packStore.agentClisInUse())) {
+      console.warn(`[glimmervoid] the pack agent "${shadowedId}" is ignored: a built-in agent already has that id`);
     }
   }
 
   function applyConfigReload(newConfig: GlimmervoidConfig): void {
-    applyCustomAgents(newConfig);
     reconcileProjectsOnReload(newConfig);
     void laneAssembly.packLaunchers.refresh();
   }
@@ -737,7 +717,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   function applySettingsReload(newConfig: GlimmervoidConfig): void {
     configStore.applySettings(newConfig);
     telemetry.applyConfig();
-    applyCustomAgents(newConfig);
     updateCheck.applySettings();
     notifications.applySettings();
     laneAssembly.restartServiceLanes();
@@ -756,7 +735,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     getUpdateJournal: () => updateApply.getJournal(),
     isRestartRequested: () => updateApply.isRestartRequested(),
     isSupervised: () => updateApply.isSupervised(),
-    managedBy: normalizeManagedBy(process.env.GLIMMERVOID_MANAGED_BY),
     getBinaryUpdaterPath: () => updateApply.getBinaryUpdaterPath(),
     probeBinaryUpdater: () => updateApply.probeBinaryUpdater(),
     broadcastControl,
@@ -811,9 +789,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       isRecheckingPostTurnReports = false;
     });
   }
-  const configuredDoormanUrl = config.remote?.doormanUrl ?? null;
   async function prepareLocalDoorman(): Promise<void> {
-    if (configuredDoormanUrl !== null) return retireLocalDoorman(glimmervoidHomeDir(), port);
     const remoteListenerPort = trust.remoteListenerPort();
     if (remoteListenerPort === null) return;
     await ensureDoorman({ glimmervoidHome: glimmervoidHomeDir(), localPort: port, bindHost: bindDecision.host, remoteListenerPort, version: packageJson.version });
@@ -821,24 +797,20 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const announceHostReadyChanged = () => { broadcastControl?.({ type: 'host-ready-changed', timestamp: clock.nowMs() }); };
   const watcherLink = createWatcherLink({
     linkSecret: loadOrCreateLinkSecret(watcherLinkKeyPath(glimmervoidHomeDir()), legacyWatcherLinkKeyPath(glimmervoidHomeDir())),
-    credentials: () => ({ github: laneAccessConfigOf(configStore.config, null).readToken, posthog: readPosthogReadConnection(configStore.config) }),
+    credentials: () => ({ github: laneAccessConfigOf(configStore.config).readToken, posthog: readPosthogReadConnection(configStore.config) }),
     telemetry,
     startWatcher: createRemoteWatcherStarter({
-      resolveWatcherUrl: async () => configuredDoormanUrl ?? localDoormanUrl(glimmervoidHomeDir(), port),
+      resolveWatcherUrl: async () => localDoormanUrl(glimmervoidHomeDir(), port),
       prepareWatcher: prepareLocalDoorman,
-      whenDoormanStops: () => configuredDoormanUrl === null ? whenLocalDoormanStops(glimmervoidHomeDir(), port) : null,
+      whenDoormanStops: () => whenLocalDoormanStops(glimmervoidHomeDir(), port),
     }),
-    onGithubAppTokenChange: () => {
-      laneAssembly.restartServiceLanes();
-      announceHostReadyChanged();
-    },
+    onGithubConnectionChange: announceHostReadyChanged,
   });
-  githubAppGrantsOfLink = { tokenFor: watcherLink.githubAppTokenFor, tokens: watcherLink.githubAppTokens, hasAny: watcherLink.hasGithubAppGrants };
   githubUserCredentialOfLink = watcherLink.githubUserCredential;
   const commitSigning = createCommitSigning({ store: hostSigningKeys, githubUserCredential: () => githubUserCredentialOfLink(), githubConnectionState: () => watcherLink.githubConnection('read'), onChanged: announceHostReadyChanged });
   const githubConnection = followingGithubConnection(watcherLink.githubConnection, commitSigning, announceHostReadyChanged);
   const hostReady = createHostReady({ githubConnection: () => githubConnection('read'), commitSigningStatus: () => commitSigning.act('read'), ghShimDir });
-  const idleStop = startIdleStop({
+  const idleRestart = startIdleRestart({
     liveSessions: allLiveSessions,
     openDashboardCount: viewerControlClientCount,
     restartOntoReadyUpdate: () => {
@@ -848,14 +820,11 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       void requestRestart();
       return true;
     },
-    requestHostStop: watcherLink.requestHostStop,
-    reportStopRequested: (properties) => telemetry.capture('idle_stop_requested', properties),
     onHostWoke: () => {
       watcherLink.hostWoke();
       githubConnectionAlerts.check();
       sessionRuntime.recheckSandboxLogins();
     },
-    nextWakeAt: watcherLink.nextAlarmDueAt,
   });
   const githubConnectionAlerts = startGithubConnectionAlerts({
     githubConnection,
@@ -895,18 +864,16 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     reviewSessions,
     investigationSessions,
     taskTitleSessions: laneAssembly.taskTitleSessions,
-    raceSessions: laneAssembly.raceSessions,
     branchGc,
     posthog,
-    teamReview,
     myPrs,
     packStore,
     packSources: laneAssembly.packSources,
     packLaunchers: laneAssembly.packLaunchers,
     packEngines: laneAssembly.packEngines,
     workflows: laneAssembly.workflows,
-    races: laneAssembly.races,
     starHint: laneAssembly.starHint,
+    speechEngine,
     usage,
     verification: {
       stop: () => {
@@ -925,7 +892,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     outcomes,
     telemetry,
     watcherLink,
-    idleStop,
+    idleRestart,
     githubConnectionAlerts,
     diskAlerts,
     telegramInbound: notifications.telegramInbound,
@@ -954,7 +921,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   watcherLink.registerProbeSource({
     ...laneAssembly.githubStore.probeSource,
     onWatcherProblem: (problem) => {
-      for (const githubLane of [laneAssembly.myPrs, laneAssembly.teamReview, laneAssembly.workflows]) githubLane.setWatcherProblem(problem);
+      for (const githubLane of [laneAssembly.myPrs, laneAssembly.workflows]) githubLane.setWatcherProblem(problem);
     },
   });
   laneAssembly.githubStore.onProbesMayHaveChanged(watcherLink.probesMayHaveChanged);
@@ -965,8 +932,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   }
   watcherLink.registerAlarmSource(laneAssembly.packLaunchers);
   laneAssembly.packLaunchers.onAlarmsMayHaveChanged(watcherLink.probesMayHaveChanged);
-  watcherLink.registerAlarmSource(laneAssembly.teamReview.alarmSource);
-  laneAssembly.teamReview.alarmSource.onAlarmsMayHaveChanged(watcherLink.probesMayHaveChanged);
   watcherLink.registerProbeSource(laneAssembly.posthog.probeSource);
   laneAssembly.posthog.onProbesMayHaveChanged(watcherLink.probesMayHaveChanged);
   const { requestShutdown, requestRestart } = createLifecycle({
@@ -984,12 +949,12 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     },
     spawn: (file, args, spawnOptions) => spawn(file, args, {
       ...spawnOptions,
-      env: { ...(spawnOptions.env ?? process.env), [HANDOFF_FROM_PID_ENV]: String(process.pid) },
+      env: { ...withBootNodeOptions(spawnOptions.env ?? process.env), [HANDOFF_FROM_PID_ENV]: String(process.pid) },
     }),
     beforeHandOff: updateApply.handOffStagedUpdate,
   });
 
-  ({ removeExitedSession, raceLauncher } = createBackendControl({
+  ({ removeExitedSession } = createBackendControl({
     onControlConnection,
     sessions,
     agentSessions,
@@ -999,7 +964,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       cancelForOperator: async (sessionId, wakeId) => agentApi ? agentApi.sessionWakes.cancelForOperator(sessionId, wakeId) : 'Wakes are not available yet',
       scheduleAtLimitReset: async (session, fireAt, text) => agentApi ? agentApi.sessionWakes.scheduleAtLimitReset(session, fireAt, text) : 'Wakes are not available yet',
     },
-    githubAppGrants,
     githubUserCredential: () => githubUserCredentialOfLink(),
     config,
     configStore,
@@ -1011,6 +975,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     controlReplayLog,
     agentAccounts,
     remoteSetup,
+    mintPhonePairingLink: remoteAuth.mintPhonePairingLink,
     telegramDelivery: notifications.telegramDelivery,
     webPush,
     phoneAlerts,
@@ -1035,7 +1000,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     },
     laneAssembly,
     posthog,
-    teamReview,
     myPrs,
     usage,
     readTracePage: traceWiring?.readTracePage ?? null,
@@ -1048,7 +1012,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     hostReady,
     whiteboards,
     reviews,
-    changeMaps,
     verification,
     sessionReview: laneAssembly.sessionReview,
     serverBuild: () => serverBuild,
@@ -1066,17 +1029,15 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   broadcastSettings = () => broadcastControl?.({ type: 'settings-updated', settings: buildSettingsPayload({ configStore, telegramDelivery: notifications.telegramDelivery.status(), pushFailure: notifications.webPush.lastFailure() }) });
   const agentModelCatalog = startLiveSettingsSources({ onChange: () => broadcastSettings?.(), log: console });
-  const stopFollowingTeamReviewEnvironment = onTeamReviewEnvironmentChanged(() => broadcastSettings?.());
   const stopConfigFileWatch = configStore.watchForChanges((newConfig) => {
     applyConfigReload(newConfig);
     broadcastSettings?.();
     broadcastControl?.(secretsBroker.approvalsMessage());
     secretsBroker.refreshCards();
-  }, { reloadDebounceMs: options.configReloadDebounceMs });
+  });
   stopConfigWatch = () => {
     stopConfigFileWatch();
     agentModelCatalog.stop();
-    stopFollowingTeamReviewEnvironment();
   };
   updateCheck.start();
   void removeRetiredCheckCache();
@@ -1112,14 +1073,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
         remoteHttpServer.on('request', (request, response) => {
           if (request.url?.split('?')[0] === NUDGES_PATH) {
             watcherLink.answerNudgeRequest(request, response);
-            return;
-          }
-          if (request.url?.split('?')[0] === DEVICE_PAIRING_PATH) {
-            watcherLink.answerDevicePairingRequest(request, response, remoteAuth.devicePairingFor);
-            return;
-          }
-          if (request.url?.split('?')[0] === OWNER_LINK_PATH) {
-            watcherLink.answerOwnerLinkRequest(request, response, (workosUserId) => telemetry.linkOwner(workosUserId));
             return;
           }
           app(request, response);

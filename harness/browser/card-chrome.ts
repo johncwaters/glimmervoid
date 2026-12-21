@@ -91,25 +91,62 @@ async function verifyUnknownOutcomeStandsAlone(faults: ControlFaultController, d
   await dialog.locator('.dialog-error', { hasText: UNKNOWN_OUTCOME_PATTERN }).waitFor({ timeout: CHROME_TIMEOUT_MS });
 }
 
+function accountRowsOf(page: Page): Promise<{ label: string; isChecked: boolean }[]> {
+  return page.locator('.session-menu [data-action="session-use-account"]').evaluateAll((rows) => rows.map((row) => ({ label: row.textContent?.trim() ?? '', isChecked: row.getAttribute('role') === 'menuitemradio' && row.getAttribute('aria-checked') === 'true' })));
+}
+
+async function chooseAccountRow(page: Page, label: string): Promise<void> {
+  await pressSessionMenuTrigger(page);
+  await page.locator('.session-menu [data-action="session-use-account"]', { hasText: label }).click();
+  await assertSessionMenuGone(page, `choosing ${label}`);
+}
+
 async function verifySwitchAccount({ page, faults, sessionId, shotPrefix }: CardChromeOptions): Promise<void> {
-  await callOnCard(page, sessionId, MODULE_URLS.account, 'openSwitchAccountDialog');
-  const dialog = page.locator('.dialog', { has: page.locator('.dialog-title', { hasText: 'Switch account' }) });
-  await dialog.waitFor({ timeout: CHROME_TIMEOUT_MS });
-  assert.equal(await focusedText(page), 'Cancel', 'the account dialog opens on Cancel');
-  await page.screenshot({ path: `${shotPrefix}--switch-account.png` });
-  await dialog.getByText('Spare (signed out)').click();
-  faults.stubRequestReply('switch-session-account', (_frame, nextSeq) => ({ reply: { type: 'switch-session-account-result', id: sessionId, ok: false, error: REFUSAL_TEXT, needsSignIn: true, appliedSeq: nextSeq } }));
-  await dialog.getByRole('button', { name: 'Switch', exact: true }).focus();
-  await page.keyboard.press('Enter');
-  await dialog.locator('.dialog-error', { hasText: REFUSAL_TEXT }).waitFor({ timeout: CHROME_TIMEOUT_MS });
-  await page.waitForTimeout(SETTLE_MS);
-  assert.ok(!(await focusedText(page)).startsWith('outside'), 'a refused account switch keeps focus in the dialog');
-  assert.ok(await dialog.getByRole('button', { name: 'Sign in' }).isVisible(), 'a signed-out account offers Sign in');
-  assert.ok(await dialog.getByRole('radio', { name: 'Spare (signed out)' }).isChecked(), 'the picked account stays picked after the refusal');
-  await page.screenshot({ path: `${shotPrefix}--switch-account-refused.png` });
-  await verifyUnknownOutcomeStandsAlone(faults, dialog, 'switch-session-account');
+  assert.equal(await page.locator('.session-account, .session-account-switch').count(), 0, 'no header carries the account');
+  const startingState = await page.evaluate(async ({ url, id }) => {
+    const { sessionUIs } = await import(url) as { sessionUIs: Map<string, { currentState?: string }> };
+    return sessionUIs.get(id)?.currentState ?? '';
+  }, { url: MODULE_URLS.registry, id: sessionId });
+  await changeMenuCard(page, sessionId, { state: 'IDLE' });
+  await pressSessionMenuTrigger(page);
+  assert.deepEqual(await accountRowsOf(page), [
+    { label: 'Use This machine', isChecked: true },
+    { label: 'Use Team', isChecked: false },
+    { label: 'Use Spare (signed out)', isChecked: false },
+  ], 'the menu lists every account and checks the current one');
+  await page.screenshot({ path: `${shotPrefix}--account-rows.png` });
   await page.keyboard.press('Escape');
-  await dialog.waitFor({ state: 'detached', timeout: CHROME_TIMEOUT_MS });
+  await assertSessionMenuGone(page, 'Escape over the account rows');
+  const sentAccountIds: unknown[] = [];
+  faults.stubRequestReply('switch-session-account', (frame, nextSeq) => {
+    sentAccountIds.push((frame as { accountId?: unknown }).accountId);
+    return { reply: { type: 'switch-session-account-result', id: sessionId, ok: false, error: REFUSAL_TEXT, appliedSeq: nextSeq } };
+  });
+  await chooseAccountRow(page, 'Use Team');
+  await page.locator('#header-error-notice', { hasText: REFUSAL_TEXT }).waitFor({ timeout: CHROME_TIMEOUT_MS });
+  assert.deepEqual(sentAccountIds, ['team'], 'an idle session switches on one tap, with no dialog');
+  assert.equal(await page.locator('.dialog').count(), 0, 'an idle switch opens no dialog');
+  const confirm = page.locator('.dialog', { has: page.locator('.dialog-title', { hasText: 'Switch account' }) });
+  for (const midTurnState of ['RUNNING', 'WAITING']) {
+    await changeMenuCard(page, sessionId, { state: midTurnState });
+    await chooseAccountRow(page, 'Use Team');
+    await confirm.waitFor({ timeout: CHROME_TIMEOUT_MS });
+    assert.deepEqual(sentAccountIds, ['team'], `a ${midTurnState} session waits for the confirm`);
+    await page.screenshot({ path: `${shotPrefix}--switch-account-confirm-${midTurnState}.png` });
+    await page.keyboard.press('Escape');
+    await confirm.waitFor({ state: 'detached', timeout: CHROME_TIMEOUT_MS });
+  }
+  await changeMenuCard(page, sessionId, { state: 'IDLE' });
+  await chooseAccountRow(page, 'Use Spare (signed out)');
+  await page.waitForTimeout(SETTLE_MS);
+  assert.deepEqual(sentAccountIds, ['team'], 'a signed-out account opens its sign-in instead of switching');
+  const signIn = page.locator('.dialog');
+  await signIn.waitFor({ timeout: CHROME_TIMEOUT_MS });
+  await page.screenshot({ path: `${shotPrefix}--account-sign-in.png` });
+  await page.keyboard.press('Escape');
+  await signIn.waitFor({ state: 'detached', timeout: CHROME_TIMEOUT_MS });
+  faults.clearStubbedReplies();
+  await changeMenuCard(page, sessionId, { state: startingState });
 }
 
 async function verifySwitchModel({ page, faults, sessionId, shotPrefix }: CardChromeOptions): Promise<void> {
@@ -657,7 +694,7 @@ async function verifyPhoneBarKeepsHeight(page: Page, sessionId: string, shotPref
   if (startingThemeId !== null) await saveTheme(page, startingThemeId);
 }
 
-function readPhoneBar(page: Page): Promise<{ accountWords: string; accountWidth: number; isSwitchShown: boolean; isNameWhole: boolean; nameWidth: number; nameLeft: number; nameTop: number; barHeight: number }> {
+function readPhoneBar(page: Page): Promise<{ isNameWhole: boolean; nameWidth: number; nameLeft: number; nameTop: number; barHeight: number }> {
   return page.evaluate((nameSelector) => {
     const find = (selector: string): HTMLElement => {
       const found = document.querySelector<HTMLElement>(selector);
@@ -665,12 +702,8 @@ function readPhoneBar(page: Page): Promise<{ accountWords: string; accountWidth:
       return found;
     };
     const name = find(nameSelector);
-    const account = find('.phone-terminal-badge .session-account');
     const nameBox = name.getBoundingClientRect();
     return {
-      accountWords: account.hidden ? '' : account.textContent ?? '',
-      accountWidth: account.getBoundingClientRect().width,
-      isSwitchShown: find('.phone-terminal-badge .session-account-switch').checkVisibility(),
       isNameWhole: name.scrollWidth <= name.clientWidth,
       nameWidth: nameBox.width,
       nameLeft: nameBox.left,
@@ -687,8 +720,6 @@ async function verifyWakeChip({ page, sessionId, shotPrefix }: CardChromeOptions
   const barBeforeChip = isPhone ? await readPhoneBar(page) : null;
   if (barBeforeChip) {
     await page.screenshot({ path: `${shotPrefix}--no-wake-chip.png` });
-    assert.equal(barBeforeChip.accountWords, 'This machine', 'the phone bar keeps the account words for assistive tech');
-    assert.ok(barBeforeChip.accountWidth <= 1 && !barBeforeChip.isSwitchShown, `the account gives its room to the name (${JSON.stringify(barBeforeChip)})`);
     assert.ok(barBeforeChip.isNameWhole, `the phone bar shows the whole name with no wake set (${JSON.stringify(barBeforeChip)})`);
   }
   const nextFireAt = await page.evaluate(() => new Date().setHours(23, 59, 0, 0));
@@ -845,7 +876,7 @@ async function verifyMenuItems({ page, sessionId }: CardChromeOptions): Promise<
   }, { url: MODULE_URLS.registry, id: sessionId });
   const restore = { ...live, isEphemeral: false, isWorkspace: false };
   const rows = [
-    { name: 'idle agent', change: { state: 'IDLE' }, shown: ['session-pull-requests', 'session-switch-account', 'session-change-model', 'session-snooze', 'session-restart', 'session-remove'], absent: ['session-workspace-repos', 'session-wakes'] },
+    { name: 'idle agent', change: { state: 'IDLE' }, shown: ['session-pull-requests', 'session-use-account', 'session-change-model', 'session-snooze', 'session-restart', 'session-remove'], absent: ['session-workspace-repos', 'session-wakes'] },
     { name: 'workspace', change: { isWorkspace: true }, shown: ['session-workspace-repos'], absent: [] },
     { name: 'ephemeral', change: { isEphemeral: true }, shown: ['session-restart'], absent: ['session-snooze'] },
     { name: 'dormant', change: { state: 'DORMANT' }, shown: ['session-restart'], absent: ['session-snooze'] },
@@ -893,7 +924,6 @@ async function verifyMenuPushes({ page, faults, sessionId }: CardChromeOptions):
 async function verifyMenuDialogs({ page, sessionId }: CardChromeOptions): Promise<void> {
   const dialogs = [
     { action: 'session-pull-requests', title: 'Pull requests' },
-    { action: 'session-switch-account', title: 'Switch account' },
     { action: 'session-change-model', title: 'Change model' },
     { action: 'session-restart', title: 'Restart' },
   ];

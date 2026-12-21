@@ -1,5 +1,6 @@
 import type { GitIsolationOptions } from '../server/git/core/git-invocation-core.ts';
 import { errorMessage } from "../shared/text.ts";
+import { isPathInside } from "../shared/paths.ts";
 import { createCompactionTracking, observeCompaction, finishCompaction, isCompactionEndingSignal, suppressCompactionSignal, mapCompactionActivityEvent, isIdleCompactionActivity } from "./core/compaction-core.ts";
 import { isCompactionRestoreEvent } from "../shared/compaction-restore-events.ts";
 import type { CompactionTracking } from "./core/compaction-core.ts";
@@ -48,16 +49,15 @@ import { createStatusSource } from "../detection/status-source.ts";
 import type { MetaStatusSignal, ResolvedStatusSignal } from "../detection/status-source.ts";
 import type { HookSignal } from "../detection/hook-source.ts";
 import type { ResolvedCommand } from "./core/spawn-command.ts";
-import { DEFAULT_AGENT_ID, resolveAdapter, commandFor } from "./adapters/index.ts";
+import { DEFAULT_AGENT_ID, resolveAdapter, commandFor, reportedSessionIdOf } from "./adapters/index.ts";
 import type { AgentDoneLine, AttentionOwner, ChatOutboxEntry, ChatOutboxOrigin, ConversationAnswers, ConversationApproval, PermissionDecision, SnoozeCause, UnseenOutcome, UsageLimit } from "../shared/contracts/session.ts";
 import type { ClaudeHookReply, QuestionHoldReply } from "./core/claude-approval-core.ts";
-import type { AgentAdapter, AgentCapabilities, ScratchAgentHome } from "./adapters/index.ts";
+import type { AgentAdapter, AgentCapabilities } from "./adapters/index.ts";
 
 import {
   TRANSITIONS,
   GUARDS,
   ENTRY_HOOKS,
-  EXIT_HOOKS,
   UNSEEN_OUTCOME_ON_ENTRY, createStateClock, createTransitionQueue, nextStateClock, type StateClock,
 } from "./core/state-machine.ts";
 import { mapSignalToEvent } from "./core/status-mapper.ts";
@@ -69,7 +69,6 @@ import { decideTeardown, NO_TEARDOWN } from "./core/session-teardown.ts";
 import type { Teardown, TeardownAction } from "./core/session-teardown.ts";
 import type { ExitSignal } from "./core/exit-transition.ts";
 import * as agentTracker from "./core/agent-tracker.ts";
-import type { ExpiredOpenWork } from "./core/agent-tracker.ts";
 import { DEFAULT_GATE_RELEASE_SETTLE_MS } from "./core/gate-release.ts";
 import { isConversationReplacedAtStartup, shouldAdoptReportedResumeId, RESUME_ID_RE } from "./core/auto-resume.ts";
 import { projectSessionSnapshots } from "./core/snapshot-projection.ts";
@@ -82,7 +81,6 @@ import type { ChatOutbox } from "./chat-outbox.ts";
 import type { ScreenSnapshot } from "./session-output.ts";
 import type { ScreenKeeperFactory } from "./screen-keeper.ts";
 import { createSessionHookLifecycle } from "./session-hook-lifecycle.ts";
-import { folderTrustRoot } from "./core/copilot-trust-core.ts";
 import type { HookRouterPort } from "./session-hook-lifecycle.ts";
 import { createSessionWorktreeLifecycle, holdAllWorktreeReaders } from "./session-worktree-lifecycle.ts";
 import type { SeedDependencies } from "../server/git/dependency-clone.ts";
@@ -95,7 +93,6 @@ import { createSessionLaunch } from "./session-launch.ts";
 import type { HostSigningKeys, PrepareSandbox, SandboxLaunchFacts, SessionLaunch } from "./session-launch.ts";
 import { createSessionProcessReaper } from "./session-process-reaper.ts";
 import type { KillProc, SessionProcessReaper, SignalProc } from "./session-process-reaper.ts";
-import type { HookPayload } from "../shared/contracts/index.ts";
 import { REBASELINE_EVENT, type RebaselineSignal, SUBAGENT_SIGNAL_EVENT, type SubagentSignal } from "../shared/contracts/trace.ts";
 import { launchArgsFor } from "../shared/agent-models-core.ts";
 import type { PackAgentLaunch } from "./core/pack-session-core.ts";
@@ -166,7 +163,6 @@ interface SessionOptions {
   getUserHooks?: (() => UserHook[]) | null;
   getTerminalColors?: (() => TerminalColors) | null;
   extraUserHooks?: UserHook[];
-  scratchAgentHome?: ScratchAgentHome | null;
   isCleanHome?: boolean;
   requiresHooks?: boolean;
   packMcpServers?: ((agentId: string, cwd: string) => Promise<PackMcpLaunchHold>) | null;
@@ -179,14 +175,12 @@ interface SessionOptions {
   gitWorkspace?: GitWorkspace | null;
   requireWorktree?: boolean;
   integrationBranch?: string | null;
-  startSha?: string | null;
   autoRebase?: boolean;
   worktreeRoot?: string | null;
   worktreeShare?: string[] | null;
   workspaceRepos?: string[];
   seedDependencies?: SeedDependencies | null;
   agentDepth?: number;
-  raceId?: string | null;
   parent?: ParentLink | null;
   commitSigningProgram?: string | (() => string | null) | null;
   ensureGhShim?: (() => string | null) | null;
@@ -285,7 +279,6 @@ class Session extends EventEmitter {
   _hooks: ReturnType<typeof createSessionHookLifecycle>;
   _agentDepth: number;
   readonly parent: ParentLink | null;
-  readonly doneMeans: readonly string[];
   agentDoneLines: readonly AgentDoneLine[];
   readonly attentionOwner: AttentionOwner;
   _agentToken: string | null;
@@ -374,7 +367,6 @@ class Session extends EventEmitter {
     getUserHooks = null,
     getTerminalColors = null,
     extraUserHooks = [],
-    scratchAgentHome = null,
     isCleanHome,
     requiresHooks,
     packMcpServers = null,
@@ -393,7 +385,6 @@ class Session extends EventEmitter {
 
     gitWorkspace = null,
     integrationBranch = null,
-    startSha = null,
 
     autoRebase,
 
@@ -403,7 +394,6 @@ class Session extends EventEmitter {
     seedDependencies = null,
 
     agentDepth = 0,
-    raceId = null,
     parent = null,
     commitSigningProgram = null,
     ensureGhShim = null,
@@ -418,9 +408,8 @@ class Session extends EventEmitter {
     const hasBackgroundAgentDetection = detectBackgroundAgents ?? true;
     this.id = id;
     this.parent = parent;
-    this.doneMeans = doneMeans;
     this.agentDoneLines = agentDoneLines.map((line) => ({ ...line }));
-    this.attentionOwner = attentionOwnerOf(ownerIdOf(parent), raceId);
+    this.attentionOwner = attentionOwnerOf(ownerIdOf(parent));
     this.name = name;
     const resolvedAdapter = adapter || resolveAdapter(agent, { label: `session:${name}` });
     if (!resolvedAdapter) throw new TypeError("default agent adapter is unavailable");
@@ -593,7 +582,6 @@ class Session extends EventEmitter {
       planLimits: this._planLimits,
       getUserHooks,
       extraUserHooks,
-      scratchAgentHome,
       isCleanHome,
       isOsSandboxed: prepareSandbox !== null,
       packSkillDirs: () => this._launch.packLaunch?.namedSkillDirs ?? [],
@@ -602,7 +590,7 @@ class Session extends EventEmitter {
       requiresHooks: requiresHooks === true && hookRouter !== null,
       bypassHookTrust: this.bypassHookTrust,
       effectiveCwd: () => this.effectiveCwd(),
-      folderTrustRoot: () => folderTrustRoot(this.effectiveCwd(), worktreeRoot),
+      folderTrustRoot: () => (worktreeRoot && isPathInside(worktreeRoot, this.effectiveCwd()) ? worktreeRoot : this.effectiveCwd()),
       packMcpServers: () => this._launch.packMcpServers,
       sharedPackMcpServers: () => this._launch.sharedPackMcpServers,
       agentEnv: () => this._launch.buildEnv(),
@@ -673,7 +661,6 @@ class Session extends EventEmitter {
       id: this.id,
       projectPath: this.path,
       integrationBranch,
-      startSha,
       gitWorkspace,
       autoRebase: autoRebase ?? true,
       worktreeRoot,
@@ -972,8 +959,7 @@ class Session extends EventEmitter {
 
     if (raw?.payload) {
       this._captureClaudeSessionId(
-        this._reportedSessionIdOf(raw.payload), raw.payload.source, raw.payload.transcript_path, raw.signal, raw.confidence);
-      this._taskTitle.noteHookPayload(raw.payload, path.basename(this.effectiveCwd()));
+        reportedSessionIdOf(this._adapter, raw.payload), raw.payload.source, raw.payload.transcript_path, raw.signal, raw.confidence);
     }
 
     const hookEvent = String(raw.event || "").toLowerCase();
@@ -1033,13 +1019,9 @@ class Session extends EventEmitter {
     this._statusSource.ingest(raw);
   }
 
-  _reportedSessionIdOf(payload: HookPayload): unknown {
-    return typeof this._adapter.sessionIdOf === "function" ? this._adapter.sessionIdOf(payload) : payload?.session_id;
-  }
-
   _isConversationReplacedAtStartup(raw: HookSignal): boolean {
     if (raw?.signal !== "session-start" || !raw.payload) return false;
-    const reportedId = this._reportedSessionIdOf(raw.payload);
+    const reportedId = reportedSessionIdOf(this._adapter, raw.payload);
     if (typeof reportedId !== "string") return false;
     return isConversationReplacedAtStartup({ hasPromptSinceSpawn: this._promptPhase === "prompted", currentResumeSessionId: this._resumeSessionId, reportedId, sessionStartSource: raw.payload.source });
   }
@@ -1320,10 +1302,6 @@ class Session extends EventEmitter {
     return this.backgroundTracking.hasBackgroundWork();
   }
 
-  get expiredOpenWork(): ExpiredOpenWork {
-    return this.backgroundTracking.expiredOpenWork();
-  }
-
   get agentToken(): string | null {
     return this._agentToken;
   }
@@ -1504,7 +1482,6 @@ class Session extends EventEmitter {
   get hasOwnWorktree(): boolean { return this.worktreeLifecycle.hasOwnWorktree(); }
 
   effectiveCwd(): string { return this.worktreeLifecycle.effectiveCwd(); }
-  get workingDirectory(): string { return this.effectiveCwd(); }
 
   _provisionWorktree({ fresh = false }: { fresh?: boolean } = {}) { return this.worktreeLifecycle.provision({ fresh }); }
 
@@ -1587,7 +1564,6 @@ class Session extends EventEmitter {
       taskTitle: this.taskTitle,
       taskTitleIsCustom: this.taskTitleIsCustom,
       path: this.path,
-      workingDirectory: this.effectiveCwd(),
       agent: this.agentId,
       hasTerminal: this._driver.hasTerminal,
       state: this.state,
@@ -1606,9 +1582,7 @@ class Session extends EventEmitter {
       usageLimit: this._usageLimit,
       attentionNotes: this.attentionNotes,
       planGate: this.planGate,
-      conversationApproval: this._conversationApproval,
       terminalPrompt: this.terminalPrompt.current(),
-      chatOutbox: this._chatOutbox.entries(),
       mergeStatus: this.mergeStatus,
       mergeReason: this.mergeReason,
       worktreeNotice: this.worktreeNotice,
@@ -1620,8 +1594,6 @@ class Session extends EventEmitter {
       agentSetup: this._agentSetup,
       effectiveBase: this.worktreeLifecycle.snapshot().effectiveBase,
       linkedPrs: this.linkedPrs,
-      doneMeans: this.doneMeans,
-      agentDoneLines: this.agentDoneLines,
       auditLog: this.auditLog,
       detection: {
         ...this.getDetectionStats(),
@@ -1665,11 +1637,6 @@ class Session extends EventEmitter {
       return true;
     }
 
-    const exitHook = EXIT_HOOKS[from];
-    if (exitHook) {
-      exitHook(this);
-    }
-
     if (from === STATES.WAITING) {
       this._setPendingPromptKind(null);
     }
@@ -1690,6 +1657,7 @@ class Session extends EventEmitter {
     }
 
     if (to === STATES.IDLE || to === STATES.COMPLETE) {
+      this._hooks.endConversationTurn();
       this._titleSource.resyncWorkingLatch();
       void this._taskTitle.refreshFromTranscript();
     }
@@ -2094,6 +2062,7 @@ class Session extends EventEmitter {
 
   noteUsageLimit(usageLimit: UsageLimit): void {
     if (usageLimit.resetsAtMs <= clock.nowMs()) return;
+    this._hooks.endConversationTurn();
     this._setUsageLimit(usageLimit);
   }
 

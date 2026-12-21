@@ -24,17 +24,15 @@ export function isWithinHibernationGrace({
   stateSinceMs,
   lastViewerLeftAtMs,
   nowMs,
-  graceMs = HIBERNATION_GRACE_MS,
 }: {
   stateSinceMs: number;
   lastViewerLeftAtMs: number | null | undefined;
   nowMs: number;
-  graceMs?: number;
 }): boolean {
   const hasViewerLeft = lastViewerLeftAtMs != null && Number.isFinite(lastViewerLeftAtMs);
   const latestActivityAtMs = hasViewerLeft ? Math.max(stateSinceMs, lastViewerLeftAtMs) : stateSinceMs;
   if (!Number.isFinite(latestActivityAtMs)) return false;
-  return nowMs - latestActivityAtMs < graceMs;
+  return nowMs - latestActivityAtMs < HIBERNATION_GRACE_MS;
 }
 
 type ResourceTier = 'compact' | 'standard' | 'workstation';

@@ -10,6 +10,7 @@ import headless from '@xterm/headless';
 import type { Terminal as HeadlessTerminal } from '@xterm/headless';
 
 import { createBackend } from '../server/backend/backend.ts';
+import { isSameMachineViewer } from '../server/core/upgrade-route.ts';
 import { PtySizeFrame } from '../shared/contracts/data-messages.ts';
 import { SCREEN_KEEPER_ATTACH_SCROLLBACK, SCREEN_KEEPER_SCROLLBACK, SCREEN_RESET } from '../session/core/screen-keeper-core.ts';
 import type { Session } from '../session/sessions.ts';
@@ -202,6 +203,18 @@ test('a socket attaching under continuous output ends up on the live screen, byt
   await closeSocket(viewer.ws);
   reference.dispose();
   replay.dispose();
+});
+
+test('a same-machine viewer attaches without compression, while forwarded, LAN and remote-listener viewers keep it', async () => {
+  attachFakePty();
+  const viewer = await openDataRecordingSocket(ctx().client, `/terminals/${SESSION_ID}?history=screen`);
+  assert.equal(viewer.ws.extensions, '', 'a loopback viewer negotiated no extension');
+  await closeSocket(viewer.ws);
+
+  assert.equal(isSameMachineViewer({ trust: 'local', peerAddress: '127.0.0.1', hostHeader: 'box.example.com' }), false, 'forwarded with a public Host');
+  assert.equal(isSameMachineViewer({ trust: 'local', peerAddress: '192.168.1.20', hostHeader: '127.0.0.1:3000' }), false, 'a LAN peer');
+  assert.equal(isSameMachineViewer({ trust: 'remote', peerAddress: '::ffff:127.0.0.1', hostHeader: 'localhost:3000' }), false, 'the remote listener');
+  assert.equal(isSameMachineViewer({ trust: 'local', peerAddress: '127.0.0.1', hostHeader: undefined }), false, 'no Host header');
 });
 
 test('a second socket attaching to the same session lands on the same screen', async () => {

@@ -54,6 +54,11 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$"
           }
+        },
+        "glimmervoid": {
+          "description": "The oldest Glimmervoid release this pack works on. Releases after 0.72.3 read it before anything else in pack.json, keep the pack off and name this version; 0.72.3 and older refuse the manifest. Set it when the pack uses a field a release added",
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$"
         }
       },
       "additionalProperties": false
@@ -597,7 +602,7 @@
               },
               "acts": {
                 "default": [],
-                "description": "What this panel may do as the operator, without asking again: reviews lets it post, discard or requeue team reviews and resolve their threads, open an agent session on a pull request, merge your pull requests, turn merge when ready on or off, turn keep mergeable on or off, dismiss review items, hand them to a session or run their actions, reopen handled review items, save rules to your config, approve PR flow commands, run PR actions; sessions lets it start an agent session with any prompt in any project, and type text into any live session on this machine, using the pack sessions settings; engine lets it send its clicks to the pack engine; the operator sees it before approving",
+                "description": "What this panel may do as the operator, without asking again: reviews lets it merge your pull requests, turn merge when ready on or off, turn keep mergeable on or off, dismiss review items, hand them to a session or run their actions, reopen handled review items, save rules to your config, approve PR flow commands, run PR actions; sessions lets it start an agent session with any prompt in any project, and type text into any live session on this machine, using the pack sessions settings; engine lets it send its clicks to the pack engine; the operator sees it before approving",
                 "type": "array",
                 "items": {
                   "type": "string",
@@ -648,12 +653,9 @@
             "enum": [
               "claude-code",
               "codex",
-              "kimi",
-              "opencode",
-              "pi",
               "antigravity"
             ],
-            "description": "The agent the session runs"
+            "description": "The agent the session runs. Releases up to 0.73.1 also took kimi, opencode and pi, which later releases refuse, skipping the whole launchers section"
           },
           "model": {
             "description": "The model passed to the agent, as its own --model flag takes it; absent uses the agent default",
@@ -741,7 +743,7 @@
         },
         "skills": {
           "default": [],
-          "description": "Skill folders in the pack, each holding a SKILL.md; every session gets them, as /<pack>:<folder name> on Claude Code and <pack>-<folder name> on Codex and Kimi Code",
+          "description": "Skill folders in the pack, each holding a SKILL.md; every session gets them, as /<pack>:<folder name> on Claude Code and <pack>-<folder name> on Codex",
           "maxItems": 32,
           "type": "array",
           "items": {
@@ -751,6 +753,59 @@
         }
       },
       "additionalProperties": false
+    },
+    "agentClis": {
+      "description": "Agent CLIs this pack adds to the add-session picker once the operator approves it. Each runs in a terminal, and Glimmervoid reads its state from the terminal title alone: no hooks, resume, usage or model picker. A running session keeps its agent until it ends. Glimmervoid releases after 0.73.0 read it; older ones refuse a manifest that sets it",
+      "minItems": 1,
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$",
+            "description": "The agent id sessions and pickers use; an id a built-in agent holds is ignored"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "The agent name shown in the add-session picker"
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The agent CLI, a bare command found on PATH or an absolute path"
+          },
+          "args": {
+            "default": [],
+            "description": "Arguments passed before the first prompt, which goes last",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "idleTitle": {
+            "description": "The terminal title the CLI shows while it waits for input",
+            "type": "string"
+          },
+          "busyTitle": {
+            "description": "The terminal title the CLI shows while it works",
+            "type": "string"
+          },
+          "homeEnvName": {
+            "description": "The environment variable that points the CLI at a login folder, so it can run under an agent account",
+            "type": "string",
+            "pattern": "^[A-Z_][A-Z0-9_]*$"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "command"
+        ]
+      }
     },
     "mcp": {
       "description": "MCP servers every session gets once the pack is approved. Glimmervoid releases after 0.62.8 read it; older ones refuse a manifest that sets it",
@@ -778,7 +833,7 @@
                 "description": "The streamable HTTP MCP endpoint; with no secret the agent signs in through its own MCP OAuth login"
               },
               "secret": {
-                "description": "A bearer token sent to this server: glimmervoid reads the name from the vault at session start once the operator allows it for the project, and passes it by environment variable, never argv; while it is denied or cannot be read, a Gemini CLI or Kimi Code session fails its sign-in and any other session leaves the server out",
+                "description": "A bearer token sent to this server: glimmervoid reads the name from the vault at session start once the operator allows it for the project, and passes it by environment variable, never argv; while it is denied or cannot be read, a session leaves the server out",
                 "type": "string",
                 "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
               }
@@ -798,7 +853,7 @@
       "additionalProperties": false
     },
     "hooks": {
-      "description": "Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, kimi, antigravity, opencode, pi; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it",
+      "description": "Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, antigravity; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it",
       "minItems": 1,
       "maxItems": 16,
       "type": "array",
@@ -819,7 +874,7 @@
           "event": {
             "type": "string",
             "const": "beforeTool",
-            "description": "beforeTool runs the hook before each tool call of a kind it watches, on claude, codex, kimi, antigravity, opencode, pi"
+            "description": "beforeTool runs the hook before each tool call of a kind it watches, on claude, codex, antigravity"
           },
           "tools": {
             "default": [
@@ -848,7 +903,7 @@
               "minLength": 1,
               "maxLength": 1000
             },
-            "description": "The program and its arguments, run without a shell in the session folder; an argument after the program may hold {packDir}, the folder of the approved pack copy the session reads, whose files are not executable. It reads one JSON object on stdin: {\"version\":1,\"event\":\"beforeTool\",\"agent\":\"claude|codex|kimi|antigravity|opencode|pi\",\"sessionId\",\"cwd\",\"tool\":{\"kind\":\"edit|shell|other\",\"name\",\"command\",\"filePaths\",\"input\"}}. Exit 2 blocks the tool call, and the agent reads stderr as the reason; any other exit, a crash or a timeout lets the call run"
+            "description": "The program and its arguments, run without a shell in the session folder; an argument after the program may hold {packDir}, the folder of the approved pack copy the session reads, whose files are not executable. It reads one JSON object on stdin: {\"version\":1,\"event\":\"beforeTool\",\"agent\":\"claude|codex|antigravity\",\"sessionId\",\"cwd\",\"tool\":{\"kind\":\"edit|shell|other\",\"name\",\"command\",\"filePaths\",\"input\"}}. Exit 2 blocks the tool call, and the agent reads stderr as the reason; any other exit, a crash or a timeout lets the call run"
           },
           "timeoutSeconds": {
             "default": 10,

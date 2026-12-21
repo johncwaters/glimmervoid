@@ -23,6 +23,7 @@ type NoticeProps = {
   meta?: string;
   reported?: NoticeReported;
   onShown?: (payload: NoticeShownPayload) => void;
+  ref?: (element: HTMLDivElement) => void;
 };
 
 function hasRenderableActions(actions: unknown): boolean {
@@ -70,6 +71,7 @@ export function Notice(props: NoticeProps): JSX.Element {
 
   return (
     <div
+      ref={(element) => props.ref?.(element)}
       class={descriptor().className}
       id={descriptor().id}
       role={descriptor().role}

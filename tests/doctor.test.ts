@@ -14,19 +14,16 @@ test('doctor reports every builtin agent and a loading node-pty', () => {
     const stdout = execFileSync(process.execPath, ['bin/glimmervoid.ts', 'doctor'], {
       cwd: ROOT,
       encoding: 'utf8',
-      env: { ...process.env, HOME: npmPrefix, USERPROFILE: npmPrefix, GLIMMERVOID_HOME: npmPrefix, KIMI_CODE_HOME: '', npm_config_prefix: npmPrefix },
+      env: { ...process.env, HOME: npmPrefix, USERPROFILE: npmPrefix, GLIMMERVOID_HOME: npmPrefix, npm_config_prefix: npmPrefix },
     });
     assert.match(stdout, /claude-code \(Claude Code\)/);
     assert.match(stdout, /codex \(Codex CLI\)/);
-    assert.match(stdout, /grok \(Grok Build\)/);
-    assert.match(stdout, /kimi \(Kimi Code\)/);
-    assert.match(stdout, /kimi home\s+ready: .*agent-homes.kimi \(real /);
+    assert.match(stdout, /antigravity \(Antigravity CLI\)/);
     assert.match(stdout, /glimmervoid-relay\s+not used: relays run through node/);
     assert.match(stdout, /Sane YOLO/);
     const pinnedSafetyNetVersion = String(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).dependencies['cc-safety-net']);
     assert.match(stdout, new RegExp(`cc-safety-net version\\s+${pinnedSafetyNetVersion.replaceAll('.', '\\.')}\\s`));
     assert.match(stdout, /inactive unless Codex trusts/);
-    assert.match(stdout, /inactive; run glimmervoid agent setup grok/);
     assert.match(stdout, /node-pty\s+loads OK/);
     assert.doesNotMatch(stdout, /NOT on your PATH/);
     assert.doesNotMatch(stdout, /(npm|pnpm) global bin/);

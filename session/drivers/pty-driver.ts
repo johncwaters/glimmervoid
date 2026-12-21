@@ -6,9 +6,11 @@ import { assertLaunchable } from "../../server/child-process-safe.ts";
 import { requireExecutableSpawnHelper } from "../../server/node-pty-preflight.ts";
 import { requireRelayExecutable } from "../../server/runtime-paths.ts";
 import { cleanHomeArgs } from "../../shared/agent-models-core.ts";
+import { clock } from "../../shared/clock.ts";
 import { STATES } from "../../shared/states.ts";
 import { errorMessage } from "../../shared/text.ts";
 import { unrefTimer } from "../../shared/timer-deps.ts";
+import { describeEarlyExit, EXIT_OUTPUT_READ_CHARS } from "../core/early-exit-core.ts";
 import { NO_INPUT_READY_SCAN, scanInputReady } from "../core/input-ready-core.ts";
 import type { InputReadyCondition } from "../core/input-ready-core.ts";
 import { isBenignPtySocketError, withPtySpawnFailureCode } from "../core/pty-error-core.ts";
@@ -170,7 +172,23 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     lifecycle = "live";
     guardInputSocket();
     guardUnixSocket();
-    spawned.onExit(({ exitCode, signal }) => emit({ kind: "exit", exitCode, signal }));
+    const launchedAtMs = clock.nowMs();
+    spawned.onExit(({ exitCode, signal }) => {
+      logEarlyExit({ exitCode, signal, aliveMs: clock.nowMs() - launchedAtMs, wasStopRequested: lifecycle === "exited" });
+      emit({ kind: "exit", exitCode, signal });
+    });
+  }
+
+  function logEarlyExit({ exitCode, signal, aliveMs, wasStopRequested }: { exitCode: number; signal: number | undefined; aliveMs: number; wasStopRequested: boolean }): void {
+    const earlyExit = describeEarlyExit({
+      agentId: options.startPort.agentId(),
+      aliveMs,
+      exitCode,
+      signal,
+      wasStopRequested,
+      output: output.since(Math.max(0, output.stats().total - EXIT_OUTPUT_READ_CHARS)).data,
+    });
+    if (earlyExit) console.warn(`[session ${options.sessionId}] ${earlyExit}`);
   }
 
   async function startAgent({ isStartSuperseded, resumePrompt, launchArgs }: AgentStart): Promise<void> {
@@ -208,6 +226,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
 
     const { resumeSessionId, launchPrompt } = port.planLaunchPrompt(env, resumePrompt);
     const pathEnvKey = Object.keys(env).find((key) => key.toLowerCase() === "path");
+    const shellPolicyReading = adapter.readShellPolicy ? await adapter.readShellPolicy(port.cwd(), env) : null;
     const agentArgs = adapter.buildArgs({
       dangerouslySkipPermissions: port.dangerouslySkipPermissions(),
       resumeSessionId,
@@ -218,6 +237,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
       injectedEnvKeys: Object.keys(injectedEnv),
       extraArgs: [...port.extraArgs(), ...launchArgs, ...cleanHomeArgs(adapter.id, port.isCleanHome()), ...claudePluginArgs(adapter.id, launcher.packLaunch), ...launcher.osSandboxArgs(port.dangerouslySkipPermissions())],
       initialPrompt: launchPrompt,
+      shellPolicyReading,
     });
 
     if (isStartSuperseded()) {

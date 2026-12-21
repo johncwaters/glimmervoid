@@ -15,7 +15,7 @@ import { normalizeLegacyConfigNumbers } from '../../shared/contracts/config-numb
 import { WorktreeFileSettings } from '../../shared/contracts/browser-config.ts';
 import type { GlimmervoidConfig, ConfigValidation, ConfigFileSave, EnvSecrets } from './config-types.ts';
 import { DEFAULT_CONFIG, DEFAULT_CONFIG_BY_KEY } from './config-defaults.ts';
-import { dropRetiredProjectFlags, dropRetiredSettings, dropRetiredWargamesSeats, dropStudioAndAcpConfig, moveLegacyBranchLinks, moveRenamedKeys, resolveBranchGc } from './config-migrations.ts';
+import { dropRetiredArena, dropRetiredOpenRouterSetup, dropRetiredProjectFlags, dropRetiredSettings, dropRetiredTeamReview, dropRetiredWargamesSeats, dropStudioAndAcpConfig, moveLegacyBranchLinks, nestWorktreeKeys, resolveBranchGc } from './config-migrations.ts';
 import { configSecretsPath, retiredConfigBackupPaths } from '../secrets/core/secret-files-core.ts';
 import { configBackupPathOf } from '../glimmervoid-state.ts';
 import { defaultRepoRootOf } from '../core/repository-source-core.ts';
@@ -120,7 +120,8 @@ function invalidValueFallbackOf(key: string, fallback: unknown): unknown {
 function normalizeConfigFile(candidate: unknown, renamedKeyMessages: string[] = [], retiredWargamesMatchFolders: string[] = []): GlimmervoidConfig {
   if (!isRecord(candidate)) throw new Error('config must be a plain object');
   const draft = normalizeLegacyConfigNumbers(candidate);
-  renamedKeyMessages.push(...moveRenamedKeys(draft));
+  const nestedWorktreeMessage = nestWorktreeKeys(draft);
+  if (nestedWorktreeMessage !== null) renamedKeyMessages.push(nestedWorktreeMessage);
   const retiredMessage = dropRetiredSettings(draft);
   if (retiredMessage !== null) renamedKeyMessages.push(retiredMessage);
   const retiredProjectFlagMessage = dropRetiredProjectFlags(draft);
@@ -131,6 +132,12 @@ function normalizeConfigFile(candidate: unknown, renamedKeyMessages: string[] = 
   if (branchLinkMessage !== null) renamedKeyMessages.push(branchLinkMessage);
   const studioMessage = dropStudioAndAcpConfig(draft);
   if (studioMessage !== null) renamedKeyMessages.push(studioMessage);
+  const teamReviewMessage = dropRetiredTeamReview(draft);
+  if (teamReviewMessage !== null) renamedKeyMessages.push(teamReviewMessage);
+  const openRouterMessage = dropRetiredOpenRouterSetup(draft);
+  if (openRouterMessage !== null) renamedKeyMessages.push(openRouterMessage);
+  const arenaMessage = dropRetiredArena(draft);
+  if (arenaMessage !== null) renamedKeyMessages.push(arenaMessage);
   replaceInvalidWorktreeLeaves(draft);
   for (const [key, fallback] of Object.entries(DEFAULT_CONFIG_BY_KEY)) {
     if (fallback === null || typeof fallback === 'object') continue;
@@ -231,9 +238,11 @@ function loadConfigFile(
 }
 
 const CONFIG_WRITE_LOCK_ATTEMPTS = 10;
+const CONFIG_SAVE_ATTEMPTS = 10;
+const CONFIG_KEPT_CHANGING_WARNING = '[config] config.json kept changing while it was being saved - nothing was written';
 
 function writeMutatedConfigFile(configPath: string, mutatorFn: (config: GlimmervoidConfig) => void): ConfigFileSave {
-  for (;;) {
+  for (let attempt = 1; attempt <= CONFIG_SAVE_ATTEMPTS; attempt += 1) {
     const loaded = loadConfigFile(configPath, { exitOnError: false, envSecrets: [] });
     if ('error' in loaded) return { ok: false, message: loaded.message };
     mutatorFn(loaded.config);
@@ -251,6 +260,7 @@ function writeMutatedConfigFile(configPath: string, mutatorFn: (config: Glimmerv
       lock.release();
     }
   }
+  return { ok: false, message: `config.json at ${configPath} was not written: it kept changing while it was being saved. Try again.` };
 }
 
 function takeConfigWriteLock(configPath: string, attempts: number) {
@@ -300,5 +310,5 @@ function ensureProjectIds(projects: { id?: string }[]): boolean {
   return changed;
 }
 
-export { ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, CONFIG_WRITE_LOCK_ATTEMPTS, takeConfigWriteLock, glimmervoidHomeDir, resolveConfigPath, generateProjectId, validateConfig, normalizeConfigFile, writeBackupContent, removeRetiredBackups, readStoredSecrets, writeStoredSecrets, loadConfigFile, saveConfigFileOnce, isSuspectedExternalWipe, invalidConfigWarning, suspectedWipeWarning, warnSuspectedWipe, ensureProjectIds };
+export { ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, CONFIG_KEPT_CHANGING_WARNING, CONFIG_SAVE_ATTEMPTS, CONFIG_WRITE_LOCK_ATTEMPTS, takeConfigWriteLock, glimmervoidHomeDir, resolveConfigPath, generateProjectId, validateConfig, normalizeConfigFile, writeBackupContent, removeRetiredBackups, readStoredSecrets, writeStoredSecrets, loadConfigFile, saveConfigFileOnce, isSuspectedExternalWipe, invalidConfigWarning, suspectedWipeWarning, warnSuspectedWipe, ensureProjectIds };
 export type { LoadedConfig, FailedConfigLoad };

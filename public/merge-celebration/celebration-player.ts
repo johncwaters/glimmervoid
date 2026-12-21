@@ -1,6 +1,6 @@
 import { playToneSequence } from '../alert-sound.ts';
 import { el, setStyleProperties } from '../dom-helpers.ts';
-import type { MergeCelebrationText } from '../github/my-prs-view-core.ts';
+import type { MergeCelebrationText } from '../github/github-store-core.ts';
 import { isSoundEnabled } from '../ui-prefs.ts';
 import { mergeCelebrationSound } from './celebration-sound-core.ts';
 import { confettiPieceStyleProperties, confettiScaleFor } from './confetti-core.ts';

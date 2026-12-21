@@ -16,11 +16,13 @@ import { PACK_DATA_MAX_BYTES, PanelToHost } from '../shared/contracts/pack-bridg
 import { PANEL_ACTION_MAX_BYTES, panelActionDecision } from '../shared/contracts/pack-action-core.ts';
 import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
 
-test('a pack panel file is served only from an approved pack at its current content through its keyed frame URL, even where remote pairing guards every other route, inside a sandbox that allows no connections, and the dashboard frames nothing from another origin', async () => {
+test('a pack panel file is served only from an approved pack at its current content through its keyed frame URL, and before approval only the preview image is, even where remote pairing guards every other route, inside a sandbox that allows no connections, and the dashboard frames nothing from another origin', async () => {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-routes-'));
   const packDir = path.join(homeDir, 'packs', 'ci');
   fs.mkdirSync(path.join(packDir, 'panel'), { recursive: true });
-  fs.writeFileSync(path.join(packDir, 'pack.json'), JSON.stringify({ name: 'ci', version: 1, ui: { panels: [{ id: 'board', label: 'CI', entry: 'panel/index.html' }] } }));
+  fs.writeFileSync(path.join(packDir, 'pack.json'), JSON.stringify({ name: 'ci', version: 1, preview: 'preview.png', ui: { panels: [{ id: 'board', label: 'CI', entry: 'panel/index.html' }] } }));
+  const previewBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+  fs.writeFileSync(path.join(packDir, 'preview.png'), previewBytes);
   fs.writeFileSync(path.join(packDir, 'panel', 'index.html'), '<!doctype html><head><link rel="stylesheet" href="panel.css"></head><p>ci</p><script src="panel.js"></script>');
   fs.writeFileSync(path.join(packDir, 'panel', 'panel.css'), 'p { color: red }');
   fs.writeFileSync(path.join(packDir, 'panel', 'panel.js'), 'document.title = "</script>";');
@@ -38,6 +40,12 @@ test('a pack panel file is served only from an approved pack at its current cont
     const fetchPath = (urlPath: string) => fetch(`http://127.0.0.1:${port}${urlPath}`);
     const pendingRow = packStore.statusFrame().packs[0];
     assert.deepEqual(packStore.statusFrame().panels, []);
+    const previewUrl = pendingRow?.previewUrl ?? '';
+    const servedPreview = await fetchPath(previewUrl);
+    assert.equal(servedPreview.status, 200);
+    assert.equal(servedPreview.headers.get('content-type'), 'image/png');
+    assert.deepEqual(Buffer.from(await servedPreview.arrayBuffer()), previewBytes);
+    for (const unapprovedPath of ['panel/index.html', 'pack.json']) assert.equal((await fetchPath(previewUrl.replace('preview.png', unapprovedPath))).status, 404, unapprovedPath);
     const guardedRoute = await fetchPath('/control-token');
     assert.equal(guardedRoute.status, 401);
     assert.equal(guardedRoute.headers.get('content-security-policy'), "frame-src 'self' blob: data:");
@@ -109,7 +117,7 @@ test('a pack store keeps values per approved pack with panels, refuses a write o
     assert.deepEqual(await first.packData.set('ci', 'sort', null), { ok: true });
     const savedText = fs.readFileSync(savedPath, 'utf8');
     const reopened = createPackData({ homeDir, panelPackDir: (packName) => first.packStore.panelPackDir(packName) });
-    assert.deepEqual(await reopened.get('ci'), { ok: true, data: { filters: { repo: 'acme/api' } } });
+    assert.deepEqual(await reopened.get('ci'), { ok: true, data: { filters: { repo: 'acme/api' } }, engine: { state: null, error: null } });
 
     const oversized = await first.packData.set('ci', 'big', 'x'.repeat(PACK_DATA_MAX_BYTES));
     assert.match(oversized.ok ? '' : oversized.error, /over the 65536 byte limit; nothing was saved/);
@@ -138,7 +146,7 @@ test('a pack store keeps values per approved pack with panels, refuses a write o
   const second = await startPackStorage(homeDir);
   try {
     await second.approvePending();
-    assert.deepEqual(await second.packData.get('ci'), { ok: true, data: {} });
+    assert.deepEqual(await second.packData.get('ci'), { ok: true, data: {}, engine: { state: null, error: null } });
     assert.equal(fs.existsSync(savedPath), true);
     await second.packData.forgetRemovedPacks();
     assert.equal(fs.existsSync(savedPath), false);
@@ -149,8 +157,8 @@ test('a pack store keeps values per approved pack with panels, refuses a write o
 });
 
 test('a panel sends a Reviews action only when its pack lists reviews under acts and the request passes the server schema within the byte limit, and the dashboard sends only the declared fields, never a requestId or padding the panel added', () => {
-  const openSession = { type: 'open-team-review-session', key: 'acme/api#12', requestId: 'panel-picked', padding: 'x'.repeat(4096) };
-  const refusedWithoutActs = panelActionDecision({ pack: 'demo', panelId: 'board', acts: [] }, openSession);
+  const keepMergeable = { type: 'my-pr-keep-mergeable', repo: 'acme/api', number: 12, keepMergeable: true, requestId: 'panel-picked', padding: 'x'.repeat(4096) };
+  const refusedWithoutActs = panelActionDecision({ pack: 'demo', panelId: 'board', acts: [] }, keepMergeable);
   assert.equal(refusedWithoutActs.ok, false);
   assert.match(refusedWithoutActs.ok ? '' : refusedWithoutActs.error, /does not list reviews under acts/);
   const notAReviewsAction = panelActionDecision({ pack: 'demo', panelId: 'board', acts: ['reviews'] }, { type: 'create-session', projectId: 'p1' });
@@ -158,10 +166,10 @@ test('a panel sends a Reviews action only when its pack lists reviews under acts
   const invalidMerge = panelActionDecision({ pack: 'demo', panelId: 'board', acts: ['reviews'] }, { type: 'my-pr-merge', repo: 'acme/api', number: -1 });
   assert.equal(invalidMerge.ok, false);
   assert.match(invalidMerge.ok ? '' : invalidMerge.error, /^my-pr-merge not sent: /);
-  const sent = panelActionDecision({ pack: 'demo', panelId: 'board', acts: ['reviews'] }, openSession);
-  assert.deepEqual(sent, { ok: true, type: 'open-team-review-session', payload: { key: 'acme/api#12' } });
-  const oversizeComment = panelActionDecision({ pack: 'demo', panelId: 'board', acts: ['reviews'] }, { type: 'team-review-action', key: 'acme/api#12', head: 'a'.repeat(40), action: 'comment', body: 'x'.repeat(PANEL_ACTION_MAX_BYTES), comments: [] });
-  assert.match(oversizeComment.ok ? '' : oversizeComment.error, /^team-review-action not sent: the request is \d+ bytes, over the \d+ byte limit$/);
+  const sent = panelActionDecision({ pack: 'demo', panelId: 'board', acts: ['reviews'] }, keepMergeable);
+  assert.deepEqual(sent, { ok: true, type: 'my-pr-keep-mergeable', payload: { repo: 'acme/api', number: 12, keepMergeable: true } });
+  const oversizeDismissal = panelActionDecision({ pack: 'demo', panelId: 'board', acts: ['reviews'] }, { type: 'pr-flow-dispose', prKey: 'acme/api#12', itemKey: 'x'.repeat(PANEL_ACTION_MAX_BYTES), action: 'dismiss', reason: 'nit' });
+  assert.match(oversizeDismissal.ok ? '' : oversizeDismissal.error, /^pr-flow-dispose not sent: the request is \d+ bytes, over the \d+ byte limit$/);
   const sendText = { type: 'pack-session-send', id: 's1', text: 'continue', pack: 'other', panelId: 'spoofed' };
   const refusedWithoutSessions = panelActionDecision({ pack: 'demo', panelId: 'board', acts: ['reviews'] }, sendText);
   assert.match(refusedWithoutSessions.ok ? '' : refusedWithoutSessions.error, /does not list sessions under acts/);

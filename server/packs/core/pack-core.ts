@@ -6,7 +6,8 @@ import { UNTRUSTED_PREAMBLE } from '../../../shared/contracts/untrusted-payload.
 import { settingReachesCommand } from '../../../shared/contracts/pack-bridge.ts';
 import { packKindLabels } from '../../../shared/pack-approval.ts';
 import type { z } from 'zod';
-import { PackAgent, PackEngine, PackHooks, PackJobs, PackLaunchers, PackMcp, PackPrFlows, PackSettings, PackUi, PackWorkers } from '../../../shared/contracts/pack.ts';
+import { PackAgent, PackAgentClis, PackEngine, PackHooks, PackJobs, PackLaunchers, PackMcp, PackPrFlows, PackSettings, PackUi, PackWorkers } from '../../../shared/contracts/pack.ts';
+import type { AgentCliDeclaration } from '../../../shared/contracts/agent-cli.ts';
 import type { PackCommandKind, PackHeader, PackHook, PackLauncher, PackMcpLaunch, PackMcpServer, PackOnDisk, PackJob, PackPrFlows as PackPrFlowsSection, PackSessions, PackSetting, PackWorker } from '../../../shared/contracts/pack.ts';
 import { packSecretEnvName, rendersPackServers } from '../../../mcp/core/agent-config.ts';
 import type { PackAgentContribution, PackAgentSkill } from '../../../session/core/pack-session-core.ts';
@@ -14,7 +15,8 @@ import { packApproval, prFlowsPacksOf } from '../../github/core/pr-flows-core.ts
 import type { PackRead } from '../pack-files.ts';
 
 function packNeeds(pack: PackOnDisk): string[] {
-  return [...pack.header.requires.env.map((name) => `env ${name}`), ...pack.header.requires.programs.map((program) => `program ${program}`)];
+  const { env, programs, glimmervoid } = pack.header.requires;
+  return [...env.map((name) => `env ${name}`), ...programs.map((program) => `program ${program}`), ...(glimmervoid === undefined ? [] : [`glimmervoid ${glimmervoid} or newer`])];
 }
 
 function packThemes(pack: PackOnDisk): PackUi['themes'] {
@@ -29,7 +31,7 @@ function packPanels(pack: PackOnDisk): PackUi['panels'] {
   return pack.ui?.ok ? pack.ui.value.panels : [];
 }
 
-type FramePathOf = (innerPath: string) => string | null;
+export type FramePathOf = (innerPath: string) => string | null;
 
 function packFileUrl(pack: PackOnDisk, filePath: string, framePathOf: FramePathOf): string | null {
   return framePathOf(`packs/${pack.header.name}/${pack.fingerprint}/${filePath}`);
@@ -188,6 +190,28 @@ function packHooksOf(pack: PackOnDisk): PackHook[] {
   return pack.hooks?.ok ? pack.hooks.value : [];
 }
 
+function packAgentClisOf(pack: PackOnDisk): AgentCliDeclaration[] {
+  return pack.agentClis?.ok ? pack.agentClis.value : [];
+}
+
+function packNamesByAgentCliId(packs: readonly PackOnDisk[]): Map<string, string[]> {
+  const packNamesById = new Map<string, string[]>();
+  for (const pack of packs) {
+    for (const { id } of packAgentClisOf(pack)) packNamesById.set(id, [...(packNamesById.get(id) ?? []), pack.header.name]);
+  }
+  return packNamesById;
+}
+
+export function packAgentClis(packs: readonly PackOnDisk[]): AgentCliDeclaration[] {
+  const packNamesById = packNamesByAgentCliId(packs);
+  return packs.flatMap(packAgentClisOf).filter(({ id }) => packNamesById.get(id)?.length === 1);
+}
+
+export function agentCliClashWarnings(packs: readonly PackOnDisk[]): string[] {
+  return [...packNamesByAgentCliId(packs)].filter(([, packNames]) => packNames.length > 1)
+    .map(([id, packNames]) => `Packs ${packNames.join(' and ')} all add the agent ${id}, so none of them does; remove it from all but one`);
+}
+
 function packAgentSection(pack: PackOnDisk): PackAgent | null {
   return pack.agent?.ok ? pack.agent.value : null;
 }
@@ -232,14 +256,11 @@ export function packMcpServers(pack: PackOnDisk): PackMcpServer[] {
   return pack.mcp?.ok ? pack.mcp.value.servers : [];
 }
 
-const AGENT_LABELS_BY_MCP_AGENT = { 'claude-code': 'Claude Code', codex: 'Codex', kimi: 'Kimi Code', gemini: 'Gemini CLI', qwen: 'Qwen Code' } as const;
-type McpAgentId = keyof typeof AGENT_LABELS_BY_MCP_AGENT;
-export type OperatorMcpServerNames = Readonly<Record<McpAgentId, ReadonlySet<string>>>;
-export const NO_OPERATOR_MCP_SERVER_NAMES: OperatorMcpServerNames = Object.freeze({ 'claude-code': new Set<string>(), codex: new Set<string>(), kimi: new Set<string>(), gemini: new Set<string>(), qwen: new Set<string>() });
+export type OperatorMcpServerNames = Readonly<Record<'claude-code' | 'codex', ReadonlySet<string>>>;
+export const NO_OPERATOR_MCP_SERVER_NAMES: OperatorMcpServerNames = Object.freeze({ 'claude-code': new Set<string>(), codex: new Set<string>() });
 
 function serverClashNotes(serverName: string, operatorNames: OperatorMcpServerNames): string[] {
-  const replacedIn = (['claude-code', 'kimi', 'gemini', 'qwen'] as const).filter((agentId) => operatorNames[agentId].has(serverName)).map((agentId) => AGENT_LABELS_BY_MCP_AGENT[agentId]);
-  const replacedNote = replacedIn.length === 0 ? [] : [`Replaces your own ${serverName} server in ${replacedIn.join(' and ')} sessions`];
+  const replacedNote = operatorNames['claude-code'].has(serverName) ? [`Replaces your own ${serverName} server in Claude Code sessions`] : [];
   const codexNote = operatorNames.codex.has(serverName) ? [`Codex sessions keep your own ${serverName} server, so they leave this one out`] : [];
   return [...replacedNote, ...codexNote];
 }
@@ -323,7 +344,7 @@ function settingRows(pack: PackOnDisk): PackRow['settings'] {
 
 function serverSecretNotes(server: PackMcpServer): string[] {
   if (server.secret === undefined) return [];
-  return [`Sends your ${server.secret} vault secret to ${URL.parse(server.url)?.host ?? server.url} as a bearer token, read by name from your vault once you allow it for the project; while it is denied or cannot be read, a Gemini CLI or Kimi Code session fails its sign-in and any other session leaves this server out`];
+  return [`Sends your ${server.secret} vault secret to ${URL.parse(server.url)?.host ?? server.url} as a bearer token, read by name from your vault once you allow it for the project; while it is denied or cannot be read, a session leaves this server out`];
 }
 
 function engineRow(pack: PackOnDisk): PackRow['engine'] {
@@ -337,7 +358,7 @@ function workerRows(pack: PackOnDisk): PackRow['workers'] {
   }));
 }
 
-function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string>, operatorNames: OperatorMcpServerNames): Omit<PackRow, 'isPlacedByHand'> {
+function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string>, operatorNames: OperatorMcpServerNames, framePathOf: FramePathOf): Omit<PackRow, 'isPlacedByHand'> {
   const { prFlowsPacks, warnings: prFlowsErrors } = prFlowsPacksOf([pack]);
   const sectionErrors = [...prFlowsErrors, ...packSectionErrors(pack)];
   const [prFlowsPack] = prFlowsPacks;
@@ -347,27 +368,27 @@ function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string
     files: [...pack.filesByPath.keys()].sort(), needs: packNeeds(pack), missingRequires: pack.missingRequires,
     prFlows: prFlowsPack ? packApproval(prFlowsPack) : null,
     themes: packThemes(pack).map((theme) => ({ id: theme.id, label: theme.label, mode: theme.mode, swatch: themeSwatchOf(theme) })),
-    previewDataUrl: pack.previewDataUrl,
+    previewUrl: packPreviewUrl(pack, framePathOf),
     panels: packPanels(pack).map((panel) => ({ id: panel.id, label: panel.label, reads: panel.reads, acts: panel.acts })),
     launchers: packLaunchers(pack).map((launcher) => ({ id: launcher.id, label: launcher.label, project: launcher.project, agent: launcher.agent, model: launcher.model ?? null, effort: launcher.effort ?? null, prompt: launcher.prompt, schedule: launcher.schedule ?? null })),
     sessions: packSessionSettings(pack), statusUrls: packStatusUrls(pack), agent: packAgentRow(pack),
     mcpServers: packMcpServers(pack).map((server) => ({ name: server.name, url: server.url, notes: [...serverSecretNotes(server), ...serverClashNotes(server.name, operatorNames)] })),
-    hooks: packHooksOf(pack).map((hook) => ({ id: hook.id, description: hook.description, tools: hook.tools, command: hook.command })), settings: settingRows(pack), jobs: packJobsOf(pack).map((job) => ({ id: job.id, label: job.label, schedule: job.schedule ?? null, command: job.command })), engine: engineRow(pack), workers: workerRows(pack), errors: sectionErrors,
+    hooks: packHooksOf(pack).map((hook) => ({ id: hook.id, description: hook.description, tools: hook.tools, command: hook.command })), agentClis: packAgentClisOf(pack).map((agentCli) => ({ id: agentCli.id, label: agentCli.label, command: [agentCli.command, ...agentCli.args] })), settings: settingRows(pack), jobs: packJobsOf(pack).map((job) => ({ id: job.id, label: job.label, schedule: job.schedule ?? null, command: job.command })), engine: engineRow(pack), workers: workerRows(pack), errors: sectionErrors,
   };
 }
 
-export function packRow(packDir: string, read: PackRead, approvedFingerprints: ReadonlySet<string>, isPlacedByHand: boolean, operatorNames: OperatorMcpServerNames): PackRow {
-  if (read.ok) return { ...validPackRow(read.pack, approvedFingerprints, operatorNames), isPlacedByHand };
+export function packRow(packDir: string, read: PackRead, approvedFingerprints: ReadonlySet<string>, isPlacedByHand: boolean, operatorNames: OperatorMcpServerNames, framePathOf: FramePathOf): PackRow {
+  if (read.ok) return { ...validPackRow(read.pack, approvedFingerprints, operatorNames, framePathOf), isPlacedByHand };
   return {
     name: path.basename(packDir), version: null, description: null, dir: packDir, state: 'invalid', fingerprint: null,
-    files: [], needs: [], missingRequires: [], prFlows: null, themes: [], previewDataUrl: null, panels: [], launchers: [], sessions: null, statusUrls: [], agent: null, mcpServers: [], hooks: [], settings: [], jobs: [], engine: null, workers: [], errors: read.errors, isPlacedByHand,
+    files: [], needs: [], missingRequires: [], prFlows: null, themes: [], previewUrl: null, panels: [], launchers: [], sessions: null, statusUrls: [], agent: null, mcpServers: [], hooks: [], agentClis: [], settings: [], jobs: [], engine: null, workers: [], errors: read.errors, isPlacedByHand,
   };
 }
 
 export const PACK_ICON_MAX_BYTES = 16 * 1024;
 export const SOURCE_ICONS_MAX_BYTES = 256 * 1024;
-export const PACK_PREVIEW_MAX_BYTES = 32 * 1024;
-const PACK_PREVIEWS_MAX_BYTES = 256 * 1024;
+export const SOURCE_PREVIEWS_MAX_BYTES = 256 * 1024;
+const PACK_PREVIEW_MAX_BYTES = 32 * 1024;
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -375,29 +396,27 @@ function themeSwatchOf(palette: ThemePalette): PackThemeSwatch {
   return { bg: palette.chrome.bg, card: palette.chrome['bg-card'], text: palette.chrome.text, accent: palette.chrome.accent };
 }
 
-function previewMimeOf(previewBytes: Buffer): string | null {
-  if (previewBytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return 'image/png';
-  const isWebp = previewBytes.toString('latin1', 0, 4) === 'RIFF' && previewBytes.toString('latin1', 8, 12) === 'WEBP';
-  return isWebp ? 'image/webp' : null;
+function isPngOrWebp(imageBytes: Buffer): boolean {
+  if (imageBytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return true;
+  return imageBytes.toString('latin1', 0, 4) === 'RIFF' && imageBytes.toString('latin1', 8, 12) === 'WEBP';
 }
 
-export function packPreviewDataUrl(previewBytes: Buffer): string | null {
-  if (previewBytes.length > PACK_PREVIEW_MAX_BYTES) return null;
-  const mime = previewMimeOf(previewBytes);
-  return mime === null ? null : `data:${mime};base64,${previewBytes.toString('base64')}`;
+export type PackPreview = { filePath: string; bytes: Buffer };
+
+export function packPreviewOf(pack: PackOnDisk): PackPreview | null {
+  const filePath = pack.header.preview;
+  if (filePath === undefined) return null;
+  const bytes = pack.filesByPath.get(filePath);
+  if (bytes === undefined || bytes.length > PACK_PREVIEW_MAX_BYTES || !isPngOrWebp(bytes)) return null;
+  return { filePath, bytes };
 }
 
-export function withinPreviewBudget<Row extends { previewDataUrl: string | null }>(rows: readonly Row[]): Row[] {
-  let remainingPreviewBytes = PACK_PREVIEWS_MAX_BYTES;
-  return rows.map((row) => {
-    if (row.previewDataUrl === null) return row;
-    if (row.previewDataUrl.length > remainingPreviewBytes) return { ...row, previewDataUrl: null };
-    remainingPreviewBytes -= row.previewDataUrl.length;
-    return row;
-  });
+export function packPreviewUrl(pack: PackOnDisk, framePathOf: FramePathOf): string | null {
+  const preview = packPreviewOf(pack);
+  return preview === null ? null : packFileUrl(pack, preview.filePath, framePathOf);
 }
 
-type SourcePackDetails = Pick<PackSourceRow['packs'][number], 'version' | 'description' | 'kinds' | 'themeSwatches'> & { iconPath: string | null; previewPath: string | null };
+type SourcePackDetails = Pick<PackSourceRow['packs'][number], 'version' | 'description' | 'kinds' | 'themeSwatches'> & { iconPath: string | null };
 
 function parsedOrNull<Value>(schema: z.ZodType<Value>, raw: unknown): Value | null {
   if (raw === undefined) return null;
@@ -413,6 +432,7 @@ export function sourcePackDetails(header: PackHeader): SourcePackDetails {
     agent: agent === null ? null : { context: agent.context ?? null, skills: agent.skills },
     mcpServers: parsedOrNull(PackMcp, header.mcp)?.servers ?? [],
     hooks: parsedOrNull(PackHooks, header.hooks) ?? [],
+    agentClis: parsedOrNull(PackAgentClis, header.agentClis) ?? [],
     prFlows: parsedOrNull(PackPrFlows, header.prFlows),
     engine: parsedOrNull(PackEngine, header.engine),
     jobs: parsedOrNull(PackJobs, header.jobs) ?? [],
@@ -420,7 +440,7 @@ export function sourcePackDetails(header: PackHeader): SourcePackDetails {
     settings: parsedOrNull(PackSettings, header.settings) ?? [],
   });
   const iconPath = ui?.panels.find((panel) => panel.icon !== undefined)?.icon ?? null;
-  return { version: header.version, description: header.description ?? null, kinds, themeSwatches: (ui?.themes ?? []).map(themeSwatchOf), iconPath, previewPath: header.preview ?? null };
+  return { version: header.version, description: header.description ?? null, kinds, themeSwatches: (ui?.themes ?? []).map(themeSwatchOf), iconPath };
 }
 
 export function packIconDataUrl(iconBytes: Buffer): string {

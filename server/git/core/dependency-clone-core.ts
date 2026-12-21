@@ -206,6 +206,12 @@ export function mentionsNodeModulesBeyondCoherence(configText: string): boolean 
   return configText.replace(COHERENCE_NODE_MODULES_PATH, '').includes('node_modules');
 }
 
+const COHERENCE_HOOK_LAUNCHER_PATH = /\.(?:claude|codex)\/coherence-hook(?![\w.-])/;
+
+export function runsCoherence(configText: string): boolean {
+  return configText.search(COHERENCE_NODE_MODULES_PATH) !== -1 || COHERENCE_HOOK_LAUNCHER_PATH.test(configText);
+}
+
 function declaresWorkspaces(packageJsonText: string): boolean {
   let parsed: unknown;
   try { parsed = JSON.parse(packageJsonText); } catch { return true; }

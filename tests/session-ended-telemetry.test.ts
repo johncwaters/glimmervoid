@@ -40,7 +40,7 @@ test('a running session that Glimmervoid destroys reports session_ended once wit
         attachSessionPrLink: () => {}, closeSessionDataClients: () => {},
         logger: { error: () => {}, log: () => {}, warn: () => {} },
         telemetry: {
-          capture: (event: string, properties: Record<string, unknown>) => { capturedEvents.push({ event, properties }); },
+          capture: (event: string, properties: Record<string, unknown>) => { capturedEvents.push({ event, properties }); return true; },
           captureException: () => {},
         },
       })(session);
@@ -56,9 +56,7 @@ test('a running session that Glimmervoid destroys reports session_ended once wit
     const subagentSession = startRunningWiredSession();
     subagentSession.ingestHookSignal({ signal: 'subagent-start', source: 'hook', ts: Date.now(), event: 'SubagentStart', payload: { agent_id: 'late-subagent' } });
     t.mock.timers.tick(45 * 60_000);
-    assert.deepEqual(subagentSession.expiredOpenWork, { subagent: 1, shell: 0 });
     subagentSession.ingestHookSignal({ signal: 'subagent-stop', source: 'hook', ts: Date.now(), event: 'SubagentStop', payload: { agent_id: 'late-subagent' } });
-    assert.deepEqual(subagentSession.expiredOpenWork, { subagent: 0, shell: 0 });
     t.mock.timers.reset();
     const lateFinishes = capturedEvents.filter(({ event }) => event === 'background_work_outlived_limit').map(({ properties }) => properties);
     assert.deepEqual(lateFinishes, [{ adapter: 'claude-code', kind: 'subagent', minutes_past_limit: 15 }]);

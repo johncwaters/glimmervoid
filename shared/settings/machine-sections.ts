@@ -1,3 +1,4 @@
+import { DEFAULT_WHISPER_MODEL, DictationEngine, WHISPER_MODEL_LABELS, WhisperModel } from '../contracts/speech.ts';
 import { LOOP_GUARD_ON_STUCK, LOOP_GUARD_TURNS_RANGE, SKIP_PERMISSIONS_BY_DEFAULT, USAGE_BUDGET_RANGE } from '../settings-ranges.ts';
 import { MACHINE_NOW, MACHINE_NEW_SESSIONS, READOUT, TURNS, USD, capitalizedOptions } from './registry-fields.ts';
 import type { SettingsSection } from './registry-fields.ts';
@@ -127,12 +128,7 @@ export const MACHINE_SESSIONS: SettingsSection = {
     {
       id: 'hidden-agents', path: 'hiddenAgents', title: 'Agents in Add Session',
       description: 'Agents left out of the Add Session picker. Switch an agent off here to hide it; the default agent always stays.',
-      control: 'agent-visibility', keywords: ['agents', 'picker', 'hide', 'show', 'add session', 'gemini', 'qwen', 'copilot', 'opencode', 'goose', 'cursor'], defaultValue: [], ...MACHINE_NOW,
-    },
-    {
-      id: 'custom-agents', path: 'status:custom-agents', title: 'Custom agents',
-      description: 'Extra agent CLIs a session can run.',
-      control: 'readonly', keywords: ['adapters', 'cli'], status: 'custom-agents', ...READOUT,
+      control: 'agent-visibility', keywords: ['agents', 'picker', 'hide', 'show', 'add session', 'antigravity', 'codex', 'claude'], defaultValue: [], ...MACHINE_NOW,
     },
   ],
 };
@@ -235,8 +231,34 @@ export const MACHINE_GITHUB: SettingsSection = {
     {
       id: 'github-read-token', path: 'github.readToken', title: 'GitHub read token',
       legacyIds: [{ sectionId: 'machine-vault', settingId: 'github-read-token' }],
-      description: 'Read-only fine-grained GitHub token lanes use for gh. Team review and the research agents of packs need it.',
+      description: 'Read-only fine-grained GitHub token lanes use for gh. Research agents of packs need it.',
       control: 'password', keywords: ['credential', 'token', 'gh', 'pull requests'], defaultValue: '', ...MACHINE_NOW,
+    },
+  ],
+};
+
+export const MACHINE_DICTATION: SettingsSection = {
+  id: 'machine-dictation',
+  level: 'machine',
+  title: 'Dictation',
+  description: 'Which speech engine turns your dictated words into text.',
+  settings: [
+    {
+      id: 'dictation-engine', path: 'dictationEngine', title: 'Dictation engine',
+      description: 'Browser uses the on-device speech recognition of Chrome, Edge or Firefox. Whisper runs on the machine Glimmervoid runs on; your audio goes there and nowhere else.',
+      control: 'select', presentation: 'segmented', options: capitalizedOptions(DictationEngine.options), keywords: ['voice', 'speech', 'whisper', 'microphone', 'transcribe', 'stt'], defaultValue: 'browser', ...MACHINE_NOW,
+    },
+    {
+      id: 'dictation-whisper-model', path: 'dictationWhisperModel', title: 'Whisper model',
+      description: 'Larger models hear more accurately and take longer. English models hear English only.',
+      control: 'select', options: WhisperModel.options.map((model) => ({ value: model, label: WHISPER_MODEL_LABELS[model] })), keywords: ['voice', 'speech', 'whisper', 'language', 'accuracy'], defaultValue: DEFAULT_WHISPER_MODEL,
+      visibleWhen: { path: 'dictationEngine', equals: 'whisper' }, ...MACHINE_NOW,
+    },
+    {
+      id: 'whisper-engine', path: 'status:speech-engine', title: 'Whisper',
+      description: 'Download the engine and the chosen model, then try them with your microphone.',
+      control: 'readonly', keywords: ['voice', 'speech', 'whisper', 'install', 'download', 'test', 'microphone'],
+      status: 'speech-engine', visibleWhen: { path: 'dictationEngine', equals: 'whisper' }, ...READOUT,
     },
   ],
 };
@@ -253,6 +275,11 @@ export const MACHINE_SERVER: SettingsSection = {
       description: 'Ends every running session first.',
       control: 'readonly', keywords: ['power', 'restart', 'shutdown', 'stop', 'quit', 'reboot', 'server'],
       status: 'server-power', ...READOUT,
+    },
+    {
+      id: 'pair-phone', path: 'status:pair-phone', title: 'Pair a phone',
+      description: 'Scan to open this dashboard on a phone. One use, 10 minutes.',
+      control: 'readonly', keywords: ['phone', 'mobile', 'pair', 'device', 'qr', 'link', 'remote', 'tailscale'], status: 'pair-phone', ...READOUT,
     },
     {
       id: 'remote-setup', path: 'status:remote-setup', title: 'Remote host setup',
@@ -336,7 +363,6 @@ export const MACHINE_PRIVACY: SettingsSection = {
       listPlaceholder: 'docs.example.com', listEmptyText: 'Only the built-in domains.', ...MACHINE_NOW,
       legacyIds: [
         { sectionId: 'machine-vault', settingId: 'lanes-fetch-domains' },
-        { sectionId: 'lanes-team-review', settingId: 'lanes-fetch-domains' },
       ],
     },
   ],

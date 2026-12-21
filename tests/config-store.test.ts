@@ -10,13 +10,13 @@ import { takeConfigWriteLock } from '../server/config/config-file.ts';
 
 import {
   createConfigStore, ensureProjectIds, glimmervoidHomeDir, validateConfig, loadConfigFile, DEFAULT_CONFIG,
-  CONFIG_FILE_MODE, SECRET_PRESENCE_SUFFIX, saveConfigFileOnce,
+  ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, SECRET_PRESENCE_SUFFIX, saveConfigFileOnce,
 } from '../server/config-store.ts';
 import type { ConfigStore, DefaultConfig, GlimmervoidConfig } from '../server/config-store.ts';
 import { ENV_SECRET_BINDINGS } from '../server/core/config-secrets-core.ts';
 import { configBackupPathOf, glimmervoidStatePath, prepareConfigFolder } from '../server/glimmervoid-state.ts';
 import { settingsBlockSpecFor } from '../server/core/settings-block-core.ts';
-import { getAdapter, setCustomAgents } from '../session/adapters/index.ts';
+import { readPackDir } from '../server/packs/pack-files.ts';
 import { SETTINGS_REGISTRY } from '../shared/settings/registry.ts';
 import { settingsOf } from '../shared/settings/registry-core.ts';
 import { SECRET_PRESENCE_SUFFIX as CLIENT_SECRET_PRESENCE_SUFFIX } from '../public/settings/settings-view-core.ts';
@@ -249,34 +249,21 @@ test('validateConfig rejects a config missing the projects key entirely', () => 
   assert.match((validation.ok ? [] : validation.errors).join('\n'), /projects must be an array/);
 });
 
-test('a loaded config carries the contract defaults, so a bare custom agent declaration reaches the registry intact, and one shadowed by a built-in id survives a save', () => {
-  const shadowedDeclaration = { id: 'gemini', label: 'My Gemini', command: 'my-gemini', args: [] };
-  withStore(richConfig({ customAgents: [{ id: 'aider', label: 'Aider', command: 'aider' }, shadowedDeclaration] }), (store) => {
-    assert.deepEqual(store.config.customAgents, [
-      { id: 'aider', label: 'Aider', command: 'aider', args: [] },
-      shadowedDeclaration,
-    ]);
-    try {
-      assert.deepEqual(setCustomAgents(store.config.customAgents ?? []), ['gemini']);
-      assert.deepEqual(getAdapter('aider')?.buildArgs(), []);
-      assert.equal(getAdapter('gemini')?.label, 'Gemini CLI');
-      assert.deepEqual(store.save(() => {})?.customAgents?.[1], shadowedDeclaration);
-    } finally {
-      setCustomAgents([]);
-    }
+test('a config holding customAgents loads, drops the key, and brings the entries back without their args as a custom-agents pack awaiting approval', async () => {
+  const declarations = [{ id: 'aider', label: 'Aider', command: 'aider' }, { id: 'gemini', label: 'My Gemini', command: 'my-gemini', args: ['--yolo'] }];
+  const packDir = path.join(glimmervoidHomeDir(), 'packs', 'custom-agents');
+  fs.rmSync(packDir, { recursive: true, force: true });
+  withStore(richConfig({ customAgents: declarations }), (store, configPath) => {
+    assert.equal(Object.hasOwn(store.config, 'customAgents'), false);
+    assert.equal(Object.hasOwn(JSON.parse(fs.readFileSync(configPath, 'utf8')), 'customAgents'), false);
   });
-});
-
-test('a dashboard save returns the validated config, so a contract default reaches the runtime without a restart', () => {
-  withStore(richConfig(), (store) => {
-    const saved = store.save((cfg) => {
-      const draft: Record<string, unknown> = cfg;
-      draft.customAgents = [{ id: 'aider', label: 'Aider', command: 'aider' }];
-    });
-    assert.deepEqual(saved?.customAgents, [
-      { id: 'aider', label: 'Aider', command: 'aider', args: [] },
-    ]);
-  });
+  const read = await readPackDir(packDir, process.env);
+  assert.ok(read.ok, JSON.stringify(read));
+  assert.deepEqual(read.pack.agentClis, { ok: true, value: [{ id: 'aider', label: 'Aider', command: 'aider', args: [] }, { id: 'gemini', label: 'My Gemini', command: 'my-gemini', args: [] }] });
+  const keptWithArgsPath = path.join(glimmervoidHomeDir(), 'custom-agents-with-args.json');
+  assert.deepEqual(JSON.parse(fs.readFileSync(keptWithArgsPath, 'utf8')), declarations, 'args stay out of the session-readable pack, kept beside config.json');
+  fs.rmSync(keptWithArgsPath, { force: true });
+  fs.rmSync(packDir, { recursive: true, force: true });
 });
 
 test('save refuses a corrupt fresh read and leaves the file as it is', () => {
@@ -422,6 +409,34 @@ test('saveConfigFileOnce keeps a config.json edit another process writes between
   });
 });
 
+test('every config save gives up and says why when config.json changes on each try, leaving the outside edit and stored secrets in place', async () => {
+  await withStoreAsync({ projects: [], telegram: { botToken: 'kept-token' } }, async (store, configPath) => {
+    let tryCount = 0;
+    const keepChangingTheFile = (config: GlimmervoidConfig): void => {
+      tryCount += 1;
+      config.telegram = { botToken: 'refused-token' };
+      assert.ok(tryCount <= 100, 'the save never gave up');
+      fs.writeFileSync(configPath, JSON.stringify({ projects: [{ id: 'x'.repeat(tryCount), name: 'ext', path: 'C:/ext' }] }));
+    };
+    assert.equal(store.save(keepChangingTheFile), null);
+    assert.match(store.lastSaveFailureReason() ?? '', /kept changing/);
+    assert.deepEqual(projectIdsOnDisk(configPath), ['x'.repeat(tryCount)]);
+    assert.deepEqual(storedSecretsAt(configPath), { 'telegram.botToken': 'kept-token' });
+
+    tryCount = 0;
+    store.save(() => ABORT_CONFIG_SAVE);
+    assert.equal(await store.saveAsync(keepChangingTheFile), null);
+    assert.match(store.lastSaveFailureReason() ?? '', /kept changing/);
+    assert.deepEqual(projectIdsOnDisk(configPath), ['x'.repeat(tryCount)]);
+    assert.deepEqual(storedSecretsAt(configPath), { 'telegram.botToken': 'kept-token' });
+
+    tryCount = 0;
+    const commandLineSave = saveConfigFileOnce(configPath, keepChangingTheFile);
+    assert.match(commandLineSave.ok ? '' : commandLineSave.message, /kept changing/);
+    assert.deepEqual(projectIdsOnDisk(configPath), ['x'.repeat(tryCount)]);
+  });
+});
+
 test('a config write a server makes at start never replaces a save another process reports as saved meanwhile', async () => {
   const { dir, p: configPath } = writeTmpConfig({ projects: [{ name: 'needs-id', path: 'C:/needs-id' }] });
   const previousConfigPath = process.env.GLIMMERVOID_CONFIG;
@@ -523,14 +538,11 @@ test('loadConfigFile returns the startup error for corrupt JSON when requested, 
   }
 });
 
-test('a stored watcher.url moves to remote.doormanUrl on load, and a doormanUrl already set wins', () => {
-  withStore({ projects: [], watcher: { url: 'https://doorman.example' } }, (_store, configPath) => {
+test('a doorman address from a hosted or shared setup is dropped on load, and the rest of the remote block stays', () => {
+  withStore({ projects: [], remote: { publicHost: 'host.example', doormanUrl: 'https://doorman.example' }, watcher: { url: 'https://doorman.example' } }, (_store, configPath) => {
     const stored = readJson(configPath);
     assert.equal(Object.hasOwn(stored, 'watcher'), false);
-    assert.equal(block(stored.remote).doormanUrl, 'https://doorman.example');
-  });
-  withStore({ projects: [], remote: { doormanUrl: 'https://kept.example' }, watcher: { url: 'https://dropped.example' } }, (_store, configPath) => {
-    assert.equal(block(readJson(configPath).remote).doormanUrl, 'https://kept.example');
+    assert.deepEqual(stored.remote, { publicHost: 'host.example' });
   });
 });
 
@@ -649,17 +661,49 @@ test('a config file naming the retired experimental update channel loses the key
   });
 });
 
-test('a config file naming legacy teamReview.team migrates org/team into github.teams and drops teamReview.team', () => {
-  withStore({ projects: [], teamReview: { org: 'acme', team: 'platform' } }, (store, configPath) => {
-    assert.deepEqual(store.config.github, { teams: ['acme/platform'] });
-    assert.deepEqual(store.config.teamReview, { org: 'acme' });
+test('a config file naming retired teamReview migrates org, team and autoRebaseMyPrs into github and drops teamReview and its lane account', () => {
+  withStore({ projects: [], teamReview: { enabled: true, org: 'acme', team: 'platform', autoRebaseMyPrs: true }, laneAccounts: { 'team-review': 'claude-1', radar: 'claude-2' } }, (store, configPath) => {
+    assert.deepEqual(store.config.github, { teams: ['acme/platform'], org: 'acme', autoRebaseMyPrs: true });
+    assert.equal(Object.hasOwn(store.config, 'teamReview'), false);
+    assert.deepEqual(store.config.laneAccounts, { radar: 'claude-2' });
     const onDisk = readJson(configPath);
-    assert.deepEqual(onDisk.github, { teams: ['acme/platform'] });
-    assert.deepEqual(onDisk.teamReview, { org: 'acme' });
+    assert.deepEqual(onDisk.github, { teams: ['acme/platform'], org: 'acme', autoRebaseMyPrs: true });
+    assert.equal(Object.hasOwn(onDisk, 'teamReview'), false);
+    assert.deepEqual(onDisk.laneAccounts, { radar: 'claude-2' });
   });
-  withStore({ projects: [], github: { teams: ['acme/existing'] }, teamReview: { org: 'acme', team: 'platform' } }, (store) => {
-    assert.deepEqual(store.config.github, { teams: ['acme/existing'] });
-    assert.deepEqual(store.config.teamReview, { org: 'acme' });
+  withStore({ projects: [], github: { teams: ['acme/existing'], org: 'other', autoRebaseMyPrs: false }, teamReview: { org: 'acme', team: 'platform', autoRebaseMyPrs: true } }, (store) => {
+    assert.deepEqual(store.config.github, { teams: ['acme/existing'], org: 'other', autoRebaseMyPrs: false });
+    assert.equal(Object.hasOwn(store.config, 'teamReview'), false);
+  });
+  withStore({ projects: [], teamReview: { enabled: false, org: 'acme', team: 'platform', autoRebaseMyPrs: true } }, (store, configPath) => {
+    assert.equal(Object.hasOwn(store.config, 'github'), false);
+    assert.equal(Object.hasOwn(store.config, 'teamReview'), false);
+    const onDisk = readJson(configPath);
+    assert.equal(Object.hasOwn(onDisk, 'github'), false);
+    assert.equal(Object.hasOwn(onDisk, 'teamReview'), false);
+  });
+  withStore({ projects: [], github: { teams: ['acme/platform'] }, teamReview: { enabled: false, autoRebaseMyPrs: true } }, (store) => {
+    assert.deepEqual(store.config.github, { teams: ['acme/platform'] });
+    assert.equal(Object.hasOwn(store.config, 'teamReview'), false);
+  });
+});
+
+test('a config file carrying retired Arena project fields strips them on load while keeping the sessions', () => {
+  withStore({
+    projects: [
+      { id: 'c1', name: 'contestant', path: '/repo', raceId: 'race-1', startSha: 'a'.repeat(40), isStartPinned: true, isDoneMeansOff: true },
+      { id: 'plain', name: 'plain', path: '/repo' },
+    ],
+  }, (store, configPath) => {
+    assert.deepEqual(store.config.projects.map(({ id }) => id), ['c1', 'plain']);
+    for (const field of ['raceId', 'startSha', 'isStartPinned', 'isDoneMeansOff']) {
+      assert.equal(Object.hasOwn(store.config.projects[0], field), false, field);
+    }
+    const onDisk = readJson(configPath);
+    const savedContestant = (onDisk.projects as Record<string, unknown>[])[0];
+    for (const field of ['raceId', 'startSha', 'isStartPinned', 'isDoneMeansOff']) {
+      assert.equal(Object.hasOwn(savedContestant, field), false, field);
+    }
   });
 });
 
@@ -884,12 +928,12 @@ test('loading legacy fractional settings migrates counts without rejecting the f
 test('every block of the settings payload is picked through the registry spec, so an unlisted key never reaches the dashboard', () => {
   withStore({
     projects: [],
-    teamReview: { enabled: true, org: 'PostHog', ignored: true },
+    github: { org: 'PostHog', ignored: true },
     telemetry: { enabled: false, installId: 'install-1' },
     usage: { enabled: true, futureKey: 'kept-on-disk', budget: { dailyUsd: 5, secretLedger: 'x' } },
   }, (store) => {
     const settings = store.getSettings();
-    assert.deepEqual(settings.teamReview, { enabled: true, org: 'PostHog' });
+    assert.deepEqual(settings.github, { org: 'PostHog', readTokenConfigured: false });
     assert.deepEqual(settings.telemetry, { enabled: false });
     assert.deepEqual(settings.usage, { enabled: true, budget: { dailyUsd: 5 } });
     assert.equal(block(store.config.usage).futureKey, 'kept-on-disk', 'the file keeps what the payload leaves out');

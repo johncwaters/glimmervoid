@@ -30,9 +30,6 @@ const NON_PRIMITIVE_UI_PATHS = new Set([
 const DOM_HELPER_BUILDER_EXPORTS = new Set([
   'el',
   'elWithMarkup',
-  'createAuthorOrgTag',
-  'createAvatar',
-  'createReviewerStack',
   'externalLink',
   'buildPanelSection',
 ]);
@@ -438,13 +435,8 @@ test('solid-views gates fail on planted violations for all three U3.3 rules and 
   );
 
   const neverConvertedViolations = findNeverConvertedTsxViolations([
-    'public/arena/ArenaPanel.tsx',
     'public/radar/RadarPanel.tsx',
-    'public/github/TeamReviewPanel.tsx',
     'public/doc-editor/DocEditor.tsx',
-    'public/github/team-review/SubPanel.tsx',
-    'public/github/review-queue/QueueRow.tsx',
-    'public/github/PrQueueColumns.tsx',
     'public/animals/SpritePicker.tsx',
     'public/flying-animals/Preview.tsx',
     'public/FlyingAnimalPreview.tsx',
@@ -463,7 +455,7 @@ test('solid-views gates fail on planted violations for all three U3.3 rules and 
     'public/whiteboard/BoardsView.tsx',
     'public/chat/Composer.tsx',
   ]);
-  assert.equal(neverConvertedViolations.length, 20, `expected 20 Decision 6 violations, got ${neverConvertedViolations.length}: ${neverConvertedViolations.join(' | ')}`);
+  assert.equal(neverConvertedViolations.length, 15, `expected 15 Decision 6 violations, got ${neverConvertedViolations.length}: ${neverConvertedViolations.join(' | ')}`);
   assert.equal(
     neverConvertedViolations.filter((entry) => entry.includes('StudioCard.tsx') || entry.includes('MyPrsPanel.tsx') || entry.includes('BoardsView.tsx') || entry.includes('Composer.tsx')).length,
     0,

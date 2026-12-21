@@ -16,7 +16,7 @@ import {
   VIEW_KEYS_DEFAULT,
   PHONE_VIEW_KEYS_DEFAULT,
 } from '../settings-ranges.ts';
-import { FILE_ONLY, INVESTIGATIONS, SESSIONS, MINUTES, HOURS, DAYS, USERS, TUNING_KNOB, DIAGNOSTIC, PROCESS_SETTING, STRUCTURED_VALUE, BY_RULE } from './registry-fields.ts';
+import { FILE_ONLY, INVESTIGATIONS, SESSIONS, MINUTES, DAYS, USERS, TUNING_KNOB, DIAGNOSTIC, PROCESS_SETTING, STRUCTURED_VALUE, BY_RULE } from './registry-fields.ts';
 import type { SettingsSetting } from './registry-fields.ts';
 
 export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
@@ -68,7 +68,7 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
     id: 'file-split-boards', path: 'splitBoards', title: 'Boards beside sessions', group: 'machine-sessions',
     description: 'Boards shown beside a session in the sidebar on every device, as session id and board id pairs.',
     control: 'json', keywords: ['sidebar', 'rail', 'board', 'split', 'beside'], defaultValue: [], takesEffect: 'now',
-    fileOnlyReason: 'Set by the Project board button on a project in the sidebar, or by opening another board beside a session.', ...FILE_ONLY,
+    fileOnlyReason: 'Set by opening a board beside a session.', ...FILE_ONLY,
   },
   {
     id: 'file-split-shells', path: 'splitShells', title: 'Shells beside sessions', group: 'machine-sessions',
@@ -151,11 +151,6 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
     control: 'toggle', keywords: ['git', 'safety'], defaultValue: false, takesEffect: 'now', fileOnlyReason: PROCESS_SETTING, ...FILE_ONLY,
   },
   {
-    id: 'file-custom-agents', path: 'customAgents', title: 'Custom agents', group: 'machine-detection-sessions',
-    description: 'Extra agent CLIs a session can be spawned with. The Sessions section lists the declared agents and whether each command resolves.',
-    control: 'json', keywords: ['adapters', 'cli'], defaultValue: [], takesEffect: 'new-sessions', fileOnlyReason: BY_RULE, ...FILE_ONLY,
-  },
-  {
     id: 'file-task-title-refiner-enabled', path: 'taskTitle.refiner.enabled', title: 'Refine task titles', group: 'machine-detection-sessions',
     description: 'Keep session card titles useful when prompts change topic by asking a model for a short title.',
     control: 'toggle', keywords: ['title', 'refiner', 'card'], defaultValue: true, takesEffect: 'now', fileOnlyReason: TUNING_KNOB, ...FILE_ONLY,
@@ -189,41 +184,6 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
     id: 'file-posthog-project-map', path: 'posthog.projectMap', title: 'Project map', group: 'lanes-posthog',
     description: 'PostHog project id to a label: the name shown for that project, and, when it is an absolute path to a checkout, the repository its issues are investigated in.',
     control: 'json', keywords: ['projects', 'repositories', 'map'], defaultValue: {}, takesEffect: 'now', fileOnlyReason: STRUCTURED_VALUE, ...FILE_ONLY,
-  },
-  {
-    id: 'team-review-re-review-after-hours', path: 'teamReview.reReviewAfterHours', title: 'Re-review after', group: 'lanes-team-review',
-    description: 'Review a pull request again after a new push, once this much time has passed.',
-    control: 'number', range: POSITIVE_NUMBER_RANGE, unit: HOURS, keywords: ['review', 'delay'], defaultValue: 24, integer: false, step: 0.5, takesEffect: 'now', fileOnlyReason: TUNING_KNOB, ...FILE_ONLY,
-  },
-  {
-    id: 'team-review-skip-idle-after-days', path: 'teamReview.skipIdleAfterDays', title: 'Skip PRs idle for', group: 'lanes-team-review',
-    description: 'Skip pull requests with no activity for this long.',
-    control: 'number', range: POSITIVE_NUMBER_RANGE, unit: DAYS, keywords: ['idle', 'activity'], defaultValue: 14, integer: false, step: 0.5, takesEffect: 'now', fileOnlyReason: TUNING_KNOB, ...FILE_ONLY,
-  },
-  {
-    id: 'team-review-extra-skills', path: 'teamReview.extraSkills', title: 'Skills the review skill calls', group: 'lanes-team-review',
-    description: "Other skills the review skill may run, whose allowed-tools grants then apply to the review.",
-    control: 'list', keywords: ['skill', 'sub-skill', 'claude code', 'pr review'], defaultValue: [], takesEffect: 'now', fileOnlyReason: TUNING_KNOB, ...FILE_ONLY,
-  },
-  {
-    id: 'team-review-reviewer-model', path: 'teamReview.reviewer.model', title: 'Review model', group: 'lanes-team-review',
-    description: "Model for reviews, or the agent's default when empty.",
-    control: 'text', keywords: ['model', 'reviewer'], defaultValue: '', takesEffect: 'now', fileOnlyReason: TUNING_KNOB, ...FILE_ONLY,
-  },
-  {
-    id: 'team-review-reviewer-effort', path: 'teamReview.reviewer.effort', title: 'Review effort', group: 'lanes-team-review',
-    description: "Effort for reviews, or the agent's default when empty.",
-    control: 'text', keywords: ['effort', 'thinking', 'reasoning', 'reviewer'], defaultValue: '', takesEffect: 'now', fileOnlyReason: TUNING_KNOB, ...FILE_ONLY,
-  },
-  {
-    id: 'team-review-stamp-reviewer-model', path: 'teamReview.stampReviewer.model', title: 'Docs and tests PR model', group: 'lanes-team-review',
-    description: 'Model for pull requests that only touch docs and tests.',
-    control: 'text', keywords: ['stamp', 'model', 'small pull requests', 'docs', 'tests'], defaultValue: '', takesEffect: 'now', fileOnlyReason: TUNING_KNOB, ...FILE_ONLY,
-  },
-  {
-    id: 'team-review-stamp-reviewer-effort', path: 'teamReview.stampReviewer.effort', title: 'Docs and tests PR effort', group: 'lanes-team-review',
-    description: 'Effort for pull requests that only touch docs and tests.',
-    control: 'text', keywords: ['stamp', 'effort', 'small pull requests', 'docs', 'tests'], defaultValue: '', takesEffect: 'now', fileOnlyReason: TUNING_KNOB, ...FILE_ONLY,
   },
   {
     id: 'workflows-max-concurrent-sessions', path: 'workflows.maxConcurrentSessions', title: 'Concurrent agent sessions', group: 'lanes-my-prs',

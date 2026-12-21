@@ -12,17 +12,11 @@ import { DEFAULT_CONFIG } from '../server/config-store.ts';
 import type { GlimmervoidConfig } from '../server/config-store.ts';
 import { createSessionFactory } from '../server/session/session-factory.ts';
 import codex from '../session/adapters/codex.ts';
-import grok from '../session/adapters/grok.ts';
-import kimi from '../session/adapters/kimi.ts';
 import { HOOK_TOOLS } from '../session/core/hook-tools.ts';
 import type { ResolvedHookTool } from '../session/core/hook-tools.ts';
-import { SANE_YOLO_PATH_ENV, } from '../session/core/sane-yolo.ts';
 
 const executeFile = promisify(execFile);
 function hookPayload(hostFlag: string, command: string, cwd: string): string {
-  if (hostFlag === '--grok-build') {
-    return JSON.stringify({ hookEventName: 'PreToolUse', toolName: 'run_terminal_command', toolInput: { command }, cwd, workspaceRoot: cwd, sessionId: 'sane-yolo-test' });
-  }
   return JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd, session_id: 'sane-yolo-test', permission_mode: 'bypassPermissions', ...(hostFlag === '--codex' ? { turn_id: 'turn-test' } : {}) });
 }
 
@@ -170,27 +164,6 @@ test('the generated Codex home trusts the session folder and its Sane YOLO hook 
     } finally {
       injection.home.releaseHome(prepared.home, cwd);
     }
-  });
-});
-
-test('the hook tool relay forwards a Grok payload to the real Sane YOLO bin and returns its deny', async () => {
-  await withProductionHookFixture(async ({ cwd, env, saneYoloTool }) => {
-    assert.equal(env[SANE_YOLO_PATH_ENV], saneYoloTool.binPath);
-    const response = await executeFile(process.execPath, [...grok.HOOK_TOOL_RELAY_LAUNCH.slice(1), 'saneYolo'], { cwd, env, input: hookPayload('--grok-build', 'git reset --hard', cwd) });
-    const verdict = JSON.parse(response.stdout) as { decision?: string };
-    assert.equal(verdict.decision, 'deny', response.stdout);
-  });
-});
-
-test('the managed kimi block PreToolUse command denies git reset --hard through the relay and the real Sane YOLO bin', async () => {
-  await withProductionHookFixture(async ({ cwd, env }) => {
-    const block = kimi.expectedHooksBlock();
-    assert.ok(block);
-    const command = block.match(/^command = '(node \S+ saneYolo kimi)'$/m)?.[1];
-    assert.ok(command, block);
-    const input = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git reset --hard' }, tool_call_id: 'call-1', cwd, session_id: 'sane-yolo-test' });
-    const stdout = execSync(command, { cwd, env, encoding: 'utf8', input });
-    assert.equal(permissionDecisionOf(stdout), 'deny', stdout);
   });
 });
 

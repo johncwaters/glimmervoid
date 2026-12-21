@@ -1,6 +1,3 @@
-import type { GithubAppGrants } from '../lanes/core/lane-permissions-core.ts';
-import type { GithubLaneStore } from '../github/github-store-wiring.ts';
-import type { GithubPrsFreshness } from '../../shared/contracts/github-polling.ts';
 import type { GithubPrsFrame } from '../../shared/contracts/github-prs.ts';
 import type { WebSocket } from 'ws';
 import type { Session } from '../../session/sessions.ts';
@@ -10,11 +7,9 @@ import { registerControlHandlers } from '../control-handlers.ts';
 import path from 'node:path';
 import { glimmervoidHomeDir } from '../config-store.ts';
 import { createStartPicksStore } from '../start-picks-store.ts';
-import type { RaceLauncher } from '../race/race-launch.ts';
-import type { ControlHandlerDeps, MyPrMergeControl, RadarFixControl, SessionWakesControl, TeamReviewActionControl } from '../control-handlers.ts';
+import type { ControlHandlerDeps, MyPrMergeControl, RadarFixControl, SessionWakesControl } from '../control-handlers.ts';
 import type { ReplayLog } from '../core/control-replay-core.ts';
 import type { TelegramDeliveryControl } from '../core/telegram-delivery-core.ts';
-import type { TeamReviewStatus } from '../../shared/contracts/team-review.ts';
 import type { MyPrsSnapshot } from '../../shared/contracts/my-prs.ts';
 import type { UpdateJournal } from '../../shared/contracts/update-journal.ts';
 import type { PlanLimitsVendor, ServerMessageOf } from '../../shared/contracts/control-messages.ts';
@@ -28,7 +23,6 @@ import { errorMessage } from '../../shared/text.ts';
 import type { SessionDocsPort } from '../session/session-docs-wiring.ts';
 import type { WhiteboardPort } from '../whiteboard/whiteboard-wiring.ts';
 import type { ReviewPort } from '../review/review-wiring.ts';
-import type { ChangeMapService } from '../change-map/change-map-wiring.ts';
 import type { SecretsBroker } from '../secrets/secrets-broker.ts';
 import type { SecretSourceTestResult } from '../../shared/contracts/secrets.ts';
 import type { GithubConnection, GithubConnectionAction } from '../../shared/contracts/watcher-link.ts';
@@ -42,7 +36,7 @@ interface SnapshotLane {
 }
 
 interface LaneReader {
-  githubStore: { snapshotMessage: () => GithubPrsFrame; getFreshness: () => GithubPrsFreshness; laneStore: Pick<GithubLaneStore, 'requestViewer' | 'requestViewerTeams'> };
+  githubStore: { snapshotMessage: () => GithubPrsFrame };
   starHint: NonNullable<ControlHandlerDeps['starHint']>;
   prFlows: NonNullable<ControlHandlerDeps['prFlows']>;
   packStore: NonNullable<ControlHandlerDeps['packs']>;
@@ -51,7 +45,6 @@ interface LaneReader {
   packSources: NonNullable<ControlHandlerDeps['packSources']>;
   packLaunchers: NonNullable<ControlHandlerDeps['packLaunchers']>;
   packEngines: NonNullable<ControlHandlerDeps['packEngines']>;
-  races: NonNullable<ControlHandlerDeps['races']>;
   readGithubIssue: NonNullable<ControlHandlerDeps['readGithubIssue']>;
 }
 
@@ -59,10 +52,6 @@ interface RadarControl extends RadarFixControl {
   getStatus: () => Record<string, unknown> | null;
   setIssueStatus: (args: { projectId: string; issueId: string; action: string }) => Promise<Record<string, unknown>>;
   archiveInvestigation: (args: { id: string }) => Promise<Record<string, unknown>>;
-}
-
-interface TeamReviewControl extends TeamReviewActionControl {
-  getStatus: () => TeamReviewStatus | null;
 }
 
 interface UsageControl {
@@ -80,7 +69,6 @@ interface BackendControlDependencies {
   agentSessions: Map<string, Session>;
   markChildWorktreeDiscard: (childId: string) => void;
   sessionWakes: SessionWakesControl;
-  githubAppGrants: GithubAppGrants;
   githubUserCredential: () => Promise<{ token: string } | null>;
   config: GlimmervoidConfig;
   configStore: ConfigStore;
@@ -90,6 +78,7 @@ interface BackendControlDependencies {
   controlReplayLog: ReplayLog;
   agentAccounts: NonNullable<ControlHandlerDeps['agentAccounts']>;
   remoteSetup: NonNullable<ControlHandlerDeps['remoteSetup']>;
+  mintPhonePairingLink: NonNullable<ControlHandlerDeps['mintPhonePairingLink']>;
   telegramDelivery: TelegramDeliveryControl;
   webPush: NonNullable<ControlHandlerDeps['webPush']>;
   phoneAlerts: NonNullable<ControlHandlerDeps['phoneAlerts']>;
@@ -111,7 +100,6 @@ interface BackendControlDependencies {
   noteRestartRequested: () => void;
   laneAssembly: LaneReader;
   posthog: RadarControl;
-  teamReview: TeamReviewControl;
   myPrs: MyPrMergeControl & { getStatus: () => MyPrsSnapshot };
   usage: UsageControl;
   readTracePage: ((glimmervoidSessionId: string, request: TracePageRequest) => Promise<TracePage>) | null;
@@ -124,7 +112,6 @@ interface BackendControlDependencies {
   hostReady: HostReadyReader;
   whiteboards: Pick<WhiteboardPort, 'handleOperator' | 'snapshotMessage' | 'tiles' | 'readPlanBoard' | 'putWithoutReadCheck'>;
   reviews: ReviewPort;
-  changeMaps: ChangeMapService;
   verification: Pick<VerificationWiring, 'latestRun'>;
   sessionReview: Pick<SessionReviewWiring, 'latest' | 'run'>;
   serverBuild: () => string;
@@ -132,7 +119,7 @@ interface BackendControlDependencies {
   logger: Pick<Console, 'warn'>;
 }
 
-function createBackendControl(dependencies: BackendControlDependencies): { removeExitedSession: (id: string) => void; closeSession: (id: string) => Promise<{ ok: boolean; error?: string }>; raceLauncher: RaceLauncher } {
+function createBackendControl(dependencies: BackendControlDependencies): { removeExitedSession: (id: string) => void } {
   const {
     onControlConnection,
     sessions,
@@ -142,7 +129,6 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     controlReplayLog,
     laneAssembly,
     posthog,
-    teamReview,
     myPrs,
     usage,
     logger,
@@ -153,7 +139,6 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     agentSessions: dependencies.agentSessions,
     markChildWorktreeDiscard: dependencies.markChildWorktreeDiscard,
     sessionWakes: dependencies.sessionWakes,
-    githubAppGrants: dependencies.githubAppGrants,
     githubUserCredential: dependencies.githubUserCredential,
     config,
     configStore,
@@ -185,9 +170,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     posthogSetIssueStatus: (args) => posthog.setIssueStatus(args),
     radarArchiveInvestigation: (args) => posthog.archiveInvestigation(args),
     radarFixes: posthog,
-    getTeamReviewStatus: () => teamReview.getStatus(),
     getMyPrsStatus: () => myPrs.getStatus(),
-    teamReview,
     myPrs,
     prFlows: laneAssembly.prFlows,
     packs: laneAssembly.packStore,
@@ -196,18 +179,15 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     packSources: laneAssembly.packSources,
     packLaunchers: laneAssembly.packLaunchers,
     packEngines: laneAssembly.packEngines,
-    races: laneAssembly.races,
     readGithubIssue: laneAssembly.readGithubIssue,
     startPicks: createStartPicksStore({ filePath: path.join(glimmervoidHomeDir(), 'start-picks.json'), logger: console }),
     githubStore: laneAssembly.githubStore,
-    requestViewer: laneAssembly.githubStore.laneStore.requestViewer,
-    requestViewerTeams: laneAssembly.githubStore.laneStore.requestViewerTeams,
     serverBuild: dependencies.serverBuild,
     telemetry: dependencies.telemetry,
     getUsageSessions: () => usage.getSessionsMessage(),
     getUsageReport: () => usage.getCachedReport(),
     requestUsageReport: (args) => usage.requestReport(args),
-    getPlanLimits: () => [usage.getPlanLimitsMessage('claude'), usage.getPlanLimitsMessage('codex'), usage.getPlanLimitsMessage('kimi'), usage.getPlanLimitsMessage('antigravity'), ...usage.getAccountPlanLimitsMessages()],
+    getPlanLimits: () => [usage.getPlanLimitsMessage('claude'), usage.getPlanLimitsMessage('codex'), usage.getPlanLimitsMessage('antigravity'), ...usage.getAccountPlanLimitsMessages()],
     getSessionMeters: () => usage.getSessionMeterMessages(),
     readTracePage: dependencies.readTracePage,
     sessionDocs: dependencies.sessionDocs,
@@ -219,11 +199,11 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     hostReady: dependencies.hostReady,
     whiteboards: dependencies.whiteboards,
     reviews: dependencies.reviews,
-    changeMaps: dependencies.changeMaps,
     verification: dependencies.verification,
     sessionReview: dependencies.sessionReview,
     agentAccounts: dependencies.agentAccounts,
     remoteSetup: dependencies.remoteSetup,
+    mintPhonePairingLink: dependencies.mintPhonePairingLink,
   });
 
   const sendLaneSnapshotOnConnect = (
@@ -248,7 +228,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
   sendLaneSnapshotOnConnect('secret-approvals', () => ({ snapshotMessage: () => dependencies.secrets.approvalsMessage() }));
   sendLaneSnapshotOnConnect('whiteboards', () => dependencies.whiteboards);
 
-  return { removeExitedSession: controlHandlers.removeExitedSession, closeSession: controlHandlers.closeSession, raceLauncher: controlHandlers.raceLauncher };
+  return { removeExitedSession: controlHandlers.removeExitedSession };
 }
 
 export { createBackendControl };

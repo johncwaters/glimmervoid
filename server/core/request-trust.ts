@@ -113,17 +113,23 @@ function decideOwnerAccess({ ownerLogin, presentedLogin }: {
   return decodedLogin.trim().toLowerCase() === ownerLogin;
 }
 
-function decideRequestAccess({ trust, pathname, authenticated, ownerOk }: {
+function isPageNavigation(method: string | undefined, acceptHeader: string | undefined): boolean {
+  return method === 'GET' && acceptHeader !== undefined && acceptHeader.includes('text/html');
+}
+
+function decideRequestAccess({ trust, pathname, authenticated, ownerOk, canAutoPair }: {
   trust?: string;
   pathname?: unknown;
   authenticated?: unknown;
   ownerOk?: unknown;
+  canAutoPair?: boolean;
 }): { allow: boolean; action: string } {
   if (trust !== 'remote') return { allow: true, action: 'allow' };
   if (ownerOk !== true) return { allow: false, action: 'not-owner' };
   if (isPairPath(pathname)) return { allow: true, action: 'pair-page' };
   if (isHomeScreenIconPath(pathname)) return { allow: true, action: 'home-screen-icon' };
   if (authenticated === true) return { allow: true, action: 'allow' };
+  if (canAutoPair === true) return { allow: false, action: 'auto-pair' };
   return { allow: false, action: 'unauthorized' };
 }
 
@@ -156,6 +162,7 @@ export {
   classifyRequestOrigin,
   decideOwnerAccess,
   decideRequestAccess,
+  isPageNavigation,
   decideUpgradeAccess,
   normalizePathname,
   normalizeClientTrust,

@@ -1,5 +1,3 @@
-<!-- Generated: 2026-07-03 -->
-
 # notifications
 
 ## Purpose
@@ -9,17 +7,15 @@ The notification domain: the lifecycle state machine deciding when the operator 
 
 | File | Description |
 |------|-------------|
-| `notification-manager.ts` | Notification lifecycle state machine (states in `../shared/notification-states.ts`); an alert counts as seen only on the viewing browser's alert-seen reply |
+| `notification-manager.ts` | Notification lifecycle state machine (states in `../shared/notification-states.ts`) |
 | `phone-alerts.ts` | The saved alerts and the whole phone rung: wait, retries, refusals, expiry (`phone-alerts.json`) |
+| `core/phone-escalation-core.ts` | Pure escalation decision: escalate, seen, or wait how long |
 | `channels/` | web-notification (primary, via control WS) plus the Telegram, Slack and Web Push phone targets; see `channels/AGENTS.md` |
 
 ## For AI Agents
 - The per-state notify decision lives in `../session/core/notify-gate.ts`; the manager only owns entry lifecycle and timers.
-- See root `AGENTS.md` ("Notifications (lifecycle + delivery)") for the delivery contract.
 
 ## Invariants
-
-Each entry is a rule, its why, and where it is pinned. Mechanism lives in the code.
 
 ### Notifications
 

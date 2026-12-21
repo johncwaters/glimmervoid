@@ -532,14 +532,14 @@ async function verifyGithubPage(options: SettingsSecretsOptions): Promise<void> 
   await page.screenshot({ path: `${shotPrefix}--github-no-answer.png` });
   faults.clearFailedRequestTypes();
   faults.setRequestTypeReplyDelayMs(GITHUB_REQUEST, 0);
-  connection = { state: 'unavailable', reason: 'no-app' };
+  connection = { state: 'unavailable', reason: 'device-flow-off' };
   faults.stubRequestReply(GITHUB_REQUEST, (frame) => {
     sentActions.push(String(frame.action));
     if (frame.action === 'connect' && connection?.state === 'unavailable') return { reply: { type: 'github-connection-result', connection: null } };
     return { reply: { type: 'github-connection-result', connection } };
   });
-  await githubStateReads(page, 'GitHub connect is not set up on this host.');
-  assert.deepEqual(await githubControls(page), [], 'no App, nothing to press');
+  await githubStateReads(page, 'GitHub connect is off: the Glimmervoid App does not allow device sign-in yet.');
+  assert.deepEqual(await githubControls(page), ['Connect GitHub'], 'a refused device sign-in can be tried again');
 
   connection = { state: 'disconnected' };
   await announceHostReadyChange(page);

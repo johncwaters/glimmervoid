@@ -56,7 +56,7 @@ export type SlideChain = z.infer<typeof SlideChain>;
 export type LocatedBoxes = z.infer<typeof LocatedBoxes>;
 
 export const whiteboardClientVariants = [
-  loose('whiteboard-create', { title: Board.shape.title, project: Board.shape.project.optional(), requestId }),
+  loose('whiteboard-create', { title: Board.shape.title, requestId }),
   loose('whiteboard-op', { boardId: Board.shape.id, ops: z.array(OperatorOp).min(1).max(WHITEBOARD_LIMITS.opsPerPut + 1), expected: DiffBefore.optional(), requestId }),
   loose('whiteboard-delete', { boardId: Board.shape.id, requestId }),
   loose('whiteboard-get', { boardId: Board.shape.id, requestId }),
@@ -86,7 +86,7 @@ const whiteboardResultShape = {
 };
 
 export const whiteboardServerVariants = [
-  looseCollection('whiteboards-snapshot', { boards: z.array(BoardSummary), projectBoardIds: z.array(z.string()) }),
+  looseCollection('whiteboards-snapshot', { boards: z.array(BoardSummary), globalBoardId: z.string().nullable() }),
   looseCollection('whiteboard-removed', { boardId: z.string() }),
   looseCollection('whiteboard-tiles', { boardId: z.string(), version: z.number().int(), head: BoardHead, elementCount: z.number().int().nonnegative(), backdrop: BoardBackdrop.nullable().default(null), chrome: BoardChrome.nullable(), elementsInView: z.number().int().nonnegative().nullable().default(null), latestAgentChange: z.object({ at: z.number().finite(), change: AgentChange }).nullable().default(null), tiles: z.array(Tile) }),
   looseCollection('whiteboard-tile-diff', { boardId: z.string(), fromVersion: z.number().int(), toVersion: z.number().int(), head: BoardHead, elementCount: z.number().int().nonnegative(), backdrop: BoardBackdrop.nullable().default(null), diff: TileDiff }),

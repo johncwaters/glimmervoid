@@ -10,32 +10,26 @@ import { listClaudeGlobalConfigPathCandidates } from '../core/claude-config-path
 import { makeHostScratchDirectory } from '../host-scratch.ts';
 import { writeJsonAtomic } from '../json-file.ts';
 import { relayPath, scriptLaunch, stableLauncherPath } from '../runtime-paths.ts';
-import type { ScratchAgentHome } from '../../session/adapters/index.ts';
-import { realAgentHome } from '../../session/agent-home.ts';
-import { KIMI_HOME_PROFILE } from '../../session/core/agent-home-core.ts';
 import { HOOK_TOOLS } from '../../session/core/hook-tools.ts';
 import type { ResolvedHookTool } from '../../session/core/hook-tools.ts';
-import { codexLaneMcpPosture, codexMcpServers, findPosthogServer, kimiLaneMcpPosture, laneMcpConfig, laneMcpPosture } from './core/lane-permissions-core.ts';
+import { codexLaneMcpPosture, codexMcpServers, findPosthogServer, laneMcpConfig, laneMcpPosture } from './core/lane-permissions-core.ts';
 import type { LaneMcpPosture } from './core/lane-permissions-core.ts';
 
 const LANE_MCP_DIR_PREFIX = 'glimmervoid-lane-settings-';
 const GATE_SELF_TEST_TIMEOUT_MS = 5000;
 const CODEX_AGENT_ID = 'codex';
-const KIMI_AGENT_ID = 'kimi';
 const DEFAULT_AGENT_ID = 'claude';
 const HOOK_SHELL = '/bin/sh';
 const BLOCKING_EXIT_CODE = 2;
 
 interface PreparedLaneMcp {
   posture: LaneMcpPosture;
-  scratchAgentHome?: ScratchAgentHome;
   cleanup(): Promise<void>;
 }
 
 interface LaneMcpDeps {
   readClaudeConfig?: () => Promise<unknown>;
   listCodexServers?: () => Promise<unknown>;
-  kimiHome?: string;
   gatePath?: string;
   warn?: (message: string) => void;
 }
@@ -76,26 +70,11 @@ async function prepareCodexLaneMcp(listCodexServers: () => Promise<unknown>, gat
   return { posture, cleanup: async () => {} };
 }
 
-async function prepareKimiLaneMcp(kimiHome: string, gatePath: string, warn: (message: string) => void): Promise<PreparedLaneMcp | null> {
-  const kimiMcpConfig = await fsPromises.readFile(path.join(kimiHome, 'mcp.json'), 'utf8').then(JSON.parse, () => null);
-  const server = findPosthogServer(isRecord(kimiMcpConfig) ? kimiMcpConfig.mcpServers : null);
-  if (!server) return null;
-  const posture = kimiLaneMcpPosture({ server, gatePath, gateLaunch: scriptLaunch(gatePath, 'posthog-read-gate', stableLauncherPath()) });
-  if (!posture?.laneHome || !(await gateRefusesWrites(posture.hookTool, warn))) return null;
-  const homeParent = await makeHostScratchDirectory(LANE_MCP_DIR_PREFIX);
-  return {
-    posture,
-    scratchAgentHome: { home: path.join(homeParent, 'home'), ...posture.laneHome },
-    cleanup: () => fsPromises.rm(homeParent, { recursive: true, force: true }).catch(() => {}),
-  };
-}
-
 async function prepareLaneMcp(
   { laneArgs, agent }: { laneArgs: readonly string[]; agent?: string },
-  { readClaudeConfig = readOperatorClaudeConfig, listCodexServers = listCodexMcpServers, kimiHome = realAgentHome(KIMI_HOME_PROFILE), gatePath = relayPath('posthog-read-gate'), warn = (message) => console.warn(`[lane-mcp] ${message}`) }: LaneMcpDeps = {},
+  { readClaudeConfig = readOperatorClaudeConfig, listCodexServers = listCodexMcpServers, gatePath = relayPath('posthog-read-gate'), warn = (message) => console.warn(`[lane-mcp] ${message}`) }: LaneMcpDeps = {},
 ): Promise<PreparedLaneMcp | null> {
   if (agent === CODEX_AGENT_ID) return prepareCodexLaneMcp(listCodexServers, gatePath, warn);
-  if (agent === KIMI_AGENT_ID) return prepareKimiLaneMcp(kimiHome, gatePath, warn);
   if (agent !== undefined && agent !== DEFAULT_AGENT_ID) return null;
   const claudeConfig = await readClaudeConfig().catch(() => null);
   const server = findPosthogServer(isRecord(claudeConfig) ? claudeConfig.mcpServers : null);

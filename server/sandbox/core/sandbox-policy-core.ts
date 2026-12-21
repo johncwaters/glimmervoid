@@ -13,8 +13,6 @@ const TRUST_BUNDLE_ENV_NAMES: readonly string[] = Object.freeze(['SSL_CERT_FILE'
 const DEFAULT_ALLOWED_HOSTS: readonly string[] = Object.freeze([
   'anthropic.com', '*.anthropic.com', 'claude.com', '*.claude.com', 'claude.ai', '*.claude.ai',
   'openai.com', '*.openai.com', 'chatgpt.com', '*.chatgpt.com',
-  'openrouter.ai', '*.openrouter.ai', 'opencode.ai', '*.opencode.ai', 'models.dev',
-  'kimi.com', '*.kimi.com', 'kimi.ai', '*.kimi.ai', 'moonshot.cn', '*.moonshot.cn',
   'github.com', '*.github.com', 'githubusercontent.com', '*.githubusercontent.com',
   'registry.npmjs.org', 'registry.yarnpkg.com', 'pypi.org', 'files.pythonhosted.org',
   'crates.io', 'static.crates.io', 'index.crates.io', 'proxy.golang.org', 'sum.golang.org',

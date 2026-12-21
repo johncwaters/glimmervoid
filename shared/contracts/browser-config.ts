@@ -1,3 +1,4 @@
+import { DictationEngine, WhisperModel } from './speech.ts';
 import { z } from 'zod';
 import { AgentRulesBlock } from './memory.ts';
 import { ReactionsBlock } from './reactions.ts';
@@ -65,37 +66,14 @@ export const BranchGcControlSettings = BranchGcFileSettings.omit({ prefixes: tru
 
 const GithubSettings = z.object({
   readToken: optionalString('github.readToken', true),
+  org: optionalString('github.org', true),
+  autoRebaseMyPrs: optionalBoolean('github.autoRebaseMyPrs'),
   teams: z.array(
     z.string({ error: 'github.teams must be an array of org/slug strings' })
       .refine((team) => repoParts(team) !== null, { message: 'github.teams entries must be org/slug with valid GitHub segments' }),
     { error: 'github.teams must be an array of org/slug strings' },
   ).optional(),
 }, { error: 'github must be an object' }).nullable().optional();
-
-const reviewerChoiceSettings = (field: string) => optionalObject(field, {
-  model: optionalString(`${field}.model`, true),
-  effort: optionalString(`${field}.effort`, true),
-});
-
-const REVIEW_SKILL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
-const TeamReviewSettings = optionalObject('teamReview', {
-  enabled: optionalBoolean('teamReview.enabled'),
-  autoRebaseMyPrs: optionalBoolean('teamReview.autoRebaseMyPrs'),
-  org: optionalString('teamReview.org', true),
-  skill: optionalString('teamReview.skill', true),
-  extraSkills: z.array(
-    z.string({ error: 'teamReview.extraSkills must be an array of skill names' }).trim()
-      .regex(REVIEW_SKILL_NAME_RE, { error: 'teamReview.extraSkills entries must be skill names such as reviewing-code' }),
-    { error: 'teamReview.extraSkills must be an array of skill names' },
-  ).optional(),
-  reviewer: reviewerChoiceSettings('teamReview.reviewer'),
-  stampReviewer: reviewerChoiceSettings('teamReview.stampReviewer'),
-  sandbox: optionalObject('teamReview.sandbox', {
-    loadMcpServers: optionalBoolean('teamReview.sandbox.loadMcpServers'),
-  }),
-  reReviewAfterHours: optionalNumber('teamReview.reReviewAfterHours'),
-  skipIdleAfterDays: optionalNumber('teamReview.skipIdleAfterDays'),
-});
 
 const posthogNumberRanges = {
   maxConcurrentInvestigations: ranges.POSTHOG_MAX_CONCURRENT_RANGE,
@@ -245,6 +223,8 @@ const createBrowserConfigShape = (isAbsolutePath: (directory: string) => boolean
   }),
   debugMode: optionalBoolean('debugMode'),
   linkPreviews: optionalBoolean('linkPreviews'),
+  dictationEngine: z.enum(DictationEngine.options, { error: 'dictationEngine must be browser or whisper' }).optional(),
+  dictationWhisperModel: z.enum(WhisperModel.options, { error: `dictationWhisperModel must be one of ${WhisperModel.options.join(', ')}` }).optional(),
   viewTabOrder: viewIdList('viewTabOrder'),
   viewKeys: viewIdList('viewKeys'),
   phoneViewKeys: viewIdList('phoneViewKeys'),
@@ -266,7 +246,6 @@ const createBrowserConfigShape = (isAbsolutePath: (directory: string) => boolean
   branchGc: BranchGcSettings,
   github: GithubSettings,
   lanes: LanesSettings,
-  teamReview: TeamReviewSettings,
   posthog: PosthogSettings,
   usage: createUsageSettings(isAbsolutePath),
   telegram: TelegramSettings,

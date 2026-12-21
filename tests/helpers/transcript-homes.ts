@@ -4,12 +4,7 @@ import path from 'node:path';
 const TRANSCRIPT_LOCATION_VARIABLES = Object.freeze([
   'CLAUDE_CONFIG_DIR',
   'CODEX_HOME',
-  'GROK_HOME',
-  'KIMI_CODE_HOME',
   'ANTIGRAVITY_BRAIN_DIR',
-  'PI_CODING_AGENT_DIR',
-  'PI_CODING_AGENT_SESSION_DIR',
-  'OPENCODE_DB',
 ]);
 
 function isolateTranscriptHomes(dir: string, env: NodeJS.ProcessEnv = process.env): () => void {

@@ -1,10 +1,10 @@
-import { For, Show } from 'solid-js';
+import { For, Show, createProjection } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { mountIsland } from '../ui/island.ts';
 import type { createSyncedSignal } from '../ui/store-signal.ts';
 import { CoverageTable } from './CoverageTable.tsx';
-import { LimitCard } from './LimitCard.tsx';
+import { LimitCard, LimitLegend } from './LimitCard.tsx';
 import { RunningTable } from './RunningTable.tsx';
 import { SpendSection } from './SpendSection.tsx';
 import { UsageHeader } from './UsageHeader.tsx';
@@ -27,31 +27,36 @@ interface UsagePanelActions {
   openSession: (sessionId: string) => void;
 }
 
+function reconcileKeyOf(item: { key?: unknown; id?: unknown }): unknown {
+  return item?.key ?? item?.id;
+}
+
 function UsagePanel(props: { state: UsagePanelState; actions: UsagePanelActions }): JSX.Element {
-  const view = () => props.state.view.read();
+  const view = createProjection<UsagePanelView>(() => props.state.view.read(), props.state.view.peek(), { key: reconcileKeyOf });
   const nowMs = () => props.state.nowMs.read();
   return (
     <div class="usage-content">
-      <UsageHeader scanTs={view().scanTs} nowMs={nowMs()} refresh={props.state.refresh.read()} onRefresh={props.actions.refreshReport} />
-      <Show when={view().unavailableText === null} fallback={<EmptyState title="Usage unavailable" text={view().unavailableText ?? ''} />}>
-        <Show when={view().warning}>{(warning) => <div class="usage-warning">{warning()}</div>}</Show>
+      <UsageHeader scanTs={view.scanTs} nowMs={nowMs()} refresh={props.state.refresh.read()} onRefresh={props.actions.refreshReport} />
+      <Show when={view.unavailableText === null} fallback={<EmptyState title="Usage unavailable" text={view.unavailableText ?? ''} />}>
+        <Show when={view.warning}>{(warning) => <div class="usage-warning">{warning()}</div>}</Show>
         <section class="usage-section">
-          <UsageSectionHeading title="Limits" note="ink is used, dashed is pace, the line is the limit" />
-          <Show when={view().limitCards.length > 0} fallback={<p class="usage-note">{NO_LIMITS_TEXT}</p>}>
+          <UsageSectionHeading title="Limits" />
+          <LimitLegend />
+          <Show when={view.limitCards.length > 0} fallback={<p class="usage-note">{NO_LIMITS_TEXT}</p>}>
             <div class="usage-limits-grid">
-              <For each={view().limitCards} keyed={(card) => card.key}>{(card) => <LimitCard card={card()} nowMs={nowMs()} />}</For>
+              <For each={view.limitCards} keyed={(card) => card.key}>{(card) => <LimitCard card={card()} nowMs={nowMs()} />}</For>
             </div>
           </Show>
-          <Show when={view().missingLimitsNote}>{(note) => <p class="usage-note">{note()}</p>}</Show>
+          <Show when={view.missingLimitsNote}>{(note) => <p class="usage-note">{note()}</p>}</Show>
         </section>
         <section class="usage-section">
           <UsageSectionHeading title="Running now" note="supervised sessions, last hour first" />
-          <RunningTable rows={view().runningRows} onOpenSession={props.actions.openSession} />
+          <RunningTable rows={view.runningRows} onOpenSession={props.actions.openSession} />
         </section>
-        <Show when={view().spend}>
+        <Show when={view.spend}>
           {(spend) => <SpendSection spend={spend()} onSelectRange={props.actions.selectRange} onSelectBreakdown={props.actions.selectBreakdown} />}
         </Show>
-        <Show when={view().coverage}>
+        <Show when={view.coverage}>
           {(coverage) => (
             <section class="usage-section">
               <UsageSectionHeading title="Coverage" note="what this tab can read" />
@@ -59,7 +64,7 @@ function UsagePanel(props: { state: UsagePanelState; actions: UsagePanelActions 
             </section>
           )}
         </Show>
-        <Show when={view().isScanning}>
+        <Show when={view.isScanning}>
           <EmptyState title="Scanning local transcripts" text="Usage figures appear once the first scan pass completes." />
         </Show>
       </Show>

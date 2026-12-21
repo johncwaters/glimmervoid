@@ -182,10 +182,6 @@ export function railAriaKeyShortcuts(platform: ShortcutPlatform) {
   return `ArrowUp ArrowDown ${modifier}+ArrowUp ${modifier}+ArrowDown`;
 }
 
-export function reviewPostChordText(platform: ShortcutPlatform): string {
-  return platform === 'mac' ? 'Cmd+Enter' : 'Ctrl+Enter';
-}
-
 export function shortcutGroupsFor(platform: ShortcutPlatform, nextAttentionKeyCode = DEFAULT_NEXT_ATTENTION_KEY_CODE) {
   const terminalEditModifier = platform === 'mac' ? MAC_COMMAND : 'Ctrl';
   return [

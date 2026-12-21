@@ -1,5 +1,3 @@
-<!-- Parent: ../AGENTS.md -->
-
 # Plan Markdown
 
 - Never parse markdown HTML, because document text crosses an untrusted boundary.

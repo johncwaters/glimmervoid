@@ -1,4 +1,5 @@
 import './helpers/isolate-home.ts';
+import { createConversationOwnership } from '../session/core/conversation-ownership.ts';
 import { unreadNoticeFlagPath } from '../detection/settings-injector.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,10 +21,7 @@ import { createAgentApiWiring } from '../server/agent-api-wiring.ts';
 import { createFileClaims } from '../server/file-claims.ts';
 import { AgentClaimReply } from '../shared/contracts/file-claims.ts';
 import type { AgentApiWiringOptions } from '../server/agent-api/agent-api-context.ts';
-import { createRaceLauncher } from '../server/race/race-launch.ts';
 import { createReviewWiring } from '../server/review/review-wiring.ts';
-import { RaceRecord } from '../shared/contracts/race.ts';
-import type { RaceSpec } from '../shared/contracts/race.ts';
 import { ensureSessionTempFolder } from '../server/session-temp/session-temp.ts';
 import { createSessionDocsWiring } from '../server/session/session-docs-wiring.ts';
 import { createMemoryAdmission, createSpawnGate } from '../server/spawn-gate.ts';
@@ -32,9 +30,8 @@ import { sessionIdFromBranch } from '../server/core/branch-gc-core.ts';
 import { createGitWorkspace } from '../server/git/git-workspace.ts';
 import { describePushLanding, parseAgentVerb, REFUSAL_REASON } from '../server/core/agent-api-core.ts';
 import { SPAWNED_SESSIONS_DEFAULT } from '../shared/settings-ranges.ts';
-import { AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AGENT_URL_ENV, STILL_RUNNING_VERBS, AgentLimitsReply, AgentReadReply, AgentReviewDetailReply, AgentReviewsReply } from '../shared/contracts/session.ts';
+import { AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AGENT_URL_ENV, STILL_RUNNING_VERBS, AgentLimitsReply, AgentReadReply } from '../shared/contracts/session.ts';
 import { AgentWakeReply } from '../shared/contracts/wakes.ts';
-import { TeamReviewStatus } from '../shared/contracts/team-review.ts';
 import { createSessionEventWiring } from '../server/session/session-event-wiring.ts';
 import { createBudgetSessionPauser } from '../server/session/session-budget-pause.ts';
 import { createBackendHealth } from '../server/backend/backend-health.ts';
@@ -49,7 +46,12 @@ import { DEFAULT_CONFIG, glimmervoidHomeDir } from '../server/config-store.ts';
 import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
 import { TraceRecord } from '../shared/contracts/trace.ts';
 import type { GlimmervoidConfig, ProjectEntry } from '../server/config-store.ts';
-import type { AgentAccount } from '../shared/contracts/agent-accounts.ts';
+import claudeCode from '../session/adapters/claude-code.ts';
+import type { AgentAccount, AgentAccountStatus } from '../shared/contracts/agent-accounts.ts';
+import { createUsageWiring } from '../server/usage/usage-wiring.ts';
+import { JoinedSessions } from '../server/session/joined-sessions.ts';
+import { AgentAccountsReply } from '../shared/contracts/agent-account-limits.ts';
+import type { AccountReadings } from '../server/core/account-limits-core.ts';
 import { STATES } from '../shared/states.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../shared/timer-deps.ts';
 import { fakePty } from './helpers/fake-pty.ts';
@@ -64,7 +66,8 @@ import { SUBMIT_DELAY_MS } from '../session/core/input-delivery-core.ts';
 import { WAKE_TURN_START_TIMEOUT_MS } from '../server/core/child-channel-core.ts';
 import { HookRouter } from '../detection/hook-source.ts';
 import { parseRecording } from '../detection/replay.ts';
-import { hookProfileOf, resolveAdapter } from '../session/adapters/index.ts';
+import { hookProfileOf, isKnownAgentId, resolveAdapter } from '../session/adapters/index.ts';
+import { installApprovedAgentPack } from './helpers/approved-agent-pack.ts';
 
 const SESSION_ID = 'agent-api-session';
 const STAND_IN_AGENT_ID = 'stand-in';
@@ -76,6 +79,7 @@ interface BootedBackend {
   backend: Backend;
   base: string;
   token: string;
+  removeAgentPack: () => void;
 }
 
 const booted: { enabled: BootedBackend | null; prevEnv: string | undefined } = {
@@ -97,10 +101,10 @@ async function boot(prefix: string): Promise<BootedBackend> {
     projects: [{ id: SESSION_ID, name: 'agent api', path: projectDir }],
     repoRoots: [],
     autoResume: false,
-    customAgents: [{ id: STAND_IN_AGENT_ID, label: 'Stand-in', command: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'] }],
     secrets: { byProject: { [projectDir]: { RUN_TOKEN: { isAllowed: true }, UNWRITTEN_TOKEN: { isAllowed: true }, DENIED_TOKEN: { isAllowed: false } } } },
   }, null, 2), 'utf8');
   process.env.GLIMMERVOID_CONFIG = cfgPath;
+  const removeAgentPack = await installApprovedAgentPack('stand-in-agent', { id: STAND_IN_AGENT_ID, label: 'Stand-in', command: 'node', args: ['-e', 'setInterval(() => {}, 1000)'] });
 
   const server = http.createServer();
   const backend = createBackend(server, { staticDir: null });
@@ -112,8 +116,9 @@ async function boot(prefix: string): Promise<BootedBackend> {
   session._hooks.inject();
   const token = session.agentToken;
   assert.ok(token, 'the session was minted an agent token');
+  await waitFor(() => isKnownAgentId(STAND_IN_AGENT_ID), 'the approved stand-in agent pack registered', 5000);
 
-  return { tmpDir, server, backend, base: await agentIngressBase(backend), token };
+  return { removeAgentPack, tmpDir, server, backend, base: await agentIngressBase(backend), token };
 }
 
 async function teardown(context: BootedBackend | null): Promise<void> {
@@ -122,6 +127,7 @@ async function teardown(context: BootedBackend | null): Promise<void> {
   context.server.closeAllConnections();
   await closeServer(context.server);
   fs.rmSync(context.tmpDir, { recursive: true, force: true });
+  context.removeAgentPack();
 }
 
 function readTraceRecords(filePath: string): TraceRecord[] {
@@ -289,14 +295,11 @@ test('attention raises the normal waiting notification path with an agent prompt
   session.transition('spawn_success', { spawnCwdExists: true });
   session.transition('first_output');
   assert.equal(session.state, 'IDLE');
-  const attentionCalls: string[] = [];
-  session.on('needs-attention', ({ name }: { name: string }) => { attentionCalls.push(name); });
   const response = await post(base, 'attention', { note: 'the operator must choose a base branch' }, token);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true, pending: false });
   assert.equal(session.state, 'WAITING');
   assert.equal(session.toSnapshot().pendingPromptKind, 'agent');
-  assert.deepEqual(attentionCalls, ['agent api'], 'the normal needs-attention notification fired once');
 });
 
 interface WiringFixtureOptions {
@@ -309,14 +312,13 @@ interface WiringFixtureOptions {
   holdFirstHeadroomRead?: boolean;
   clock?: ManualClock;
   childGitWorkspace?: SessionOptions['gitWorkspace'];
-  teamReviewStatus?: TeamReviewStatus;
-  arena?: Pick<AgentApiWiringOptions, 'races' | 'startRace'>;
   reviewComments?: AgentApiWiringOptions['reviewComments'];
   budgetHoldReason?: () => string | null;
   agentAccounts?: AgentAccount[];
   agentAccountDefaults?: Record<string, string>;
   agentLocalAccountLabels?: Record<string, string>;
   parentAccountId?: string;
+  readAccounts?: () => AccountReadings;
 }
 
 interface ManualClock {
@@ -369,11 +371,16 @@ function manualClock() {
   return { clock, advanceBy };
 }
 
+function operatorStateReading(readAccounts: (() => AccountReadings) | undefined): AgentApiWiringOptions['operatorState'] {
+  if (readAccounts === undefined) return null;
+  return { readAccounts, myPrsStatus: () => null, readSettings: () => ({ ok: false, error: 'not in this fixture' }), readPacks: async () => ({ text: '', hasProblem: false }), previewPackPage: async () => ({ ok: false, error: 'not in this fixture' }) };
+}
+
 function wiringFixture({
   parentSkipsPermissions = true, spawnFails = false, makeSessionThrowsFirst = false, laneSessions = [],
   holdSpawnGate = false, headroomBytes = 64 * 1024 * 1024 * 1024, holdFirstHeadroomRead = false,
-  clock, childGitWorkspace, teamReviewStatus, arena, reviewComments, budgetHoldReason = () => null,
-  agentAccounts = [], agentAccountDefaults = {}, agentLocalAccountLabels, parentAccountId,
+  clock, childGitWorkspace, reviewComments, budgetHoldReason = () => null,
+  agentAccounts = [], agentAccountDefaults = {}, agentLocalAccountLabels, parentAccountId, readAccounts,
 }: WiringFixtureOptions = {}) {
   const config: GlimmervoidConfig = { ...DEFAULT_CONFIG, agentApi: { enabled: true }, projects: [], agentAccounts, agentAccountDefaults, ...(agentLocalAccountLabels ? { agentLocalAccountLabels } : {}) };
   const parentAccount = agentAccounts.find((account) => account.id === parentAccountId);
@@ -441,18 +448,8 @@ function wiringFixture({
     sessionDocs: createSessionDocsWiring({ broadcastControl: (message) => { broadcasts.push(message); } }),
     memoryAdmission,
     fileClaims: createFileClaims({ findLiveSession: (sessionId) => [parent, ...agentSessions.values()].find((session) => session.id === sessionId) ?? null }),
-    ...(teamReviewStatus ? {
-      operatorState: {
-        requestReview: async () => ({ ok: false as const, error: 'not in this fixture' }),
-        teamReviewStatus: () => teamReviewStatus,
-        myPrsStatus: () => null,
-        readSettings: () => ({ ok: false as const, error: 'not in this fixture' }),
-        readPacks: async () => ({ text: 'not in this fixture', hasProblem: true }),
-        previewPackPage: async () => ({ ok: false as const, error: 'not in this fixture' }),
-      },
-    } : {}),
-    ...arena,
     reviewComments,
+    operatorState: operatorStateReading(readAccounts),
     budgetHoldReason,
     logger: { warn: () => {} },
     ...clock,
@@ -498,6 +495,112 @@ test('a valid spawn creates exactly one sibling that may not spawn again', async
     });
     const grandchild = await fixture.spawn(child, { prompt: 'go deeper' });
     assert.equal(grandchild.status, 403);
+  } finally {
+    fixture.destroyAll();
+  }
+});
+
+const HOUR_MS = 3_600_000;
+const signedInAccount = (agent: string, accountId: string | null, label: string): AgentAccountStatus => ({
+  accountId, agent, label, plan: null, detail: 'owner@example.com', login: { state: 'signed-in', verificationUrl: null, userCode: null, needsPastedCode: false, reason: null }, usedBy: [], isPending: false, isDefault: false, lanes: [],
+});
+const usedWindow = (pct: number, resetsAtMs: number) => ({ pct, resetsAtMs });
+
+test('accounts lists the ones with room first, soonest weekly reset on top, and tells limited, unread and signed-out accounts apart on every agent', async () => {
+  const nowMs = Date.now();
+  const inHours = (hours: number) => nowMs + hours * HOUR_MS;
+  const fixture = wiringFixture({
+    readAccounts: () => ({
+      accounts: [
+        signedInAccount('claude-code', null, 'Local login'), signedInAccount('claude-code', 'late', 'Late reset'), signedInAccount('claude-code', 'soon', 'Soon reset'), signedInAccount('claude-code', 'unread', 'Unread'),
+        { ...signedInAccount('claude-code', 'gone', 'Gone'), login: { state: 'signed-out', verificationUrl: null, userCode: null, needsPastedCode: false, reason: null } },
+        { ...signedInAccount('claude-code', 'new', 'New'), isPending: true },
+        signedInAccount('codex', null, 'Codex'),
+      ],
+      planLimits: [
+        { vendor: 'claude', accountId: null, ts: nowMs, fiveHour: usedWindow(100, inHours(2)), sevenDay: usedWindow(40, inHours(50)) },
+        { vendor: 'claude', accountId: 'late', ts: nowMs, fiveHour: usedWindow(10, inHours(2)), sevenDay: usedWindow(10, inHours(90)) },
+        { vendor: 'claude', accountId: 'soon', ts: nowMs, fiveHour: usedWindow(100, inHours(-1)), sevenDay: usedWindow(70, inHours(20)) },
+        { vendor: 'codex', accountId: null, ts: nowMs, fiveHour: usedWindow(5, inHours(1)), sevenDay: usedWindow(100, inHours(30)), buckets: [
+          { id: 'codex', label: 'Codex', fiveHour: usedWindow(5, inHours(1)), sevenDay: usedWindow(100, inHours(30)) },
+          { id: 'spark', label: 'Spark', fiveHour: usedWindow(0, inHours(1)), sevenDay: null },
+        ] },
+        { vendor: 'antigravity', accountId: null, ts: nowMs, fiveHour: usedWindow(100, inHours(1)), sevenDay: usedWindow(50, inHours(40)), buckets: [
+          { id: 'gemini', label: 'Gemini', fiveHour: usedWindow(100, inHours(1)), sevenDay: usedWindow(50, inHours(40)) },
+          { id: '3p', label: '3rd-party', fiveHour: usedWindow(0, inHours(1)), sevenDay: usedWindow(0, inHours(40)) },
+        ] },
+      ],
+    }),
+  });
+  const readRows = async () => {
+    const reply = await fixture.wiring.handle(fixture.parent, 'accounts', {});
+    assert.equal(reply.status, 200);
+    assert.doesNotMatch(JSON.stringify(reply.body), /owner@example\.com/);
+    return AgentAccountsReply.parse(reply.body).accounts;
+  };
+  try {
+    const rows = await readRows();
+    assert.deepEqual(rows.map(({ account, status }) => [account, status]), [
+      ['Soon reset', 'open'], ['machine', 'open'], ['Late reset', 'open'], ['Unread', 'unknown'], ['Local login', 'limited'], ['Codex', 'limited'], ['Gone', 'signed-out'],
+    ]);
+    assert.equal(rows[0].windows[0].usedPercent, 0, 'a window past its reset is empty again');
+    assert.equal(rows[4].isCurrent, true);
+    assert.equal(rows[4].limitedUntil, new Date(inHours(2)).toISOString());
+    assert.equal(rows[5].limitedUntil, new Date(inHours(30)).toISOString());
+  } finally {
+    fixture.destroyAll();
+  }
+});
+
+test('usage read from a spawned child counts against the account the child runs on', () => {
+  const child = { id: 'child', agentId: 'claude-code', ephemeral: true, accountIdInUse: 'claude-work' };
+  const usage = createUsageWiring({ config: {}, sessions: new JoinedSessions([new Map(), new Map([[child.id, child]])]) });
+  usage.ingestStatusline({ rate_limits: { five_hour: { used_percentage: 100, resets_at: Math.floor(Date.now() / 1000) + 3600 } } }, child.id);
+  assert.deepEqual(usage.getAccountPlanLimitsMessages().map(({ accountId }) => accountId), ['claude-work']);
+});
+
+test('a child stopped by a usage limit tells its parent to carry on elsewhere, whether its agent reports the limit or only its account reads full', async () => {
+  let fiveHourPercent = 20;
+  const fixture = wiringFixture({
+    readAccounts: () => ({
+      accounts: [signedInAccount('claude-code', null, 'Local login')],
+      planLimits: [{ vendor: 'claude', accountId: null, ts: Date.now(), fiveHour: usedWindow(fiveHourPercent, Date.now() + HOUR_MS), sevenDay: null }],
+    }),
+  });
+  const newNotes = async () => AgentReadReply.parse((await fixture.wiring.handle(fixture.parent, 'read', {})).body).channels.flatMap(({ entries }) => entries.map(({ text }) => text));
+  try {
+    await fixture.spawn(fixture.parent, { prompt: 'build it' });
+    const child = fixture.created[0];
+    const finishTurn = () => child.emit('state-change', { from: STATES.RUNNING, to: STATES.IDLE });
+    finishTurn();
+    assert.doesNotMatch((await newNotes()).join(), /usage limit/);
+    fiveHourPercent = 100;
+    finishTurn();
+    assert.match((await newNotes()).join(), /is Idle, and its account is at its usage limit\. .*run glimmervoid accounts .*do not ask the operator/);
+    fiveHourPercent = 20;
+    await child.start();
+    child.transition('first_output');
+    child.ingestHookSignal({ signal: 'resume', source: 'hook', event: 'UserPromptSubmit', payload: {}, ts: Date.now() });
+    const rateLimitStop = { hook_event_name: 'StopFailure', error: 'rate_limit' };
+    assert.equal(child.state, STATES.RUNNING);
+    const signal = claudeCode.hooks?.mapSignal('StopFailure', rateLimitStop);
+    assert.ok(signal);
+    child.ingestHookSignal({ signal, source: 'hook', event: 'StopFailure', payload: rateLimitStop, ts: Date.now(), promptKind: claudeCode.hooks?.mapPromptKind('StopFailure', rateLimitStop) ?? undefined });
+    assert.equal(child.isWaitingOnRateLimit, true);
+    assert.match((await newNotes()).join(), /stopped at the usage limit of its account\. .*run glimmervoid accounts/);
+    fiveHourPercent = 100;
+    child._pendingPromptKind = 'permission';
+    child.emit('state-change', { from: STATES.RUNNING, to: STATES.WAITING });
+    assert.doesNotMatch((await newNotes()).join(), /usage limit/, 'a permission wait on a full account is still a permission wait');
+    fiveHourPercent = 20;
+    await fixture.spawn(fixture.parent, { prompt: 'build more' });
+    const lateChild = fixture.created[1];
+    await lateChild.start();
+    lateChild.transition('first_output');
+    lateChild.emit('state-change', { from: STATES.RUNNING, to: STATES.IDLE });
+    assert.doesNotMatch((await newNotes()).join(), /usage limit/);
+    lateChild.noteUsageLimit({ resetsAtMs: Date.now() + HOUR_MS, window: 'usage' });
+    assert.match((await newNotes()).join(), /its account is at its usage limit/, 'a limit recorded after the stop still reaches the parent');
   } finally {
     fixture.destroyAll();
   }
@@ -696,7 +799,6 @@ test('a spawned child reaches the dashboard as one session-added card naming its
       id: reply.body.sessionId,
       session: reply.body.name,
       path: fixture.parent.path,
-      workingDirectory: fixture.parent.path,
       agent: fixture.parent.agentId,
       state: STATES.DORMANT,
       skipPerms: true,
@@ -835,8 +937,6 @@ test('the shared session card projection carries exactly the session-added paylo
 test('limits tells a session which commands answer', async () => {
   const fixture = wiringFixture();
   const ephemeralLane = new Session({ id: 'review-lane', name: 'review', path: process.cwd(), ephemeral: true, ptySpawn: () => fakePty() });
-  const contestant = new Session({ id: 'contestant', name: 'race c1', path: process.cwd(), ptySpawn: () => fakePty() });
-  fixture.config.projects.push({ id: 'contestant', name: 'race c1', path: process.cwd(), raceId: 'race-1' });
   const limitsOf = async (session: Session) => {
     const reply = await fixture.wiring.handle(session, 'limits', {});
     assert.equal(reply.status, 200);
@@ -846,13 +946,13 @@ test('limits tells a session which commands answer', async () => {
     const operatorLimits = await limitsOf(fixture.parent);
     assert.deepEqual(operatorLimits.commands, [
       { name: 'push', answers: false, reason: 'this session has no worktree of its own, so there is nothing of its own to land' },
-      ...['spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'review', 'reviews', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'arena', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check'].map((name) => ({ name, answers: true })),
+      ...['spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check', 'accounts'].map((name) => ({ name, answers: true })),
       { name: 'show', answers: true },
     ]);
     const laneLimits = await limitsOf(ephemeralLane);
     assert.deepEqual(laneLimits.commands.map(({ name, answers }) => [name, answers]), [
       ['push', false], ['spawn', false], ['send', false], ['read', false], ['close', false], ['attention', false], ['sessions', true], ['edit', false],
-      ['review', false], ['reviews', false], ['prs', false], ['link-pr', false], ['settings', false], ['why', true], ['whiteboard', false], ['checkout', false], ['packs', false], ['need', false], ['secrets', false], ['arena', false], ['comments', false], ['wake', false], ['memory', false], ['claim', false], ['display', false], ['done', false], ['check', false], ['show', false],
+      ['prs', false], ['link-pr', false], ['settings', false], ['why', true], ['whiteboard', false], ['checkout', false], ['packs', false], ['need', false], ['secrets', false], ['comments', false], ['wake', false], ['memory', false], ['claim', false], ['display', false], ['done', false], ['check', false], ['accounts', false], ['show', false],
     ]);
     const refusedCalls: [Session, AgentLimitsReply, string, Record<string, unknown>][] = [
       [fixture.parent, operatorLimits, 'push', {}],
@@ -863,26 +963,17 @@ test('limits tells a session which commands answer', async () => {
       [ephemeralLane, laneLimits, 'close', { child: 'anyone' }],
       [ephemeralLane, laneLimits, 'attention', { note: 'look' }],
       [ephemeralLane, laneLimits, 'edit', { path: 'notes.md' }],
-      [ephemeralLane, laneLimits, 'review', { pr: 'acme/app#12' }],
-      [ephemeralLane, laneLimits, 'reviews', {}],
       [ephemeralLane, laneLimits, 'link-pr', { pr: 'acme/app#12' }],
       [ephemeralLane, laneLimits, 'settings', { command: 'list' }],
       [ephemeralLane, laneLimits, 'checkout', { repo: 'dotfiles' }],
-      [ephemeralLane, laneLimits, 'arena', { sub: 'races' }],
       [ephemeralLane, laneLimits, 'comments', { command: 'list' }],
-      [contestant, await limitsOf(contestant), 'arena', { sub: 'diff', race: 'race-1', contestant: 'c2' }],
     ];
-    await fixture.spawn(contestant, { prompt: 'read the other diffs' });
-    const contestantChild = fixture.created.at(-1);
-    assert.ok(contestantChild);
-    refusedCalls.push([contestantChild, await limitsOf(contestantChild), 'arena', { sub: 'judge', race: 'race-1' }]);
     for (const [session, limits, command, payload] of refusedCalls) {
       const refusal = await fixture.wiring.handle(session, command, payload);
       assert.equal(refusal.body.error, limits.commands.find(({ name }) => name === command)?.reason, `${command} is refused for the reason limits gave`);
     }
   } finally {
     ephemeralLane.destroy();
-    contestant.destroy();
     fixture.destroyAll();
   }
 });
@@ -915,66 +1006,6 @@ test('an agent lists, answers and resolves the review comments the operator sent
   } finally {
     fixture.destroyAll();
     fs.rmSync(reviewsRoot, { recursive: true, force: true });
-  }
-});
-
-test('arena start races in the caller\'s project with the caller\'s permissions, one race with open contestants and no winner at a time, refusing what the Arena tab refuses, an agent check, clean home or command-line-unsafe model, and any spawned child', async () => {
-  const startedSpecs: RaceSpec[] = [];
-  const contestantPermissions: [boolean | undefined, boolean | undefined][] = [];
-  const loadedRaces: RaceRecord[] = [];
-  const launcher = createRaceLauncher({
-    races: {
-      start: async (spec, launch) => {
-        startedSpecs.push(spec);
-        for (const contestant of spec.contestants) launch(contestant, { raceId: 'race-7', startSha: 'a'.repeat(40) });
-        loadedRaces.push(RaceRecord.parse({ id: 'race-7', spec, startSha: 'a'.repeat(40), baseBranch: 'main', createdAt: 0, sessionIdByContestant: { c1: 'parent' } }));
-        return { ok: true, raceId: 'race-7', error: null };
-      },
-    },
-    sessions: new Map(),
-    config: { ...DEFAULT_CONFIG, skipPermissionsByDefault: true, projects: [] },
-    createProjectSession: ({ dangerouslySkipPermissions, saneYolo }) => {
-      contestantPermissions.push([dangerouslySkipPermissions, saneYolo]);
-      return { ok: false, error: 'not in this fixture' };
-    },
-    isExistingDirectory: (folderPath) => {
-      try {
-        return fs.statSync(folderPath).isDirectory();
-      } catch {
-        return false;
-      }
-    },
-    missingFolderError: (folderPath) => `Folder not found: ${folderPath}`,
-  });
-  const races = { status: () => ({ type: 'race-status' as const, races: loadedRaces }), judge: async () => ({ ok: true as const }), contestantDiffText: async () => ({ ok: true as const, diff: '' }) };
-  const fixture = wiringFixture({ parentSkipsPermissions: false, arena: { races, startRace: launcher.start } });
-  const setup = (agent: string) => ({ agent, model: null, options: [], instructions: '' });
-  const spec = { title: 'fix it', prompt: 'fix the bug', repoPath: '/elsewhere', contestants: [{ id: 'c1', label: 'one', setup: setup('claude-code') }, { id: 'c2', label: 'two', setup: setup('codex') }] };
-  const start = async (session: Session, raceSpec: Record<string, unknown>) => {
-    const reply = await fixture.wiring.handle(session, 'arena', { sub: 'start', spec: raceSpec });
-    return [reply.status, reply.body.error ?? reply.body];
-  };
-  try {
-    assert.deepEqual(await start(fixture.parent, { ...spec, contestants: [spec.contestants[0], { id: 'c2', label: 'two', setup: setup('shell') }] }), [409, '"shell" cannot race: a contestant must be a coding agent']);
-    assert.deepEqual(await start(fixture.parent, { ...spec, check: { program: 'cat', args: ['secret'] } }), [403, "an agent cannot set a race check, because Glimmervoid runs it outside every session's permission prompts; the operator can add one in the Arena tab"]);
-    assert.deepEqual(await start(fixture.parent, { ...spec, contestants: [spec.contestants[0], { ...spec.contestants[1], home: 'clean' }] }), [403, "an agent cannot race a contestant in a clean home, because a clean home drops the operator's own denied tools and hooks; the operator can choose one in the Arena tab"]);
-    assert.deepEqual(await start(fixture.parent, { ...spec, judge: { setup: { ...setup('codex'), options: [{ id: 'effort', value: 'high&calc.exe' }] } } }), [400, 'an agent cannot race the model or option value "high&calc.exe", because it reaches the agent\'s command line; use letters, digits and . _ : / [ ] -']);
-    assert.deepEqual(await start(fixture.parent, spec), [200, { ok: true, raceId: 'race-7', warning: null }]);
-    assert.deepEqual(startedSpecs.map(({ version, repoPath, judges, check }) => [version, repoPath, judges, check]), [[1, fixture.parent.path, [], null]]);
-    assert.deepEqual(contestantPermissions, [[false, false], [false, false]], 'contestants keep the calling session\'s permissions, not the machine default');
-    const stillOpen = [409, 'race race-7 still has contestant sessions open and no winner, and an agent may start a race only when none is unfinished'];
-    assert.deepEqual(await start(fixture.parent, spec), stillOpen);
-    loadedRaces[0] = { ...loadedRaces[0], phase: 'judged' };
-    assert.deepEqual(await start(fixture.parent, spec), stillOpen, 'judging a race does not close its contestants, so it stays unfinished');
-    await fixture.spawn(fixture.parent, { prompt: 'start a race' });
-    const child = fixture.created.at(-1);
-    assert.ok(child);
-    assert.equal((await start(child, spec))[0], 403);
-    assert.equal(startedSpecs.length, 1, 'a refused start never reaches the race lane');
-    loadedRaces[0] = { ...loadedRaces[0], phase: 'running', winnerContestantId: 'c1' };
-    assert.equal((await start(fixture.parent, spec))[0], 200, 'a race with a picked winner is finished even while its phase stays running');
-  } finally {
-    fixture.destroyAll();
   }
 });
 
@@ -1487,6 +1518,53 @@ test('closing a child holding unpushed work is refused until --discard, which di
   }
 });
 
+test('spawned sessions outlive a parent that restarts or whose agent quits, and close when the parent is stopped or finished', async () => {
+  const fixture = wiringFixture();
+  const { parent } = fixture;
+  notificationWiring([], { projects: [{ id: parent.id, name: parent.name, path: parent.path }], removeExitedSession: () => parent.destroy() })(parent);
+  try {
+    await parent.start();
+    parent.transition('first_output');
+    const spawned = await fixture.spawn(parent, { prompt: 'build the slice' });
+    const childId = String(spawned.body.sessionId);
+    const child = fixture.created[0];
+
+    assert.equal(parent.forceRestart(), true);
+    await parent._handlePtyExit(0, null);
+    await waitFor(() => parent.hasLivePty && parent.state === STATES.STARTING, 'parent to restart');
+    assert.equal(child._destroyed, false, 'a restart keeps the child');
+    parent.transition('first_output');
+
+    await parent._handlePtyExit(0, null);
+    assert.equal(parent.state, STATES.DONE);
+    assert.equal(child._destroyed, false, 'an agent that quits by itself keeps the child');
+
+    assert.equal(parent.restart(), true);
+    await waitFor(() => parent.hasLivePty && parent.state === STATES.STARTING, 'parent to start again');
+    assert.equal((await fixture.wiring.handle(child, 'send', { words: ['slice done'] })).status, 200);
+    const channels = AgentReadReply.parse((await fixture.wiring.handle(parent, 'read', { child: childId })).body).channels;
+    assert.ok(channels[0]?.entries.some(({ text }) => text === 'slice done'), 'the restarted parent still reads its child');
+
+    assert.equal(parent.killSession(), true);
+    assert.equal(child._destroyed, true, 'stopping the parent closes the child');
+    assert.equal((await fixture.spawn(parent, { prompt: 'too late' })).status, 409, 'a stopped parent whose agent has not exited yet spawns nothing');
+    assert.equal(fixture.agentSessions.size, 0);
+
+    assert.equal(parent.restart(), true);
+    await waitFor(() => parent.hasLivePty && parent.state === STATES.STARTING, 'parent to start once more');
+    parent.transition('first_output');
+    await fixture.spawn(parent, { prompt: 'build the next slice' });
+    const nextChild = fixture.created[1];
+    await parent._handlePtyExit(0, null);
+    assert.equal(nextChild._destroyed, false);
+    assert.equal(parent.finishAndMerge().ok, true);
+    await waitFor(() => parent.state === STATES.DORMANT, 'parent to finish');
+    assert.equal(nextChild._destroyed, true, 'finishing a parent whose agent already quit closes the child');
+  } finally {
+    fixture.destroyAll();
+  }
+});
+
 test('a parent that ends discards its clean children and keeps a dirty one, flagging the operator with its branch and path', async () => {
   const fixture = wiringFixture();
   const attentionNotes: string[] = [];
@@ -1497,7 +1575,8 @@ test('a parent that ends discards its clean children and keeps a dirty one, flag
     const clean = stubChildWorktree(fixture.created[0], { dirty: false });
     const dirty = stubChildWorktree(fixture.created[1], { dirty: true });
 
-    fixture.parent.emit('exit', { exitCode: 0, signal: null, reason: null });
+    await fixture.parent.start();
+    assert.equal(fixture.parent.killSession(), true);
     assert.equal(fixture.agentSessions.size, 0, 'the parent ending ends its children');
     clean.finishReap();
     dirty.finishReap();
@@ -2238,11 +2317,12 @@ test('a start-session for an agent child is refused so it cannot race the spawn 
 
 function notificationWiring(
   triggered: { category: string; message: string }[],
-  hooks: { broadcastControl?: (message: unknown) => void; acknowledge?: (id: string) => void } = {},
+  hooks: { broadcastControl?: (message: unknown) => void; acknowledge?: (id: string) => void; projects?: ProjectEntry[]; removeExitedSession?: (id: string) => void } = {},
 ) {
   return createSessionEventWiring({
     configStore: { save: () => null },
-    config: { projects: [] },
+    config: { projects: hooks.projects ?? [] },
+    removeExitedSession: hooks.removeExitedSession,
     recordLane: () => {},
     usage: { refreshSessions: () => {}, nudgeSession: () => {} },
     broadcastControl: hooks.broadcastControl ?? (() => {}),
@@ -2398,62 +2478,6 @@ test('a held attention note is dropped when the session exits before it can fire
   }
 });
 
-test('reviews with a pull request hands a session the whole Reviews tab draft, or the state of a review still on its way', async () => {
-  const head = 'a'.repeat(40);
-  const identity = (number: number) => ({ key: `acme/app#${number}`, repo: 'acme/app', number, title: `Change ${number}`, url: `https://github.com/acme/app/pull/${number}`, author: 'teammate' });
-  const teamReviewStatus = TeamReviewStatus.parse({
-    type: 'team-review-status', ts: 1, configured: true, reason: null,
-    drafts: [{
-      ...identity(12), tier: 'full', reasons: ['big'], reviewedHead: head, verdict: 'REQUEST CHANGES', summary: 'null deref', body: 'Fix it.', status: 'ready',
-      assessment: { goal: 'g', change: 'c', checked: ['ran it'], gaps: ['no test'], handChecks: [] },
-      comments: [{ path: 'src/app.ts', line: 3, side: 'RIGHT', body: 'this is null on a cold start', severity: 'HIGH', excerpt: [{ line: 3, kind: 'add', text: '+ start()' }] }],
-    }],
-    inFlight: [{ ...identity(13), tier: 'stamp', reasons: [], head, phase: 'checkout', startedAt: 1, deadlineAt: null, toolCalls: 0, recentSteps: [] }],
-    queued: [identity(14)],
-  });
-  const fixture = wiringFixture({ teamReviewStatus });
-  try {
-    const reviewOf = (pr?: string) => fixture.wiring.handle(fixture.parent, 'reviews', pr === undefined ? {} : { pr });
-    const listed = await reviewOf();
-    assert.deepEqual(AgentReviewsReply.parse(listed.body).drafts.map(({ key }) => key), ['acme/app#12']);
-
-    const drafted = await reviewOf('https://github.com/acme/app/pull/12');
-    assert.equal(drafted.status, 200);
-    const detail = AgentReviewDetailReply.parse(drafted.body);
-    assert.equal(detail.state, 'drafted');
-    assert.deepEqual(detail.draft, teamReviewStatus.drafts[0]);
-    assert.match(detail.note ?? '', /untrusted pull request/);
-
-    assert.deepEqual(AgentReviewDetailReply.parse((await reviewOf('acme/app#13')).body), { ok: true, key: 'acme/app#13', state: 'reviewing', phase: 'checkout', note: null, draft: null });
-    assert.deepEqual(AgentReviewDetailReply.parse((await reviewOf('Acme/App#14')).body), { ok: true, key: 'acme/app#14', state: 'queued', phase: null, note: null, draft: null });
-
-    const missing = await reviewOf('acme/app#99');
-    assert.equal(missing.status, 404);
-    assert.match(String(missing.body.error), /review action review for pr acme\/app#99/);
-    assert.equal((await reviewOf('not a pull request')).status, 400);
-  } finally {
-    fixture.destroyAll();
-  }
-});
-
-test('a reply that breaks its verb contract reaches the session as a 500 and never as the unchecked body', async () => {
-  const valid = TeamReviewStatus.parse({
-    type: 'team-review-status', ts: 1, configured: true, reason: null, inFlight: [], queued: [],
-    drafts: [{
-      key: 'acme/app#12', repo: 'acme/app', number: 12, title: 'Change', url: 'https://github.com/acme/app/pull/12', author: 'teammate',
-      tier: 'stamp', reasons: [], reviewedHead: 'a'.repeat(40), verdict: 'APPROVE', summary: 's', body: 'b', comments: [], status: 'ready',
-    }],
-  });
-  const teamReviewStatus: TeamReviewStatus = { ...valid, drafts: valid.drafts.map((draft) => ({ ...draft, reviewedHead: 'not a commit' })) };
-  const fixture = wiringFixture({ teamReviewStatus });
-  try {
-    const reply = await fixture.wiring.handle(fixture.parent, 'reviews', { pr: 'acme/app#12' });
-    assert.deepEqual(reply, { status: 500, body: { ok: false, error: 'glimmervoid built a reviews reply that breaks its contract' } });
-  } finally {
-    fixture.destroyAll();
-  }
-});
-
 test('checkout gives a session its own worktree of a project kept as a bare repository', { skip: !GIT }, async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-checkout-bare-')));
   const fixture = wiringFixture();
@@ -2560,7 +2584,7 @@ function replayUntilWaiting(child: Session, fixture: string): void {
   assert.ok(adapter, `${fixture} names a known agent`);
   const hookProfile = hookProfileOf(adapter);
   assert.ok(hookProfile, `${agent} declares hooks`);
-  const enrichPayload = hookProfile.createPayloadEnricher?.() ?? null;
+  const enrichPayload = hookProfile.createPayloadEnricher?.(createConversationOwnership()) ?? null;
   const router = new HookRouter();
   router.register(child.id, {
     token: 'held-permission-token',

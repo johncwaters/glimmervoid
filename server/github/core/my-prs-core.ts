@@ -1,12 +1,11 @@
 import type { GithubPr } from '../../../shared/contracts/github-prs.ts';
 import type { MyPr, MyPrAutoRebase, MyPrCheckContext, MyPrKeepMergeableAttemptRecord, MyPrSearchNode, MyPrsSnapshot, MyPrsStatus, MyPrThread, MyPrThreadNode } from '../../../shared/contracts/my-prs.ts';
 import { ACCEPT_EDITS_MODE, LANE_ENVIRONMENT_ARGS } from '../../../shared/lane-report-core.ts';
-import { prKey } from './team-review-core.ts';
+import { REPO_SLUG_RE, prKey, repoParts } from '../../../shared/contracts/github-ids.ts';
 import { mergeItems, threadCandidates } from './pr-flows-core.ts';
-import type { TeamReviewSettings, TeamReviewSettingsSource } from './team-review-core.ts';
+import type { Config } from '../../../shared/contracts/config.ts';
 import { isCredentialLikePath, isGithubDirectoryPath } from '../../../shared/git-text.ts';
 import { deriveStage, myPrMergeBlocker } from '../../../shared/contracts/my-pr-merge.ts';
-import { REPO_SLUG_RE } from '../../../shared/contracts/github-ids.ts';
 import { nextBackoffMs } from '../../../shared/backoff.ts';
 import { MyPrAutoRebase as MyPrAutoRebaseSchema, MyPrLaneEntry, MyPrStage, MyPrsState } from '../../../shared/contracts/my-prs.ts';
 import { z } from 'zod';
@@ -424,7 +423,31 @@ export function myPrsStatus({ ts, configured, reason = null, viewer = null, prs 
   return { type: 'my-prs-status', ts, configured, reason, viewer, prs, error, truncatedNote };
 }
 
-export function keepMergeableTimeoutSeconds(_config?: TeamReviewSettingsSource): number {
+export type MyPrsSettingsSource = Pick<Config, 'github'>;
+
+interface MyPrsSettings {
+  org: string;
+  autoRebaseMyPrs: boolean;
+}
+
+export function readMyPrsSettings(config: MyPrsSettingsSource): MyPrsSettings {
+  const configuredOrg = typeof config.github?.org === 'string' ? config.github.org.trim() : '';
+  const firstTeamOrg = (config.github?.teams ?? []).map((team) => repoParts(team)?.[0] ?? '').find((org) => org.length > 0) ?? '';
+  return {
+    org: configuredOrg || firstTeamOrg,
+    autoRebaseMyPrs: config.github?.autoRebaseMyPrs === true,
+  };
+}
+
+export function sessionLinkedToPr<LinkedSession extends { linkedPrs: readonly { repo: string; number: number }[] }>(sessions: Iterable<LinkedSession>, pullRequestKey: string): LinkedSession | null {
+  const comparableKey = pullRequestKey.toLowerCase();
+  for (const session of sessions) {
+    if (session.linkedPrs.some((link) => prKey(link.repo, link.number).toLowerCase() === comparableKey)) return session;
+  }
+  return null;
+}
+
+export function keepMergeableTimeoutSeconds(_config?: MyPrsSettingsSource): number {
   return DEFAULT_KEEP_MERGEABLE_TIMEOUT_MINUTES * 60;
 }
 
@@ -469,8 +492,7 @@ export function withAutoRebase(pr: MyPr, record: MyPrAutoRebase | undefined): My
   return record ? { ...pr, autoRebase: record } : pr;
 }
 
-export function myPrsShouldStart(settings: Pick<TeamReviewSettings, 'enabled' | 'org'>): { start: boolean; reason?: string } {
-  if (!settings.enabled) return { start: false, reason: 'Team review is disabled' };
-  if (!settings.org) return { start: false, reason: 'Team review needs an organization' };
+export function myPrsShouldStart(settings: Pick<MyPrsSettings, 'org'>): { start: boolean; reason?: string } {
+  if (!settings.org) return { start: false, reason: 'My pull requests needs a GitHub organization' };
   return { start: true };
 }

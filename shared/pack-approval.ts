@@ -114,6 +114,7 @@ function runsItems(row: PackRow): PackGrantItem[] {
     ...row.workers.map((worker) => grantItem(`Unattended agent ${worker.label}`, `Claude Code${worker.model === null ? '' : ` (${worker.model})`}, when the engine starts it, with nobody watching; ${WORKER_ACCESS_TEXT[worker.access]}`, [{ label: 'Prompt', text: worker.prompt.text }])),
     ...row.jobs.map((job) => grantItem(commandName(row, `job:${job.id}`), jobStartText(row, job.schedule), [commandFold(job.command)])),
     ...row.launchers.map((launcher) => grantItem(`Launcher ${launcher.label}`, launcherDetail(launcher), [{ label: 'Prompt', text: launcher.prompt }])),
+    ...row.agentClis.map((agentCli) => grantItem(`Agent ${agentCli.label}`, `a new agent in the add-session picker, started when you pick it`, [commandFold(agentCli.command)])),
     ...row.hooks.map((hook) => grantItem(`Hook ${hook.id}`, `before ${hook.tools.join(' and ')} tool calls in every session: ${hook.description}`, [commandFold(hook.command)])),
     ...prFlowItems(row),
   ];
@@ -200,6 +201,7 @@ type PackContents = {
   agent: { context: unknown; skills: readonly unknown[] } | null;
   mcpServers: readonly unknown[];
   hooks: readonly unknown[];
+  agentClis: readonly unknown[];
   prFlows: unknown;
   engine: unknown;
   jobs: readonly unknown[];
@@ -216,6 +218,7 @@ export function packKindLabels(row: PackContents): string[] {
     ...(hasAgentFiles ? ['Agent skills'] : []),
     ...(row.mcpServers.length === 0 ? [] : ['MCP servers']),
     ...(row.hooks.length === 0 ? [] : ['Hooks']),
+    ...(row.agentClis.length === 0 ? [] : ['Agents']),
     ...(row.prFlows ? ['PR commands'] : []),
     ...(row.engine ? ['Background engine'] : []),
     ...(row.workers.length === 0 ? [] : ['Unattended agents']),

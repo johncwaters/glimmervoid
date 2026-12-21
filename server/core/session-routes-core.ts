@@ -2,6 +2,7 @@ import { AGENT_API_VERBS, SESSION_COMMANDS } from '../../shared/contracts/sessio
 import type { AgentApiVerb, SessionCommand, SessionLimits } from '../../shared/contracts/session.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { SUBAGENT_TOOL_NAMES } from '../../shared/subagent-tools.ts';
+import { cleanTaskPrompt } from './task-title-text-core.ts';
 import type { AgentNote } from '../../shared/contracts/hooks.ts';
 
 const SUPERVISION_LINE = "Glimmervoid supervises this session. Run glimmervoid --help for the commands it gives you and this session's limits.";
@@ -15,8 +16,6 @@ interface SessionRoleFacts {
   isEphemeral: boolean;
   isSpawnedChild: boolean;
   hasOwnWorktree: boolean;
-  isRaceContestant: boolean;
-  isDoneMeansOff: boolean;
 }
 
 type SessionKindFacts = Omit<SessionRoleFacts, 'hasOwnWorktree'>;
@@ -80,7 +79,7 @@ function editRoute(caller: SessionKindFacts): RouteVerdict {
 
 function operatorStateRoute(caller: SessionKindFacts): RouteVerdict {
   if (hasOperatorCard(caller)) return ANSWERS;
-  return { answers: false, reason: "a lane session cannot read or queue the operator's reviews, pull requests or settings, because a lane runs on input the operator has not vetted" };
+  return { answers: false, reason: "a lane session cannot read the operator's pull requests, settings or accounts, because a lane runs on input the operator has not vetted" };
 }
 
 function commentsRoute(caller: SessionKindFacts): RouteVerdict {
@@ -119,12 +118,6 @@ function needRoute(caller: SessionKindFacts): RouteVerdict {
   return { answers: false, reason: 'a lane session cannot ask for secrets, because a lane runs on input the operator has not vetted' };
 }
 
-function arenaRoute(caller: SessionKindFacts): RouteVerdict {
-  if (!hasOperatorCard(caller)) return { answers: false, reason: 'a lane session cannot use Arena, because a lane runs on input the operator has not vetted' };
-  if (caller.isRaceContestant) return { answers: false, reason: "a race contestant cannot use Arena, because it could read its rivals' diffs or have its race judged early" };
-  return ANSWERS;
-}
-
 function wakeRoute(caller: SessionKindFacts): RouteVerdict {
   if (hasOperatorCard(caller)) return ANSWERS;
   return { answers: false, reason: 'a lane session cannot schedule a wake, because a lane runs to a fixed end and has no card to show the wake on' };
@@ -136,7 +129,6 @@ function memoryRoute(caller: SessionKindFacts): RouteVerdict {
 }
 
 function doneRoute(caller: SessionKindFacts): RouteVerdict {
-  if (caller.isDoneMeansOff) return { answers: false, reason: 'this race contestant runs with Done means off' };
   if (hasOperatorCard(caller)) return ANSWERS;
   return { answers: false, reason: 'a lane session cannot set done lines, because it has no session card to check them for' };
 }
@@ -164,8 +156,6 @@ const COMMAND_ROUTES: Readonly<Record<AgentApiVerb | SessionCommand, (facts: Ses
   done: doneRoute,
   check: doneRoute,
   show: whiteboardRoute,
-  review: operatorStateRoute,
-  reviews: operatorStateRoute,
   prs: operatorStateRoute,
   'link-pr': linkPrRoute,
   settings: operatorStateRoute,
@@ -176,15 +166,15 @@ const COMMAND_ROUTES: Readonly<Record<AgentApiVerb | SessionCommand, (facts: Ses
   need: needRoute,
   secrets: needRoute,
   limits: () => ANSWERS,
-  arena: arenaRoute,
   comments: commentsRoute,
   wake: wakeRoute,
   memory: memoryRoute,
   claim: claimRoute,
   display: displayRoute,
+  accounts: operatorStateRoute,
 });
 
-type ToolHintedCommand = 'show' | 'spawn' | 'push' | 'settings' | 'review' | 'checkout';
+type ToolHintedCommand = 'show' | 'spawn' | 'push' | 'settings' | 'checkout';
 type HintedCommand = ToolHintedCommand | 'whiteboard' | 'display';
 type ToolHookEvent = 'posttooluse' | 'posttoolusefailure';
 
@@ -212,7 +202,6 @@ const SHOWABLE_PATH = /\.(png|jpe?g|gif|webp|svg|mp4|webm|html?|pptx)(?=$|[\s'"`
 const FILE_WRITING_TOOLS: ReadonlySet<string> = new Set(['Write', 'Edit', 'write_file', 'edit_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content']);
 const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'run_command']);
 const GIT_PUSH = /\bgit\s+push\b/;
-const PR_REVIEW = /\bgh\s+pr\s+review\b/;
 const NEW_CHECKOUT = /\bgit(?:\s+(?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=\S+)?))*\s+(?:worktree\s+add|clone)\b/;
 const GLIMMERVOID_CONFIG = /\.glimmervoid[\\/]config\.json\b/;
 
@@ -249,11 +238,6 @@ function touchesGlimmervoidConfig(facts: ToolHookFacts): boolean {
   return named !== null && GLIMMERVOID_CONFIG.test(named);
 }
 
-function runsPullRequestReview(facts: ToolHookFacts): boolean {
-  if (facts.event !== 'posttooluse') return false;
-  return PR_REVIEW.test(shellCommandOf(facts) ?? '');
-}
-
 function makesOwnCheckout(facts: ToolHookFacts): boolean {
   if (facts.event !== 'posttooluse') return false;
   return NEW_CHECKOUT.test(shellCommandOf(facts) ?? '');
@@ -264,13 +248,12 @@ const COMMAND_HINTS: Readonly<Record<ToolHintedCommand, { firesOn: (facts: ToolH
   spawn: { firesOn: startsSubagent, text: 'Glimmervoid: glimmervoid spawn <prompt> is also available, giving the work its own supervised session and dashboard card.' },
   push: { firesOn: failsGitPush, text: "Glimmervoid: glimmervoid push lands this session's commits on the integration branch and pushes it." },
   settings: { firesOn: touchesGlimmervoidConfig, text: "Glimmervoid: glimmervoid settings get <key> reads Glimmervoid's settings without opening config.json." },
-  review: { firesOn: runsPullRequestReview, text: 'Glimmervoid: glimmervoid review <pr> queues a team review whose draft waits in the Reviews tab for the operator to post.' },
   checkout: { firesOn: makesOwnCheckout, text: 'Glimmervoid owns checkouts for this session. Run glimmervoid checkout <repo> instead, so the checkout is cleaned up when the session closes.' },
 });
 
 const HINTED_COMMANDS = Object.keys(COMMAND_HINTS) as ToolHintedCommand[];
 const BOARD_REQUEST = /\bwhiteboards?\b|\b(?:on|to|onto|in|use) (?:the|a|your|my) boards?\b/i;
-const WHITEBOARD_HINT_TEXT = "Glimmervoid: glimmervoid whiteboard new <title> opens a shared board on the operator's dashboard that the operator can arrange and edit.";
+const WHITEBOARD_HINT_TEXT = "Glimmervoid: only when the operator asks you to use the board, glimmervoid whiteboard new <title> opens a shared board on the operator's dashboard that the operator can arrange and edit. A prompt that only mentions the board or declines it is no such request; show things in the Display pane with display.";
 const DRAWING_REQUEST = /\b(?:draw(?:s|n|ing)?|sketch(?:es|ing)?|visuali[sz]e|plot|diagram(?:s|med|ming)?|flowcharts?|graph(?:ed|ing|ically))\b|\b(?:an? (?:graph|chart|map)s?|(?:graph|chart|map)s? (?:of|showing))\b/i;
 const DISPLAY_DRAWING_HINT_TEXT = 'Glimmervoid: draw a graph or diagram in the Display pane with display, as a flow (boxes and arrows), tree or chart element, rather than in chat.';
 
@@ -288,13 +271,11 @@ function promptTextOf(prompt: unknown): string {
 }
 
 function promptHintsFor(prompt: unknown, gate: Omit<HintGate, 'answers'>): PromptHint[] {
-  const promptText = promptTextOf(prompt);
+  const promptText = cleanTaskPrompt(promptTextOf(prompt));
   return PROMPT_HINTS
     .filter(({ command, asksFor }) => !gate.hintedCommands.has(command) && !gate.ranCommands.has(command) && asksFor(promptText))
     .map(({ command, text }) => ({ command, text }));
 }
-
-const KIMI_MAIN_AGENT_ID = 'main';
 
 const TOOL_HOOK_EVENTS: ReadonlySet<string> = new Set<ToolHookEvent>(['posttooluse', 'posttoolusefailure']);
 
@@ -306,7 +287,7 @@ function toolHookFactsOf(event: string, payload: Record<string, unknown>): ToolH
   const normalizedEvent = event.toLowerCase();
   if (!isToolHookEvent(normalizedEvent)) return null;
   if (typeof payload.tool_name !== 'string') return null;
-  if (typeof payload.agent_id === 'string' && payload.agent_id !== KIMI_MAIN_AGENT_ID) return null;
+  if (typeof payload.agent_id === 'string') return null;
   return { event: normalizedEvent, toolName: payload.tool_name, toolInput: isRecord(payload.tool_input) ? payload.tool_input : {} };
 }
 
@@ -342,7 +323,6 @@ const COMMAND_HINT_TRIGGERS: Readonly<Record<ToolHintedCommand, { carriedBy: str
   spawn: { carriedBy: `PostToolUse${NEXT_PROMPT_FALLBACK}`, firesWhen: 'the agent starts an in-process subagent' },
   push: { carriedBy: `PostToolUseFailure${NEXT_PROMPT_FALLBACK}`, firesWhen: 'a git push fails' },
   settings: { carriedBy: `PostToolUse or PostToolUseFailure${NEXT_PROMPT_FALLBACK}`, firesWhen: "a tool call touches Glimmervoid's config.json" },
-  review: { carriedBy: `PostToolUse${NEXT_PROMPT_FALLBACK}`, firesWhen: 'the agent runs a pull request review' },
   checkout: { carriedBy: `PostToolUse${NEXT_PROMPT_FALLBACK}`, firesWhen: 'a tool call runs git worktree add or git clone' },
 });
 

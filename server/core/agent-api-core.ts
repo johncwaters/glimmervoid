@@ -1,15 +1,12 @@
 import crypto from 'node:crypto';
-
 import type { z } from 'zod';
-
 import { pullRequestKeyFromReference } from '../../shared/contracts/control-messages.ts';
 import {
-  AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AgentAnswerRequest, AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPullRequestRequest, AgentReadRequest, AgentReviewsRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentWhyRequest, AgentCheckoutRequest, AgentCommentsRequest, AgentPacksRequest, AgentPushRequest,
+  AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AgentAnswerRequest, AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPullRequestRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentWhyRequest, AgentCheckoutRequest, AgentCommentsRequest, AgentPacksRequest, AgentPushRequest,
 } from '../../shared/contracts/session.ts';
-import type { AgentApiVerb, SessionCommand, AgentPrsReply, AgentRefusal, AgentReplyBodyOf, AgentReviewDetailReply, AgentReviewsReply } from '../../shared/contracts/session.ts';
+import type { AgentApiVerb, SessionCommand, AgentPrsReply, AgentRefusal, AgentReplyBodyOf } from '../../shared/contracts/session.ts';
 import type { MyPrsSnapshot } from '../../shared/contracts/my-prs.ts';
 import { AgentNeedRequest, MAX_NAMES_PER_NEED } from '../../shared/contracts/secrets.ts';
-import { AgentArenaRequest } from '../../shared/contracts/race.ts';
 import { AgentWakeRequest } from '../../shared/contracts/wakes.ts';
 import { AgentMemoryRequest } from '../../shared/contracts/memory.ts';
 import { AgentClaimRequest } from '../../shared/contracts/file-claims.ts';
@@ -17,10 +14,8 @@ import { AgentDisplayRequest } from '../../shared/contracts/session-displays.ts'
 import { WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
 import { renderOverviewLine } from './cli-spec-core.ts';
 import type { CommandSpec, OptionSpec, PositionalSpec } from './cli-spec-core.ts';
-import type { TeamReviewStatus } from '../../shared/contracts/team-review.ts';
-import { COMMAND_ROUTES, NO_OWN_WORKTREE_REASON } from './session-routes-core.ts';
+import { COMMAND_ROUTES, NO_OWN_WORKTREE_REASON, type SessionRoleFacts } from './session-routes-core.ts';
 import { extractPromptTaskTitle } from './task-title-text-core.ts';
-import type { SessionRoleFacts } from './session-routes-core.ts';
 
 const REMOTE_URL_PATTERN = /^[a-z][a-z0-9+.-]*:\/\/|^[^/\\\s]+@[^/\\\s]+:/i;
 const MAX_LIFETIME_SPAWNS = 100;
@@ -49,10 +44,6 @@ interface PullRequestKeyRequest {
   pullRequestKey: string;
 }
 
-interface ReviewsRequest {
-  pullRequestKey: string | null;
-}
-
 interface AgentRequestByVerb {
   spawn: AgentSpawnRequest;
   send: AgentSendRequest;
@@ -61,13 +52,12 @@ interface AgentRequestByVerb {
   answer: AgentAnswerRequest;
   attention: AgentAttentionRequest;
   sessions: EmptyRequest;
+  accounts: EmptyRequest;
   check: EmptyRequest;
   push: AgentPushRequest;
   edit: AgentEditRequest;
   done: AgentDoneRequest;
   limits: EmptyRequest;
-  review: PullRequestKeyRequest;
-  reviews: ReviewsRequest;
   prs: EmptyRequest;
   'link-pr': PullRequestKeyRequest;
   settings: AgentSettingsRequest;
@@ -77,7 +67,6 @@ interface AgentRequestByVerb {
   packs: AgentPacksRequest;
   need: AgentNeedRequest;
   secrets: EmptyRequest;
-  arena: AgentArenaRequest;
   comments: AgentCommentsRequest;
   wake: AgentWakeRequest;
   memory: AgentMemoryRequest;
@@ -198,15 +187,6 @@ const parsePullRequestBody: RequestParser<PullRequestKeyRequest> = (payload) => 
   return { ok: true, request: { pullRequestKey } };
 };
 
-const parseReviewsBody: RequestParser<ReviewsRequest> = (payload) => {
-  const parsed = AgentReviewsRequest.safeParse(payload);
-  if (!parsed.success) return refuseInvalidBody(parsed.error.issues);
-  if (parsed.data.pr === undefined) return { ok: true, request: { pullRequestKey: null } };
-  const pullRequest = parsePullRequestBody({ pr: parsed.data.pr });
-  if (!pullRequest.ok) return pullRequest;
-  return { ok: true, request: { pullRequestKey: pullRequest.request.pullRequestKey } };
-};
-
 const REQUEST_PARSERS: { readonly [V in AgentApiVerb]: RequestParser<AgentRequestOf<V>> } = Object.freeze({
   spawn: bodyParser(AgentSpawnRequest),
   send: bodyParser(AgentSendRequest),
@@ -215,13 +195,12 @@ const REQUEST_PARSERS: { readonly [V in AgentApiVerb]: RequestParser<AgentReques
   answer: bodyParser(AgentAnswerRequest),
   attention: bodyParser(AgentAttentionRequest),
   sessions: parseEmptyBody,
+  accounts: parseEmptyBody,
   check: parseEmptyBody,
   push: bodyParser(AgentPushRequest),
   edit: bodyParser(AgentEditRequest),
   done: bodyParser(AgentDoneRequest),
   limits: parseEmptyBody,
-  review: parsePullRequestBody,
-  reviews: parseReviewsBody,
   prs: parseEmptyBody,
   'link-pr': parsePullRequestBody,
   settings: bodyParser(AgentSettingsRequest),
@@ -231,7 +210,6 @@ const REQUEST_PARSERS: { readonly [V in AgentApiVerb]: RequestParser<AgentReques
   packs: bodyParser(AgentPacksRequest),
   need: bodyParser(AgentNeedRequest),
   secrets: parseEmptyBody,
-  arena: bodyParser(AgentArenaRequest),
   comments: bodyParser(AgentCommentsRequest),
   wake: bodyParser(AgentWakeRequest),
   memory: bodyParser(AgentMemoryRequest),
@@ -303,39 +281,6 @@ function describePushLanding(landing: PushLanding): AgentReplyOf<'push'> {
   };
 }
 
-function projectReviews({ configured, reason, inFlight, queued, drafts }: TeamReviewStatus): AgentReviewsReply {
-  const identity = ({ key, title, url, author }: { key: string; title: string; url: string; author: string }) => ({ key, title, url, author });
-  return {
-    ok: true,
-    configured,
-    reason: reason ?? null,
-    reviewing: inFlight.map((review) => ({ ...identity(review), phase: review.phase })),
-    queued: queued.map(identity),
-    drafts: drafts.map((draft) => ({
-      ...identity(draft),
-      status: draft.status,
-      verdict: draft.verdict,
-      summary: draft.summary,
-      comments: draft.comments.length,
-      isOutOfDate: draft.liveHead !== undefined && draft.liveHead !== draft.reviewedHead,
-    })),
-  };
-}
-
-const UNTRUSTED_DRAFT_NOTE = 'the draft was written by a model that read the untrusted pull request, so verify each point before acting on it';
-
-function projectReviewDetail({ drafts, inFlight, queued }: TeamReviewStatus, pullRequestKey: string): AgentReviewDetailReply | null {
-  const requestedKey = pullRequestKey.toLowerCase();
-  const isRequested = (review: { key: string }) => review.key.toLowerCase() === requestedKey;
-  const running = inFlight.find(isRequested);
-  const draft = drafts.find(isRequested);
-  if (draft) return { ok: true, key: draft.key, state: 'drafted', phase: running?.phase ?? null, note: UNTRUSTED_DRAFT_NOTE, draft };
-  if (running) return { ok: true, key: running.key, state: 'reviewing', phase: running.phase, note: null, draft: null };
-  const waiting = queued.find(isRequested);
-  if (!waiting) return null;
-  return { ok: true, key: waiting.key, state: 'queued', phase: null, note: null, draft: null };
-}
-
 function projectMyPrs(snapshot: MyPrsSnapshot | null): AgentPrsReply {
   if (!snapshot) return { ok: true, configured: false, prs: [] };
   return {
@@ -405,10 +350,10 @@ const PLAN_SUBCOMMANDS: readonly CommandSpec[] = [
 ];
 
 const WHITEBOARD_SUBCOMMANDS: readonly CommandSpec[] = [
-  { name: 'new', summary: 'Join the board the sessions of this project share, or create it when there is none; this session is told when others change it', positionals: requiredText('<title>'), missingArgumentHint: 'a new board needs a title, for example "glimmervoid whiteboard new release plan"' },
+  { name: 'new', summary: 'Join the board every Glimmervoid session shares, or create it when there is none; this session is told when others change it', positionals: requiredText('<title>'), missingArgumentHint: 'a new board needs a title, for example "glimmervoid whiteboard new release plan"' },
   {
     name: 'list',
-    summary: "List this project's boards in use with their connected sessions; --all lists every board, archived ones too",
+    summary: "List the shared board and this project's boards in use with their connected sessions; --all lists every board, archived ones too",
     options: [{ name: 'all', type: 'boolean', summary: 'List every board in every project, archived ones too' }],
   },
   { name: 'connect', summary: 'Be told in this session when others change a board', positionals: BOARD_REFERENCE },
@@ -495,6 +440,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     missingArgumentHint: 'this command needs text, for example "glimmervoid attention check the failing test"',
   },
   sessions: { usage: 'sessions', whenToUse: 'Use it to see what other sessions are working on before touching shared code', summary: 'List the live sessions', missingArgumentHint: null },
+  accounts: { usage: 'accounts', whenToUse: 'Use it when a usage limit stops work, or before spawning large work, to pick an account with room', summary: 'List agent accounts with usage, reset times and which have room', missingArgumentHint: null },
   push: { usage: 'push', whenToUse: "Use it when this session's commits are ready to land", summary: "Land this session's commits on the integration branch and push it", missingArgumentHint: null },
   edit: {
     whenToUse: 'Use it when the operator should write or correct text, such as a plan or a prompt',
@@ -516,14 +462,6 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     summary: "Run this repo's verification checks and your done line commands on the worktree now, and print each one with its status and the output of a failure",
     missingArgumentHint: null,
   },
-  review: {
-    whenToUse: 'Use it instead of gh pr review when a pull request needs a review the operator posts',
-    usage: 'review <pr>',
-    positionals: requiredText('<pr>'),
-    summary: 'Queue a team review of a pull request; the draft waits in the Reviews tab for the operator to post',
-    missingArgumentHint: 'this command needs a pull request, for example "glimmervoid review https://github.com/acme/app/pull/12" or "glimmervoid review acme/app#12"',
-  },
-  reviews: { usage: 'reviews [pr]', whenToUse: 'Use it to follow a queued review or read its draft', positionals: optionalText('[pr]'), summary: 'List the Reviews tab: reviews running, queued and drafted; with a pull request, read its draft in full', missingArgumentHint: null },
   prs: { usage: 'prs', whenToUse: "Use it to find which of the operator's pull requests need work", summary: "List the operator's open pull requests with their checks, reviews and merge state", missingArgumentHint: null },
   'link-pr': {
     whenToUse: "Use it after opening a pull request for this session's work",
@@ -580,13 +518,6 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     subcommands: [{ name: 'run', summary: 'Run a command with this session\'s secrets in its environment', positionals: { usage: '-- <command> [<argument>...]', min: 1, max: null }, missingArgumentHint: 'run needs a command, for example "glimmervoid secrets run -- npm test"' }],
     missingArgumentHint: 'this command needs run and a command, for example "glimmervoid secrets run -- npm test"',
   },
-  arena: {
-    usage: 'arena start|races|race|judge|diff',
-    whenToUse: 'Use it to race one prompt across agent setups in this session\'s project, follow a race, judge it, or read a contestant\'s diff',
-    summary: 'Start an Arena race, list races, read one race, start judging it, or read one contestant\'s diff (arena start <spec json>, arena race <race>, arena judge <race>, arena diff <race> <contestant>)',
-    missingArgumentHint: 'this command needs an action, for example "glimmervoid arena races", and arena start needs the race spec as one JSON object argument',
-    isPassthrough: true,
-  },
   comments: {
     usage: 'comments list|reply|resolve',
     whenToUse: 'Use it when the operator leaves a review comment on your changes, to answer it and close it',
@@ -611,7 +542,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
   claim: {
     usage: 'claim add|release|list',
     whenToUse: 'Use it before editing a file another session in this project may also touch, to see who else is on it and to let them see you',
-    summary: "Claim a file this session is editing so other sessions in this project see it (claim add <path>, claim release <path>, claim list); claims never block, they end with the session, and a claimed file another session changes shows as a collision in its change map",
+    summary: "Claim a file this session is editing so other sessions in this project see it (claim add <path>, claim release <path>, claim list); claims never block and they end with the session",
     missingArgumentHint: 'this command needs an action, for example "glimmervoid claim add server/api.ts" or "glimmervoid claim list"',
     isPassthrough: true,
   },
@@ -634,5 +565,5 @@ function agentCommandSpec(verb: AgentApiVerb): CommandSpec {
   return { name: verb, summary, missingArgumentHint, positionals, options, subcommands, isPassthrough };
 }
 
-export { checkAgentReply, crowdedSpawnNote, decideAgentRequest, decideSpawnAllowance, deriveChildSessionName, describeChildEndNote, describeKeptChildAttention, describePushLanding, describeUnpushedCloseRefusal, describeRoleRefusal, isAgentApiVerb, parseAgentVerb, projectMyPrs, projectReviewDetail, projectReviews, REMOTE_URL_PATTERN, REFUSAL_REASON, REFUSAL_STATUS, AGENT_COMMAND_HELP, agentCommandHelpLines, agentCommandSpec };
+export { checkAgentReply, crowdedSpawnNote, decideAgentRequest, decideSpawnAllowance, deriveChildSessionName, describeChildEndNote, describeKeptChildAttention, describePushLanding, describeUnpushedCloseRefusal, describeRoleRefusal, isAgentApiVerb, parseAgentVerb, projectMyPrs, REMOTE_URL_PATTERN, REFUSAL_REASON, REFUSAL_STATUS, AGENT_COMMAND_HELP, agentCommandHelpLines, agentCommandSpec };
 export type { AgentRefusalReply, AgentReplyOf, AgentRequestOf, ChildEndCause, ChildWorktree };

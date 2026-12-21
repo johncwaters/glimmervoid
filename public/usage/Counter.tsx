@@ -13,8 +13,8 @@ export function Counter(props: CounterProps): JSX.Element {
   return (
     <span class="usage-counter" data-scale={props.size} data-tone={props.isWarning ? 'warn' : undefined} role="img" aria-label={props.label}>
       <For each={props.cells}>
-        {(cell) => (cell.isDigit
-          ? (
+        {(cell) => (
+          <Show when={cell.isDigit} fallback={<span class="usage-counter-sep" aria-hidden="true">{cell.char}</span>}>
             <span class="usage-counter-cell" data-accent={cell.isAccent ? '' : undefined} aria-hidden="true">
               <Show when={cell.rollToChar} fallback={cell.char}>
                 {(rollToChar) => (
@@ -25,8 +25,8 @@ export function Counter(props: CounterProps): JSX.Element {
                 )}
               </Show>
             </span>
-          )
-          : <span class="usage-counter-sep" aria-hidden="true">{cell.char}</span>)}
+          </Show>
+        )}
       </For>
     </span>
   );

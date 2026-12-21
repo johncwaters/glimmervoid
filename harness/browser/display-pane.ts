@@ -128,6 +128,7 @@ async function verifyExplainElements(page: Page, shotPrefix: string): Promise<vo
   assert.equal(await treeDetail.isVisible(), false, 'a tree detail stays hidden until opened');
   await view.locator('.display-tree .display-detail-summary').click();
   await treeDetail.waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
+  assert.equal(await treeDetail.locator('a.display-link[target="_blank"]').getAttribute('href'), 'https://zod.dev/api', 'an address in a detail opens as a link, its closing full stop left out');
   await page.screenshot({ path: `${shotPrefix}--explain-tree.png` });
   await view.getByRole('tab', { name: 'Timeline' }).click();
   await view.locator('.display-timeline').waitFor({ timeout: PANE_TIMEOUT_MS });

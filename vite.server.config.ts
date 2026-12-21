@@ -30,6 +30,7 @@ export default defineConfig({
         'server/index': path.join(repoRoot, 'server', 'index.ts'),
         'bin/glimmervoid': path.join(repoRoot, 'bin', 'glimmervoid.ts'),
         'bin/binary-main': path.join(repoRoot, 'bin', 'binary-main.ts'),
+        'server/watch-worker': path.join(repoRoot, 'server', 'watch-worker.ts'),
         'server/whiteboard/board-store-worker': path.join(repoRoot, 'server', 'whiteboard', 'board-store-worker.ts'),
         'server/whiteboard/layout-worker': path.join(repoRoot, 'server', 'whiteboard', 'layout-worker.ts'),
         'server/whiteboard/workbook-worker': path.join(repoRoot, 'server', 'whiteboard', 'workbook-worker.ts'),

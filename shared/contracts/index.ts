@@ -1,4 +1,3 @@
-export * from './change-map.ts';
 export * from './config.ts';
 export * from './control-messages.ts';
 export * from './data-messages.ts';
@@ -6,7 +5,7 @@ export * from './hooks.ts';
 export * from './session.ts';
 export * from './telemetry.ts';
 export * from './trace.ts';
-export * from './team-review.ts';
 export * from './my-prs.ts';
 export * from './update-journal.ts';
 export * from './link-preview.ts';
+export * from './speech.ts';

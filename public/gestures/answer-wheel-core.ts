@@ -93,11 +93,6 @@ export function leanWheel(wheel: WheelAim, question: TerminalQuestion, hand: Han
   return { ...wheel, origin, lean, leanedIndex: wedgeLeanedOn(lean, choiceCountOf(question), wheel.leanedIndex) };
 }
 
-export function holdWheel(wheel: WheelAim, hand: HandSighting, place: TrackedPoint): WheelAim {
-  const reachPx = reachPxOf(hand);
-  return { ...wheel, origin: { x: place.x + wheel.lean.x * reachPx, y: place.y - wheel.lean.y * reachPx }, heldIndex: wheel.leanedIndex };
-}
-
 export function openOverWheel(wheel: WheelAim, question: TerminalQuestion, hand: HandSighting, place: TrackedPoint): WheelAim {
   const opened = leanWheel(wheel, question, hand, place);
   return Math.hypot(opened.lean.x - wheel.lean.x, opened.lean.y - wheel.lean.y) <= OPENING_DRIFT_REACH ? wheel : opened;
@@ -138,12 +133,12 @@ function labelGrowthAt(labelOffset: number): WheelChoice['labelGrows'] {
 }
 
 function footOf({ leanedIndex, heldIndex }: WheelAim, notice: string): string {
-  if (heldIndex !== null) return leanedIndex === heldIndex ? 'Let go to answer' : 'Let go to cancel';
-  if (leanedIndex !== null) return 'Pinch to take it';
-  return notice || 'Lean toward an answer';
+  if (heldIndex !== null) return leanedIndex === heldIndex ? 'Release to answer' : 'Release to cancel';
+  if (leanedIndex !== null) return 'Pinch and release';
+  return notice || 'Lean to highlight';
 }
 
-const UNTOUCHED_WHEEL = wheelAround({ x: 0, y: 0, atMs: 0 });
+export const UNTOUCHED_WHEEL = wheelAround({ x: 0, y: 0, atMs: 0 });
 
 export function answerWheelViewOf(question: TerminalQuestion, aim: WheelAim | null, notice: string): AnswerWheelView {
   const wheel = aim ?? UNTOUCHED_WHEEL;

@@ -10,6 +10,7 @@ import {
   telemetryBatchUrl, telemetryFlagsUrl,
 } from './core/telemetry-core.ts';
 import type { RemoteTelemetryState, TelemetryConfig, TelemetryEnvironment } from './core/telemetry-core.ts';
+import { mergeGenerationRollups } from './usage/core/usage-entry-core.ts';
 import type { UsageGenerationRollupRow } from './usage/core/usage-entry-core.ts';
 import { createJsonStateStore, loadJsonStateFile, writeJsonAtomic, writeJsonAtomicSync } from './json-file.ts';
 import { createLaneLog } from './lanes/lane-log.ts';
@@ -20,6 +21,7 @@ import { clock } from '../shared/clock.ts';
 const MAX_QUEUED_EVENTS = 500;
 const FLUSH_AT_EVENT_COUNT = 20;
 const FLUSH_INTERVAL_MS = 60_000;
+const AI_GENERATION_SEND_INTERVAL_MS = 60 * 60 * 1000;
 const SEND_TIMEOUT_MS = 5000;
 const STOP_SEND_TIMEOUT_MS = 2500;
 const STOP_SETUP_SNAPSHOT_WAIT_MS = 400;
@@ -59,7 +61,6 @@ interface TelemetryOptions {
   packageRoot: string;
   version: string;
   installFlavor: string;
-  isBundled: boolean;
   isDevInstall: boolean;
   releaseId?: string | null;
   platform?: string;
@@ -74,7 +75,7 @@ interface TelemetryOptions {
 }
 
 interface Telemetry {
-  capture<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>): void;
+  capture<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>): boolean;
   captureConfirmed<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>, eventId: string): Promise<boolean>;
   captureException(error: unknown, options: { handled: boolean }): void;
   captureClientError(report: ClientErrorReport): void;
@@ -91,7 +92,6 @@ interface Telemetry {
   isEnabled(): boolean;
   currentInstallId(): string | null;
   requestDataDeletion(): Promise<boolean>;
-  linkOwner(workosUserId: string): void;
 }
 
 function createTelemetry(options: TelemetryOptions): Telemetry {
@@ -103,7 +103,6 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
     os_platform: options.platform ?? process.platform,
     node_major: nodeMajorVersion(options.nodeVersion ?? process.versions.node),
     install_flavor: options.installFlavor,
-    is_bundled: options.isBundled,
     is_dev_install: options.isDevInstall,
     ...(options.releaseId ? { $release_id: options.releaseId } : {}),
     $lib: 'glimmervoid',
@@ -112,6 +111,8 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
   let queue: QueuedEvent[] = [];
   let state: TelemetryState | null = null;
   const flushTimer = createCoalescedTimer({ mode: 'leading', delayMs: FLUSH_INTERVAL_MS, run: () => { void flush(); } });
+  const heldGenerationRowsByKey = new Map<string, UsageGenerationRollupRow>();
+  const generationTimer = createCoalescedTimer({ mode: 'leading', delayMs: AI_GENERATION_SEND_INTERVAL_MS, run: () => { void sendHeldGenerations(); } });
   let inFlightFlush: Promise<void> | null = null;
   let isStopped = false;
   let remoteTelemetryState: RemoteTelemetryState = 'enabled';
@@ -176,6 +177,13 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
     flushTimer.cancel();
   }
 
+  function dropUnsent(): void {
+    queue = [];
+    clearFlushTimer();
+    heldGenerationRowsByKey.clear();
+    generationTimer.cancel();
+  }
+
   function scheduleFlush(): void {
     flushTimer.schedule();
   }
@@ -190,14 +198,19 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
     scheduleFlush();
   }
 
-  function capture<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>): void {
-    if (!isEnabled()) return;
+  function allowlistedProperties<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>): Record<string, unknown> | null {
     const parsed = TELEMETRY_EVENT_SCHEMAS[event].safeParse(properties);
-    if (!parsed.success) {
-      log.warnOnce(`invalid:${event}`, 'dropped an event that failed its allowlist', { event });
-      return;
-    }
-    enqueue(event, parsed.data);
+    if (parsed.success) return parsed.data;
+    log.warnOnce(`invalid:${event}`, 'dropped an event that failed its allowlist', { event });
+    return null;
+  }
+
+  function capture<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>): boolean {
+    if (!isEnabled()) return false;
+    const allowedProperties = allowlistedProperties(event, properties);
+    if (!allowedProperties) return false;
+    enqueue(event, allowedProperties);
+    return true;
   }
 
   async function captureConfirmed<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>, eventId: string): Promise<boolean> {
@@ -309,8 +322,34 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
 
   async function captureAiGenerations(rows: readonly UsageGenerationRollupRow[]): Promise<void> {
     if (rows.length === 0 || !isEnabled()) return;
-    const { installId } = await ensureInstallState();
-    for (const properties of buildAiGenerationEvents(rows, installId)) capture('$ai_generation', properties);
+    mergeGenerationRollups(heldGenerationRowsByKey, new Map(rows.map((row) => [JSON.stringify([row.sessionId, row.model]), row])));
+    generationTimer.schedule();
+    await ensureInstallState();
+  }
+
+  function takeHeldGenerations(installId: string): QueuedEvent[] {
+    const rows = [...heldGenerationRowsByKey.values()];
+    heldGenerationRowsByKey.clear();
+    generationTimer.cancel();
+    return buildAiGenerationEvents(rows, installId).flatMap((properties) => {
+      const allowedProperties = allowlistedProperties('$ai_generation', properties);
+      return allowedProperties ? [{ event: '$ai_generation' as const, timestamp: now().toISOString(), properties: allowedProperties }] : [];
+    });
+  }
+
+  async function sendHeldGenerations(): Promise<void> {
+    try {
+      const { installId } = await ensureInstallState();
+      if (isStopped) return;
+      if (!isCaptureAllowed()) {
+        dropUnsent();
+        return;
+      }
+      queue.push(...takeHeldGenerations(installId));
+      await flush();
+    } catch (error) {
+      log.warnOnce('held-generations-failed', 'could not send held usage', { error: errorKind(error) });
+    }
   }
 
   async function send(batch: QueuedEvent[], timeoutMs: number, setupSnapshotMaxWaitMs = Number.POSITIVE_INFINITY): Promise<boolean> {
@@ -354,7 +393,7 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
     if (inFlightFlush) return inFlightFlush;
     clearFlushTimer();
     if (!isCaptureAllowed()) {
-      queue = [];
+      dropUnsent();
       return Promise.resolve();
     }
     if (queue.length === 0) return Promise.resolve();
@@ -398,10 +437,7 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
     const nextRemoteTelemetryState = decideRemoteTelemetryState(remoteTelemetryState, featureFlags);
     const hasRemoteStateChanged = nextRemoteTelemetryState !== remoteTelemetryState;
     remoteTelemetryState = nextRemoteTelemetryState;
-    if (nextRemoteTelemetryState === 'disabled') {
-      queue = [];
-      clearFlushTimer();
-    }
+    if (nextRemoteTelemetryState === 'disabled') dropUnsent();
     if (!hasRemoteStateChanged || !state) return;
     await persistState({ ...state, remoteDisabled: nextRemoteTelemetryState === 'disabled' });
   }
@@ -413,6 +449,17 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
     firstRemoteSwitchCheck = checkRemoteSwitch();
   }
 
+  async function sendRemaining(): Promise<void> {
+    clearFlushTimer();
+    const remaining = queue;
+    queue = [];
+    if (heldGenerationRowsByKey.size > 0) {
+      const { installId } = await ensureInstallState();
+      remaining.push(...takeHeldGenerations(installId));
+    }
+    if (remaining.length > 0) await send(remaining, STOP_SEND_TIMEOUT_MS, STOP_SETUP_SNAPSHOT_WAIT_MS);
+  }
+
   async function stop(): Promise<void> {
     if (isStopped) return;
     const isConsentGiven = isEnabled();
@@ -420,10 +467,8 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
     stopWatchingForCrashes();
     clearInterval(heartbeatTimer);
     if (remoteSwitchTimer) clearInterval(remoteSwitchTimer);
-    clearFlushTimer();
-    const remaining = queue;
-    queue = [];
-    if (isConsentGiven && remaining.length > 0) await send(remaining, STOP_SEND_TIMEOUT_MS, STOP_SETUP_SNAPSHOT_WAIT_MS);
+    if (!isConsentGiven) dropUnsent();
+    await Promise.all([inFlightFlush, sendRemaining()]);
     await stateStore.idle();
   }
 
@@ -452,18 +497,13 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
     return true;
   }
 
-  function linkOwner(workosUserId: string): void {
-    capture('$set', { $set: { cloud_account: workosUserId } });
-  }
-
   async function requestDataDeletion(): Promise<boolean> {
     await stateStore.load();
     while (inFlightFlush) await inFlightFlush;
     const deletedState = state;
     if (!deletedState) return true;
     if (remoteTelemetryState === 'disabled') return false;
-    queue = [];
-    clearFlushTimer();
+    dropUnsent();
     if (!await writeStateDurably({ ...deletedState, installId: randomUUID() })) {
       state = deletedState;
       return false;
@@ -483,14 +523,13 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
     wasLocalConsentGiven = isLocalConsentNowGiven;
     if (isLocalConsentTurnedOn) void checkRemoteSwitch().then(ensureInstallState).then(() => options.onInstallIdChange?.());
     if (isCaptureAllowed()) return;
-    queue = [];
-    clearFlushTimer();
+    dropUnsent();
   }
 
   return {
     capture,
     captureConfirmed, captureException, captureClientError, captureAiGenerations, recordFatalCrash, watchForCrashes, sendPendingCrash,
-    checkRemoteSwitch, startRemoteSwitchChecks, flush, stop, consumeFirstRunNotice, applyConfig, isEnabled, currentInstallId, requestDataDeletion, linkOwner,
+    checkRemoteSwitch, startRemoteSwitchChecks, flush, stop, consumeFirstRunNotice, applyConfig, isEnabled, currentInstallId, requestDataDeletion,
   };
 }
 

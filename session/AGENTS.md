@@ -1,5 +1,3 @@
-<!-- Generated: 2026-07-03 -->
-
 # session
 
 ## Purpose
@@ -9,23 +7,20 @@ The session domain: the stateful Session class (lifecycle, timers, hook ingestio
 
 | File | Description |
 |------|-------------|
-| `sessions.ts` | Session class over a PTY driver (`driver` option) consuming StatusSource to drive the 7-state machine |
+| `sessions.ts` | Session class over a PTY driver (`driver` option) driving the 9-state machine |
 | `session-background-tracking.ts` | Stateful background-work, readiness-gate, and scheduled-wakeup collaborator |
 | `screen-keeper.ts` | One headless xterm per live session (serialize addon via `createRequire`), owned by `session-output.ts` so the keeper and the ring see the same bytes; pure resize ordering in `core/screen-keeper-core.ts` |
 | `drivers/` | `driver.ts` is the seam a session runs an agent through; `create-driver.ts` builds the PTY driver; `pty-driver.ts` owns the PTY, its spawn, paste path, resize and screen keeper, and with `server/node-pty-preflight.ts` and `server/agent-login/agent-connect.ts` is the only node-pty importer |
 | `session-recorder.ts` | Always-on JSONL recorder of PTY data + signals; feeds `detection/replay.ts` |
-| `hook-relay.ts` | Standalone command-hook relay for a non-Claude agent CLI: stdin envelope to the local hook ingress, always exit 0; never required by the server (decisions in `core/hook-relay-core.ts`) |
-| `adapters/` | One adapter per supervised agent CLI (`claude-code.ts`, `codex.ts`) plus the registry and its lazy per-agent command cache; see root `AGENTS.md` ("Agent Adapters") |
+| `hook-relay.ts` | Standalone command-hook relay (every non-Claude agent, plus Claude's SessionStart): stdin envelope to the local hook ingress, always exit 0; never required by the server (decisions in `core/hook-relay-core.ts`) |
+| `adapters/` | One adapter per supervised agent CLI plus the registry (`adapters/AGENTS.md`) |
 | `core/` | Pure cores of a SEAM EXTRACTION from `sessions.ts`: no IO, no Session import (see `core/AGENTS.md`) |
 
 ## For AI Agents
 - New Session logic that can be pure goes in `core/`; the class keeps only state and side effects.
-- Status detection is structural (hooks + OSC-0 title). Never reintroduce PTY body/content scraping.
-- See root `AGENTS.md` ("Status Detection", "Session State Machine") before touching transitions or the completion gate.
+- Read `detection/AGENTS.md` (Status Detection) before touching transitions or the completion gate.
 
 ## Invariants
-
-Each entry is a rule, its why, and where it is pinned. Mechanism lives in the code.
 
 ### Session Spawning
 
@@ -42,4 +37,9 @@ Each entry is a rule, its why, and where it is pinned. Mechanism lives in the co
 - It persists at HOOK time, not shutdown, which makes a hard kill lossless. Shutdown never writes config, since `wasActive` surviving IS the resume signal.
 - Boot skips a session idle past `AUTO_RESUME_IDLE_CUTOFF_MS`. Its `lastWorkedAt` moves only when a turn starts or ends (or is first seeded), never on a boot resume that has one, or an idle tab never ages out.
 - No captured id means dormant; never guess with `--continue`. A stale id fails the session, flipping `wasActive` false, so there is no retry loop.
-- Every lane's `stop()` is awaited under a bound, or a restart runs a fresh backend while the old one still writes the same state file; an overrunning lane is named and left behind. Cleanup waits for the killed PTY tree's reap, a surviving handle inside a worktree having failed the discard and leaked the checkout.
+- Cleanup waits for the killed PTY tree's reap, a surviving handle inside a worktree having failed the discard and leaked the checkout.
+
+### Session Recording
+
+- Signal-level recording is ON by default: the detection design is only debuggable after the fact, and an incident with it off costs a reconstruction, not one grep.
+- Recordings land in `~/.glimmervoid/recordings`, never cwd-relative, or an always-on recorder scatters files through whichever repo launched it.

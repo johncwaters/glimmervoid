@@ -315,13 +315,11 @@ function classifySessionExit({ exitCode, signal, reason }: ExitDetail): SessionE
 const AI_PROVIDER_BY_VENDOR: Readonly<Record<string, string>> = Object.freeze({
   claude: 'anthropic',
   codex: 'openai',
-  grok: 'xai',
 });
 
 const AGENT_ID_BY_VENDOR: Readonly<Record<string, string>> = Object.freeze({
   claude: 'claude-code',
   codex: 'codex',
-  grok: 'grok',
 });
 
 function aiTraceId(installId: string, sessionId: string): string {

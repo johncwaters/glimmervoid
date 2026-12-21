@@ -9,6 +9,7 @@ import { sessionAgentHomePath } from "../agent-home.ts";
 import { ANTIGRAVITY_HOME_PROFILE } from "../core/agent-home-core.ts";
 import { canonicalizePath } from "../../shared/canonical-paths.ts";
 import { errorMessage } from "../../shared/text.ts";
+import type { ConversationOwnership } from "../core/conversation-ownership.ts";
 import { ANTIGRAVITY_PLUGIN_NAME, ANTIGRAVITY_QUESTION_TOOL_NAME, antigravityInstalledHooks, antigravitySessionSettings, createConversationTagger, hasRunningSubagent, hasRunningTask, packSkillWorkspacesOf, renderAntigravityPlugin } from "../core/antigravity-plugin-core.ts";
 import type { InstalledHooks } from "../core/user-hooks-core.ts";
 import { LONE_ESCAPE } from "../core/waiting-input-core.ts";
@@ -83,8 +84,8 @@ function mapHookToSignal(event: string, payload?: HookPayload): string | null {
   return SIGNAL_BY_EVENT[normalizedEvent] ?? null;
 }
 
-function createPayloadEnricher(): (event: string, payload: HookPayload) => HookPayload {
-  return createConversationTagger();
+function createPayloadEnricher(ownership: ConversationOwnership): (event: string, payload: HookPayload) => HookPayload {
+  return createConversationTagger(ownership, mapHookToSignal);
 }
 
 function mapHookPromptKind(event: string, payload?: HookPayload): string | null {
@@ -183,10 +184,6 @@ function prepareHome(
   return { home: pluginFolder, homeEnvValue: `http://127.0.0.1:${listenerPort}/mcp`, args: ["--settings", sessionSettings, ...packSkillWorkspaces.flatMap((workspace) => ["--add-dir", workspace])], env: homeEnv };
 }
 
-function prepareScratchHome(): { refusal: string } {
-  return { refusal: CLEAN_HOME_REFUSAL };
-}
-
 function releaseHome(): void {}
 
 const { resolveCommand, buildSpawnCommand, buildEnv } = pathCommandLaunch(COMMAND_NAME, envProfile);
@@ -233,7 +230,6 @@ const hooks: AgentHookProfile = {
     kind: "generated-home",
     homeEnvName: MCP_URL_ENV,
     prepareHome,
-    prepareScratchHome,
     releaseHome,
     projectConfigCandidates: [],
     userConfigFolders: () => [],
@@ -267,7 +263,6 @@ const antigravity = {
     planLimits: true,
     saneYolo: true,
     compactQuiet: true,
-    skipPermissionsFlag: true,
     headless: false,
     subagentTurnStops: false,
   },

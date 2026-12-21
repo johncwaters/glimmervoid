@@ -27,20 +27,18 @@ interface BackendShutdownDependencies {
   investigationSessions: Map<string, ShutdownSession>;
   taskTitleSessions?: Map<string, ShutdownSession>;
   taskTitleRefiner?: Stoppable | null;
-  raceSessions?: Map<string, ShutdownSession>;
   branchGc: Stoppable;
   posthog: { stopPoller: () => unknown };
-  teamReview?: { stopPoller: () => unknown } | null;
   myPrs?: { stopPoller: () => unknown } | null;
   packStore?: { stop: () => unknown } | null;
   packSources?: { stop: () => unknown } | null;
   packLaunchers?: { stop: () => unknown } | null;
   packEngines?: { stop: () => unknown } | null;
   workflows?: { stopPoller: () => unknown } | null;
-  races?: { stopWatching: () => unknown } | null;
   usage: Stoppable;
   verification?: Stoppable | null;
   starHint?: Stoppable | null;
+  speechEngine?: Stoppable | null;
   traceWiring?: Stoppable | null;
   uploadsWiring?: Stoppable | null;
   sessionDisplays?: Stoppable | null;
@@ -54,7 +52,7 @@ interface BackendShutdownDependencies {
   outcomes?: Stoppable | null;
   telemetry?: Stoppable | null;
   watcherLink?: Stoppable | null;
-  idleStop?: Stoppable | null;
+  idleRestart?: Stoppable | null;
   githubConnectionAlerts?: Stoppable | null;
   diskAlerts?: Stoppable | null;
   telegramInbound?: Stoppable | null;
@@ -107,14 +105,13 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
 
     dependencies.notificationManager.destroy();
     dependencies.phoneAlerts.stop();
-    if (dependencies.races) stoppers.add('races', () => dependencies.races?.stopWatching());
     const pendingReaps: Promise<unknown>[] = [];
     destroySessions([dependencies.sessions], pendingReaps);
     if (dependencies.taskTitleRefiner) stoppers.add('task-title', () => dependencies.taskTitleRefiner?.stop());
     const watcherLink = dependencies.watcherLink;
     if (watcherLink) stoppers.add('watcher-link', () => watcherLink.stop());
-    const idleStop = dependencies.idleStop;
-    if (idleStop) stoppers.add('idle-stop', () => idleStop.stop());
+    const idleRestart = dependencies.idleRestart;
+    if (idleRestart) stoppers.add('idle-restart', () => idleRestart.stop());
     const githubConnectionAlerts = dependencies.githubConnectionAlerts;
     if (githubConnectionAlerts) stoppers.add('github-connection-alerts', () => githubConnectionAlerts.stop());
     const diskAlerts = dependencies.diskAlerts;
@@ -126,8 +123,6 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     stoppers.add('branch-gc', () => dependencies.branchGc.stop());
     destroySessions([dependencies.agentSessions, dependencies.reviewSessions], pendingReaps);
     stoppers.add('posthog', () => dependencies.posthog.stopPoller());
-    const teamReview = dependencies.teamReview;
-    if (teamReview) stoppers.add('team-review', () => teamReview.stopPoller());
     if (dependencies.myPrs) stoppers.add('my-prs', () => dependencies.myPrs?.stopPoller());
     if (dependencies.packStore) stoppers.add('packs', () => dependencies.packStore?.stop());
     if (dependencies.packSources) stoppers.add('pack-sources', () => dependencies.packSources?.stop());
@@ -140,6 +135,8 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     if (verification) stoppers.add('verification', () => verification.stop());
     const starHint = dependencies.starHint;
     if (starHint) stoppers.add('star-hint', () => starHint.stop());
+    const speechEngine = dependencies.speechEngine;
+    if (speechEngine) stoppers.add('speech-engine', () => speechEngine.stop());
     destroySessions([dependencies.investigationSessions], pendingReaps);
     const traceWiring = dependencies.traceWiring;
     if (dependencies.traceChangeBroadcast) dependencies.traceChangeBroadcast.stop();
@@ -163,7 +160,7 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     }
 
     stoppers.add('phone-alerts', () => dependencies.phoneAlerts.idle());
-    destroySessions([dependencies.taskTitleSessions ?? new Map(), dependencies.raceSessions ?? new Map()], pendingReaps);
+    destroySessions([dependencies.taskTitleSessions ?? new Map()], pendingReaps);
     const outcomes = dependencies.outcomes;
     if (outcomes) stoppers.add('outcomes', () => outcomes.stop());
     const telemetry = dependencies.telemetry;

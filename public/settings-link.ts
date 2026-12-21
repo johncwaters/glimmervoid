@@ -1,4 +1,4 @@
-import { el } from './dom-helpers.ts';
+import { createSettingsLinkElement } from './settings/SettingsLink.tsx';
 
 const MAX_SEARCH_QUERY_LENGTH = 200;
 
@@ -23,7 +23,5 @@ export function parseSettingsSearchHash(hash: unknown): { query: string } | null
 }
 
 export function createSettingsLink(sectionId: string, settingId: string, label: string) {
-  const link = el('a', 'settings-link', label);
-  link.href = settingsHash(sectionId, settingId);
-  return link;
+  return createSettingsLinkElement(settingsHash(sectionId, settingId), label);
 }

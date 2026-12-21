@@ -5,8 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { AGENT_API_VERBS, AGENT_URL_ENV } from '../shared/contracts/session.ts';
-import type { CustomAgentDeclaration } from '../shared/contracts/config.ts';
-import { execSync } from '../server/child-process-safe.ts';
+import { execFileSync, execSync } from '../server/child-process-safe.ts';
 import { agentCommandHelpLines } from '../server/core/agent-api-core.ts';
 import { renderTable } from '../server/core/ascii-figure-core.ts';
 import { decideConfigPath, glimmervoidHomeDir } from '../server/core/config-path-core.ts';
@@ -17,8 +16,6 @@ import { nodePtyRebuildHint } from '../server/core/node-pty-preflight-core.ts';
 import { firstLine } from '../server/core/text-core.ts';
 import { errorText } from '../shared/text.ts';
 import { probeNodePty } from '../server/node-pty-preflight.ts';
-import { gitDoctorRows } from '../server/git/core/git-version-core.ts';
-import { probeGitVersion } from '../server/git/git-version.ts';
 import { packageRoot } from '../server/runtime-paths.ts';
 import { findGlimmervoidCommands, formatDuplicateInstallWarning, formatPathNotice, npmGlobalBinDir, onPath, pnpmGlobalBinDir } from './path-doctor.ts';
 
@@ -42,8 +39,7 @@ Commands:
   pair                Mint a single-use pairing link for a remote device
   pair --list         List paired devices
   pair --revoke <id>  Revoke a paired device
-  agent setup grok    Install the Grok hook relay, which does nothing outside Glimmervoid
-  doorman             Run the doorman, which forwards each tenant's traffic, wakes its server and hosts its watcher
+  doorman             Run the doorman, which hosts this server's watcher; the server starts it by itself
 
 Inside a Glimmervoid session:
 ${agentCommandHelpLines().join('\n')}
@@ -120,10 +116,6 @@ const OWNED_COMMAND_RUNNERS: Record<OwnedCommandName, OwnedCommandRunner> = {
       deviceName: typeof values.name === 'string' ? values.name : null,
     });
   },
-  agent: async () => {
-    const { runAgentSetupCli } = await import('../server/agent-setup-cli.ts');
-    return runAgentSetupCli();
-  },
   settings: async (parsed) => {
     const { runParsedSettingsCli } = await import('../server/settings-cli.ts');
     return runParsedSettingsCli(parsed);
@@ -146,7 +138,7 @@ const OWNED_COMMAND_RUNNERS: Record<OwnedCommandName, OwnedCommandRunner> = {
   },
   doorman: async ({ values }) => {
     const { runDoormanCli } = await import('../cloud/doorman/doorman.ts');
-    return runDoormanCli({ tablePath: typeof values.tenants === 'string' ? values.tenants : null, stateUrl: typeof values.state === 'string' ? values.state : null, rawPort: typeof values.port === 'string' ? values.port : null });
+    return runDoormanCli({ tablePath: typeof values.tenants === 'string' ? values.tenants : null, rawPort: typeof values.port === 'string' ? values.port : null });
   },
   'ssh-sign': async ({ rawArgs }) => {
     const { runSshSignCli } = await import('../server/ssh-sign-cli.ts');
@@ -192,17 +184,7 @@ const SUBCOMMAND_RUNNERS = new Map<string, SubcommandRunner>([
 const AGENT_INSTALL_COMMAND_BY_ID: Readonly<Record<string, string>> = {
   'claude-code': 'npm install -g @anthropic-ai/claude-code',
   codex: 'npm install -g @openai/codex',
-  opencode: 'npm install -g @opencode/cli',
-  pi: 'npm install -g @earendil-works/pi-coding-agent',
 };
-
-const OPENCODE_MINIMUM_MAJOR_VERSION = 2;
-
-function openCodeVersionText(versionOutput: string): string {
-  const majorVersion = Number.parseInt(/(\d+)\.\d+/.exec(versionOutput)?.[1] ?? '', 10);
-  if (majorVersion >= OPENCODE_MINIMUM_MAJOR_VERSION) return versionOutput;
-  return `${versionOutput || 'unknown'}; Glimmervoid needs OpenCode ${OPENCODE_MINIMUM_MAJOR_VERSION} or later: ${AGENT_INSTALL_COMMAND_BY_ID.opencode}`;
-}
 
 function missingAgentText(agentId: string): string {
   const installCommand = AGENT_INSTALL_COMMAND_BY_ID[agentId];
@@ -272,25 +254,6 @@ function resolveConfigPathReadOnly(): string {
   return `${decided.homePath} (created on first run)`;
 }
 
-async function readDeclaredDoctorAgents(): Promise<{
-  customAgents: readonly CustomAgentDeclaration[];
-  error: string | null;
-}> {
-  const decided = decideReadOnlyConfigPath();
-  if (!decided.path) return { customAgents: [], error: null };
-  const { loadConfigFile } = await import('../server/config-store.ts');
-  try {
-    const loaded = loadConfigFile(decided.path, { exitOnError: false });
-    if (!loaded.config) return { customAgents: [], error: loaded.message };
-    return {
-      customAgents: loaded.config.customAgents ?? [],
-      error: null,
-    };
-  } catch (err) {
-    return { customAgents: [], error: `could not read ${decided.path}: ${firstLine(errorText(err))}` };
-  }
-}
-
 async function runDoctor(): Promise<boolean> {
   const platform = process.platform;
   const homedir = os.homedir();
@@ -354,28 +317,11 @@ async function runDoctor(): Promise<boolean> {
 
   switchSection('Agents');
 
-  const declaredDoctorAgents = await readDeclaredDoctorAgents();
   try {
-    const { listAgentIds, describeAgentResolvability, setCustomAgents } = await import('../session/adapters/index.ts');
-    if (declaredDoctorAgents.error) line('config', declaredDoctorAgents.error);
-    setCustomAgents(declaredDoctorAgents.customAgents);
+    const { listAgentIds, describeAgentResolvability } = await import('../session/adapters/index.ts');
     for (const id of listAgentIds()) {
       const { label, path: resolvedPath } = describeAgentResolvability(id);
       line(`${id} (${label})`, resolvedPath ?? missingAgentText(id));
-    }
-    const { inspectGrokAgentSetup } = await import('../server/agent-setup-cli.ts');
-    const grokSetup = inspectGrokAgentSetup();
-    line('grok hook setup', `${grokSetup.classification}: ${grokSetup.filePath}`);
-    const { default: kimi } = await import('../session/adapters/kimi.ts');
-    const { describeAgentHome } = await import('../session/agent-home.ts');
-    const { KIMI_HOME_PROFILE } = await import('../session/core/agent-home-core.ts');
-    line('kimi home', describeAgentHome(KIMI_HOME_PROFILE, kimi.expectedHooksBlock()));
-    const { default: opencode } = await import('../session/adapters/opencode.ts');
-    const openCodeCommand = opencode.resolveCommand();
-    if (openCodeCommand.path) {
-      const { execFileSync } = await import('../server/child-process-safe.ts');
-      const versionCommand = opencode.buildSpawnCommand({ platform: process.platform, resolved: openCodeCommand, agentArgs: ['--version'] });
-      line('opencode version', openCodeVersionText(execFileSync(versionCommand.file, versionCommand.args, { encoding: 'utf8', timeout: 5000, windowsHide: true }).trim()));
     }
   } catch (err) {
     line('agents', `probe failed: ${firstLine(errorText(err))}`);
@@ -389,14 +335,11 @@ async function runDoctor(): Promise<boolean> {
   switchSection('Sane YOLO');
   try {
     const { resolvePackageBin, scriptLaunch } = await import('../server/runtime-paths.ts');
-    const { execFileSync } = await import('../server/child-process-safe.ts');
-    const { inspectGrokAgentSetup } = await import('../server/agent-setup-cli.ts');
     const binPath = resolvePackageBin('cc-safety-net', 'cc-safety-net');
     line('Sane YOLO', binPath || 'not installed');
     const [saneYoloLauncher, ...saneYoloLaunchArguments] = binPath ? scriptLaunch(binPath, 'cc-safety-net', process.execPath) : [];
     if (saneYoloLauncher) line('cc-safety-net version', execFileSync(saneYoloLauncher, [...saneYoloLaunchArguments, '--version'], { encoding: 'utf8', timeout: 3000 }).trim());
     line('Codex hook trust', 'Sane YOLO is inactive unless Codex trusts the injected hooks.');
-    line('Grok Sane YOLO', inspectGrokAgentSetup().saneYoloReady ? 'installed' : 'inactive; run glimmervoid agent setup grok');
   } catch (err) {
     line('Sane YOLO', `probe failed: ${firstLine(errorText(err))}`);
   }
@@ -414,7 +357,7 @@ async function runDoctor(): Promise<boolean> {
   for (const [label, outcome] of nativeProbeRows) line(label, outcome);
 
   switchSection('Git');
-  for (const [label, value] of gitDoctorRows(probeGitVersion())) line(label, value);
+  line('git', readGitVersion());
 
   switchSection('Config');
   line('resolved config', resolveConfigPathReadOnly());
@@ -426,6 +369,16 @@ async function runDoctor(): Promise<boolean> {
   const duplicateInstallWarning = formatDuplicateInstallWarning(glimmervoidCommands);
   if (duplicateInstallWarning) console.log(`\n${duplicateInstallWarning}`);
   return nodePty.ok && isEveryProbeLoading(nativeProbeRows);
+}
+
+function readGitVersion(): string {
+  try {
+    const versionOutput = execFileSync('git', ['--version'], { encoding: 'utf8', timeout: 3000 }).trim();
+    const match = /^git version (\d+\.\d+(?:\.\d+)?)/.exec(versionOutput);
+    return match ? match[1] : 'unknown';
+  } catch {
+    return 'unknown';
+  }
 }
 
 function resolveInstalledCommand(commandPath: string): string | null {

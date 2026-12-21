@@ -352,4 +352,4 @@ function sweepOrphans(baseDir: string = defaultBaseDir(), maxAgeMs: number = 24 
   return removed;
 }
 
-export { buildHookSettings, describeInstalledClaudeHooks, writeSessionSettings, sweepOrphans, generateToken, unreadNoticeFlagPath, HOOK_EVENTS, DEFAULT_TIMEOUT_SEC, RELAY_LAUNCH, COMMAND_HOOK_RELAY_LAUNCH, NO_CHAIN };
+export { buildHookSettings, describeInstalledClaudeHooks, writeSessionSettings, sweepOrphans, generateToken, unreadNoticeFlagPath, HOOK_EVENTS, DEFAULT_TIMEOUT_SEC, COMMAND_HOOK_RELAY_LAUNCH };

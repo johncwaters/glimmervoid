@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { ENGINE_RUNS_AT_ONCE_MAX, ENGINE_STATE_MAX_BYTES, ENGINE_WAITING_ACTIONS_MAX, ENGINE_WAITING_RUNS_MAX, ENGINE_WAKE_GAP_MS, EngineOutput } from '../../shared/contracts/pack-engine.ts';
+import { ENGINE_RUNS_AT_ONCE_MAX, ENGINE_STATE_MAX_BYTES, ENGINE_WAITING_ACTIONS_MAX, ENGINE_WAITING_RUNS_MAX, ENGINE_WAKE_GAP_MS, EngineOutput, JOB_OUTPUT_MAX_BYTES } from '../../shared/contracts/pack-engine.ts';
 import type { EngineEvent, EngineInput, EngineStart } from '../../shared/contracts/pack-engine.ts';
 import type { PackEngine, PackOnDisk } from '../../shared/contracts/pack.ts';
 import { nextBackoffMs } from '../../shared/backoff.ts';
@@ -120,7 +120,7 @@ export function createPackEngines({ homeDir, packStore, packData, commandSetting
     if (!read.ok) return read;
     const settings = await commandSettings(pack, ENGINE_COMMAND_REF);
     if (settings.unreadable !== null) return { ok: false, error: `did not run: ${settings.unreadable}` };
-    const input: EngineInput = { v: 1, nowMs: now(), event, state: read.state };
+    const input: EngineInput = { v: 1, nowMs: now(), event, state: read.state, host: { stateMaxBytes: ENGINE_STATE_MAX_BYTES, jobOutputMaxBytes: JOB_OUTPUT_MAX_BYTES } };
     const outcome = await runner.run(packCommandWords(engine.command, pack.dir), {
       settings, extraEnv: {}, timeoutMs: engine.timeoutSeconds * 1000, maxBufferBytes: ENGINE_OUTPUT_MAX_BYTES, input: `${JSON.stringify(input)}\n`, signal: lifetime.signal,
     });

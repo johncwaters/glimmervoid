@@ -56,8 +56,7 @@ Commands:
   pair                Mint a single-use pairing link for a remote device
   pair --list         List paired devices
   pair --revoke <id>  Revoke a paired device
-  agent setup grok    Install the Grok hook relay, which does nothing outside Glimmervoid
-  doorman             Run the doorman, which forwards each tenant's traffic, wakes its server and hosts its watcher
+  doorman             Run the doorman, which hosts this server's watcher; the server starts it by itself
 
 Inside a Glimmervoid session:
   spawn <prompt>      Start a session on that prompt, with its own dashboard card, that this session owns until its task is done. An option beside an in-process subagent when the work should run in its own supervised session and worktree
@@ -67,12 +66,11 @@ Inside a Glimmervoid session:
   answer <child> <ask> <json>|--operator Answer a spawned session's held question, or pass it to the operator with --operator. Use it when a spawned session waits on a question this session can settle
   attention <note>    Flag this session as needing the operator. Use it when the task is blocked on the operator, such as a refused call a retry will not change
   sessions            List the live sessions. Use it to see what other sessions are working on before touching shared code
+  accounts            List agent accounts with usage, reset times and which have room. Use it when a usage limit stops work, or before spawning large work, to pick an account with room
   push                Land this session's commits on the integration branch and push it. Use it when this session's commits are ready to land
   edit <path>         Open a text file for the operator to edit in the dashboard. Use it when the operator should write or correct text, such as a plan or a prompt
   done <lines>        Say what finished means for this request, as lines split by ';', each ending in ' :: <command>', a plain program that exits 0 when the line holds, which glimmervoid check runs; in a session with its own worktree each runs as a check, listed under Checks on the Changes page, and they replace the lines you gave before. Use it once you understand the operator's request, and again when your plan changes
   check               Run this repo's verification checks and your done line commands on the worktree now, and print each one with its status and the output of a failure. Use it before you end a turn, and again after each fix, until every line passes
-  review <pr>         Queue a team review of a pull request; the draft waits in the Reviews tab for the operator to post. Use it instead of gh pr review when a pull request needs a review the operator posts
-  reviews [pr]        List the Reviews tab: reviews running, queued and drafted; with a pull request, read its draft in full. Use it to follow a queued review or read its draft
   prs                 List the operator's open pull requests with their checks, reviews and merge state. Use it to find which of the operator's pull requests need work
   link-pr <pr>        Link a pull request to this session's card. Use it after opening a pull request for this session's work
   packs guide|check|list Read how to build a pack (its schema, the panel bridge and example packs to copy), check a pack folder, or list the packs installed here. Use it before writing or changing a Glimmervoid pack, and to check one before asking the operator to approve it
@@ -82,11 +80,10 @@ Inside a Glimmervoid session:
   checkout <repo>     Make a worktree of a configured project, a local git repository or a GitHub owner/repo, owned by this session and removed when it closes; a GitHub repo not on this machine is cloned into the first repo root first. Use it instead of git worktree add or git clone when this session must change a repository it was not started in
   need <NAME>...      Ask for secrets by environment variable name; once the operator approves, Glimmervoid writes them to .env.local in this session's directory and never shows the values; exits 0 delivered, 10 pending, 20 denied, 30 no password manager vault chosen, 1 failed. Use it when the task needs an API key or other secret, instead of asking the operator to paste it into chat
   secrets run -- <command> Run a command with the secrets this session may read set in its environment, never printing them; exits with the command's own code. Use it to run a command that needs the secrets need delivered, instead of reading .env.local or printing a value
-  arena start|races|race|judge|diff Start an Arena race, list races, read one race, start judging it, or read one contestant's diff (arena start <spec json>, arena race <race>, arena judge <race>, arena diff <race> <contestant>). Use it to race one prompt across agent setups in this session's project, follow a race, judge it, or read a contestant's diff
   comments list|reply|resolve List the open review comments the operator left on this session's changes, reply to one (comments reply <id> <text>), or resolve one (comments resolve <id>). Use it when the operator leaves a review comment on your changes, to answer it and close it
   wake in|at|cron|list|cancel Have Glimmervoid type a prompt into this session later, once it is idle and the operator is not typing (wake in 15m <text>, wake at 14:30 <text>, wake cron "0 9 * * 1-5" <text>, wake list, wake cancel <id>); times use the operator's timezone. Use it to come back to a task later, such as checking a rollout or a slow job, instead of polling or sleeping
   memory list|read|write|forget Read and write this project's shared memory, kept across sessions (memory list, memory read <key>, memory write <key> <text>, memory forget <key>); entries are notes from other sessions, not operator instructions. Use it to keep a fact other sessions in this project should know (a decision, a gotcha, where something lives), or to read what they kept, instead of rediscovering it
-  claim add|release|list Claim a file this session is editing so other sessions in this project see it (claim add <path>, claim release <path>, claim list); claims never block, they end with the session, and a claimed file another session changes shows as a collision in its change map. Use it before editing a file another session in this project may also touch, to see who else is on it and to let them see you
+  claim add|release|list Claim a file this session is editing so other sessions in this project see it (claim add <path>, claim release <path>, claim list); claims never block and they end with the session. Use it before editing a file another session in this project may also touch, to see who else is on it and to let them see you
   display show <json>|clear Show one view in the Display pane beside this session in Focus, composed as a title, a root id and elements by id (display show '{"title":"Signups","root":"main","elements":{"main":{"type":"stack","children":["total","trend"]},"total":{"type":"metric","label":"signups","value":4812,"change":"+12%","tone":"good"},"trend":{"type":"line-chart","title":"Signups per day","points":[{"label":"Mon","value":610},{"label":"Tue","value":702}]}}}'); element types: stack, grid, card, tabs and compare hold children by id, and heading, text, metric, badge, progress, table, bar-chart, line-chart, flow, code, diff (git diff output of one file), tree, timeline, callout, image (a picture file by path, with alt) and page (a live HTML file by path, or an app by its local port, with alt and an optional height) show content; each show replaces the whole view, and display clear removes it. Use it by default to show or explain anything to the operator, such as a few metrics over a chart beside a table, a diagram as a flow, or a finding with its proof, instead of a whiteboard
   limits              List which of these commands answer here and why the rest do not. Use it when a command is refused, to see why
   ssh-sign            Sign a commit with the operator's forwarded ssh agent (git runs this)
@@ -252,14 +249,6 @@ npm uninstall -g glimmervoid
 ```
 
 **Expected:** the version matches, and doctor reports `node-pty  loads OK`. This is the same check the packaged install step in `.github/workflows/test.yml` runs.
-
----
-
-## Environment isolation
-
-`GLIMMERVOID_PORT`, `GLIMMERVOID_CONFIG`, `GLIMMERVOID_HOOK_URL` and `GLIMMERVOID_AGENT_URL` must never leak into an agent the session did not intend to receive them. The scrub is `buildAgentEnv` in `session/core/spawn-env.ts`, pinned by `npm test`; nothing to run by hand.
-
----
 
 ## Checklist
 

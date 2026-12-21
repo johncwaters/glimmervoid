@@ -5,8 +5,6 @@ type ThemeMode = ThemePalette['mode'];
 const AGENT_BRAND_COLOR_BY_AGENT_ID: ReadonlyMap<string, Record<ThemeMode, string>> = new Map([
   ['claude-code', { dark: '#d97757', light: '#c66647' }],
   ['gemini', { dark: '#3186ff', light: '#287ef6' }],
-  ['kimi', { dark: '#007cff', light: '#007cff' }],
-  ['qwen', { dark: '#6950ef', light: '#6950ef' }],
 ]);
 
 function agentBrandProperty(agentId: string): string {

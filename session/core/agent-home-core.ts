@@ -1,26 +1,12 @@
 import path from "node:path";
 import { parseEnv } from "node:util";
 
-import { KIMI_MCP_BASE_NAME, KIMI_MCP_CONFIG_NAME, KIMI_PACK_SERVERS_NAME } from "../../server/core/mcp-env-core.ts";
 import { listClaudeGlobalConfigPathCandidates } from "../../server/core/claude-config-paths-core.ts";
 import { cleanJsonc } from "../../server/core/tsconfig-paths-core.ts";
-import { kimiLoginSource } from "../../shared/kimi-login-core.ts";
 import { isRecord } from "../../shared/coerce.ts";
 import type { SeededKeys } from "./agent-account-core.ts";
-import { buildHookCommand } from "./hook-command-core.ts";
-import { KIMI_PACK_HOOK_FLAVOR, PACK_HOOK_RELAY_TIMEOUT_SECONDS, PACK_HOOK_RELAY_TOOL_ID } from "./pack-hook-core.ts";
 
 type BlockClassification = "absent" | "current" | "managed-stale" | "foreign" | "conflicting";
-
-interface KimiHooksBlockOptions {
-  relayLaunch: readonly string[];
-  events: readonly string[];
-  toolEvents: readonly string[];
-  matchedToolNames: readonly string[];
-  permissionHold: { toolNames: readonly string[]; event: string; timeoutSeconds: number };
-  saneYolo: { relayLaunch: readonly string[]; toolNames: readonly string[]; agentFlavor: string };
-  packHooks?: { toolNames: readonly string[] } | null;
-}
 
 type BlockSpliceResult = { contents: string; changed: boolean } | { refused: "foreign" | "conflicting" };
 
@@ -35,40 +21,6 @@ const MANAGED_LINE_PATTERNS: readonly RegExp[] = Object.freeze([
   /^command = 'node (?:"[^"'\r\n]*\/(?:hook-relay|hook-tool-relay)\.(?:js|ts)"|[^\s"']*\/(?:hook-relay|hook-tool-relay)\.(?:js|ts)) [A-Za-z][A-Za-z0-9_-]{0,63}(?: [A-Za-z0-9_-]+)*'$/,
 ]);
 
-function hookTable(event: string, command: string, matcher: string | null = null, timeoutSeconds: number | null = null): string[] {
-  const lines = ["[[hooks]]", `event = "${event}"`];
-  if (matcher !== null) lines.push(`matcher = '${matcher}'`);
-  lines.push(`command = '${command}'`);
-  if (timeoutSeconds !== null) lines.push(`timeout = ${timeoutSeconds}`);
-  return lines;
-}
-
-function renderKimiHooksBlock(options: KimiHooksBlockOptions): string | null {
-  const lines = [BLOCK_START];
-  for (const event of options.events) {
-    const command = buildHookCommand(options.relayLaunch, event);
-    if (!command) return null;
-    lines.push(...hookTable(event, command));
-  }
-  for (const event of options.toolEvents) {
-    const command = buildHookCommand(options.relayLaunch, event);
-    if (!command) return null;
-    for (const toolName of options.matchedToolNames) lines.push(...hookTable(event, command, `^${toolName}$`));
-  }
-  const permissionHoldCommand = buildHookCommand(options.relayLaunch, options.permissionHold.event);
-  if (!permissionHoldCommand) return null;
-  lines.push(...hookTable("PreToolUse", permissionHoldCommand, `^(?:${options.permissionHold.toolNames.join("|")})$`, options.permissionHold.timeoutSeconds));
-  const saneYoloCommand = buildHookCommand(options.saneYolo.relayLaunch, "saneYolo", [options.saneYolo.agentFlavor]);
-  if (!saneYoloCommand) return null;
-  for (const toolName of options.saneYolo.toolNames) lines.push(...hookTable("PreToolUse", saneYoloCommand, `^${toolName}$`));
-  if (options.packHooks) {
-    const packHooksCommand = buildHookCommand(options.saneYolo.relayLaunch, PACK_HOOK_RELAY_TOOL_ID, [KIMI_PACK_HOOK_FLAVOR]);
-    if (!packHooksCommand) return null;
-    lines.push(...hookTable("PreToolUse", packHooksCommand, `^(?:${options.packHooks.toolNames.join("|")})$`, PACK_HOOK_RELAY_TIMEOUT_SECONDS));
-  }
-  lines.push(BLOCK_END);
-  return `${lines.join("\n")}\n`;
-}
 
 interface BlockSpan {
   start: number;
@@ -109,18 +61,8 @@ function isManagedBlockBody(blockText: string): boolean {
 }
 
 const TABLE_HEADER_PATTERN = /^\s*\[/;
-const HOOKS_TABLE_HEADER_PATTERN = /^\s*\[\s*hooks\s*[\].]/;
 const TOP_LEVEL_HOOKS_KEY_PATTERN = /^\s*hooks\s*[=.]/;
 
-function definesHooksOutsideArrayTables(operatorText: string): boolean {
-  let isAtTopLevel = true;
-  for (const line of operatorText.split("\n")) {
-    if (HOOKS_TABLE_HEADER_PATTERN.test(line)) return true;
-    if (TABLE_HEADER_PATTERN.test(line)) isAtTopLevel = false;
-    if (isAtTopLevel && TOP_LEVEL_HOOKS_KEY_PATTERN.test(line)) return true;
-  }
-  return false;
-}
 
 function classifyConfig(configText: string | null, expectedBlock: string, format: TomlConfigFormat): BlockClassification {
   if (configText === null) return "absent";
@@ -153,7 +95,6 @@ const AGENT_HOME_CONFIG_NAME = "config.toml";
 const AGENT_HOME_SOURCES_NAME = ".glimmervoid-sources.json";
 const AGENT_HOME_CONFLICTS_NAME = ".glimmervoid-conflicts";
 const AGENT_HOME_BASE_NAME = ".glimmervoid-base.toml";
-const AGENT_HOME_JSON_BASE_NAME = ".glimmervoid-base.json";
 const AGENT_HOME_IN_USE_LOCK_NAME = ".glimmervoid-in-use.lock";
 const PACK_SKILLS_MARKER_NAME = ".glimmervoid-pack-skills";
 const SKILLS_ENTRY_NAME = "skills";
@@ -161,7 +102,7 @@ const AGENT_HOME_ACCOUNT_CONFIG_NAME = ".glimmervoid-account.toml";
 const GENERATED_ONLY_NAMES: ReadonlySet<string> = new Set([AGENT_HOME_SOURCES_NAME, AGENT_HOME_CONFLICTS_NAME, AGENT_HOME_IN_USE_LOCK_NAME, AGENT_HOME_ACCOUNT_CONFIG_NAME]);
 const FILE_STAMP_PREFIX = "file:";
 
-type AgentHomeVendor = "claude" | "kimi" | "codex" | "gemini" | "qwen" | "copilot" | "grok" | "antigravity";
+type AgentHomeVendor = "claude" | "codex" | "antigravity";
 
 interface TomlConfigFormat {
   kind: "toml";
@@ -454,28 +395,9 @@ function codexPlaceholderAuth(realAuthJson: string, nowMs: number): { placeholde
   return { placeholder: `${JSON.stringify({ ...auth, OPENAI_API_KEY: apiKey, tokens: placeholderTokens, last_refresh: new Date(nowMs).toISOString() }, null, 2)}\n` };
 }
 
-function kimiLoginFileSegments(realConfigText: string | null, env: Readonly<Record<string, string | undefined>>): readonly string[] | { refusal: string } {
-  const login = kimiLoginSource(realConfigText, env);
-  return "refusal" in login ? login : login.tokenFileSegments;
-}
-
-function kimiPlaceholderCredentials(realCredentialsJson: string, nowMs: number): { placeholder: string } | { refusal: string } {
-  const credentials = parseJsonObject(realCredentialsJson);
-  if (credentials === null) return { refusal: UNREADABLE_LOGIN_REFUSAL };
-  return { placeholder: `${JSON.stringify({ ...credentials, access_token: PLACEHOLDER_TOKEN, refresh_token: PLACEHOLDER_TOKEN, expires_at: placeholderExpirySeconds(nowMs) })}\n` };
-}
-
 function placeholderEnv(agent: string): Record<string, string> {
   if (agent === "claude-code") return { CLAUDE_CODE_OAUTH_TOKEN: PLACEHOLDER_TOKEN, GH_TOKEN: PLACEHOLDER_TOKEN };
   return { GH_TOKEN: PLACEHOLDER_TOKEN };
-}
-
-function doesProjectConfigTurnHooksOff(profile: AgentHomeProfile, configText: unknown): boolean {
-  if (profile.config?.kind !== "json") return false;
-  if (typeof configText !== "string") return true;
-  const projectConfig = parseJsonObject(configText);
-  if (!projectConfig) return true;
-  return profile.config.hooksSwitch.areHooksOff(projectConfig) !== false;
 }
 
 function isSameJson(first: unknown, second: unknown): boolean {
@@ -733,29 +655,6 @@ function accountSeamOf(accountEntryPattern: RegExp, accountConfigTablePattern: R
   });
 }
 
-const KIMI_HOME_PROFILE: AgentHomeProfile = Object.freeze({
-  vendor: "kimi",
-  homeEnvName: "KIMI_CODE_HOME",
-  defaultHomeFolderName: ".kimi-code",
-  homeEnvSubfolder: null,
-  homeEnvDotenvNames: Object.freeze([]),
-  expandsHomeTilde: false,
-  homeRootLinkNames: Object.freeze([]),
-  renderLauncherConfig: null,
-  config: Object.freeze({
-    kind: "toml",
-    configName: AGENT_HOME_CONFIG_NAME,
-    baseName: AGENT_HOME_BASE_NAME,
-    hooksConflict: (operatorText: string) => definesHooksOutsideArrayTables(operatorText) ? "it defines hooks as a key or [hooks] table, which a [[hooks]] block cannot extend" : null,
-    sessionOnlyTablePrefixes: Object.freeze(["[[hooks#"]),
-  }),
-  generatedFileNames: Object.freeze([KIMI_MCP_CONFIG_NAME, KIMI_MCP_BASE_NAME, KIMI_PACK_SERVERS_NAME]),
-  isPrivateEntryName: () => false,
-  cleanOmits: Object.freeze({ entryNames: Object.freeze(["AGENTS.md", "skills", "plugins"]), configTablePrefixes: Object.freeze(["[[hooks"]) }),
-  account: accountSeamOf(/^(?:credentials|oauth|region|region\.json)$/, /^\[[^[].*\.oauth#\d+$/),
-  sandboxLogin: Object.freeze({ entryName: "credentials", fileSegmentsOf: kimiLoginFileSegments, placeholderOf: kimiPlaceholderCredentials }),
-});
-
 const CODEX_LOGIN_FILE_SEGMENTS: readonly string[] = Object.freeze(["auth.json"]);
 const CODEX_HOOK_HANDLER_TABLE_HEADER_PATTERN = /^\s*\[(?!\[)\s*hooks\s*(?:\]|\.(?!\s*state\s*[\].]))/;
 const CODEX_SQLITE_NAME_PATTERN = /\.sqlite(?:-wal|-shm|-journal)?$/;
@@ -791,97 +690,6 @@ const CODEX_HOME_PROFILE: AgentHomeProfile = Object.freeze({
   cleanOmits: Object.freeze({ entryNames: Object.freeze(["AGENTS.md", "AGENTS.override.md", "hooks.json", "skills", "prompts", "rules", "plugins"]), configTablePrefixes: Object.freeze(["[hooks", "[[hooks"]) }),
   account: accountSeamOf(/^auth\.(?:json|lock)$/),
   sandboxLogin: Object.freeze({ entryName: "auth.json", fileSegmentsOf: () => CODEX_LOGIN_FILE_SEGMENTS, placeholderOf: codexPlaceholderAuth }),
-});
-
-function renderGeminiLauncherConfig(operatorLauncherText: string): string {
-  const advanced = parseJsonObject(operatorLauncherText)?.advanced;
-  const autoConfigureMemory = isRecord(advanced) ? advanced.autoConfigureMemory : undefined;
-  if (typeof autoConfigureMemory !== "boolean") return "{}\n";
-  return `${JSON.stringify({ advanced: { autoConfigureMemory } }, null, 2)}\n`;
-}
-
-const GEMINI_HOOKS_SWITCH: JsonHooksSwitch = Object.freeze({
-  managedKeys: Object.freeze(["hooks", "hooksConfig"]),
-  areHooksOff: (operatorConfig: JsonObject) => {
-    const operatorHooksConfig = operatorConfig.hooksConfig;
-    if (operatorHooksConfig !== undefined && !isRecord(operatorHooksConfig)) return { refusal: "its hooksConfig key is not an object, which Glimmervoid hooks cannot turn on" };
-    return operatorHooksConfig?.enabled === false;
-  },
-  turnHooksOn: (operatorConfig: JsonObject) => ({ ...operatorConfig, hooksConfig: { ...(isRecord(operatorConfig.hooksConfig) ? operatorConfig.hooksConfig : {}), enabled: true } }),
-});
-
-const GEMINI_HOME_PROFILE: AgentHomeProfile = Object.freeze({
-  vendor: "gemini",
-  homeEnvName: "GEMINI_CLI_HOME",
-  defaultHomeFolderName: ".gemini",
-  homeEnvSubfolder: ".gemini",
-  homeEnvDotenvNames: Object.freeze([]),
-  expandsHomeTilde: false,
-  homeRootLinkNames: Object.freeze([".agents", ".env"]),
-  renderLauncherConfig: renderGeminiLauncherConfig,
-  config: Object.freeze({ kind: "json", configName: "settings.json", baseName: AGENT_HOME_JSON_BASE_NAME, hooksSwitch: GEMINI_HOOKS_SWITCH }),
-  generatedFileNames: Object.freeze([]),
-  isPrivateEntryName: () => false,
-  cleanOmits: null,
-  account: accountSeamOf(/^(?:oauth_creds|google_accounts|google_account_id)\.json$/),
-});
-
-const DISABLE_ALL_HOOKS_SWITCH: JsonHooksSwitch = Object.freeze({
-  managedKeys: Object.freeze(["hooks", "disableAllHooks"]),
-  areHooksOff: (operatorConfig: JsonObject) => operatorConfig.disableAllHooks === true,
-  turnHooksOn: (operatorConfig: JsonObject) => ({ ...operatorConfig, disableAllHooks: false }),
-});
-
-const QWEN_HOME_PROFILE: AgentHomeProfile = Object.freeze({
-  vendor: "qwen",
-  homeEnvName: "QWEN_HOME",
-  defaultHomeFolderName: ".qwen",
-  homeEnvSubfolder: null,
-  homeEnvDotenvNames: Object.freeze([path.join(".qwen", ".env"), ".env"]),
-  expandsHomeTilde: true,
-  homeRootLinkNames: Object.freeze([]),
-  renderLauncherConfig: null,
-  config: Object.freeze({ kind: "json", configName: "settings.json", baseName: AGENT_HOME_JSON_BASE_NAME, hooksSwitch: DISABLE_ALL_HOOKS_SWITCH }),
-  generatedFileNames: Object.freeze([]),
-  isPrivateEntryName: () => false,
-  cleanOmits: null,
-  account: accountSeamOf(/^oauth_creds\.json$/),
-});
-
-const COPILOT_HOME_PROFILE: AgentHomeProfile = Object.freeze({
-  vendor: "copilot",
-  homeEnvName: "COPILOT_HOME",
-  defaultHomeFolderName: ".copilot",
-  homeEnvSubfolder: null,
-  homeEnvDotenvNames: Object.freeze([]),
-  expandsHomeTilde: false,
-  homeRootLinkNames: Object.freeze([]),
-  renderLauncherConfig: null,
-  config: Object.freeze({ kind: "json", configName: "settings.json", baseName: AGENT_HOME_JSON_BASE_NAME, hooksSwitch: DISABLE_ALL_HOOKS_SWITCH }),
-  generatedFileNames: Object.freeze([]),
-  isPrivateEntryName: () => false,
-  cleanOmits: null,
-  account: accountSeamOf(/^config\.json$/),
-});
-
-function listGrokUserSettingsPathCandidates(env: Readonly<Record<string, string | undefined>>, homeDir: string): readonly string[] {
-  return [path.join(resolveRealAgentHome(GROK_HOME_PROFILE, env, homeDir, () => null), "user-settings.json")];
-}
-
-const GROK_HOME_PROFILE: AgentHomeProfile = Object.freeze({
-  vendor: "grok",
-  homeEnvName: "GROK_HOME",
-  defaultHomeFolderName: ".grok",
-  homeEnvSubfolder: null,
-  homeEnvDotenvNames: Object.freeze([]),
-  expandsHomeTilde: false,
-  homeRootLinkNames: Object.freeze([]),
-  renderLauncherConfig: null,
-  config: null,
-  generatedFileNames: Object.freeze([]),
-  isPrivateEntryName: () => false,
-  cleanOmits: null,
-  account: accountSeamOf(/^(?:auth|credentials|user-settings)\.json$/, null, [{ sharedKeys: [], seededKeys: { allExcept: ["apiKey", "baseURL"] }, candidatePaths: listGrokUserSettingsPathCandidates }]),
 });
 
 const ANTIGRAVITY_HOME_PROFILE: AgentHomeProfile = Object.freeze({
@@ -949,7 +757,7 @@ function resolveRealAgentHome(profile: AgentHomeProfile, env: Readonly<Record<st
   return path.resolve(expandedHome, profile.homeEnvSubfolder ?? "");
 }
 
-const AGENT_HOME_PROFILES: readonly AgentHomeProfile[] = Object.freeze([KIMI_HOME_PROFILE, CODEX_HOME_PROFILE, GEMINI_HOME_PROFILE, QWEN_HOME_PROFILE, COPILOT_HOME_PROFILE]);
+const AGENT_HOME_PROFILES: readonly AgentHomeProfile[] = Object.freeze([CODEX_HOME_PROFILE]);
 
 interface CodexHomeHook {
   event: string;
@@ -1091,8 +899,6 @@ function renderCodexHooksBlock(options: CodexHooksBlockOptions): string {
 export {
   AGENT_HOME_CONFIG_NAME,
   CLAUDE_HOME_PROFILE,
-  GROK_HOME_PROFILE,
-  COPILOT_HOME_PROFILE,
   AGENT_HOME_PROFILES,
   ANTIGRAVITY_HOME_PROFILE,
   resolveRealAgentHome,
@@ -1100,15 +906,9 @@ export {
   AGENT_HOME_ACCOUNT_CONFIG_NAME,
   AGENT_HOME_IN_USE_LOCK_NAME,
   AGENT_HOME_SOURCES_NAME,
-  BLOCK_END,
   PACK_SKILLS_MARKER_NAME,
   SKILLS_ENTRY_NAME,
-  BLOCK_START,
   CODEX_HOME_PROFILE,
-  GEMINI_HOME_PROFILE,
-  KIMI_HOME_PROFILE,
-  QWEN_HOME_PROFILE,
-  doesProjectConfigTurnHooksOff,
   fileStampKey,
   linkKindFor,
   planAgentHome,
@@ -1118,6 +918,5 @@ export {
   renderCodexHookTables,
   renderCodexHooksBlock,
   tomlBasicString,
-  renderKimiHooksBlock,
 };
 export type { AgentHomeLinkKind, AgentHomePlan, AgentHomeProfile, AgentHomeStep, CodexHomeHook, GeneratedAgentHomeEntry, ProjectHookTrust, RealAgentHomeEntry };

@@ -11,8 +11,8 @@ import {
 } from './alert-sound-core.ts';
 import type { AlertNews, SoundOption, ToneSequence } from './alert-sound-core.ts';
 
-const CUSTOM_SOUND_VOLUME = 0.06;
-const TAKE_VOLUME = 0.05;
+const CUSTOM_SOUND_VOLUME = 0.24;
+const TAKE_VOLUME = 0.2;
 const SOUND_WAIT_MS = 1500;
 const SOUND_LOAD_TIMEOUT_MS = 30_000;
 

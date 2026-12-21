@@ -6,7 +6,19 @@ import test from 'node:test';
 
 const REPO_ROOT = path.join(import.meta.dirname, '..');
 
+const VIEW_STUBS = {
+  'HeaderErrorNotice.tsx': 'export function mountHeaderErrorNotice(_stack, state) { globalThis.headerErrorNoticeState = state; }',
+  'ActionStatusLine.tsx': 'export function paintActionStatusElement() {} export function createActionStatusElement() { return { element: {}, show() {}, clear() {} }; }',
+};
+
 const BROWSER_FAKES = `
+const { registerHooks } = await import('node:module');
+const viewStubs = ${JSON.stringify(VIEW_STUBS)};
+registerHooks({ resolve: (specifier, context, nextResolve) => {
+  const stubName = Object.keys(viewStubs).find((name) => specifier.endsWith('/' + name));
+  if (!stubName) return nextResolve(specifier, context);
+  return { url: 'data:text/javascript,' + encodeURIComponent(viewStubs[stubName]), shortCircuit: true };
+} });
 const noop = () => {};
 const media = { matches: false, addEventListener: noop, removeEventListener: noop };
 const fakeElement = () => ({ tagName: 'DIV', children: [], firstChild: null, dataset: {}, style: {}, classList: { add: noop, remove: noop, toggle: noop },
@@ -56,4 +68,18 @@ test('a write made in the tick an action starts paints before the reply, and the
   assert.deepEqual(painted, { laterPaintedBeforeReply: 'after', storePaintedBeforeReply: 'optimistic', storePaintedAfterRefusal: 'server', ok: false });
 });
 
+const TIMED_OUT_RUN = `${BROWSER_FAKES}const { defineAction } = await import('./public/state/define-action.ts');
+const runTimedOutAction = defineAction({
+  type: 'pack-approve',
+  request: () => Promise.reject(new Error('Request timed out')),
+  rollbackNotice: 'The session was not added.',
+});
+await runTimedOutAction({});
+console.log(JSON.stringify(globalThis.headerErrorNoticeState.peek().message));
+`;
 
+test('an action the server did not answer in time says it may or may not have gone through, never that it failed', () => {
+  const output = execFileSync(process.execPath, ['--conditions=browser', '--conditions=development', '--input-type=module', '--eval', TIMED_OUT_RUN], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 30_000 });
+  const shownText = JSON.parse(output.trim().split('\n').at(-1) ?? '""');
+  assert.match(shownText, /may or may not have gone through/);
+});

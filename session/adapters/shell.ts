@@ -24,7 +24,6 @@ const SHELL_CAPABILITIES: AgentCapabilities = Object.freeze({
   planLimits: false,
   saneYolo: false,
   compactQuiet: false,
-  skipPermissionsFlag: false,
   headless: false,
 });
 

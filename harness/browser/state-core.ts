@@ -191,12 +191,12 @@ export async function verifyStateCore(page: Page): Promise<StateCoreCheckResult>
       try {
         const baseSeq = seqMod.currentSeq();
         const collection = collectionMod.defineCollection<{ items: Array<{ id: string; count: number }> }>({
-          name: 'race',
+          name: 'radar',
           key: 'id',
           initial: { items: [{ id: 'h1', count: 1 }] },
           apply(_draft, message, { replace }) {
-            if (message.type !== 'race-status') return;
-            replace({ items: [{ id: 'h1', count: message.races.length }] });
+            if (message.type !== 'radar-status') return;
+            replace({ items: [{ id: 'h1', count: message.projects.length }] });
           },
         });
 
@@ -263,15 +263,18 @@ export async function verifyStateCore(page: Page): Promise<StateCoreCheckResult>
           return { ok: false, detail: `unexpected initial collection count: ${String(readCount())}` };
         }
 
-        const makeProbeRaces = (count: number) => Array.from({ length: count }, (_, index) => ({
+        const makeProbeProjects = (count: number) => Array.from({ length: count }, (_, index) => ({
           id: `probe-${index}`,
         })) as never;
 
         const firstPushSeq = baseSeq + 10;
         const firstPush: ServerMessage = {
-          type: 'race-status',
+          type: 'radar-status',
           seq: firstPushSeq,
-          races: makeProbeRaces(5),
+          ts: 1,
+          intervalMinutes: 5,
+          projects: makeProbeProjects(5),
+          investigations: [],
         };
         const collectionRoute = ingestMod.ingestControlMessage(firstPush);
 
@@ -339,9 +342,12 @@ export async function verifyStateCore(page: Page): Promise<StateCoreCheckResult>
         }
 
         const earlierConcurrentPush: ServerMessage = {
-          type: 'race-status',
+          type: 'radar-status',
           seq: appliedSeq - 5,
-          races: makeProbeRaces(7),
+          ts: 2,
+          intervalMinutes: 5,
+          projects: makeProbeProjects(7),
+          investigations: [],
         };
         ingestMod.ingestControlMessage(earlierConcurrentPush);
         await flushMicrotasks();
@@ -353,9 +359,12 @@ export async function verifyStateCore(page: Page): Promise<StateCoreCheckResult>
         }
 
         const confirmedPush: ServerMessage = {
-          type: 'race-status',
+          type: 'radar-status',
           seq: appliedSeq,
-          races: makeProbeRaces(99),
+          ts: 3,
+          intervalMinutes: 5,
+          projects: makeProbeProjects(99),
+          investigations: [],
         };
         ingestMod.ingestControlMessage(confirmedPush);
 
@@ -544,7 +553,7 @@ export async function verifyStateCore(page: Page): Promise<StateCoreCheckResult>
         for (const host of probeHosts) {
           host.remove();
         }
-        collectionMod.unregisterCollection('race');
+        collectionMod.unregisterCollection('radar');
         actionStatusMod.clearHeaderError(noticeSource);
         window.localStorage.removeItem(persistKey);
         window.localStorage.removeItem(`${sessionPrefix}live-1`);
@@ -678,7 +687,7 @@ export async function verifyStateCoreEdges(page: Page): Promise<StateCoreCheckRe
       optimistic: (_input, apply) => {
         apply(settingsMod.default, (draft) => {
           settingsCoreMod.applyOptimisticSettingsPatch(draft, {
-            teamReview: { enabled: true, skill: 'old-skill' },
+            github: { autoRebaseMyPrs: true, org: 'old-org' },
             workflows: {
               enabled: true,
               rules: [
@@ -688,7 +697,7 @@ export async function verifyStateCoreEdges(page: Page): Promise<StateCoreCheckRe
             },
           });
           settingsCoreMod.applyOptimisticSettingsPatch(draft, {
-            teamReview: { skill: 'new-skill' },
+            github: { org: 'new-org' },
             workflows: { rules: [{ id: 'r1', enabled: true }] },
           });
         });
@@ -697,8 +706,8 @@ export async function verifyStateCoreEdges(page: Page): Promise<StateCoreCheckRe
     });
     const settingsProbe = runSettingsProbe({});
     await flushMicrotasks();
-    const patched = settingsMod.settingsPayloadSnapshot() as { teamReview?: unknown; workflows?: unknown };
-    if (JSON.stringify(patched.teamReview) !== '{"enabled":true,"skill":"new-skill"}') failures.push(`settings: a nested patch lost a sibling key: ${JSON.stringify(patched.teamReview)}`);
+    const patched = settingsMod.settingsPayloadSnapshot() as { github?: unknown; workflows?: unknown };
+    if (JSON.stringify(patched.github) !== '{"autoRebaseMyPrs":true,"org":"new-org"}') failures.push(`settings: a nested patch lost a sibling key: ${JSON.stringify(patched.github)}`);
     const expectedWorkflows = '{"enabled":true,"rules":[{"id":"r1","name":"Rule 1","enabled":true},{"id":"r2","name":"Rule 2","enabled":true}]}';
     if (JSON.stringify(patched.workflows) !== expectedWorkflows) failures.push(`settings: a workflow rule toggle did not merge by id: ${JSON.stringify(patched.workflows)}`);
     refuseSettingsReply({ type: 'error', error: 'state edges probe' } as never);

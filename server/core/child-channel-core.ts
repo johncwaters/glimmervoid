@@ -269,8 +269,13 @@ function describeChildState(childName: string, state: SessionState): string {
   return `${childName} finished a turn and is ${BADGE_LABELS[state]}`;
 }
 
-function describeStopNote({ childName, state, lastMessage }: { childName: string; state: SessionState; lastMessage: string | null }): string {
-  const summary = describeChildState(childName, state);
+function describeChildLimit(childName: string, state: SessionState): string {
+  const stopped = state === STATES.WAITING ? `${childName} stopped at the usage limit of its account` : `${describeChildState(childName, state)}, and its account is at its usage limit`;
+  return `${stopped}. If its work is unfinished, run glimmervoid accounts (session accounts) and spawn a replacement on an account with room, pointing it at the work ${childName} left; do not ask the operator which account`;
+}
+
+function describeStopNote({ childName, state, lastMessage, isAtUsageLimit }: { childName: string; state: SessionState; lastMessage: string | null; isAtUsageLimit: boolean }): string {
+  const summary = isAtUsageLimit ? describeChildLimit(childName, state) : describeChildState(childName, state);
   if (lastMessage === null) return summary;
   const shownMessage = lastMessage.length <= MAX_STOP_NOTE_MESSAGE_CHARS
     ? lastMessage

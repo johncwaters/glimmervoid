@@ -8,8 +8,7 @@ import { z } from 'zod';
 import { resolveHookTarget } from '../session/core/hook-relay-core.ts';
 import { formatSessionLimits } from '../session/core/session-routes.ts';
 import { AgentNeedReply, AgentSecretsEnvReply } from '../shared/contracts/secrets.ts';
-import { AgentLimitsReply, AGENT_URL_ENV } from '../shared/contracts/session.ts';
-import { type AgentApiVerb, AgentStillRunningReply, STILL_RUNNING_VERBS } from '../shared/contracts/session.ts';
+import { AGENT_URL_ENV, type AgentApiVerb, AgentLimitsReply, AgentStillRunningReply, STILL_RUNNING_VERBS } from '../shared/contracts/session.ts';
 import { Op, STEP_STATUSES, WhiteboardAgentReply } from '../shared/contracts/whiteboard.ts';
 import type { Board, BoardChange, BoardReview, Op as BoardOp } from '../shared/contracts/whiteboard.ts';
 import { layoutBoard } from '../shared/whiteboard-layout-core.ts';
@@ -102,19 +101,6 @@ function displayBody({ positionals: [command, argument, ...extra] }: ParsedArgum
   return { command, ...display };
 }
 
-function arenaStartBody(specText: string | undefined): Record<string, unknown> | null {
-  const spec = parseJsonOrNull(specText ?? '');
-  if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) return null;
-  return { sub: 'start', spec };
-}
-
-function arenaBody({ positionals: [sub, ...actionArguments] }: ParsedArguments): Record<string, unknown> | null {
-  if (!sub) return null;
-  if (sub === 'start') return arenaStartBody(actionArguments[0]);
-  const [race, contestant] = actionArguments;
-  return { sub, ...(race === undefined ? {} : { race }), ...(contestant === undefined ? {} : { contestant }) };
-}
-
 function wakeBody({ positionals: [sub, ...actionArguments] }: ParsedArguments): Record<string, unknown> | null {
   if (!sub) return null;
   if (sub === 'list') return { sub };
@@ -185,6 +171,7 @@ const BODY_BUILDERS: Record<AgentApiVerb, BodyBuilder> = {
     return note ? { note } : null;
   },
   sessions: () => ({}),
+  accounts: () => ({}),
   check: () => ({}),
   push: () => ({}),
   edit: ({ positionals }) => {
@@ -196,8 +183,6 @@ const BODY_BUILDERS: Record<AgentApiVerb, BodyBuilder> = {
     const lines = doneLinesOf(joinedText(positionals));
     return lines.length === 0 ? null : { lines };
   },
-  review: pullRequestBody,
-  reviews: (parsed) => pullRequestBody(parsed) ?? {},
   prs: () => ({}),
   'link-pr': pullRequestBody,
   settings: ({ positionals: [command, settingPath] }) => ({ command, ...(settingPath === undefined ? {} : { path: settingPath }) }),
@@ -206,7 +191,6 @@ const BODY_BUILDERS: Record<AgentApiVerb, BodyBuilder> = {
   packs: packsBody,
   need: ({ positionals }) => (positionals.length > 0 ? { names: positionals } : null),
   secrets: () => ({}),
-  arena: arenaBody,
   comments: ({ positionals: [command, commentId, ...words] }) => ({ command, ...(commentId === undefined ? {} : { commentId }), ...(words.length === 0 ? {} : { text: words.join(' ') }) }),
   wake: wakeBody,
   memory: memoryBody,

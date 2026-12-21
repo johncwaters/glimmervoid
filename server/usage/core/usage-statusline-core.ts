@@ -116,7 +116,6 @@ function shouldBroadcastPlanLimits(
 const PLAN_LIMITS_SOURCE_BY_VENDOR: Readonly<Record<PlanLimitsVendor, string>> = Object.freeze({
   claude: 'statusline',
   codex: 'rollout',
-  kimi: 'usages',
   antigravity: 'agentstate',
 });
 

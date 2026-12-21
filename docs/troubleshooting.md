@@ -4,7 +4,7 @@ Start with `glimmervoid doctor`. It changes nothing and starts no server. It rep
 
 ## + Session shows no projects
 
-A fresh install knows no projects. The **+ Session** dialog then offers to add the folder that holds your git checkouts, suggesting folders that already hold git repos, and fills the project list as soon as you add one; each subfolder becomes a project. Repository roots are also managed under **Settings**, then **Sessions**. For a single folder anywhere else, open **Run in a folder outside your repository roots** in the same dialog.
+A fresh install knows no projects. The **+ Session** dialog then offers to add the folder that holds your git checkouts, suggesting folders that already hold git repos, and fills the project list as soon as you add one; each subfolder becomes a project. Repository roots are also managed under **Settings**, then **Sessions**. For a single folder anywhere else, pick **Any folder** in the same dialog.
 
 ## The checklist says no agent CLI was found
 

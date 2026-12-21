@@ -8,7 +8,7 @@ values:
   - name: Restraint
     definition: One accent and one typeface carry the whole interface; the terminal output is the product and the chrome recedes.
 positioning:
-  audience: A single power user running many coding agents (Claude Code, Codex and Kimi Code as equals, Grok best effort) on Windows, macOS or a Linux server, often late and often tired.
+  audience: A single power user running many coding agents (Claude Code, Codex and Antigravity CLI as equals, any other agent CLI through a pack) on Windows, macOS or a Linux server, often late and often tired.
   offer: A local background process that spawns and supervises agent sessions in their own git worktrees, streams their terminals to a browser dashboard, and notifies through the browser and Telegram.
   differentiator: An orchestrator, not a harness or a terminal multiplexer. It runs the agent CLIs unmodified, derives status from hooks rather than screen scraping, and brings forward only the session that needs the operator.
 audiences:
@@ -57,4 +57,4 @@ principles:
     why: Restraint is the identity, and a second hue or a louder font competes with the terminal.
   - name: One message per screen
     rule: A full-screen state (offline, not running, asleep, sign-in, empty) shows one heading, one short line of body text and at most one action, in two text styles; no subtitles, hints, captions, status lines or second paragraphs under it.
-    why: Every extra line in another size or color competes with the one thing the operator must do next; tests/gates/one-message-per-screen.test.ts fails on an offline or Cloud doorman page that stacks more.
+    why: Every extra line in another size or color competes with the one thing the operator must do next; tests/gates/one-message-per-screen.test.ts fails on an offline page that stacks more.

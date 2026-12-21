@@ -6,14 +6,12 @@ import { clearHeaderError, reportHeaderError } from './action-status.ts';
 import { describeFailure } from './client-error-core.ts';
 import { reportToServerLog, sendControlMsg } from './control-ws.ts';
 import { alertGroupBannerOptions, desktopNotificationOptions, foldAlertGroupLines } from './desktop-notification-core.ts';
-import { el } from './dom-helpers.ts';
 import { isPhoneLayout } from './form-factor.ts';
 import { localStorageBackend } from './local-store.ts';
 import { claimKey, claimNotification } from './notify-dedupe-core.ts';
 import { getVisiblePhoneSessionId } from './phone/phone-shell-gate.ts';
 import { sessionName, sessionUIs } from './session-card/card-registry.ts';
 import { getSoundId, isNotificationsEnabled, isSoundEnabled } from './ui-prefs.ts';
-import { button } from './ui/button.ts';
 import { clock } from '#shared/clock.ts';
 
 type AlertSoundModule = typeof import('./alert-sound.ts');
@@ -67,47 +65,21 @@ export async function ensureNotificationPermission(): Promise<NotificationPermis
   }
 }
 
-function notificationPermissionHint(): string | null {
+export function notificationPermissionHint(): string | null {
   if (!notificationsSupported() && !window.isSecureContext) return 'Browsers allow desktop notifications only over HTTPS or on localhost, and this page is plain HTTP on another address. Open the dashboard on localhost, or use Telegram.';
   if (!notificationsSupported()) return 'This browser does not support desktop notifications.';
   if (notificationPermission() === 'denied' && isNotificationsEnabled()) return 'Blocked by the browser. Allow notifications for this site in its site settings.';
   return null;
 }
 
-export function currentNotificationChoice(): 'on' | 'off' | 'ask' {
-  if (!notificationsSupported() || !isNotificationsEnabled()) return 'off';
-  const permission = notificationPermission();
-  if (permission === 'granted') return 'on';
-  if (permission === 'default') return 'ask';
-  return 'off';
-}
-
-function canAskNotificationPermission() {
+export function canAskNotificationPermission() {
   return isNotificationsEnabled() && notificationPermission() === 'default';
 }
 
-export function createNotificationPermissionControl(onAnswered: () => void = () => {}) {
-  const control = el('div', 'notification-permission');
-  const render = () => {
-    const hint = notificationPermissionHint();
-    control.replaceChildren();
-    control.hidden = !hint && !canAskNotificationPermission();
-    if (hint) {
-      control.append(el('p', 'notification-permission-hint text-meta text-text-muted', hint));
-      return;
-    }
-    const enableButton = button({ variant: 'secondary', label: 'Enable desktop notifications' });
-    enableButton.addEventListener('click', () => {
-      enableButton.disabled = true;
-      void ensureNotificationPermission().then(() => {
-        render();
-        onAnswered();
-      });
-    });
-    control.append(enableButton);
-  };
-  render();
-  return { element: control, refresh: render };
+const permissionAskableListeners = new Set<() => void>();
+
+export function onNotificationPermissionAskable(listener: () => void) {
+  permissionAskableListeners.add(listener);
 }
 
 const NOTIFICATIONS_ERROR_SOURCE = 'Notifications';
@@ -217,6 +189,7 @@ export function alertFromNotify(msg: ServerMessageOf<'notify'>) {
     alertWhileFocused(msg);
     return;
   }
+  if (canAskNotificationPermission()) for (const listener of permissionAskableListeners) listener();
   const group = msg.group;
   if (canShowDesktopNotification()) {
     showBanner(msg, group);
