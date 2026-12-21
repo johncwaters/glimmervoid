@@ -31,7 +31,7 @@ import { runGit } from '../../git/git-exec.ts';
 import { machineSkipsPermissionsByDefault } from '../../session/core/session-registry-core.ts';
 import { decidePermissions } from '../../../shared/session-permissions.ts';
 import { resolvePackageBin } from '../../runtime-paths.ts';
-import { conversationResumeRefusal } from '../../session/conversation-resume.ts';
+import { conversationHolderRefusal, conversationResumeRefusal } from '../../session/conversation-resume.ts';
 import type { ControlContext, MutatingControlMessage } from '../control-context.ts';
 import { SESSION_GONE_TEXT, isExistingDirectory, missingFolderError, replyTo, sendError } from '../control-context.ts';
 import type { ControlHandlerGroup, ControlHandlerTable, InvalidReplyTable } from '../core/control-dispatch-core.ts';
@@ -385,7 +385,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
   function addSessionResumeRefusal(msg: AddSessionRequest, agentId: string): AddSessionRefusal | null {
     const resumeSessionId = requestedConversationId(msg.resumeSessionId);
     if (!resumeSessionId) return null;
-    const refusal = conversationResumeRefusal(agentId, resumeSessionId, msg.repos ?? [(msg.path || '').trim()]);
+    const refusal = conversationResumeRefusal(agentId, resumeSessionId, msg.repos ?? [(msg.path || '').trim()], [...sessions.values(), ...agentSessions.values()]);
     return refusal === null ? null : { error: refusal };
   }
 
@@ -865,9 +865,8 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
   function resumeConversationRefusal(sess: Session, conversationId: string | null): string | null {
     if (sess.ephemeral) return 'This session cannot resume a conversation';
     if (conversationId && !RESUME_ID_RE.test(conversationId)) return 'Invalid conversation id';
-    const holder = conversationId ? [...sessions.values(), ...agentSessions.values()].find((other) => other !== sess && other.resumeSessionId === conversationId) : undefined;
-    if (holder) return `That conversation belongs to the session "${holder.name}"; restart that session instead, or pick another conversation.`;
-    return null;
+    if (!conversationId) return null;
+    return conversationHolderRefusal(conversationId, [...sessions.values(), ...agentSessions.values()].filter((other) => other !== sess));
   }
 
   function persistResumeConversation(sessionId: string, conversationId: string | null): void {

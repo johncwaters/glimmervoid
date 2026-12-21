@@ -255,7 +255,6 @@ export type AgentApiVerb = (typeof AGENT_API_VERBS)[number];
 
 export const STILL_RUNNING_VERBS: readonly AgentApiVerb[] = ['push', 'checkout', 'packs'];
 
-
 export const RESUME_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
 
 export const AgentSpawnRequest = z.object({

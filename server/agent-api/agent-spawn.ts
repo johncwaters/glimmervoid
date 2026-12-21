@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { canRunUnderAccount, getAdapter, isKnownAgentId } from '../../session/adapters/index.ts';
+import { readGlobalSettingAtLaunch } from '../../session/agent-home.ts';
 import { resolveSpawnedSessionAccount } from '../../session/core/agent-account-core.ts';
 import { projectSessionCard } from '../../session/core/snapshot-projection.ts';
 import type { Session } from '../../session/sessions.ts';
@@ -11,7 +12,7 @@ import { decideSpawnAllowance, deriveChildSessionName } from '../core/agent-api-
 import type { ChildWorktree } from '../core/agent-api-core.ts';
 import { registerEphemeralSession } from '../lanes/ephemeral-session.ts';
 import { RESTARTABLE_STATES } from '../../shared/states.ts';
-import { conversationResumeRefusal } from '../session/conversation-resume.ts';
+import { conversationHolderRefusal, conversationResumeRefusal } from '../session/conversation-resume.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { isQueueAdmissionTimeout } from '../spawn-gate.ts';
 import { clock } from '../../shared/clock.ts';
@@ -36,10 +37,12 @@ function spawnAgentSetup(agentId: string, request: AgentSpawnRequest): AgentSetu
   return selection ? { ...selection, instructions: '' } : undefined;
 }
 
-function launchRefusal(agentId: string, request: AgentSpawnRequest, sessionFolder: string): string | null {
-  if (request.chrome && !getAdapter(agentId)?.browserArgs) return `${getAdapter(agentId)?.label ?? agentId} has no browser extension flag, so chrome needs claude-code`;
-  if (request.resume) return conversationResumeRefusal(agentId, request.resume, [sessionFolder]);
-  return null;
+function chromeRefusal(agentId: string, accountFolder: string | null): string | null {
+  const adapter = getAdapter(agentId);
+  if (!adapter?.browserExtension || !adapter.accountHomeProfile) return `${adapter?.label ?? agentId} has no browser extension flag, so chrome needs claude-code`;
+  const { setupDoneKey, setupHint } = adapter.browserExtension;
+  const isSetupDone = readGlobalSettingAtLaunch(adapter.accountHomeProfile, setupDoneKey, { env: process.env, accountFolder }) === true;
+  return isSetupDone ? null : setupHint;
 }
 
 function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
@@ -98,14 +101,19 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
       localLoginLabels: config.agentLocalAccountLabels ?? {},
     });
     if ('refusal' in childAccount) return { ok: false, status: 400, error: childAccount.refusal };
-    const refusal = launchRefusal(agentId, request, parent.path);
-    if (refusal !== null) return { ok: false, status: 400, error: refusal };
+    const accountFolder = config.agentAccounts?.find((account) => account.id === childAccount.accountId)?.folder ?? null;
+    const chromeSetupRefusal = request.chrome ? chromeRefusal(agentId, accountFolder) : null;
+    if (chromeSetupRefusal !== null) return { ok: false, status: 400, error: chromeSetupRefusal };
+    const resumeRefusal = request.resume ? conversationResumeRefusal(agentId, request.resume, [parent.path], listAllSessions()) : null;
+    if (resumeRefusal !== null) return { ok: false, status: 400, error: resumeRefusal };
     const { hasParentEnded, memoryShortfall } = await describeMemoryShortfallWhileParentLives(parent);
     if (hasParentEnded) return { ok: false, status: 409, error: PARENT_ENDED_MESSAGE };
     if (memoryShortfall) return { ok: false, status: 503, error: memoryShortfall };
     const budgetRefusalAfterMemoryRead = await refuseByBudget(parent);
     if (budgetRefusalAfterMemoryRead) return budgetRefusalAfterMemoryRead;
     if (parent._destroyed || RESTARTABLE_STATES.includes(parent.state)) return { ok: false, status: 409, error: PARENT_ENDED_MESSAGE };
+    const takenConversationRefusal = request.resume ? conversationHolderRefusal(request.resume, listAllSessions()) : null;
+    if (takenConversationRefusal !== null) return { ok: false, status: 400, error: takenConversationRefusal };
     const budget = parent.agentSpawnBudget();
 
     const existingNames = listAllSessions().map((session) => session.name);
@@ -157,7 +165,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
         ephemeral: true,
         initialPrompt: request.prompt,
         doneMeans: request.done ?? [],
-        ...(request.chrome ? { extraClaudeArgs: [...(getAdapter(agentId)?.browserArgs ?? [])] } : {}),
+        ...(request.chrome ? { extraClaudeArgs: [...(getAdapter(agentId)?.browserExtension?.launchArgs ?? [])] } : {}),
       });
       child = spawned;
       detachFromParent = openChildChannel(parent, spawned, name);

@@ -112,8 +112,8 @@ function withAddSessionFolders(run: (folders: { repo: string; claudeConfigDir: s
   }
 }
 
-function addSession(config: GlimmervoidConfig, message: Record<string, unknown>): AddSessionReply | undefined {
-  const server = createControlServer(controlDeps(config, { generateProjectId: () => 'dddddddd-resumed' }));
+function addSession(config: GlimmervoidConfig, message: Record<string, unknown>, held: { sessions?: Map<string, Session>; agentSessions?: Map<string, Session> } = {}): AddSessionReply | undefined {
+  const server = createControlServer(controlDeps(config, { ...held, generateProjectId: () => 'dddddddd-resumed' }));
   const connection = connectControl<AddSessionReply>(server);
   connection.send({ type: 'add-session', requestId: 'a1', name: 'resumed', ...message });
   return connection.sent.find((frame) => frame.requestId === 'a1');
@@ -181,5 +181,25 @@ test('add-session refuses a Claude conversation id that has no transcript under 
     assert.equal(reply?.ok, false);
     assert.match(String(reply?.error), new RegExp(`No conversation ${EARLIER_CONVERSATION} was found under`));
     assert.equal(cfg.projects.length, 0);
+  });
+});
+
+test('add-session refuses a conversation another live or spawned session holds', () => {
+  withAddSessionFolders(({ repo, claudeConfigDir }) => {
+    const savedFolder = path.join(claudeConfigDir, 'projects', 'C--saved');
+    fs.mkdirSync(savedFolder);
+    fs.writeFileSync(path.join(savedFolder, `${EARLIER_CONVERSATION}.jsonl`), '', 'utf8');
+    const holder = plainSession('holder');
+    holder.setResumeConversation(EARLIER_CONVERSATION);
+    const holders = new Map([['holder', holder]]);
+    for (const held of [{ sessions: holders }, { agentSessions: holders }]) {
+      const cfg: GlimmervoidConfig = { projects: [] };
+
+      const reply = addSession(cfg, { path: repo, resumeSessionId: EARLIER_CONVERSATION }, held);
+
+      assert.equal(reply?.ok, false);
+      assert.match(String(reply?.error), /belongs to the session "holder"/);
+      assert.equal(cfg.projects.length, 0);
+    }
   });
 });

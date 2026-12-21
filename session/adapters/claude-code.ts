@@ -206,7 +206,11 @@ const claudeCode = {
   trustFolder,
   accountHomeProfile: CLAUDE_HOME_PROFILE,
   credentialEnvNames: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN"],
-  browserArgs: ["--chrome"],
+  browserExtension: {
+    launchArgs: ["--chrome"],
+    setupDoneKey: "hasCompletedClaudeInChromeOnboarding",
+    setupHint: "Claude in Chrome is not set up on this machine, so the session would wait at its intro screen: ask the operator to run claude --chrome once in a terminal and press Enter on that screen, then spawn again",
+  },
   capabilities: {
     hooks: true,
     awaitingInput: true,

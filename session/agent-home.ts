@@ -537,6 +537,17 @@ async function syncMixedAccountFiles(profile: AgentHomeProfile, accountFolder: s
   return null;
 }
 
+function readGlobalSettingAtLaunch(profile: AgentHomeProfile, settingName: string, { env, accountFolder, homeDir = os.homedir() }: { env: AgentHomeEnv; accountFolder: string | null; homeDir?: string }): unknown {
+  for (const mixedFile of profile.account?.mixedFiles ?? []) {
+    const realFile = readJsonObjectFile(pickReadCandidate(mixedFile.candidatePaths(env, homeDir))) ?? {};
+    if (accountFolder === null) return realFile[settingName];
+    const accountFile = readJsonObjectFile(pickReadCandidate(mixedFile.candidatePaths({ ...env, [profile.homeEnvName]: accountFolder }, homeDir))) ?? {};
+    const launchedFile = mergeSharedKeys(accountFile, realFile, mixedFile.sharedKeys, mixedFile.seededKeys) ?? accountFile;
+    return launchedFile[settingName];
+  }
+  return undefined;
+}
+
 function isSameFolder(firstPath: string, secondPath: string): boolean {
   const firstStat = statOrNull(firstPath);
   const secondStat = statOrNull(secondPath);
@@ -765,6 +776,6 @@ function releaseEveryUnheldAgentHomeSecrets(env: AgentHomeEnv = process.env, acc
   }
 }
 
-export { makeFoldersWritable, removeEveryPrivateAgentHome, generatedAgentHomePath, sessionAgentHomePath, holdPreparedAgentHome, prepareAccountHome, prepareSandboxedAccountHome, realAgentHome, releaseAgentHome, releaseEveryUnheldAgentHomeSecrets };
+export { makeFoldersWritable, removeEveryPrivateAgentHome, generatedAgentHomePath, sessionAgentHomePath, holdPreparedAgentHome, prepareAccountHome, prepareSandboxedAccountHome, readGlobalSettingAtLaunch, realAgentHome, releaseAgentHome, releaseEveryUnheldAgentHomeSecrets };
 
 export type { SessionAgentHomeChoice };
