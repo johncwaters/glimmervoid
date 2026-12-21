@@ -112,14 +112,15 @@ function isOwnedSession(ui: SessionUi): boolean {
 
 function sessionFactsOf(source: SessionRowSource): SessionRowFacts {
   const { sessionId, ui, state, name, attentionPosition } = source;
+  const displayState = state === STATES.IDLE && ui.unseenOutcome === 'failed' ? STATES.FAILED : state;
   const usageLimit = ui.usageLimit ?? null;
   return {
     variant: 'session',
     name,
     taskTitle: ui.taskTitle,
     isShell: ui.agent === SHELL_AGENT_ID,
-    state,
-    chip: stateChip(state, ui.awaitingBackgroundTasks),
+    state: displayState,
+    chip: stateChip(displayState, ui.awaitingBackgroundTasks),
     promptLabel: promptStatusLabel(ui.pendingPromptKind, usageLimit === null ? null : () => resetClockText(usageLimit.resetsAtMs, clock.nowMs())),
     pendingPromptKind: ui.pendingPromptKind,
     ownershipText: ownershipTextOf(ui),

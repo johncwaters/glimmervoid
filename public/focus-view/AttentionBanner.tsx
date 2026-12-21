@@ -228,11 +228,14 @@ export function paintAttentionBanner(banner: HTMLElement, counts: AttentionCount
   const isJumpable = tiles.length > 0;
   banner.toggleAttribute('data-empty', !isJumpable);
   banner.toggleAttribute('data-jumpable', isJumpable);
+  const totalCount = counts.waitingCount + counts.finishedCount + counts.failedCount;
+  const hasShortSummary = isJumpable && totalCount === tiles.length && totalCount <= 2 && tiles[0]?.kind === tiles.at(-1)?.kind;
+  banner.toggleAttribute('data-short-summary', hasShortSummary);
   if (isJumpable) endAllClearLine(motion);
   mounted.view.update((previous) => ({
     ...previous,
     summaryText: attentionSummaryText(counts),
-    compactCount: String(counts.waitingCount + counts.finishedCount + counts.failedCount),
+    compactCount: String(totalCount),
   }));
   syncBannerTiles(banner);
 }

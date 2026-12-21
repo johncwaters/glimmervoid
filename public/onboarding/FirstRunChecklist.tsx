@@ -2,7 +2,6 @@ import { For, Match, Show, Switch, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { isPhoneLayout } from '../form-factor.ts';
 import { clock } from '#shared/clock.ts';
-import { lastPathSegment } from '../add-session-core.ts';
 import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
 import { CopyButton } from '../ui/CopyButton.tsx';
@@ -69,6 +68,10 @@ function AgentStepBody(props: ChecklistProps): JSX.Element {
 }
 
 function ChooseRepoStepBody(props: ChecklistProps): JSX.Element {
+  const hasMultipleRoots = createMemo(() => {
+    const choices = props.state.repoChoices.read();
+    return choices.some((choice) => choice.root !== choices[0]?.root);
+  });
   const listing = createMemo(() => shownRepoChoices(props.state.repoChoices.read(), props.state.repoQuery.read()));
   const chooseFirstShownOnEnter = (event: KeyboardEvent) => {
     const firstPath = firstShownRepoPath(props.state.repoChoices.peek(), props.state.repoQuery.peek());
@@ -85,7 +88,7 @@ function ChooseRepoStepBody(props: ChecklistProps): JSX.Element {
           {(choice) => (
             <Pressable class="first-run-repo-row" onClick={() => props.actions.chooseRepo(choice().path)}>
               <span class="first-run-repo-name">{choice().name}</span>
-              <span class="first-run-repo-root">{lastPathSegment(choice().root)}</span>
+              <Show when={hasMultipleRoots()}><span class="first-run-repo-root">{choice().root}</span></Show>
               <span class="first-run-repo-age">{repoRowAgeText(choice(), clock.nowMs())}</span>
             </Pressable>
           )}

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- First setup gives repo names room to wrap and shows the full folder path when repos come from multiple roots.
+- Focus labels failed sessions and sessions that need input. Completed rows are quieter. Alt+J still visits unseen failures, requests for input and unseen finishes, in that order.
+
 ## [0.73.4] - 2026-12-21
 
 ### Added

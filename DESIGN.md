@@ -20,6 +20,20 @@ This system explicitly rejects the generic AI-SaaS dashboard (no gradient hero, 
 - Four interface sizes (the `--type-*` tokens) carry the chrome, each a step smaller on the phone layout, and the doc editor's paper adds its own doc sizes; hierarchy is built from weight, tracking, color, and case, not size.
 - Glimmer is the default theme, Glimmer Light its light counterpart, with Phyrexian, Midnight, Golgari and Compleated among the alternates; the system is theme-agnostic and reads colors from CSS variables.
 
+### What needs my attention?
+
+The operator needs to identify a session, see what needs a reply and get back to work without losing their place. Judge the screen with a busy rail and a narrow window. A stable layout can still hide the only part of a name that distinguishes two repos.
+
+- Protect identity first. Move shared context to the heading and wrap names before spending the last column on metadata.
+- Give the open session a fill, keyboard focus an outline and urgency a mark with a label. Opening a session should leave the reason it needs attention legible.
+- Rank signals by consequence. A failure or a request for input deserves more emphasis than routine completion. Keep unseen outcomes in the jump queue until acknowledged.
+- Budget navigation against the space the task needs. Check the remaining pane with a fine pointer as well as a touch screen.
+- Reveal secondary controls in a predictable slot. Trading a timestamp for an action is fine if the name and blocker stay readable by keyboard and touch.
+- Use motion to explain change. A burst of output earns a pulse. Quiet sessions should settle so a new event stands out.
+- Keep recovery close. If a row disappears, its undo action needs a surviving home in the list.
+
+Exercise these states with the browser harness cases in `harness/browser/first-run.ts`, `harness/browser/attention.ts` and `harness/browser/rail-minimize.ts`. Compare matched screenshots for clipped names and obscured controls alongside the shift checks.
+
 ## 2. Colors
 
 A violet-tinted graphite dark palette, one vivid violet accent, and a strict, color-blind-safe vocabulary of semantic state colors. Glimmer (the default theme) is documented here; Glimmer Light swaps the same token names to a light scheme, and Phyrexian, Midnight, Golgari, and Compleated swap them to oil-black violet with an orchid accent, blue-purple, green-black, and a light scheme respectively, among other alternate themes.
