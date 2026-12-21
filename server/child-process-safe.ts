@@ -34,8 +34,14 @@ type ExecFileFn = ((file: string, ...rest: unknown[]) => ChildProcess) & {
 };
 
 let refusedNodePath: string | null = null;
+type SyncExecObserver = <Result>(command: string, run: () => Result) => Result;
+let syncExecObserver: SyncExecObserver | null = null;
 
 const STOPPED_CHILD_KILL_GRACE_MS = 2_000;
+
+function setSyncExecObserver(observer: SyncExecObserver | null): void {
+  syncExecObserver = observer;
+}
 
 function refuseLaunchesOf(nodePath: string): void {
   refusedNodePath = nodePath;
@@ -195,8 +201,9 @@ function execFileSync(file: string, ...rest: unknown[]): string | Buffer {
   const { args, options } = split(rest);
   const execOptions = hide(options) as ExecFileSyncOptions;
   const launch = launchOf(file, args, options);
-  if (launch.args) return cp.execFileSync(launch.file, launch.args, execOptions);
-  return cp.execFileSync(launch.file, execOptions);
+  const run = () => (launch.args ? cp.execFileSync(launch.file, launch.args, execOptions) : cp.execFileSync(launch.file, execOptions));
+  if (syncExecObserver !== null) return syncExecObserver(launch.file, run);
+  return run();
 }
 
 function execSync(command: string, options: ExecSyncOptionsWithStringEncoding): string;
@@ -262,5 +269,5 @@ async function runCommandSafely(command: string, args: string[], { cwd, env, tim
   }
 }
 
-export { assertLaunchable, execFile, execFileAsync, execFileSync, execSync, refuseLaunchesOf, runCommandSafely, spawn, startProcessLauncher, hide };
+export { assertLaunchable, execFile, execFileAsync, execFileSync, execSync, refuseLaunchesOf, runCommandSafely, setSyncExecObserver, spawn, startProcessLauncher, hide };
 export type { CommandRunOptions, CommandRunResult };

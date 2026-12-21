@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { execFileSync, setSyncExecObserver } from '../server/child-process-safe.ts';
 import {
   BLOCKING_CALL_SLOT_BYTES,
   HangWatchdogStoreFile,
@@ -18,6 +19,8 @@ import type { HangObservation } from '../server/core/hang-watchdog-core.ts';
 import { startHangWatchdog } from '../server/hang-watchdog.ts';
 import type { SyncExecObserver } from '../server/hang-watchdog.ts';
 import { packageRoot } from '../server/runtime-paths.ts';
+import { createTelemetry } from '../server/telemetry.ts';
+import { TELEMETRY_EVENT_SCHEMAS } from '../shared/contracts/telemetry.ts';
 
 function makeStorePath(prefix: string): string {
   const directory = fs.mkdtempSync(path.join(process.env.GLIMMERVOID_HOME ?? os.tmpdir(), prefix));
@@ -324,4 +327,71 @@ test('detector discards sleep gaps, throttles hang ticks after 60s, and respects
   });
   assert.equal(disabledByDebugger.isActive, false);
   await disabledByDebugger.stop();
+});
+
+test('real execFileSync blocking syscall is captured via setSyncExecObserver and emitted through privacy-scrubbed telemetry', async () => {
+  const storeFilePath = makeStorePath('watchdog-exec-');
+  const sentBodies: string[] = [];
+  const telemetry = createTelemetry({
+    config: {},
+    env: {},
+    fetchFn: (_input, init) => {
+      sentBodies.push(String(init?.body));
+      return Promise.resolve(new Response('{}', { status: 200 }));
+    },
+    stateFilePath: path.join(path.dirname(storeFilePath), 'telemetry.json'),
+    packageRoot,
+    version: '9.9.9',
+    installFlavor: 'clone',
+    isDevInstall: true,
+    logger: { warn: () => {}, log: () => {} },
+  });
+  const observations: HangObservation[] = [];
+  const watchdog = startHangWatchdog({
+    storeFilePath,
+    packageRoot,
+    env: {},
+    heartbeatIntervalMs: 30,
+    checkIntervalMs: 30,
+    stallThresholdMs: 100,
+    hangThresholdMs: 500,
+    captureWindowMs: 120,
+    captureDeadlineMs: 140,
+    isDebuggerAttached: () => false,
+    registerSyncExecObserver: setSyncExecObserver,
+    onObservation: (observation) => {
+      observations.push(observation);
+      telemetry.capture('server_event_loop_stall', buildStallTelemetryProperties(observation));
+    },
+    logger: { warn: () => {} },
+  });
+  try {
+    await waitForReady(watchdog.ready);
+    execFileSync(process.execPath, ['-e', 'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350)']);
+    await waitForCondition(() => observations.length > 0, 3000);
+    await telemetry.flush();
+    const [observation] = observations;
+    assert.match(observation.blockingCall?.api ?? '', /^child_process\.execFileSync:node/);
+    assert.equal(sentBodies.length, 1);
+    const [sentEvent] = JSON.parse(sentBodies[0]).batch;
+    assert.equal(sentEvent.event, 'server_event_loop_stall');
+    assert.equal(sentEvent.properties.recovered, true);
+    assert.match(sentEvent.properties.blocking_call, /^child_process\.execFileSync:node/);
+    assert.equal(sentBodies[0].includes(packageRoot), false);
+    assert.equal(TELEMETRY_EVENT_SCHEMAS.server_event_loop_stall.safeParse({
+      tier: 'stall',
+      duration_ms: 350,
+      recovered: true,
+      blocking_call: '/home/alice/secret',
+    }).success, false);
+    assert.equal(TELEMETRY_EVENT_SCHEMAS.server_event_loop_stall.safeParse({
+      tier: 'stall',
+      duration_ms: 350,
+      recovered: true,
+      extra_path: '/home/alice/secret',
+    }).success, false);
+  } finally {
+    await watchdog.stop();
+    await telemetry.stop();
+  }
 });

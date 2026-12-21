@@ -14,7 +14,7 @@ interface Stoppable {
 interface BackendShutdownDependencies {
   cancelAutoResume: () => void;
   cancelPostTurnLeftoverCleanup?: () => void;
-  healthInterval: NodeJS.Timeout;
+  health: Stoppable;
   getStopConfigWatch: () => (() => void) | null;
   remoteAuth: { stop: () => unknown } | null;
   stopUpdateCheck: () => void;
@@ -86,6 +86,10 @@ function destroySessions(sessionMaps: Map<string, ShutdownSession>[], pendingRea
   }
 }
 
+function addOptionalStopper(stoppers: ReturnType<typeof createStopperCollector>, name: string, target: Stoppable | null | undefined): void {
+  if (target) stoppers.add(name, () => target.stop());
+}
+
 function createBackendShutdown(dependencies: BackendShutdownDependencies): () => ShutdownOutcome {
   let isShuttingDown = false;
 
@@ -95,11 +99,10 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     const stoppers = createStopperCollector();
     dependencies.cancelAutoResume();
     dependencies.cancelPostTurnLeftoverCleanup?.();
-    clearInterval(dependencies.healthInterval);
+    stoppers.add('health', () => dependencies.health.stop());
     const stopConfigWatch = dependencies.getStopConfigWatch();
     if (stopConfigWatch) stopConfigWatch();
-    const remoteAuth = dependencies.remoteAuth;
-    if (remoteAuth) stoppers.add('remote-auth', () => remoteAuth.stop());
+    addOptionalStopper(stoppers, 'remote-auth', dependencies.remoteAuth);
     dependencies.stopUpdateCheck();
     if (dependencies.stopUpdateApply) stoppers.add('update-apply', () => dependencies.stopUpdateApply?.());
 
@@ -107,51 +110,40 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     dependencies.phoneAlerts.stop();
     const pendingReaps: Promise<unknown>[] = [];
     destroySessions([dependencies.sessions], pendingReaps);
-    if (dependencies.taskTitleRefiner) stoppers.add('task-title', () => dependencies.taskTitleRefiner?.stop());
-    const watcherLink = dependencies.watcherLink;
-    if (watcherLink) stoppers.add('watcher-link', () => watcherLink.stop());
-    const idleRestart = dependencies.idleRestart;
-    if (idleRestart) stoppers.add('idle-restart', () => idleRestart.stop());
-    const githubConnectionAlerts = dependencies.githubConnectionAlerts;
-    if (githubConnectionAlerts) stoppers.add('github-connection-alerts', () => githubConnectionAlerts.stop());
-    const diskAlerts = dependencies.diskAlerts;
-    if (diskAlerts) stoppers.add('disk-alerts', () => diskAlerts.stop());
-    const telegramInbound = dependencies.telegramInbound;
-    if (telegramInbound) stoppers.add('telegram-inbound', () => telegramInbound.stop());
-    const remoteListenerPortFile = dependencies.remoteListenerPortFile;
-    if (remoteListenerPortFile) stoppers.add('remote-listener-port-file', () => remoteListenerPortFile.stop());
+    addOptionalStopper(stoppers, 'task-title', dependencies.taskTitleRefiner);
+    addOptionalStopper(stoppers, 'watcher-link', dependencies.watcherLink);
+    addOptionalStopper(stoppers, 'idle-restart', dependencies.idleRestart);
+    addOptionalStopper(stoppers, 'github-connection-alerts', dependencies.githubConnectionAlerts);
+    addOptionalStopper(stoppers, 'disk-alerts', dependencies.diskAlerts);
+    addOptionalStopper(stoppers, 'telegram-inbound', dependencies.telegramInbound);
+    addOptionalStopper(stoppers, 'remote-listener-port-file', dependencies.remoteListenerPortFile);
     stoppers.add('branch-gc', () => dependencies.branchGc.stop());
     destroySessions([dependencies.agentSessions, dependencies.reviewSessions], pendingReaps);
     stoppers.add('posthog', () => dependencies.posthog.stopPoller());
     if (dependencies.myPrs) stoppers.add('my-prs', () => dependencies.myPrs?.stopPoller());
-    if (dependencies.packStore) stoppers.add('packs', () => dependencies.packStore?.stop());
-    if (dependencies.packSources) stoppers.add('pack-sources', () => dependencies.packSources?.stop());
-    if (dependencies.packLaunchers) stoppers.add('pack-launchers', () => dependencies.packLaunchers?.stop());
-    if (dependencies.packEngines) stoppers.add('pack-engines', () => dependencies.packEngines?.stop());
-    const workflows = dependencies.workflows;
-    if (workflows) stoppers.add('workflows', () => workflows.stopPoller());
+    addOptionalStopper(stoppers, 'packs', dependencies.packStore);
+    addOptionalStopper(stoppers, 'pack-sources', dependencies.packSources);
+    addOptionalStopper(stoppers, 'pack-launchers', dependencies.packLaunchers);
+    addOptionalStopper(stoppers, 'pack-engines', dependencies.packEngines);
+    if (dependencies.workflows) stoppers.add('workflows', () => dependencies.workflows?.stopPoller());
     stoppers.add('usage', () => dependencies.usage.stop());
-    const verification = dependencies.verification;
-    if (verification) stoppers.add('verification', () => verification.stop());
-    const starHint = dependencies.starHint;
-    if (starHint) stoppers.add('star-hint', () => starHint.stop());
-    const speechEngine = dependencies.speechEngine;
-    if (speechEngine) stoppers.add('speech-engine', () => speechEngine.stop());
+    addOptionalStopper(stoppers, 'verification', dependencies.verification);
+    addOptionalStopper(stoppers, 'star-hint', dependencies.starHint);
+    addOptionalStopper(stoppers, 'speech-engine', dependencies.speechEngine);
     destroySessions([dependencies.investigationSessions], pendingReaps);
-    const traceWiring = dependencies.traceWiring;
     if (dependencies.traceChangeBroadcast) dependencies.traceChangeBroadcast.stop();
-    if (traceWiring) {
+    if (dependencies.traceWiring) {
+      const traceWiring = dependencies.traceWiring;
       stoppers.add('trace', async () => {
         await Promise.allSettled([...pendingReaps]);
         return traceWiring.stop();
       });
     }
-    const uploadsWiring = dependencies.uploadsWiring;
-    if (uploadsWiring) stoppers.add('uploads', () => uploadsWiring.stop());
+    addOptionalStopper(stoppers, 'uploads', dependencies.uploadsWiring);
     dependencies.sessionDisplays?.stop();
     dependencies.previewUpgrades?.stop();
-    const whiteboards = dependencies.whiteboards;
-    if (whiteboards) {
+    if (dependencies.whiteboards) {
+      const whiteboards = dependencies.whiteboards;
       whiteboards.stopFollowingLinkedFolders();
       stoppers.add('whiteboards', async () => {
         await Promise.allSettled([...pendingReaps]);
@@ -161,10 +153,8 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
 
     stoppers.add('phone-alerts', () => dependencies.phoneAlerts.idle());
     destroySessions([dependencies.taskTitleSessions ?? new Map()], pendingReaps);
-    const outcomes = dependencies.outcomes;
-    if (outcomes) stoppers.add('outcomes', () => outcomes.stop());
-    const telemetry = dependencies.telemetry;
-    if (telemetry) stoppers.add('telemetry', () => telemetry.stop());
+    addOptionalStopper(stoppers, 'outcomes', dependencies.outcomes);
+    addOptionalStopper(stoppers, 'telemetry', dependencies.telemetry);
     dependencies.heartbeat.stop();
     closeWebSocketServer(dependencies.controlWss);
     closeWebSocketServer(dependencies.dataWss);

@@ -9,7 +9,7 @@ export interface StopperEntry {
 }
 
 interface StopperCollector {
-  add: (name: string, run: () => unknown) => Promise<unknown>;
+  add: (name: string, run: () => unknown) => void;
   entries: () => StopperEntry[];
 }
 
@@ -43,7 +43,7 @@ function createStopperCollector(): StopperCollector {
   const entries: StopperEntry[] = [];
   const names = new Set<string>();
   return {
-    add(name: string, run: () => unknown): Promise<unknown> {
+    add(name: string, run: () => unknown): void {
       if (names.has(name)) throw new Error(`duplicate shutdown stopper: ${name}`);
       names.add(name);
       let promise: Promise<unknown>;
@@ -55,7 +55,6 @@ function createStopperCollector(): StopperCollector {
 
       promise.catch(() => {});
       entries.push({ name, promise });
-      return promise;
     },
     entries: () => entries.slice(),
   };

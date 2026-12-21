@@ -177,6 +177,19 @@ export const ExceptionFrame = z.object({
   in_app: z.boolean(),
 }).strict();
 
+export const BLOCKING_CALL_API_PATTERN = /^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/;
+
+const ServerEventLoopStallProperties = z.object({
+  tier: z.enum(['stall', 'hang']),
+  duration_ms: nonNegativeInteger,
+  recovered: z.boolean(),
+  blocking_call: z.string().regex(BLOCKING_CALL_API_PATTERN).optional(),
+  top_frame_function: boundedText.optional(),
+  top_frame_file: boundedText.optional(),
+  top_frame_line: nonNegativeInteger.optional(),
+  frames: z.array(ExceptionFrame).max(MAX_EXCEPTION_FRAMES).optional(),
+}).strict();
+
 export const ExceptionProperties = z.object({
   $exception_list: z.array(z.object({
     type: boundedText,
@@ -231,6 +244,7 @@ export const TELEMETRY_EVENT_SCHEMAS = Object.freeze({
   dependency_install_failed: DependencyInstallFailedProperties,
   update_download_finished: UpdateDownloadReport,
   update_install_finished: UpdateInstallReport,
+  server_event_loop_stall: ServerEventLoopStallProperties,
 });
 
 export type TelemetryEventName = keyof typeof TELEMETRY_EVENT_SCHEMAS;
@@ -261,6 +275,7 @@ export const TELEMETRY_EVENTS: readonly { name: TelemetryEventName; description:
   { name: 'dependency_install_failed', description: 'Installing a new worktree\'s dependencies failed in one folder: which tool (npm or pnpm), its major version when Glimmervoid could read it, and the cause, one of tool-missing, timed-out, refused-argument, trust-downgrade, outdated-lockfile, unreadable-lockfile, registry-refused (the registry answered 4xx, such as a missing package or refused login), network or other. Never the folder, the repository, package names or the install output.' },
   { name: 'update_download_finished', description: 'Downloading a Glimmervoid update ended: the release, whether it became ready, a failure kind from a fixed list, how long it took, which attempt this server run made at that release, and whether it replaced, or left in place, an earlier update waiting for a restart. Never the error text, paths or branches.' },
   { name: 'update_install_finished', description: 'On the first start after a restart that installed a downloaded Glimmervoid update: the release, whether it is now running, a failure kind from a fixed list, and how many whole seconds it was ready before the restart. Never the error text, paths or branches.' },
+  { name: 'server_event_loop_stall', description: 'The server watchdog detected a main-thread event-loop stall or hang (either when it recovered, or on the next start if the server froze without recovering): the tier (stall or hang), how long main was unresponsive in milliseconds, whether it recovered, the blocking sync fs or subprocess API name when one was active, and JavaScript stack frames with file paths cut to package-relative or node: paths. Never file paths, command arguments, or prompts.' },
 ]);
 
 export const TELEMETRY_BASE_PROPERTY_KEYS = Object.freeze([

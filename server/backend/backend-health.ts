@@ -1,7 +1,11 @@
 import type { WebSocket } from 'ws';
 import type { Session } from '../../session/sessions.ts';
+import { setSyncExecObserver } from '../child-process-safe.ts';
+import { buildStallTelemetryProperties } from '../core/hang-watchdog-core.ts';
 import type { DataSocketViewerState, MemoryReading } from '../core/memory-admission-core.ts';
 import { hasOpenSessionViewer, isWithinHibernationGrace } from '../core/memory-admission-core.ts';
+import { startHangWatchdog } from '../hang-watchdog.ts';
+import type { Telemetry } from '../telemetry.ts';
 import { STATES } from '../../shared/states.ts';
 import { clock } from '../../shared/clock.ts';
 
@@ -36,6 +40,12 @@ interface IdleHibernationOptions {
   readHeadroom: () => Promise<MemoryReading>;
 }
 
+interface BackendHangWatchdogOptions {
+  storeFilePath: string;
+  packageRoot: string;
+  telemetry: Pick<Telemetry, 'capture'>;
+}
+
 interface BackendHealthDependencies {
   sessions: Map<string, HealthSession>;
   sessionDataClients: Map<string, Map<WebSocket, unknown>>;
@@ -43,35 +53,52 @@ interface BackendHealthDependencies {
   lastTerminalViewerLeftAtMs?: Map<string, number>;
   nowMs?: () => number;
   idleHibernation?: IdleHibernationOptions;
-  logger?: Pick<Console, 'log'>;
+  hangWatchdog?: BackendHangWatchdogOptions;
+  logger?: Partial<Pick<Console, 'log' | 'warn'>>;
 }
 
 interface BackendHealth {
   runIdleHibernationSweep(): Promise<string[]>;
   healthInterval: NodeJS.Timeout;
+  stop(): Promise<void>;
+}
+
+function recordSweepSnooze(logger: Partial<Pick<Console, 'log' | 'warn'>>, id: string, headroomBytes: number): void {
+  logger.log?.(`[health] snoozed session ${id} (path=memory, headroom=${Math.round(headroomBytes / (1024 * 1024))}MB)`);
+}
+
+function hasActiveSessionViewer(dependencies: BackendHealthDependencies, id: string): boolean {
+  if (dependencies.sessionViewerStates) return hasOpenSessionViewer(dependencies.sessionViewerStates(id));
+  const clients = dependencies.sessionDataClients.get(id);
+  if (!clients) return false;
+  return hasOpenSessionViewer([...clients.values()].map((viewer) => ({ isClaimed: viewer !== null, isOutputPaused: true })));
+}
+
+function startBackendHangWatchdog(
+  options: BackendHangWatchdogOptions | undefined,
+  logger: Partial<Pick<Console, 'log' | 'warn'>>,
+) {
+  if (!options) return null;
+  return startHangWatchdog({
+    storeFilePath: options.storeFilePath,
+    packageRoot: options.packageRoot,
+    env: process.env,
+    enabled: !process.env.NODE_TEST_CONTEXT,
+    registerSyncExecObserver: setSyncExecObserver,
+    onObservation: (observation) => {
+      options.telemetry.capture('server_event_loop_stall', buildStallTelemetryProperties(observation));
+    },
+    logger,
+  });
 }
 
 function createBackendHealth(dependencies: BackendHealthDependencies): BackendHealth {
   let hibernationSweepInFlight: Promise<string[]> | null = null;
 
-  function hasActiveSessionViewer(id: string): boolean {
-    if (dependencies.sessionViewerStates) {
-      return hasOpenSessionViewer(dependencies.sessionViewerStates(id));
-    }
-    const clients = dependencies.sessionDataClients.get(id);
-    if (!clients) return false;
-    return hasOpenSessionViewer([...clients.values()].map((viewer) => ({ isClaimed: viewer !== null, isOutputPaused: true })));
-  }
-
-  function recordSweepSnooze(id: string, headroomBytes: number): void {
-    const logger = dependencies.logger ?? console;
-    logger.log(`[health] snoozed session ${id} (path=memory, headroom=${Math.round(headroomBytes / (1024 * 1024))}MB)`);
-  }
-
   function isEligibleForHibernation(id: string, session: HealthSession, nowMs: number): boolean {
     if (session.ephemeral || !session.hasLivePty || !session.resumeSessionId) return false;
     if (session.state !== STATES.IDLE && session.state !== STATES.COMPLETE) return false;
-    if (hasActiveSessionViewer(id)) return false;
+    if (hasActiveSessionViewer(dependencies, id)) return false;
     if (isWithinHibernationGrace({
       stateSinceMs: session.stateSince,
       lastViewerLeftAtMs: dependencies.lastTerminalViewerLeftAtMs?.get(id),
@@ -102,20 +129,26 @@ function createBackendHealth(dependencies: BackendHealthDependencies): BackendHe
       oldestVictim = { id, session };
     }
     if (oldestVictim === null || !oldestVictim.session.snooze('memory').ok) return [];
-    recordSweepSnooze(oldestVictim.id, reading.headroomBytes);
+    recordSweepSnooze(dependencies.logger ?? console, oldestVictim.id, reading.headroomBytes);
     return [oldestVictim.id];
   }
 
   const healthInterval = setInterval(() => {
     if (dependencies.idleHibernation && hibernationSweepInFlight === null) {
-      hibernationSweepInFlight = runIdleHibernationSweep()
-        .catch(() => [])
-        .finally(() => { hibernationSweepInFlight = null; });
+      hibernationSweepInFlight = runIdleHibernationSweep().catch(() => []).finally(() => { hibernationSweepInFlight = null; });
     }
   }, HIBERNATION_SWEEP_INTERVAL_MS);
   healthInterval.unref();
+  const hangWatchdog = startBackendHangWatchdog(dependencies.hangWatchdog, dependencies.logger ?? console);
 
-  return { runIdleHibernationSweep, healthInterval };
+  return {
+    runIdleHibernationSweep,
+    healthInterval,
+    stop: () => {
+      clearInterval(healthInterval);
+      return hangWatchdog ? hangWatchdog.stop() : Promise.resolve();
+    },
+  };
 }
 
 export { createBackendHealth, resolveHeadroomReader, setDefaultHeadroomReader };

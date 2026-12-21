@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { ExceptionFrame, MAX_EXCEPTION_FRAMES, MAX_TEXT_LENGTH } from '../../shared/contracts/telemetry.ts';
+import { BLOCKING_CALL_API_PATTERN, ExceptionFrame, MAX_EXCEPTION_FRAMES, MAX_TEXT_LENGTH } from '../../shared/contracts/telemetry.ts';
+import type { TelemetryEventProperties } from '../../shared/contracts/telemetry.ts';
 import { isInApp, scrubLocalPath } from './telemetry-core.ts';
 
 const BLOCKING_CALL_SLOT_KEY = 'glimmervoid.hang-watchdog.blocking-call.v1';
@@ -25,7 +26,6 @@ const DEFAULT_SAMPLING_INTERVAL_US = 10_000;
 const MAX_PERSISTED_OBSERVATIONS = 16;
 const MAX_STALL_STACK_FRAMES = Math.min(16, MAX_EXCEPTION_FRAMES);
 const SLEEP_GAP_MULTIPLIER = 3;
-const BLOCKING_CALL_API_PATTERN = /^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/;
 const SYNTHETIC_PROFILE_NAMES = new Set(['(root)', '(idle)', '(program)', '(garbage collector)']);
 const MAX_LOCAL_LABEL_CHARS = 96;
 
@@ -409,22 +409,11 @@ function sanitizeLocalLabel(rawLabel: string): string {
   return forward === '' ? '' : forward.slice(forward.lastIndexOf('/') + 1).slice(0, MAX_LOCAL_LABEL_CHARS);
 }
 
-interface StallTelemetryPayload {
-  tier: HangTier;
-  duration_ms: number;
-  recovered: boolean;
-  blocking_call?: string;
-  top_frame_function?: string;
-  top_frame_file?: string;
-  top_frame_line?: number;
-  frames?: ExceptionFrame[];
-}
-
 function topFrameOf(frames: readonly ExceptionFrame[]): ExceptionFrame | null {
   return frames.find((frame) => frame.in_app) ?? frames[0] ?? null;
 }
 
-function buildStallTelemetryProperties(observation: HangObservation): StallTelemetryPayload {
+function buildStallTelemetryProperties(observation: HangObservation): TelemetryEventProperties<'server_event_loop_stall'> {
   const blockingCallApi = observation.blockingCall ? sanitizeBlockingCallApi(observation.blockingCall.api) : null;
   const topFrame = topFrameOf(observation.stackFrames);
   return {

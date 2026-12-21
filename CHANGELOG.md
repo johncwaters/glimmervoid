@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Parent sessions are told why a spawned child stopped unfinished.** When a spawned child stops its turn, goes dormant, or exits without reporting back or with unmet `session done` criteria, Glimmervoid wakes the parent and marks the channel note with `stopReason` (`lost` or `exited`) naming what is unfinished. Reading an earlier question or notice no longer silences a later unfinished exit, and sending a follow-up message to a finished child reopens its assignment so any later unfinished stop or exit wakes the parent again.
+- **The server now detects and records event-loop freezes.** A lightweight worker thread watches a main-thread heartbeat, discards host sleep gaps, captures the active sync filesystem or subprocess call from shared memory plus an on-demand main-thread JS stack sample on stalls, logs `[hang-watchdog]` summaries to `server.log`, persists observations to `~/.glimmervoid/hang-watchdog.json` so unrecovered freezes are still reported on the next start, and reports privacy-scrubbed stall telemetry. Set `GLIMMERVOID_HANG_WATCHDOG=0` to turn it off.
 
 ### Changed
 

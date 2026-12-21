@@ -404,15 +404,13 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   });
   const loopGuard = createLoopGuardWiring({ getLoopGuardConfig: () => configStore.config.loopGuard, logger: console });
   const reactions = createReactionsWiring({ readReactions: () => configStore.config.reactions, logger: console });
-  const { healthInterval } = createBackendHealth({
+  const backendHealth = createBackendHealth({
     sessions,
     sessionDataClients,
     sessionViewerStates,
     lastTerminalViewerLeftAtMs,
-    idleHibernation: {
-      headroomFloorBytes: hostResourceProfile.headroomFloorBytes,
-      readHeadroom: () => resolveHeadroomReader(readMemoryHeadroom)(),
-    },
+    idleHibernation: { headroomFloorBytes: hostResourceProfile.headroomFloorBytes, readHeadroom: () => resolveHeadroomReader(readMemoryHeadroom)() },
+    hangWatchdog: { storeFilePath: path.join(glimmervoidHomeDir(), homeLock.mode === 'shared' ? `hang-watchdog-${port}.json` : 'hang-watchdog.json'), packageRoot, telemetry },
     logger: console,
   });
 
@@ -852,7 +850,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     ownedPaths: laneAssembly.ownedPaths,
     cancelAutoResume: sessionRegistry.cancelAutoResume,
     cancelPostTurnLeftoverCleanup: () => httpServer.off('listening', startPostTurnLeftoverCleanup),
-    healthInterval,
+    health: backendHealth,
     getStopConfigWatch: () => stopConfigWatch,
     remoteAuth,
     stopUpdateCheck: updateCheck.stop,
