@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.73.4] - 2026-12-21
+
 ### Added
 
 - **Agents see how much each account has left.** An agent can now list your Claude Code, Codex and Antigravity accounts with their 5-hour and weekly usage, when each resets and which ones have room, with `glimmervoid accounts` or the session tool. Agents are told to check it when a usage limit stops work, and to continue on an account with room without asking you which one. The account whose weekly quota resets soonest is listed first, so quota is used before it is lost. When a spawned session stops at a limit, the session that started it is told so and how to carry on. An account shows as unknown until a session has run on it since Glimmervoid started.
