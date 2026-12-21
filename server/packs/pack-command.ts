@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { runCommandSafely } from '../child-process-safe.ts';
 import type { CommandRunOptions, CommandRunResult } from '../child-process-safe.ts';
 import { withoutGlimmervoidSecrets } from '../../session/core/spawn-env.ts';
@@ -58,7 +59,14 @@ export function packCommandWords(command: readonly string[], packDir: string): s
 
 export type PackRunOutcome = { ok: true; output: unknown } | { ok: false; error: string; isTimedOut: boolean; missingKeys: string[] };
 
-export function failedRun(error: string, details: { isTimedOut?: boolean; missingKeys?: string[] } = {}): PackRunOutcome {
+export type PackJobRun = Extract<PackRunOutcome, { ok: false }> | { ok: true; output: unknown; sourceDigest: string };
+
+function sourceDigestOf(pack: PackOnDisk, settings: PackCommandSettings): string {
+  const plainValues = Object.entries(settings.env).filter(([, value]) => !settings.secretValues.includes(value)).sort(([left], [right]) => (left < right ? -1 : 1));
+  return crypto.createHash('sha256').update(JSON.stringify([pack.fingerprint, plainValues])).digest('hex');
+}
+
+export function failedRun(error: string, details: { isTimedOut?: boolean; missingKeys?: string[] } = {}): Extract<PackRunOutcome, { ok: false }> {
   return { ok: false, error, isTimedOut: false, missingKeys: [], ...details };
 }
 
@@ -71,7 +79,7 @@ export function createPackJobRunner({ homeDir, packInUse, commandSettings, saveO
 }) {
   const runner = createPackCommandRunner({ homeDir });
 
-  async function runOnce(pack: PackOnDisk, job: PackJob, { input = null, signal }: { input?: unknown; signal?: AbortSignal } = {}): Promise<PackRunOutcome> {
+  async function runOnce(pack: PackOnDisk, job: PackJob, { input = null, signal }: { input?: unknown; signal?: AbortSignal } = {}): Promise<PackJobRun> {
     const settings = await commandSettings(pack, packCommandRef('job', job.id));
     if (settings.unreadable !== null) return failedRun(`did not run: ${settings.unreadable}`);
     if (settings.missingKeys.length > 0) return failedRun(`waits for its settings ${settings.missingKeys.join(', ')}`, { missingKeys: settings.missingKeys });
@@ -83,17 +91,21 @@ export function createPackJobRunner({ homeDir, packInUse, commandSettings, saveO
     if (!outcome.run.ok) return failedRun(`failed: ${outcome.errorText(outcome.run.stderr) || 'no error output'}`);
     const printed = PackStoreValue.safeParse(maskSecretsInJson(parseJsonOrNull(outcome.run.stdout), settings.secretValues));
     if (!printed.success || printed.data === null || printed.data === undefined) return failedRun('printed no JSON value on stdout');
-    return { ok: true, output: printed.data };
+    return { ok: true, output: printed.data, sourceDigest: sourceDigestOf(pack, settings) };
   }
 
-  async function runJob(scheduled: ScheduledPackJob): Promise<void> {
+  async function runJob(scheduled: ScheduledPackJob): Promise<PackJobRun | null> {
     const pack = packInUse(scheduled.pack);
-    if (pack === null) return;
+    if (pack === null) return null;
     const warn = (text: string) => log.warn(`[packs] the scheduled run of job ${scheduled.job.label} in pack ${scheduled.pack} ${text}`);
     const outcome = await runOnce(pack, scheduled.job);
-    if (!outcome.ok) return warn(outcome.error);
+    if (!outcome.ok) {
+      warn(outcome.error);
+      return outcome;
+    }
     const saved = await saveOutput(scheduled.pack, scheduled.job.id, outcome.output);
     if (!saved.ok) warn(`could not save its output: ${saved.error}`);
+    return outcome;
   }
 
   return { runJob, runOnce };

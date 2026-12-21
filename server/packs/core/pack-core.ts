@@ -1,7 +1,7 @@
 import path from 'node:path';
 import type { PackRow, PackSourceRow, PacksStatus, PackThemeSwatch } from '../../../shared/contracts/control/pack-messages.ts';
 import type { ThemePalette } from '../../../shared/contracts/theme-palette.ts';
-import { PACK_SECTION_NAMES, WORKER_RESULT_FILENAME, packSkillNameOf } from '../../../shared/contracts/pack.ts';
+import { PACK_SECTION_NAMES, WORKER_RESULT_FILENAME, isAutomaticLauncher, packSkillNameOf } from '../../../shared/contracts/pack.ts';
 import { UNTRUSTED_PREAMBLE } from '../../../shared/contracts/untrusted-payload.ts';
 import { settingReachesCommand } from '../../../shared/contracts/pack-bridge.ts';
 import { packKindLabels } from '../../../shared/pack-approval.ts';
@@ -86,7 +86,7 @@ export function packSectionErrors(pack: PackOnDisk): string[] {
   });
 }
 
-function packLaunchers(pack: PackOnDisk): PackLauncher[] {
+export function packLaunchers(pack: PackOnDisk): PackLauncher[] {
   return pack.launchers?.ok ? pack.launchers.value : [];
 }
 
@@ -97,7 +97,7 @@ function packSessionSettings(pack: PackOnDisk): PackSessions | null {
 export type LauncherProjectResolution = { ok: true; path: string } | { ok: false; reason: string };
 
 export function approvedPackLaunchers(packs: readonly PackOnDisk[], resolveProject: (project: string) => LauncherProjectResolution): PacksStatus['launchers'] {
-  return packs.flatMap((pack) => packLaunchers(pack).filter((launcher) => launcher.schedule === undefined).map((launcher) => {
+  return packs.flatMap((pack) => packLaunchers(pack).filter((launcher) => !isAutomaticLauncher(launcher)).map((launcher) => {
     const resolution = resolveProject(launcher.project);
     return {
       pack: pack.header.name, id: launcher.id, label: launcher.label, agent: launcher.agent, model: launcher.model ?? null, effort: launcher.effort ?? null,
@@ -107,9 +107,9 @@ export function approvedPackLaunchers(packs: readonly PackOnDisk[], resolveProje
 }
 
 export function unmatchedScheduleWarnings(packs: readonly PackOnDisk[], resolveProject: (project: string) => LauncherProjectResolution): string[] {
-  return packs.flatMap((pack) => packLaunchers(pack).filter((launcher) => launcher.schedule !== undefined).flatMap((launcher) => {
+  return packs.flatMap((pack) => packLaunchers(pack).filter(isAutomaticLauncher).flatMap((launcher) => {
     const resolution = resolveProject(launcher.project);
-    return resolution.ok ? [] : [`${launcher.label} in pack ${pack.header.name} cannot run on its schedule: ${resolution.reason}`];
+    return resolution.ok ? [] : [`${launcher.label} in pack ${pack.header.name} cannot run ${launcher.startsOnJob === undefined ? 'on its schedule' : `on job ${launcher.startsOnJob}`}: ${resolution.reason}`];
   }));
 }
 
@@ -370,7 +370,7 @@ function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string
     themes: packThemes(pack).map((theme) => ({ id: theme.id, label: theme.label, mode: theme.mode, swatch: themeSwatchOf(theme) })),
     previewUrl: packPreviewUrl(pack, framePathOf),
     panels: packPanels(pack).map((panel) => ({ id: panel.id, label: panel.label, reads: panel.reads, acts: panel.acts })),
-    launchers: packLaunchers(pack).map((launcher) => ({ id: launcher.id, label: launcher.label, project: launcher.project, agent: launcher.agent, model: launcher.model ?? null, effort: launcher.effort ?? null, prompt: launcher.prompt, schedule: launcher.schedule ?? null })),
+    launchers: packLaunchers(pack).map((launcher) => ({ id: launcher.id, label: launcher.label, project: launcher.project, agent: launcher.agent, model: launcher.model ?? null, effort: launcher.effort ?? null, prompt: launcher.prompt, schedule: launcher.schedule ?? null, startsOnJob: launcher.startsOnJob ?? null })),
     sessions: packSessionSettings(pack), statusUrls: packStatusUrls(pack), agent: packAgentRow(pack),
     mcpServers: packMcpServers(pack).map((server) => ({ name: server.name, url: server.url, notes: [...serverSecretNotes(server), ...serverClashNotes(server.name, operatorNames)] })),
     hooks: packHooksOf(pack).map((hook) => ({ id: hook.id, description: hook.description, tools: hook.tools, command: hook.command })), agentClis: packAgentClisOf(pack).map((agentCli) => ({ id: agentCli.id, label: agentCli.label, command: [agentCli.command, ...agentCli.args] })), settings: settingRows(pack), jobs: packJobsOf(pack).map((job) => ({ id: job.id, label: job.label, schedule: job.schedule ?? null, command: job.command })), engine: engineRow(pack), workers: workerRows(pack), errors: sectionErrors,

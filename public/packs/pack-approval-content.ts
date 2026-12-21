@@ -113,7 +113,7 @@ function panelLines(row: PackRow): PackDetailLine[] {
 function launcherLines(row: PackRow): PackDetailLine[] {
   return row.launchers.flatMap((launcher) => {
     const setup = [launcher.model, launcher.effort].filter((choice): choice is string => choice !== null);
-    const heading = `Launcher: ${launcher.label} starts ${launcher.agent}${setup.length === 0 ? '' : ` (${setup.join(', ')})`} in ${launcher.project}${launcher.schedule === null ? '' : ` on the cron schedule ${launcher.schedule} in your timezone`} with this prompt:`;
+    const heading = `Launcher: ${launcher.label} starts ${launcher.agent}${setup.length === 0 ? '' : ` (${setup.join(', ')})`} in ${launcher.project}${launcher.schedule === null ? '' : ` on the cron schedule ${launcher.schedule} in your timezone`}${launcher.startsOnJob === null ? '' : ` when job ${launcher.startsOnJob} reports new events, which follow the prompt,`} with this prompt:`;
     return [textLine(heading), promptLine(launcher.prompt)];
   });
 }

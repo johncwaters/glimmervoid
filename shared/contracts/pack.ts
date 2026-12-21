@@ -105,14 +105,31 @@ export const PackLauncher = z.strictObject({
   schedule: z.string().trim().max(100).refine(isFiveFieldCron, { error: 'a launcher schedule is a cron pattern of five fields such as "0 9 * * 1-5"' }).optional()
     .describe('A cron pattern of five fields in the operator timezone; the launcher starts its session on this schedule and has no button in the Add session picker, skipping a run while its last scheduled session is still live, and catching up runs missed while Glimmervoid was down only with catchUp'),
   catchUp: z.boolean().optional().describe('With a schedule, start one run at once when a scheduled run fell while Glimmervoid was down or the host slept; off skips missed runs'),
+  startsOnJob: PackItemId.optional().describe('The id of a job of this pack that has a schedule, in place of a schedule of its own: the launcher starts one session when that job prints events it has not seen, and puts them after the prompt as untrusted text. The job prints {"events":[{"id","title","url","text"}]}, at most 200, where url and text may be left out and an id, at most 200 characters, never changes; a longer title than 300 characters or text than 4000 is cut. The first run, and the first after a pack file or a text setting of the job changes, only records what is there. A session gets at most 20 events and the rest wait for the next run, as they do while the last session is still live. Glimmervoid releases after 0.73.4 read it; older ones refuse a launcher that sets it'),
 });
 export type PackLauncher = z.infer<typeof PackLauncher>;
+
+export function isAutomaticLauncher(launcher: PackLauncher): boolean {
+  return launcher.schedule !== undefined || launcher.startsOnJob !== undefined;
+}
+
+const clippedText = (maxChars: number) => z.string().transform((text) => text.slice(0, maxChars));
+
+export const LauncherEvent = z.object({
+  id: z.string().min(1).max(200),
+  title: clippedText(300),
+  url: z.string().max(2048).optional().catch(undefined),
+  text: clippedText(4000).optional(),
+});
+export type LauncherEvent = z.infer<typeof LauncherEvent>;
+export const LauncherEvents = z.object({ events: z.array(z.unknown()).max(200) });
 
 export const PackLaunchers = z.array(PackLauncher).max(16).superRefine((launchers, context) => {
   const seenIds = new Set<string>();
   launchers.forEach((launcher, index) => {
     if (seenIds.has(launcher.id)) context.addIssue({ code: 'custom', path: [index, 'id'], message: `the id '${launcher.id}' is already used in launchers` });
     seenIds.add(launcher.id);
+    if (launcher.startsOnJob !== undefined && (launcher.schedule !== undefined || launcher.catchUp !== undefined)) context.addIssue({ code: 'custom', path: [index, 'startsOnJob'], message: 'a launcher that starts on a job has no schedule or catchUp of its own; set them on the job' });
   });
 });
 
@@ -152,10 +169,16 @@ export const PackAgent = z.strictObject({
 });
 export type PackAgent = z.infer<typeof PackAgent>;
 
+const SeenLauncherEvents = z.strictObject({ sourceDigest: z.string(), eventIds: z.array(z.string()) });
+export type SeenLauncherEvents = z.infer<typeof SeenLauncherEvents>;
+
 export const PackLauncherRuns = z.strictObject({
   sessionIdByRun: z.record(z.string().min(1), z.string().min(1)).default({}),
   lastFiredAtByRun: z.record(z.string().min(1), z.number().int().nonnegative()).default({}),
+  seenEventsByRun: z.record(z.string().min(1), SeenLauncherEvents).default({}),
 });
+export type PackLauncherRuns = z.infer<typeof PackLauncherRuns>;
+
 export const GLIMMERVOID_MCP_SERVER_NAME = 'glimmervoid';
 
 function isHttpsOrLoopbackHttp(url: string): boolean {

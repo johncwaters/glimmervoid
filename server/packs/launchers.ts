@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { clock } from '../../shared/clock.ts';
-import { PackLauncherRuns } from '../../shared/contracts/pack.ts';
 import type { PackLauncher } from '../../shared/contracts/pack.ts';
 import type { Alarm } from '../../shared/contracts/watcher-link.ts';
 import type { PackSessionStart } from '../../shared/contracts/pack-launch.ts';
@@ -12,11 +11,15 @@ import { DEFAULT_AGENT_ID } from '../../session/adapters/index.ts';
 import { DEFAULT_TIMER_FNS, unrefTimer } from '../../shared/timer-deps.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../../shared/timer-deps.ts';
 import { DEFAULT_WAKE_LIMITS, nextCronFireAt } from '../core/wake-core.ts';
-import { loadJsonStateFile, loadedJsonValue, writeTextAtomic } from '../json-file.ts';
 import { decideScheduledFire, isRepositoryProject, launcherAddSession, missedFireAt, resolveLauncherProject } from './core/launcher-core.ts';
+import { packLaunchers } from './core/pack-core.ts';
 import type { LauncherProjectResolution } from './core/pack-core.ts';
 import type { ProjectOrigin } from './core/launcher-core.ts';
 import type { ScheduledPackEntry, ScheduledPackJob, ScheduledPackLauncher } from './core/pack-core.ts';
+import { createLauncherEvents, eventLauncherKeyOf } from './launcher-events.ts';
+import type { LauncherStart } from './launcher-events.ts';
+import { createLauncherRuns } from './launcher-runs.ts';
+import type { PackJobRun } from './pack-command.ts';
 import type { createPackStore } from './pack-store.ts';
 
 type PackStore = ReturnType<typeof createPackStore>;
@@ -28,6 +31,14 @@ type CliSessionInput = {
   name?: string;
   agent?: string;
   skipsPermissionsByDefault: boolean;
+};
+type UnattendedRun = {
+  pack: string;
+  launcher: PackLauncher;
+  lateByMs: number;
+  isStillDue: (approved: PackLauncher) => boolean;
+  promptOf: (prompt: string) => string;
+  saveBeforeStart?: () => Promise<boolean>;
 };
 type SessionStarter = (request: LaunchRequest) => Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>;
 
@@ -42,10 +53,6 @@ function isCatchingUp(scheduled: ScheduledPackEntry): boolean {
   return (scheduled.kind === 'job' ? scheduled.job.catchUp : scheduled.launcher.catchUp) === true;
 }
 
-function runKeyOf(scheduled: ScheduledPackLauncher): string {
-  return JSON.stringify([scheduled.pack, scheduled.launcher.id]);
-}
-
 function alarmIdOf(fireKey: string): string {
   return `pack:${crypto.createHash('sha256').update(fireKey).digest('hex').slice(0, 24)}`;
 }
@@ -56,7 +63,7 @@ function fireKeyOf(scheduled: ScheduledPackEntry, timezone: string): string {
 
 export function createPackLaunchers({
   packStore, projectPaths, originUrl, operatorSaneYolo, onResolved, log,
-  runsPath, isSessionLive, liveSessionNames, maxScheduledSessions, timezone, runJob = async () => {}, budgetHoldReason = () => null, now = clock.nowMs, setTimeoutFn = DEFAULT_TIMER_FNS.setTimeoutFn, clearTimeoutFn = DEFAULT_TIMER_FNS.clearTimeoutFn,
+  runsPath, isSessionLive, liveSessionNames, maxScheduledSessions, timezone, runJob = async () => null, budgetHoldReason = () => null, now = clock.nowMs, setTimeoutFn = DEFAULT_TIMER_FNS.setTimeoutFn, clearTimeoutFn = DEFAULT_TIMER_FNS.clearTimeoutFn,
 }: {
   packStore: PackStore;
   projectPaths: () => readonly string[];
@@ -69,7 +76,7 @@ export function createPackLaunchers({
   liveSessionNames: () => readonly string[];
   maxScheduledSessions: () => number;
   timezone: () => string;
-  runJob?: (job: ScheduledPackJob) => Promise<void>;
+  runJob?: (job: ScheduledPackJob) => Promise<PackJobRun | null>;
   budgetHoldReason?: () => string | null | Promise<string | null>;
   now?: () => number;
   setTimeoutFn?: SetTimeoutFn;
@@ -81,13 +88,20 @@ export function createPackLaunchers({
   let startSession: SessionStarter | null = null;
   let scheduleTimer: TimerHandle | null = null;
   const nextFireAtByKey = new Map<string, number>();
-  const sessionIdByRunKey = new Map<string, string>();
-  const lastFiredAtByFireKey = new Map<string, number>();
   const firingKeys = new Set<string>();
   const runningJobKeys = new Set<string>();
   let areRunsLoaded = false;
-  let runsLoad: Promise<boolean> | null = null;
-  let runWrites: Promise<void> = Promise.resolve();
+  let unattendedStarts: Promise<LauncherStart> = Promise.resolve({ ok: true });
+  const runs = createLauncherRuns({
+    runsPath, isSessionLive, log,
+    scheduledFireKeys: () => {
+      const zone = timezone();
+      return new Set(packStore.scheduledEntriesInUse().map((entry) => fireKeyOf(entry, zone)));
+    },
+    eventLauncherKeys: () => new Set(packStore.scheduledEntriesInUse().flatMap((entry) => (entry.kind === 'job'
+      ? launchersOnJob(entry.pack, entry.job.id).map((launcher) => eventLauncherKeyOf(entry.pack, launcher.id, entry.job.id))
+      : []))),
+  });
   const alarmListeners = new Set<() => void>();
   let announcedAlarmsDigest = '[]';
 
@@ -192,98 +206,86 @@ export function createPackLaunchers({
   }
 
   function liveScheduledSessionCount(): number {
-    return [...sessionIdByRunKey.values()].filter(isSessionLive).length;
+    return [...runs.sessionIdByRunKey.values()].filter(isSessionLive).length;
   }
 
-  function loadRuns(): Promise<boolean> {
-    runsLoad ??= runsPath === null ? Promise.resolve(true) : loadJsonStateFile({ filePath: runsPath, parse: (raw) => PackLauncherRuns.safeParse(raw).data ?? null }).then((outcome) => {
-      if (outcome.status === 'unreadable') {
-        runsLoad = null;
-        log.warn(`[packs] could not read the scheduled launcher runs from ${runsPath}, so scheduled runs wait until it reads: ${errorMessage(outcome.error)}`);
-        return false;
-      }
-      const loaded = loadedJsonValue(outcome);
-      for (const [runKey, sessionId] of Object.entries(loaded?.sessionIdByRun ?? {})) {
-        if (!sessionIdByRunKey.has(runKey)) sessionIdByRunKey.set(runKey, sessionId);
-      }
-      for (const [fireKey, firedAtMs] of Object.entries(loaded?.lastFiredAtByRun ?? {})) {
-        if (!lastFiredAtByFireKey.has(fireKey)) lastFiredAtByFireKey.set(fireKey, firedAtMs);
-      }
-      return true;
-    });
-    return runsLoad;
-  }
-
-  function saveRuns(startedRunKey: string | null): Promise<boolean> {
-    if (runsPath === null) return Promise.resolve(true);
-    const sessionIdByRun = Object.fromEntries([...sessionIdByRunKey].filter(([runKey, sessionId]) => runKey === startedRunKey || isSessionLive(sessionId)));
-    const zone = timezone();
-    const scheduledFireKeys = new Set(packStore.scheduledEntriesInUse().map((entry) => fireKeyOf(entry, zone)));
-    const lastFiredAtByRun = Object.fromEntries([...lastFiredAtByFireKey].filter(([fireKey]) => scheduledFireKeys.has(fireKey)));
-    const write = runWrites
-      .then(() => writeTextAtomic(runsPath, `${JSON.stringify({ sessionIdByRun, lastFiredAtByRun }, null, 2)}\n`, { mkdir: true }))
-      .then(() => true, (error: unknown) => {
-        log.warn(`[packs] could not save the scheduled launcher runs to ${runsPath}: ${errorMessage(error)}`);
-        return false;
-      });
-    runWrites = write.then(() => {});
-    return write;
-  }
-
-  function skipNoteOf(decision: ReturnType<typeof decideScheduledFire>, resolution: LauncherProjectResolution, lateByMs: number): string | null {
+  function skipReasonOf(decision: Exclude<ReturnType<typeof decideScheduledFire>, 'start'>, resolution: LauncherProjectResolution, lateByMs: number): string {
     switch (decision) {
       case 'skip-missed': return `it came due ${Math.round(lateByMs / 60000)} minutes late, as after the host slept, so it is skipped as missed`;
-      case 'skip-unresolved': return resolution.ok ? null : resolution.reason;
+      case 'skip-unresolved': return resolution.ok ? 'its project matches nothing' : resolution.reason;
       case 'skip-cap': return `${maxScheduledSessions()} scheduled sessions are already live (packScheduledSessionsMax)`;
-      default: return null;
+      case 'skip-running': return 'its last session is still open';
     }
   }
 
-  async function fireScheduled(scheduled: ScheduledPackLauncher, zone: string, lateByMs: number): Promise<void> {
-    if (!startSession) return;
-    if (!await loadRuns()) return;
-    const runKey = runKeyOf(scheduled);
-    lastFiredAtByFireKey.set(fireKeyOf(scheduled, zone), now());
-    const isFireTimeSaved = await saveRuns(null);
-    if (!isFireTimeSaved && scheduled.launcher.catchUp === true) {
-      log.warn(`[packs] skipped the scheduled run of ${scheduled.launcher.label} in pack ${scheduled.pack}: its fire time could not be saved, so a restart would run it again`);
-      return;
-    }
-    const previousSessionId = sessionIdByRunKey.get(runKey);
-    const resolution = await resolveFresh(scheduled.launcher.project);
+  async function startUnattendedNow({ pack, launcher, lateByMs, isStillDue, promptOf, saveBeforeStart = async () => true }: UnattendedRun): Promise<LauncherStart> {
+    if (!startSession) return { ok: false, reason: 'Glimmervoid is still starting up', isWaiting: false };
+    const runKey = JSON.stringify([pack, launcher.id]);
+    const previousSessionId = runs.sessionIdByRunKey.get(runKey);
+    const resolution = await resolveFresh(launcher.project);
     const decision = decideScheduledFire({
       lateByMs,
       missedGraceMs: DEFAULT_WAKE_LIMITS.missedGraceMs,
-      isCatchUp: scheduled.launcher.catchUp === true,
+      isCatchUp: launcher.catchUp === true,
       isProjectResolved: resolution.ok,
       isPreviousRunLive: previousSessionId !== undefined && isSessionLive(previousSessionId),
       liveScheduledCount: liveScheduledSessionCount(),
       maxScheduledSessions: maxScheduledSessions(),
     });
-    const skipNote = skipNoteOf(decision, resolution, lateByMs);
-    if (skipNote !== null) log.warn(`[packs] skipped the scheduled run of ${scheduled.launcher.label} in pack ${scheduled.pack}: ${skipNote}`);
-    if (decision !== 'start' || !resolution.ok) return;
-    const approved = packStore.launcherInUse(scheduled.pack, scheduled.launcher.id);
-    if (!approved || approved.launcher.schedule !== scheduled.schedule) return;
+    if (decision !== 'start') return { ok: false, reason: skipReasonOf(decision, resolution, lateByMs), isWaiting: decision === 'skip-running' };
+    if (!resolution.ok) return { ok: false, reason: resolution.reason, isWaiting: false };
+    const approved = packStore.launcherInUse(pack, launcher.id);
+    if (!approved || !isStillDue(approved.launcher)) return { ok: false, reason: 'the pack changed since it came due', isWaiting: false };
     const holdReason = await budgetHoldReason();
-    if (holdReason !== null) {
-      log.warn(`[packs] skipped the scheduled run of ${scheduled.launcher.label} in pack ${scheduled.pack}: ${holdReason}`);
-      return;
-    }
-    const request = launcherAddSession({ launcher: approved.launcher, sessions: approved.sessions, projectPath: resolution.path, sessionNames: liveSessionNames(), operatorSaneYolo: operatorSaneYolo() });
+    if (holdReason !== null) return { ok: false, reason: holdReason, isWaiting: false };
+    const request = launcherAddSession({
+      launcher: { ...approved.launcher, prompt: promptOf(approved.launcher.prompt) }, sessions: approved.sessions,
+      projectPath: resolution.path, sessionNames: liveSessionNames(), operatorSaneYolo: operatorSaneYolo(),
+    });
+    if (!await saveBeforeStart()) return { ok: false, reason: 'its events could not be saved, so a restart would start it again', isWaiting: false };
     const started = await startSession(request);
-    if (!started.ok) {
-      log.warn(`[packs] the scheduled run of ${scheduled.launcher.label} in pack ${scheduled.pack} did not start: ${started.error}`);
-      return;
-    }
-    sessionIdByRunKey.set(runKey, started.sessionId);
-    await saveRuns(runKey);
+    if (!started.ok) return { ok: false, reason: `it did not start: ${started.error}`, isWaiting: false };
+    runs.sessionIdByRunKey.set(runKey, started.sessionId);
+    await runs.save(runKey);
+    return { ok: true };
   }
 
+  function startUnattended(run: UnattendedRun): Promise<LauncherStart> {
+    unattendedStarts = unattendedStarts
+      .then(() => startUnattendedNow(run))
+      .catch((error: unknown) => ({ ok: false, reason: errorMessage(error), isWaiting: false }));
+    return unattendedStarts;
+  }
+
+  async function fireScheduled(scheduled: ScheduledPackLauncher, zone: string, lateByMs: number): Promise<void> {
+    if (!startSession) return;
+    if (!await runs.load()) return;
+    const { pack, launcher } = scheduled;
+    runs.lastFiredAtByFireKey.set(fireKeyOf(scheduled, zone), now());
+    const isFireTimeSaved = await runs.save();
+    if (!isFireTimeSaved && launcher.catchUp === true) {
+      log.warn(`[packs] skipped the scheduled run of ${launcher.label} in pack ${pack}: its fire time could not be saved, so a restart would run it again`);
+      return;
+    }
+    const started = await startUnattended({ pack, launcher, lateByMs, isStillDue: (approved) => approved.schedule === scheduled.schedule, promptOf: (prompt) => prompt });
+    if (!started.ok && !started.isWaiting) log.warn(`[packs] skipped the scheduled run of ${launcher.label} in pack ${pack}: ${started.reason}`);
+  }
+
+  function launchersOnJob(packName: string, jobId: string): PackLauncher[] {
+    const pack = packStore.packInUse(packName);
+    return pack === null ? [] : packLaunchers(pack).filter((launcher) => launcher.startsOnJob === jobId);
+  }
+
+  const launcherEvents = createLauncherEvents({
+    runs, log,
+    launchersOnJob,
+    startLauncher: ({ pack, launcher }, steps) => startUnattended({ pack, launcher, lateByMs: 0, isStillDue: (approved) => approved.startsOnJob === launcher.startsOnJob, ...steps }),
+  });
+
   async function fireJob(scheduled: ScheduledPackJob, zone: string, lateByMs: number): Promise<void> {
-    if (!await loadRuns()) return;
-    lastFiredAtByFireKey.set(fireKeyOf(scheduled, zone), now());
-    const isFireTimeSaved = await saveRuns(null);
+    if (!await runs.load()) return;
+    runs.lastFiredAtByFireKey.set(fireKeyOf(scheduled, zone), now());
+    const isFireTimeSaved = await runs.save();
     if (!isFireTimeSaved && scheduled.job.catchUp === true) {
       log.warn(`[packs] skipped the scheduled run of job ${scheduled.job.label} in pack ${scheduled.pack}: its fire time could not be saved, so a restart would run it again`);
       return;
@@ -301,6 +303,7 @@ export function createPackLaunchers({
     }
     runningJobKeys.add(runKey);
     void runJob(scheduled)
+      .then((outcome) => launcherEvents.onJobRun(scheduled, outcome))
       .catch((error: unknown) => log.warn(`[packs] the scheduled run of job ${scheduled.job.label} failed: ${errorMessage(error)}`))
       .finally(() => runningJobKeys.delete(runKey));
   }
@@ -359,10 +362,10 @@ export function createPackLaunchers({
 
   function missedRunOf(entry: ScheduledPackEntry, zone: string, armedAt: number): number | null {
     const fireKey = fireKeyOf(entry, zone);
-    const lastFiredAtMs = lastFiredAtByFireKey.get(fireKey);
+    const lastFiredAtMs = runs.lastFiredAtByFireKey.get(fireKey);
     if (lastFiredAtMs === undefined) {
-      lastFiredAtByFireKey.set(fireKey, armedAt);
-      void saveRuns(null);
+      runs.lastFiredAtByFireKey.set(fireKey, armedAt);
+      void runs.save();
       return null;
     }
     return missedFireAt({ lastFiredAtMs, nowMs: armedAt, nextFireAfter: (afterMs) => nextCronFireAt(entry.schedule, zone, afterMs) });
@@ -390,7 +393,7 @@ export function createPackLaunchers({
   }
 
   function settleRunsLoad(): void {
-    void loadRuns().then((isLoaded) => {
+    void runs.load().then((isLoaded) => {
       if (!isLoaded) {
         unrefTimer(setTimeoutFn(settleRunsLoad, RUNS_READ_RETRY_MS));
         return;
@@ -403,7 +406,7 @@ export function createPackLaunchers({
   function stop(): Promise<void> {
     if (scheduleTimer) clearTimeoutFn(scheduleTimer);
     scheduleTimer = null;
-    return runWrites;
+    return runs.settled();
   }
 
   return { refresh, launchRequest, panelSessionRequest, cliSessionRequest, startCliSession, panelMaySend, attachSessionStarter, alarms, onAlarm: armSchedule, onAlarmsMayHaveChanged, stop };

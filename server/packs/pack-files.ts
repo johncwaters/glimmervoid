@@ -8,6 +8,7 @@ import { withoutGlimmervoidSecrets } from '../../session/core/spawn-env.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
 import { packCommandRefsOf, workerPromptSettingKeys } from './core/pack-core.ts';
+import { withLauncherJobsDeclared } from './core/launcher-events-core.ts';
 import type { z } from 'zod';
 import { firstCommandOnPath } from '../stable-node-path.ts';
 import { packageVersion, runtimeMode } from '../runtime-paths.ts';
@@ -228,7 +229,6 @@ async function readPackDirUnguarded(packDir: string, env: NodeJS.ProcessEnv): Pr
   if (!header.success) return { ok: false, errors: [...read.errors, ...header.error.issues.map((issue) => `${PACK_FILE_NAME} ${issue.path.join('.') || '(root)'}: ${issue.message}`)], filesByPath };
   const prFlows = parseSection(PackPrFlows, header.data.prFlows, 'prFlows');
   const ui = withPanelFilesPresent(parseSection(PackUi, header.data.ui, 'ui'), header.data.ui, read.filesByPath);
-  const launchers = parseSection(PackLaunchers, header.data.launchers, 'launchers');
   const sessions = parseSection(PackSessions, header.data.sessions, 'sessions');
   const status = parseSection(PackStatus, header.data.status, 'status');
   const agent = withAgentFilesPresent(parseSection(PackAgent, header.data.agent, 'agent'), read.filesByPath);
@@ -237,6 +237,7 @@ async function readPackDirUnguarded(packDir: string, env: NodeJS.ProcessEnv): Pr
   const hooks = withHookFilesPresent(parseSection(PackHooks, header.data.hooks, 'hooks'), read.filesByPath);
   const engine = parseSection(PackEngine, header.data.engine, 'engine');
   const jobs = withJobsStarted(parseSection(PackJobs, header.data.jobs, 'jobs'), header.data.engine !== undefined);
+  const launchers = withLauncherJobsDeclared(parseSection(PackLaunchers, header.data.launchers, 'launchers'), jobs);
   const settings = withSettingCommandsDeclared(parseSection(PackSettings, header.data.settings, 'settings'), prFlows, jobs);
   if (header.data.preview !== undefined && !read.filesByPath.has(header.data.preview)) read.errors.push(`${PACK_FILE_NAME} preview: ${header.data.preview} is not a file in the pack`);
   const workers = withWorkersReady(parseSection(PackWorkers, header.data.workers, 'workers'), { hasEngine: header.data.engine !== undefined, settings, filesByPath: read.filesByPath });

@@ -79,9 +79,14 @@ function receiversText(row: PackRow, setting: PackRow['settings'][number]): stri
   return `passed to ${setting.commands.map((commandRef) => commandName(row, commandRef)).join(' and ')} only`;
 }
 
+function launcherStartText(launcher: PackRow['launchers'][number]): string {
+  if (launcher.startsOnJob !== null) return `, when job ${launcher.startsOnJob} reports new events`;
+  return launcher.schedule === null ? '' : `, ${scheduleText(launcher.schedule)}`;
+}
+
 export function launcherDetail(launcher: PackRow['launchers'][number]): string {
   const setup = [launcher.model, launcher.effort].filter((choice) => choice !== null).join(', ');
-  return `starts ${launcher.agent}${setup === '' ? '' : ` (${setup})`} in ${launcher.project}${launcher.schedule === null ? '' : `, ${scheduleText(launcher.schedule)}`}`;
+  return `starts ${launcher.agent}${setup === '' ? '' : ` (${setup})`} in ${launcher.project}${launcherStartText(launcher)}`;
 }
 
 function prFlowItems(row: PackRow): PackGrantItem[] {
@@ -178,6 +183,11 @@ function steeringWarnings(row: PackRow): string[] {
   return [`This pack reads ${outsideTexts.join(' and ')} and can start agents, and its panels share one store, so that text could steer what it runs.`];
 }
 
+function eventWarnings(row: PackRow): string[] {
+  if (row.launchers.every((launcher) => launcher.startsOnJob === null)) return [];
+  return ['This pack starts agents with text its jobs read, which may come from outside, so that text could steer what they do.'];
+}
+
 function permissionWarnings(sessions: PackRow['sessions']): string[] {
   if (!sessions?.dangerouslySkipPermissions) return [];
   if (sessions.saneYolo === undefined) return ['Sessions it starts skip permission prompts, with Sane YOLO as in your settings.'];
@@ -185,7 +195,7 @@ function permissionWarnings(sessions: PackRow['sessions']): string[] {
 }
 
 export function packWarnings(row: PackRow): string[] {
-  return [...permissionWarnings(row.sessions), ...steeringWarnings(row), ...row.mcpServers.flatMap((server) => server.notes)];
+  return [...permissionWarnings(row.sessions), ...steeringWarnings(row), ...eventWarnings(row), ...row.mcpServers.flatMap((server) => server.notes)];
 }
 
 export function packGrantsSentence(row: PackRow): string {

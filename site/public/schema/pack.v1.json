@@ -684,6 +684,11 @@
           "catchUp": {
             "description": "With a schedule, start one run at once when a scheduled run fell while Glimmervoid was down or the host slept; off skips missed runs",
             "type": "boolean"
+          },
+          "startsOnJob": {
+            "description": "The id of a job of this pack that has a schedule, in place of a schedule of its own: the launcher starts one session when that job prints events it has not seen, and puts them after the prompt as untrusted text. The job prints {\"events\":[{\"id\",\"title\",\"url\",\"text\"}]}, at most 200, where url and text may be left out and an id, at most 200 characters, never changes; a longer title than 300 characters or text than 4000 is cut. The first run, and the first after a pack file or a text setting of the job changes, only records what is there. A session gets at most 20 events and the rest wait for the next run, as they do while the last session is still live. Glimmervoid releases after 0.73.4 read it; older ones refuse a launcher that sets it",
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
           }
         },
         "required": [

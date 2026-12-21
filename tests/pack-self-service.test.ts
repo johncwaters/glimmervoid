@@ -505,9 +505,9 @@ test('a scheduled pack job runs on its cron with its pack secret, saves the JSON
     saveOutput: packData.setFromJob, log: { warn: (message) => warnings.push(message) },
   });
   let releaseSlowJob: () => void = () => {};
-  const slowJobDone = new Promise<void>((resolve) => { releaseSlowJob = resolve; });
-  const feedJobRuns: Promise<void>[] = [];
-  const runJob = (scheduled: Parameters<typeof packJobs.runJob>[0]): Promise<void> => {
+  const slowJobDone = new Promise<null>((resolve) => { releaseSlowJob = () => resolve(null); });
+  const feedJobRuns: ReturnType<typeof packJobs.runJob>[] = [];
+  const runJob = (scheduled: Parameters<typeof packJobs.runJob>[0]) => {
     if (scheduled.job.id === 'slow') return slowJobDone;
     const feedRun = packJobs.runJob(scheduled);
     feedJobRuns.push(feedRun);
