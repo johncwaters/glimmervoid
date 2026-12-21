@@ -23,6 +23,8 @@ const TIMER_CLASS_BY_FILE: Record<string, TimerClass> = {
   'server/github-connection-alerts.ts': { awakeOnly: 'reads the GitHub connection from its doorman; asleep, no session pushes, and the check runs again on wake' },
   'server/telemetry.ts': { awakeOnly: 'flushes usage data out; reads nothing to act on' },
   'server/outcomes-wiring.ts': { awakeOnly: 'summarizes local event loop and outcome counters' },
+  'server/hang-watchdog.ts': { awakeOnly: 'posts main-thread heartbeats to the hang watchdog worker; sleep gaps are discarded on wake' },
+  'server/hang-watchdog-worker.ts': { awakeOnly: 'checks main-thread heartbeats inside the hang watchdog worker; sleep gaps are discarded on wake' },
   'server/working-tree-follow.ts': { awakeOnly: 'rechecks a local worktree only while its file watch has failed' },
   'server/pairings-store.ts': { awakeOnly: 'reloads a local file only while its file watch has failed' },
   'server/trace-wiring.ts': { awakeOnly: 'prunes local trace files' },

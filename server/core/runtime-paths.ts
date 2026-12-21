@@ -18,6 +18,7 @@ export interface RuntimePaths {
   layoutWorkerPath: string;
   workbookWorkerPath: string;
   watchWorkerPath: string;
+  hangWatchdogWorkerPath: string;
   seatbeltLauncherPath: string;
   selfLaunch: (entry: SelfEntry, launcherPath: string, relayRunnerPath?: string) => string[];
   fnoxPath: (fnoxLocation: FnoxLocation) => string;
@@ -125,6 +126,7 @@ function computeRuntimePaths({ moduleFile, hasPackageJson, isBinary }: RuntimePa
     layoutWorkerPath: path.join(assetRoot, 'server', 'whiteboard', `layout-worker${sourceExtension}`),
     workbookWorkerPath: path.join(assetRoot, 'server', 'whiteboard', `workbook-worker${sourceExtension}`),
     watchWorkerPath: path.join(assetRoot, 'server', `watch-worker${sourceExtension}`),
+    hangWatchdogWorkerPath: path.join(assetRoot, 'server', `hang-watchdog-worker${sourceExtension}`),
     seatbeltLauncherPath: path.join(assetRoot, 'server', 'sandbox', `seatbelt-launcher${sourceExtension}`),
     selfLaunch,
     fnoxPath,

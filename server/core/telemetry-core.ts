@@ -420,7 +420,7 @@ function nodeMajorVersion(nodeVersion: string): number {
 export {
   FIRST_RUN_NOTICE, POSTHOG_INGEST_HOST_ENV, POSTHOG_PROJECT_TOKEN,
   adapterBucket, buildAiGenerationEvents, buildBrowserExceptionProperties, buildExceptionProperties, buildPersonProperties, buildSetupSnapshot,
-  classifySessionExit, decideIsDevInstall, decideRemoteTelemetryState, decideTelemetryConsent, exceptionFingerprint, isIngestOverrideIgnored, isTelemetryForcedOff, nodeMajorVersion,
-  parsePosthogReleaseId, resolveProjectToken, telemetryBatchUrl, telemetryFlagsUrl,
+  classifySessionExit, decideIsDevInstall, decideRemoteTelemetryState, decideTelemetryConsent, exceptionFingerprint, isInApp, isIngestOverrideIgnored, isTelemetryForcedOff, nodeMajorVersion,
+  parsePosthogReleaseId, resolveProjectToken, scrubLocalPath, telemetryBatchUrl, telemetryFlagsUrl,
 };
 export type { RemoteTelemetryState, TelemetryConfig, TelemetryEnvironment };

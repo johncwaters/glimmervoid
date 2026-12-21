@@ -28,9 +28,9 @@ const runtimePaths: RuntimePaths = computeRuntimePaths({
   isBinary: isSea(),
 });
 
-const { appIconPath, assetRoot, boardStoreWorkerPath, bundled, cliPath, clientDir, examplePacksDir, layoutWorkerPath, mode, packageRoot, relayPath, seatbeltLauncherPath, watchWorkerPath, workbookWorkerPath } = runtimePaths;
+const { appIconPath, assetRoot, boardStoreWorkerPath, bundled, cliPath, clientDir, examplePacksDir, hangWatchdogWorkerPath, layoutWorkerPath, mode, packageRoot, relayPath, seatbeltLauncherPath, watchWorkerPath, workbookWorkerPath } = runtimePaths;
 
-export { appIconPath, mode as runtimeMode, assetRoot, boardStoreWorkerPath, bundled, cliPath, clientDir, examplePacksDir, layoutWorkerPath, packageRoot, relayPath, seatbeltLauncherPath, watchWorkerPath, workbookWorkerPath };
+export { appIconPath, mode as runtimeMode, assetRoot, boardStoreWorkerPath, bundled, cliPath, clientDir, examplePacksDir, hangWatchdogWorkerPath, layoutWorkerPath, packageRoot, relayPath, seatbeltLauncherPath, watchWorkerPath, workbookWorkerPath };
 export { packageVersion };
 
 const SELF_LAUNCHER_COMMAND = mode === 'binary' ? 'glimmervoid' : 'node';
