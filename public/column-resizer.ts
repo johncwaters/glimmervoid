@@ -14,8 +14,7 @@ interface ColumnResizerOptions {
   reservePx?: number;
 }
 
-export function wireColumnResizer({ resizer, column, widthHost, widthProperty, bounds, keyStepPx, getStoredWidth, setStoredWidth, growsLeftward = false, reservePx }: ColumnResizerOptions): void {
-  const growthDirection = growsLeftward ? -1 : 1;
+function observeColumnWidth({ resizer, column, widthHost, widthProperty, bounds, getStoredWidth, reservePx }: ColumnResizerOptions) {
   resizer.setAttribute('aria-valuemin', String(bounds.minPx));
   resizer.setAttribute('aria-valuemax', String(bounds.maxPx));
 
@@ -34,29 +33,42 @@ export function wireColumnResizer({ resizer, column, widthHost, widthProperty, b
     return width;
   };
 
-  const applyStoredWidth = () => {
-    const storedWidth = getStoredWidth();
-    if (storedWidth !== null) {
-      applyWidth(storedWidth);
-      return;
-    }
+  const reportWidth = () => {
     const shownWidth = Math.round(column.getBoundingClientRect().width);
     if (shownWidth > 0) resizer.setAttribute('aria-valuenow', String(shownWidth));
   };
+  const restoreDefault = () => {
+    widthHost.style.removeProperty(widthProperty);
+    appliedWidthPx = null;
+    reportWidth();
+  };
+  const applyStoredWidth = () => {
+    const storedWidth = getStoredWidth();
+    if (storedWidth === null) return reportWidth();
+    applyWidth(storedWidth);
+  };
   applyStoredWidth();
-  if (reservePx !== undefined) {
-    const sizeObserver = new ResizeObserver(() => {
-      if (resizer.dataset.dragging === 'true') return;
-      applyStoredWidth();
-    });
-    sizeObserver.observe(widthHost);
-    sizeObserver.observe(column);
-  }
+  const sizeObserver = new ResizeObserver(() => {
+    if (resizer.dataset.dragging === 'true') return;
+    if (reservePx === undefined) return reportWidth();
+    applyStoredWidth();
+  });
+  if (reservePx !== undefined) sizeObserver.observe(widthHost);
+  sizeObserver.observe(column);
 
+  return { applyWidth, restoreDefault, readAppliedWidth: () => appliedWidthPx };
+}
+
+export function wireColumnResizer(options: ColumnResizerOptions): void {
+  const { resizer, column, keyStepPx, setStoredWidth, growsLeftward } = options;
+  const { applyWidth, restoreDefault, readAppliedWidth } = observeColumnWidth(options);
+  const growthDirection = growsLeftward ? -1 : 1;
   let dragStartX = 0;
   let dragStartWidth = 0;
+  let wasAutomatic = false;
   resizer.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
+    wasAutomatic = readAppliedWidth() === null;
     dragStartX = event.clientX;
     dragStartWidth = column.getBoundingClientRect().width;
     resizer.setPointerCapture(event.pointerId);
@@ -79,19 +91,18 @@ export function wireColumnResizer({ resizer, column, widthHost, widthProperty, b
   resizer.addEventListener('pointercancel', (event) => {
     if (!resizer.hasPointerCapture(event.pointerId)) return;
     releaseDrag(event);
+    if (wasAutomatic) return restoreDefault();
     applyWidth(dragStartWidth);
   });
   resizer.addEventListener('dblclick', () => {
-    widthHost.style.removeProperty(widthProperty);
-    appliedWidthPx = null;
-    resizer.setAttribute('aria-valuenow', String(Math.round(column.getBoundingClientRect().width)));
+    restoreDefault();
     setStoredWidth(null);
   });
   resizer.addEventListener('keydown', (event) => {
     const delta = keyboardWidthDelta(event.key, keyStepPx);
     if (delta === null) return;
     event.preventDefault();
-    const width = applyWidth((appliedWidthPx ?? column.getBoundingClientRect().width) + growthDirection * delta);
+    const width = applyWidth((readAppliedWidth() ?? column.getBoundingClientRect().width) + growthDirection * delta);
     if (width !== null) setStoredWidth(width);
   });
 }

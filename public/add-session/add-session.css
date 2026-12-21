@@ -47,10 +47,14 @@
 .add-session-word .agent-mark,
 .add-session-row .agent-mark { color: var(--agent-brand, var(--text-head)); }
 
-.add-session-word[aria-expanded="true"],
+.add-session-word[aria-expanded="true"]:enabled {
+  border-bottom: 2px solid var(--accent);
+  color: var(--accent);
+}
+
 .add-session-word:focus-visible {
-  border-bottom-color: var(--accent);
-  outline: none;
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .add-session-word:disabled {
@@ -170,8 +174,6 @@ html[data-layout="phone"] .add-session-dialog .dialog-actions {
   align-items: center;
   margin: 0;
   padding: 0 12px;
-  border: 1px solid var(--border-dim);
-  border-radius: var(--radius);
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-meta);
@@ -278,6 +280,12 @@ ul.add-session-list,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.add-session-pick[data-slot="project"] .add-session-row-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
 }
 
 .add-session-row-choice {
@@ -406,3 +414,12 @@ ul.add-session-list,
   text-transform: uppercase;
 }
 
+
+.add-session-pick[data-slot="project"] .add-session-list-label:first-child {
+  padding: 12px;
+  border-top: 0;
+  font-size: var(--type-body);
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}

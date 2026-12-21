@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Add Session highlights the open choice, wraps long project names and tells you when a search has no matches. On narrow desktops, Focus gives the workspace up to 40 more pixels unless you set a rail width.
 - First setup gives repo names room to wrap and shows the full folder path when repos come from multiple roots.
 - Focus labels failed sessions and sessions that need input. Completed rows are quieter. Alt+J still visits unseen failures, requests for input and unseen finishes, in that order.
 

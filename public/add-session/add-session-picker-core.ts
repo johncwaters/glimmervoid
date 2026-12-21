@@ -59,7 +59,7 @@ interface AddSessionPickerState {
   readonly target: AddSessionTarget;
   readonly scannedProjects: readonly ScannedProject[];
   readonly recentRows: readonly RecentRow[];
-  readonly githubRepos: readonly GithubRepo[];
+  readonly githubRepos: readonly GithubRepo[] | null;
   readonly projectFolderNames: readonly string[] | null;
   readonly agentOptions: readonly { readonly id: string; readonly label: string }[];
   readonly defaultAgentId: string;
@@ -331,7 +331,7 @@ function targetForAgent(target: AddSessionTarget, agentId: string): AddSessionTa
 }
 
 function githubRowsOfferedOf(state: AddSessionPickerState): { name: string; repo: GithubRepo }[] {
-  if (state.projectFolderNames === null) return [];
+  if (state.projectFolderNames === null || state.githubRepos === null) return [];
   const folderNameSet = new Set(state.projectFolderNames);
   return state.githubRepos
     .filter((repo) => !folderNameSet.has(repoFolderNameOf(repo)))
@@ -426,7 +426,7 @@ export function createInitialAddSessionState(): AddSessionPickerState {
     target: NO_TARGET,
     scannedProjects: [],
     recentRows: [],
-    githubRepos: [],
+    githubRepos: null,
     projectFolderNames: null,
     agentOptions: [],
     defaultAgentId: DEFAULT_AGENT_ID,
@@ -625,26 +625,26 @@ export function projectSlotComboboxOf(
   formatCloneStatus: (job: RepositoryCloneJob | null) => string,
   nowMs: number,
 ): SlotCombobox<ProjectSlotOption> {
-  const options: ProjectSlotOption[] = [];
   const issueNumber = issueNumberOf(state.queryBySlot.project);
-  if (issueNumber !== null) options.push(...issueProjectsOf(state).map((project) => issueOptionOf(project, issueNumber)));
+  const options = issueNumber === null ? [] : issueProjectsOf(state).map((project) => issueOptionOf(project, issueNumber));
   for (const row of filterRows(state.recentRows, state.queryBySlot.project)) options.push(projectOptionOf(row, nowMs));
+  const githubOptions = visibleGithubRowsOf(state).map(({ repo }) => githubOptionOf(repo, readCloneJob, formatCloneStatus));
+  const missLabel = state.githubRepos === null ? 'No matching local projects' : 'No matching projects';
+  const hasNoMatches = state.projectFolderNames !== null && (state.scanState.kind === 'idle' || state.scanState.kind === 'empty')
+    && state.queryBySlot.project.trim() !== '' && options.length === 0 && githubOptions.length === 0;
   if (!isShellChosen(state) && state.scannedProjects.length >= 2) {
     options.push({ kind: 'choice', key: 'Several repos', name: 'Several repos', choice: 'workspace' });
   }
   options.push({ kind: 'choice', key: 'Any folder', name: 'Any folder', choice: 'folder' });
-  const githubOptions = visibleGithubRowsOf(state).map(({ repo }) => githubOptionOf(repo, readCloneJob, formatCloneStatus));
   const pickedByKind: Record<AddSessionTarget['kind'], ProjectSlotOption | null> = {
-    none: null,
-    workspace: null,
-    folder: null,
+    none: null, workspace: null, folder: null,
     project: state.target.kind === 'project' ? projectOptionOf(state.target.row, nowMs) : null,
     issue: state.target.kind === 'issue' ? issueOptionOf(state.target.project, state.target.issueNumber) : null,
     github: state.target.kind === 'github' ? githubOptionOf(state.target.repo, readCloneJob, formatCloneStatus) : null,
   };
   return {
     sections: [
-      { key: 'section:projects', label: null, options },
+      { key: 'section:projects', label: hasNoMatches ? missLabel : null, options },
       { key: 'group:GitHub', label: 'GitHub', options: githubOptions },
     ].filter((section) => section.options.length > 0),
     picked: pickedByKind[state.target.kind],

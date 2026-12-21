@@ -6,7 +6,7 @@
 .focus-rail-host { display: contents; }
 
 .rail {
-  flex: 0 0 var(--rail-width, 320px);
+  flex: 0 0 var(--rail-width, clamp(280px, 35vw, 320px));
   display: flex;
   flex-direction: column;
   min-width: 0;
