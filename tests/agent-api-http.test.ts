@@ -27,6 +27,7 @@ import { createMemoryAdmission, createSpawnGate } from '../server/spawn-gate.ts'
 import { memoryReserveBytes } from '../server/core/memory-admission-core.ts';
 import { sessionIdFromBranch } from '../server/core/branch-gc-core.ts';
 import { createGitWorkspace } from '../server/git/git-workspace.ts';
+import { createVerificationWiring } from '../server/verification/verification-wiring.ts';
 import { describePushLanding, parseAgentVerb, REFUSAL_REASON } from '../server/core/agent-api-core.ts';
 import { SPAWNED_SESSIONS_DEFAULT } from '../shared/settings-ranges.ts';
 import { AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AGENT_URL_ENV, STILL_RUNNING_VERBS, AgentLimitsReply, AgentReadReply } from '../shared/contracts/session.ts';
@@ -312,6 +313,8 @@ interface WiringFixtureOptions {
   clock?: ManualClock;
   childGitWorkspace?: SessionOptions['gitWorkspace'];
   reviewComments?: AgentApiWiringOptions['reviewComments'];
+  verification?: AgentApiWiringOptions['verification'];
+  onBroadcastControl?: (message: Record<string, unknown>) => void;
   budgetHoldReason?: () => string | null;
   agentAccounts?: AgentAccount[];
   agentAccountDefaults?: Record<string, string>;
@@ -375,10 +378,17 @@ function operatorStateReading(readAccounts: (() => AccountReadings) | undefined)
   return { readAccounts, myPrsStatus: () => null, readSettings: () => ({ ok: false, error: 'not in this fixture' }), readPacks: async () => ({ text: '', hasProblem: false }), previewPackPage: async () => ({ ok: false, error: 'not in this fixture' }) };
 }
 
+function makeBroadcastSink(broadcasts: Record<string, unknown>[], onBroadcastControl?: (message: Record<string, unknown>) => void) {
+  return (message: Record<string, unknown>) => {
+    broadcasts.push(message);
+    onBroadcastControl?.(message);
+  };
+}
+
 function wiringFixture({
   parentSkipsPermissions = true, spawnFails = false, makeSessionThrowsFirst = false, laneSessions = [],
   holdSpawnGate = false, headroomBytes = 64 * 1024 * 1024 * 1024, holdFirstHeadroomRead = false,
-  clock, childGitWorkspace, reviewComments, budgetHoldReason = () => null,
+  clock, childGitWorkspace, reviewComments, verification, onBroadcastControl, budgetHoldReason = () => null,
   agentAccounts = [], agentAccountDefaults = {}, agentLocalAccountLabels, parentAccountId, readAccounts,
 }: WiringFixtureOptions = {}) {
   const config: GlimmervoidConfig = { ...DEFAULT_CONFIG, agentApi: { enabled: true }, projects: [], agentAccounts, agentAccountDefaults, ...(agentLocalAccountLabels ? { agentLocalAccountLabels } : {}) };
@@ -441,7 +451,7 @@ function wiringFixture({
     makeSession,
     wireSessionEvents: (session: Session) => { wired.push(session); },
     closeSessionDataClients: () => {},
-    broadcastControl: (message) => { broadcasts.push(message); },
+    broadcastControl: makeBroadcastSink(broadcasts, onBroadcastControl),
     spawnGate: holdSpawnGate
       ? { run: (task: () => unknown) => new Promise<unknown>((resolve) => { heldGateTasks.push(() => { resolve(task()); }); }) }
       : createSpawnGate({ memoryAdmission }),
@@ -449,6 +459,7 @@ function wiringFixture({
     memoryAdmission,
     fileClaims: createFileClaims({ findLiveSession: (sessionId) => [parent, ...agentSessions.values()].find((session) => session.id === sessionId) ?? null }),
     reviewComments,
+    verification,
     operatorState: operatorStateReading(readAccounts),
     budgetHoldReason,
     logger: { warn: () => {} },
@@ -1856,7 +1867,15 @@ for (const ending of [
         assert.equal(fixture.parent.state, STATES.COMPLETE);
         advanceBy(60_000);
         if (hasParentRead) assert.equal(pasted.length, 0, 'the silent note never wakes the parent on a later turn end');
-        assert.deepEqual(await glimmervoidNotes(fixture), [`${String(spawned.body.name)} ${ending.note}`]);
+        const readAfterEnd = AgentReadReply.parse((await fixture.wiring.handle(fixture.parent, 'read', {})).body).channels;
+        const endEntries = readAfterEnd.flatMap(({ entries }) => entries.filter(({ from }) => from === 'glimmervoid'));
+        assert.deepEqual(
+          endEntries.map(({ text, stopReason }) => ({ text, stopReason })),
+          [{
+            text: hasParentRead ? `${String(spawned.body.name)} ${ending.note}` : `${String(spawned.body.name)} ${ending.note} (without reporting back)`,
+            stopReason: hasParentRead ? undefined : 'exited',
+          }],
+        );
       } finally {
         fixture.destroyAll();
       }
@@ -1922,8 +1941,8 @@ test('a spawned child that stops wakes its idle parent with one submitted line e
     assert.deepEqual(pasted(), [`Glimmervoid: ${String(spawned.body.name)}, the session you spawned, has news. Run glimmervoid read ${childId} and act on it.`]);
     assert.deepEqual(enters(), ['\r']);
     const notes = AgentReadReply.parse((await fixture.wiring.handle(fixture.parent, 'read', {})).body).channels[0]?.entries ?? [];
-    assert.deepEqual(notes.map(({ from }) => from), ['glimmervoid']);
-    assert.match(notes[0]?.text ?? '', /finished a turn and is Idle\. Its last message:\nheld U2 over a HIGH finding$/);
+    assert.deepEqual(notes.map(({ from, stopReason }) => [from, stopReason]), [['glimmervoid', 'lost']]);
+    assert.match(notes[0]?.text ?? '', /finished a turn and is Idle without reporting back\. Its last message:\nheld U2 over a HIGH finding$/);
 
     for (let turn = 0; turn < 10; turn += 1) {
       advanceBy(WAKE_TURN_START_TIMEOUT_MS);
@@ -2813,5 +2832,278 @@ test('an in-turn notice shown by an MCP reply leaves the message waking, one del
     assert.equal(childWritten.filter((text) => text.includes('glimmervoid read')).length, 1, 'an idle child still receives a turn-boundary wake line for a new message');
   } finally {
     fixture.destroyAll();
+  }
+});
+
+const TURN_COMPLETE_RECORDINGS = [
+  { agent: 'claude-code', fixture: 'v2-claude-code-turn-complete.jsonl' },
+  { agent: 'codex', fixture: 'v2-codex-turn-complete.jsonl' },
+  { agent: 'antigravity', fixture: 'v2-antigravity-turn-complete.jsonl' },
+];
+
+function replayUntilComplete(child: Session, fixture: string): void {
+  const { agent, records } = parseRecording(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', fixture), 'utf8'));
+  const adapter = resolveAdapter(agent);
+  assert.ok(adapter, `${fixture} names a known agent`);
+  const hookProfile = hookProfileOf(adapter);
+  assert.ok(hookProfile, `${agent} declares hooks`);
+  const enrichPayload = hookProfile.createPayloadEnricher?.(createConversationOwnership()) ?? null;
+  const router = new HookRouter();
+  router.register(child.id, {
+    token: 'turn-complete-token',
+    onSignal: (signal) => child.ingestHookSignal(signal),
+    onEvent: (event, payload) => child.emit('hook-event', { event, payload }),
+    hooks: hookProfile,
+    enrichPayload: null,
+  });
+  child.transition('first_output');
+  for (const record of records) {
+    if (record.type !== 'hook' || !record.event) continue;
+    const rawPayload = record.payload ?? {};
+    const payload = enrichPayload ? enrichPayload(record.event, rawPayload) : rawPayload;
+    router.handle({ glimmervoidId: child.id, event: record.event, token: 'turn-complete-token', payload });
+    if (child.state === STATES.COMPLETE) return;
+  }
+  assert.fail(`${fixture} never put ${agent} in complete`);
+}
+
+function makeVerificationFixture(clock: ManualClock, { isSandboxOn = false }: { isSandboxOn?: boolean } = {}) {
+  const runsBySession = new Map<string, { sessionId: string; sig: string; status: 'running' | 'passed' | 'failed'; checks: { id: string; command: string; status: 'pass' | 'fail' | 'timeout' | 'skipped'; exitCode: number | null; outputTail: string; doneLineText?: string }[]; finishedAt: number | null }>();
+  const fixture = wiringFixture({
+    clock,
+    verification: {
+      checkNow: async () => ({ ok: false, reason: 'not used' }),
+      latestRun: (sessionId) => runsBySession.get(sessionId) ?? null,
+      isSessionSandboxOn: () => isSandboxOn,
+    },
+    onBroadcastControl: (message) => {
+      if (message.type === 'session-removed' && typeof message.id === 'string') runsBySession.delete(message.id);
+    },
+  });
+  const pasted: string[] = [];
+  settleDeliveriesOnClock(fixture.parent, clock, (text) => pasted.push(text));
+  fixture.parent.write = () => {};
+  fixture.parent.transition('user_start');
+  fixture.parent.transition('spawn_success', { spawnCwdExists: true });
+  fixture.parent.transition('first_output');
+  const readChildEntries = async (childId: string) => {
+    const reply = AgentReadReply.parse((await fixture.wiring.handle(fixture.parent, 'read', { child: childId })).body);
+    return reply.channels[0]?.entries ?? [];
+  };
+  return { fixture, runsBySession, pasted, readChildEntries };
+}
+
+test('unfinished child stops and exits wake the parent with lost and exited stopReason across Claude Code, Codex, and Antigravity', async () => {
+  for (const { agent, fixture } of TURN_COMPLETE_RECORDINGS) {
+    const { clock, advanceBy } = manualClock();
+    const parityFixture = wiringFixture({ clock });
+    const pasted: string[] = [];
+    settleDeliveriesOnClock(parityFixture.parent, clock, (text) => pasted.push(text));
+    parityFixture.parent.write = () => {};
+    try {
+      assert.equal((await parityFixture.spawn(parityFixture.parent, { prompt: 'implement slice', agent })).status, 200);
+      const child = parityFixture.created[0];
+      parityFixture.parent.transition('user_start');
+      parityFixture.parent.transition('spawn_success', { spawnCwdExists: true });
+      parityFixture.parent.transition('first_output');
+
+      replayUntilComplete(child, fixture);
+      advanceBy(1000);
+      assert.equal(pasted.length, 1, `${agent}: parent woken when child finishes turn without reporting`);
+      const lostEntries = AgentReadReply.parse((await parityFixture.wiring.handle(parityFixture.parent, 'read', { child: child.id })).body).channels[0]?.entries ?? [];
+      assert.equal(lostEntries.length, 1, `${agent}: one lost note posted`);
+      assert.equal(lostEntries[0]?.stopReason, 'lost', `${agent}: unfinished turn end carries stopReason lost`);
+      assert.match(lostEntries[0]?.text ?? '', /without reporting back/);
+
+      pasted.length = 0;
+      advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+      child.emit('state-change', { from: STATES.COMPLETE, to: STATES.DONE });
+      child.emit('exit', { exitCode: 0, signal: null, reason: null });
+      await settleTurns();
+      advanceBy(1000);
+      assert.equal(pasted.length, 1, `${agent}: reading the lost note did not silence a later unfinished exit`);
+      const exitEntries = AgentReadReply.parse((await parityFixture.wiring.handle(parityFixture.parent, 'read', { child: child.id })).body).channels[0]?.entries ?? [];
+      assert.equal(exitEntries.at(-1)?.stopReason, 'exited', `${agent}: unfinished exit carries stopReason exited`);
+      assert.match(exitEntries.at(-1)?.text ?? '', /without reporting back/);
+    } finally {
+      parityFixture.destroyAll();
+    }
+  }
+});
+
+test('unmet session done criteria wake the parent, passing done snapshots before session-removed, and follow-up send reopens a finished child', async () => {
+  const { clock, advanceBy } = manualClock();
+  const { fixture, runsBySession, pasted, readChildEntries } = makeVerificationFixture(clock);
+  try {
+    const spawned = await fixture.spawn(fixture.parent, { prompt: 'ship feature', done: ['tests pass'] });
+    const childId = String(spawned.body.sessionId);
+    const child = fixture.created[0];
+    Object.defineProperty(child, 'hasOwnWorktree', { value: true, configurable: true });
+    stubChildWorktree(child, { dirty: false });
+
+    assert.equal((await fixture.wiring.handle(child, 'send', { words: ['all', 'set'] })).status, 200);
+    advanceBy(SUBMIT_DELAY_MS);
+    advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+    await readChildEntries(childId);
+    pasted.length = 0;
+
+    child.emit('state-change', { from: STATES.RUNNING, to: STATES.COMPLETE, event: 'task_complete' });
+    advanceBy(SUBMIT_DELAY_MS);
+    assert.equal(pasted.length, 1, 'wakes when spawn requested done but session done was never set');
+    const unsetDoneEntries = await readChildEntries(childId);
+    assert.equal(unsetDoneEntries[0]?.stopReason, 'lost');
+    assert.match(unsetDoneEntries[0]?.text ?? '', /session done was never set/);
+
+    assert.equal((await fixture.wiring.handle(child, 'done', { lines: [{ text: 'tests pass', command: 'npm test' }] })).status, 200);
+    runsBySession.set(childId, { sessionId: childId, sig: 'sig-1', status: 'passed', checks: [{ id: 'agent-done-1', command: 'npm test', status: 'fail', exitCode: 1, outputTail: 'boom', doneLineText: 'tests pass' }], finishedAt: clock.now() });
+    pasted.length = 0;
+    advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+    child.emit('state-change', { from: STATES.RUNNING, to: STATES.COMPLETE, event: 'task_complete' });
+    advanceBy(SUBMIT_DELAY_MS);
+    assert.equal(pasted.length, 1, 'wakes when a session done check failed');
+    const failedDoneEntries = await readChildEntries(childId);
+    assert.equal(failedDoneEntries[0]?.stopReason, 'lost');
+    assert.match(failedDoneEntries[0]?.text ?? '', /tests pass \(fail\)/);
+
+    assert.equal((await fixture.wiring.handle(child, 'done', { lines: [{ text: 'lint passes', command: 'npm run lint' }] })).status, 200);
+    pasted.length = 0;
+    advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+    child.emit('state-change', { from: STATES.RUNNING, to: STATES.COMPLETE, event: 'task_complete' });
+    advanceBy(SUBMIT_DELAY_MS);
+    assert.equal(pasted.length, 1, 'wakes when a replaced done command has not been run');
+    const replacedCmdEntries = await readChildEntries(childId);
+    assert.equal(replacedCmdEntries[0]?.stopReason, 'lost');
+    assert.match(replacedCmdEntries[0]?.text ?? '', /lint passes \(not run\)/);
+
+    assert.equal((await fixture.wiring.handle(child, 'done', { lines: [{ text: 'tests pass', command: 'npm test' }] })).status, 200);
+    runsBySession.set(childId, { sessionId: childId, sig: 'sig-2', status: 'passed', checks: [{ id: 'agent-done-1', command: 'npm test', status: 'pass', exitCode: 0, outputTail: '', doneLineText: 'tests pass' }], finishedAt: clock.now() });
+    pasted.length = 0;
+    advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+    child.emit('state-change', { from: STATES.RUNNING, to: STATES.COMPLETE, event: 'task_complete' });
+    advanceBy(SUBMIT_DELAY_MS);
+    assert.equal(pasted.length, 0, 'finished child with passing session done and report does not re-wake on turn end');
+    assert.equal((await readChildEntries(childId))[0]?.stopReason, undefined);
+
+    assert.equal((await fixture.wiring.handle(fixture.parent, 'send', { words: [childId, 'also', 'cover', 'edge', 'case'] })).status, 200);
+    pasted.length = 0;
+    advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+    child.emit('state-change', { from: STATES.RUNNING, to: STATES.DORMANT, event: 'user_snooze' });
+    advanceBy(SUBMIT_DELAY_MS);
+    assert.equal(pasted.length, 1, 'follow-up send reopens finished child so snoozing without reporting wakes parent');
+    const dormantEntries = await readChildEntries(childId);
+    assert.equal(dormantEntries[0]?.stopReason, 'lost');
+    assert.match(dormantEntries[0]?.text ?? '', /dormant and unreachable without reporting back/);
+  } finally {
+    fixture.destroyAll();
+  }
+});
+
+function createRealWorktreeRepo(): { root: string; repoPath: string } {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-stop-reason-')));
+  const repoPath = path.join(root, 'repo');
+  fs.mkdirSync(repoPath);
+  git(['init', '-b', 'main'], repoPath);
+  git(['config', 'user.email', 'test@example.com'], repoPath);
+  git(['config', 'user.name', 'Test'], repoPath);
+  git(['config', 'commit.gpgsign', 'false'], repoPath);
+  fs.writeFileSync(path.join(repoPath, 'check.mjs'), 'process.exit(0);\n', 'utf8');
+  fs.writeFileSync(path.join(repoPath, 'fail.mjs'), 'process.exit(1);\n', 'utf8');
+  git(['add', '-A'], repoPath);
+  git(['commit', '-m', 'init'], repoPath);
+  return { root, repoPath };
+}
+
+test('real worktree exit preserves failing session done, follow-up send invalidates stale verification, sandbox skips stay quiet, and parent close stays silent', async () => {
+  const { root, repoPath } = createRealWorktreeRepo();
+  const { clock, advanceBy } = manualClock();
+  let isSandboxOn = false;
+  const verification = createVerificationWiring({
+    getVerificationConfig: () => ({}),
+    isSessionSandboxOn: () => isSandboxOn,
+    broadcastControl: () => {},
+    logger: { warn: () => {} },
+  });
+  const fixture = wiringFixture({
+    clock,
+    childGitWorkspace: createGitWorkspace(),
+    verification,
+    onBroadcastControl: (message) => {
+      if (message.type === 'session-removed' && typeof message.id === 'string') verification.forgetSession(message.id);
+    },
+  });
+  fixture.parent.path = repoPath;
+  const pasted: string[] = [];
+  settleDeliveriesOnClock(fixture.parent, clock, (text) => pasted.push(text));
+  fixture.parent.write = () => {};
+  fixture.parent.transition('user_start');
+  fixture.parent.transition('spawn_success', { spawnCwdExists: true });
+  fixture.parent.transition('first_output');
+  const readEntries = async (childId: string) => AgentReadReply.parse((await fixture.wiring.handle(fixture.parent, 'read', { child: childId })).body).channels[0]?.entries ?? [];
+  try {
+    const failingSpawn = await fixture.spawn(fixture.parent, { prompt: 'fix check', done: ['check passes'] });
+    const failingId = String(failingSpawn.body.sessionId);
+    const failingChild = fixture.created[0];
+    verification.attachSession(failingChild);
+    assert.equal(failingChild.hasOwnWorktree, true, 'real worktree provisioned');
+    assert.equal((await fixture.wiring.handle(failingChild, 'done', { lines: [{ text: 'check passes', command: 'node fail.mjs' }] })).status, 200);
+    assert.equal((await fixture.wiring.handle(failingChild, 'check', {})).body.passed, false);
+    assert.equal((await fixture.wiring.handle(failingChild, 'send', { words: ['done'] })).status, 200);
+    advanceBy(SUBMIT_DELAY_MS);
+    advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+    await readEntries(failingId);
+    pasted.length = 0;
+
+    await failingChild._handlePtyExit(0, null);
+    await settleTurns();
+    advanceBy(SUBMIT_DELAY_MS);
+    assert.equal(failingChild.hasOwnWorktree, false, 'clean worktree was discarded by _handlePtyExit before emit exit');
+    assert.equal(pasted.length, 1, 'clean-worktree exit with failing session done still wakes parent');
+    const failingExitEntries = await readEntries(failingId);
+    assert.equal(failingExitEntries.at(-1)?.stopReason, 'exited');
+    assert.match(failingExitEntries.at(-1)?.text ?? '', /check passes \(fail\)/);
+
+    const followUpSpawn = await fixture.spawn(fixture.parent, { prompt: 'keep check green', done: ['script passes'] });
+    const followUpId = String(followUpSpawn.body.sessionId);
+    const followUpChild = fixture.created[1];
+    verification.attachSession(followUpChild);
+    assert.equal((await fixture.wiring.handle(followUpChild, 'done', { lines: [{ text: 'script passes', command: 'node check.mjs' }] })).status, 200);
+    assert.equal((await fixture.wiring.handle(followUpChild, 'check', {})).body.passed, true);
+    assert.equal((await fixture.wiring.handle(followUpChild, 'send', { words: ['turn 1 ok'] })).status, 200);
+    advanceBy(SUBMIT_DELAY_MS);
+    advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+    await readEntries(followUpId);
+
+    assert.equal((await fixture.wiring.handle(fixture.parent, 'send', { words: [followUpId, 'change', 'check'] })).status, 200);
+    assert.ok(followUpChild.worktreeDir);
+    fs.writeFileSync(path.join(followUpChild.worktreeDir, 'check.mjs'), 'process.exit(1);\n', 'utf8');
+    assert.equal((await fixture.wiring.handle(followUpChild, 'send', { words: ['turn 2 without check'] })).status, 200);
+    advanceBy(SUBMIT_DELAY_MS);
+    advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+    await readEntries(followUpId);
+    pasted.length = 0;
+    followUpChild.emit('state-change', { from: STATES.RUNNING, to: STATES.COMPLETE, event: 'task_complete' });
+    advanceBy(SUBMIT_DELAY_MS);
+    assert.equal(pasted.length, 1, 'stale pre-followup passing run does not satisfy reopened assignment');
+    const staleEntries = await readEntries(followUpId);
+    assert.equal(staleEntries[0]?.stopReason, 'lost');
+    assert.match(staleEntries[0]?.text ?? '', /not run since the follow-up message/);
+
+    isSandboxOn = true;
+    pasted.length = 0;
+    advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+    followUpChild.emit('state-change', { from: STATES.RUNNING, to: STATES.COMPLETE, event: 'task_complete' });
+    advanceBy(SUBMIT_DELAY_MS);
+    assert.equal(pasted.length, 0, 'sandboxed session with declared session done and report stays quiet');
+    assert.equal((await readEntries(followUpId))[0]?.stopReason, undefined);
+
+    assert.equal((await fixture.wiring.handle(fixture.parent, 'close', { child: followUpId, discard: true })).status, 200);
+    await settleTurns();
+    advanceBy(SUBMIT_DELAY_MS);
+    assert.equal(pasted.length, 0, 'parent-initiated close stays silent with no stopReason');
+    assert.deepEqual(await readEntries(followUpId), []);
+  } finally {
+    verification.stop();
+    fixture.destroyAll();
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });

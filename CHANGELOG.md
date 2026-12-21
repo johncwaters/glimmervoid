@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Parent sessions are told why a spawned child stopped unfinished.** When a spawned child stops its turn, goes dormant, or exits without reporting back or with unmet `session done` criteria, Glimmervoid wakes the parent and marks the channel note with `stopReason` (`lost` or `exited`) naming what is unfinished. Reading an earlier question or notice no longer silences a later unfinished exit, and sending a follow-up message to a finished child reopens its assignment so any later unfinished stop or exit wakes the parent again.
+
 ### Changed
 
 - First setup gives repo names room to wrap and shows the full folder path when repos come from multiple roots.

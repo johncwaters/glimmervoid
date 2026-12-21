@@ -1,7 +1,11 @@
 import { BADGE_LABELS, STATES } from '../../shared/states.ts';
 import type { SessionState } from '../../shared/states.ts';
 import { isCompactionRestoreEvent } from '../../shared/compaction-restore-events.ts';
-import type { ConversationApproval } from '../../shared/contracts/session.ts';
+import type { ChildStopReason, ConversationApproval } from '../../shared/contracts/session.ts';
+import { agentDoneCheckIdOf } from '../../shared/contracts/verification.ts';
+import type { VerificationRun } from '../../shared/contracts/verification.ts';
+import { describeChildEndNote } from './agent-api-core.ts';
+import type { ChildEndCause, ChildWorktree } from './agent-api-core.ts';
 import { shellQuote } from '../../shared/text.ts';
 import { relayNewsLine, SIBLING_MESSAGE_LINE } from '../../shared/glimmervoid-lines.ts';
 import { maskSecrets, maskSecretStrings } from '../../shared/secret-patterns.ts';
@@ -26,6 +30,7 @@ interface ChannelEntry {
   text: string;
   at: number;
   wakes: boolean;
+  stopReason?: ChildStopReason;
 }
 
 interface StoredChannelEntry extends ChannelEntry {
@@ -51,6 +56,7 @@ interface DrainedChannelEntry {
   author: ChannelAuthor;
   text: string;
   at: number;
+  stopReason?: ChildStopReason;
   truncated?: boolean;
   offset?: number;
   totalChars?: number;
@@ -152,10 +158,11 @@ function drainChannelPage(channel: AgentChannel, side: ChannelSide, pageChars = 
     const totalChars = entry.text.length;
     const startOffset = entry.readOffset;
     const unreadLength = totalChars - startOffset;
+    const stopReasonField = entry.stopReason === undefined ? {} : { stopReason: entry.stopReason };
     if (unreadLength <= remainingBudget) {
       delivered.push(startOffset === 0
-        ? { author: entry.author, at: entry.at, text: entry.text }
-        : { author: entry.author, at: entry.at, text: entry.text.slice(startOffset), truncated: false, offset: startOffset, totalChars, remainingChars: 0 });
+        ? { author: entry.author, at: entry.at, text: entry.text, ...stopReasonField }
+        : { author: entry.author, at: entry.at, text: entry.text.slice(startOffset), ...stopReasonField, truncated: false, offset: startOffset, totalChars, remainingChars: 0 });
       remainingBudget -= unreadLength;
       index += 1;
       continue;
@@ -168,6 +175,7 @@ function drainChannelPage(channel: AgentChannel, side: ChannelSide, pageChars = 
       author: entry.author,
       at: entry.at,
       text: entry.text.slice(startOffset, endOffset),
+      ...stopReasonField,
       truncated: true,
       offset: startOffset,
       totalChars,
@@ -245,13 +253,73 @@ function takeSessionInTurnNotices(channels: readonly AgentChannel[], sessionId: 
   return { updatedChannels, notices, taken };
 }
 
-function shouldStopNoteWake(state: SessionState, hasParentRead: boolean): boolean {
-  return state !== STATES.DONE || !hasParentRead;
+type ChildReportPhase = 'open' | 'reported';
+
+type ChildDoneStatus =
+  | { status: 'none' | 'met' }
+  | { status: 'unmet'; summary: string };
+
+interface ChildStopClassification {
+  stopReason: ChildStopReason | undefined;
+  wakes: boolean;
+  unfinishedReason: string | null;
+}
+
+type DoneCheckRun = Pick<VerificationRun, 'status' | 'checks' | 'sig'>;
+
+function evaluateChildDoneStatus({ hasRequestedDone, agentDoneLines, hasOwnWorktree, hasVerification, latestRun, staleRun = null, currentWorktreeSig = null }: { hasRequestedDone: boolean; agentDoneLines: readonly { text: string; command: string }[]; hasOwnWorktree: boolean; hasVerification: boolean; latestRun: DoneCheckRun | null; staleRun?: DoneCheckRun | null; currentWorktreeSig?: string | null }): ChildDoneStatus {
+  if (agentDoneLines.length === 0) return hasRequestedDone ? { status: 'unmet', summary: 'session done was never set' } : { status: 'none' };
+  if (!hasOwnWorktree || !hasVerification) return { status: 'met' };
+  if (latestRun === null || latestRun.status === 'running') return { status: 'unmet', summary: 'session done checks have not finished' };
+  if (staleRun !== null && latestRun === staleRun) return { status: 'unmet', summary: 'session done checks have not run since the follow-up message' };
+  if (currentWorktreeSig !== null && latestRun.sig !== currentWorktreeSig) return { status: 'unmet', summary: 'session done checks are stale after worktree changes' };
+  const unmetLines = agentDoneLines.flatMap((line, index) => {
+    const check = latestRun.checks.find((candidate) => candidate.id === agentDoneCheckIdOf(index) && candidate.command === line.command);
+    if (check?.status === 'pass') return [];
+    return [check ? `${line.text} (${check.status})` : `${line.text} (not run)`];
+  });
+  if (unmetLines.length === 0) return { status: 'met' };
+  return { status: 'unmet', summary: unmetLines.join('; ') };
+}
+
+function describeUnfinishedReason(hasChildReported: boolean, doneStatus: ChildDoneStatus): string | null {
+  const reasons: string[] = [];
+  if (!hasChildReported) reasons.push('without reporting back');
+  if (doneStatus.status === 'unmet') reasons.push(`without meeting session done (${doneStatus.summary})`);
+  return reasons.length === 0 ? null : reasons.join(' and ');
+}
+
+function formatEndNoteWithUnfinishedReason(endNote: string, unfinishedReason: string | null): string {
+  return unfinishedReason === null ? endNote : `${endNote} (${unfinishedReason})`;
+}
+
+function classifyChildStateStop({ state, reportPhase, doneStatus, endCause }: { state: SessionState; reportPhase: ChildReportPhase; doneStatus: ChildDoneStatus; endCause: ChildEndCause | null }): ChildStopClassification {
+  if (endCause === 'parent-closed' || endCause === 'parent-ended') return { stopReason: undefined, wakes: false, unfinishedReason: null };
+  if (state === STATES.WAITING) return { stopReason: undefined, wakes: true, unfinishedReason: null };
+  const unfinishedReason = describeUnfinishedReason(reportPhase === 'reported', doneStatus);
+  if (state === STATES.FAILED) return { stopReason: 'exited', wakes: true, unfinishedReason };
+  if (state === STATES.DONE) return unfinishedReason === null ? { stopReason: undefined, wakes: false, unfinishedReason: null } : { stopReason: 'exited', wakes: true, unfinishedReason };
+  return unfinishedReason === null ? { stopReason: undefined, wakes: false, unfinishedReason: null } : { stopReason: 'lost', wakes: true, unfinishedReason };
+}
+
+function classifyChildEndStop({ cause, childState, reportPhase, doneStatus, isWorktreeKept }: { cause: ChildEndCause; childState: SessionState; reportPhase: ChildReportPhase; doneStatus: ChildDoneStatus; isWorktreeKept: boolean }): ChildStopClassification {
+  if (cause === 'parent-closed' || cause === 'parent-ended') return { stopReason: undefined, wakes: isWorktreeKept, unfinishedReason: null };
+  const unfinishedReason = describeUnfinishedReason(reportPhase === 'reported', doneStatus);
+  if (unfinishedReason !== null || childState === STATES.FAILED) return { stopReason: 'exited', wakes: true, unfinishedReason };
+  return { stopReason: undefined, wakes: isWorktreeKept, unfinishedReason: null };
+}
+
+function buildChildEndEntry({ childName, cause, childState, reportPhase, doneStatus, worktree, hadWorktreeAtStart, isWorktreeKept, at }: { childName: string; cause: ChildEndCause; childState: SessionState; reportPhase: ChildReportPhase; doneStatus: ChildDoneStatus; worktree: ChildWorktree | null; hadWorktreeAtStart: boolean; isWorktreeKept: boolean; at: number }): ChannelEntry {
+  const classification = classifyChildEndStop({ cause, childState, reportPhase, doneStatus, isWorktreeKept });
+  const outcome = isWorktreeKept && worktree ? { kind: 'kept' as const, worktree } : { kind: (worktree || hadWorktreeAtStart ? 'discarded' : 'none') as 'discarded' | 'none' };
+  const text = formatEndNoteWithUnfinishedReason(describeChildEndNote(childName, cause, outcome), classification.unfinishedReason);
+  return { author: 'glimmervoid', text, at, wakes: classification.wakes, ...(classification.stopReason === undefined ? {} : { stopReason: classification.stopReason }) };
 }
 
 function shouldPostStopNote(from: SessionState, to: SessionState, event?: string): boolean {
   if (isCompactionRestoreEvent(event)) return false;
   if (ENDED_STATES.includes(to)) return !ENDED_STATES.includes(from);
+  if (to === STATES.DORMANT) return !STARTUP_STATES.includes(from) && !ENDED_STATES.includes(from);
   if (!TURN_END_STATES.includes(to)) return false;
   return !TURN_END_STATES.includes(from) && !STARTUP_STATES.includes(from);
 }
@@ -266,6 +334,7 @@ function describeChildState(childName: string, state: SessionState): string {
   if (state === STATES.WAITING) return `${childName} is waiting on the operator at a prompt, and its card is flagged for the operator`;
   if (state === STATES.DONE) return `${childName} exited`;
   if (state === STATES.FAILED) return `${childName} failed`;
+  if (state === STATES.DORMANT) return `${childName} became dormant and unreachable`;
   return `${childName} finished a turn and is ${BADGE_LABELS[state]}`;
 }
 
@@ -274,8 +343,17 @@ function describeChildLimit(childName: string, state: SessionState): string {
   return `${stopped}. If its work is unfinished, run glimmervoid accounts (session accounts) and spawn a replacement on an account with room, pointing it at the work ${childName} left; do not ask the operator which account`;
 }
 
-function describeStopNote({ childName, state, lastMessage, isAtUsageLimit }: { childName: string; state: SessionState; lastMessage: string | null; isAtUsageLimit: boolean }): string {
-  const summary = isAtUsageLimit ? describeChildLimit(childName, state) : describeChildState(childName, state);
+function describeStopNote({
+  childName, state, lastMessage, isAtUsageLimit, unfinishedReason = null,
+}: {
+  childName: string;
+  state: SessionState;
+  lastMessage: string | null;
+  isAtUsageLimit: boolean;
+  unfinishedReason?: string | null;
+}): string {
+  const baseSummary = isAtUsageLimit ? describeChildLimit(childName, state) : describeChildState(childName, state);
+  const summary = !isAtUsageLimit && unfinishedReason !== null ? `${baseSummary} ${unfinishedReason}` : baseSummary;
   if (lastMessage === null) return summary;
   const shownMessage = lastMessage.length <= MAX_STOP_NOTE_MESSAGE_CHARS
     ? lastMessage
@@ -366,7 +444,7 @@ function decideWake(facts: WakeFacts): WakeDecision {
 }
 
 export {
-  WAKE_TURN_START_TIMEOUT_MS, childToolRequestOf, decideWake, describeQuestionNote, describeStopNote, describeWaitingRequest, describeWakeLine, drainChannelPage, findOwnedChild, findSibling, hasWakingUnread, highestWakingSeq,
-  isWakeLineAwaitingTurnStart, matchesMailboxCursor, openChannel, parseChannelReadCursor, postToChannel, quietUnread, readLastAssistantMessage, shouldPostStopNote, shouldReuseWithheldWakeLine, shouldStopNoteWake, takeSessionInTurnNotices, withdrawUnreadNote,
+  WAKE_TURN_START_TIMEOUT_MS, buildChildEndEntry, childToolRequestOf, classifyChildStateStop, decideWake, describeQuestionNote, describeStopNote, describeWaitingRequest, describeWakeLine, drainChannelPage, evaluateChildDoneStatus, findOwnedChild, findSibling, hasWakingUnread, highestWakingSeq,
+  isWakeLineAwaitingTurnStart, matchesMailboxCursor, openChannel, parseChannelReadCursor, postToChannel, quietUnread, readLastAssistantMessage, shouldPostStopNote, shouldReuseWithheldWakeLine, takeSessionInTurnNotices, withdrawUnreadNote,
 };
-export type { AgentChannel, ChannelEntry, ChildToolRequest, ChannelPageCursor, ChannelSide };
+export type { AgentChannel, ChannelEntry, ChildDoneStatus, ChildReportPhase, ChildToolRequest, ChannelPageCursor, ChannelSide };

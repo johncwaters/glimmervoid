@@ -69,6 +69,7 @@ type CheckNowOutcome = { ok: true; run: VerificationRun | null } | { ok: false; 
 interface VerificationWiring {
   attachSession(session: VerifiableSession): void;
   latestRun(sessionId: string): VerificationRun | null;
+  isSessionSandboxOn(): boolean;
   checkNow(sessionId: string, waitLimitMs: number): Promise<CheckNowOutcome>;
   forgetSession(sessionId: string): void;
   stop(): void;
@@ -427,7 +428,7 @@ function withTestConcurrencyArg(argv: readonly string[], testConcurrency: number
 
   return {
     attachSession,
-    checkNow,
+    checkNow, isSessionSandboxOn: () => dependencies.isSessionSandboxOn(),
     latestRun: (sessionId) => publishedRunBySession.get(sessionId) ?? cachedRunBySession.get(sessionId)?.run ?? null,
     forgetSession: (sessionId) => {
       attachedSessionIds.delete(sessionId);

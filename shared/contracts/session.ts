@@ -105,8 +105,6 @@ export const ChatOutboxEntry = z.object({
 }).strict();
 
 export const ConversationAnswers = z.record(z.string().max(CONVERSATION_QUESTION_MAX_CHARS), z.string().max(CONVERSATION_ANSWER_MAX_CHARS));
-
-
 export const ATTENTION_NOTE_MAX_CHARS = 500;
 const ATTENTION_QUESTION_ORIGINS = ['agent', 'secret'] as const;
 const ATTENTION_NOTE_ORIGINS = ['wake-failed', 'child-kept', 'loop-guard', 'reaction', 'question-posted'] as const;
@@ -211,7 +209,6 @@ export type ChatOutboxOrigin = z.infer<typeof ChatOutboxOrigin>;
 export type ConversationQuestion = z.infer<typeof ConversationQuestion>;
 export type ConversationAnswers = z.infer<typeof ConversationAnswers>;
 export type PermissionDecision = z.infer<typeof PermissionDecision>;
-
 export const AGENT_URL_ENV = 'GLIMMERVOID_AGENT_URL';
 export const SIGN_URL_ENV = 'GLIMMERVOID_SIGN_URL';
 export const SSH_SIGN_BODY_CAP_BYTES = 1024 * 1024;
@@ -302,10 +299,13 @@ export const AgentAnswerRequest = z.union([
   z.object({ child: SessionTarget, ask: HeldAskId, toOperator: z.literal(true) }).strict(),
 ]);
 
+export const ChildStopReason = z.enum(['exited', 'lost']);
+export type ChildStopReason = z.infer<typeof ChildStopReason>;
 const AgentChannelEntry = z.object({
   from: z.enum(['parent', 'child', 'sibling', 'glimmervoid']),
   at: z.number().finite(),
   text: z.string(),
+  stopReason: ChildStopReason.optional(),
   truncated: z.boolean().optional(),
   offset: z.number().int().nonnegative().optional(),
   totalChars: z.number().int().positive().optional(),

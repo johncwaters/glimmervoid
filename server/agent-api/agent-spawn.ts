@@ -168,13 +168,13 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
         ...(request.chrome ? { extraClaudeArgs: [...(getAdapter(agentId)?.browserExtension?.launchArgs ?? [])] } : {}),
       });
       child = spawned;
-      detachFromParent = openChildChannel(parent, spawned, name);
+      detachFromParent = openChildChannel(parent, spawned, name, { hasRequestedDone: (request.done?.length ?? 0) > 0 });
       wireSessionEvents(spawned);
       registerEphemeralSession({
         map: agentSessions, id, sess: spawned, closeSessionDataClients, logPrefix: AGENT_LANE_TAG, name, recordLane,
       });
-      spawned.on('exit', () => { if (!released) noteEndCause(id, 'exited'); });
-      spawned.on('teardown', () => { if (!released) noteEndCause(id, 'operator'); });
+      spawned.on('exit', () => { if (!released) noteEndCause(id, 'exited', worktreeAtStart !== null); });
+      spawned.on('teardown', () => { if (!released) noteEndCause(id, 'operator', worktreeAtStart !== null); });
       spawned.on('exit', releaseChildSlot);
       spawned.on('teardown', releaseChildSlot);
       const isStartStillWanted = () => !spawned._destroyed && clock.nowMs() < startDeadlineMs;

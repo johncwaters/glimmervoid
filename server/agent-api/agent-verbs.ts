@@ -138,7 +138,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
   const clonesByFolder = createKeyedSerialQueue();
   const waitedCalls = createWaitedCalls(AGENT_REPLY_WAIT_LIMIT_MS, STILL_RUNNING_TICKET_KEEP_MS);
   const planRuns = createPlanRuns({ warn: (message) => runtime.logger?.warn(message) });
-  const { noteEndCause, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, liveSessionOf, tellParent } = channels;
+  const { noteEndCause, noteDoneChecked, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, liveSessionOf, tellParent } = channels;
 
   function roleFactsOf(session: Session): SessionRoleFacts {
     return {
@@ -269,8 +269,8 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     const outcome = await verification.checkNow(session.id, AGENT_REPLY_WAIT_LIMIT_MS);
     if (!outcome.ok) return refusal(409, outcome.reason);
     if (outcome.run === null) return { status: 200, body: { ok: true, finished: false, passed: false, lines: [], note: 'the checks are still running; call check again to wait for them' } };
-    const textByCheckId = new Map(session.agentDoneLines.map((line, index) => [agentDoneCheckIdOf(index), line.text]));
-    const lines = outcome.run.checks.map((outcomeOfCheck) => ({ line: textByCheckId.get(outcomeOfCheck.id) ?? outcomeOfCheck.id, command: outcomeOfCheck.command, status: outcomeOfCheck.status, output: outcomeOfCheck.status === 'pass' ? '' : outcomeOfCheck.outputTail }));
+    noteDoneChecked(session.id);
+    const lines = outcome.run.checks.map((outcomeOfCheck) => ({ line: session.agentDoneLines.find((_line, index) => agentDoneCheckIdOf(index) === outcomeOfCheck.id)?.text ?? outcomeOfCheck.id, command: outcomeOfCheck.command, status: outcomeOfCheck.status, output: outcomeOfCheck.status === 'pass' ? '' : outcomeOfCheck.outputTail }));
     return { status: 200, body: { ok: true, finished: true, passed: lines.every((line) => line.status === 'pass'), lines } };
   }
 
