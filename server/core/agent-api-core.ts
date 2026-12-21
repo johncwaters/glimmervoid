@@ -395,6 +395,8 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
       { name: 'effort', type: 'string', valueName: 'level', summary: 'The reasoning effort the new session runs at, where the agent takes one' },
       { name: 'done', type: 'string', valueName: 'lines', summary: "What finished means, as lines split by ';'; they join the new session's prompt, which proves them with its own done commands" },
       { name: 'account', type: 'string', valueName: 'label', summary: "The agent account the new session runs under, by its label in Settings > Accounts, or machine for this machine's own login; defaults to this session's account" },
+      { name: 'resume', type: 'string', valueName: 'id', summary: 'An earlier conversation the new session resumes, by its id; the prompt becomes its next message' },
+      { name: 'chrome', type: 'boolean', summary: "Start the new session with the agent's browser extension (claude --chrome)" },
     ],
     summary: 'Start a session on that prompt, with its own dashboard card, that this session owns until its task is done',
     missingArgumentHint: 'this command needs text, for example "glimmervoid spawn check the failing test"',

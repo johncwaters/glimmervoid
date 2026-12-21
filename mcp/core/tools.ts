@@ -123,6 +123,8 @@ const SESSION_TOOL: GroupedTool = {
     effort: AgentSpawnRequest.shape.effort.describe('spawn: the reasoning effort the new session runs at, where the agent takes one'),
     done: AgentSpawnRequest.shape.done.describe("spawn: what finished means, one line each; they join the new session's prompt, which proves them with its own done commands"),
     account: AgentSpawnRequest.shape.account.describe("spawn: the agent account the new session runs under, by its label in Settings > Accounts, or machine for this machine's own login; defaults to this session's account"),
+    resume: AgentSpawnRequest.shape.resume.describe('spawn: an earlier conversation id the new session resumes, so it starts with that history and takes prompt as its next message'),
+    chrome: AgentSpawnRequest.shape.chrome.describe("spawn: true starts the new session with the agent's browser extension (claude --chrome), for work in the operator's own browser"),
     child: ChildField.optional(),
     cursor: AgentReadRequest.shape.cursor.describe('read: nextCursor from a cut message page'),
     text: z.string().min(1).max(20000).optional().describe('send: the message'),
@@ -135,7 +137,7 @@ const SESSION_TOOL: GroupedTool = {
     lines: AgentDoneRequest.shape.lines.optional().describe("done: what finished means for the operator's request, one line each, every line with the command that proves it (a plain program and arguments, no shell syntax, exiting 0 when the line holds); session check runs them in the worktree and returns each result, and a later done call replaces these lines"),
   },
   actions: {
-    spawn: routeTo('spawn', ['prompt', 'name', 'agent', 'model', 'effort', 'done', 'account'], { required: ['prompt'], hints: WRITES, presenter: 'spawn-reply' }),
+    spawn: routeTo('spawn', ['prompt', 'name', 'agent', 'model', 'effort', 'done', 'account', 'resume', 'chrome'], { required: ['prompt'], hints: WRITES, presenter: 'spawn-reply' }),
     send: { verb: 'send', required: ['text'], accepts: ['child', 'text', 'to'], hints: WRITES, toPayload: sendPayload },
     read: routeTo('read', ['child', 'cursor'], { hints: WRITES }),
     close: routeTo('close', ['child', 'discard'], { required: ['child'], hints: DESTROYS }),

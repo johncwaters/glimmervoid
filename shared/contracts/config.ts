@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { z } from 'zod';
-import { DONE_MEANS_MAX_LINES, ParentLink, SnoozeCause, TaskTitle } from './session.ts';
+import { DONE_MEANS_MAX_LINES, ParentLink, RESUME_ID_RE, SnoozeCause, TaskTitle } from './session.ts';
 import { SessionPrLinks } from './my-prs.ts';
 import { BranchGcControlSettings,
   createBrowserConfig, optionalBoolean, optionalLooseObject, WorktreeControlSettings,
@@ -76,7 +76,7 @@ function readablePersistedDoneLines(lines: unknown[]): z.infer<typeof PersistedA
   }).slice(0, DONE_MEANS_MAX_LINES);
 }
 
-export const RESUME_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
+export { RESUME_ID_RE };
 const ResumeSessionId = z.string({ error: 'projects[].resumeSessionId must be a string' })
   .regex(RESUME_ID_RE, { error: 'projects[].resumeSessionId must be a valid conversation id' });
 

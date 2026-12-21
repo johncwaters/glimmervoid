@@ -169,6 +169,12 @@ interface AgentCommandOptions {
   pathExists?: (candidate: string) => boolean;
 }
 
+interface AgentBrowserExtension {
+  launchArgs: readonly string[];
+  setupDoneKey: string;
+  setupHint: string;
+}
+
 interface AgentAdapter {
   id: string;
   label: string;
@@ -194,6 +200,7 @@ interface AgentAdapter {
   accountHomeEnvName?: string;
   credentialEnvNames?: readonly string[];
   unavailableReason?: string;
+  browserExtension?: AgentBrowserExtension;
 }
 
 type AgentAdapterShape = AgentAdapter & Record<string, unknown>;

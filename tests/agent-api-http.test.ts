@@ -418,6 +418,7 @@ function wiringFixture({
       id: project.id,
       name: project.name,
       path: project.path,
+      resumeSessionId: project.resumeSessionId ?? null,
       dangerouslySkipPermissions: project.dangerouslySkipPermissions !== false,
       ptySpawn: () => {
         if (spawnFails) throw new Error('no terminal today');
@@ -662,6 +663,151 @@ test('a spawn naming a model and effort launches the child on them, and a comman
   } finally {
     fixture.destroyAll();
   }
+});
+
+const SAVED_CONVERSATION = 'a1b2c3d4-0000-4000-8000-000000000001';
+const UNKNOWN_CONVERSATION = 'b1b2c3d4-0000-4000-8000-000000000002';
+
+interface AgentHomesFixture {
+  root: string;
+  writeClaudeSettings(folder: string, settings: Record<string, unknown>): void;
+}
+
+async function withSavedConversations(run: (homes: AgentHomesFixture) => Promise<void>): Promise<void> {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-spawn-resume-'));
+  const previousHomes = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME };
+  const claudeProject = path.join(root, 'projects', 'saved');
+  const codexDay = path.join(root, 'codex', 'sessions', '2026', '12', '14');
+  fs.mkdirSync(claudeProject, { recursive: true });
+  fs.mkdirSync(codexDay, { recursive: true });
+  fs.writeFileSync(path.join(claudeProject, `${SAVED_CONVERSATION}.jsonl`), '');
+  fs.writeFileSync(path.join(codexDay, `rollout-2026-12-14T10-00-00-${SAVED_CONVERSATION}.jsonl`), '');
+  process.env.CLAUDE_CONFIG_DIR = root;
+  process.env.CODEX_HOME = path.join(root, 'codex');
+  const writeClaudeSettings = (folder: string, settings: Record<string, unknown>) => {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, '.claude.json'), JSON.stringify(settings));
+  };
+  try {
+    await run({ root, writeClaudeSettings });
+  } finally {
+    for (const [name, value] of Object.entries(previousHomes)) {
+      delete process.env[name];
+      if (value !== undefined) process.env[name] = value;
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('a spawn naming resume and chrome launches the child in that conversation with the browser flag, and refuses a missing conversation or chrome on an agent without one', async () => {
+  await withSavedConversations(async ({ root, writeClaudeSettings }) => {
+    writeClaudeSettings(root, { hasCompletedClaudeInChromeOnboarding: true });
+    const fixture = wiringFixture();
+    try {
+      const reply = await fixture.spawn(fixture.parent, { prompt: 'go on', agent: 'claude-code', resume: SAVED_CONVERSATION, chrome: true });
+      assert.equal(reply.status, 200);
+      assert.equal(fixture.childProjects[0].resumeSessionId, SAVED_CONVERSATION);
+      assert.deepEqual(fixture.created[0]._extraClaudeArgs, ['--chrome']);
+      const missing = await fixture.spawn(fixture.parent, { prompt: 'go on', agent: 'claude-code', resume: UNKNOWN_CONVERSATION });
+      assert.equal(missing.status, 400);
+      assert.match(String(missing.body.error), new RegExp(`No conversation ${UNKNOWN_CONVERSATION} was found`));
+      const codexChrome = await fixture.spawn(fixture.parent, { prompt: 'browse', agent: 'codex', chrome: true });
+      assert.equal(codexChrome.status, 400);
+      assert.match(String(codexChrome.body.error), /chrome needs claude-code/);
+      const flagShaped = await fixture.spawn(fixture.parent, { prompt: 'go on', resume: '--dangerously-skip-permissions' });
+      assert.equal(flagShaped.status, 400);
+      assert.equal(fixture.childProjects.length, 1);
+    } finally {
+      fixture.destroyAll();
+    }
+  });
+});
+
+test('a Codex spawn resumes a conversation with a rollout on this machine and refuses an unknown one', async () => {
+  await withSavedConversations(async () => {
+    const fixture = wiringFixture();
+    try {
+      const unknown = await fixture.spawn(fixture.parent, { prompt: 'go on', agent: 'codex', resume: UNKNOWN_CONVERSATION });
+      assert.equal(unknown.status, 400);
+      assert.match(String(unknown.body.error), new RegExp(`No conversation ${UNKNOWN_CONVERSATION} was found`));
+      assert.equal(fixture.childProjects.length, 0);
+      const known = await fixture.spawn(fixture.parent, { prompt: 'go on', agent: 'codex', resume: SAVED_CONVERSATION });
+      assert.equal(known.status, 200);
+      assert.equal(fixture.childProjects[0].resumeSessionId, SAVED_CONVERSATION);
+    } finally {
+      fixture.destroyAll();
+    }
+  });
+});
+
+test('a spawn refuses a conversation its parent or another child is running, and names the holder', async () => {
+  await withSavedConversations(async () => {
+    const fixture = wiringFixture();
+    const resumeSaved = (name: string) => fixture.spawn(fixture.parent, { prompt: 'go on', name, agent: 'claude-code', resume: SAVED_CONVERSATION });
+    try {
+      fixture.parent.setResumeConversation(SAVED_CONVERSATION);
+      const heldByParent = await resumeSaved('first helper');
+      assert.equal(heldByParent.status, 400);
+      assert.match(String(heldByParent.body.error), /belongs to the session "parent"/);
+      const heldInOtherCase = await fixture.spawn(fixture.parent, { prompt: 'go on', agent: 'claude-code', resume: SAVED_CONVERSATION.toUpperCase() });
+      assert.match(String(heldInOtherCase.body.error), /belongs to the session "parent"/);
+      fixture.parent.setResumeConversation(null);
+      assert.equal((await resumeSaved('first helper')).status, 200);
+      const heldByChild = await resumeSaved('second helper');
+      assert.equal(heldByChild.status, 400);
+      assert.match(String(heldByChild.body.error), /belongs to the session "first helper agent"/);
+      assert.equal(fixture.childProjects.length, 1);
+    } finally {
+      fixture.destroyAll();
+    }
+  });
+});
+
+test('two spawns asking for one conversation at the same time start only one child', async () => {
+  await withSavedConversations(async () => {
+    const fixture = wiringFixture();
+    const resumeSaved = () => fixture.spawn(fixture.parent, { prompt: 'go on', agent: 'claude-code', resume: SAVED_CONVERSATION });
+    try {
+      const replies = await Promise.all([resumeSaved(), resumeSaved()]);
+      assert.equal(replies.filter(({ status }) => status === 200).length, 1);
+      assert.match(String(replies.find(({ status }) => status !== 200)?.body.error), /belongs to the session/);
+      assert.equal(fixture.childProjects.length, 1);
+    } finally {
+      fixture.destroyAll();
+    }
+  });
+});
+
+test('chrome is refused until Claude in Chrome setup is done for the login or account the child runs under', async () => {
+  await withSavedConversations(async ({ root, writeClaudeSettings }) => {
+    const accountFolder = path.join(root, 'work-account');
+    const workAccount: AgentAccount = { id: 'claude-work', agent: 'claude-code', label: 'Work', folder: accountFolder };
+    const fixture = wiringFixture({ agentAccounts: [workAccount] });
+    const spawnWithChrome = (account: string) => fixture.spawn(fixture.parent, { prompt: 'browse', agent: 'claude-code', account, chrome: true });
+    try {
+      for (const unfinishedSettings of [{}, { hasCompletedClaudeInChromeOnboarding: false }]) {
+        writeClaudeSettings(root, unfinishedSettings);
+        writeClaudeSettings(accountFolder, {});
+        for (const account of ['machine', 'Work']) {
+          const refused = await spawnWithChrome(account);
+          assert.equal(refused.status, 400);
+          assert.match(String(refused.body.error), /run claude --chrome once/);
+        }
+      }
+      assert.equal(fixture.childProjects.length, 0);
+      writeClaudeSettings(root, {});
+      writeClaudeSettings(accountFolder, { hasCompletedClaudeInChromeOnboarding: true });
+      assert.equal((await spawnWithChrome('machine')).status, 400);
+      assert.equal((await spawnWithChrome('Work')).status, 200);
+      writeClaudeSettings(root, { hasCompletedClaudeInChromeOnboarding: false });
+      assert.equal((await spawnWithChrome('Work')).status, 400, 'an unfinished machine login setting replaces the account one at launch');
+      writeClaudeSettings(root, { hasCompletedClaudeInChromeOnboarding: true });
+      writeClaudeSettings(accountFolder, {});
+      assert.equal((await spawnWithChrome('Work')).status, 200, 'an account takes the machine login setting at launch');
+    } finally {
+      fixture.destroyAll();
+    }
+  });
 });
 
 test('push lands only an operator session or its spawned child, and a refusal tells the agent why', async () => {
