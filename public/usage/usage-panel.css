@@ -93,7 +93,8 @@
 
 .usage-limits-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: row dense;
   align-items: start;
   gap: 16px;
 }
@@ -149,6 +150,10 @@
   background: var(--bg-card);
 }
 
+.usage-limit-card:has(.usage-limit-window + .usage-limit-window) {
+  grid-column: 1 / -1;
+}
+
 .usage-limit-card[data-tone="warn"] {
   border-color: color-mix(in oklab, var(--state-waiting) 60%, var(--border));
 }
@@ -194,7 +199,8 @@
 
 .usage-limit-slots {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 20px;
 }
 
@@ -290,15 +296,25 @@
   color: var(--text-muted);
 }
 
-.usage-counter-roll {
-  position: absolute;
-  inset: 0 0 auto;
-  transform: translateY(-13px);
+.usage-counter-wheel {
+  display: block;
+  transition: transform var(--transition-med);
 }
 
-.usage-counter-roll > span {
+.usage-counter-wheel[data-digit="1"] { transform: translateY(-10%); }
+.usage-counter-wheel[data-digit="2"] { transform: translateY(-20%); }
+.usage-counter-wheel[data-digit="3"] { transform: translateY(-30%); }
+.usage-counter-wheel[data-digit="4"] { transform: translateY(-40%); }
+.usage-counter-wheel[data-digit="5"] { transform: translateY(-50%); }
+.usage-counter-wheel[data-digit="6"] { transform: translateY(-60%); }
+.usage-counter-wheel[data-digit="7"] { transform: translateY(-70%); }
+.usage-counter-wheel[data-digit="8"] { transform: translateY(-80%); }
+.usage-counter-wheel[data-digit="9"] { transform: translateY(-90%); }
+
+.usage-counter-wheel > span {
   display: block;
-  height: 38px;
+  height: 36px;
+  line-height: 36px;
 }
 
 .usage-counter[data-scale="small"] {
@@ -310,6 +326,11 @@
   width: 17px;
   height: 24px;
   font: 700 var(--type-title)/22px var(--font-mono);
+}
+
+.usage-counter[data-scale="small"] .usage-counter-wheel > span {
+  height: 22px;
+  line-height: 22px;
 }
 
 .usage-counter[data-scale="small"] .usage-counter-sep {
@@ -608,8 +629,12 @@
 }
 
 @container usage-panel (max-width: 760px) {
-  .usage-limit-slots {
+  .usage-limits-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .usage-limit-slots {
+    grid-auto-flow: row;
   }
 
   .usage-spend-head {

@@ -109,6 +109,15 @@ interface BackendLaneDependencies {
   packSessionFiles: Pick<PackSessionFiles, 'sync'>;
 }
 
+function usageStatePaths() {
+  return {
+    warehousePath: glimmervoidStatePath('usage-warehouse.json'),
+    snapshotPath: glimmervoidStatePath('usage-scan-snapshot.json'),
+    budgetStatePath: glimmervoidStatePath('usage-budget-state.json'),
+    planLimitsPath: glimmervoidStatePath('usage-plan-limits.json'),
+  };
+}
+
 function createBackendLanes(dependencies: BackendLaneDependencies) {
   const {
     packVault,
@@ -400,12 +409,10 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     config,
     sessions: new JoinedSessions([sessions, agentSessions]),
     broadcast: broadcastControl,
-    warehousePath: glimmervoidStatePath('usage-warehouse.json'),
-    snapshotPath: glimmervoidStatePath('usage-scan-snapshot.json'),
+    ...usageStatePaths(),
     appVersion: dependencies.appVersion,
     laneMap: () => laneLedger.laneMap(),
     telemetry,
-    budgetStatePath: glimmervoidStatePath('usage-budget-state.json'),
     onBudgetHold: (phase) => {
       if (phase === 'end') {
         for (const listener of budgetHoldReleaseListeners) listener();

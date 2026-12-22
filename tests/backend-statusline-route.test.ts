@@ -12,8 +12,10 @@ import type { Session } from '../session/sessions.ts';
 import { createAgentIngressApp } from '../server/backend/backend-http.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { closeSocket, dashboardClient, openRecordingSocket, waitForMessage } from './helpers/dashboard-ws.ts';
+import { createUsageWiring } from '../server/usage/usage-wiring.ts';
 import { agentIngressBase, settleBackendShutdown, usageLane } from './helpers/lanes.ts';
 import type { Backend } from './helpers/lanes.ts';
+import { isolateTranscriptHomes } from './helpers/transcript-homes.ts';
 
 const SESSION_ID = 'statusline-session';
 
@@ -34,7 +36,7 @@ function ctx(): StatuslineContext {
   return booted.context;
 }
 
-function payload({ five = 12, seven = 68.4, cost = 1.5 } = {}) {
+function payload({ five = 12, seven = 68.4, cost = 1.5, resetsAt = 1_900_003_600 } = {}) {
   return {
     session_id: 'c1c1c1c1-2222-4333-8444-555555555555',
     transcript_path: 'C:/fixture/transcript.jsonl',
@@ -43,7 +45,7 @@ function payload({ five = 12, seven = 68.4, cost = 1.5 } = {}) {
     cost: { total_cost_usd: cost },
     context_window: { used_percentage: 40 },
     rate_limits: {
-      five_hour: { used_percentage: five, resets_at: 1_900_003_600 },
+      five_hour: { used_percentage: five, resets_at: resetsAt },
       seven_day: { used_percentage: seven, resets_at: 1_900_400_000 },
     },
   };
@@ -56,6 +58,10 @@ function postStatusline(body: unknown, hookToken = ctx().token): Promise<Respons
     body: JSON.stringify(body),
     headers: { 'content-type': 'application/json' },
   });
+}
+
+function limitReadings({ filePath = null, nowFn, broadcast = () => {} }: { filePath?: string | null; nowFn: () => number; broadcast?: (message: Record<string, unknown>) => void }) {
+  return createUsageWiring({ config: {}, planLimitsPath: filePath, nowFn, broadcast });
 }
 
 function storedLimits() {
@@ -246,4 +252,98 @@ test('a startup payload (no rate_limits) is accepted and changes no snapshot', a
   const res = await postStatusline({ session_id: 'c1', cost: { total_cost_usd: 0.5 } });
   assert.equal(res.status, 200);
   assert.equal(storedFiveHourPct(), 66);
+});
+
+test('an unchanged reading reaches the page again once a minute, and an idle redraw never refreshes or replaces a newer one', () => {
+  let nowMs = 1_900_000_000_000;
+  const sent: Record<string, unknown>[] = [];
+  const usage = limitReadings({ nowFn: () => nowMs, broadcast: (message) => { if (message.type === 'account-plan-limits') sent.push(message); } });
+  usage.ingestStatusline(payload({ five: 40, cost: 1 }), 'idle-session');
+  nowMs += 30_000;
+  usage.ingestStatusline(payload({ five: 40, cost: 2 }), 'busy-session');
+  assert.equal(sent.length, 1);
+  nowMs += 30_000;
+  usage.ingestStatusline(payload({ five: 40, cost: 3 }), 'busy-session');
+  assert.deepEqual(sent.map((message) => message.ts), [nowMs - 60_000, nowMs]);
+
+  nowMs += 60_000;
+  usage.ingestStatusline(payload({ five: 55, cost: 4 }), 'busy-session');
+  nowMs += 60_000;
+  const { five_hour: _droppedAtReset, ...weeklyOnly } = payload().rate_limits;
+  usage.ingestStatusline(payload({ five: 40, cost: 1 }), 'idle-session');
+  usage.ingestStatusline(payload({ five: 40, cost: 0 }), 'idle-session');
+  assert.equal(usage.getPlanLimitsMessage()?.fiveHour?.pct, 55, 'a /clear sets the cost to 0 and is still a repeat');
+  usage.ingestStatusline({ ...payload({ cost: 0 }), rate_limits: weeklyOnly }, 'idle-session');
+  assert.equal(sent.length, 3);
+
+  const antigravityPost = (remainingFraction: number, agentState: string) => ({ agent_state: agentState, quota: { 'gemini-weekly': { remaining_fraction: remainingFraction, reset_time: '2030-03-20T00:00:00Z' } } });
+  usage.ingestStatusline(antigravityPost(0.8, 'idle'), 'idle-session');
+  usage.ingestStatusline(antigravityPost(0.1, 'working'), 'busy-session');
+  nowMs += 60_000;
+  usage.ingestStatusline(antigravityPost(0.8, 'idle'), 'idle-session');
+  assert.equal(usage.getPlanLimitsMessage('antigravity')?.sevenDay?.pct, 90);
+});
+
+test('limits and their history come back after a restart, and a new window starts its history over', async () => {
+  const filePath = path.join(ctx().tmpDir, 'restart', 'usage-plan-limits.json');
+  let nowMs = 1_900_000_000_000;
+  const beforeRestart = limitReadings({ filePath, nowFn: () => nowMs });
+  beforeRestart.ingestStatusline(payload({ five: 10, cost: 1 }), SESSION_ID);
+  nowMs += 600_000;
+  beforeRestart.ingestStatusline(payload({ five: 20, cost: 2 }), SESSION_ID);
+  await beforeRestart.stop();
+
+  const afterRestart = limitReadings({ filePath, nowFn: () => nowMs });
+  nowMs += 600_000;
+  afterRestart.ingestStatusline(payload({ five: 30, cost: 3 }), SESSION_ID);
+  await afterRestart.stop();
+  assert.deepEqual(afterRestart.getAccountPlanLimitsMessages()[0]?.fiveHour?.history?.map(([, pct]) => pct), [10, 20, 30]);
+
+  nowMs = 1_900_003_700_000;
+  const inNextWindow = limitReadings({ filePath, nowFn: () => nowMs });
+  inNextWindow.ingestStatusline(payload({ five: 2, cost: 4, resetsAt: 1_900_021_600 }), SESSION_ID);
+  await inNextWindow.stop();
+  assert.deepEqual(inNextWindow.getAccountPlanLimitsMessages()[0]?.fiveHour?.history, [[nowMs, 2]]);
+});
+
+test('a reading saved while the clock ran ahead does not block current ones after a restart', async () => {
+  const filePath = path.join(ctx().tmpDir, 'clock', 'usage-plan-limits.json');
+  const clockAhead = limitReadings({ filePath, nowFn: () => 1_900_002_000_000 });
+  clockAhead.ingestStatusline(payload({ five: 10, cost: 1 }), SESSION_ID);
+  await clockAhead.stop();
+  const clockCorrected = limitReadings({ filePath, nowFn: () => 1_900_000_000_000 });
+  await clockCorrected.start();
+  clockCorrected.ingestStatusline(payload({ five: 90, cost: 2 }), SESSION_ID);
+  await clockCorrected.stop();
+  assert.equal(clockCorrected.getPlanLimitsMessage()?.fiveHour?.pct, 90);
+});
+
+test('a Codex account keeps every limit it reported when only one reports after a restart', async (t) => {
+  const poolsFolder = path.join(ctx().tmpDir, 'codex-pools');
+  t.after(isolateTranscriptHomes(poolsFolder));
+  const threadId = '11111111-2222-4333-8444-555555555555';
+  const startedAtMs = Date.now() - 60_000;
+  const rolloutFolder = path.join(process.env.CODEX_HOME ?? poolsFolder, 'sessions', '2026', '12', '21');
+  fs.mkdirSync(rolloutFolder, { recursive: true });
+  const reportLimit = (limitId: string, usedPercent: number, atMs: number) => {
+    const weekly = { used_percent: usedPercent, window_minutes: 10_080, resets_at: Math.floor(startedAtMs / 1000) + 300_000 };
+    const line = { timestamp: new Date(atMs).toISOString(), type: 'event_msg', payload: { type: 'token_count', info: null, rate_limits: { limit_id: limitId, primary: weekly, secondary: null } } };
+    fs.appendFileSync(path.join(rolloutFolder, `rollout-2026-12-21T00-00-00-${threadId}.jsonl`), `${JSON.stringify(line)}\n`);
+  };
+  const startCodexUsage = async (accountInUseSinceMs: number) => {
+    const codexSession = { id: 'codex', agentId: 'codex', hasLivePty: true, resumeSessionId: threadId, accountIdInUse: null, accountInUseSinceMs };
+    const usage = createUsageWiring({ config: {}, planLimitsPath: path.join(poolsFolder, 'usage-plan-limits.json'), sessions: new Map([['codex', codexSession]]) });
+    await usage.start();
+    const reading = usage.getAccountPlanLimitsMessages()[0];
+    assert.ok(reading && 'buckets' in reading && reading.buckets, 'the account reports more than one limit');
+    const pctByLimit = Object.fromEntries(reading.buckets.map((bucket) => [bucket.id, bucket.sevenDay?.pct]));
+    await usage.stop();
+    return pctByLimit;
+  };
+
+  reportLimit('codex', 20, startedAtMs);
+  reportLimit('spark', 95, startedAtMs + 1000);
+  assert.deepEqual(await startCodexUsage(startedAtMs - 1000), { codex: 20, spark: 95 });
+  reportLimit('codex', 21, startedAtMs + 30_000);
+  assert.deepEqual(await startCodexUsage(startedAtMs + 20_000), { codex: 21, spark: 95 });
 });

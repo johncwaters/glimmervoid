@@ -80,6 +80,7 @@ function budgetRowPct(row: UsageBudgetRow | null | undefined) {
 interface PlanWindow {
   pct?: unknown;
   resetsAtMs?: unknown;
+  history?: readonly (readonly [number, number])[];
 }
 
 export interface PlanLimitBucket {
@@ -125,6 +126,10 @@ export function planWindowOf(planLimits: PlanLimits | null | undefined, key: 'fi
   const resetsAtMs = numberOr(window.resetsAtMs, null);
   if (pct === null && resetsAtMs === null) return null;
   return { pct, resetsAtMs };
+}
+
+export function planWindowHistoryOf(planLimits: PlanLimits, key: 'fiveHour' | 'sevenDay'): readonly (readonly [number, number])[] {
+  return planLimits[key]?.history ?? [];
 }
 
 export function planLimitsVendorOf(planLimits: PlanLimits | null | undefined): PlanLimitsVendor {

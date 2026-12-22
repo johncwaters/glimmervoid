@@ -1,5 +1,5 @@
 import { isRecord, numberOr, positiveNumberOr, textOr } from '../../../shared/coerce.ts';
-import type { PlanLimitsVendor } from '../../../shared/contracts/control-messages.ts';
+import type { PlanLimitBucket, PlanLimitWindow, PlanLimitsVendor } from '../../../shared/contracts/plan-limit-readings.ts';
 import type { SessionMeterReading } from '../../../shared/contracts/control/lane-messages.ts';
 
 const PCT_DECIMALS = 1;
@@ -10,17 +10,7 @@ const MAX_RESET_IN_SECONDS = 366 * 86_400;
 const RESET_FALLBACK_QUANTUM_MS = 60_000;
 const MAX_METER_TEXT_CHARS = 128;
 
-export interface RateLimitWindow {
-  pct: number | null;
-  resetsAtMs: number | null;
-}
-
-export interface PlanLimitBucket {
-  id: string;
-  label: string;
-  fiveHour: RateLimitWindow | null;
-  sevenDay: RateLimitWindow | null;
-}
+export type RateLimitWindow = PlanLimitWindow;
 
 export interface RateLimitWindows {
   fiveHour: RateLimitWindow | null;
@@ -112,6 +102,27 @@ function shouldBroadcastPlanLimits(
   return nextSignature !== planLimitsSignature(previous);
 }
 
+export interface PlanLimitPost {
+  rateLimits: RateLimitWindows | null;
+  ts: number;
+  sessionCostUSD: number | null;
+  isAgentIdle: boolean;
+}
+
+function reportedWindowSignatures(rateLimits: RateLimitWindows | null): string[] {
+  if (!rateLimits) return [];
+  return [{ id: '', ...rateLimits }, ...(rateLimits.buckets ?? [])].flatMap(({ id, fiveHour, sevenDay }) => [
+    ...(fiveHour ? [`${id}:fiveHour:${windowSignature(fiveHour)}`] : []),
+    ...(sevenDay ? [`${id}:sevenDay:${windowSignature(sevenDay)}`] : []),
+  ]);
+}
+
+function isIdleRepost(lastPost: PlanLimitPost, post: PlanLimitPost): boolean {
+  const hasCostNotRisen = post.sessionCostUSD !== null && lastPost.sessionCostUSD !== null && post.sessionCostUSD <= lastPost.sessionCostUSD;
+  if (!post.isAgentIdle && !hasCostNotRisen) return false;
+  const lastSignatures = new Set(reportedWindowSignatures(lastPost.rateLimits));
+  return reportedWindowSignatures(post.rateLimits).every((signature) => lastSignatures.has(signature));
+}
 
 const PLAN_LIMITS_SOURCE_BY_VENDOR: Readonly<Record<PlanLimitsVendor, string>> = Object.freeze({
   claude: 'statusline',
@@ -261,5 +272,5 @@ function selectOfficialSessionCost(costMode: string, recordedCostUSD: number | n
   return recordedCostUSD ?? null;
 }
 
-export { normalizeAntigravityQuota, normalizeStatuslinePayload, rateLimitWindow, sessionMeterInputsOf, sessionMeterOf, shouldBroadcastPlanLimits, buildPlanLimitsMessage, buildAccountPlanLimitsMessage, selectOfficialSessionCost };
-export type { PlanLimitsVendor };
+export { normalizeAntigravityQuota, normalizeStatuslinePayload, rateLimitWindow, sessionMeterInputsOf, sessionMeterOf, isIdleRepost, shouldBroadcastPlanLimits, buildPlanLimitsMessage, buildAccountPlanLimitsMessage, selectOfficialSessionCost };
+export type { PlanLimitBucket, PlanLimitsVendor };

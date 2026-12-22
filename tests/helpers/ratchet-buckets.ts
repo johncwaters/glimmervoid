@@ -24,7 +24,7 @@ export const FROZEN_STORE_REASONS: Readonly<Record<string, string>> = {};
 
 export const UNREAD_SOCKET_REASONS: Readonly<Record<string, string>> = {
   'public/action-status.ts': 'sends the type its caller names, one of a closed union, and a frozen panel is one of those callers',
-  'public/app.ts': 'hands the sender to the frozen usage store, which owns the message',
+  'public/app.ts': 'hands the sender to the usage store, which owns the message',
   'public/packs/pack-bridge-host.ts': 'sends the panel action type a pack chose, one of the parsed request enum',
   'public/review/review-store.ts': 'sends one of a closed union of session review types',
   'public/whiteboard/board-store.ts': 'sends one of a closed union of whiteboard types, on the drag and ink path',
@@ -61,6 +61,7 @@ function excludedAreaInFolder(topSegment: string, lowerPath: string): string | n
   if (topSegment === 'session-card' && anyTokenStartsWith(tokens, SESSION_CARD_TERMINAL_PREFIXES)) return 'xterm terminal';
   if (topSegment === 'chat' && anyTokenStartsWith(tokens, CHAT_FEED_PREFIXES)) return 'chat feed';
   if (topSegment === 'doc-editor') return 'doc editor';
+  if (topSegment === 'usage' && anyTokenStartsWith(tokens, ['usagestore'])) return 'usage feed';
   return null;
 }
 

@@ -14,7 +14,7 @@ const VENDOR_BY_AGENT: Readonly<Record<string, PlanLimitsVendor>> = Object.freez
 
 const STATUS_ORDER: readonly AgentAccountRow['status'][] = ['open', 'unknown', 'limited', 'signed-out'];
 
-const ACCOUNTS_NOTE = 'Accounts with room come first, the one whose weekly quota resets soonest on top, because unused quota is lost at its reset. To use one, spawn with its agent and account. unknown means Glimmervoid has read no usage there since it started, so it may well have room. When every account is limited, set a wake for the earliest limitedUntil instead of asking the operator.';
+const ACCOUNTS_NOTE = 'Accounts with room come first, the one whose weekly quota resets soonest on top, because unused quota is lost at its reset. To use one, spawn with its agent and account. unknown means Glimmervoid holds no current usage reading for it, so it may well have room. When every account is limited, set a wake for the earliest limitedUntil instead of asking the operator.';
 
 interface AccountPlanLimits {
   vendor: PlanLimitsVendor;

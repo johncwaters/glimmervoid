@@ -12,12 +12,15 @@ import {
   formatUsd,
   planLimitsBucketsOf,
   planLimitsVendorOf,
+  planWindowHistoryOf,
   planWindowOf,
   usageErrorLine,
 } from './usage-store-core.ts';
 import type { PlanLimits, PlanLimitsVendor, UsageReport } from './usage-store-core.ts';
 import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import type { MeterTone } from '../ui/meter-core.ts';
+import { counterCells, moneyCounterText, usedCounterText } from './counter-core.ts';
+import type { CounterCell } from './counter-core.ts';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -70,6 +73,7 @@ interface LimitWindowView {
   projectedPct: number | null;
   runsOutAtMs: number | null;
   resetsAtMs: number | null;
+  history: readonly (readonly [number, number])[];
   tone: PaceTone;
 }
 
@@ -179,6 +183,7 @@ function buildLimitWindow(
     projectedPct,
     runsOutAtMs,
     resetsAtMs: window.resetsAtMs,
+    history: planWindowHistoryOf(planLimits, key),
     tone: paceToneOf(window.pct, projectedPct),
   };
 }
@@ -199,20 +204,13 @@ interface OrderedLimitCard {
   card: LimitCardModel;
 }
 
-function emptySlotText(key: LimitWindowView['key'], reading: PlanLimits): { emptyText: string; resetText: string } {
-  const window = planWindowOf(reading, key);
-  if (!window || window.pct === null) return { emptyText: 'Not reported yet', resetText: '' };
-  return { emptyText: 'Reset since last report', resetText: '' };
-}
-
 function limitSlotModel(key: LimitWindowView['key'], reading: PlanLimits, now: number): { slot: LimitSlotModel; window: LimitWindowView | null } {
   const window = buildLimitWindow(key, reading, now);
   const label = PACE_WINDOW_SPECS[key].label;
   if (!window) {
-    const { emptyText, resetText } = emptySlotText(key, reading);
     return {
       window: null,
-      slot: { key, label, resetText, usedText: NO_VALUE, counterCells: counterCells('---%', null, false), isOverPace: false, strip: null, emptyText, lineText: '' },
+      slot: { key, label, resetText: '', usedText: NO_VALUE, counterCells: counterCells('---%', null), isOverPace: false, strip: null, emptyText: 'Reset since last report', lineText: '' },
     };
   }
   const resetText = resetClockText(window.resetsAtMs, now);
@@ -223,13 +221,20 @@ function limitSlotModel(key: LimitWindowView['key'], reading: PlanLimits, now: n
       label,
       resetText: resetText ? `resets ${resetText}` : '',
       usedText: formatPercent(window.usedPct),
-      counterCells: counterCells(usedCounterText(window.usedPct), null, false),
+      counterCells: counterCells(usedCounterText(window.usedPct), null),
       isOverPace: window.tone !== 'ok',
       strip: limitStripGeometry(window, LIMIT_STRIP_FRAME, now),
       emptyText: '',
       lineText: projectionLineText(window, now),
     },
   };
+}
+
+function reportedSlotsOf(reading: PlanLimits, now: number): { slot: LimitSlotModel; window: LimitWindowView | null }[] {
+  const reportedKeys = (['fiveHour', 'sevenDay'] as const).filter((key) => typeof planWindowOf(reading, key)?.pct === 'number');
+  const slots = reportedKeys.map((key) => limitSlotModel(key, reading, now));
+  const openSlots = slots.filter(({ window }) => window !== null);
+  return openSlots.length > 0 ? openSlots : slots;
 }
 
 function buildLimitCardFromReading(
@@ -239,11 +244,9 @@ function buildLimitCardFromReading(
   bucket?: { id: string; label: string; isSoleDefault: boolean },
 ): OrderedLimitCard | null {
   const vendor = planLimitsVendorOf(reading);
-  const fiveHour = limitSlotModel('fiveHour', reading, now);
-  const sevenDay = limitSlotModel('sevenDay', reading, now);
-  const hasAnyReading = planWindowOf(reading, 'fiveHour') !== null || planWindowOf(reading, 'sevenDay') !== null;
-  if (!hasAnyReading) return null;
-  const liveWindows = [fiveHour.window, sevenDay.window].filter((window): window is LimitWindowView => window !== null);
+  const reportedSlots = reportedSlotsOf(reading, now);
+  if (reportedSlots.length === 0) return null;
+  const liveWindows = reportedSlots.map(({ window }) => window).filter((window): window is LimitWindowView => window !== null);
   const binding = liveWindows.sort((left, right) => windowPressure(right) - windowPressure(left))[0] ?? null;
   const reportedAtMs = numberOr(reading.ts, null);
   const isStale = reportedAtMs !== null && now - reportedAtMs >= PLAN_LIMIT_STALE_MS;
@@ -267,7 +270,7 @@ function buildLimitCardFromReading(
       tone: binding?.tone ?? 'ok',
       reportedAtMs,
       isStale,
-      slots: [fiveHour.slot, sevenDay.slot],
+      slots: reportedSlots.map(({ slot }) => slot),
     },
   };
 }
@@ -293,7 +296,7 @@ function buildLimitCardsFromReading(reading: PlanLimits, now: number, accounts: 
   return cards;
 }
 
-function limitCards(
+export function limitCards(
   planLimitsByVendor: Readonly<Record<PlanLimitsVendor, PlanLimits | null>>,
   accountPlanLimits: readonly PlanLimits[],
   now: number,
@@ -485,13 +488,21 @@ function outLabelOf(outX: number, box: PlotBox, text: string): StripText {
   return { x: outX - 4, y: box.top + 10, text, anchor: 'end' };
 }
 
+function usedSoFarPath(window: LimitWindowView, { xOf, yOf }: ReturnType<typeof plotScales>, windowStartMs: number, now: number): string {
+  const { lengthMs } = PACE_WINDOW_SPECS[window.key];
+  const recordedPoints = window.history.filter(([atMs]) => atMs > windowStartMs && atMs < now);
+  const points: (readonly [number, number])[] = [[windowStartMs, 0], ...recordedPoints, [now, window.usedPct]];
+  return pathThrough(points.map(([atMs, pct]) => [xOf((atMs - windowStartMs) / lengthMs), yOf(pct)]));
+}
+
 function limitStripGeometry(window: LimitWindowView, frame: StripFrame, now: number): ChartStripGeometry {
   const box: PlotBox = { left: 34, right: frame.width - 14, top: 14, bottom: frame.height - 24 };
-  const { xOf, yOf } = plotScales(box, frame.scaleMaxPct);
+  const scales = plotScales(box, frame.scaleMaxPct);
+  const { xOf, yOf } = scales;
   const lengthMs = PACE_WINDOW_SPECS[window.key].lengthMs;
   const windowStartMs = window.resetsAtMs === null ? null : window.resetsAtMs - lengthMs;
   const majorCount = window.key === 'fiveHour' ? 5 : 7;
-  const majorTicks = Array.from({ length: majorCount - 1 }, (_slot, tickIndex) => ({
+  const majorTicks = Array.from({ length: majorCount }, (_slot, tickIndex) => ({
     x: xOf(tickIndex / majorCount),
     label: majorTickLabel(window.key, windowStartMs, tickIndex),
   }));
@@ -522,7 +533,7 @@ function limitStripGeometry(window: LimitWindowView, frame: StripFrame, now: num
     ],
     dayLabels: majorTicks.map((tick) => ({ x: tick.x + 4, y: box.bottom + 13, text: tick.label, anchor: 'start' as const })),
     limitLine: { x1: box.left, y1: limitY, x2: box.right, y2: limitY },
-    inkPath: penX === null || penY === null ? '' : pathThrough([[box.left, box.bottom], [penX, penY]]),
+    inkPath: windowStartMs === null ? '' : usedSoFarPath(window, scales, windowStartMs, now),
     pacePath: penX === null || penY === null || paceEnd === null ? undefined : pathThrough([[penX, penY], paceEnd]),
     outLine: outX === null ? undefined : { x1: outX, y1: box.top, x2: outX, y2: box.bottom },
     outLabel: outX === null ? undefined : outLabelOf(outX, box, runOutText ? `OUT ${runOutText.toUpperCase()}` : 'OUT'),
@@ -624,37 +635,6 @@ function spendTraceLabel(daily: readonly UsageDailyVendorRow[]): string {
   if (daily.length === 0) return 'Daily spend: no days in this range';
   const dayTexts = daily.map((day) => `${day.day}${day.source === 'history' ? ' (history)' : ''} ${formatUsd(dayTotalCost(day))}`);
   return `Daily spend: ${dayTexts.join(', ')}`;
-}
-
-export interface CounterCell {
-  char: string;
-  isDigit: boolean;
-  isAccent: boolean;
-  rollToChar: string | null;
-}
-
-function counterCells(text: string, accentFromIndex: number | null, rollsLastDigit: boolean): CounterCell[] {
-  const characters = [...text];
-  const lastIndex = characters.length - 1;
-  return characters.map((char, charIndex) => {
-    const isDigit = /^[0-9]$/.test(char);
-    const isRolling = rollsLastDigit && isDigit && charIndex === lastIndex;
-    return {
-      char,
-      isDigit,
-      isAccent: isDigit && accentFromIndex !== null && charIndex >= accentFromIndex,
-      rollToChar: isRolling ? String((Number(char) + 1) % 10) : null,
-    };
-  });
-}
-
-function moneyCounterText(usd: number): string {
-  const shownUsd = Number.isFinite(usd) && usd > 0 ? usd : 0;
-  return `$${shownUsd.toFixed(2).padStart(7, '0')}`;
-}
-
-function usedCounterText(usedPct: number): string {
-  return `${String(Math.min(999, Math.max(0, Math.round(usedPct)))).padStart(3, '0')}%`;
 }
 
 export type BreakdownTab = 'agent' | 'model' | 'project' | 'lane';
@@ -886,7 +866,7 @@ function spendView(report: UsageReport, range: UsageRangeRollup, rangeKey: Usage
     rangeKey,
     rangeOptions: RANGE_OPTIONS,
     totalText: formatUsd(range.costUSD),
-    totalCells: counterCells(totalCounterText, totalCounterText.indexOf('.') + 1, true),
+    totalCells: counterCells(totalCounterText, totalCounterText.indexOf('.') + 1),
     deltaText: spendDeltaText(rangeKey, range.costUSD, range.previousCostUSD),
     trace: spendTraceGeometry(range.daily, SPEND_STRIP_FRAME),
     traceLabel: spendTraceLabel(range.daily),

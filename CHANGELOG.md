@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Usage limits stay current and show how you got there.** A limit's Reported age now updates while the percentage stays the same, an idle session no longer replaces a newer reading with an old one, and limits are still there after a restart. Each chart draws the readings recorded over the window instead of a straight line, labels every hour or day, and its now line and run-out estimate move on between reports. A card shows only the windows the agent reports, so a weekly-only plan has no empty 5-hour box.
+- **Usage counters roll like an odometer.** Every digit turns to its new value and rests whole. Before, digits jumped and the last one sat half turned. Reduced motion stops the roll.
 - Add Session highlights the open choice, wraps long project names and tells you when a search has no matches. On narrow desktops, Focus gives the workspace up to 40 more pixels unless you set a rail width.
 - First setup gives repo names room to wrap and shows the full folder path when repos come from multiple roots.
 - Focus labels failed sessions and sessions that need input. Completed rows are quieter. Alt+J still visits unseen failures, requests for input and unseen finishes, in that order.

@@ -156,6 +156,11 @@ function mergeCodexRateLimitBuckets(
   return { rateLimits, ts: latestTs };
 }
 
+function codexBucketsOf({ fiveHour, sevenDay, buckets }: RateLimitWindows, ts: number): Map<string, CodexRateLimitSnapshot> {
+  if (!buckets) return new Map([[CODEX_PLAN_LIMIT_ID, { rateLimits: { fiveHour, sevenDay }, ts, limitId: CODEX_PLAN_LIMIT_ID }]]);
+  return new Map(buckets.map((bucket) => [bucket.id, { rateLimits: { fiveHour: bucket.fiveHour, sevenDay: bucket.sevenDay }, ts, limitId: bucket.id, limitName: bucket.label }]));
+}
+
 function codexDedupIdentity(entry: DedupIdentityEntry | null | undefined): string | null {
   if (!entry) return null;
   return [
@@ -210,5 +215,5 @@ function deltaFromTotal(totalUsage: CodexTokenUsage | null, previousTotalUsage: 
   };
 }
 
-export { CODEX_PLAN_LIMIT_ID, codexDedupIdentity, createCodexUsageState, mergeCodexRateLimitBuckets, parseCodexRateLimitsLine, parseCodexUsageLine };
+export { CODEX_PLAN_LIMIT_ID, codexBucketsOf, codexDedupIdentity, createCodexUsageState, mergeCodexRateLimitBuckets, parseCodexRateLimitsLine, parseCodexUsageLine };
 export type { CodexRateLimitSnapshot };

@@ -1112,7 +1112,7 @@ const FROZEN_MESSAGE_TYPES: ReadonlySet<string> = new Set(
     .flatMap((variants) => variants.map((variant) => variant.shape.type.value)),
 );
 
-const EXCLUDED_COLLECTIONS: ReadonlySet<string> = new Set(['board-tiles', 'whiteboards']);
+const EXCLUDED_COLLECTIONS: ReadonlySet<string> = new Set(['board-tiles', 'usage', 'whiteboards']);
 
 export function bucketOfMessageType(type: string): RatchetBucket {
   if (FROZEN_MESSAGE_TYPES.has(type)) return 'frozen';

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { UsageBudget, UsageCoverageRow, UsagePricing, UsageReportRanges, UsageScanSummary } from '../usage-report.ts';
 import { AgentAccountId } from '../agent-accounts.ts';
+import { PlanLimitBucket, PlanLimitWindow } from '../plan-limit-readings.ts';
 import { requestId, sessionId, loose, looseCollection, openObject, nullableString, timestamp, optionalTimestamp, optionalError, PlanLimitsVendor } from './control-fields.ts';
 
 export const SessionMeterReading = z.object({
@@ -16,13 +17,6 @@ export type SessionMeterReading = z.infer<typeof SessionMeterReading>;
 export const laneClientVariants = [
   loose('request-usage-report', { requestId, days: z.unknown().optional(), force: z.unknown().optional() }),
 ] as const;
-
-const PlanLimitBucket = z.object({
-  id: z.string(),
-  label: z.string(),
-  fiveHour: z.unknown().nullable(),
-  sevenDay: z.unknown().nullable(),
-});
 
 export const laneServerVariants = [
   looseCollection('usage-sessions', {
@@ -54,16 +48,16 @@ export const laneServerVariants = [
   }),
   looseCollection('plan-limits', {
     ts: timestamp,
-    fiveHour: z.unknown().nullable(),
-    sevenDay: z.unknown().nullable(),
+    fiveHour: PlanLimitWindow.nullable(),
+    sevenDay: PlanLimitWindow.nullable(),
     buckets: z.array(PlanLimitBucket).optional(),
     source: z.string(),
     vendor: PlanLimitsVendor.optional(),
   }),
   looseCollection('account-plan-limits', {
     ts: timestamp,
-    fiveHour: z.unknown().nullable(),
-    sevenDay: z.unknown().nullable(),
+    fiveHour: PlanLimitWindow.nullable(),
+    sevenDay: PlanLimitWindow.nullable(),
     buckets: z.array(PlanLimitBucket).optional(),
     source: z.string(),
     vendor: PlanLimitsVendor,

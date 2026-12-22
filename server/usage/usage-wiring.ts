@@ -8,16 +8,13 @@ import type { BudgetHoldPhase } from '../session/session-budget-pause.ts';
 import { continuationDelayMs, shouldEvaluateDespiteIoFailures } from './core/usage-scan-core.ts';
 import type { PassOutcome } from './core/usage-scan-core.ts';
 import {
-  buildPlanLimitsMessage,
-  buildAccountPlanLimitsMessage,
   normalizeAntigravityQuota,
   normalizeStatuslinePayload,
   selectOfficialSessionCost,
   sessionMeterInputsOf,
-  shouldBroadcastPlanLimits,
 } from './core/usage-statusline-core.ts';
-import type { PlanLimitsVendor, RateLimitWindows, StatuslineSnapshot } from './core/usage-statusline-core.ts';
-import { CODEX_PLAN_LIMIT_ID, mergeCodexRateLimitBuckets } from './core/usage-codex-core.ts';
+import type { PlanLimitsVendor, StatuslineSnapshot } from './core/usage-statusline-core.ts';
+import { CODEX_PLAN_LIMIT_ID, codexBucketsOf, mergeCodexRateLimitBuckets } from './core/usage-codex-core.ts';
 import type { CodexRateLimitSnapshot } from './core/usage-codex-core.ts';
 import { createJsonStateStore } from '../json-file.ts';
 import { createLaneLog } from '../lanes/lane-log.ts';
@@ -27,6 +24,7 @@ import type { SessionMeterReading } from '../../shared/contracts/control/lane-me
 import type { UnsentServerMessageOf } from '../../shared/contracts/index.ts';
 import type { PricingResult } from './usage-pricing.ts';
 import type { Telemetry } from '../telemetry.ts';
+import { createPlanLimitReadings } from './plan-limit-readings.ts';
 import { createUsageScanner } from './usage-scanner.ts';
 import type { UsageScannerApi } from './usage-scanner.ts';
 import { errorMessage } from '../../shared/text.ts';
@@ -70,6 +68,7 @@ interface UsageLaneConfig {
 
 interface WiringConfig {
   usage?: unknown;
+  agentAccounts?: readonly { id: string }[];
   telegram?: { botToken?: string; chatId?: string } | null;
 }
 
@@ -81,11 +80,6 @@ interface WiringSession {
   accountInUseSinceMs?: number | null;
   agentId?: string;
   hasLivePty?: boolean;
-}
-
-interface PlanLimitsSnapshot {
-  rateLimits: RateLimitWindows | null;
-  ts: number;
 }
 
 type SessionsMessage = {
@@ -116,6 +110,7 @@ interface UsageWiringOptions {
   snapshotPath?: string | null;
   appVersion?: string;
   budgetStatePath?: string | null;
+  planLimitsPath?: string | null;
   onBudgetHold?: (phase: BudgetHoldPhase) => string[];
   laneMap?: (() => Map<string, string>) | null;
   telemetry?: Pick<Telemetry, 'captureAiGenerations'> | null;
@@ -186,6 +181,7 @@ function createUsageWiring({
   appVersion = '',
 
   budgetStatePath = null,
+  planLimitsPath = null,
   onBudgetHold = () => [],
 
   laneMap = null,
@@ -221,9 +217,15 @@ function createUsageWiring({
   let ioFailureStreak = 0;
   let ioFailureStreakId = 0;
 
-  const planLimitsByVendor: Record<PlanLimitsVendor, PlanLimitsSnapshot | null> = { claude: null, codex: null, antigravity: null };
+  const planLimitReadings = createPlanLimitReadings({
+    filePath: planLimitsPath,
+    fsPromises,
+    nowFn,
+    broadcast,
+    isKnownAccount: (accountId) => (config.agentAccounts ?? []).some((account) => account.id === accountId),
+    laneLog,
+  });
   const codexAccountBucketsByKey = new Map<string, Map<string, CodexRateLimitSnapshot>>();
-  const accountPlanLimitsByKey = new Map<string, { vendor: PlanLimitsVendor; accountId: string | null; snapshot: PlanLimitsSnapshot }>();
   const officialCostByClaudeId = new Map<string, number>();
   const sessionMeterById = new Map<string, StoredSessionMeter>();
   let budgetEvaluation:
@@ -279,6 +281,7 @@ function createUsageWiring({
       return Promise.resolve();
     }
     startPromise = (async () => {
+      await loadPlanLimits();
       if (budgetStatePath) await loadBudgetState();
       const loadedPricing = await loadPricingSafely();
       pricing = loadedPricing;
@@ -571,29 +574,16 @@ function createUsageWiring({
     rememberSessionMeter(payload, glimmervoidId);
     if (!cfg.enabled) return;
     const nowMs = nowFn();
+    const accountId = sessions.get(glimmervoidId)?.accountIdInUse ?? null;
     const snapshot = normalizeStatuslinePayload(payload, nowMs);
     if (snapshot) {
       rememberOfficialCost(snapshot);
-      if (snapshot.rateLimits) {
-        adoptPlanLimits('claude', snapshot);
-        adoptAccountPlanLimits('claude', sessions.get(glimmervoidId)?.accountIdInUse ?? null, snapshot);
-      }
+      planLimitReadings.adoptPost('claude', glimmervoidId, accountId, { ...snapshot, isAgentIdle: false });
     }
     const antigravityLimits = normalizeAntigravityQuota(payload, nowMs);
     if (!antigravityLimits) return;
-    const antigravitySnapshot: PlanLimitsSnapshot = { rateLimits: antigravityLimits, ts: nowMs };
-    adoptPlanLimits('antigravity', antigravitySnapshot);
-    adoptAccountPlanLimits('antigravity', sessions.get(glimmervoidId)?.accountIdInUse ?? null, antigravitySnapshot);
-  }
-
-  function adoptAccountPlanLimits(vendor: PlanLimitsVendor, accountId: string | null, snapshot: PlanLimitsSnapshot): void {
-    const key = `${vendor}:${accountId ?? ''}`;
-    const previous = accountPlanLimitsByKey.get(key)?.snapshot ?? null;
-    if (previous && snapshot.ts < previous.ts) return;
-    accountPlanLimitsByKey.set(key, { vendor, accountId, snapshot });
-    if (!shouldBroadcastPlanLimits(previous, snapshot)) return;
-    const message = buildAccountPlanLimitsMessage(snapshot, vendor, accountId);
-    if (message) broadcast(message);
+    const isAgentIdle = (payload as { agent_state?: unknown }).agent_state === 'idle';
+    planLimitReadings.adoptPost('antigravity', glimmervoidId, accountId, { rateLimits: antigravityLimits, ts: nowMs, sessionCostUSD: null, isAgentIdle });
   }
 
   function liveCodexSessionOf(agentSessionId: string): WiringSession | null {
@@ -618,35 +608,29 @@ function createUsageWiring({
       bucketsById.set(limitId, snapshot);
       codexAccountBucketsByKey.set(accountKey, bucketsById);
       const merged = mergeCodexRateLimitBuckets(bucketsById);
-      if (merged) adoptAccountPlanLimits('codex', accountId, merged);
+      if (merged) planLimitReadings.adopt({ vendor: 'codex', accountId }, merged);
+    }
+  }
+
+  async function loadPlanLimits(): Promise<void> {
+    await planLimitReadings.load();
+    for (const { vendor, accountId, ...reading } of planLimitReadings.accountMessages()) {
+      if (vendor !== 'codex') continue;
+      codexAccountBucketsByKey.set(`codex:${accountId ?? ''}`, codexBucketsOf(reading, reading.ts ?? 0));
     }
   }
 
   function getAccountPlanLimitsMessages() {
-    if (!cfg.enabled) return [];
-    return [...accountPlanLimitsByKey.values()]
-      .map(({ vendor, accountId, snapshot }) => buildAccountPlanLimitsMessage(snapshot, vendor, accountId))
-      .filter((message) => message !== null);
-  }
-
-  function adoptPlanLimits(vendor: PlanLimitsVendor, snapshot: PlanLimitsSnapshot, { isFreshPoll = false } = {}): void {
-    const previous = planLimitsByVendor[vendor];
-    if (previous && snapshot.ts < previous.ts) return;
-    const changed = isFreshPoll || shouldBroadcastPlanLimits(previous, snapshot);
-    planLimitsByVendor[vendor] = snapshot;
-    if (!changed) return;
-    const message = buildPlanLimitsMessage(snapshot, vendor);
-    if (message) broadcast(message);
+    return cfg.enabled ? planLimitReadings.accountMessages() : [];
   }
 
   function ingestCodexRateLimits(snapshot: CodexRateLimitSnapshot | null): void {
     if (stopped || !cfg.enabled || !snapshot) return;
-    adoptPlanLimits('codex', snapshot);
+    planLimitReadings.adopt({ vendor: 'codex' }, snapshot);
   }
 
   function getPlanLimitsMessage(vendor: PlanLimitsVendor = 'claude') {
-    if (!cfg.enabled) return null;
-    return buildPlanLimitsMessage(planLimitsByVendor[vendor], vendor);
+    return cfg.enabled ? planLimitReadings.vendorMessage(vendor) : null;
   }
 
   function loadBudgetState(): Promise<void> {
@@ -822,6 +806,7 @@ function createUsageWiring({
     clearTimers();
     if (startPromise) await startPromise.catch(() => {});
     await restartQueue.idle();
+    await planLimitReadings.idle();
     scanner = null;
   }
 

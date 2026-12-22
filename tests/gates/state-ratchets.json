@@ -172,11 +172,11 @@
   "subscribeModules": {
     "pending": [],
     "frozen": [
-      "public/radar/radar-store.ts",
-      "public/usage/usage-store.ts"
+      "public/radar/radar-store.ts"
     ],
     "excluded": [
-      "public/trace-store.ts"
+      "public/trace-store.ts",
+      "public/usage/usage-store.ts"
     ]
   },
   "unconvertedMutatingHandlers": {
@@ -206,11 +206,11 @@
     "pending": [],
     "frozen": [
       "radar",
-      "review-state",
-      "usage"
+      "review-state"
     ],
     "excluded": [
       "board-tiles",
+      "usage",
       "whiteboards"
     ]
   },

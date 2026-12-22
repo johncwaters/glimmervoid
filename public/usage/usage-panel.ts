@@ -18,13 +18,18 @@ import {
   usageSnapshot,
 } from './usage-store.ts';
 import type { UsageChange } from './usage-store.ts';
-import { usagePanelView } from './usage-view-core.ts';
+import { limitCards, usagePanelView } from './usage-view-core.ts';
 import type { BreakdownTab, UsagePanelView, UsageRangeKey } from './usage-view-core.ts';
 import { mountUsagePanelIsland } from './UsagePanel.tsx';
 import type { UsagePanelState } from './UsagePanel.tsx';
 
+const LIMIT_CARDS_REFRESH_MS = 10_000;
+
 let panelHost: HTMLElement | null = null;
+let limitCardsBuiltAtMs = 0;
 let breakdownTab: BreakdownTab = 'agent';
+
+const accounts = { labelOf: (accountId: string) => agentAccountOf(accountId)?.label ?? null, colourOf: accountColourOf };
 
 function currentView(now: number): UsagePanelView {
   const snapshot = usageSnapshot();
@@ -36,7 +41,7 @@ function currentView(now: number): UsagePanelView {
     rangeKey: snapshot.rangeValue,
     breakdownTab,
     meterOf: sessionMeterOf,
-    accounts: { labelOf: (accountId) => agentAccountOf(accountId)?.label ?? null, colourOf: accountColourOf },
+    accounts,
   }, now);
 }
 
@@ -56,6 +61,17 @@ function showCurrentView(): void {
   const now = clock.nowMs();
   state.nowMs.update(now);
   state.view.update(currentView(now));
+  limitCardsBuiltAtMs = now;
+}
+
+function advanceClock(): void {
+  if (!isPanelShown()) return;
+  const now = clock.nowMs();
+  state.nowMs.update(now);
+  if (now - limitCardsBuiltAtMs < LIMIT_CARDS_REFRESH_MS) return;
+  limitCardsBuiltAtMs = now;
+  const { planLimitsByVendor, accountPlanLimits } = usageSnapshot();
+  state.view.update({ ...state.view.peek(), limitCards: limitCards(planLimitsByVendor, accountPlanLimits, now, accounts) });
 }
 
 function applyUsageChange(change: UsageChange): void {
@@ -90,10 +106,7 @@ function mountUsageView(parent: HTMLElement): void {
   onAgentAccountsChanged(() => {
     if (isPanelShown()) showCurrentView();
   });
-  onSessionTick(() => {
-    if (!isPanelShown()) return;
-    state.nowMs.update(clock.nowMs());
-  });
+  onSessionTick(advanceClock);
   showCurrentView();
   mountUsagePanelIsland(parent, state, { refreshReport, selectRange, selectBreakdown, openSession: openUsageSession });
 }

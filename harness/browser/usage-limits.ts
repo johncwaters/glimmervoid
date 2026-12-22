@@ -9,6 +9,7 @@ const STRIP_NODE = `${CARD} .usage-strip-grid, ${CARD} .usage-strip-axis`;
 const ARRIVAL_TIMEOUT_MS = 10_000;
 const HOUR_MS = 60 * 60 * 1000;
 const PUSH_COUNT = 12;
+const CLOCK_ADVANCE_TIMEOUT_MS = 30_000;
 
 interface LimitReading {
   vendor: 'claude' | 'codex';
@@ -44,6 +45,43 @@ function countMarkedStripNodes(page: Page): Promise<number> {
   return page.evaluate((selector) => [...document.querySelectorAll(selector)].filter((node) => node.hasAttribute('data-harness-mark')).length, STRIP_NODE);
 }
 
+async function verifyCountersRestOnWholeDigits(page: Page): Promise<void> {
+  await page.waitForFunction(() => document.querySelectorAll('#view-usage .usage-counter-wheel').length > 0
+    && [...document.querySelectorAll('#view-usage .usage-counter-wheel')].every((wheel) => wheel.getAnimations().length === 0));
+  const misplacedCounters = await page.evaluate(() => [...document.querySelectorAll('#view-usage .usage-limit-card .usage-counter')].filter((counter) => {
+    const shownDigits = [...counter.querySelectorAll('.usage-counter-cell')].map((cell) => {
+      const cellBox = cell.getBoundingClientRect();
+      const middleY = cellBox.top + cellBox.height / 2;
+      const atRest = [...cell.querySelectorAll('.usage-counter-wheel > span')].find((digit) => {
+        const digitBox = digit.getBoundingClientRect();
+        return Math.abs(digitBox.top + digitBox.height / 2 - middleY) < 2;
+      });
+      return atRest?.textContent ?? '?';
+    }).join('');
+    const spokenPercent = /(\d+)% used/.exec(counter.getAttribute('aria-label') ?? '')?.[1];
+    return spokenPercent !== undefined && Number(shownDigits) !== Number(spokenPercent);
+  }).map((counter) => counter.getAttribute('aria-label')));
+  assert.deepEqual(misplacedCounters, [], 'every counter shows the whole digits it speaks');
+}
+
+async function verifyWeeklyOnlyCard(page: Page): Promise<void> {
+  const now = Date.now();
+  const weekly = { pct: 30, resetsAtMs: now + 4 * 24 * HOUR_MS, history: [[now - 48 * HOUR_MS, 4], [now - 24 * HOUR_MS, 22], [now, 30]] };
+  await ingest(page, [{ type: 'account-plan-limits', ts: now, vendor: 'claude', accountId: null, source: 'statusline', fiveHour: null, sevenDay: weekly }]);
+  const card = page.locator(CARD).filter({ hasText: 'Claude Code' });
+  await card.locator('.usage-counter[aria-label="Weekly 30% used"]').waitFor({ timeout: ARRIVAL_TIMEOUT_MS });
+  assert.equal(await card.locator('.usage-limit-window').count(), 1, 'a window the agent does not report takes no space');
+  const inkPath = await card.locator('.usage-strip-ink').getAttribute('d');
+  assert.equal(inkPath?.match(/[ML]/g)?.length, 5, 'the chart runs from the window start through each recorded reading to now');
+}
+
+async function verifyNowLineAdvances(page: Page): Promise<void> {
+  const nowLine = page.locator(`${CARD} .usage-strip-carriage`).first();
+  const startX = await nowLine.getAttribute('x1');
+  await page.waitForFunction(({ selector, before }) => document.querySelector(selector)?.getAttribute('x1') !== before, { selector: `${CARD} .usage-strip-carriage`, before: startX }, { timeout: CLOCK_ADVANCE_TIMEOUT_MS });
+  assert.ok(Number(await nowLine.getAttribute('x1')) > Number(startX), 'the now line moves on with no new reading');
+}
+
 export async function verifyUsageLimitsSteady(page: Page, captureDirectory: string, capturePrefix: string): Promise<string> {
   await showView(page, 'usage');
   const now = Date.now();
@@ -69,5 +107,8 @@ export async function verifyUsageLimitsSteady(page: Page, captureDirectory: stri
   assert.equal(await page.locator(`${CARD} .usage-counter[aria-label="5 hour ${lastFiveHourPct}% used"]`).count(), 1, 'the last pushed reading is the one shown');
   assert.deepEqual(await readCardNames(page), namesBefore, 'cards keep their order when one agent overtakes another');
   assert.deepEqual(await page.evaluate(() => window.harnessLayoutShifts.moves()), [], 'live pushes move nothing on the Usage tab');
+  await verifyCountersRestOnWholeDigits(page);
+  await verifyWeeklyOnlyCard(page);
+  await verifyNowLineAdvances(page);
   return `${markedCount} chart nodes kept through ${PUSH_COUNT} pushes; order ${namesBefore.join(' / ')}`;
 }

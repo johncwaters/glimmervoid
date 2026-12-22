@@ -1,39 +1,9 @@
 [
   {
-    "feature": "usage",
-    "digest": "71ea5fae2e4ea909",
-    "class": "performance",
-    "summary": "the usage scan snapshot held the event loop about 170 ms when restored at boot and about 65 ms each time it was written, pausing every session; it is now validated, priced, indexed and serialized in batches that yield, about 85 ms and 15 ms on the usage snapshot bench"
-  },
-  {
     "feature": "radar",
     "digest": "f0c0b33eba2e1613",
     "class": "removal",
     "summary": "dead code sweep: the radar poller's waitForTrafficRetry option had no caller left once its tests were deleted, so the poller always waits its own retry delay"
-  },
-  {
-    "feature": "usage",
-    "digest": "2133f91ab73a86fe",
-    "class": "removal",
-    "summary": "dead code sweep: usage wiring and scanner options nothing passes any more (createScanner, loadPricingFn, readKimiPlanLimits, scannerDeps, partialContinueMs, byteBudget, maxPages) are gone; each always used its default; the scan snapshot ingest digest is bumped because the scanner source changed, and UsageScannerOptions loses its export now that only the scanner names it"
-  },
-  {
-    "feature": "usage",
-    "digest": "97ee26f2bf5f83ed",
-    "class": "performance",
-    "summary": "a Claude session on an added account reports its log through a linked projects folder the scanner did not recognise, so every reply walked every session log on the machine: 306 full passes of about 690 ms in 1.45 hours on the live server where the timer asks for 17; a nudge now resolves the link and reads only that Claude project's folder, or for Codex, Grok, Kimi and pi only that agent's own logs, nudges no longer rebuild the report to write the warehouse, and the lane ledger save looks entries up in a Map"
-  },
-  {
-    "feature": "usage",
-    "digest": "97ee26f2bf5f83ed",
-    "class": "data-loss",
-    "summary": "dropping entries past the retention window refilled the entry list with one spread call, which overflowed the stack near 190,000 entries after the list was emptied; the files stayed marked as read, so nearly all Claude history was gone until the next rescan; the list is now refilled entry by entry"
-  },
-  {
-    "feature": "usage",
-    "digest": "f9df45e2db8c15f0",
-    "class": "removal",
-    "summary": "the operator asked to keep only Claude Code, Codex and Antigravity CLI built in; the usage scanner, wiring and store drop the Grok, Kimi Code, OpenCode and pi readers, cursors and Kimi plan limit polling"
   },
   {
     "feature": "celebration",
