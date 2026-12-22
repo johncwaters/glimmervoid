@@ -9,6 +9,7 @@ import { parseSettingsSearchHash, settingsSearchHash } from '../settings-link.ts
 import { requestHooksReport } from '../state/collections/hooks.ts';
 import { onSettingsPayloadChanged, settingsPayloadSnapshot } from '../state/collections/settings.ts';
 import { getCameraId, getSoundId, isCameraGesturesEnabled, isCameraViewEnabled, onCameraGesturesEnabledChange, onCameraViewEnabledChange } from '../ui-prefs.ts';
+import { requestUsageReport } from '../usage/usage-store.ts';
 import type { ViewRefreshReason } from '../view-registry-core.ts';
 import type { SettingsSection, SettingsSetting } from '#shared/settings/registry.ts';
 import { BROWSER_CAMERA } from '#shared/settings/browser-sections.ts';
@@ -32,6 +33,7 @@ import {
 } from './settings-panel-core.ts';
 import type { SettingsPanelState } from './settings-panel-core.ts';
 import {
+  FEATURES_PAGE_ID,
   HOOKS_PAGE_ID,
   availableSettingsSections,
   currentPanelState,
@@ -48,6 +50,7 @@ import {
   setSettingsPayload,
   settingById,
   settingsPayload,
+  storedValue,
   storedValues,
   viewMap,
 } from './settings-panel-state.ts';
@@ -166,6 +169,7 @@ export function selectSection(
   if (isAlertSoundPage(transition.page)) reloadCustomSounds();
   if (transition.page.id === BROWSER_CAMERA.id) void loadCameras();
   if (transition.page.id === UPDATES_SECTION_ID) checkUpdatesIfStale(settingsPayload.checkForUpdates);
+  if (openPhoneSection) requestShownUsageReport();
   if (updateHash) replaceSettingsHash(transition.page.id, settingId);
   if (settingId) flashSetting(settingId);
   if (focusContent) content?.querySelector<HTMLElement>('h1')?.focus();
@@ -386,6 +390,14 @@ export function showMountedSettingsPanel(root: HTMLElement) {
   activatePendingSection();
 }
 
+function requestShownUsageReport() {
+  const usageSetting = settingById('usage-enabled');
+  if (!usageSetting || storedValue(usageSetting) !== true) return;
+  if (selectedPage().id !== FEATURES_PAGE_ID && !selectedPage().settings.includes(usageSetting)) return;
+  requestUsageReport();
+}
+
 export function refreshSettingsView(reason: ViewRefreshReason) {
+  requestShownUsageReport();
   if (selectedPage().id === HOOKS_PAGE_ID) requestHooksReport({ force: reason !== 'shown' });
 }

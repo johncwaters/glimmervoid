@@ -20,6 +20,7 @@ import { shortcutGroupsFor } from '../shortcuts-core.ts';
 import { StatusLegend } from '../StatusLegend.tsx';
 import { Disclosure } from '../ui/Disclosure.tsx';
 import { KeyChord, Keycap } from '../ui/Keycap.tsx';
+import { PageHeader } from '../ui/PageHeader.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { Tag } from '../ui/Tag.tsx';
@@ -255,22 +256,20 @@ function SettingsFileOnly(props: { pageId: string; panelState: PanelStateAccesso
 }
 
 function SettingsPageHeader(props: { page: SettingsSection }): JSX.Element {
-  const pageScope = pageScopeOf(props.page.settings);
   const isExperimental = isExperimentalSection(props.page);
   return (
-    <header class="settings-view-section-header">
-      <div class="settings-view-section-title-row">
-        <h1 class="settings-view-section-title" tabindex="-1" ref={(title) => title.addEventListener('click', () => replaceSettingsHash(props.page.id))}>
-          {props.page.title}
-          <Show when={isExperimental}>{' '}<ExperimentalTag /></Show>
-        </h1>
-        <Show when={pageScope}>{(scope) => <Tag text={SCOPE_LABELS[scope()]} tone="neutral" />}</Show>
-      </div>
-      <p class="settings-view-section-description">{props.page.description}</p>
+    <>
+      <PageHeader
+        title={props.page.title}
+        titleRef={(title) => title.addEventListener('click', () => replaceSettingsHash(props.page.id))}
+        badge={isExperimental ? <ExperimentalTag /> : undefined}
+        description={props.page.description}
+        actions={<Tag text={SCOPE_LABELS[pageScopeOf(props.page)]} tone="neutral" />}
+      />
       <Show when={isExperimental}>
         <p class="settings-view-warning settings-view-experimental-caution">Experimental: this may change or break between releases.</p>
       </Show>
-    </header>
+    </>
   );
 }
 

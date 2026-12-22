@@ -88,10 +88,10 @@ export interface SettingsRowChip {
   text: string;
 }
 
-export function pageScopeOf(settings: readonly SettingsSetting[]): SettingsScope | null {
+export function pageScopeOf(page: Pick<SettingsSection, 'level' | 'settings'>): SettingsScope {
   const countByScope = new Map<SettingsScope, number>();
-  for (const setting of settings) countByScope.set(setting.scope, (countByScope.get(setting.scope) ?? 0) + 1);
-  let commonestScope: SettingsScope | null = null;
+  for (const setting of page.settings) countByScope.set(setting.scope, (countByScope.get(setting.scope) ?? 0) + 1);
+  let commonestScope: SettingsScope = page.level === 'browser' ? 'browser' : 'machine';
   let commonestCount = 0;
   for (const [scope, count] of countByScope) {
     if (count <= commonestCount) continue;
@@ -557,7 +557,7 @@ export function rowDisplayOf(
 ): RowDisplay {
   const isReadout = setting.control === 'readonly';
   const canReset = !isReadout && !secretEnvironmentSource(setting, payload) && !isAtDefault(setting, storedSettingValue);
-  const pageScope = pageScopeOf(section.settings);
+  const pageScope = pageScopeOf(section);
   return {
     isReadout,
     showExperimentalTag: isExperimentalSettingFlag && !isExperimentalSectionFlag,

@@ -541,7 +541,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
   let claudeDirs: string[] = [];
   let dirs: string[] = [];
   let lastFileCount = 0;
-  let lastScanMs: number | null = null;
+  let lastScanAtMs: number | null = null;
   let lastPartial = false;
   let lastOutcome: PassOutcome | null = null;
   let lastIoFailures = 0;
@@ -1154,7 +1154,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
         dirs: dirs.slice(),
         files: lastFileCount,
         entries: entries.length,
-        lastScanMs,
+        lastScanAtMs,
         partial: lastPartial,
         outcome: lastOutcome,
         ioFailures: lastIoFailures,
@@ -1205,7 +1205,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
   }
 
   function stats() {
-    return { dirs: dirs.slice(), files: lastFileCount, entries: entries.length, lastScanMs, lastOutcome, isHistoryCaughtUp, resolutionError };
+    return { dirs: dirs.slice(), files: lastFileCount, entries: entries.length, lastScanAtMs, lastOutcome, isHistoryCaughtUp, resolutionError };
   }
 
   function vendorCounts(): Record<string, number> {
@@ -1295,7 +1295,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
 
     if (didRollBackAnyFile) rebuildMissingModels();
     pruneStoredEntries();
-    lastScanMs = nowFn();
+    lastScanAtMs = nowFn();
     lastPartial = partial;
     const outcome = passOutcome({ byteLimited: partial, ioFailures });
     lastOutcome = outcome;

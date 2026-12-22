@@ -202,7 +202,7 @@ async function verifyCatalogKeepsInputAcrossPacksChange(page: Page): Promise<Pac
       const typedSourceUrl = 'https://github.com/example/half-typed';
       const currentStatus = packsSnapshot();
       const originalStatus = currentStatus ? (JSON.parse(JSON.stringify(currentStatus)) as PacksStatus) : null;
-      const searchSelector = '.packs-header input.packs-search';
+      const searchSelector = '.ui-page-header input.packs-search';
       const sourceUrlSelector = '.packs-sources .settings-view-pack-source-add input';
       const sourcesSelector = 'details.packs-sources';
 

@@ -27,7 +27,6 @@
     --color-state-starting: var(--state-starting);
     --color-state-initializing: var(--state-initializing);
     --font-family-mono: 'CommitMono', 'Cascadia Code', 'Fira Code', 'Consolas', 'Menlo', monospace;
-    --font-family-ui: 'Segoe UI', system-ui, sans-serif;
     --radius: 4px;
     --radius-lg: 5px;
   }
@@ -43,6 +42,7 @@
 @import "./ui/button.css";
 @import "./ui/switch.css";
 @import "./ui/section-heading.css";
+@import "./ui/page-header.css";
 @import "./ui/select.css";
 @import "./ui/tag.css";
 @import "./ui/empty-state.css";

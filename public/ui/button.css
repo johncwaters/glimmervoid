@@ -86,13 +86,6 @@
     --button-height: 32px;
   }
 
-  .ui-button[data-text-case="sentence"] {
-    font-family: var(--font-ui);
-    font-size: var(--type-body);
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
   .ui-button[data-text-case="inline"] {
     letter-spacing: 0;
     text-transform: none;

@@ -3,17 +3,8 @@
 .host-ready {
   display: grid;
   gap: 10px;
-  margin-bottom: 28px;
+  margin-block: 24px;
   font-family: var(--font-mono);
-}
-
-.host-ready-title {
-  margin: 0;
-  color: var(--text-dim);
-  font-size: var(--type-meta);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .host-ready-rows {

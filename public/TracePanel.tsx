@@ -10,6 +10,7 @@ import { CopyButton } from './ui/CopyButton.tsx';
 import { Disclosure } from './ui/Disclosure.tsx';
 import { EmptyState } from './ui/EmptyState.tsx';
 import { mountIsland } from './ui/island.ts';
+import { PageHeader } from './ui/PageHeader.tsx';
 import { Pressable } from './ui/Pressable.tsx';
 import { Select } from './ui/Select.tsx';
 import type { createSyncedSignal } from './ui/store-signal.ts';
@@ -121,10 +122,7 @@ function TraceHeader(props: { state: TracePanelState; actions: TracePanelActions
   const sessionChoices = createMemo(() => view().sessionOptions.map((option) => ({ value: option.id, label: option.label })));
   return (
     <section class="trace-section">
-      <div class="trace-section-head">
-        <h2 class="trace-section-title">Session trace</h2>
-        <span class="trace-section-hint">Bodies load from the local trace file only when requested.</span>
-      </div>
+      <PageHeader title="Session trace" description="Bodies load from the local trace file only when requested." />
       <div class="trace-controls">
         <div class="trace-session-field">
           <span class="trace-session-label" id={SESSION_LABEL_ID}>Session</span>

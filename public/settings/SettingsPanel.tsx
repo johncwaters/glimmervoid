@@ -3,13 +3,13 @@ import { For, Show, createEffect, createMemo, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { SettingsSection } from '#shared/settings/registry.ts';
 import { isExperimentalSection } from '#shared/settings/registry.ts';
-import { markAsNotCredential } from '../dom-helpers.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import { BACK_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { Button } from '../ui/Button.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { Pressable } from '../ui/Pressable.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
+import { TextInput } from '../ui/TextInput.tsx';
 import type { ViewModule } from '../view-registry-core.ts';
 import { SettingsPage } from './SettingsPage.tsx';
 import { ExperimentalTag } from './SettingsRowHeading.tsx';
@@ -60,13 +60,13 @@ function SettingsPanel(): JSX.Element {
   return (
     <div class="settings-view-shell" data-settings-screen={phoneScreen()}>
       <div class="settings-view-sidebar">
-        <input
+        <TextInput
           class="settings-view-search"
           type="search"
           placeholder="Search settings"
-          aria-label="Search settings"
-          ref={(input) => { searchInput = markAsNotCredential(input); }}
-          onInput={(event) => changeSearchQuery(event.currentTarget.value)}
+          label="Search settings"
+          ref={(input) => { searchInput = input; }}
+          onInput={changeSearchQuery}
           onKeyDown={(event) => handleSidebarKeydown(event, true)}
         />
         <Button

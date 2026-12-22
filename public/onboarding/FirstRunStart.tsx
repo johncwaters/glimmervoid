@@ -28,7 +28,7 @@ export function FirstRunStart(props: { state: FirstRunChecklistState; actions: F
           <div class="first-run-step-actions">
             <span class="first-run-step-text">In {repo().name}</span>
             <Show when={props.state.repoChoices.read().length > 1}>
-              <Button variant="quiet" label="Change" size="small" textCase="sentence" onClick={() => props.actions.chooseRepo(null)} />
+              <Button variant="quiet" label="Change" size="small" onClick={() => props.actions.chooseRepo(null)} />
             </Show>
           </div>
           <p class="first-run-step-hint">{workplaceText(repo())}</p>
@@ -43,7 +43,7 @@ export function FirstRunStart(props: { state: FirstRunChecklistState; actions: F
             <For each={FIRST_TASKS}>
               {(task) => (
                 <div class="first-run-task">
-                  <Button variant="secondary" label={task.label} textCase="sentence" disabled={props.state.isStarting.read()} onClick={() => props.actions.startSession(task.prompt)} />
+                  <Button variant="secondary" label={task.label} textCase="inline" disabled={props.state.isStarting.read()} onClick={() => props.actions.startSession(task.prompt)} />
                   <p class="first-run-step-hint">{taskScopeText(task, repo())}</p>
                   <Disclosure summary="Show prompt" marker="chevron" body={() => <p class="first-run-task-prompt">{task.prompt}</p>} />
                 </div>

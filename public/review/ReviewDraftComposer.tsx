@@ -1,6 +1,7 @@
 import { createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { Pressable } from '../ui/Pressable.tsx';
+import { Button } from '../ui/Button.tsx';
+import { TextArea } from '../ui/TextInput.tsx';
 import { composerKeyActionOf } from './review-reader-core.ts';
 import type { ReviewDraftAnchor } from './review-reader-core.ts';
 import { sendReviewRequest } from './review-store.ts';
@@ -55,19 +56,18 @@ export function ReviewDraftComposer(props: {
   return (
     <>
       <p class="review-composer-label">{`Comment on line ${props.anchor()?.line ?? 0} for the agent`}</p>
-      <textarea
+      <TextArea
         ref={(element) => {
           textElement = element;
           props.textRef(element);
         }}
-        class="review-composer-text"
         rows={3}
-        aria-label="Comment for the agent"
+        label="Comment for the agent"
         onKeyDown={onKeyDown}
       />
       <div class="review-thread-actions">
-        <Pressable class="review-composer-cancel" text="Cancel" onClick={() => props.onCancel()} />
-        <Pressable class="review-composer-send" text="Send" disabled={sendPhase() === 'sending'} onClick={send} />
+        <Button variant="secondary" size="small" label="Cancel" onClick={() => props.onCancel()} />
+        <Button variant="primary" size="small" label="Send" disabled={sendPhase() === 'sending'} onClick={send} />
         <span class="review-diff-error">{props.errorText()}</span>
       </div>
     </>

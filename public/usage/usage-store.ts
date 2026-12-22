@@ -1,7 +1,6 @@
 import type { OperatorActionOf, ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import { createAttentionAck } from '../attention-ack-core.ts';
 import { nextRequestId } from '../control-ws.ts';
-import { NOT_CONNECTED_TEXT } from '../updates-view-core.ts';
 import { formatAgo } from '../poll-ago.ts';
 import { getUsageAttentionAck, setUsageAttentionAck } from '../ui-prefs.ts';
 import {
@@ -75,7 +74,7 @@ function setRefreshPending(pending: boolean): void {
   refreshTimer = setTimeout(() => {
     refreshTimer = null;
     isRefreshPending = false;
-    refreshFailureText = `Usage did not answer within ${Math.round(REFRESH_STATUS_TIMEOUT_MS / 1000)} s. Refresh to try again.`;
+    refreshFailureText = 'No answer. Try again.';
     notifySubscribers('refresh-status');
   }, REFRESH_STATUS_TIMEOUT_MS);
 }
@@ -92,7 +91,7 @@ export function usageSnapshot() {
 
 export function usageRefreshStatus(): { text: string; isPending: boolean; hasFailure: boolean } {
   const hasFailure = !isConnected || (!isRefreshPending && refreshFailureText !== null);
-  if (!isConnected) return { text: report ? `${NOT_CONNECTED_TEXT} The figures below are from before the connection dropped.` : NOT_CONNECTED_TEXT, isPending: isRefreshPending, hasFailure };
+  if (!isConnected) return { text: report ? 'Not connected. Old figures.' : 'Not connected.', isPending: isRefreshPending, hasFailure };
   if (isRefreshPending) return { text: 'Refreshing', isPending: true, hasFailure };
   return { text: refreshFailureText ?? '', isPending: false, hasFailure };
 }
@@ -137,7 +136,7 @@ export function requestUsageReport({ force = false }: { force?: boolean } = {}):
   refreshFailureText = null;
   setRefreshPending(true);
   if (sendRequest(msg)) return;
-  refreshFailureText = NOT_CONNECTED_TEXT;
+  refreshFailureText = 'Not connected.';
   setRefreshPending(false);
 }
 
@@ -198,7 +197,7 @@ export function usageStatusLines(): string[] {
   const lines = [pricingSourceLine(pricing, agoText)];
   const error = usageErrorLine(report);
   if (error) lines.push(error);
-  const scan = scanLine(report?.scan);
+  const scan = scanLine(report?.scan, formatAgo(report?.scan?.lastScanAtMs));
   if (scan) lines.push(scan);
   return lines;
 }

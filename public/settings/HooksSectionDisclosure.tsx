@@ -8,8 +8,8 @@ export function HooksSectionDisclosure(props: { title: string; hint: string; chi
       summaryClass="hooks-builtin-summary"
       summary={
         <>
-          <span class="hooks-section-title">{props.title}</span>
-          <span class="hooks-section-hint">{props.hint}</span>
+          <span class="ui-label hooks-builtin-title">{props.title}</span>
+          <span class="hooks-builtin-hint">{props.hint}</span>
         </>
       }
     >

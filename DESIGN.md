@@ -78,7 +78,6 @@ Agent marks take their brand color (Claude clay, Gemini blue) only on the select
 
 **Display Font:** none. The system is mono-forward.
 **Body / UI Font:** CommitMono, bundled as woff2 in `public/fonts/` under the SIL OFL 1.1 (licence in `assets/fonts/`) so every machine renders the same face (Cascadia Code, Fira Code, Consolas, Menlo, monospace remain as fallbacks).
-**Sans fallback:** Segoe UI / system-ui, available via a `--font-ui` token but rarely used; the console speaks in monospace.
 
 **Character:** One programmer's-typeface voice for everything. It reads as an instrument readout, not a document. Because the family is fixed and the size range is narrow, hierarchy is carried by weight, letter-spacing, color, and uppercase, not by large type.
 
@@ -86,7 +85,7 @@ Agent marks take their brand color (Claude clay, Gemini blue) only on the select
 Each role names a `--type-*` size token in `public/style.css`, and Tailwind exposes the same four as `text-meta`, `text-body`, `text-title`, `text-display`; `tests/gates/design-type-scale.test.ts` fails any other size and keeps these sizes equal to the tokens.
 
 - **Display** (700, `--type-display`, 0.1em tracking, uppercase): The GLIMMERVOID wordmark, the loading screen, and the big stat numbers. The only place tracking opens up this wide.
-- **Title** (700, `--type-title`): Page and section titles (settings sections, plan headings, first run, merge celebration). Dialog titles stay at body size.
+- **Title** (700, `--type-title`): Page titles, plan headings, first run and the merge celebration. A section inside a page takes a Section Heading. Dialog titles stay at body size.
 - **Body** (400, `--type-body`, line-height 1.5): Base reading size; the document default.
 - **Meta** (400, `--type-meta`, line-height ~1.55): Descriptions, summaries, secondary metadata. The workhorse of the dense panels, and the floor: CommitMono's 0.54 x-height keeps 12px legible, and 11px on a phone, whose denser screen is held closer.
 - **Label** (700, `--type-meta`, 0.08em tracking, uppercase): Field labels, section eyebrows, state badges. A style of the meta size, not a brand bible scale role; the tracking gate pins it.
@@ -142,6 +141,11 @@ Every action button is `button()` from `public/ui/button.ts`, and a link drawn a
 - **No state in the button:** the label never changes and nothing renders inside it while work runs; disable it and put progress or a new-output dot beside it.
 - **Pressed and shortcut:** a button that toggles or marks the picked choice carries `aria-pressed`, drawn with a lavender fill; a keyboard shortcut shows as a key cap after the label, and a button showing one draws no outline of its own, because an outlined key cap inside an outlined button reads as a button nested in a button. The phone, which has no keyboard, hides the key cap and keeps the button's outline.
 - **Layout belongs to the parent:** `button()` takes no class, so spacing, alignment and placement come from the container.
+
+### Page Header
+Usage, Packs, Trace and every Settings page open with the Solid `PageHeader` from `public/ui/PageHeader.tsx`, so an operator finds the title, its status and its controls in one place on desktop and phone.
+- **Look:** a Title at the start of the row, muted status text beside it that shrinks first, controls at the far end, then a `--type-meta` description and a 1px rule.
+- **Page size:** `--page-padding` and `--page-max-width` set the space around a page; Settings alone keeps a narrower reading column.
 
 ### Section Heading
 A section eyebrow above a list or grid is `sectionHeading()` from `public/ui/section-heading.ts` (look in `public/ui/section-heading.css`).

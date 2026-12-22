@@ -14,6 +14,7 @@ type CommonChoiceProps = {
 type CheckboxProps = CommonChoiceProps & {
   indeterminate?: boolean;
   onChange?: (checked: boolean) => void;
+  ref?: (element: HTMLInputElement) => void;
 };
 
 type RadioProps = CommonChoiceProps & {
@@ -46,6 +47,7 @@ export function Checkbox(props: CheckboxProps): JSX.Element {
         ref={(element) => {
           setInputElement(element);
           if (descriptor().value !== undefined) element.value = descriptor().value ?? '';
+          props.ref?.(element);
         }}
         class={descriptor().inputClassName}
         type={descriptor().type}

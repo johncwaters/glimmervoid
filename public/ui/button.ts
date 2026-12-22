@@ -21,7 +21,7 @@ type BuildButtonOptions = { variant: ButtonVariant | 'outline-icon'; label: stri
 
 type CommonButtonOptions = {
   size?: ButtonSize;
-  textCase?: 'upper' | 'sentence' | 'inline';
+  textCase?: 'upper' | 'inline';
   shape?: ButtonShape;
   action?: string;
   shortcutKey?: string;

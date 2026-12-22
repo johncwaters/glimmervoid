@@ -754,7 +754,7 @@ function createUsageWiring({
         dirs: report.scan.dirs,
         files: report.scan.files,
         entries: report.scan.entries,
-        lastScanMs: report.scan.lastScanMs,
+        lastScanAtMs: report.scan.lastScanAtMs,
         partial: report.scan.partial,
         outcome: report.scan.outcome,
         ioFailures: report.scan.ioFailures,

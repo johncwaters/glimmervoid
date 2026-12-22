@@ -3,17 +3,13 @@
   min-height: 0;
   overflow-y: auto;
   width: 100%;
-  max-width: var(--content-max);
-  margin: 0 auto;
-  padding: clamp(16px, 2.5vw, 36px) clamp(12px, 2vw, 32px) 48px;
+  padding: var(--page-padding);
   font-family: var(--font-mono);
   font-size: var(--type-meta);
   color: var(--text-dim);
 }
 
 html[data-layout="phone"] .view-panel {
-  max-width: var(--phone-panel-max-width, var(--content-max));
-  padding: var(--phone-panel-padding, 14px 12px 24px);
   overflow-x: var(--phone-panel-overflow-x, auto);
   font-size: var(--type-body);
 }

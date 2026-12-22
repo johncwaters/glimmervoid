@@ -7,6 +7,7 @@ import path from 'node:path';
 
 import { SCAN_SNAPSHOT_VERSION, SNAPSHOT_ENTRY_BATCH_SIZE, scanConfigKey } from '../server/usage/core/usage-scan-core.ts';
 import { createUsageScanner } from '../server/usage/usage-scanner.ts';
+import { scanLine } from '../public/usage/usage-store-core.ts';
 import type { UsageScanSnapshotEntry } from '../shared/contracts/usage-scan-snapshot.ts';
 
 const VENDORS = { codex: false, antigravity: false };
@@ -57,6 +58,10 @@ test('a scan snapshot the scanner writes in batches restores to the same entries
   const restored = await reader.runPass({ force: false });
   assert.equal(restored.entries, ENTRY_COUNT);
   assert.deepEqual(reader.sessionTotals(), writer.sessionTotals());
+
+  const { scan } = reader.buildReport();
+  assert.ok(scan.lastScanAtMs !== null && scan.lastScanAtMs >= nowMs, 'the pass records the time it ran, not how long it took');
+  assert.match(scanLine({ ...scan, partial: false }, '5s ago'), /, last pass 5s ago\.$/);
 });
 
 test('dropping an entry past the retention window keeps every other entry of a history too long to spread into one call', async (t) => {

@@ -219,7 +219,7 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
     coverage: [{ vendor: 'claude', files: 1, lastEntryMs: NOW, limitSource: 'statusline', costSource: 'list-price' }],
     budget: null,
     pricing: { source: 'snapshot', fetchedAt: null, missing: [] },
-    scan: { dirs: [], files: 0, entries: 0, lastScanMs: null, partial: false, outcome: 'complete', ioFailures: 0 },
+    scan: { dirs: [], files: 0, entries: 0, lastScanAtMs: null, partial: false, outcome: 'complete', ioFailures: 0 },
     warning: null,
     error: null,
   },

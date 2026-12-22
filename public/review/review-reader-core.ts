@@ -172,9 +172,9 @@ export const DIFF_LAYOUTS: readonly { value: DiffLayout; label: string }[] = [
   { value: 'split', label: 'Split' },
 ];
 
-export const REVIEW_SCOPES: readonly { scope: ReviewScope; label: string }[] = [
-  { scope: 'all', label: 'All changes' },
-  { scope: 'since-last-review', label: 'Changes since your last review' },
+export const REVIEW_SCOPES: readonly { value: ReviewScope; label: string }[] = [
+  { value: 'all', label: 'All changes' },
+  { value: 'since-last-review', label: 'Changes since your last review' },
 ];
 
 const REVIEWER_AGENT_NAMES: Readonly<Record<SessionReviewResult['reviewer']['agent'], string>> = Object.freeze({

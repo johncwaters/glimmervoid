@@ -6,6 +6,7 @@ import type { HookProject, HooksReport } from '../hooks-view-core.ts';
 import { PLUS_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { Button } from '../ui/Button.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
+import { SectionHeading } from '../ui/SectionHeading.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
 import { HookRow } from './HookRow.tsx';
 import { HooksTemplates } from './HooksTemplates.tsx';
@@ -22,10 +23,11 @@ export function HooksList(props: { report: HooksReport | null }): JSX.Element {
   });
   return (
     <section class="hooks-section">
-      <div class="hooks-section-head">
-        <h2 class="hooks-section-title">{YOUR_HOOKS_TITLE}</h2>
-        <Button ref={(element) => { newHookButton = element; }} variant="primary" size="small" label={NEW_HOOK_TITLE} icon={createLineIcon(PLUS_ICON_PATH)} action="new-hook" disabled={hookEditor.read() !== null} onClick={() => openEditor(null)} />
-      </div>
+      <SectionHeading
+        level={2}
+        title={YOUR_HOOKS_TITLE}
+        actions={<Button ref={(element) => { newHookButton = element; }} variant="primary" size="small" label={NEW_HOOK_TITLE} icon={createLineIcon(PLUS_ICON_PATH)} action="new-hook" disabled={hookEditor.read() !== null} onClick={() => openEditor(null)} />}
+      />
       <Show when={showsFilter(hooks())}>
         <TextInput class="hooks-filter" type="search" size="small" value={hooksFilter.read()} placeholder={FILTER_PLACEHOLDER} label={FILTER_PLACEHOLDER} onInput={(value) => hooksFilter.update(value)} />
       </Show>

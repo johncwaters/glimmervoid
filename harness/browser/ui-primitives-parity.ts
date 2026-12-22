@@ -254,8 +254,8 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       },
       {
         name: 'button/primary-shortcut',
-        buildImperative: () => modules.button({ variant: 'primary', label: 'Save', size: 'large', textCase: 'sentence', action: 'save', shortcutKey: 'S' }),
-        renderSolid: () => modules.Button({ variant: 'primary', label: 'Save', size: 'large', textCase: 'sentence', action: 'save', shortcutKey: 'S' }),
+        buildImperative: () => modules.button({ variant: 'primary', label: 'Save', size: 'large', textCase: 'inline', action: 'save', shortcutKey: 'S' }),
+        renderSolid: () => modules.Button({ variant: 'primary', label: 'Save', size: 'large', textCase: 'inline', action: 'save', shortcutKey: 'S' }),
       },
       {
         name: 'button/icon-disabled-hidden',

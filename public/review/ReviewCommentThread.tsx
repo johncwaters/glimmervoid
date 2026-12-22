@@ -2,7 +2,7 @@ import { For, Show, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { clock } from '#shared/clock.ts';
 import type { ReviewComment } from '#shared/contracts/review-state.ts';
-import { Pressable } from '../ui/Pressable.tsx';
+import { Button } from '../ui/Button.tsx';
 import { sendReviewRequest } from './review-store.ts';
 
 export function ReviewCommentThread(props: { sessionId: string; comment: ReviewComment; isOutdated: boolean }): JSX.Element {
@@ -35,7 +35,7 @@ export function ReviewCommentThread(props: { sessionId: string; comment: ReviewC
       </For>
       <Show when={props.comment.status !== 'resolved'}>
         <div class="review-thread-actions">
-          <Pressable class="review-thread-resolve" text="Resolve" disabled={resolveState().phase === 'resolving'} onClick={resolve} />
+          <Button variant="secondary" size="small" label="Resolve" disabled={resolveState().phase === 'resolving'} onClick={resolve} />
           <span class="review-diff-error">{resolveState().error}</span>
         </div>
       </Show>

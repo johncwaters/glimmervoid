@@ -1,11 +1,11 @@
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Meter } from '../ui/Meter.tsx';
+import { SectionHeading } from '../ui/SectionHeading.tsx';
 import { Segmented } from '../ui/Segmented.tsx';
 import { ChartStrip } from './ChartStrip.tsx';
 import { Counter } from './Counter.tsx';
 import { ReceiptTape } from './ReceiptTape.tsx';
-import { UsageSectionHeading } from './UsageSectionHeading.tsx';
 import type { BreakdownTab, SpendView, UsageRangeKey } from './usage-view-core.ts';
 
 type SpendSectionProps = {
@@ -17,7 +17,7 @@ type SpendSectionProps = {
 export function SpendSection(props: SpendSectionProps): JSX.Element {
   return (
     <section class="usage-section">
-      <UsageSectionHeading title="Spend" note="list price estimate, not a bill" />
+      <SectionHeading level={2} title="Spend" hint="list price estimate, not a bill" />
       <div class="usage-spend-head">
         <div class="usage-spend-summary">
           <Segmented label="Spend range" options={props.spend.rangeOptions} value={props.spend.rangeKey} size="small" onChange={(rangeKey) => props.onSelectRange(rangeKey)} />

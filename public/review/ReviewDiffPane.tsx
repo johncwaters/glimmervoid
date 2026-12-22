@@ -3,8 +3,9 @@ import type { JSX } from '@solidjs/web';
 import { openDocEditor } from '../doc-editor/doc-editor.ts';
 import sessionDocOpenAction from '../state/actions/session-doc-open.ts';
 import type { ActionFailure } from '../state/define-action.ts';
+import { Button } from '../ui/Button.tsx';
+import { Checkbox } from '../ui/Checkbox.tsx';
 import { mountIsland } from '../ui/island.ts';
-import { Pressable } from '../ui/Pressable.tsx';
 import { Segmented } from '../ui/Segmented.tsx';
 import type { DiffLineClick, MountedFileDiff } from './diff-view.ts';
 import { mountFileDiff } from './diff-view.ts';
@@ -226,20 +227,19 @@ export function ReviewDiffPane(props: ReviewDiffPaneProps): JSX.Element {
     composerMount = undefined;
   });
 
-  const onToggleViewed = (event: Event & { currentTarget: HTMLInputElement }): void => {
+  const markViewed = (isMarkedViewed: boolean): void => {
     const sessionId = props.sessionId;
     const file = activeFile();
     if (!sessionId || !file) return;
-    const checkbox = event.currentTarget;
     void sendReviewRequest('review-mark-viewed', {
       id: sessionId,
       path: file.path,
       contentHash: file.contentHash,
-      isViewed: checkbox.checked,
+      isViewed: isMarkedViewed,
     }).then((error) => {
       if (!isSameReviewTarget(props.sessionId, activeFile()?.path, sessionId, file.path)) return;
       setDiffNotice(error ? `Could not mark the file: ${error}` : null);
-      if (error) checkbox.checked = isViewed();
+      if (error && viewedCheckboxElement) viewedCheckboxElement.checked = isViewed();
     });
   };
 
@@ -290,21 +290,13 @@ export function ReviewDiffPane(props: ReviewDiffPaneProps): JSX.Element {
                 />
               </Show>
               <Show when={file().status !== 'D' && !file().binary}>
-                <Pressable class="review-edit-file" text="Edit" disabled={docOpenPhase() === 'opening'} onClick={onEditFile} />
+                <Button variant="secondary" size="small" label="Edit" disabled={docOpenPhase() === 'opening'} onClick={onEditFile} />
               </Show>
-              <label class="review-viewed">
-                <input
-                  ref={(element) => { viewedCheckboxElement = element; }}
-                  type="checkbox"
-                  checked={isViewed()}
-                  onChange={onToggleViewed}
-                />
-                Viewed
-              </label>
+              <Checkbox label="Viewed" checked={isViewed()} onChange={markViewed} ref={(element) => { viewedCheckboxElement = element; }} />
             </div>
             <div class="review-update" hidden={!isHolding()}>
               <span class="review-update-text">The agent changed this file since you opened it.</span>
-              <Pressable class="review-show-update" text="Show update" onClick={() => setHeldFile(null)} />
+              <Button variant="secondary" size="small" label="Show update" onClick={() => setHeldFile(null)} />
             </div>
             <p class="review-diff-error" hidden={diffNotice() === null}>{diffNotice() ?? ''}</p>
             <Show

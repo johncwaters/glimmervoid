@@ -65,7 +65,7 @@ export const UsageScanSummary = z.object({
   dirs: z.array(z.string()),
   files: z.number(),
   entries: z.number(),
-  lastScanMs: z.number().nullable(),
+  lastScanAtMs: z.number().nullable(),
   partial: z.boolean(),
   outcome: z.string().nullable(),
   ioFailures: z.number(),

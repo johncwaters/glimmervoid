@@ -109,19 +109,8 @@
 
 .settings-view-search {
   flex-shrink: 0;
+  width: auto;
   margin: 16px 12px 4px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  outline: none;
-  background: var(--bg-surface);
-  color: var(--text-head);
-  font-family: var(--font-mono);
-  font-size: var(--type-meta);
-}
-
-.settings-view-search:focus {
-  border-color: var(--accent);
 }
 
 .settings-view-nav {
@@ -195,25 +184,12 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  padding: 28px clamp(20px, 5vw, 64px) 56px;
+  padding: var(--page-padding);
 }
 
 .settings-view-content > * {
   width: min(100%, 820px);
   margin-inline: auto;
-}
-
-.settings-view-section-header {
-  padding-bottom: 18px;
-  border-bottom: 1px solid var(--border-dim);
-}
-
-.settings-view-section-title {
-  margin: 0;
-  color: var(--text-head);
-  font-family: var(--font-mono);
-  font-size: var(--type-title);
-  font-weight: 700;
 }
 
 .settings-view-section-description,
@@ -261,14 +237,6 @@
 .settings-view-stack {
   display: flex;
   flex-direction: column;
-}
-
-.settings-view-section-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
 }
 
 .settings-view-setting {
@@ -895,7 +863,6 @@
 
 [data-layout="phone"] .settings-view-content {
   flex: 1;
-  padding: 18px 14px 28px;
   overflow-wrap: anywhere;
 }
 

@@ -2,7 +2,9 @@ import { For, Show, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { CHECK_STATUS_WORDS } from '#shared/contracts/verification.ts';
 import { shortSha } from '#shared/git-text.ts';
+import { Button } from '../ui/Button.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
+import { Select } from '../ui/Select.tsx';
 import {
   REVIEW_SCOPES,
   STATUS_NAME_BY_LETTER,
@@ -124,9 +126,10 @@ function ReviewReviewerSection(props: {
     <>
       <div class="review-reviewer-header">
         <p class="review-reader-group">Reviewer</p>
-        <Pressable
-          class="review-run-reviewer"
-          text="Review"
+        <Button
+          variant="secondary"
+          size="small"
+          label="Review"
           disabled={reviewerResult()?.status === 'running'}
           onClick={() => props.onRunReviewer(props.review.sessionId)}
         />
@@ -192,16 +195,9 @@ function ReviewBodyGroups(props: {
         onRunReviewer={props.onRunReviewer}
         onOpenFileByPath={props.onOpenFileByPath}
       />
-      <select
-        class="review-scope"
-        aria-label="Which changes to list"
-        value={props.scope}
-        onChange={(event) => props.onSelectScope(event.currentTarget.value === 'since-last-review' ? 'since-last-review' : 'all')}
-      >
-        <For each={REVIEW_SCOPES}>
-          {(item) => <option value={item.scope} selected={item.scope === props.scope}>{item.label}</option>}
-        </For>
-      </select>
+      <div class="review-scope">
+        <Select size="small" label="Which changes to list" options={REVIEW_SCOPES} value={props.scope} onChange={props.onSelectScope} />
+      </div>
       <Show when={props.review.totals.files > 0}>
         <p class="review-reader-totals">
           <span class="review-stat-files">{`${props.review.totals.files} file${props.review.totals.files === 1 ? '' : 's'}`}</span>
@@ -261,7 +257,7 @@ export function ReviewFileColumn(props: ReviewFileColumnProps): JSX.Element {
             fallback={
               <>
                 <p class="review-diff-error">{review().diffError}</p>
-                <Pressable class="review-reload" text="Reload changes" onClick={() => props.onReload()} />
+                <div class="review-reload"><Button variant="secondary" size="small" label="Reload changes" onClick={() => props.onReload()} /></div>
               </>
             }
           >

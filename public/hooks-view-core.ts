@@ -3,7 +3,6 @@ import { MAX_TIMEOUT_SEC } from '#shared/contracts/hooks.ts';
 import type { AgentHookGroup, AgentNote, InstalledHookRow } from '#shared/contracts/hooks.ts';
 import { NOT_CONNECTED_TEXT } from './updates-view-core.ts';
 
-export const HOOKS_HINT = 'Claude Code hooks injected into every session Glimmervoid spawns.';
 const HOOKS_LOADING_TEXT = 'Loading hooks';
 export const HOOKS_EMPTY_TEXT = 'No hooks yet. A hook runs a command, or calls a URL, when a Claude Code event fires in a Glimmervoid session. Start from one of these, or add your own.';
 export const TEMPLATES_LABEL = 'Start from';

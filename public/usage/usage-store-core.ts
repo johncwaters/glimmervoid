@@ -181,7 +181,7 @@ export function pricingFetchedAtMs(value: unknown): number | null {
   return parsed;
 }
 
-export function scanLine(scan: UsageScanSummary | null | undefined) {
+export function scanLine(scan: UsageScanSummary | null | undefined, lastPassAgoText: string) {
   if (!scan || typeof scan !== 'object') return '';
   const parts: string[] = [];
   if (Array.isArray(scan.dirs)) {
@@ -190,7 +190,7 @@ export function scanLine(scan: UsageScanSummary | null | undefined) {
   }
   if (Number.isFinite(scan.files)) parts.push(`${formatCount(scan.files)} files`);
   if (Number.isFinite(scan.entries)) parts.push(`${formatCount(scan.entries)} entries`);
-  if (Number.isFinite(scan.lastScanMs)) parts.push(`last pass ${formatCount(scan.lastScanMs)}ms`);
+  if (scan.lastScanAtMs !== null) parts.push(`last pass ${lastPassAgoText}`);
   if (parts.length === 0) return '';
   const head = `Scanned ${parts.join(', ')}.`;
   if (scan.partial !== true) return head;

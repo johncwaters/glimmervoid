@@ -10,6 +10,7 @@ import { GithubConnect } from '../secrets/GithubConnect.tsx';
 import { paintStatusIcon } from '../status-icon.ts';
 import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
+import { SectionHeading } from '../ui/SectionHeading.tsx';
 import { mountIsland } from '../ui/island.ts';
 import {
   HOST_READY_READ_TIMEOUT_MS,
@@ -100,7 +101,7 @@ function HostReadyRowsBody(props: HostReadyRowsProps & {
 
   return (
     <>
-      <h2 class="host-ready-title">Ready to commit as you</h2>
+      <SectionHeading level={2} title="Ready to commit as you" />
       <div class="host-ready-rows">
         <For each={rows()} keyed={(row) => row.id}>
           {(view) => {

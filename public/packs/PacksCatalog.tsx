@@ -2,6 +2,7 @@ import { For, Show } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { mountIsland } from '../ui/island.ts';
+import { PageHeader } from '../ui/PageHeader.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
 import { PackPage } from './PackPage.tsx';
 import type { PackPageProps } from './PackPage.tsx';
@@ -30,20 +31,20 @@ function PacksCatalog(props: PacksCatalogProps): JSX.Element {
   return (
     <>
       <div class="packs-list" hidden={props.isPageOpen()}>
-        <div class="packs-header">
-          <h1 class="packs-title">Packs</h1>
-          <span class="packs-section-spacer" />
-          <TextInput
-            type="search"
-            size="small"
-            class="packs-search"
-            placeholder="Search packs"
-            label="Search packs"
-            value={props.searchText()}
-            onInput={(text) => props.onSearchInput(text)}
-          />
-        </div>
-        <p class="packs-note">{PACKS_TRUST_LINE}</p>
+        <PageHeader
+          title="Packs"
+          description={PACKS_TRUST_LINE}
+          actions={
+            <TextInput
+              type="search"
+              class="packs-search"
+              placeholder="Search packs"
+              label="Search packs"
+              value={props.searchText()}
+              onInput={(text) => props.onSearchInput(text)}
+            />
+          }
+        />
         <div class="packs-body">
           <Show when={props.view()} fallback={<p class="packs-empty">{WAITING_FOR_PACKS_TEXT}</p>}>
             {(view) => (

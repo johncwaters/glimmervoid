@@ -70,18 +70,9 @@ html[data-layout="phone"] .hooks-projects { flex-direction: column; gap: 0; }
 .trace-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
-.trace-section-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  border-bottom: 1px solid var(--border-dim);
-  padding-bottom: 4px;
-}
-
-.trace-section-title,
 .trace-leading-title {
   margin: 0;
   font-size: var(--type-meta);
@@ -91,19 +82,9 @@ html[data-layout="phone"] .hooks-projects { flex-direction: column; gap: 0; }
   color: var(--text-dim);
 }
 
-.trace-section-hint {
-  font-size: var(--type-meta);
-  color: var(--text-muted);
-}
-
 .trace-view {
-  --phone-panel-max-width: none;
-  --phone-panel-padding: 12px 10px 24px;
   --phone-panel-overflow-x: hidden;
 }
-html[data-layout="phone"] .trace-section-head { flex-wrap: wrap; gap: 4px 10px; }
-html[data-layout="phone"] .trace-section-title { font-size: var(--type-body); color: var(--text-head); }
-html[data-layout="phone"] .trace-section-hint { flex-basis: 100%; font-size: var(--type-meta); line-height: 1.3; }
 
 .usage-section {
   display: flex;

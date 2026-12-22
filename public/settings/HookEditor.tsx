@@ -5,6 +5,7 @@ import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Checkbox, Radio } from '../ui/Checkbox.tsx';
 import { Field } from '../ui/Field.tsx';
+import { SectionHeading } from '../ui/SectionHeading.tsx';
 import { Select } from '../ui/Select.tsx';
 import { TextArea, TextInput } from '../ui/TextInput.tsx';
 import { HookEditorProjects } from './HookEditorProjects.tsx';
@@ -17,10 +18,7 @@ export function HookEditor(props: { editor: OpenHookEditor }): JSX.Element {
   onSettled(() => placeEditor(section));
   return (
     <section ref={(element) => { section = element; }} class="hooks-section hooks-editor">
-      <div class="hooks-section-head">
-        <h2 class="hooks-section-title">{props.editor.draft.id ? EDIT_HOOK_TITLE : NEW_HOOK_TITLE}</h2>
-        <span class="hooks-section-hint">{EDITOR_HINT}</span>
-      </div>
+      <SectionHeading level={2} title={props.editor.draft.id ? EDIT_HOOK_TITLE : NEW_HOOK_TITLE} hint={EDITOR_HINT} />
       <form class="hooks-form" onKeyDown={editorKeydown} onSubmit={(event) => { event.preventDefault(); void submitEditor(); }}>
         <Show when={!props.editor.draft.id}><HooksTemplates events={props.editor.events} /></Show>
         <Field layout="grid" label="Name"><TextInput value={props.editor.draft.name} placeholder="Lint after edits" onInput={(name) => editDraft({ name })} /></Field>

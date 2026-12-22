@@ -2,13 +2,13 @@ import { For, Show, createProjection } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { mountIsland } from '../ui/island.ts';
+import { SectionHeading } from '../ui/SectionHeading.tsx';
 import type { createSyncedSignal } from '../ui/store-signal.ts';
 import { CoverageTable } from './CoverageTable.tsx';
 import { LimitCard, LimitLegend } from './LimitCard.tsx';
 import { RunningTable } from './RunningTable.tsx';
 import { SpendSection } from './SpendSection.tsx';
 import { UsageHeader } from './UsageHeader.tsx';
-import { UsageSectionHeading } from './UsageSectionHeading.tsx';
 import { NO_LIMITS_TEXT } from './usage-view-core.ts';
 import type { BreakdownTab, UsagePanelView, UsageRangeKey, UsageRefreshStatus } from './usage-view-core.ts';
 
@@ -40,9 +40,8 @@ function UsagePanel(props: { state: UsagePanelState; actions: UsagePanelActions 
     <div class="usage-content">
       <UsageHeader scanTs={view.scanTs} nowMs={nowMs()} refresh={props.state.refresh.read()} onRefresh={props.actions.refreshReport} />
       <Show when={view.unavailableText === null} fallback={<EmptyState title="Usage unavailable" text={view.unavailableText ?? ''} />}>
-        <Show when={view.warning}>{(warning) => <div class="usage-warning">{warning()}</div>}</Show>
         <section class="usage-section">
-          <UsageSectionHeading title="Limits" />
+          <SectionHeading level={2} title="Limits" />
           <LimitLegend />
           <Show when={view.limitCards.length > 0} fallback={<p class="usage-note">{NO_LIMITS_TEXT}</p>}>
             <div class="usage-limits-grid">
@@ -57,16 +56,17 @@ function UsagePanel(props: { state: UsagePanelState; actions: UsagePanelActions 
           <Show when={view.missingLimitsNote}>{(note) => <p class="usage-note">{note()}</p>}</Show>
         </section>
         <section class="usage-section">
-          <UsageSectionHeading title="Running now" note="supervised sessions, last hour first" />
+          <SectionHeading level={2} title="Running now" hint="supervised sessions, last hour first" />
           <RunningTable rows={view.runningRows} onOpenSession={props.actions.openSession} />
         </section>
+        <Show when={view.warning}>{(warning) => <div class="usage-warning">{warning()}</div>}</Show>
         <Show when={view.spend}>
           {(spend) => <SpendSection spend={spend()} onSelectRange={props.actions.selectRange} onSelectBreakdown={props.actions.selectBreakdown} />}
         </Show>
         <Show when={view.coverage}>
           {(coverage) => (
             <section class="usage-section">
-              <UsageSectionHeading title="Coverage" note="what this tab can read" />
+              <SectionHeading level={2} title="Coverage" hint="what this tab can read" />
               <CoverageTable rows={coverage()} nowMs={nowMs()} />
             </section>
           )}
