@@ -66,7 +66,7 @@ interface SessionHandlerGroup extends ControlHandlerGroup {
 function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps): SessionHandlerGroup {
   const { sessions, agentSessions, findSession, liveSessionNames, findConfiguredProject, createProjectSession, replyApplied } = context;
   const {
-    markChildWorktreeDiscard = null,
+    markChildWorktreeDiscard = null, listAllSessions,
     sessionWakes = null,
     config,
     configStore,
@@ -385,7 +385,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
   function addSessionResumeRefusal(msg: AddSessionRequest, agentId: string): AddSessionRefusal | null {
     const resumeSessionId = requestedConversationId(msg.resumeSessionId);
     if (!resumeSessionId) return null;
-    const refusal = conversationResumeRefusal(agentId, resumeSessionId, msg.repos ?? [(msg.path || '').trim()], [...sessions.values(), ...agentSessions.values()]);
+    const refusal = conversationResumeRefusal(agentId, resumeSessionId, msg.repos ?? [(msg.path || '').trim()], listAllSessions());
     return refusal === null ? null : { error: refusal };
   }
 
@@ -866,7 +866,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     if (sess.ephemeral) return 'This session cannot resume a conversation';
     if (conversationId && !RESUME_ID_RE.test(conversationId)) return 'Invalid conversation id';
     if (!conversationId) return null;
-    return conversationHolderRefusal(conversationId, [...sessions.values(), ...agentSessions.values()].filter((other) => other !== sess));
+    return conversationHolderRefusal(conversationId, listAllSessions().filter((other) => other !== sess));
   }
 
   function persistResumeConversation(sessionId: string, conversationId: string | null): void {

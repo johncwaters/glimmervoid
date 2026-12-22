@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import type { GlimmervoidConfig } from '../server/config-store.ts';
+import type { ControlHandlerDeps } from '../server/control-handlers.ts';
 import type { ControlMessageRecord } from '../server/core/control-replay-core.ts';
 import type { Session } from '../session/sessions.ts';
 import { connectControl, controlDeps, createControlServer, testConfigStore } from './helpers/control-harness.ts';
@@ -20,7 +21,12 @@ interface ResumeFrame {
   resumeSessionId?: string | null;
 }
 
-function harness(sessions: Map<string, Session>, config: GlimmervoidConfig, agentSessions = new Map<string, Session>()) {
+function harness(
+  sessions: Map<string, Session>,
+  config: GlimmervoidConfig,
+  agentSessions = new Map<string, Session>(),
+  extraDeps: Partial<ControlHandlerDeps> = {},
+) {
   const broadcasts: ControlMessageRecord[] = [];
   const saveCalls: number[] = [];
   const server = createControlServer(controlDeps(config, {
@@ -28,6 +34,7 @@ function harness(sessions: Map<string, Session>, config: GlimmervoidConfig, agen
     agentSessions,
     configStore: testConfigStore(config, { onSave: () => saveCalls.push(1) }),
     broadcastControl: (message) => { broadcasts.push(message); },
+    ...extraDeps,
   }));
   const connection = connectControl<ResumeFrame>(server);
   connection.sent.length = 0;
@@ -112,7 +119,11 @@ function withAddSessionFolders(run: (folders: { repo: string; claudeConfigDir: s
   }
 }
 
-function addSession(config: GlimmervoidConfig, message: Record<string, unknown>, held: { sessions?: Map<string, Session>; agentSessions?: Map<string, Session> } = {}): AddSessionReply | undefined {
+function addSession(
+  config: GlimmervoidConfig,
+  message: Record<string, unknown>,
+  held: { sessions?: Map<string, Session>; agentSessions?: Map<string, Session>; listAllSessions?: () => Session[] } = {},
+): AddSessionReply | undefined {
   const server = createControlServer(controlDeps(config, { ...held, generateProjectId: () => 'dddddddd-resumed' }));
   const connection = connectControl<AddSessionReply>(server);
   connection.send({ type: 'add-session', requestId: 'a1', name: 'resumed', ...message });
@@ -201,5 +212,37 @@ test('add-session refuses a conversation another live or spawned session holds',
       assert.match(String(reply?.error), /belongs to the session "holder"/);
       assert.equal(cfg.projects.length, 0);
     }
+  });
+});
+
+test('add-session and resume-conversation refuse a conversation held by a lane session', () => {
+  withAddSessionFolders(({ repo, claudeConfigDir }) => {
+    const savedFolder = path.join(claudeConfigDir, 'projects', 'C--saved');
+    fs.mkdirSync(savedFolder);
+    fs.writeFileSync(path.join(savedFolder, `${EARLIER_CONVERSATION}.jsonl`), '', 'utf8');
+    const laneHolder = plainSession('review-lane');
+    laneHolder.setResumeConversation(EARLIER_CONVERSATION);
+    const studioMain = plainSession('main');
+    const resumeConfig: GlimmervoidConfig = { projects: [{ id: 'main', name: 'main', path: repo }] };
+    const resumeHarness = harness(new Map([['main', studioMain]]), resumeConfig, new Map(), {
+      listAllSessions: () => [studioMain, laneHolder],
+    });
+
+    resumeHarness.send({ type: 'resume-conversation', id: 'main', conversationId: EARLIER_CONVERSATION, requestId: 'r-lane' });
+
+    assert.equal(studioMain.resumeSessionId, null);
+    assert.equal('resumeSessionId' in resumeConfig.projects[0], false);
+    const resumeAck = resumeHarness.sent.find((frame) => frame.type === 'resume-conversation-ack');
+    assert.equal(resumeAck?.ok, false);
+    assert.match(String((resumeAck as { error?: string } | undefined)?.error ?? ''), /belongs to the session "review-lane"/);
+
+    const addConfig: GlimmervoidConfig = { projects: [] };
+    const addReply = addSession(addConfig, { path: repo, resumeSessionId: EARLIER_CONVERSATION }, {
+      listAllSessions: () => [laneHolder],
+    });
+
+    assert.equal(addReply?.ok, false);
+    assert.match(String(addReply?.error), /belongs to the session "review-lane"/);
+    assert.equal(addConfig.projects.length, 0);
   });
 });

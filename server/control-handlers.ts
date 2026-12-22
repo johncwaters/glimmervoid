@@ -91,6 +91,7 @@ interface SessionWakesControl {
 interface ControlHandlerDeps {
   sessions: Map<string, Session>;
   agentSessions?: Map<string, Session>;
+  listAllSessions: () => Session[];
   verification?: Pick<VerificationWiring, 'latestRun'> | null;
   sessionReview?: Pick<SessionReviewWiring, 'latest' | 'run'> | null;
   markChildWorktreeDiscard?: ((childId: string) => void) | null;

@@ -36,6 +36,7 @@ interface SnapshotLane {
 }
 
 interface LaneReader {
+  allLiveSessions: () => Session[];
   githubStore: { snapshotMessage: () => GithubPrsFrame };
   starHint: NonNullable<ControlHandlerDeps['starHint']>;
   prFlows: NonNullable<ControlHandlerDeps['prFlows']>;
@@ -119,6 +120,24 @@ interface BackendControlDependencies {
   logger: Pick<Console, 'warn'>;
 }
 
+function attachLaneSnapshotOnConnect(
+  onControlConnection: (handleConnection: ControlConnectionHandler) => void,
+  logger: Pick<Console, 'warn'>,
+  laneName: string,
+  readLane: () => SnapshotLane | null,
+): void {
+  onControlConnection((socket: WebSocket) => {
+    if (socket.readyState !== 1) return;
+    const lane = readLane();
+    if (!lane) return;
+    try {
+      socket.send(JSON.stringify(lane.snapshotMessage()));
+    } catch (sendError) {
+      logger.warn(`[${laneName}] connect-time snapshot send failed: ${errorMessage(sendError)}`);
+    }
+  });
+}
+
 function createBackendControl(dependencies: BackendControlDependencies): { removeExitedSession: (id: string) => void } {
   const {
     onControlConnection,
@@ -137,6 +156,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
   const controlHandlers = registerControlHandlers(onControlConnection, {
     sessions,
     agentSessions: dependencies.agentSessions,
+    listAllSessions: laneAssembly.allLiveSessions,
     markChildWorktreeDiscard: dependencies.markChildWorktreeDiscard,
     sessionWakes: dependencies.sessionWakes,
     githubUserCredential: dependencies.githubUserCredential,
@@ -206,27 +226,11 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     mintPhonePairingLink: dependencies.mintPhonePairingLink,
   });
 
-  const sendLaneSnapshotOnConnect = (
-    laneName: string,
-    readLane: () => SnapshotLane | null,
-  ): void => {
-    onControlConnection((socket: WebSocket) => {
-      if (socket.readyState !== 1) return;
-      const lane = readLane();
-      if (!lane) return;
-      try {
-        socket.send(JSON.stringify(lane.snapshotMessage()));
-      } catch (sendError) {
-        logger.warn(`[${laneName}] connect-time snapshot send failed: ${errorMessage(sendError)}`);
-      }
-    });
-  };
-
-  sendLaneSnapshotOnConnect('session-docs', () => dependencies.sessionDocs);
-  sendLaneSnapshotOnConnect('session-displays', () => dependencies.sessionDisplays ?? null);
-  sendLaneSnapshotOnConnect('secret-requests', () => ({ snapshotMessage: () => ({ type: 'secret-requests-snapshot', requests: dependencies.secrets.requestsSnapshot() }) }));
-  sendLaneSnapshotOnConnect('secret-approvals', () => ({ snapshotMessage: () => dependencies.secrets.approvalsMessage() }));
-  sendLaneSnapshotOnConnect('whiteboards', () => dependencies.whiteboards);
+  attachLaneSnapshotOnConnect(onControlConnection, logger, 'session-docs', () => dependencies.sessionDocs);
+  attachLaneSnapshotOnConnect(onControlConnection, logger, 'session-displays', () => dependencies.sessionDisplays ?? null);
+  attachLaneSnapshotOnConnect(onControlConnection, logger, 'secret-requests', () => ({ snapshotMessage: () => ({ type: 'secret-requests-snapshot', requests: dependencies.secrets.requestsSnapshot() }) }));
+  attachLaneSnapshotOnConnect(onControlConnection, logger, 'secret-approvals', () => ({ snapshotMessage: () => dependencies.secrets.approvalsMessage() }));
+  attachLaneSnapshotOnConnect(onControlConnection, logger, 'whiteboards', () => dependencies.whiteboards);
 
   return { removeExitedSession: controlHandlers.removeExitedSession };
 }

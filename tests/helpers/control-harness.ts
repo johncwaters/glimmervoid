@@ -52,8 +52,10 @@ function testConfigStore(config: GlimmervoidConfig, options: TestConfigStoreOpti
 
 function controlDeps(config: GlimmervoidConfig, overrides: Partial<ControlHandlerDeps> = {}): ControlHandlerDeps {
   const sessions = overrides.sessions ?? new Map();
+  const agentSessions = overrides.agentSessions ?? new Map();
   return {
     sessions,
+    listAllSessions: () => [...sessions.values(), ...agentSessions.values()],
     config,
     configStore: testConfigStore(config),
     generateProjectId: () => 'p-test',

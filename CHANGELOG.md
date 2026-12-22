@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Adding or switching a dashboard session refuses conversations already held by background lane sessions.** Dashboard resume actions (`add-session`, `resume-conversation`, and restart into an earlier conversation) now check the same full live-session list as `spawn --resume`, naming the holding lane session instead of starting a second writer on its transcript.
 - **Spacing, corners, highlights and disabled controls are even on every screen.** Gaps and padding follow one scale, a picked or hovered row has the same tint everywhere, every disabled control fades by the same amount, and the keyboard focus ring is always 2px. The device pairing page and the offline page now use the dashboard's own type sizes, and the offline page's buttons look like the dashboard's.
 - **Usage settings say how long ago the last scan ran.** The line printed a clock time as a count of milliseconds, such as `last pass 1,789,000,000,000ms`. It now reads `last pass 2m ago`.
 - **Usage shows every account.** Limits now has a card for each Claude Code and Codex account in Settings, under the name Settings gives it. An account that no session has used yet says No reading yet, and a signed out one says Not signed in.
