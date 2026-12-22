@@ -923,6 +923,7 @@ The `pack.json` of [`examples/packs/pr-radar/`](../examples/packs/pr-radar/). Th
 
 The other examples, by the sections they use:
 
+- [`automations`](../examples/packs/automations/): `requires`, `launchers`, `settings`, `jobs`
 - [`executor`](../examples/packs/executor/): `requires`, `mcp`
 - [`night-shift`](../examples/packs/night-shift/): `ui`
 - [`plan-usage`](../examples/packs/plan-usage/): `ui`
