@@ -11,6 +11,12 @@ import { createPackJobRunner } from '../server/packs/pack-command.ts';
 import { PACKS_DIR_NAME, packLauncherRunsPath, packsStatePath } from '../server/packs/pack-files.ts';
 import { createPackStore } from '../server/packs/pack-store.ts';
 import { packWarnings } from '../shared/pack-approval.ts';
+import type { GlimmervoidConfig } from '../server/config-store.ts';
+import type { Session } from '../session/sessions.ts';
+import type { SecretRequestCard } from '../shared/contracts/secrets.ts';
+import { KILLABLE_STATES } from '../shared/states.ts';
+import { controlDeps, createControlServer } from './helpers/control-harness.ts';
+import { plainSession } from './helpers/fake-session.ts';
 import { waitFor } from './helpers/wait-for.ts';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -44,11 +50,10 @@ async function automationPack(context: TestContext, launchers: (projectDir: stri
     homeDir, packInUse: (packName) => packStore.packInUse(packName), log, saveOutput: async () => ({ ok: true }),
     commandSettings: async () => ({ env: { ...settingsEnv }, missingKeys: [], secretValues: [], unreadable: null }),
   });
-  const bootLaunchers = async () => {
+  const bootLaunchers = async (isSessionLive = (sessionId: string) => started.some((session) => session.id === sessionId) && !endedSessionIds.has(sessionId)) => {
     const packLaunchers = createPackLaunchers({
       packStore, projectPaths: () => [projectDir], originUrl: async () => null, operatorSaneYolo: () => true, onResolved: () => {}, log,
-      runsPath: packLauncherRunsPath(homeDir), liveSessionNames: () => [], maxScheduledSessions: () => 3, timezone: () => 'UTC', now: () => nowMs,
-      isSessionLive: (sessionId) => started.some((session) => session.id === sessionId) && !endedSessionIds.has(sessionId),
+      runsPath: packLauncherRunsPath(homeDir), liveSessionNames: () => [], maxScheduledSessions: () => 3, timezone: () => 'UTC', now: () => nowMs, isSessionLive,
       runJob: (scheduled) => {
         const run = packJobs.runJob(scheduled);
         jobRun = run;
@@ -180,6 +185,80 @@ test('events whose record cannot be saved start no session, so a restart never s
   fs.rmdirSync(pack.runsPath);
   await pack.pollWith(eventsOf('v1', 'v2'));
   await waitFor(() => pack.started.length === 1);
+});
+
+test('a scheduled run replaces its last session once that finished, and leaves it alone while it works, waits for an answer or a secret, has a wake pending, was just used, holds unsaved work or cannot be replaced', async (context) => {
+  const pack = await automationPack(context, (projectDir) => [{ id: 'triage', label: 'Triage', project: projectDir, agent: 'codex', prompt: 'Triage new issues.', schedule: '0 * * * *' }]);
+  assert.deepEqual(await pack.packStore.approve(pack.packRow().fingerprint ?? ''), { ok: true });
+  const sessions = new Map<string, Session>();
+  const config: GlimmervoidConfig = { projects: [] };
+  const packLaunchers = await pack.bootLaunchers((sessionId) => KILLABLE_STATES.includes(sessions.get(sessionId)?.state ?? 'DORMANT'));
+  let addedCount = 0;
+  let wakingSessionId = '';
+  let secretCards: Record<string, SecretRequestCard> = {};
+  createControlServer(controlDeps(config, {
+    packLaunchers, sessions,
+    secrets: { requestsSnapshot: () => secretCards, decide: async () => null, revoke: async () => null, removeAgeFileName: async () => null, updateAgeFileValue: async () => null },
+    sessionWakes: { pendingWakesBySession: () => (wakingSessionId === '' ? [] : [{ sessionId: wakingSessionId, wakes: [] }]), cancelForOperator: async () => null, scheduleAtLimitReset: async () => null },
+    generateProjectId: () => {
+      addedCount += 1;
+      return `run-${addedCount}`;
+    },
+    applyConfigReload: (fresh) => {
+      const projectIds = new Set(fresh.projects.map((project) => project.id));
+      for (const id of sessions.keys()) if (!projectIds.has(id)) sessions.delete(id);
+      for (const { id = '', name, path: projectPath } of fresh.projects) if (!sessions.has(id)) sessions.set(id, plainSession(id, name, projectPath));
+    },
+  }));
+  const openIds = () => [...sessions.keys()];
+  const runDue = () => pack.pollWith(eventsOf());
+
+  await runDue();
+  assert.deepEqual(openIds(), ['run-1']);
+  const first = sessions.get('run-1');
+  assert.ok(first);
+  for (const event of ['user_start', 'spawn_success', 'first_output', 'new_output'] as const) first.transition(event, event === 'spawn_success' ? { spawnCwdExists: true } : {});
+  await runDue();
+  assert.deepEqual(openIds(), ['run-1'], 'working');
+  first.transition('prompt_detected');
+  await runDue();
+  assert.deepEqual(openIds(), ['run-1'], 'waiting for the operator');
+  first.raiseAttention('agent', 'Which label, bug or feature?');
+  first.transition('task_complete');
+  await runDue();
+  assert.deepEqual(openIds(), ['run-1'], 'its question is unanswered after the turn ended');
+  first._dispatchAttention({ type: 'operator_prompt' });
+  secretCards = { 'run-1': { names: ['API_KEY'], reason: null, phase: 'asking', readingName: null, missingNames: [], rejectedNames: [], from: null, failure: null } };
+  await runDue();
+  assert.deepEqual(openIds(), ['run-1'], 'a secret request is open');
+  secretCards = {};
+  wakingSessionId = 'run-1';
+  await runDue();
+  assert.deepEqual(openIds(), ['run-1'], 'a wake is pending');
+  wakingSessionId = '';
+  first.deliverOperatorText('Look again.');
+  await runDue();
+  assert.deepEqual(openIds(), ['run-1'], 'the operator just used it');
+  first._lastOperatorChatAt = Number.NEGATIVE_INFINITY;
+  const unsavedWork = context.mock.method(first, 'hasUnmergedWork', async () => true);
+  await runDue();
+  assert.deepEqual(openIds(), ['run-1'], 'unsaved work');
+  assert.match(pack.warnings.at(-1) ?? '', /uncommitted changes or commits not merged/);
+  unsavedWork.mock.mockImplementation(async () => {
+    first.noteOperatorInput('h');
+    return false;
+  });
+  await runDue();
+  assert.deepEqual(openIds(), ['run-1'], 'the operator typed during the work check');
+  first._lastOperatorInputAt = Number.NEGATIVE_INFINITY;
+  unsavedWork.mock.restore();
+  const projectDir = config.projects[0]?.path ?? '';
+  fs.renameSync(projectDir, `${projectDir}-moved`);
+  await runDue();
+  assert.deepEqual(openIds(), ['run-1'], 'the new session was refused');
+  fs.renameSync(`${projectDir}-moved`, projectDir);
+  await runDue();
+  assert.deepEqual(openIds(), ['run-2']);
 });
 
 test('a launcher that starts on a job without a schedule, or that also has a schedule, is refused', async (context) => {

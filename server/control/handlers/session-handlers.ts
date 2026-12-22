@@ -33,6 +33,7 @@ import { decidePermissions } from '../../../shared/session-permissions.ts';
 import { resolvePackageBin } from '../../runtime-paths.ts';
 import { conversationHolderRefusal, conversationResumeRefusal } from '../../session/conversation-resume.ts';
 import type { ControlContext, MutatingControlMessage } from '../control-context.ts';
+import { createFinishedRuns } from '../finished-run.ts';
 import { SESSION_GONE_TEXT, isExistingDirectory, missingFolderError, replyTo, sendError } from '../control-context.ts';
 import type { ControlHandlerGroup, ControlHandlerTable, InvalidReplyTable } from '../core/control-dispatch-core.ts';
 import { clock } from '../../../shared/clock.ts';
@@ -51,7 +52,6 @@ type RemovalRefusal = { ok: false; error: string; canDiscardWork?: boolean; kept
 type SessionRemoval = { ok: true } | RemovalRefusal;
 
 const CONVERSATION_HISTORY_GIT_TIMEOUT_MS = 20000;
-
 
 async function runGitForConversationHistory(args: string[], cwd: string): Promise<string> {
   const result = await runGit(args, { cwd, timeoutMs: CONVERSATION_HISTORY_GIT_TIMEOUT_MS, trim: false });
@@ -483,7 +483,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     return null;
   }
 
-  async function removeSession(msg: ClientMessageOf<'remove-session'>): Promise<SessionRemoval> {
+  async function removeSession(msg: ClientMessageOf<'remove-session'>, findLateRefusal: () => string | null = () => null): Promise<SessionRemoval> {
     const sess = findSession(msg);
     if (!sess) return { ok: true };
     const isDiscardingWork = msg.discardWork === true;
@@ -496,6 +496,8 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
       lastRemovalRefusalBySessionId.set(sess.id, refusal.error);
       return refusal;
     }
+    const lateRefusal = findLateRefusal();
+    if (lateRefusal !== null) return { ok: false, error: lateRefusal };
     if (msg.checkOnly === true) return { ok: true };
 
     if (agentSessions.get(sess.id) === sess) {
@@ -716,6 +718,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
       replySessionAction(ws, msg, { id: msg.id, ok: false, error: SESSION_GONE_TEXT });
       return;
     }
+    session.noteOperatorChatSend();
     const isTyped = session.terminalPrompt.answer(msg.promptId, msg.answer);
     replySessionAction(ws, msg, isTyped ? { id: session.id, ok: true } : { id: session.id, ok: false, error: PROMPT_GONE_TEXT }, { id: session.id });
   }
@@ -726,16 +729,13 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
       replySessionAction(ws, msg, { id: msg.id, ok: false, error: SESSION_GONE_TEXT });
       return;
     }
+    session.noteOperatorChatSend();
     const outcome = session.decidePlan(msg.planId, msg.decision, msg.feedback ?? null);
     if (!outcome.ok) {
       replySessionAction(ws, msg, { id: session.id, ok: false, error: `The plan decision was not applied: ${outcome.reason}.` }, { id: session.id });
       return;
     }
-    if (msg.decision === 'terminal') {
-      replySessionAction(ws, msg, { id: session.id, ok: true });
-      return;
-    }
-    const followUp = planDecisionFollowUpText({ agentId: session.agentId, isHeld: outcome.isHeld, decision: msg.decision, feedback: session.planGate?.feedback ?? null });
+    const followUp = msg.decision === 'terminal' ? null : planDecisionFollowUpText({ agentId: session.agentId, isHeld: outcome.isHeld, decision: msg.decision, feedback: session.planGate?.feedback ?? null });
     if (followUp === null) {
       replySessionAction(ws, msg, { id: session.id, ok: true });
       return;
@@ -986,7 +986,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     'secret-source-test': (_msg, requestId, message) => ({ type: 'secret-source-test-result', requestId, ok: false, message, detail: '' }),
   } satisfies InvalidReplyTable;
 
-  packLaunchers?.attachSessionStarter(startSession);
+  packLaunchers?.attachSessionStarter(startSession, createFinishedRuns({ findSession: (id) => sessions.get(id), sessionWakes, secrets, removeSession }));
   return { handlers, invalidReplies, connectFrames: sessionWakeFrames, removeExitedSession };
 }
 

@@ -33,6 +33,7 @@ type AttentionDisposition = "held" | "raised" | "flagged" | "released" | "answer
 interface AttentionLanes {
   question: QuestionLane;
   held: string[];
+  hasUnansweredQuestion: boolean;
   notes: Partial<Record<AttentionNoteOrigin, AttentionNote>>;
 }
 
@@ -60,7 +61,7 @@ interface AttentionEffect {
 const NO_EFFECT: AttentionEffect = Object.freeze({ records: [], askingNote: null, hasNotesChanged: false, refusal: null, isHeld: false });
 
 function createAttentionLanes(): AttentionLanes {
-  return { question: QUESTION_LANES.CLEAR, held: [], notes: {} };
+  return { question: QUESTION_LANES.CLEAR, held: [], hasUnansweredQuestion: false, notes: {} };
 }
 
 function acceptsQuestion(state: SessionState): boolean {
@@ -92,16 +93,17 @@ function raiseNote(lanes: AttentionLanes, origin: AttentionNoteOrigin, note: str
 }
 
 function raiseQuestion(lanes: AttentionLanes, origin: AttentionOrigin, note: string, state: SessionState): { lanes: AttentionLanes; effect: AttentionEffect } {
+  const hasUnansweredQuestion = lanes.hasUnansweredQuestion || origin !== "secret";
   if (!isStartupState(state)) {
     const question = nextQuestionLane(lanes.question, "question") ?? lanes.question;
-    return { lanes: { ...lanes, question }, effect: { ...NO_EFFECT, records: [{ disposition: "raised", origin, note }], askingNote: note } };
+    return { lanes: { ...lanes, question, hasUnansweredQuestion }, effect: { ...NO_EFFECT, records: [{ disposition: "raised", origin, note }], askingNote: note } };
   }
   if (lanes.held.length >= MAX_HELD_QUESTIONS) {
     const refusal = `the session is already holding ${MAX_HELD_QUESTIONS} attention notes; wait until it can accept input`;
     return { lanes, effect: { ...NO_EFFECT, records: [{ disposition: "refused", origin, note }], refusal } };
   }
   const question = nextQuestionLane(lanes.question, "question_early") ?? lanes.question;
-  return { lanes: { ...lanes, question, held: [...lanes.held, note] }, effect: { ...NO_EFFECT, records: [{ disposition: "held", origin, note }], isHeld: true } };
+  return { lanes: { ...lanes, question, hasUnansweredQuestion, held: [...lanes.held, note] }, effect: { ...NO_EFFECT, records: [{ disposition: "held", origin, note }], isHeld: true } };
 }
 
 function observeState(lanes: AttentionLanes, state: SessionState, leftWaiting: boolean): { lanes: AttentionLanes; effect: AttentionEffect } {
@@ -124,7 +126,7 @@ function clearNotes(lanes: AttentionLanes, event: NoteEvent): { lanes: Attention
 function tearDown(lanes: AttentionLanes): { lanes: AttentionLanes; effect: AttentionEffect } {
   const question = nextQuestionLane(lanes.question, "teardown") ?? lanes.question;
   const notesCleared = clearNotes(lanes, "teardown");
-  return { lanes: { question, held: [], notes: notesCleared.lanes.notes }, effect: notesCleared.effect };
+  return { lanes: { question, held: [], hasUnansweredQuestion: false, notes: notesCleared.lanes.notes }, effect: notesCleared.effect };
 }
 
 function reduceAttention(lanes: AttentionLanes, event: AttentionEvent): { lanes: AttentionLanes; effect: AttentionEffect } {
@@ -138,9 +140,9 @@ function reduceAttention(lanes: AttentionLanes, event: AttentionEvent): { lanes:
     case "state":
       return observeState(lanes, event.state, event.leftWaiting);
     case "operator_prompt":
-      return clearNotes(lanes, "operator_prompt");
+      return clearNotes({ ...lanes, hasUnansweredQuestion: false }, "operator_prompt");
     case "dismiss":
-      return clearNotes(lanes, "dismiss");
+      return clearNotes({ ...lanes, hasUnansweredQuestion: false }, "dismiss");
     case "teardown":
       return tearDown(lanes);
   }

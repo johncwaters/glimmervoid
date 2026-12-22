@@ -677,7 +677,7 @@
             "description": "The first prompt the session gets"
           },
           "schedule": {
-            "description": "A cron pattern of five fields in the operator timezone; the launcher starts its session on this schedule and has no button in the Add session picker, skipping a run while its last scheduled session is still live, and catching up runs missed while Glimmervoid was down only with catchUp",
+            "description": "A cron pattern of five fields in the operator timezone; the launcher starts its session on this schedule and has no button in the Add session picker, closing its last session first when that has finished, skipping a run while that session still works, waits or holds unmerged work, and catching up runs missed while Glimmervoid was down only with catchUp",
             "type": "string",
             "maxLength": 100
           },
@@ -686,7 +686,7 @@
             "type": "boolean"
           },
           "startsOnJob": {
-            "description": "The id of a job of this pack that has a schedule, in place of a schedule of its own: the launcher starts one session when that job prints events it has not seen, and puts them after the prompt as untrusted text. The job prints {\"events\":[{\"id\",\"title\",\"url\",\"text\"}]}, at most 200, where url and text may be left out and an id, at most 200 characters, never changes; a longer title than 300 characters or text than 4000 is cut. The first run, and the first after a pack file or a text setting of the job changes, only records what is there. A session gets at most 20 events and the rest wait for the next run, as they do while the last session is still live. Glimmervoid releases after 0.73.4 read it; older ones refuse a launcher that sets it",
+            "description": "The id of a job of this pack that has a schedule, in place of a schedule of its own: the launcher starts one session when that job prints events it has not seen, and puts them after the prompt as untrusted text. The job prints {\"events\":[{\"id\",\"title\",\"url\",\"text\"}]}, at most 200, where url and text may be left out and an id, at most 200 characters, never changes; a longer title than 300 characters or text than 4000 is cut. The first run, and the first after a pack file or a text setting of the job changes, only records what is there. A session gets at most 20 events and the rest wait for the next run, as they do while the last session still works, waits or holds unmerged work. Glimmervoid releases after 0.73.4 read it; older ones refuse a launcher that sets it",
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
           }

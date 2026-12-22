@@ -11,16 +11,18 @@ import { DEFAULT_AGENT_ID } from '../../session/adapters/index.ts';
 import { DEFAULT_TIMER_FNS, unrefTimer } from '../../shared/timer-deps.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../../shared/timer-deps.ts';
 import { DEFAULT_WAKE_LIMITS, nextCronFireAt } from '../core/wake-core.ts';
+import type { FinishedRuns } from '../control/finished-run.ts';
 import { decideScheduledFire, isRepositoryProject, launcherAddSession, missedFireAt, resolveLauncherProject } from './core/launcher-core.ts';
 import { packLaunchers } from './core/pack-core.ts';
 import type { LauncherProjectResolution } from './core/pack-core.ts';
 import type { ProjectOrigin } from './core/launcher-core.ts';
 import type { ScheduledPackEntry, ScheduledPackJob, ScheduledPackLauncher } from './core/pack-core.ts';
 import { createLauncherEvents, eventLauncherKeyOf } from './launcher-events.ts';
-import type { LauncherStart } from './launcher-events.ts';
 import { createLauncherRuns } from './launcher-runs.ts';
 import type { PackJobRun } from './pack-command.ts';
 import type { createPackStore } from './pack-store.ts';
+import { NO_FINISHED_RUNS, createUnattendedStarts } from './unattended-starts.ts';
+import type { SessionStarter } from './unattended-starts.ts';
 
 type PackStore = ReturnType<typeof createPackStore>;
 type LaunchRequest = ReturnType<typeof launcherAddSession>;
@@ -32,15 +34,6 @@ type CliSessionInput = {
   agent?: string;
   skipsPermissionsByDefault: boolean;
 };
-type UnattendedRun = {
-  pack: string;
-  launcher: PackLauncher;
-  lateByMs: number;
-  isStillDue: (approved: PackLauncher) => boolean;
-  promptOf: (prompt: string) => string;
-  saveBeforeStart?: () => Promise<boolean>;
-};
-type SessionStarter = (request: LaunchRequest) => Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>;
 
 const LONGEST_SCHEDULE_TIMER_MS = 24 * 60 * 60 * 1000;
 const RUNS_READ_RETRY_MS = 60 * 1000;
@@ -91,7 +84,6 @@ export function createPackLaunchers({
   const firingKeys = new Set<string>();
   const runningJobKeys = new Set<string>();
   let areRunsLoaded = false;
-  let unattendedStarts: Promise<LauncherStart> = Promise.resolve({ ok: true });
   const runs = createLauncherRuns({
     runsPath, isSessionLive, log,
     scheduledFireKeys: () => {
@@ -102,6 +94,7 @@ export function createPackLaunchers({
       ? launchersOnJob(entry.pack, entry.job.id).map((launcher) => eventLauncherKeyOf(entry.pack, launcher.id, entry.job.id))
       : []))),
   });
+  const unattendedStarts = createUnattendedStarts({ packStore, runs, resolveFresh, budgetHoldReason, isSessionLive, liveSessionNames, maxScheduledSessions, operatorSaneYolo, log });
   const alarmListeners = new Set<() => void>();
   let announcedAlarmsDigest = '[]';
 
@@ -205,58 +198,6 @@ export function createPackLaunchers({
     return packStore.panelInUse(packName, panelId)?.panel.acts.includes('sessions') ?? false;
   }
 
-  function liveScheduledSessionCount(): number {
-    return [...runs.sessionIdByRunKey.values()].filter(isSessionLive).length;
-  }
-
-  function skipReasonOf(decision: Exclude<ReturnType<typeof decideScheduledFire>, 'start'>, resolution: LauncherProjectResolution, lateByMs: number): string {
-    switch (decision) {
-      case 'skip-missed': return `it came due ${Math.round(lateByMs / 60000)} minutes late, as after the host slept, so it is skipped as missed`;
-      case 'skip-unresolved': return resolution.ok ? 'its project matches nothing' : resolution.reason;
-      case 'skip-cap': return `${maxScheduledSessions()} scheduled sessions are already live (packScheduledSessionsMax)`;
-      case 'skip-running': return 'its last session is still open';
-    }
-  }
-
-  async function startUnattendedNow({ pack, launcher, lateByMs, isStillDue, promptOf, saveBeforeStart = async () => true }: UnattendedRun): Promise<LauncherStart> {
-    if (!startSession) return { ok: false, reason: 'Glimmervoid is still starting up', isWaiting: false };
-    const runKey = JSON.stringify([pack, launcher.id]);
-    const previousSessionId = runs.sessionIdByRunKey.get(runKey);
-    const resolution = await resolveFresh(launcher.project);
-    const decision = decideScheduledFire({
-      lateByMs,
-      missedGraceMs: DEFAULT_WAKE_LIMITS.missedGraceMs,
-      isCatchUp: launcher.catchUp === true,
-      isProjectResolved: resolution.ok,
-      isPreviousRunLive: previousSessionId !== undefined && isSessionLive(previousSessionId),
-      liveScheduledCount: liveScheduledSessionCount(),
-      maxScheduledSessions: maxScheduledSessions(),
-    });
-    if (decision !== 'start') return { ok: false, reason: skipReasonOf(decision, resolution, lateByMs), isWaiting: decision === 'skip-running' };
-    if (!resolution.ok) return { ok: false, reason: resolution.reason, isWaiting: false };
-    const approved = packStore.launcherInUse(pack, launcher.id);
-    if (!approved || !isStillDue(approved.launcher)) return { ok: false, reason: 'the pack changed since it came due', isWaiting: false };
-    const holdReason = await budgetHoldReason();
-    if (holdReason !== null) return { ok: false, reason: holdReason, isWaiting: false };
-    const request = launcherAddSession({
-      launcher: { ...approved.launcher, prompt: promptOf(approved.launcher.prompt) }, sessions: approved.sessions,
-      projectPath: resolution.path, sessionNames: liveSessionNames(), operatorSaneYolo: operatorSaneYolo(),
-    });
-    if (!await saveBeforeStart()) return { ok: false, reason: 'its events could not be saved, so a restart would start it again', isWaiting: false };
-    const started = await startSession(request);
-    if (!started.ok) return { ok: false, reason: `it did not start: ${started.error}`, isWaiting: false };
-    runs.sessionIdByRunKey.set(runKey, started.sessionId);
-    await runs.save(runKey);
-    return { ok: true };
-  }
-
-  function startUnattended(run: UnattendedRun): Promise<LauncherStart> {
-    unattendedStarts = unattendedStarts
-      .then(() => startUnattendedNow(run))
-      .catch((error: unknown) => ({ ok: false, reason: errorMessage(error), isWaiting: false }));
-    return unattendedStarts;
-  }
-
   async function fireScheduled(scheduled: ScheduledPackLauncher, zone: string, lateByMs: number): Promise<void> {
     if (!startSession) return;
     if (!await runs.load()) return;
@@ -267,7 +208,7 @@ export function createPackLaunchers({
       log.warn(`[packs] skipped the scheduled run of ${launcher.label} in pack ${pack}: its fire time could not be saved, so a restart would run it again`);
       return;
     }
-    const started = await startUnattended({ pack, launcher, lateByMs, isStillDue: (approved) => approved.schedule === scheduled.schedule, promptOf: (prompt) => prompt });
+    const started = await unattendedStarts.startUnattended({ pack, launcher, lateByMs, isStillDue: (approved) => approved.schedule === scheduled.schedule, promptOf: (prompt) => prompt });
     if (!started.ok && !started.isWaiting) log.warn(`[packs] skipped the scheduled run of ${launcher.label} in pack ${pack}: ${started.reason}`);
   }
 
@@ -279,7 +220,7 @@ export function createPackLaunchers({
   const launcherEvents = createLauncherEvents({
     runs, log,
     launchersOnJob,
-    startLauncher: ({ pack, launcher }, steps) => startUnattended({ pack, launcher, lateByMs: 0, isStillDue: (approved) => approved.startsOnJob === launcher.startsOnJob, ...steps }),
+    startLauncher: ({ pack, launcher }, steps) => unattendedStarts.startUnattended({ pack, launcher, lateByMs: 0, isStillDue: (approved) => approved.startsOnJob === launcher.startsOnJob, ...steps }),
   });
 
   async function fireJob(scheduled: ScheduledPackJob, zone: string, lateByMs: number): Promise<void> {
@@ -292,7 +233,7 @@ export function createPackLaunchers({
     }
     const decision = decideScheduledFire({
       lateByMs, missedGraceMs: DEFAULT_WAKE_LIMITS.missedGraceMs, isCatchUp: scheduled.job.catchUp === true,
-      isProjectResolved: true, isPreviousRunLive: false, liveScheduledCount: 0, maxScheduledSessions: 1,
+      isProjectResolved: true, liveScheduledCount: 0, maxScheduledSessions: 1,
     });
     if (decision === 'skip-missed') log.warn(`[packs] skipped the scheduled run of job ${scheduled.job.label} in pack ${scheduled.pack}: it came due ${Math.round(lateByMs / 60000)} minutes late, as after the host slept, so it is skipped as missed`);
     if (decision !== 'start') return;
@@ -386,8 +327,9 @@ export function createPackLaunchers({
     alarmListeners.add(listener);
   }
 
-  function attachSessionStarter(starter: SessionStarter): void {
+  function attachSessionStarter(starter: SessionStarter, runsToReplace: FinishedRuns = NO_FINISHED_RUNS): void {
     startSession = starter;
+    unattendedStarts.attach({ startSession: starter, finishedRuns: runsToReplace });
     armSchedule();
     settleRunsLoad();
   }

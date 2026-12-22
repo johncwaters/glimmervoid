@@ -83,6 +83,11 @@ function routableSessionOf(session: Session): RoutableSession {
   };
 }
 
+function answerForOperator(session: Session, { askId, question, option }: Extract<InboundRoute, { kind: 'answer' }>): boolean {
+  session.noteOperatorChatSend();
+  return session.answerConversationApproval(askId, { [question]: option });
+}
+
 function createTelegramInbound({ readConfig, liveSessions, replyInChat, onLastingRefusal, logger, fetchUpdates = fetchTelegramUpdates }: TelegramInboundDeps) {
   const stopping = new AbortController();
   let nextOffset: number | null = null;
@@ -118,7 +123,7 @@ function createTelegramInbound({ readConfig, liveSessions, replyInChat, onLastin
     const name = withoutSessionTags(session.name);
     const tag = sessionTagFor(session.id);
     if (route.kind === 'answer') {
-      const isAnswered = session.answerConversationApproval(route.askId, { [route.question]: route.option });
+      const isAnswered = answerForOperator(session, route);
       replyInChat(isAnswered ? `Answered ${name}: ${withoutSessionTags(route.option)} ${tag}` : `${name} is no longer waiting on that question. ${tag}`);
       return;
     }

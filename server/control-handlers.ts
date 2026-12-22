@@ -151,7 +151,7 @@ interface ControlHandlerDeps {
   readTracePage?: ((glimmervoidSessionId: string, request: TracePageRequest) => Promise<TracePage>) | null;
   sessionDocs?: SessionDocsPort | null;
   sessionDisplays?: { close: (sessionId: string, shownAt: number) => void; reopen: (sessionId: string) => boolean } | null;
-  secrets?: Pick<SecretsBroker, 'decide' | 'revoke' | 'removeAgeFileName' | 'updateAgeFileValue'> | null;
+  secrets?: Pick<SecretsBroker, 'requestsSnapshot' | 'decide' | 'revoke' | 'removeAgeFileName' | 'updateAgeFileValue'> | null;
   testSecretSource?: ((lookIn: string) => Promise<SecretSourceTestResult>) | null;
   githubConnection?: ((action: GithubConnectionAction) => Promise<GithubConnection | null>) | null;
   commitSigning?: Pick<CommitSigning, 'act'> | null;

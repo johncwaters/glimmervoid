@@ -29,20 +29,18 @@ export function resolveLauncherProject(project: string, projectOrigins: readonly
   return match ? { ok: true, path: match.path } : { ok: false, reason: `no project here has ${project} as its origin; add a session in that repository once` };
 }
 
-type ScheduledFireDecision = 'start' | 'skip-missed' | 'skip-running' | 'skip-cap' | 'skip-unresolved';
+type ScheduledFireDecision = 'start' | 'skip-missed' | 'skip-cap' | 'skip-unresolved';
 
-export function decideScheduledFire({ lateByMs, missedGraceMs, isCatchUp, isProjectResolved, isPreviousRunLive, liveScheduledCount, maxScheduledSessions }: {
+export function decideScheduledFire({ lateByMs, missedGraceMs, isCatchUp, isProjectResolved, liveScheduledCount, maxScheduledSessions }: {
   lateByMs: number;
   isCatchUp: boolean;
   missedGraceMs: number;
   isProjectResolved: boolean;
-  isPreviousRunLive: boolean;
   liveScheduledCount: number;
   maxScheduledSessions: number;
 }): ScheduledFireDecision {
   if (lateByMs > missedGraceMs && !isCatchUp) return 'skip-missed';
   if (!isProjectResolved) return 'skip-unresolved';
-  if (isPreviousRunLive) return 'skip-running';
   if (liveScheduledCount >= maxScheduledSessions) return 'skip-cap';
   return 'start';
 }

@@ -1374,6 +1374,8 @@ class Session extends EventEmitter {
     return attentionNotesOf(this._attention);
   }
 
+  get hasUnansweredQuestion(): boolean { return this._attention.hasUnansweredQuestion; }
+
   _dispatchAttention(event: AttentionEvent): ReturnType<typeof reduceAttention>["effect"] {
     const { lanes, effect } = reduceAttention(this._attention, event);
     this._attention = lanes;
@@ -2091,7 +2093,7 @@ class Session extends EventEmitter {
   }
 
   deliverOperatorText(text: string, options: Pick<DeliverOptions, "onSettled" | "replacesUnsentText"> = {}): ReturnType<Session["deliver"]> {
-    this.emit("operator-input");
+    this.noteOperatorChatSend();
     return this.deliver(text, { when: "ready", submit: true, ...options });
   }
 
@@ -2152,16 +2154,13 @@ class Session extends EventEmitter {
     this._driver.stop();
   }
 
-  interrupt(): void {
-    this._driver.interrupt();
-  }
+  interrupt(): void { this._driver.interrupt(); }
 
   dismiss(): boolean {
-    const hadUnseenOutcome = this.unseenOutcome !== null;
-    const hadAttentionNotes = this.attentionNotes.length > 0;
+    const hadUnseenNews = this.unseenOutcome !== null || this.attentionNotes.length > 0;
     this._setUnseenOutcome(null);
     this._dispatchAttention({ type: "dismiss" });
-    if (!DISMISSIBLE_STATES.has(this.state)) return hadUnseenOutcome || hadAttentionNotes;
+    if (!DISMISSIBLE_STATES.has(this.state)) return hadUnseenNews;
     if (this.state === STATES.WAITING && isWaitKeptOnDismiss({ hasHookAwaitingInput: this._can("hooks") && this._can("awaitingInput"), pendingPromptKind: this._pendingPromptKind, usageLimitResetsAtMs: this._usageLimit?.resetsAtMs ?? null, nowMs: clock.nowMs() })) {
       this.emit("waiting-input-acknowledged");
       return true;
