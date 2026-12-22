@@ -1,5 +1,6 @@
 import './usage-panel.css';
 import './chart-strip.css';
+import './usage-motion.css';
 import { clock } from '#shared/clock.ts';
 import { isPanelHidden } from '../dom-helpers.ts';
 import { onSessionTick } from '../session-card/session-tick.ts';

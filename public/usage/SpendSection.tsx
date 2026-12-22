@@ -25,7 +25,9 @@ export function SpendSection(props: SpendSectionProps): JSX.Element {
           <p class="usage-spend-delta">{props.spend.deltaText}</p>
         </div>
         <div class="usage-spend-trace">
-          <ChartStrip geometry={props.spend.trace} size="full" label={props.spend.traceLabel} />
+          <Show when={props.spend.rangeKey} keyed>
+            <ChartStrip geometry={props.spend.trace} size="full" label={props.spend.traceLabel} />
+          </Show>
         </div>
       </div>
       <Show when={props.spend.budgets.length > 0}>
@@ -43,7 +45,9 @@ export function SpendSection(props: SpendSectionProps): JSX.Element {
       <div class="usage-breakdown">
         <Segmented label="Spend breakdown" options={props.spend.tabOptions} value={props.spend.activeTab} size="small" onChange={(tab) => props.onSelectBreakdown(tab)} />
         <Show when={props.spend.tapeLines.length > 0} fallback={<p class="usage-note">No spend recorded in this range.</p>}>
-          <ReceiptTape lines={props.spend.tapeLines} total={props.spend.tapeTotal} />
+          <Show when={`${props.spend.rangeKey} ${props.spend.activeTab}`} keyed>
+            <ReceiptTape lines={props.spend.tapeLines} total={props.spend.tapeTotal} />
+          </Show>
         </Show>
       </div>
       <Show when={props.spend.missingPriceNote}>{(note) => <p class="usage-note">{note()}</p>}</Show>
