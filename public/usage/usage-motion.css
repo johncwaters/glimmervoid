@@ -3,7 +3,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .usage-limit-card,
   .usage-tape-roll {
-    animation: usage-rise var(--transition-med) backwards;
+    animation: usage-appear var(--transition-med) backwards;
   }
 
   .usage-limit-card:nth-child(2) {
@@ -14,26 +14,19 @@
     animation-delay: 120ms;
   }
 
-  .usage-strip[data-scale="full"] .usage-strip-window,
-  .usage-strip[data-scale="full"] .usage-strip-ink,
-  .usage-strip[data-scale="full"] .usage-strip-carriage {
-    animation: usage-draw-window 900ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  .usage-strip[data-scale="full"] .usage-strip-reveal {
+    transform-box: fill-box;
+    transform-origin: 0% 50%;
+    animation: usage-reveal 900ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
-  .usage-strip[data-scale="full"] .usage-strip-ink {
-    animation-name: usage-draw-ink;
-  }
-
-  .usage-strip[data-scale="full"] .usage-strip-carriage {
-    animation-name: usage-draw-now;
-  }
-
+  .usage-strip[data-scale="full"] .usage-strip-carriage,
   .usage-strip[data-scale="full"] .usage-strip-pen,
   .usage-strip[data-scale="full"] .usage-strip-pace,
   .usage-strip[data-scale="full"] .usage-strip-out,
   .usage-strip[data-scale="full"] .usage-strip-out-label,
   .usage-strip[data-scale="full"] .usage-strip-value {
-    animation: usage-appear var(--transition-med) 500ms backwards;
+    animation: usage-fade-without-layer var(--transition-med) 500ms backwards;
   }
 
   @starting-style {
@@ -43,32 +36,16 @@
   }
 }
 
-@keyframes usage-rise {
-  from { opacity: 0; transform: translateY(6px); }
-}
-
-@keyframes usage-draw-window {
-  from {
-    transform: translateX(calc(var(--usage-strip-start) - var(--usage-strip-end)));
-    clip-path: inset(0 calc(100% - var(--usage-strip-end)) 0 0) view-box;
-  }
-
-  to {
-    transform: translateX(0);
-    clip-path: inset(0 calc(100% - var(--usage-strip-end)) 0 0) view-box;
-  }
-}
-
-@keyframes usage-draw-ink {
-  from { transform: translateX(calc(var(--usage-strip-end) - var(--usage-strip-start))); }
-}
-
-@keyframes usage-draw-now {
-  from { transform: translateX(calc(var(--usage-strip-start) - var(--usage-strip-end))); }
-}
-
 @keyframes usage-appear {
   from { opacity: 0; }
+}
+
+@keyframes usage-fade-without-layer {
+  from { fill-opacity: 0; stroke-opacity: 0; }
+}
+
+@keyframes usage-reveal {
+  from { transform: scaleX(0); }
 }
 
 }

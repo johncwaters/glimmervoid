@@ -1,4 +1,4 @@
-import { For, Show, createEffect, onSettled } from 'solid-js';
+import { For, Show, createUniqueId, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { stripTextScaleOf } from './strip-geometry-core.ts';
 import type { ChartStripGeometry } from './strip-geometry-core.ts';
@@ -18,13 +18,8 @@ export function ChartStrip(props: ChartStripProps): JSX.Element {
     if (stripElement) widthObserver.observe(stripElement);
     return () => widthObserver.disconnect();
   });
-  createEffect(
-    () => ({ startX: props.geometry.paper.x, endX: props.geometry.carriage?.x1 ?? props.geometry.paper.x + props.geometry.paper.width }),
-    ({ startX, endX }) => {
-      stripElement?.style.setProperty('--usage-strip-start', `${startX}px`);
-      stripElement?.style.setProperty('--usage-strip-end', `${endX}px`);
-    },
-  );
+  const revealId = createUniqueId();
+  const inkEndX = () => props.geometry.carriage?.x1 ?? props.geometry.paper.x + props.geometry.paper.width;
   return (
     <svg
       ref={(element) => { stripElement = element; }}
@@ -53,9 +48,10 @@ export function ChartStrip(props: ChartStripProps): JSX.Element {
         {(line) => <line class="usage-strip-out" x1={line().x1} y1={line().y1} x2={line().x2} y2={line().y2} />}
       </Show>
       <Show when={props.geometry.pacePath}>{(pacePath) => <path class="usage-strip-pace" d={pacePath()} />}</Show>
-      <g class="usage-strip-window">
-        <Show when={props.geometry.inkPath}>{(inkPath) => <path class="usage-strip-ink" d={inkPath()} />}</Show>
-      </g>
+      <clipPath id={revealId}>
+        <rect class="usage-strip-reveal" x={props.geometry.paper.x - 2} y="0" width={inkEndX() - props.geometry.paper.x + 4} height={props.geometry.height} />
+      </clipPath>
+      <Show when={props.geometry.inkPath}>{(inkPath) => <path class="usage-strip-ink" clip-path={`url(#${revealId})`} d={inkPath()} />}</Show>
       <Show when={props.geometry.carriage}>
         {(line) => <line class="usage-strip-carriage" x1={line().x1} y1={line().y1} x2={line().x2} y2={line().y2} />}
       </Show>
