@@ -1,10 +1,24 @@
 import { Agent, request as httpRequest } from 'node:http';
-import type { IncomingMessage } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { createProxyServer } from 'httpxy';
-import { OPERATOR_HEADERS_DROPPED, PREVIEW_PREFIX_HEADER, previewBasePath, previewProbeProblem, previewRefusal, previewUpstreamHeaders, verifiedPreviewOf } from './core/preview-proxy-core.ts';
+import { DISPLAY_ELEMENT_PICKER_SCRIPT } from './core/display-element-picker-core.ts';
+import {
+  OPERATOR_HEADERS_DROPPED,
+  PREVIEW_PREFIX_HEADER,
+  isInjectablePreviewHtml,
+  previewBasePath,
+  previewInjectedHeaders,
+  previewPassthroughHeaders,
+  previewPreludeOffset,
+  previewProbeProblem,
+  previewRefusal,
+  previewUpstreamHeaders,
+  shouldStripAcceptEncoding,
+  verifiedPreviewOf,
+} from './core/preview-proxy-core.ts';
 import type { PreviewProbeAnswer, PreviewProbeProblem } from './core/preview-proxy-core.ts';
 import { errorMessage } from '../shared/text.ts';
 
@@ -19,14 +33,145 @@ interface PreviewProxyDependencies {
   logger: Pick<Console, 'warn'>;
 }
 
+function safeWriteHead(
+  response: ServerResponse,
+  statusCode: number,
+  statusMessage: string | undefined,
+  headers: Record<string, string | string[] | undefined>,
+  upstreamResponse: IncomingMessage,
+  logger: Pick<Console, 'warn'>,
+): boolean {
+  try {
+    response.writeHead(statusCode, statusMessage, headers);
+    return true;
+  } catch (writeHeadError: unknown) {
+    logger.warn(`[preview] refused response headers: ${errorMessage(writeHeadError)}`);
+    upstreamResponse.destroy();
+    response.destroy();
+    return false;
+  }
+}
+
+function attachPreviewStreamGuards(upstreamResponse: IncomingMessage, response: ServerResponse, isStillShown: () => boolean): void {
+  upstreamResponse.on('data', () => {
+    if (isStillShown()) return;
+    upstreamResponse.destroy();
+    response.destroy();
+  });
+  upstreamResponse.on('error', () => response.destroy());
+  upstreamResponse.on('aborted', () => response.destroy());
+  response.on('close', () => {
+    if (!response.writableEnded) upstreamResponse.destroy();
+  });
+}
+
+function emitInjectedPrelude(
+  upstreamResponse: IncomingMessage,
+  response: ServerResponse,
+  statusCode: number,
+  headers: Record<string, string | string[] | undefined>,
+  combined: Buffer,
+  preludeOffset: number,
+  logger: Pick<Console, 'warn'>,
+): boolean {
+  if (!safeWriteHead(response, statusCode, upstreamResponse.statusMessage, previewInjectedHeaders(headers), upstreamResponse, logger)) return false;
+  if (preludeOffset > 0) response.write(combined.subarray(0, preludeOffset));
+  response.write(DISPLAY_ELEMENT_PICKER_SCRIPT);
+  if (preludeOffset < combined.byteLength) response.write(combined.subarray(preludeOffset));
+  return true;
+}
+
+type PreludePhase = 'buffering' | 'checking' | 'checking-ended' | 'streaming';
+
+interface PreviewResponseStream {
+  upstreamResponse: IncomingMessage;
+  response: ServerResponse;
+  statusCode: number;
+  headers: Record<string, string | string[] | undefined>;
+  isStillShown: () => boolean;
+  logger: Pick<Console, 'warn'>;
+}
+
+function streamInjectedHtmlResponse({ upstreamResponse, response, statusCode, headers, isStillShown, logger }: PreviewResponseStream): void {
+  const bufferedChunks: Buffer[] = [];
+  let phase: PreludePhase = 'buffering';
+
+  const finishPrelude = async (isEof: boolean): Promise<void> => {
+    const combined = Buffer.concat(bufferedChunks);
+    const initialOffset = await previewPreludeOffset(combined, isEof);
+    if (phase === 'streaming' || response.destroyed || response.writableEnded) return;
+    if (!isStillShown()) {
+      upstreamResponse.destroy();
+      response.destroy();
+      return;
+    }
+    const isEnded = isEof || phase === 'checking-ended';
+    const offset = initialOffset === null && isEnded ? await previewPreludeOffset(combined, true) : initialOffset;
+    if (offset === null) {
+      phase = 'buffering';
+      upstreamResponse.resume();
+      return;
+    }
+    phase = 'streaming';
+    upstreamResponse.off('data', onPreludeChunk);
+    upstreamResponse.off('end', onPreludeEnd);
+    if (!emitInjectedPrelude(upstreamResponse, response, statusCode, headers, combined, offset, logger)) return;
+    bufferedChunks.length = 0;
+    if (isEnded) {
+      response.end();
+      return;
+    }
+    upstreamResponse.pipe(response);
+  };
+
+  const failInjection = (preludeError: unknown) => {
+    logger.warn(`[preview] HTML injection failed: ${errorMessage(preludeError)}`);
+    upstreamResponse.destroy();
+    response.destroy();
+  };
+
+  const onPreludeChunk = (chunk: Buffer) => {
+    if (phase === 'streaming' || !isStillShown()) return;
+    bufferedChunks.push(chunk);
+    upstreamResponse.pause();
+    phase = 'checking';
+    finishPrelude(false).catch(failInjection);
+  };
+
+  const onPreludeEnd = () => {
+    if (phase === 'streaming') return;
+    const wasChecking = phase === 'checking';
+    phase = 'checking-ended';
+    if (!wasChecking) finishPrelude(true).catch(failInjection);
+  };
+
+  upstreamResponse.on('data', onPreludeChunk);
+  upstreamResponse.on('end', onPreludeEnd);
+}
+
+function forwardPreviewResponse(
+  upstreamResponse: IncomingMessage,
+  request: IncomingMessage,
+  response: ServerResponse,
+  isStillShown: () => boolean,
+  logger: Pick<Console, 'warn'>,
+): void {
+  const statusCode = upstreamResponse.statusCode ?? 200;
+  const headers = previewUpstreamHeaders(upstreamResponse.headers, request.headers.origin);
+  attachPreviewStreamGuards(upstreamResponse, response, isStillShown);
+  if (!isInjectablePreviewHtml({ method: request.method, statusCode, headers })) {
+    if (!safeWriteHead(response, statusCode, upstreamResponse.statusMessage, previewPassthroughHeaders(headers), upstreamResponse, logger)) return;
+    upstreamResponse.pipe(response);
+    return;
+  }
+  streamInjectedHtmlResponse({ upstreamResponse, response, statusCode, headers, isStillShown, logger });
+}
+
 export function mountPreviewProxy(app: Express, { secret, isPreviewShown, glimmervoidPortsFor, logger }: PreviewProxyDependencies): void {
-  const proxy = createProxyServer({ xfwd: false, changeOrigin: true, agent: LOOPBACK_EITHER_FAMILY_AGENT });
+  const proxy = createProxyServer({ xfwd: false, changeOrigin: true, selfHandleResponse: true, agent: LOOPBACK_EITHER_FAMILY_AGENT });
   proxy.on('proxyRes', (upstreamResponse, request, response) => {
     const preview = verifiedPreviewOf(secret, request.url ?? '');
-    upstreamResponse.on('data', () => {
-      if (preview === null || !isPreviewShown(preview.sessionId, preview.port)) response.destroy();
-    });
-    upstreamResponse.headers = previewUpstreamHeaders(upstreamResponse.headers, request.headers.origin);
+    forwardPreviewResponse(upstreamResponse, request, response, () => preview !== null && isPreviewShown(preview.sessionId, preview.port), logger);
   });
   app.use((request: Request, response: Response, next: NextFunction) => {
     const preview = verifiedPreviewOf(secret, request.url ?? '');
@@ -41,6 +186,7 @@ export function mountPreviewProxy(app: Express, { secret, isPreviewShown, glimme
       return;
     }
     for (const header of OPERATOR_HEADERS_DROPPED) delete request.headers[header];
+    if (shouldStripAcceptEncoding(request.method, request.headers.accept)) delete request.headers['accept-encoding'];
     request.headers[PREVIEW_PREFIX_HEADER] = previewBasePath(secret, preview).slice(0, -1);
     proxy.web(request, response, { target: `http://localhost:${port}` }).catch((forwardError: unknown) => {
       logger.warn(`[preview] ${sessionId} on port ${port}: ${errorMessage(forwardError)}`);

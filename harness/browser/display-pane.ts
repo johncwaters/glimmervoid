@@ -8,24 +8,22 @@ import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
 import { createServer } from 'vite';
 import { controlReplyOf } from './boards.ts';
+import { readRefusedPreviewBasePath, verifyFilePageElementPicker, verifyPortPageElementPicker } from './display-element-picker.ts';
 import { CARD_REGISTRY_URL, readGrid } from './probe.ts';
 import { pollFor } from './review-changes.ts';
 import { LINK_ROW_NUMBER } from './frame-core.ts';
-
 const PANE_TIMEOUT_MS = 5000;
 const REFUSAL_SETTLE_MS = 800;
 const DISPLAY_PANE = '#focus-pane-display';
 const TERMINAL_INPUT = '#focus-pane-terminal textarea';
 const EDITED_PAGE = '<!doctype html><div style="height:300px"><p id="draft"></p></div><script type="module" src="./edited.js"></script>';
 const LINE_END_KEY = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
-
 interface DisplayPaneOptions {
   page: Page;
   sessionId: string;
   projectDirectory: string;
   shotPrefix: string;
 }
-
 async function sendAgentCommand(page: Page, command: string): Promise<void> {
   await page.locator(TERMINAL_INPUT).focus();
   await page.keyboard.type(command);
@@ -289,7 +287,7 @@ async function verifyPhoneUpload(page: Page): Promise<void> {
   await page.unroute(UPLOAD_REQUESTS);
 }
 
-interface LivePageOptions extends Omit<DisplayPaneOptions, 'sessionId'> {
+interface LivePageOptions extends DisplayPaneOptions {
   displaySelector: string;
   showFromAgent: (command: string) => Promise<void>;
 }
@@ -302,7 +300,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-async function verifyRunningApp({ page, displaySelector, showFromAgent, projectDirectory, shotPrefix }: LivePageOptions): Promise<void> {
+async function verifyRunningApp({ page, sessionId, displaySelector, showFromAgent, projectDirectory, shotPrefix }: LivePageOptions): Promise<void> {
   const appDirectory = path.join(projectDirectory, 'display-app');
   const labelPath = path.join(appDirectory, 'label.js');
   fs.mkdirSync(appDirectory, { recursive: true });
@@ -316,8 +314,7 @@ async function verifyRunningApp({ page, displaySelector, showFromAgent, projectD
   });
   await showFromAgent(`display-port-${port}`);
   const appFrame = page.locator(`${displaySelector} .display-view[aria-label="Live app"] .display-page-frame`);
-  const basePath = await appFrame.getAttribute('src', { timeout: PANE_TIMEOUT_MS });
-  assert.ok(basePath, 'the shown port has a base path');
+  const basePath = await readRefusedPreviewBasePath(page, sessionId, port);
   const app = await createServer({ configFile: false, root: appDirectory, base: basePath, cacheDir: path.join(appDirectory, '.vite'), logLevel: 'error', server: { host: '127.0.0.1', port, strictPort: true } });
   await app.listen();
   try {
@@ -330,6 +327,7 @@ async function verifyRunningApp({ page, displaySelector, showFromAgent, projectD
     await runningApp.getByText('app edited').waitFor({ timeout: PANE_TIMEOUT_MS });
     assert.equal(await runningApp.getByRole('textbox', { name: 'Draft' }).inputValue(), 'kept while editing', 'a hot update keeps what the operator typed');
     assert.deepEqual(updateAddresses.map((address) => new URL(address).host), [new URL(page.url()).host], "the update arrives through the dashboard's own address");
+    await verifyPortPageElementPicker(page, sessionId, displaySelector, runningApp, `${shotPrefix}--element-picker-bar.png`);
     await page.screenshot({ path: `${shotPrefix}--live-app.png` });
     await showFromAgent('display-page');
     await appFrame.waitFor({ state: 'detached', timeout: PANE_TIMEOUT_MS });
@@ -392,6 +390,7 @@ async function verifyLivePages(options: LivePageOptions): Promise<void> {
   await livePage.getByRole('button', { name: 'Add row' }).click();
   await livePage.getByRole('button', { name: 'Add row' }).click();
   await pollFor('the frame grows with its content', PANE_TIMEOUT_MS, async () => ((await contentHeight()) > 200 && (await frameHeight()) === (await contentHeight()) ? true : null));
+  await verifyFilePageElementPicker(page, displaySelector, livePage, async () => { await showFromAgent('\u0015'); });
   await page.screenshot({ path: `${shotPrefix}--live-page.png` });
   fs.writeFileSync(path.join(pageDirectory, 'look.css'), 'html,body{height:100%;background:#0e0d15;color:#e8e5ef}body{padding:0;overflow:auto}ul{margin:0;padding:0;list-style:none}li{margin:0;height:300px}');
   await pollFor('the saved page reloads', PANE_TIMEOUT_MS, async () => ((await livePage.getByRole('listitem').count()) === 0 ? true : null));
@@ -638,7 +637,7 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   };
   await writePictures(projectDirectory);
   await verifyPictureRecovery({ page, displaySelector: PHONE_DISPLAY, shotPrefix, showPictures: () => showFromAgent('display-image') });
-  await verifyLivePages({ page, displaySelector: PHONE_DISPLAY, showFromAgent, projectDirectory, shotPrefix });
+  await verifyLivePages({ page, sessionId, displaySelector: PHONE_DISPLAY, showFromAgent, projectDirectory, shotPrefix });
   await openPhoneTerminal();
   fs.writeFileSync(path.join(projectDirectory, 'display-page', 'look.css'), 'html,body{height:100%}#rows{height:700px}');
   await sendPhoneCommand('display-page');
@@ -738,7 +737,7 @@ export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<st
   await pollFor('the next show replaces the reopened view', PANE_TIMEOUT_MS, async () => ((await statValues(page)).join() === '4,812' ? true : null));
   await verifyExplainElements(page, shotPrefix);
   await verifyImages(page, projectDirectory, shotPrefix);
-  await verifyLivePages({ page, displaySelector: DISPLAY_PANE, showFromAgent: (command) => sendAgentCommand(page, command), projectDirectory, shotPrefix });
+  await verifyLivePages({ page, sessionId, displaySelector: DISPLAY_PANE, showFromAgent: (command) => sendAgentCommand(page, command), projectDirectory, shotPrefix });
   await verifySurfacedDoc(page, projectDirectory, shotPrefix);
   await sendAgentCommand(page, 'display-clear');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });

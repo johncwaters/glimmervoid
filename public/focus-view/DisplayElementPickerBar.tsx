@@ -85,8 +85,10 @@ function PickedElementControls(props: PickedElementControlsProps): JSX.Element {
       <p class="display-picker-snippet" hidden={!props.element.textSnippet}>{props.element.textSnippet ?? ''}</p>
       <div class="display-picker-controls">
         <TextInput size="small" class="display-picker-note" label="Note for the agent" placeholder="Optional instruction for the agent" value={props.state.note} disabled={isDelivering()} onInput={(value) => props.onNoteInput(value)} onKeyDown={onKeyDown} />
-        <Button variant="secondary" size="small" label="Paste" action="paste-picked-element" disabled={isDelivering()} onClick={() => props.onPaste()} />
-        <Button variant="primary" size="small" label="Send" action="send-picked-element" disabled={isDelivering()} onClick={() => props.onSend()} />
+        <div class="display-picker-actions">
+          <Button variant="secondary" size="small" label="Paste" action="paste-picked-element" disabled={isDelivering()} onClick={() => props.onPaste()} />
+          <Button variant="primary" size="small" label="Send" action="send-picked-element" disabled={isDelivering()} onClick={() => props.onSend()} />
+        </div>
       </div>
       <p class="display-picker-status" hidden={!isDelivering()}>Delivering to session</p>
       <p class="display-picker-error" role="alert" hidden={props.state.error === ''}>{props.state.error}</p>

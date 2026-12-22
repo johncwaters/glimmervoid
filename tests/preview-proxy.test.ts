@@ -28,7 +28,7 @@ import {
 } from '../server/session/core/session-dev-server-core.ts';
 import { discoverSessionDevServerPorts } from '../server/session/session-dev-server.ts';
 import { createSessionDisplays } from '../server/session/session-displays.ts';
-import { AgentDisplayRequest } from '../shared/contracts/session-displays.ts';
+import { AgentDisplayRequest, DISPLAY_PICKER_MODE_MESSAGE, DISPLAY_PICKER_PICKED_MESSAGE } from '../shared/contracts/session-displays.ts';
 
 const SESSION_ID = '11111111-2222-3333-4444-555555555555';
 
@@ -549,4 +549,152 @@ test('cross-platform listening socket parsers, PTY URL extraction, and attributi
     [5173, 8080],
     'Windows PTY fallback rejects sibling worktree wt-b while allowing opaque empty-CommandLine container proxy 8080',
   );
+});
+
+test('preview-proxy strips accept-encoding on GET and POST HTML requests, streams prelude-injected HTML without breaking trailers or embedded </body> strings, and passes HEAD, 204, 205, 206, and encoded responses untouched', async (t) => {
+  const seenAcceptEncodings: (string | undefined)[] = [];
+  let openHtmlStream: http.ServerResponse | null = null;
+  const upstream = http.createServer((request, response) => {
+    seenAcceptEncodings.push(request.headers['accept-encoding']);
+    if (request.url?.endsWith('/empty')) {
+      response.writeHead(204).end();
+      return;
+    }
+    if (request.url?.endsWith('/reset')) {
+      response.writeHead(205, { 'content-type': 'text/html; charset=utf-8' }).end();
+      return;
+    }
+    if (request.url?.endsWith('/partial')) {
+      response.writeHead(206, { 'content-type': 'text/html; charset=utf-8', 'content-range': 'bytes 0-5/10' }).end('<html>');
+      return;
+    }
+    if (request.url?.endsWith('/gzip')) {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-encoding': 'gzip' }).end(Buffer.from('raw-compressed-bytes'));
+      return;
+    }
+    if (request.url?.endsWith('/trailer')) {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', trailer: 'Server-Timing', connection: 'keep-alive, x-upstream-hop', 'x-upstream-hop': 'strip-me' });
+      response.write('<!doctype html><html><body><p>with trailer</p></body></html>');
+      response.addTrailers({ 'Server-Timing': 'app;dur=1' });
+      response.end();
+      return;
+    }
+    if (request.url?.endsWith('/stream-html')) {
+      openHtmlStream = response;
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      response.write('<!doctype html><html><body><div id="first">chunk-1</div>');
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', etag: '"v1"' });
+    if (request.method === 'HEAD') {
+      response.end();
+      return;
+    }
+    response.end('<!doctype html><html><body><p>Cafe \u00e9\u00e8</p><script>self.__next_f = "</body>";</script><!-- </body> --><button id="go">Go</button></body></html>');
+  });
+  const upstreamPort = await listen(upstream);
+  const frameSecret = crypto.randomBytes(32);
+  const displays = createSessionDisplays({
+    broadcastControl: () => {},
+    isSessionLive: () => true,
+    ingestFile: async () => ({ ok: false, status: 404, error: 'no files here' }),
+    previewBasePathOf: (sessionId, port) => previewBasePath(frameSecret, { sessionId, port }),
+    probePreview,
+    memberPathsOf: () => [],
+    onShownPortsChanged: () => {},
+    dashboardOrigin: () => 'http://localhost',
+    logger: { warn: () => {} },
+  });
+  const dashboard = http.createServer(createBackendHttpApp({
+    staticDir: null,
+    remote: { allowedOrigins: [] },
+    remoteAuth: {
+      httpMiddleware: (_request, response) => { response.writeHead(401).end('unpaired'); },
+      mountPairRoutes: () => {},
+    },
+    allowedHosts: [],
+    listenerPortsFor: (socket) => (typeof socket?.localPort === 'number' ? [socket.localPort] : []),
+    pageToken: 'preview-inject-token',
+    hookRouter: { handle: () => ({ status: 200, reason: 'ok' }) },
+    getSession: () => null,
+    getUsage: () => ({ ingestStatusline: () => {} }),
+    frameSecret,
+    isPreviewShown: displays.isPortShown,
+    logger: { warn: () => {} },
+  }));
+  const dashboardPort = await listen(dashboard);
+  const basePath = previewBasePath(frameSecret, { sessionId: SESSION_ID, port: upstreamPort });
+  const shown = await displays.handle({ id: SESSION_ID, cwd: '/' }, { command: 'show', title: 'App', root: 'app', elements: { app: { type: 'page', port: upstreamPort, alt: 'App' } } });
+  assert.equal(shown.ok, true);
+  t.after(() => { upstream.close(); dashboard.close(); });
+
+  const htmlResponse = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}`, { headers: { accept: 'text/html', 'accept-encoding': 'gzip, br' } });
+  assert.equal(htmlResponse.status, 200);
+  assert.equal(htmlResponse.headers.get('etag'), null, 'stale etag is stripped after injection');
+  assert.equal(htmlResponse.headers.get('content-security-policy'), 'sandbox allow-scripts allow-forms');
+  const htmlBody = await htmlResponse.text();
+  assert.ok(htmlBody.startsWith('<!doctype html><script>'), 'picker script injects immediately after doctype prelude');
+  assert.ok(htmlBody.includes('Cafe \u00e9\u00e8'), 'multi-byte UTF-8 HTML stays intact');
+  assert.ok(htmlBody.includes('<script>self.__next_f = "</body>";</script>'), 'script literals containing </body> are never split');
+  assert.ok(htmlBody.includes(DISPLAY_PICKER_MODE_MESSAGE), 'proxied HTML receives picker mode listener');
+  assert.ok(htmlBody.includes(DISPLAY_PICKER_PICKED_MESSAGE), 'proxied HTML receives picker picked event');
+  assert.equal(seenAcceptEncodings.at(-1), undefined, 'accept-encoding stripped on HTML-accepting GET');
+
+  const postResponse = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}submit`, { method: 'POST', headers: { accept: 'text/html', 'accept-encoding': 'gzip, br' }, body: 'ok=1' });
+  assert.equal(postResponse.status, 200);
+  assert.equal(seenAcceptEncodings.at(-1), undefined, 'accept-encoding stripped on HTML-accepting POST');
+  assert.ok((await postResponse.text()).includes(DISPLAY_PICKER_MODE_MESSAGE), 'HTML POST response receives picker script');
+
+  const streamedResponse = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}stream-html`);
+  assert.equal(streamedResponse.status, 200);
+  const reader = streamedResponse.body?.getReader();
+  assert.ok(reader);
+  let streamedPrefix = '';
+  const decoder = new TextDecoder();
+  while (!streamedPrefix.includes('chunk-1')) {
+    const { done, value } = await reader.read();
+    assert.equal(done, false, 'first chunk arrives before upstream EOF');
+    streamedPrefix += decoder.decode(value, { stream: true });
+  }
+  assert.ok(streamedPrefix.includes(DISPLAY_PICKER_MODE_MESSAGE), 'streaming SSR HTML flushes injected picker script before upstream EOF');
+  (openHtmlStream as http.ServerResponse | null)?.end('<div id="second">chunk-2</div></body></html>');
+  let streamedRest = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    streamedRest += decoder.decode(value, { stream: true });
+  }
+  assert.ok(streamedRest.includes('chunk-2'), 'remaining streamed chunks follow cleanly');
+
+  const trailerResponse = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}trailer`);
+  assert.equal(trailerResponse.status, 200);
+  assert.equal(trailerResponse.headers.get('trailer'), null, 'hop-by-hop trailer header is stripped');
+  assert.equal(trailerResponse.headers.get('x-upstream-hop'), null, 'Connection-nominated hop-by-hop header is stripped');
+  assert.ok((await trailerResponse.text()).includes(DISPLAY_PICKER_MODE_MESSAGE));
+
+  const headResponse = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}`, { method: 'HEAD' });
+  assert.equal(headResponse.status, 200);
+  assert.equal(await headResponse.text(), '');
+
+  const noContentResponse = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}empty`);
+  assert.equal(noContentResponse.status, 204);
+
+  const resetResponse = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}reset`);
+  assert.equal(resetResponse.status, 205);
+  assert.equal(await resetResponse.text(), '');
+
+  const partialResponse = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}partial`);
+  assert.equal(partialResponse.status, 206);
+  assert.equal(await partialResponse.text(), '<html>');
+
+  const gzipResponse = await new Promise<{ status: number; encoding: string | undefined; body: string }>((resolve) => {
+    http.get(`http://127.0.0.1:${dashboardPort}${basePath}gzip`, (upstreamReply) => {
+      const chunks: Buffer[] = [];
+      upstreamReply.on('data', (chunk: Buffer) => chunks.push(chunk));
+      upstreamReply.on('end', () => resolve({ status: upstreamReply.statusCode ?? 0, encoding: upstreamReply.headers['content-encoding'], body: Buffer.concat(chunks).toString('utf8') }));
+    });
+  });
+  assert.equal(gzipResponse.status, 200);
+  assert.equal(gzipResponse.encoding, 'gzip');
+  assert.equal(gzipResponse.body, 'raw-compressed-bytes');
 });

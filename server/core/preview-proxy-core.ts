@@ -1,5 +1,6 @@
 import { FRAME_ROUTE } from '../../shared/contracts/whiteboard.ts';
 import { frameKeyOf, isFrameKeyRight } from './frame-capability-core.ts';
+import { offsetAfterPagePrelude } from './shown-files-core.ts';
 
 const PREVIEW_SCOPE_NAME = 'previews';
 const PREVIEW_PATH_PATTERN = new RegExp(`^${FRAME_ROUTE}/([^/?]+)/${PREVIEW_SCOPE_NAME}/([A-Za-z0-9-]{1,64})/([1-9][0-9]{0,4})(?:[/?]|$)`);
@@ -60,4 +61,116 @@ export function previewProbeProblem(answer: PreviewProbeAnswer, port: number, ba
   const outside = answer.html === null ? [] : rootReferencesOutsideBase(answer.html, basePath);
   if (outside.length > 0) return { problem: `the page on port ${port} loads ${outside[0]} from outside ${basePath}, which Glimmervoid does not forward, so the app ignores its base path`, isBaseProblem: true };
   return null;
+}
+
+const PREVIEW_PRELUDE_SCAN_MAX_BYTES = 16 * 1024;
+const BASE_HOP_BY_HOP_HEADERS = new Set([
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'proxy-connection',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+]);
+const INJECTED_EXTRA_STRIPPED_HEADERS = new Set(['content-length', 'content-encoding', 'etag']);
+const HTML_ACCEPTING_METHODS = new Set(['GET', 'POST']);
+const UTF8_BOM_BYTES = Buffer.from([0xef, 0xbb, 0xbf]);
+
+function firstHeaderValue(headers: Record<string, string | string[] | undefined>, name: string): string {
+  const value = headers[name];
+  if (typeof value === 'string') return value;
+  return Array.isArray(value) ? (value[0] ?? '') : '';
+}
+
+function hopByHopNamesOf(headers: Record<string, string | string[] | undefined>): Set<string> {
+  const names = new Set(BASE_HOP_BY_HOP_HEADERS);
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== 'connection' || value === undefined) continue;
+    const rawValues = Array.isArray(value) ? value : [value];
+    for (const raw of rawValues) {
+      for (const token of raw.split(',')) {
+        const trimmed = token.trim().toLowerCase();
+        if (trimmed !== '') names.add(trimmed);
+      }
+    }
+  }
+  return names;
+}
+
+export function shouldStripAcceptEncoding(method: string | undefined, acceptHeader: string | undefined): boolean {
+  if (!HTML_ACCEPTING_METHODS.has((method ?? 'GET').toUpperCase())) return false;
+  if (acceptHeader === undefined) return true;
+  return /text\/html|\*\/\*/i.test(acceptHeader);
+}
+
+export function isInjectablePreviewHtml({ method, statusCode, headers }: {
+  method: string | undefined;
+  statusCode: number | undefined;
+  headers: Record<string, string | string[] | undefined>;
+}): boolean {
+  if ((method ?? 'GET').toUpperCase() === 'HEAD') return false;
+  if ((statusCode ?? 200) !== 200) return false;
+  if (firstHeaderValue(headers, 'content-range').trim() !== '') return false;
+  const contentType = firstHeaderValue(headers, 'content-type').toLowerCase();
+  if (!/^text\/html(?:\s*;|$)/.test(contentType)) return false;
+  const encoding = firstHeaderValue(headers, 'content-encoding').trim().toLowerCase();
+  return encoding === '' || encoding === 'identity';
+}
+
+function preludeCommentEnd(tail: string): number {
+  if (tail.startsWith('<!-->')) return 5;
+  if (tail.startsWith('<!--->')) return 6;
+  const closer = /--!?>/.exec(tail.slice(4));
+  return closer === null ? -1 : 4 + closer.index + closer[0].length;
+}
+
+function advancePreludeToken(tail: string): number | 'incomplete' | 'done' {
+  if (/^<(?:!|!-|\?|\/)?$/.test(tail) || /^<!d(?:o(?:c(?:t(?:y(?:p(?:e)?)?)?)?)?)?$/i.test(tail)) return 'incomplete';
+  if (tail.startsWith('<!--')) {
+    const commentEnd = preludeCommentEnd(tail);
+    return commentEnd === -1 ? 'incomplete' : commentEnd;
+  }
+  if (/^<!doctype\b/i.test(tail)) return tail.indexOf('>') === -1 ? 'incomplete' : 'done';
+  if (tail.startsWith('<!') || tail.startsWith('<?') || /^<\/[^a-z]/i.test(tail)) {
+    const closerIndex = tail.indexOf('>');
+    return closerIndex === -1 ? 'incomplete' : closerIndex + 1;
+  }
+  return 'done';
+}
+
+function hasIncompletePrelude(buffer: Buffer): boolean {
+  if (buffer.byteLength < UTF8_BOM_BYTES.length && UTF8_BOM_BYTES.subarray(0, buffer.byteLength).equals(buffer)) return true;
+  const startOffset = buffer.subarray(0, UTF8_BOM_BYTES.length).equals(UTF8_BOM_BYTES) ? UTF8_BOM_BYTES.length : 0;
+  const text = buffer.subarray(startOffset).toString('latin1');
+  let cursor = 0;
+  while (cursor < text.length) {
+    while (cursor < text.length && /\s/.test(text[cursor] ?? '')) cursor += 1;
+    if (cursor >= text.length) return true;
+    const step = advancePreludeToken(text.slice(cursor));
+    if (step === 'incomplete') return true;
+    if (step === 'done') return false;
+    cursor += step;
+  }
+  return true;
+}
+
+export async function previewPreludeOffset(buffer: Buffer, isEof: boolean): Promise<number | null> {
+  if (!isEof && buffer.byteLength < PREVIEW_PRELUDE_SCAN_MAX_BYTES && hasIncompletePrelude(buffer)) return null;
+  return offsetAfterPagePrelude(async (position, byteCount) => buffer.subarray(position, position + byteCount));
+}
+
+export function previewPassthroughHeaders(headers: Record<string, string | string[] | undefined>): Record<string, string | string[] | undefined> {
+  const stripped = hopByHopNamesOf(headers);
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => !stripped.has(name.toLowerCase())));
+}
+
+export function previewInjectedHeaders(headers: Record<string, string | string[] | undefined>): Record<string, string | string[] | undefined> {
+  const stripped = hopByHopNamesOf(headers);
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => {
+    const lower = name.toLowerCase();
+    return !stripped.has(lower) && !INJECTED_EXTRA_STRIPPED_HEADERS.has(lower);
+  }));
 }

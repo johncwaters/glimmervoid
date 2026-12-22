@@ -361,5 +361,5 @@ export const DisplayPickerCancelMessage = z.strictObject({
 
 export function displayHasPickablePage(display: SessionDisplay | null): boolean {
   if (display === null) return false;
-  return Object.values(display.elements).some((element) => element.type === 'page' && element.source.kind === 'file');
+  return Object.values(display.elements).some((element) => element.type === 'page');
 }

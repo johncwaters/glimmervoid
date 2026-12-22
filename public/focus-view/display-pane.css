@@ -155,6 +155,7 @@
 .display-picker-snippet { margin: 0; overflow: hidden; font-size: var(--type-meta); color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
 .display-picker-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .display-picker-note { flex: 1 1 160px; min-width: 0; }
+.display-picker-actions { display: flex; flex: none; gap: 6px; margin-left: auto; }
 .display-picker-status, .display-picker-error { margin: 0; font-size: var(--type-meta); }
 .display-picker-status { color: var(--text-dim); }
 .display-picker-error { color: var(--state-failed); }

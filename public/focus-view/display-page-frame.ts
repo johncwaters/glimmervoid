@@ -36,21 +36,26 @@ export interface DisplayPagePickerBridge {
   subscribeMode: (listener: (isPicking: boolean) => void) => () => void;
 }
 
-function bindWindowEscape(onEscape: () => void): () => void {
-  const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    onEscape();
-  };
-  window.addEventListener('keydown', onKeyDown, true);
-  return () => window.removeEventListener('keydown', onKeyDown, true);
+const activePickerCancellers = new Set<() => boolean>();
+
+export function cancelActiveDisplayPicker(): boolean {
+  let didCancel = false;
+  for (const cancelIfPicking of activePickerCancellers) {
+    if (cancelIfPicking()) didCancel = true;
+  }
+  return didCancel;
 }
 
 export function createDisplayPickerBridge(readSessionId: () => string | null): DisplayPagePickerBridge {
   const pickerState = createSyncedSignal<PickerState>(INITIAL_PICKER_STATE);
   const modeListeners = new Set<(isPicking: boolean) => void>();
-  let unbindEscape: (() => void) | null = null;
   let deliveryGeneration = 0;
+
+  const cancelIfPicking = (): boolean => {
+    if (pickerState.peek().phase !== 'picking') return false;
+    applyEvent({ type: 'cancel' });
+    return true;
+  };
 
   function applyEvent(event: PickerEvent): void {
     const previous = pickerState.peek();
@@ -60,8 +65,8 @@ export function createDisplayPickerBridge(readSessionId: () => string | null): D
     pickerState.update(next);
     const isPicking = next.phase === 'picking';
     if ((previous.phase === 'picking') === isPicking) return;
-    unbindEscape?.();
-    unbindEscape = isPicking ? bindWindowEscape(() => applyEvent({ type: 'cancel' })) : null;
+    if (isPicking) activePickerCancellers.add(cancelIfPicking);
+    if (!isPicking) activePickerCancellers.delete(cancelIfPicking);
     for (const listener of modeListeners) listener(isPicking);
   }
 

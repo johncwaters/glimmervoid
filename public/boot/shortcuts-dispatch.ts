@@ -1,4 +1,5 @@
 import { isRealInputOwningKey } from '../dom-helpers.ts';
+import { cancelActiveDisplayPicker } from '../focus-view/display-page-frame.ts';
 import { focusAdjacentInRail, focusCenteredSessionInput, focusNextAttention, focusNthInRail, isFocusActive, showFocusedBoardChange, toggleRailCollapsed, toggleShellFocus } from '../focus-view/focus-view.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import { openSpeakerAhead } from '../interface-sound/interface-sound.ts';
@@ -83,6 +84,11 @@ function isUndoCloseKey(event: KeyboardEvent) {
   return SHORTCUT_PLATFORM === 'mac' ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 
+function tryCancelDisplayPickerKey(event: KeyboardEvent, isTerminalFocused: boolean): boolean {
+  if (event.key !== 'Escape' || isTerminalFocused || isModalOpen()) return false;
+  return cancelActiveDisplayPicker();
+}
+
 function wireDashboardShortcuts() {
   setAddedSessionRevealer(revealSpawnedSession);
   setArmedSessionRowRevealer(revealArmedSessionRow);
@@ -91,6 +97,10 @@ function wireDashboardShortcuts() {
     if (e.key === 'Alt' || e.key === 'Meta') openSpeakerAhead();
     if (isRealInputOwningKey(e)) return;
     const isTerminalFocused = document.activeElement?.classList.contains('xterm-helper-textarea') ?? false;
+    if (tryCancelDisplayPickerKey(e, isTerminalFocused)) {
+      e.preventDefault();
+      return;
+    }
     if (!isTerminalFocused && isUndoCloseKey(e) && !isModalOpen() && undoNewestPendingClose()) {
       e.preventDefault();
       e.stopImmediatePropagation();
