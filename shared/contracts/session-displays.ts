@@ -331,6 +331,7 @@ export const DISPLAY_FIELD_SCHEMAS = Object.freeze(DISPLAY_REQUEST_TREE_SHAPE);
 export const DISPLAY_PICKER_MODE_MESSAGE = 'glimmervoid-display-picker-mode';
 export const DISPLAY_PICKER_PICKED_MESSAGE = 'glimmervoid-display-picker-picked';
 export const DISPLAY_PICKER_CANCEL_MESSAGE = 'glimmervoid-display-picker-cancel';
+export const DISPLAY_PICKER_ARMED_MESSAGE = 'glimmervoid-display-picker-armed';
 
 export const DISPLAY_PICKER_LIMITS = Object.freeze({
   selectorChars: 300,
@@ -357,6 +358,10 @@ export const DisplayPickerPickedMessage = z.strictObject({
 
 export const DisplayPickerCancelMessage = z.strictObject({
   type: z.literal(DISPLAY_PICKER_CANCEL_MESSAGE),
+});
+
+export const DisplayPickerArmedMessage = z.strictObject({
+  type: z.literal(DISPLAY_PICKER_ARMED_MESSAGE),
 });
 
 export function displayHasPickablePage(display: SessionDisplay | null): boolean {

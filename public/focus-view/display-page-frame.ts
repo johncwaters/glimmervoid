@@ -1,6 +1,7 @@
 import { BOARD_PAGE_PANE_QUERY, BoardPageContentHeight, boardPagePath } from '#shared/contracts/whiteboard.ts';
 import {
   DISPLAY_PICKER_MODE_MESSAGE,
+  DisplayPickerArmedMessage,
   DisplayPickerCancelMessage,
   DisplayPickerPickedMessage,
 } from '#shared/contracts/session-displays.ts';
@@ -16,6 +17,8 @@ type DisplayPage = Extract<DisplayElement, { type: 'page' }>;
 
 const FITTED_HEIGHT_MIN_PX = 40;
 const FITTED_HEIGHT_MAX_PX = 4000;
+const PICKER_ARMED_TIMEOUT_MS = 1500;
+const UNPICKABLE_PAGE_ERROR = 'This page cannot be picked.';
 
 function displayPageUrlOf(source: DisplayPage['source']): string {
   return source.kind === 'port' ? source.basePath : `${boardPagePath(source)}?${BOARD_PAGE_PANE_QUERY}`;
@@ -33,6 +36,7 @@ export interface DisplayPagePickerBridge {
   setNote: (note: string) => void;
   deliver: (submit: boolean) => void;
   notifyPicked: (picked: PickedDisplayElement) => void;
+  notifyArmed: () => void;
   subscribeMode: (listener: (isPicking: boolean) => void) => () => void;
 }
 
@@ -46,10 +50,26 @@ export function cancelActiveDisplayPicker(): boolean {
   return didCancel;
 }
 
+function createArmedTimer(onTimeout: () => void): { start: () => void; stop: () => void } {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const stop = (): void => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+  const start = (): void => {
+    timer = setTimeout(() => {
+      timer = null;
+      onTimeout();
+    }, PICKER_ARMED_TIMEOUT_MS);
+  };
+  return { start, stop };
+}
+
 export function createDisplayPickerBridge(readSessionId: () => string | null): DisplayPagePickerBridge {
   const pickerState = createSyncedSignal<PickerState>(INITIAL_PICKER_STATE);
   const modeListeners = new Set<(isPicking: boolean) => void>();
   let deliveryGeneration = 0;
+  const armedTimer = createArmedTimer(() => applyEvent({ type: 'failed', error: UNPICKABLE_PAGE_ERROR }));
 
   const cancelIfPicking = (): boolean => {
     if (pickerState.peek().phase !== 'picking') return false;
@@ -65,6 +85,8 @@ export function createDisplayPickerBridge(readSessionId: () => string | null): D
     pickerState.update(next);
     const isPicking = next.phase === 'picking';
     if ((previous.phase === 'picking') === isPicking) return;
+    armedTimer.stop();
+    if (isPicking) armedTimer.start();
     if (isPicking) activePickerCancellers.add(cancelIfPicking);
     if (!isPicking) activePickerCancellers.delete(cancelIfPicking);
     for (const listener of modeListeners) listener(isPicking);
@@ -97,6 +119,10 @@ export function createDisplayPickerBridge(readSessionId: () => string | null): D
     setNote: (note) => applyEvent({ type: 'set-note', note }),
     deliver,
     notifyPicked: (picked) => applyEvent({ type: 'pick', picked }),
+    notifyArmed: () => {
+      armedTimer.stop();
+      applyEvent({ type: 'armed' });
+    },
     subscribeMode: (listener) => {
       modeListeners.add(listener);
       return () => { modeListeners.delete(listener); };
@@ -130,6 +156,10 @@ export function mountDisplayPage(
     const picked = DisplayPickerPickedMessage.safeParse(event.data);
     if (picked.success) {
       picker.notifyPicked({ selector: picked.data.selector, tag: picked.data.tag, textSnippet: picked.data.textSnippet });
+      return;
+    }
+    if (DisplayPickerArmedMessage.safeParse(event.data).success) {
+      picker.notifyArmed();
       return;
     }
     if (DisplayPickerCancelMessage.safeParse(event.data).success && picker.state().phase === 'picking') picker.cancel();

@@ -1,4 +1,5 @@
 import {
+  DISPLAY_PICKER_ARMED_MESSAGE,
   DISPLAY_PICKER_CANCEL_MESSAGE,
   DISPLAY_PICKER_LIMITS,
   DISPLAY_PICKER_MODE_MESSAGE,
@@ -9,6 +10,9 @@ import { fencedUntrusted, withoutControlCharacters } from '../../shared/lane-rep
 import { maskSecrets } from '../../shared/secret-patterns.ts';
 
 const PICKER_SCRIPT_SOURCE = `<script>(function(dashboard,root){
+if(root.__glimmervoidPicker)return;
+root.__glimmervoidPicker=true;
+var armedType=${JSON.stringify(DISPLAY_PICKER_ARMED_MESSAGE)};
 var modeType=${JSON.stringify(DISPLAY_PICKER_MODE_MESSAGE)};
 var pickedType=${JSON.stringify(DISPLAY_PICKER_PICKED_MESSAGE)};
 var cancelType=${JSON.stringify(DISPLAY_PICKER_CANCEL_MESSAGE)};
@@ -213,6 +217,7 @@ addEventListener("message",function(event){
   var data=event.data;
   if(event.source!==dashboard||!data||data.type!==modeType)return;
   setActive(data.active===true);
+  if(data.active===true)dashboard.postMessage({type:armedType},"*");
 });
 })(parent,document.documentElement)</script>`.replaceAll('\n', '');
 

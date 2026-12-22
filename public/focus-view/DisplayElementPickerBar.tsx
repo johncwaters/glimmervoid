@@ -116,6 +116,7 @@ export function DisplayPickerShell(props: DisplayPickerShellProps): JSX.Element 
                   <p class="display-picker-hint">Click an element on the page to pick its selector. Press Escape to cancel.</p>
                   <Button variant="quiet" size="small" label="Cancel" action="cancel-pick-display-element" onClick={() => props.picker.cancel()} />
                 </div>
+                <p class="display-picker-error" role="alert" hidden={props.picker.state().error === ''}>{props.picker.state().error}</p>
               </Match>
               <Match when={props.picker.state().picked}>
                 {(element) => (

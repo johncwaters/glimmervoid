@@ -159,7 +159,7 @@ function forwardPreviewResponse(
   const statusCode = upstreamResponse.statusCode ?? 200;
   const headers = previewUpstreamHeaders(upstreamResponse.headers, request.headers.origin);
   attachPreviewStreamGuards(upstreamResponse, response, isStillShown);
-  if (!isInjectablePreviewHtml({ method: request.method, statusCode, headers })) {
+  if (!isInjectablePreviewHtml({ method: request.method, statusCode, headers, fetchDest: [request.headers['sec-fetch-dest']].flat()[0] })) {
     if (!safeWriteHead(response, statusCode, upstreamResponse.statusMessage, previewPassthroughHeaders(headers), upstreamResponse, logger)) return;
     upstreamResponse.pipe(response);
     return;

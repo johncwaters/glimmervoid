@@ -75,7 +75,7 @@ const BASE_HOP_BY_HOP_HEADERS = new Set([
   'transfer-encoding',
   'upgrade',
 ]);
-const INJECTED_EXTRA_STRIPPED_HEADERS = new Set(['content-length', 'content-encoding', 'etag']);
+const INJECTED_EXTRA_STRIPPED_HEADERS = new Set(['content-length', 'content-encoding', 'etag', 'last-modified', 'cache-control', 'expires']);
 const HTML_ACCEPTING_METHODS = new Set(['GET', 'POST']);
 const UTF8_BOM_BYTES = Buffer.from([0xef, 0xbb, 0xbf]);
 
@@ -106,12 +106,16 @@ export function shouldStripAcceptEncoding(method: string | undefined, acceptHead
   return /text\/html|\*\/\*/i.test(acceptHeader);
 }
 
-export function isInjectablePreviewHtml({ method, statusCode, headers }: {
+const NAVIGATION_FETCH_DESTS = new Set(['document', 'frame', 'iframe']);
+
+export function isInjectablePreviewHtml({ method, statusCode, headers, fetchDest }: {
   method: string | undefined;
   statusCode: number | undefined;
   headers: Record<string, string | string[] | undefined>;
+  fetchDest: string | undefined;
 }): boolean {
   if ((method ?? 'GET').toUpperCase() === 'HEAD') return false;
+  if (fetchDest !== undefined && !NAVIGATION_FETCH_DESTS.has(fetchDest.trim().toLowerCase())) return false;
   if ((statusCode ?? 200) !== 200) return false;
   if (firstHeaderValue(headers, 'content-range').trim() !== '') return false;
   const contentType = firstHeaderValue(headers, 'content-type').toLowerCase();
@@ -169,8 +173,9 @@ export function previewPassthroughHeaders(headers: Record<string, string | strin
 
 export function previewInjectedHeaders(headers: Record<string, string | string[] | undefined>): Record<string, string | string[] | undefined> {
   const stripped = hopByHopNamesOf(headers);
-  return Object.fromEntries(Object.entries(headers).filter(([name]) => {
+  const kept = Object.entries(headers).filter(([name]) => {
     const lower = name.toLowerCase();
     return !stripped.has(lower) && !INJECTED_EXTRA_STRIPPED_HEADERS.has(lower);
-  }));
+  });
+  return Object.fromEntries([...kept, ['cache-control', 'no-store']]);
 }

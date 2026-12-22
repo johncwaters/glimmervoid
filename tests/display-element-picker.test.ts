@@ -22,6 +22,7 @@ import { createSessionDisplays } from '../server/session/session-displays.ts';
 import { createWhiteboardAssetStore } from '../server/whiteboard/whiteboard-assets.ts';
 import { Session } from '../session/sessions.ts';
 import {
+  DISPLAY_PICKER_ARMED_MESSAGE,
   DISPLAY_PICKER_CANCEL_MESSAGE,
   DISPLAY_PICKER_MODE_MESSAGE,
   DISPLAY_PICKER_PICKED_MESSAGE,
@@ -248,7 +249,7 @@ test('guest picker script stays in sync on null-target clicks and emits schema-v
   const button = { nodeType: 1, tagName: 'BUTTON', id: 'save-btn', classList: [], getAttribute: () => null, hasAttribute: () => false, innerText: 'Save\nNow', parentElement: null };
   let hit: unknown = null;
   const scriptCode = DISPLAY_ELEMENT_PICKER_SCRIPT.toString('utf8').replace(/^<script>|<\/script>$/g, '');
-  vm.runInNewContext(scriptCode, {
+  const guestContext = vm.createContext({
     parent: dashboard,
     innerWidth: 800,
     innerHeight: 600,
@@ -264,10 +265,13 @@ test('guest picker script stays in sync on null-target clicks and emits schema-v
       listeners.set(type, [...(listeners.get(type) ?? []), fn]);
     },
   });
+  vm.runInContext(scriptCode, guestContext);
+  vm.runInContext(scriptCode, guestContext);
   const fire = (type: string, event: Record<string, unknown>) => {
     for (const fn of listeners.get(type) ?? []) fn(event);
   };
   fire('message', { source: dashboard, data: { type: DISPLAY_PICKER_MODE_MESSAGE, active: true } });
+  assert.equal(JSON.stringify(posted.splice(0)), JSON.stringify([{ type: DISPLAY_PICKER_ARMED_MESSAGE }]), 'a script run twice in one document arms once');
   let prevented = false;
   fire('click', { clientX: 1, clientY: 1, target: { nodeType: 9 }, preventDefault: () => { prevented = true; }, stopPropagation: () => {} });
   assert.equal(prevented, true);
@@ -275,7 +279,7 @@ test('guest picker script stays in sync on null-target clicks and emits schema-v
 
   hit = button;
   fire('click', { clientX: 10, clientY: 10, target: button, preventDefault: () => {}, stopPropagation: () => {} });
-  assert.equal(posted.length, 1);
+  assert.equal(posted.length, 1, 'one click posts one pick');
   const parsed = DisplayPickerPickedMessage.safeParse(posted[0]);
   assert.equal(parsed.success, true, 'emitted payload satisfies DisplayPickerPickedMessage schema');
 });
@@ -283,6 +287,9 @@ test('guest picker script stays in sync on null-target clicks and emits schema-v
 test('picker state reducer and key actions enforce idle, picking, picked, and delivering transitions', () => {
   let state = reducePickerState(INITIAL_PICKER_STATE, { type: 'toggle' });
   assert.equal(state.phase, 'picking');
+  state = reducePickerState(state, { type: 'failed', error: 'This page cannot be picked.' });
+  state = reducePickerState(state, { type: 'armed' });
+  assert.equal(state.error, '', 'a page that arms after the timeout clears the cannot-be-picked error');
   state = reducePickerState(state, { type: 'pick', picked: { selector: '#buy', tag: 'button', textSnippet: 'Buy' } });
   assert.equal(state.phase, 'picked');
   state = reducePickerState(state, { type: 'set-note', note: 'Center it' });

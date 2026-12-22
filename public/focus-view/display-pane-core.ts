@@ -199,6 +199,7 @@ export const INITIAL_PICKER_STATE: PickerState = Object.freeze({
 
 export type PickerEvent =
   | { type: 'toggle' }
+  | { type: 'armed' }
   | { type: 'cancel' }
   | { type: 'reset' }
   | { type: 'pick'; picked: PickedDisplayElement }
@@ -213,10 +214,22 @@ function togglePickerState(state: PickerState): PickerState {
   return { phase: 'picking', picked: null, note: '', error: '' };
 }
 
+function armedPickerState(state: PickerState): PickerState {
+  return state.phase === 'picking' && state.error !== '' ? { ...state, error: '' } : state;
+}
+
+function failedPickerState(state: PickerState, error: string): PickerState {
+  if (state.phase === 'picking') return { ...state, error };
+  if (state.phase === 'delivering') return { ...state, phase: 'picked', error };
+  return state;
+}
+
 export function reducePickerState(state: PickerState, event: PickerEvent): PickerState {
   switch (event.type) {
     case 'toggle':
       return togglePickerState(state);
+    case 'armed':
+      return armedPickerState(state);
     case 'cancel':
     case 'reset':
     case 'delivered':
@@ -228,7 +241,7 @@ export function reducePickerState(state: PickerState, event: PickerEvent): Picke
     case 'submit':
       return state.phase === 'picked' && state.picked !== null ? { ...state, phase: 'delivering', error: '' } : state;
     case 'failed':
-      return state.phase === 'delivering' ? { ...state, phase: 'picked', error: event.error } : state;
+      return failedPickerState(state, event.error);
   }
 }
 

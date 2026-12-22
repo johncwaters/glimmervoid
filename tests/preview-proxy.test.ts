@@ -551,25 +551,30 @@ test('cross-platform listening socket parsers, PTY URL extraction, and attributi
   );
 });
 
+const FIXED_UPSTREAM_REPLIES: { suffix: string; status: number; headers: http.OutgoingHttpHeaders; body?: string }[] = [
+  { suffix: '/empty', status: 204, headers: {} },
+  { suffix: '/reset', status: 205, headers: { 'content-type': 'text/html; charset=utf-8' } },
+  { suffix: '/partial', status: 206, headers: { 'content-type': 'text/html; charset=utf-8', 'content-range': 'bytes 0-5/10' }, body: '<html>' },
+  { suffix: '/gzip', status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-encoding': 'gzip' }, body: 'raw-compressed-bytes' },
+  { suffix: '/fragment', status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body: '<p class="frag-p">fragment body</p>' },
+];
+
+async function assertFragmentsPassThrough(fragmentUrl: string): Promise<void> {
+  const fetchedByPage = { accept: '*/*', 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors' };
+  assert.equal(await (await fetch(fragmentUrl, { headers: fetchedByPage })).text(), '<p class="frag-p">fragment body</p>', 'HTML fetched by the page itself arrives untouched');
+  assert.equal(await (await fetch(fragmentUrl, { method: 'POST', headers: fetchedByPage })).text(), '<p class="frag-p">fragment body</p>', 'HTML posted for by the page itself arrives untouched');
+  const frameNavigation = await fetch(fragmentUrl, { headers: { accept: 'text/html', 'sec-fetch-dest': 'iframe', 'sec-fetch-mode': 'navigate' } });
+  assert.ok((await frameNavigation.text()).includes(DISPLAY_PICKER_MODE_MESSAGE), 'a frame navigation still receives the picker');
+}
+
 test('preview-proxy strips accept-encoding on GET and POST HTML requests, streams prelude-injected HTML without breaking trailers or embedded </body> strings, and passes HEAD, 204, 205, 206, and encoded responses untouched', async (t) => {
   const seenAcceptEncodings: (string | undefined)[] = [];
   let openHtmlStream: http.ServerResponse | null = null;
   const upstream = http.createServer((request, response) => {
     seenAcceptEncodings.push(request.headers['accept-encoding']);
-    if (request.url?.endsWith('/empty')) {
-      response.writeHead(204).end();
-      return;
-    }
-    if (request.url?.endsWith('/reset')) {
-      response.writeHead(205, { 'content-type': 'text/html; charset=utf-8' }).end();
-      return;
-    }
-    if (request.url?.endsWith('/partial')) {
-      response.writeHead(206, { 'content-type': 'text/html; charset=utf-8', 'content-range': 'bytes 0-5/10' }).end('<html>');
-      return;
-    }
-    if (request.url?.endsWith('/gzip')) {
-      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-encoding': 'gzip' }).end(Buffer.from('raw-compressed-bytes'));
+    const fixedReply = FIXED_UPSTREAM_REPLIES.find((reply) => request.url?.endsWith(reply.suffix));
+    if (fixedReply) {
+      response.writeHead(fixedReply.status, fixedReply.headers).end(fixedReply.body);
       return;
     }
     if (request.url?.endsWith('/trailer')) {
@@ -631,6 +636,7 @@ test('preview-proxy strips accept-encoding on GET and POST HTML requests, stream
   const htmlResponse = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}`, { headers: { accept: 'text/html', 'accept-encoding': 'gzip, br' } });
   assert.equal(htmlResponse.status, 200);
   assert.equal(htmlResponse.headers.get('etag'), null, 'stale etag is stripped after injection');
+  assert.equal(htmlResponse.headers.get('cache-control'), 'no-store', 'injected HTML is never reused across picker versions');
   assert.equal(htmlResponse.headers.get('content-security-policy'), 'sandbox allow-scripts allow-forms');
   const htmlBody = await htmlResponse.text();
   assert.ok(htmlBody.startsWith('<!doctype html><script>'), 'picker script injects immediately after doctype prelude');
@@ -644,6 +650,8 @@ test('preview-proxy strips accept-encoding on GET and POST HTML requests, stream
   assert.equal(postResponse.status, 200);
   assert.equal(seenAcceptEncodings.at(-1), undefined, 'accept-encoding stripped on HTML-accepting POST');
   assert.ok((await postResponse.text()).includes(DISPLAY_PICKER_MODE_MESSAGE), 'HTML POST response receives picker script');
+
+  await assertFragmentsPassThrough(`http://127.0.0.1:${dashboardPort}${basePath}fragment`);
 
   const streamedResponse = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}stream-html`);
   assert.equal(streamedResponse.status, 200);
