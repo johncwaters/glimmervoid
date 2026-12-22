@@ -78,7 +78,6 @@ test('the watchdog worker catches a real main-thread JS spin loop, captures its 
     hangThresholdMs: 350,
     fastTickWindowMs: 500,
     slowTickIntervalMs: 300,
-    captureWindowMs: 180,
     captureDeadlineMs: 600,
     isDebuggerAttached: () => false,
     onObservation: (observation, context) => observations.push({ observation, isPreviousRun: context.isPreviousRun }),
@@ -96,13 +95,11 @@ test('the watchdog worker catches a real main-thread JS spin loop, captures its 
     assert.equal(observation.status, 'recovered');
     assert.equal(observation.tier, 'hang');
     assert.ok(observation.durationMs >= 350, `expected hang duration >= 350ms, got ${observation.durationMs}`);
-    assert.ok(observation.stackFrames.length > 0, 'expected inspector profiler to capture JS frames during spin');
-    const expectedFunctions = new Set(['spinMainThreadForWatchdogTest', 'exerciseSpinStall']);
-    const capturedFunction = observation.stackFrames.find((frame) => expectedFunctions.has(frame.function));
-    assert.ok(capturedFunction, `expected spin frame in ${JSON.stringify(observation.stackFrames)}`);
-    assert.equal(capturedFunction.filename, 'tests/hang-watchdog.test.ts');
-    assert.equal(capturedFunction.in_app, true);
-    assert.ok(warnings.some((line) => line.includes('[hang-watchdog]') && line.includes('tests/hang-watchdog.test.ts')));
+    assert.ok(observation.stackFrames.length > 0, 'expected inspector capture to record JS frames during spin');
+    assert.equal(observation.stackFrames[0]?.function, 'spinMainThreadForWatchdogTest', `expected spinning function at top of ${JSON.stringify(observation.stackFrames)}`);
+    assert.equal(observation.stackFrames[0]?.filename, 'tests/hang-watchdog.test.ts');
+    assert.equal(observation.stackFrames[0]?.in_app, true);
+    assert.ok(warnings.some((line) => line.includes('[hang-watchdog]') && line.includes('topFrame=spinMainThreadForWatchdogTest@tests/hang-watchdog.test.ts:')));
 
     const persisted = HangWatchdogStoreFile.parse(JSON.parse(fs.readFileSync(storeFilePath, 'utf8')));
     assert.equal(persisted.observations.length, 1);
@@ -111,13 +108,107 @@ test('the watchdog worker catches a real main-thread JS spin loop, captures its 
     const telemetryPayload = buildStallTelemetryProperties(observation);
     assert.equal(telemetryPayload.tier, 'hang');
     assert.equal(telemetryPayload.recovered, true);
-    assert.ok(expectedFunctions.has(telemetryPayload.top_frame_function ?? ''));
+    assert.equal(telemetryPayload.top_frame_function, 'spinMainThreadForWatchdogTest');
     assert.equal(telemetryPayload.top_frame_file, 'tests/hang-watchdog.test.ts');
     assert.equal(JSON.stringify(telemetryPayload).includes(packageRoot), false);
   } finally {
     await watchdog.stop();
   }
   assert.equal(watchdog.isActive, false);
+});
+
+test('a timer-callback JS spin and a sync-fs stall both report the real app frame instead of listOnTimeout or watchdog wrappers', async () => {
+  const storeFilePath = makeStorePath('watchdog-top-frame-');
+  const readTargetPath = path.join(path.dirname(storeFilePath), 'payload.txt');
+  fs.writeFileSync(readTargetPath, 'x'.repeat(256 * 1024));
+  const warnings: string[] = [];
+  const observations: HangObservation[] = [];
+  const watchdog = startHangWatchdog({
+    storeFilePath,
+    packageRoot,
+    env: {},
+    heartbeatIntervalMs: 30,
+    checkIntervalMs: 30,
+    stallThresholdMs: 120,
+    hangThresholdMs: 1200,
+    captureDeadlineMs: 800,
+    isDebuggerAttached: () => false,
+    onObservation: (observation) => observations.push(observation),
+    logger: { warn: (line: string) => warnings.push(line) },
+  });
+
+  function readSlowConfigLoopInWatchdogTest(durationMs: number): number {
+    const end = Date.now() + durationMs;
+    let totalBytes = 0;
+    while (Date.now() < end) totalBytes += fs.readFileSync(readTargetPath, 'utf8').length;
+    return totalBytes;
+  }
+
+  try {
+    await waitForReady(watchdog.ready);
+    await new Promise<void>((resolve) => {
+      setTimeout(function spinInsideTimerCallback() {
+        const end = Date.now() + 500;
+        while (Date.now() < end) Math.sqrt(Math.random());
+        resolve();
+      }, 20);
+    });
+    await waitForCondition(() => observations.length >= 1, 3000);
+    const spinObservation = observations[0];
+    assert.equal(spinObservation.stackFrames[0]?.function, 'spinInsideTimerCallback', `expected timer spin frame at top of ${JSON.stringify(spinObservation.stackFrames)}`);
+    const spinTelemetry = buildStallTelemetryProperties(spinObservation);
+    assert.equal(spinTelemetry.top_frame_function, 'spinInsideTimerCallback');
+    assert.equal(spinTelemetry.top_frame_file, 'tests/hang-watchdog.test.ts');
+    assert.ok(warnings.some((line) => line.includes('topFrame=spinInsideTimerCallback@tests/hang-watchdog.test.ts:')), `expected spin topFrame warning in ${JSON.stringify(warnings)}`);
+
+    const bytesRead = readSlowConfigLoopInWatchdogTest(500);
+    assert.ok(bytesRead > 0);
+    await waitForCondition(() => observations.length >= 2, 3000);
+    const syncFsObservation = observations[1];
+    assert.equal(syncFsObservation.blockingCall?.api, 'fs.readFileSync');
+    const syncFsTelemetry = buildStallTelemetryProperties(syncFsObservation);
+    assert.equal(syncFsTelemetry.top_frame_function, 'readSlowConfigLoopInWatchdogTest', `expected app caller over watchdog wrapper in ${JSON.stringify(syncFsObservation.stackFrames)}`);
+    assert.equal(syncFsTelemetry.top_frame_file, 'tests/hang-watchdog.test.ts');
+    assert.ok(warnings.some((line) => line.includes('topFrame=readSlowConfigLoopInWatchdogTest@tests/hang-watchdog.test.ts:')), `expected sync-fs caller warning in ${JSON.stringify(warnings)}`);
+
+    const wrappedObservation: HangObservation = {
+      ...syncFsObservation,
+      stackFrames: [
+        { platform: 'node:javascript', function: 'readFileSync', filename: 'node:fs', lineno: 433, colno: 22, in_app: false },
+        { platform: 'node:javascript', function: 'trackBlockingCall', filename: 'server/hang-watchdog.ts', lineno: 88, colno: 35, in_app: true },
+        { platform: 'node:javascript', function: 'wrappedSyncFs', filename: 'server/hang-watchdog.ts', lineno: 109, colno: 32, in_app: true },
+        { platform: 'node:javascript', function: 'loadAppConfig', filename: 'server/config-store.ts', lineno: 40, colno: 12, in_app: true },
+      ],
+    };
+    const wrappedTelemetry = buildStallTelemetryProperties(wrappedObservation);
+    assert.equal(wrappedTelemetry.top_frame_function, 'loadAppConfig');
+    assert.equal(wrappedTelemetry.top_frame_file, 'server/config-store.ts');
+    assert.equal(wrappedTelemetry.top_frame_line, 40);
+
+    const execShimObservation: HangObservation = {
+      ...syncFsObservation,
+      stackFrames: [
+        { platform: 'node:javascript', function: 'execFileSync', filename: 'node:child_process', lineno: 951, colno: 3, in_app: false },
+        { platform: 'node:javascript', function: 'trackBlockingCall', filename: 'server/hang-watchdog.ts', lineno: 98, colno: 12, in_app: true },
+        { platform: 'node:javascript', function: 'wrappedSyncExec', filename: 'server/hang-watchdog.ts', lineno: 326, colno: 12, in_app: true },
+        { platform: 'node:javascript', function: 'execFileSync', filename: 'server/child-process-safe.ts', lineno: 205, colno: 34, in_app: true },
+        { platform: 'node:javascript', function: 'probeGitVersion', filename: 'server/git/git-workspace.ts', lineno: 907, colno: 10, in_app: true },
+      ],
+    };
+    const execShimTelemetry = buildStallTelemetryProperties(execShimObservation);
+    assert.equal(execShimTelemetry.top_frame_function, 'probeGitVersion');
+    assert.equal(execShimTelemetry.top_frame_file, 'server/git/git-workspace.ts');
+
+    const wrapperOnlyTelemetry = buildStallTelemetryProperties({
+      ...syncFsObservation,
+      stackFrames: [
+        { platform: 'node:javascript', function: 'wrappedSyncFs', filename: 'server/hang-watchdog.ts', lineno: 117, colno: 12, in_app: true },
+      ],
+    });
+    assert.equal(wrapperOnlyTelemetry.top_frame_function, undefined);
+  } finally {
+    await watchdog.stop();
+  }
 });
 
 test('the watchdog reads a blocked sync call from shared memory and overlapping watchdogs do not clobber each other', async () => {
@@ -133,7 +224,6 @@ test('the watchdog reads a blocked sync call from shared memory and overlapping 
     checkIntervalMs: 30,
     stallThresholdMs: 100,
     hangThresholdMs: 400,
-    captureWindowMs: 500,
     captureDeadlineMs: 800,
     isDebuggerAttached: () => false,
     registerSyncExecObserver: (observer) => { registeredObserver = observer; },
@@ -147,7 +237,6 @@ test('the watchdog reads a blocked sync call from shared memory and overlapping 
     checkIntervalMs: 30,
     stallThresholdMs: 100,
     hangThresholdMs: 400,
-    captureWindowMs: 120,
     captureDeadlineMs: 150,
     isDebuggerAttached: () => false,
     registerSyncExecObserver: (observer) => { registeredObserver = observer; },
@@ -174,7 +263,7 @@ test('the watchdog reads a blocked sync call from shared memory and overlapping 
   assert.equal(registeredObserver, null, 'stopping the active owner must clear the sync exec observer');
 });
 
-test('clean stop right after recovery does not strand the stall as unrecovered and exits without waiting for captureWindowMs', async () => {
+test('clean stop right after recovery does not strand the stall as unrecovered and exits without waiting for captureDeadlineMs', async () => {
   const storeFilePath = makeStorePath('watchdog-stop-race-');
   const watchdog = startHangWatchdog({
     storeFilePath,
@@ -184,7 +273,6 @@ test('clean stop right after recovery does not strand the stall as unrecovered a
     checkIntervalMs: 30,
     stallThresholdMs: 100,
     hangThresholdMs: 600,
-    captureWindowMs: 800,
     captureDeadlineMs: 1200,
     isDebuggerAttached: () => false,
     logger: { warn: () => {} },
@@ -195,7 +283,7 @@ test('clean stop right after recovery does not strand the stall as unrecovered a
   const stopStartedAt = Date.now();
   await watchdog.stop();
   const stopElapsedMs = Date.now() - stopStartedAt;
-  assert.ok(stopElapsedMs < 400, `expected stop() to cancel captureWindowMs immediately, took ${stopElapsedMs}ms`);
+  assert.ok(stopElapsedMs < 400, `expected stop() to finish without waiting for captureDeadlineMs, took ${stopElapsedMs}ms`);
 
   const persisted = HangWatchdogStoreFile.parse(JSON.parse(fs.readFileSync(storeFilePath, 'utf8')));
   assert.equal(persisted.observations.length, 1);
@@ -355,7 +443,6 @@ test('real execFileSync blocking syscall is captured via setSyncExecObserver and
     checkIntervalMs: 30,
     stallThresholdMs: 100,
     hangThresholdMs: 500,
-    captureWindowMs: 120,
     captureDeadlineMs: 140,
     isDebuggerAttached: () => false,
     registerSyncExecObserver: setSyncExecObserver,

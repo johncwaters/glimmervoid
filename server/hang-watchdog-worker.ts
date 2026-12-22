@@ -11,19 +11,18 @@ import {
   WatchdogWorkerConfig,
   appendBoundedObservation,
   createHangDetector,
-  extractTopStackFrames,
+  extractRuntimeStackFrames,
   readBlockingCallFromBuffer,
   transitionObservation,
   updateObservationById,
 } from './core/hang-watchdog-core.ts';
-import type { CpuProfileLike, HangObservation, WatchdogToMainMessage } from './core/hang-watchdog-core.ts';
+import type { HangObservation, WatchdogToMainMessage } from './core/hang-watchdog-core.ts';
 import { loadJsonStateFileSync, writeJsonAtomicSync } from './json-file.ts';
 
 const RECOVERY_CAPTURE_GRACE_MS = 150;
 
 interface ActiveCapture {
   observationId: string;
-  abortSleep: () => void;
   disconnect: () => void;
   finished: Promise<void>;
 }
@@ -35,6 +34,7 @@ interface WorkerContext {
   detector: ReturnType<typeof createHangDetector>;
   observations: HangObservation[];
   activeObservationId: string | null;
+  deliveringObservationId: string | null;
   activeCapture: ActiveCapture | null;
   sequence: number;
   isStopped: boolean;
@@ -98,11 +98,10 @@ function launchMainStackCapture({ observationId, config, isStopped, onFrames, on
   observationId: string;
   config: WatchdogWorkerConfig;
   isStopped: () => boolean;
-  onFrames: (observationId: string, captured: ReturnType<typeof extractTopStackFrames>) => void;
+  onFrames: (observationId: string, captured: { frames: HangObservation['stackFrames']; sampleCount: number }) => void;
   onDone: (observationId: string) => void;
 }): ActiveCapture {
   const session = new inspector.Session();
-  const windowDelay = createAbortableDelay(config.captureWindowMs);
   let isDisconnected = false;
   let deadlineTimer: NodeJS.Timeout | null = null;
   const disconnect = () => {
@@ -110,7 +109,6 @@ function launchMainStackCapture({ observationId, config, isStopped, onFrames, on
       clearTimeout(deadlineTimer);
       deadlineTimer = null;
     }
-    windowDelay.cancel();
     if (isDisconnected) return;
     isDisconnected = true;
     try {
@@ -124,16 +122,15 @@ function launchMainStackCapture({ observationId, config, isStopped, onFrames, on
   const finished = (async () => {
     try {
       session.connectToMainThread();
-      await session.post('Profiler.enable');
-      await session.post('Profiler.setSamplingInterval', { interval: config.samplingIntervalUs });
-      await session.post('Profiler.start');
-      await windowDelay.promise;
+      const enablePromise = session.post('Runtime.enable');
+      const evaluatePromise = session.post('Runtime.evaluate', {
+        expression: 'throw 0',
+        silent: true,
+      });
+      const [, evaluated] = await Promise.all([enablePromise, evaluatePromise]);
       if (isDisconnected || isStopped()) return;
-      const stopped = await session.post('Profiler.stop') as { profile?: CpuProfileLike };
-      await session.post('Profiler.disable');
-      if (!stopped.profile || isStopped()) return;
-      const captured = extractTopStackFrames(stopped.profile, config.packageRoot);
-      if (captured.frames.length > 0 || captured.sampleCount > 0) onFrames(observationId, captured);
+      const frames = extractRuntimeStackFrames(evaluated.exceptionDetails, config.packageRoot);
+      if (frames.length > 0) onFrames(observationId, { frames, sampleCount: 1 });
     } catch {
       return;
     } finally {
@@ -142,7 +139,7 @@ function launchMainStackCapture({ observationId, config, isStopped, onFrames, on
     }
   })();
 
-  return { observationId, abortSleep: windowDelay.cancel, disconnect, finished };
+  return { observationId, disconnect, finished };
 }
 
 function findObservation(context: WorkerContext, id: string): HangObservation | null {
@@ -183,12 +180,18 @@ function makeObservationRecord({ config, sequence, tier, status, startedAtMs, de
 }
 
 function startStackCapture(context: WorkerContext, observationId: string): void {
-  if (!context.config.captureStack || context.isStopped || context.activeCapture !== null) return;
+  if (!context.config.captureStack || context.isStopped) return;
+  if (context.activeCapture !== null && context.activeCapture.observationId !== observationId) {
+    context.activeCapture.disconnect();
+    context.activeCapture = null;
+  }
+  if (context.activeCapture !== null) return;
   context.activeCapture = launchMainStackCapture({
     observationId,
     config: context.config,
     isStopped: () => context.isStopped,
     onFrames: (id, captured) => {
+      if (context.activeObservationId !== id && context.deliveringObservationId !== id) return;
       if (findObservation(context, id) === null) return;
       updateObservation(context, id, (current) => ({ ...current, stackFrames: captured.frames, sampleCount: captured.sampleCount }));
     },
@@ -224,11 +227,18 @@ function endActiveBySleep(context: WorkerContext, nowMs: number): void {
 }
 
 async function finishRecoveryDelivery(context: WorkerContext, observationId: string): Promise<void> {
-  if (context.activeCapture !== null && context.activeCapture.observationId === observationId) {
-    context.activeCapture.abortSleep();
-    const graceDelay = createAbortableDelay(RECOVERY_CAPTURE_GRACE_MS);
-    await Promise.race([context.activeCapture.finished, graceDelay.promise]);
-    graceDelay.cancel();
+  context.deliveringObservationId = observationId;
+  try {
+    if (context.activeCapture !== null && context.activeCapture.observationId === observationId) {
+      const capture = context.activeCapture;
+      const graceDelay = createAbortableDelay(RECOVERY_CAPTURE_GRACE_MS);
+      await Promise.race([capture.finished, graceDelay.promise]);
+      graceDelay.cancel();
+      capture.disconnect();
+      if (context.activeCapture === capture) context.activeCapture = null;
+    }
+  } finally {
+    if (context.deliveringObservationId === observationId) context.deliveringObservationId = null;
   }
   if (context.isStopped) return;
   const latest = findObservation(context, observationId);
@@ -331,6 +341,7 @@ function runWatchdogWorker(config: WatchdogWorkerConfig, port: MessagePort): voi
     detector: createHangDetector(config, clock.nowMs(), monotonicNowMs()),
     observations: loadInitialObservations(config.storeFilePath),
     activeObservationId: null,
+    deliveringObservationId: null,
     activeCapture: null,
     sequence: 0,
     isStopped: false,

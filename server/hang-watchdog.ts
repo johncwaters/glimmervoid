@@ -11,11 +11,9 @@ import {
   BLOCKING_CALL_SLOT_BYTES,
   BLOCKING_CALL_SLOT_KEY,
   DEFAULT_CAPTURE_DEADLINE_MS,
-  DEFAULT_CAPTURE_WINDOW_MS,
   DEFAULT_CHECK_INTERVAL_MS,
   DEFAULT_HANG_THRESHOLD_MS,
   DEFAULT_HEARTBEAT_INTERVAL_MS,
-  DEFAULT_SAMPLING_INTERVAL_US,
   DEFAULT_STALL_THRESHOLD_MS,
   HANG_FAST_TICK_WINDOW_MS,
   HANG_SLOW_TICK_INTERVAL_MS,
@@ -59,9 +57,7 @@ interface HangWatchdogOptions {
   hangThresholdMs?: number;
   fastTickWindowMs?: number;
   slowTickIntervalMs?: number;
-  captureWindowMs?: number;
   captureDeadlineMs?: number;
-  samplingIntervalUs?: number;
   captureStack?: boolean;
   isDebuggerAttached?: () => boolean;
   registerSyncExecObserver?: (observer: SyncExecObserver | null) => void;
@@ -85,17 +81,26 @@ function isDisabledByEnv(env: Record<string, string | undefined>): boolean {
   return WATCHDOG_DISABLE_VALUES.has(raw);
 }
 
-function trackBlockingCall<Result>(api: string, label: string, run: () => Result): Result {
+function enterBlockingCall(api: string, label: string): boolean {
   const writer = activeSlotWriter;
-  if (writer === null) return run();
+  if (writer === null) return false;
   const isOutermost = activeSlotDepth === 0;
   activeSlotDepth += 1;
   if (isOutermost) writer.publish(api, label, performance.timeOrigin + performance.now());
+  return true;
+}
+
+function exitBlockingCall(): void {
+  activeSlotDepth -= 1;
+  if (activeSlotDepth === 0) activeSlotWriter?.clear();
+}
+
+function trackBlockingCall<Result>(api: string, label: string, run: () => Result): Result {
+  if (!enterBlockingCall(api, label)) return run();
   try {
     return run();
   } finally {
-    activeSlotDepth -= 1;
-    if (activeSlotDepth === 0) activeSlotWriter?.clear();
+    exitBlockingCall();
   }
 }
 
@@ -107,7 +112,12 @@ function fsArgumentLabel(firstArgument: unknown): string {
 
 function wrapSyncFsMethod(api: string, original: SyncFsCallable): SyncFsCallable {
   return function wrappedSyncFs(this: unknown, ...args: unknown[]): unknown {
-    return trackBlockingCall(api, fsArgumentLabel(args[0]), () => original.apply(this, args));
+    if (!enterBlockingCall(api, fsArgumentLabel(args[0]))) return original.apply(this, args);
+    try {
+      return original.apply(this, args);
+    } finally {
+      exitBlockingCall();
+    }
   };
 }
 
@@ -186,9 +196,7 @@ function buildWorkerConfig(options: HangWatchdogOptions, runId: string): Watchdo
     hangThresholdMs: options.hangThresholdMs ?? DEFAULT_HANG_THRESHOLD_MS,
     fastTickWindowMs: options.fastTickWindowMs ?? HANG_FAST_TICK_WINDOW_MS,
     slowTickIntervalMs: options.slowTickIntervalMs ?? HANG_SLOW_TICK_INTERVAL_MS,
-    captureWindowMs: options.captureWindowMs ?? DEFAULT_CAPTURE_WINDOW_MS,
     captureDeadlineMs: options.captureDeadlineMs ?? DEFAULT_CAPTURE_DEADLINE_MS,
-    samplingIntervalUs: options.samplingIntervalUs ?? DEFAULT_SAMPLING_INTERVAL_US,
     captureStack: options.captureStack ?? true,
   };
 }
@@ -244,7 +252,7 @@ function bindWatchdogWorker({ worker, ownerToken, options, laneLog, surfaceObser
   const exited = new Promise<void>((resolve) => { resolveExit = resolve; });
   const ready = new Promise<void>((resolve) => { resolveReady = resolve; });
 
-  const heartbeatTimer = setInterval(() => {
+  const heartbeatTimer = setInterval(function sendWatchdogHeartbeat() {
     if (lifecycleState === 'running') postWorkerMessage(worker, { kind: 'heartbeat' });
   }, options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS);
   heartbeatTimer.unref();
@@ -315,7 +323,7 @@ function startHangWatchdog(options: HangWatchdogOptions): HangWatchdogHandle {
 
   claimBlockingCallSlot(ownerToken);
   annotateSyncFsOnMainThread();
-  options.registerSyncExecObserver?.((command, run) => {
+  options.registerSyncExecObserver?.(function wrappedSyncExec(command, run) {
     const commandName = path.basename(command).replace(/[^A-Za-z0-9_.-]/g, '') || 'command';
     return trackBlockingCall(`child_process.execFileSync:${commandName}`, commandName, run);
   });

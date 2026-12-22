@@ -20,13 +20,10 @@ const DEFAULT_STALL_THRESHOLD_MS = 3000;
 const DEFAULT_HANG_THRESHOLD_MS = 10_000;
 const HANG_FAST_TICK_WINDOW_MS = 60_000;
 const HANG_SLOW_TICK_INTERVAL_MS = 30_000;
-const DEFAULT_CAPTURE_WINDOW_MS = 500;
 const DEFAULT_CAPTURE_DEADLINE_MS = 1500;
-const DEFAULT_SAMPLING_INTERVAL_US = 10_000;
 const MAX_PERSISTED_OBSERVATIONS = 16;
 const MAX_STALL_STACK_FRAMES = Math.min(16, MAX_EXCEPTION_FRAMES);
 const SLEEP_GAP_MULTIPLIER = 3;
-const SYNTHETIC_PROFILE_NAMES = new Set(['(root)', '(idle)', '(program)', '(garbage collector)']);
 const MAX_LOCAL_LABEL_CHARS = 96;
 
 const nonNegativeInt = z.number().int().nonnegative();
@@ -83,9 +80,7 @@ const WatchdogWorkerConfig = z.strictObject({
   hangThresholdMs: positiveInt,
   fastTickWindowMs: positiveInt,
   slowTickIntervalMs: positiveInt,
-  captureWindowMs: positiveInt,
   captureDeadlineMs: positiveInt,
-  samplingIntervalUs: positiveInt,
   captureStack: z.boolean(),
 });
 type WatchdogWorkerConfig = z.infer<typeof WatchdogWorkerConfig>;
@@ -338,65 +333,71 @@ function createHangDetector(config: HangDetectorConfig, initialNowMs: number, in
   };
 }
 
-interface CpuProfileNode {
-  id: number;
-  callFrame: { functionName: string; url: string; lineNumber: number; columnNumber: number };
-  hitCount?: number;
-  children?: number[];
+interface RuntimeCallFrameLike {
+  functionName: string;
+  scriptId?: string;
+  url: string;
+  lineNumber: number;
+  columnNumber: number;
 }
 
-interface CpuProfileLike {
-  nodes: CpuProfileNode[];
-  samples?: number[];
+interface RuntimeExceptionDetailsLike {
+  scriptId?: string;
+  stackTrace?: { callFrames?: readonly RuntimeCallFrameLike[] };
 }
 
-function isSyntheticProfileNode(node: CpuProfileNode): boolean {
-  return SYNTHETIC_PROFILE_NAMES.has(node.callFrame.functionName) && node.callFrame.url === '';
+const WATCHDOG_WRAPPER_FUNCTIONS = new Set(['trackBlockingCall', 'wrappedSyncFs', 'wrappedSyncExec']);
+const POST_RECOVERY_HEARTBEAT_FUNCTION = 'sendWatchdogHeartbeat';
+
+function isExecFileSyncShim(functionName: string, scrubbedFilename: string): boolean {
+  if (functionName !== 'execFileSync') return false;
+  return scrubbedFilename === 'server/child-process-safe.ts' || scrubbedFilename.includes('child-process-safe');
 }
 
-function pickHottestNode(nodes: readonly CpuProfileNode[]): CpuProfileNode | null {
-  let hottestJsNode: CpuProfileNode | null = null;
-  let hottestAnyNode: CpuProfileNode | null = null;
-  for (const node of nodes) {
-    const hits = node.hitCount ?? 0;
-    if (hits <= 0) continue;
-    if (hottestAnyNode === null || hits > (hottestAnyNode.hitCount ?? 0)) hottestAnyNode = node;
-    if (isSyntheticProfileNode(node)) continue;
-    if (hottestJsNode === null || hits > (hottestJsNode.hitCount ?? 0)) hottestJsNode = node;
+function isWatchdogWrapper(functionName: string, scrubbedFilename: string): boolean {
+  return WATCHDOG_WRAPPER_FUNCTIONS.has(functionName) || isExecFileSyncShim(functionName, scrubbedFilename);
+}
+
+function isSyntheticEvalFrame(frame: RuntimeCallFrameLike, index: number, evalScriptId: string | undefined): boolean {
+  return index === 0 && frame.url === '' && (evalScriptId === undefined || frame.scriptId === evalScriptId);
+}
+
+function toExceptionFrame(callFrame: RuntimeCallFrameLike, packageRoot: string): ExceptionFrame {
+  const rawUrl = callFrame.url || '<anonymous>';
+  return {
+    platform: 'node:javascript',
+    function: (callFrame.functionName || '?').slice(0, MAX_TEXT_LENGTH),
+    filename: scrubLocalPath(rawUrl, packageRoot).slice(0, MAX_TEXT_LENGTH),
+    lineno: Math.max(0, callFrame.lineNumber + 1),
+    colno: Math.max(0, callFrame.columnNumber + 1),
+    in_app: isInApp(rawUrl, packageRoot),
+  };
+}
+
+function findCallerStartIndex(rawFrames: readonly RuntimeCallFrameLike[], evalScriptId: string | undefined, packageRoot: string): number | null {
+  let outermostWrapperIndex = -1;
+  for (let index = 0; index < rawFrames.length; index += 1) {
+    const callFrame = rawFrames[index];
+    if (isSyntheticEvalFrame(callFrame, index, evalScriptId)) continue;
+    if (callFrame.functionName === POST_RECOVERY_HEARTBEAT_FUNCTION) return null;
+    const scrubbedFilename = scrubLocalPath(callFrame.url || '<anonymous>', packageRoot);
+    if (isWatchdogWrapper(callFrame.functionName, scrubbedFilename)) outermostWrapperIndex = index;
   }
-  return hottestJsNode ?? hottestAnyNode;
+  return outermostWrapperIndex >= 0 ? outermostWrapperIndex + 1 : 0;
 }
 
-function extractTopStackFrames(profile: CpuProfileLike, packageRoot: string): { frames: ExceptionFrame[]; sampleCount: number } {
-  const sampleCount = profile.samples?.length ?? 0;
-  const nodeById = new Map<number, CpuProfileNode>();
-  const parentIdByNodeId = new Map<number, number>();
-  for (const node of profile.nodes) {
-    nodeById.set(node.id, node);
-    for (const childId of node.children ?? []) parentIdByNodeId.set(childId, node.id);
-  }
-  const hottest = pickHottestNode(profile.nodes);
-  if (hottest === null) return { frames: [], sampleCount };
+function extractRuntimeStackFrames(exceptionDetails: RuntimeExceptionDetailsLike | undefined, packageRoot: string): ExceptionFrame[] {
+  const rawFrames = exceptionDetails?.stackTrace?.callFrames ?? [];
+  const evalScriptId = exceptionDetails?.scriptId;
+  const startIndex = findCallerStartIndex(rawFrames, evalScriptId, packageRoot);
+  if (startIndex === null) return [];
   const frames: ExceptionFrame[] = [];
-  const visitedIds = new Set<number>();
-  let current: CpuProfileNode | undefined = hottest;
-  while (current !== undefined && !visitedIds.has(current.id) && frames.length < MAX_STALL_STACK_FRAMES) {
-    visitedIds.add(current.id);
-    if (!isSyntheticProfileNode(current)) {
-      const rawUrl = current.callFrame.url || '<anonymous>';
-      frames.push({
-        platform: 'node:javascript',
-        function: (current.callFrame.functionName || '?').slice(0, MAX_TEXT_LENGTH),
-        filename: scrubLocalPath(rawUrl, packageRoot).slice(0, MAX_TEXT_LENGTH),
-        lineno: Math.max(0, current.callFrame.lineNumber + 1),
-        colno: Math.max(0, current.callFrame.columnNumber + 1),
-        in_app: isInApp(rawUrl, packageRoot),
-      });
-    }
-    const parentId = parentIdByNodeId.get(current.id);
-    current = parentId === undefined ? undefined : nodeById.get(parentId);
+  for (let index = startIndex; index < rawFrames.length && frames.length < MAX_STALL_STACK_FRAMES; index += 1) {
+    const callFrame = rawFrames[index];
+    if (isSyntheticEvalFrame(callFrame, index, evalScriptId)) continue;
+    frames.push(toExceptionFrame(callFrame, packageRoot));
   }
-  return { frames, sampleCount };
+  return frames;
 }
 
 function sanitizeBlockingCallApi(rawApi: string): string | null {
@@ -410,7 +411,13 @@ function sanitizeLocalLabel(rawLabel: string): string {
 }
 
 function topFrameOf(frames: readonly ExceptionFrame[]): ExceptionFrame | null {
-  return frames.find((frame) => frame.in_app) ?? frames[0] ?? null;
+  let outermostWrapperIndex = -1;
+  for (let index = 0; index < frames.length; index += 1) {
+    if (isWatchdogWrapper(frames[index].function, frames[index].filename)) outermostWrapperIndex = index;
+  }
+  const callers = outermostWrapperIndex >= 0 ? frames.slice(outermostWrapperIndex + 1) : frames;
+  const visible = callers.length > 0 ? callers : frames.filter((frame) => !isWatchdogWrapper(frame.function, frame.filename));
+  return visible.find((frame) => frame.in_app) ?? visible[0] ?? null;
 }
 
 function buildStallTelemetryProperties(observation: HangObservation): TelemetryEventProperties<'server_event_loop_stall'> {
@@ -478,12 +485,12 @@ function takeUnreportedPreviousObservations(observations: readonly HangObservati
 }
 
 export {
-  BLOCKING_CALL_SLOT_BYTES, BLOCKING_CALL_SLOT_KEY, DEFAULT_CAPTURE_DEADLINE_MS, DEFAULT_CAPTURE_WINDOW_MS,
-  DEFAULT_CHECK_INTERVAL_MS, DEFAULT_HANG_THRESHOLD_MS, DEFAULT_HEARTBEAT_INTERVAL_MS, DEFAULT_SAMPLING_INTERVAL_US,
+  BLOCKING_CALL_SLOT_BYTES, BLOCKING_CALL_SLOT_KEY, DEFAULT_CAPTURE_DEADLINE_MS,
+  DEFAULT_CHECK_INTERVAL_MS, DEFAULT_HANG_THRESHOLD_MS, DEFAULT_HEARTBEAT_INTERVAL_MS,
   DEFAULT_STALL_THRESHOLD_MS, HANG_FAST_TICK_WINDOW_MS, HANG_SLOW_TICK_INTERVAL_MS, HangObservation,
   HangWatchdogStoreFile, MainToWatchdogMessage, WatchdogToMainMessage, WatchdogWorkerConfig,
   appendBoundedObservation, buildStallTelemetryProperties, createBlockingCallSlotWriter, createHangDetector,
-  extractTopStackFrames, formatStallLogSummary, readBlockingCallFromBuffer, shouldStampHangTick,
+  extractRuntimeStackFrames, formatStallLogSummary, readBlockingCallFromBuffer, shouldStampHangTick,
   takeUnreportedPreviousObservations, transitionObservation, updateObservationById,
 };
-export type { BlockingCallSlotWriter, CpuProfileLike };
+export type { BlockingCallSlotWriter };
