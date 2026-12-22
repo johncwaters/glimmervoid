@@ -174,3 +174,66 @@ export function flowLayoutOf(flow: FlowElement): FlowLayout {
     height: deepestRank * FLOW_ROW_PITCH + FLOW_NODE_HEIGHT,
   };
 }
+
+export interface PickedDisplayElement {
+  selector: string;
+  tag: string;
+  textSnippet?: string;
+}
+
+type PickerPhase = 'idle' | 'picking' | 'picked' | 'delivering';
+
+export interface PickerState {
+  phase: PickerPhase;
+  picked: PickedDisplayElement | null;
+  note: string;
+  error: string;
+}
+
+export const INITIAL_PICKER_STATE: PickerState = Object.freeze({
+  phase: 'idle',
+  picked: null,
+  note: '',
+  error: '',
+});
+
+export type PickerEvent =
+  | { type: 'toggle' }
+  | { type: 'cancel' }
+  | { type: 'reset' }
+  | { type: 'pick'; picked: PickedDisplayElement }
+  | { type: 'set-note'; note: string }
+  | { type: 'submit' }
+  | { type: 'delivered' }
+  | { type: 'failed'; error: string };
+
+function togglePickerState(state: PickerState): PickerState {
+  if (state.phase === 'delivering') return state;
+  if (state.phase === 'picking') return INITIAL_PICKER_STATE;
+  return { phase: 'picking', picked: null, note: '', error: '' };
+}
+
+export function reducePickerState(state: PickerState, event: PickerEvent): PickerState {
+  switch (event.type) {
+    case 'toggle':
+      return togglePickerState(state);
+    case 'cancel':
+    case 'reset':
+    case 'delivered':
+      return INITIAL_PICKER_STATE;
+    case 'pick':
+      return state.phase === 'picking' ? { phase: 'picked', picked: event.picked, note: '', error: '' } : state;
+    case 'set-note':
+      return state.phase === 'picked' ? { ...state, note: event.note, error: '' } : state;
+    case 'submit':
+      return state.phase === 'picked' && state.picked !== null ? { ...state, phase: 'delivering', error: '' } : state;
+    case 'failed':
+      return state.phase === 'delivering' ? { ...state, phase: 'picked', error: event.error } : state;
+  }
+}
+
+export function pickerBarKeyAction(key: string, shiftKey: boolean): 'cancel' | 'send' | null {
+  if (key === 'Escape') return 'cancel';
+  if (key === 'Enter' && !shiftKey) return 'send';
+  return null;
+}

@@ -46,6 +46,7 @@ export const PACKS_ICON_PATH = 'M2.5 5L8 2.5l5.5 2.5v6L8 13.5L2.5 11z M2.5 5L8 7
 export const KEYBOARD_ICON_PATH = 'M1.5 4h13v8h-13z M4.5 6.5h0.01M8 6.5h0.01M11.5 6.5h0.01 M5 9.5h6';
 export const KEY_ICON_PATH = 'M2 8a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z M8 8h6 M11.5 8v2.5 M14 8v2';
 export const SETTINGS_ICON_PATH = 'M2.5 5h11 M2.5 11h11 M6 3v4 M10 9v4';
+export const PICK_ELEMENT_ICON_PATH = 'M8 2v2.5 M8 11.5V14 M2 8h2.5 M11.5 8H14 M8 4.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z';
 
 export function createLineIcon(strokePath: string, strokeWidth = '2'): SVGSVGElement {
   const icon = createSvgIcon(16, 16);

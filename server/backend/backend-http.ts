@@ -15,7 +15,7 @@ import { HOOK_EVENTS } from '../../detection/settings-injector.ts';
 import { CONVERSATION_TOOL_RESULT_HOOK_EVENT } from '../../shared/contracts/session.ts';
 import { HELD_HOOK_ROUTES } from '../../shared/contracts/held-hook-routes.ts';
 import { holdOpenerFor } from '../core/held-hook-dispatch-core.ts';
-import { sparseBoardReply } from '../../shared/contracts/whiteboard.ts';
+import { sparseBoardReply, WHITEBOARD_LIMITS } from '../../shared/contracts/whiteboard.ts';
 import type { Session } from '../../session/sessions.ts';
 import { inTurnNoticeReplyFor, mergeHookAgentReplies, refocusReplyFor, toolHookContextReplyOf } from '../../session/core/refocus-core.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
@@ -32,7 +32,7 @@ import { decideAgentRequest, REFUSAL_REASON, REFUSAL_STATUS } from '../core/agen
 import { GIT_CREDENTIAL_BODY_CAP_BYTES, GIT_CREDENTIAL_PATH_PREFIX, GitCredentialRequest, SSH_SIGN_BODY_CAP_BYTES, SshSignRequest } from '../../shared/contracts/session.ts';
 import type { GitCredentialReply } from '../../shared/contracts/session.ts';
 import type { GithubUserGrant } from '../../shared/contracts/watcher-link.ts';
-import { WHITEBOARD_LIMITS } from '../../shared/contracts/whiteboard.ts';
+import { DISPLAY_ELEMENT_PICKER_SCRIPT } from '../core/display-element-picker-core.ts';
 import { DISPLAY_REQUEST_MAX_BYTES } from '../../shared/contracts/session-displays.ts';
 import { decideHostAllowed } from '../core/host-policy.ts';
 import { errorMessage } from '../../shared/text.ts';
@@ -505,7 +505,7 @@ addEventListener("animationstart",remember);
 addEventListener("transitionend",settle);
 addEventListener("animationend",settle);
 })(parent,document.documentElement)</script>`.replaceAll('\n', ''));
-const PANE_PAGE_INJECTIONS = [BOARD_PAGE_BASE_STYLE, PANE_PAGE_STYLE, BOARD_PAGE_PARAMS_BRIDGE, PANE_PAGE_HEIGHT_REPORTER];
+const PANE_PAGE_INJECTIONS = [BOARD_PAGE_BASE_STYLE, PANE_PAGE_STYLE, BOARD_PAGE_PARAMS_BRIDGE, PANE_PAGE_HEIGHT_REPORTER, DISPLAY_ELEMENT_PICKER_SCRIPT];
 
 function pageInjectionsFor(req: Request): readonly Buffer[] {
   return req.query[BOARD_PAGE_PANE_QUERY] === undefined ? BOARD_PAGE_INJECTIONS : PANE_PAGE_INJECTIONS;

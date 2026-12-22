@@ -327,3 +327,39 @@ export type SessionDisplayState = z.infer<typeof SessionDisplayState>;
 export const SessionDisplaysBySession = z.record(z.string(), SessionDisplayState);
 
 export const DISPLAY_FIELD_SCHEMAS = Object.freeze(DISPLAY_REQUEST_TREE_SHAPE);
+
+export const DISPLAY_PICKER_MODE_MESSAGE = 'glimmervoid-display-picker-mode';
+export const DISPLAY_PICKER_PICKED_MESSAGE = 'glimmervoid-display-picker-picked';
+export const DISPLAY_PICKER_CANCEL_MESSAGE = 'glimmervoid-display-picker-cancel';
+
+export const DISPLAY_PICKER_LIMITS = Object.freeze({
+  selectorChars: 300,
+  tagChars: 32,
+  textSnippetChars: 120,
+  noteChars: 2000,
+});
+
+export const DISPLAY_PICKER_TAG_PATTERN = new RegExp(`^[a-z][a-z0-9-]{0,${DISPLAY_PICKER_LIMITS.tagChars - 1}}$`);
+const NO_CONTROL_CHARS = /^[^\u0000-\u001f\u007f-\u009f]+$/;
+const NO_NON_NEWLINE_CONTROL_CHARS = /^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]*$/;
+
+export const DisplayPickerTag = z.string().regex(DISPLAY_PICKER_TAG_PATTERN);
+export const DisplayPickerSelector = z.string().trim().min(1).max(DISPLAY_PICKER_LIMITS.selectorChars).regex(NO_CONTROL_CHARS);
+export const DisplayPickerTextSnippet = z.string().max(DISPLAY_PICKER_LIMITS.textSnippetChars).regex(NO_NON_NEWLINE_CONTROL_CHARS);
+export const DisplayPickerNote = z.string().max(DISPLAY_PICKER_LIMITS.noteChars);
+
+export const DisplayPickerPickedMessage = z.strictObject({
+  type: z.literal(DISPLAY_PICKER_PICKED_MESSAGE),
+  selector: DisplayPickerSelector,
+  tag: DisplayPickerTag,
+  textSnippet: DisplayPickerTextSnippet.optional(),
+});
+
+export const DisplayPickerCancelMessage = z.strictObject({
+  type: z.literal(DISPLAY_PICKER_CANCEL_MESSAGE),
+});
+
+export function displayHasPickablePage(display: SessionDisplay | null): boolean {
+  if (display === null) return false;
+  return Object.values(display.elements).some((element) => element.type === 'page' && element.source.kind === 'file');
+}

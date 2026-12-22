@@ -10,7 +10,6 @@ import { nextReconnectDelayMs } from '../reconnect-backoff.ts';
 import { mountPatchDiff } from '../review/diff-view.ts';
 import { displayClosedAtOf, displayOf } from '../state/collections/session-displays.ts';
 import { sessionDocsOf } from '../state/collections/session-docs.ts';
-import { CLOSE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { transferOverSocket } from '../transfer-socket.ts';
 import { Button } from '../ui/Button.tsx';
 import { CopyButton } from '../ui/CopyButton.tsx';
@@ -21,8 +20,9 @@ import { Tag } from '../ui/Tag.tsx';
 import { mountIsland } from '../ui/island.ts';
 import type { DisplayDocClosedBy, DisplayDocHost } from './display-doc-editor.ts';
 import { createDisplayDocEditor } from './display-doc-editor.ts';
-import { mountDisplayPage } from './display-page-frame.ts';
-import type { FittedHeight } from './display-page-frame.ts';
+import { DisplayPaneTrail, DisplayPickerShell, useDisplayPicker } from './DisplayElementPickerBar.tsx';
+import { createDisplayPickerBridge, mountDisplayPage } from './display-page-frame.ts';
+import type { DisplayPagePickerBridge, FittedHeight } from './display-page-frame.ts';
 import type { TreeBranch } from './display-pane-core.ts';
 import { FLOW_NODE_HEIGHT, LINE_CHART_HEIGHT, LINE_CHART_WIDTH, withBlankContextLines, codeRowsOf, flowLayoutOf, displayCellText, displayOfItem, docOfItem, linePointsOf, paneItemOf, progressShare, progressText, shareOfLargest, tagToneOf, textRunsOf, treeBranchesOf } from './display-pane-core.ts';
 
@@ -299,9 +299,10 @@ function ImageView(props: { element: ElementOf<'image'> }): JSX.Element {
 }
 
 function PageFrame(props: { element: ElementOf<'page'>; lastFittedHeight: FittedHeight }): JSX.Element {
+  const picker = useDisplayPicker();
   let unmountPage = (): void => {};
   onCleanup(() => unmountPage());
-  return <div class="display-page is-transparent" data-source={props.element.source.kind} ref={(host) => { unmountPage = mountDisplayPage(host, props.element, props.lastFittedHeight); }} />;
+  return <div class="display-page is-transparent" data-source={props.element.source.kind} ref={(host) => { unmountPage = mountDisplayPage(host, props.element, props.lastFittedHeight, picker); }} />;
 }
 
 function PageView(props: { element: ElementOf<'page'> }): JSX.Element {
@@ -480,14 +481,14 @@ function DocCard(props: { doc: SessionDoc; onEdit: () => void }): JSX.Element {
   );
 }
 
-function DisplayPaneContent(props: { sessionId: string | null; onEditDoc: () => void }): JSX.Element {
+function DisplayPaneContent(props: { sessionId: string | null; onEditDoc: () => void; picker: DisplayPagePickerBridge }): JSX.Element {
   const paneItems = () => {
     if (props.sessionId === null) return [];
     const paneItem = paneItemOf(displayOf(props.sessionId), sessionDocsOf(props.sessionId), displayClosedAtOf(props.sessionId));
     return paneItem === null ? [] : [paneItem];
   };
   return (
-    <div class="display-pane-content">
+    <DisplayPickerShell resetKey={`${props.sessionId ?? ''}:${paneItems()[0]?.key ?? ''}`} picker={props.picker}>
       <For each={paneItems()} keyed={(item) => item.key}>
         {(item) => (
           <Switch>
@@ -496,7 +497,7 @@ function DisplayPaneContent(props: { sessionId: string | null; onEditDoc: () => 
           </Switch>
         )}
       </For>
-    </div>
+    </DisplayPickerShell>
   );
 }
 
@@ -520,14 +521,8 @@ function openDocPaneHost(body: HTMLElement, onClosed: (closedBy: DisplayDocClose
     panel.remove();
     const afterClose = afterRequestedClose;
     afterRequestedClose = null;
-    if (closedBy === 'operator') {
-      onClosed('operator');
-      return;
-    }
-    if (afterClose) {
-      afterClose();
-      return;
-    }
+    if (closedBy === 'operator') { onClosed('operator'); return; }
+    if (afterClose) { afterClose(); return; }
     onClosed('another-opener');
   };
   body.append(panel);
@@ -539,15 +534,9 @@ function openDocPaneHost(body: HTMLElement, onClosed: (closedBy: DisplayDocClose
     onExternalClose: (handler) => { externalCloseHandler = handler; },
     onCloseRequest: (handler) => { closeRequestHandler = handler; },
     requestClose: (afterClose: () => void) => {
-      if (isClosed) {
-        afterClose();
-        return;
-      }
+      if (isClosed) { afterClose(); return; }
       afterRequestedClose = afterClose;
-      if (!closeRequestHandler) {
-        close();
-        return;
-      }
+      if (!closeRequestHandler) { close(); return; }
       closeRequestHandler(() => {}, () => afterRequestedClose !== null);
     },
     cancelCloseRequest: () => { afterRequestedClose = null; },
@@ -556,7 +545,8 @@ function openDocPaneHost(body: HTMLElement, onClosed: (closedBy: DisplayDocClose
 
 export function mountDisplayPane(slots: DisplayPaneSlots, readSessionId: () => string | null, actions: DisplayPaneActions): { syncDocEditor: () => void } {
   const { syncDocEditor, editShownDoc, closeDocEditorThen } = createDisplayDocEditor((onClosed) => openDocPaneHost(slots.body, onClosed), readSessionId, actions.onClose);
-  mountIsland(slots.trailSlot, () => <Button variant="icon" size="small" label="Close display" icon={createLineIcon(CLOSE_ICON_PATH, '1.5')} action="close-session-display" onClick={() => closeDocEditorThen(actions.onClose)} />);
-  mountIsland(slots.body, () => <DisplayPaneContent sessionId={readSessionId()} onEditDoc={editShownDoc} />);
+  const picker = createDisplayPickerBridge(readSessionId);
+  mountIsland(slots.trailSlot, () => <DisplayPaneTrail sessionId={readSessionId()} picker={picker} onClose={() => closeDocEditorThen(() => { picker.reset(); actions.onClose(); })} />);
+  mountIsland(slots.body, () => <DisplayPaneContent sessionId={readSessionId()} onEditDoc={editShownDoc} picker={picker} />);
   return { syncDocEditor };
 }

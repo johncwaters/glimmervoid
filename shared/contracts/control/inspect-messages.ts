@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { SessionDisplayState, SessionDisplaysBySession } from '../session-displays.ts';
+import {
+  DisplayPickerNote,
+  DisplayPickerSelector,
+  DisplayPickerTag,
+  DisplayPickerTextSnippet,
+  SessionDisplayState,
+  SessionDisplaysBySession,
+} from '../session-displays.ts';
 import { SessionDoc } from '../session.ts';
 import { TraceRecord } from '../trace.ts';
 import { requestId, sessionId, loose, looseCollection, looseMutatingReply, optionalError, opaqueObject, sessionDocPath } from './control-fields.ts';
@@ -17,6 +24,15 @@ export const inspectClientVariants = [
   loose('session-doc-open', { id: sessionId, path: sessionDocPath, requestId }),
   loose('session-display-close', { id: sessionId, shownAt: z.number().finite().nonnegative(), requestId }),
   loose('session-display-reopen', { id: sessionId, requestId }),
+  loose('session-display-pick-deliver', {
+    id: sessionId,
+    requestId,
+    selector: DisplayPickerSelector,
+    tag: DisplayPickerTag,
+    textSnippet: DisplayPickerTextSnippet.optional(),
+    note: DisplayPickerNote.optional(),
+    submit: z.boolean(),
+  }),
 ] as const;
 
 export const inspectServerVariants = [
@@ -40,5 +56,6 @@ export const inspectServerVariants = [
   looseCollection('session-displays-changed', { id: sessionId, ...SessionDisplayState.shape }),
   looseMutatingReply('session-display-close-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
   looseMutatingReply('session-display-reopen-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
+  looseMutatingReply('session-display-pick-deliver-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
   looseCollection('session-displays-snapshot', { sessions: SessionDisplaysBySession }),
 ] as const;

@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import { displayLinkUrl } from '../../shared/board-link.ts';
 import { clock } from '../../shared/clock.ts';
-import { SessionDisplay, isDisplayImageMime } from '../../shared/contracts/session-displays.ts';
+import { SessionDisplay, displayHasPickablePage, isDisplayImageMime } from '../../shared/contracts/session-displays.ts';
 import type { AgentDisplayReply, AgentDisplayRequest, DisplayElement, DisplayRequestElement, SessionDisplayState } from '../../shared/contracts/session-displays.ts';
 import type { BoxMedia } from '../../shared/contracts/whiteboard.ts';
 import { loadableLaterFilePathsOf, unloadedNote } from '../whiteboard/page-bundle.ts';
@@ -81,6 +81,14 @@ async function storedImageElementOf(
   const { asset, mime, width, height, hasPreview } = ingested.media;
   if (!isDisplayImageMime(mime)) return { ok: false, status: 400, error: `${path.basename(element.path)} is not a PNG, JPEG, WebP, GIF or SVG picture; show an HTML file as a page element, or a screenshot or a frame of it here instead, and use show to put the file on a board only when the operator asks for it` };
   return { ok: true, element: { type: 'image', asset, mime, width, height, hasPreview, alt: element.alt }, note: null };
+}
+
+function shownDisplayHasPort(state: SessionDisplayState, port: number): boolean {
+  return Object.values(shownDisplayOf(state)?.elements ?? {}).some((element) => element.type === 'page' && element.source.kind === 'port' && element.source.port === port);
+}
+
+function shownDisplayHasPage(state: SessionDisplayState): boolean {
+  return displayHasPickablePage(shownDisplayOf(state));
 }
 
 export function createSessionDisplays({ broadcastControl, isSessionLive, ingestFile, memberPathsOf, previewBasePathOf, probePreview, findSession, glimmervoidPorts, onShownPortsChanged, dashboardOrigin, logger, now = clock.nowMs }: SessionDisplaysDependencies) {
@@ -239,17 +247,14 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
     }));
   }
 
-  function isPortShown(sessionId: string, port: number): boolean {
-    return Object.values(shownDisplayOf(stateOf(sessionId))?.elements ?? {}).some((element) => element.type === 'page' && element.source.kind === 'port' && element.source.port === port);
-  }
-
   return {
     handle,
     close,
     reopen,
     forget,
     assetIds,
-    isPortShown,
+    isPortShown: (sessionId: string, port: number) => shownDisplayHasPort(stateOf(sessionId), port),
+    hasShownPage: (sessionId: string) => shownDisplayHasPage(stateOf(sessionId)),
     stop: pageFollow.stop,
     snapshotMessage: () => ({ type: 'session-displays-snapshot', sessions: Object.fromEntries(stateBySessionId) }),
   };

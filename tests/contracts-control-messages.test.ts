@@ -138,6 +138,7 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'session-displays-changed', id: 'session-1', display: { title: 'Signups', root: 'channels', elements: { channels: { type: 'bar-chart', title: 'Signups by channel', bars: [{ label: 'Organic', value: 2410 }] } }, postedAt: NOW }, closedAt: null },
   { type: 'session-display-close-result', requestId: 'req-1', id: 'session-1', ok: true, appliedSeq: 1 },
   { type: 'session-display-reopen-result', requestId: 'req-1', id: 'session-1', ok: true, appliedSeq: 1 },
+  { type: 'session-display-pick-deliver-result', requestId: 'req-1', id: 'session-1', ok: true, appliedSeq: 1 },
   { type: 'session-displays-snapshot', sessions: { 'session-1': { display: null, closedAt: NOW } } },
   { type: 'notify', session: 'session-1', category: 'complete', message: 'finished', escalationCount: 0 },
   {
