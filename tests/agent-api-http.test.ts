@@ -321,6 +321,7 @@ interface WiringFixtureOptions {
   agentLocalAccountLabels?: Record<string, string>;
   parentAccountId?: string;
   readAccounts?: () => AccountReadings;
+  logger?: AgentApiWiringOptions['logger'];
 }
 
 interface ManualClock {
@@ -385,14 +386,35 @@ function makeBroadcastSink(broadcasts: Record<string, unknown>[], onBroadcastCon
   };
 }
 
-function wiringFixture({
-  parentSkipsPermissions = true, spawnFails = false, makeSessionThrowsFirst = false, laneSessions = [],
-  holdSpawnGate = false, headroomBytes = 64 * 1024 * 1024 * 1024, holdFirstHeadroomRead = false,
-  clock, childGitWorkspace, reviewComments, verification, onBroadcastControl, budgetHoldReason = () => null,
-  agentAccounts = [], agentAccountDefaults = {}, agentLocalAccountLabels, parentAccountId, readAccounts,
-}: WiringFixtureOptions = {}) {
-  const config: GlimmervoidConfig = { ...DEFAULT_CONFIG, agentApi: { enabled: true }, projects: [], agentAccounts, agentAccountDefaults, ...(agentLocalAccountLabels ? { agentLocalAccountLabels } : {}) };
-  const parentAccount = agentAccounts.find((account) => account.id === parentAccountId);
+function makeFixtureMemoryAdmission(config: GlimmervoidConfig, headroomBytes: number, holdFirstHeadroomRead: boolean, heldHeadroomReads: (() => void)[]) {
+  let headroomReadCount = 0;
+  return createMemoryAdmission({
+    readHeadroom: () => {
+      headroomReadCount += 1;
+      const reading = { ok: true as const, headroomBytes };
+      if (!holdFirstHeadroomRead || headroomReadCount > 1) return Promise.resolve(reading);
+      return new Promise((resolve) => { heldHeadroomReads.push(() => resolve(reading)); });
+    },
+    reserveBytesFor: (kind) => memoryReserveBytes(config, kind),
+    warn: () => {},
+  });
+}
+
+function buildFixtureConfig({
+  agentAccounts = [], agentAccountDefaults = {}, agentLocalAccountLabels,
+}: Pick<WiringFixtureOptions, 'agentAccounts' | 'agentAccountDefaults' | 'agentLocalAccountLabels'>): GlimmervoidConfig {
+  return { ...DEFAULT_CONFIG, agentApi: { enabled: true }, projects: [], agentAccounts, agentAccountDefaults, ...(agentLocalAccountLabels ? { agentLocalAccountLabels } : {}) };
+}
+
+function wiringFixture(options: WiringFixtureOptions = {}) {
+  const {
+    parentSkipsPermissions = true, spawnFails = false, makeSessionThrowsFirst = false, laneSessions = [],
+    holdSpawnGate = false, headroomBytes = 64 * 1024 * 1024 * 1024, holdFirstHeadroomRead = false,
+    clock, childGitWorkspace, reviewComments, verification, onBroadcastControl, budgetHoldReason = () => null,
+    parentAccountId, readAccounts, logger,
+  } = options;
+  const config = buildFixtureConfig(options);
+  const parentAccount = (options.agentAccounts ?? []).find((account) => account.id === parentAccountId);
   const agentSessions = new Map<string, Session>();
   const parent = new Session({
     id: 'parent',
@@ -408,17 +430,7 @@ function wiringFixture({
   const broadcasts: Record<string, unknown>[] = [];
   const heldGateTasks: (() => void)[] = [];
   const heldHeadroomReads: (() => void)[] = [];
-  let headroomReadCount = 0;
-  const memoryAdmission = createMemoryAdmission({
-    readHeadroom: () => {
-      headroomReadCount += 1;
-      const reading = { ok: true as const, headroomBytes };
-      if (!holdFirstHeadroomRead || headroomReadCount > 1) return Promise.resolve(reading);
-      return new Promise((resolve) => { heldHeadroomReads.push(() => resolve(reading)); });
-    },
-    reserveBytesFor: (kind) => memoryReserveBytes(config, kind),
-    warn: () => {},
-  });
+  const memoryAdmission = makeFixtureMemoryAdmission(config, headroomBytes, holdFirstHeadroomRead, heldHeadroomReads);
   let makeSessionCalls = 0;
   const makeSession = (project: ProjectEntry, _config: GlimmervoidConfig, overrides: Partial<SessionOptions> = {}) => {
     makeSessionCalls += 1;
@@ -462,7 +474,7 @@ function wiringFixture({
     verification,
     operatorState: operatorStateReading(readAccounts),
     budgetHoldReason,
-    logger: { warn: () => {} },
+    logger: logger ?? { warn: () => {} },
     ...clock,
   });
   const releaseSpawnGate = () => {
@@ -1890,21 +1902,36 @@ test('a child that fails wakes its parent even after the parent read its report'
   settleDeliveriesOnClock(fixture.parent, clock, (text) => pasted.push(text));
   fixture.parent.write = () => {};
   try {
-    const spawned = await fixture.spawn(fixture.parent, { prompt: 'build the title screen' });
-    const childId = String(spawned.body.sessionId);
-    const child = fixture.created[0];
+    const cleanExitSpawn = await fixture.spawn(fixture.parent, { prompt: 'build the title screen' });
+    const cleanExitId = String(cleanExitSpawn.body.sessionId);
+    const cleanExitChild = fixture.created[0];
     fixture.parent.transition('user_start');
     fixture.parent.transition('spawn_success', { spawnCwdExists: true });
     fixture.parent.transition('first_output');
-    await fixture.wiring.handle(child, 'send', { words: ['title screen landed'] });
+    await fixture.wiring.handle(cleanExitChild, 'send', { words: ['title screen landed'] });
     advanceBy(60_000);
-    await fixture.wiring.handle(fixture.parent, 'read', { child: childId });
+    await fixture.wiring.handle(fixture.parent, 'read', { child: cleanExitId });
     pasted.length = 0;
 
-    child.emit('state-change', { from: STATES.RUNNING, to: STATES.DONE });
+    cleanExitChild.transition('first_output');
+    cleanExitChild.transition('new_output');
+    await cleanExitChild._handlePtyExit(0, null);
+    await settleTurns();
     advanceBy(60_000);
     assert.equal(pasted.length, 0, 'a clean exit after the report is silent');
-    child.emit('state-change', { from: STATES.RUNNING, to: STATES.FAILED });
+
+    const failedSpawn = await fixture.spawn(fixture.parent, { prompt: 'build the settings screen' });
+    const failedId = String(failedSpawn.body.sessionId);
+    const failedChild = fixture.created[1];
+    await fixture.wiring.handle(failedChild, 'send', { words: ['settings screen landed'] });
+    advanceBy(60_000);
+    await fixture.wiring.handle(fixture.parent, 'read', { child: failedId });
+    pasted.length = 0;
+
+    failedChild.transition('first_output');
+    failedChild.transition('new_output');
+    await failedChild._handlePtyExit(1, null);
+    await settleTurns();
     advanceBy(60_000);
     assert.equal(pasted.length, 1, 'a failure wakes');
   } finally {
@@ -3101,6 +3128,118 @@ test('real worktree exit preserves failing session done, follow-up send invalida
     advanceBy(SUBMIT_DELAY_MS);
     assert.equal(pasted.length, 0, 'parent-initiated close stays silent with no stopReason');
     assert.deepEqual(await readEntries(followUpId), []);
+  } finally {
+    verification.stop();
+    fixture.destroyAll();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('real worktree signatures match verification runs on turn end and exit, catch post-check edits as stale, and post one waking entry on a single child kill', async () => {
+  const { root, repoPath } = createRealWorktreeRepo();
+  const { clock, advanceBy } = manualClock();
+  const channelLogs: string[] = [];
+  const verification = createVerificationWiring({
+    getVerificationConfig: () => ({}),
+    isSessionSandboxOn: () => false,
+    broadcastControl: () => {},
+    logger: { warn: () => {} },
+  });
+  const fixture = wiringFixture({
+    clock,
+    childGitWorkspace: createGitWorkspace(),
+    verification,
+    logger: { warn: (line: string) => channelLogs.push(line) },
+    onBroadcastControl: (message) => {
+      if (message.type === 'session-removed' && typeof message.id === 'string') verification.forgetSession(message.id);
+    },
+  });
+  fixture.parent.path = repoPath;
+  const pasted: string[] = [];
+  settleDeliveriesOnClock(fixture.parent, clock, (text) => pasted.push(text));
+  fixture.parent.write = () => {};
+  fixture.parent.transition('user_start');
+  fixture.parent.transition('spawn_success', { spawnCwdExists: true });
+  fixture.parent.transition('first_output');
+  const readEntries = async (childId: string) => AgentReadReply.parse((await fixture.wiring.handle(fixture.parent, 'read', { child: childId })).body).channels[0]?.entries ?? [];
+  try {
+    const cleanSpawn = await fixture.spawn(fixture.parent, { prompt: 'edit and verify', done: ['script passes'] });
+    const cleanId = String(cleanSpawn.body.sessionId);
+    const cleanChild = fixture.created[0];
+    verification.attachSession(cleanChild);
+    assert.ok(cleanChild.worktreeDir);
+    fs.writeFileSync(path.join(cleanChild.worktreeDir, 'edited.txt'), 'first edit\n', 'utf8');
+    await cleanChild.checkWorktreeChange();
+    assert.equal((await fixture.wiring.handle(cleanChild, 'done', { lines: [{ text: 'script passes', command: 'node check.mjs' }] })).status, 200);
+    assert.equal((await fixture.wiring.handle(cleanChild, 'check', {})).body.passed, true);
+    await cleanChild.checkWorktreeChange();
+    assert.equal((await fixture.wiring.handle(cleanChild, 'send', { words: ['all', 'verified'] })).status, 200);
+    advanceBy(SUBMIT_DELAY_MS);
+    advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+    await readEntries(cleanId);
+    pasted.length = 0;
+
+    cleanChild.emit('state-change', { from: STATES.RUNNING, to: STATES.COMPLETE, event: 'task_complete' });
+    advanceBy(SUBMIT_DELAY_MS);
+    assert.equal(pasted.length, 0, 'passing child with real worktree signature stays quiet on turn end');
+    const turnEndEntries = await readEntries(cleanId);
+    assert.equal(turnEndEntries[0]?.stopReason, undefined, 'no lost stopReason when worktree matches passing check');
+
+    fs.writeFileSync(path.join(cleanChild.worktreeDir, 'edited.txt'), 'post-check edit\n', 'utf8');
+    await cleanChild.checkWorktreeChange();
+    pasted.length = 0;
+    advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+    cleanChild.emit('state-change', { from: STATES.RUNNING, to: STATES.COMPLETE, event: 'task_complete' });
+    advanceBy(SUBMIT_DELAY_MS);
+    assert.equal(pasted.length, 1, 'post-check worktree edit still wakes parent as stale');
+    const staleEntries = await readEntries(cleanId);
+    assert.equal(staleEntries[0]?.stopReason, 'lost');
+    assert.match(staleEntries[0]?.text ?? '', /stale after worktree changes/);
+
+    const killedSpawn = await fixture.spawn(fixture.parent, { prompt: 'work before kill' });
+    const killedId = String(killedSpawn.body.sessionId);
+    const killedChild = fixture.created[1];
+    killedChild.transition('first_output');
+    killedChild.transition('new_output');
+    killedChild.emit('hook-event', { event: 'Stop', payload: { last_assistant_message: 'halfway done' } });
+    channelLogs.length = 0;
+    pasted.length = 0;
+    advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+
+    await killedChild._handlePtyExit(1, null);
+    await settleTurns();
+    advanceBy(SUBMIT_DELAY_MS);
+    const wakingPostsForKill = channelLogs.filter((line) => line.includes(`child ${killedId} toParent`) && line.includes('wakes true'));
+    assert.equal(wakingPostsForKill.length, 1, 'a single child kill posts exactly one waking entry');
+    const killEntries = await readEntries(killedId);
+    assert.equal(killEntries.length, 1, 'parent mailbox receives one end entry, not a state note plus an end note');
+    assert.equal(killEntries[0]?.stopReason, 'exited');
+    assert.match(killEntries[0]?.text ?? '', /ended: exited by itself/);
+    assert.match(killEntries[0]?.text ?? '', /halfway done/, 'single exit entry keeps buffered Stop last_assistant_message');
+    advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+
+    const fastExitSpawn = await fixture.spawn(fixture.parent, { prompt: 'fast post-check edit', done: ['script passes'] });
+    const fastExitId = String(fastExitSpawn.body.sessionId);
+    const fastExitChild = fixture.created[2];
+    verification.attachSession(fastExitChild);
+    assert.ok(fastExitChild.worktreeDir);
+    assert.equal((await fixture.wiring.handle(fastExitChild, 'done', { lines: [{ text: 'script passes', command: 'node check.mjs' }] })).status, 200);
+    assert.equal((await fixture.wiring.handle(fastExitChild, 'check', {})).body.passed, true);
+    assert.equal((await fixture.wiring.handle(fastExitChild, 'send', { words: ['done'] })).status, 200);
+    advanceBy(SUBMIT_DELAY_MS);
+    advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+    await readEntries(fastExitId);
+    pasted.length = 0;
+
+    fs.writeFileSync(path.join(fastExitChild.worktreeDir, 'check.mjs'), 'process.exit(1);\n', 'utf8');
+    fastExitChild.transition('first_output');
+    fastExitChild.transition('new_output');
+    await fastExitChild._handlePtyExit(0, null);
+    await waitFor(() => pasted.length === 1, 'post-check edit before watcher debounce still wakes on exit', 5_000);
+    advanceBy(SUBMIT_DELAY_MS);
+    const fastExitEntries = await readEntries(fastExitId);
+    assert.equal(fastExitEntries[0]?.stopReason, 'exited');
+    assert.match(fastExitEntries[0]?.text ?? '', /stale after worktree changes/);
   } finally {
     verification.stop();
     fixture.destroyAll();

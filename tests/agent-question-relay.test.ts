@@ -9,6 +9,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 
 import { createAgentApiWiring } from '../server/agent-api-wiring.ts';
+import { describeQuestionNote } from '../server/core/child-channel-core.ts';
 import { runAgentApiCli } from '../server/agent-api-cli.ts';
 import { createAgentIngressApp } from '../server/backend/backend-http.ts';
 import { DEFAULT_CONFIG } from '../server/config-store.ts';
@@ -230,6 +231,36 @@ function withToolInput(payload: Record<string, unknown>, toolInput: Record<strin
   return { ...payload, tool_input: toolInput };
 }
 
+async function assertLongOptionNote(base: string, parent: Session, childId: string, askId: string): Promise<void> {
+  const readResponse = await fetch(`${base}/agent/${parent.id}/read`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${parent.agentToken}` },
+    body: JSON.stringify({ child: childId }),
+  });
+  assert.equal(readResponse.status, 200);
+  const noteText = AgentReadReply.parse(await readResponse.json()).channels[0]?.entries.at(-1)?.text ?? '';
+  assert.ok(noteText.includes(LONG_OPTION_TEXT.slice(197, 1000)), 'relayed note includes the clipped option continuation past char 197');
+  assert.ok(noteText.length <= 4000, 'relayed note stays within the 4000-char inline budget');
+  const oversizedNote = describeQuestionNote('antigravity-child', childId, {
+    requestId: askId,
+    kind: 'question',
+    summary: 'Oversized clipped options',
+    isSummaryTruncated: false,
+    questions: [1, 2].map((number) => ({
+      question: `Question ${number}?`,
+      header: '',
+      multiSelect: false,
+      options: [1, 2, 3, 4, 5, 6].map((optionNumber) => {
+        const optionText = `${`Q${number}O${optionNumber} `.repeat(35)}TAIL-MARKER-${number}-${optionNumber} ${'extra reasoning '.repeat(30)}`.slice(0, 1000);
+        return { label: `${optionText.slice(0, 197)}...`, description: optionText, preview: '' };
+      }),
+    })),
+  });
+  assert.ok(oversizedNote.length <= 4000, 'multiple clipped option descriptions stay within the 4000-char budget');
+  assert.match(oversizedNote, /Option 1 \(continued\): \.\.\./, 'trimmed note prints continuation past the 197-char label');
+  assert.ok(oversizedNote.includes('TAIL-MARKER-1-1'), 'tight budget still reveals unclipped text past char 197');
+}
+
 for (const { agent, variant = '', fixture, event, toolInput, answers, replyOf } of RECORDED_QUESTION_BY_AGENT) {
   test(`a child on ${agent} has its recorded${variant} question held on its hook, relayed to the parent, and answered by the parent in what the hook relay prints`, async (context) => {
     const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-question-relay-'));
@@ -286,6 +317,7 @@ for (const { agent, variant = '', fixture, event, toolInput, answers, replyOf } 
       const askId = heldAskIdOf(child);
       assert.ok(askId, `the ${agent} question is held for the parent`);
       assert.deepEqual(child._conversationApproval?.questions?.map((question) => question.question), Object.keys(answers), `the ${agent}${variant} question texts reach the parent`);
+      if (variant === ' long-option') await assertLongOptionNote(base, parent, child.id, askId);
       process.env[AGENT_URL_ENV] = `${base}/agent/${parent.id}?t=${parent.agentToken}`;
       context.mock.method(console, 'log', () => {});
       assert.equal(await runAgentApiCli(['answer', child.id, askId, JSON.stringify(answers)]), 0);

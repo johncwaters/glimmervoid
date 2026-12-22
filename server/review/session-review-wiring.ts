@@ -30,7 +30,7 @@ interface ReviewableSession {
   hasOwnWorktree: boolean;
   worktreeDir: string | null;
   getDiff(): Promise<{ patch: string }>;
-  worktreeLifecycle: { computeWorktreeSignature(): Promise<{ sig: string } | null> };
+  worktreeLifecycle: { computeWorktreeSignature(): Promise<{ sig: string; ahead?: string } | null> };
 }
 
 interface SessionReviewDependencies {
@@ -50,6 +50,10 @@ async function readReport(reportPath: string): Promise<string | null> {
   const stat = await fs.lstat(reportPath).catch(() => null);
   if (!stat?.isFile() || stat.size > SESSION_REVIEW_REPORT_MAX_BYTES) return null;
   return fs.readFile(reportPath, 'utf8').catch(() => null);
+}
+
+function reviewSignatureOf(tree: { sig: string; ahead?: string }): string {
+  return tree.ahead === undefined ? tree.sig : `${tree.sig}:${tree.ahead}`;
 }
 
 function createSessionReviewWiring(dependencies: SessionReviewDependencies): SessionReviewWiring {
@@ -103,10 +107,10 @@ function createSessionReviewWiring(dependencies: SessionReviewDependencies): Ses
     const started = publish({ ...base, status: 'running', finishedAt: null }, stopped);
     const tree = await session.worktreeLifecycle.computeWorktreeSignature();
     if (!tree) return publish({ ...base, error: 'The worktree could not be read.' }, stopped);
-    if (previousResult && previousResult.sig === tree.sig && previousResult.status === 'done' && previousResult.reviewer.agent === reviewer.agent && previousResult.reviewer.model === reviewer.model) return publish(previousResult, stopped);
+    if (previousResult && previousResult.sig === reviewSignatureOf(tree) && previousResult.status === 'done' && previousResult.reviewer.agent === reviewer.agent && previousResult.reviewer.model === reviewer.model) return publish(previousResult, stopped);
     const { patch } = await session.getDiff();
-    if (patch.trim().length === 0) return publish({ ...base, sig: tree.sig, error: 'This session has no changes to review.' }, stopped);
-    const runningWithSig: SessionReviewResult = { ...started, sig: tree.sig };
+    if (patch.trim().length === 0) return publish({ ...base, sig: reviewSignatureOf(tree), error: 'This session has no changes to review.' }, stopped);
+    const runningWithSig: SessionReviewResult = { ...started, sig: reviewSignatureOf(tree) };
     if (!stopped.aborted) latestBySession.set(session.id, runningWithSig);
     const result = await review(session, runningWithSig, worktreeDir, patch, stopped).catch((error: unknown) => {
       dependencies.logger.warn(`[session-review] ${session.id}: ${errorMessage(error)}`);

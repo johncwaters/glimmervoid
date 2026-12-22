@@ -297,28 +297,26 @@ function classifyChildStateStop({ state, reportPhase, doneStatus, endCause }: { 
   if (endCause === 'parent-closed' || endCause === 'parent-ended') return { stopReason: undefined, wakes: false, unfinishedReason: null };
   if (state === STATES.WAITING) return { stopReason: undefined, wakes: true, unfinishedReason: null };
   const unfinishedReason = describeUnfinishedReason(reportPhase === 'reported', doneStatus);
-  if (state === STATES.FAILED) return { stopReason: 'exited', wakes: true, unfinishedReason };
-  if (state === STATES.DONE) return unfinishedReason === null ? { stopReason: undefined, wakes: false, unfinishedReason: null } : { stopReason: 'exited', wakes: true, unfinishedReason };
   return unfinishedReason === null ? { stopReason: undefined, wakes: false, unfinishedReason: null } : { stopReason: 'lost', wakes: true, unfinishedReason };
 }
 
-function classifyChildEndStop({ cause, childState, reportPhase, doneStatus, isWorktreeKept }: { cause: ChildEndCause; childState: SessionState; reportPhase: ChildReportPhase; doneStatus: ChildDoneStatus; isWorktreeKept: boolean }): ChildStopClassification {
+function classifyChildEndStop({ cause, childState, reportPhase, doneStatus, isWorktreeKept, isAtUsageLimit = false }: { cause: ChildEndCause; childState: SessionState; reportPhase: ChildReportPhase; doneStatus: ChildDoneStatus; isWorktreeKept: boolean; isAtUsageLimit?: boolean }): ChildStopClassification {
   if (cause === 'parent-closed' || cause === 'parent-ended') return { stopReason: undefined, wakes: isWorktreeKept, unfinishedReason: null };
   const unfinishedReason = describeUnfinishedReason(reportPhase === 'reported', doneStatus);
   if (unfinishedReason !== null || childState === STATES.FAILED) return { stopReason: 'exited', wakes: true, unfinishedReason };
-  return { stopReason: undefined, wakes: isWorktreeKept, unfinishedReason: null };
+  return { stopReason: undefined, wakes: isWorktreeKept || isAtUsageLimit, unfinishedReason: null };
 }
 
-function buildChildEndEntry({ childName, cause, childState, reportPhase, doneStatus, worktree, hadWorktreeAtStart, isWorktreeKept, at }: { childName: string; cause: ChildEndCause; childState: SessionState; reportPhase: ChildReportPhase; doneStatus: ChildDoneStatus; worktree: ChildWorktree | null; hadWorktreeAtStart: boolean; isWorktreeKept: boolean; at: number }): ChannelEntry {
-  const classification = classifyChildEndStop({ cause, childState, reportPhase, doneStatus, isWorktreeKept });
+function buildChildEndEntry({ childName, cause, childState, reportPhase, doneStatus, worktree, hadWorktreeAtStart, isWorktreeKept, isAtUsageLimit = false, lastMessage = null, at }: { childName: string; cause: ChildEndCause; childState: SessionState; reportPhase: ChildReportPhase; doneStatus: ChildDoneStatus; worktree: ChildWorktree | null; hadWorktreeAtStart: boolean; isWorktreeKept: boolean; isAtUsageLimit?: boolean; lastMessage?: string | null; at: number }): ChannelEntry {
+  const classification = classifyChildEndStop({ cause, childState, reportPhase, doneStatus, isWorktreeKept, isAtUsageLimit });
   const outcome = isWorktreeKept && worktree ? { kind: 'kept' as const, worktree } : { kind: (worktree || hadWorktreeAtStart ? 'discarded' : 'none') as 'discarded' | 'none' };
-  const text = formatEndNoteWithUnfinishedReason(describeChildEndNote(childName, cause, outcome), classification.unfinishedReason);
-  return { author: 'glimmervoid', text, at, wakes: classification.wakes, ...(classification.stopReason === undefined ? {} : { stopReason: classification.stopReason }) };
+  const baseText = formatEndNoteWithUnfinishedReason(describeChildEndNote(childName, cause, outcome), classification.unfinishedReason);
+  const withLimit = isAtUsageLimit && cause !== 'parent-closed' && cause !== 'parent-ended' ? `${baseText}, and its account is at its usage limit. ${usageLimitGuidance(childName)}` : baseText;
+  return { author: 'glimmervoid', text: appendLastMessage(withLimit, lastMessage), at, wakes: classification.wakes, ...(classification.stopReason === undefined ? {} : { stopReason: classification.stopReason }) };
 }
 
 function shouldPostStopNote(from: SessionState, to: SessionState, event?: string): boolean {
   if (isCompactionRestoreEvent(event)) return false;
-  if (ENDED_STATES.includes(to)) return !ENDED_STATES.includes(from);
   if (to === STATES.DORMANT) return !STARTUP_STATES.includes(from) && !ENDED_STATES.includes(from);
   if (!TURN_END_STATES.includes(to)) return false;
   return !TURN_END_STATES.includes(from) && !STARTUP_STATES.includes(from);
@@ -338,9 +336,19 @@ function describeChildState(childName: string, state: SessionState): string {
   return `${childName} finished a turn and is ${BADGE_LABELS[state]}`;
 }
 
+const usageLimitGuidance = (childName: string): string => `If its work is unfinished, run glimmervoid accounts (session accounts) and spawn a replacement on an account with room, pointing it at the work ${childName} left; do not ask the operator which account`;
+
 function describeChildLimit(childName: string, state: SessionState): string {
   const stopped = state === STATES.WAITING ? `${childName} stopped at the usage limit of its account` : `${describeChildState(childName, state)}, and its account is at its usage limit`;
-  return `${stopped}. If its work is unfinished, run glimmervoid accounts (session accounts) and spawn a replacement on an account with room, pointing it at the work ${childName} left; do not ask the operator which account`;
+  return `${stopped}. ${usageLimitGuidance(childName)}`;
+}
+
+function appendLastMessage(summary: string, lastMessage: string | null): string {
+  if (lastMessage === null) return summary;
+  const shownMessage = lastMessage.length <= MAX_STOP_NOTE_MESSAGE_CHARS
+    ? lastMessage
+    : `${lastMessage.slice(0, MAX_STOP_NOTE_MESSAGE_CHARS)} [truncated ${lastMessage.length - MAX_STOP_NOTE_MESSAGE_CHARS} characters]`;
+  return `${summary}. Its last message:\n${shownMessage}`;
 }
 
 function describeStopNote({
@@ -354,11 +362,7 @@ function describeStopNote({
 }): string {
   const baseSummary = isAtUsageLimit ? describeChildLimit(childName, state) : describeChildState(childName, state);
   const summary = !isAtUsageLimit && unfinishedReason !== null ? `${baseSummary} ${unfinishedReason}` : baseSummary;
-  if (lastMessage === null) return summary;
-  const shownMessage = lastMessage.length <= MAX_STOP_NOTE_MESSAGE_CHARS
-    ? lastMessage
-    : `${lastMessage.slice(0, MAX_STOP_NOTE_MESSAGE_CHARS)} [truncated ${lastMessage.length - MAX_STOP_NOTE_MESSAGE_CHARS} characters]`;
-  return `${summary}. Its last message:\n${shownMessage}`;
+  return appendLastMessage(summary, lastMessage);
 }
 
 interface ChildToolRequest {
@@ -397,6 +401,47 @@ function describeWaitingRequest({ childName, agentLabel, toolRequest, isSaneYolo
 
 const FREE_TEXT_OPTION_TEXT = 'answer in your own words';
 const FREE_TEXT_EXAMPLE_ANSWER = '<your answer>';
+const CLIPPED_LABEL_MARK = '...';
+
+interface ClippedOptionDetail {
+  questionIndex: number;
+  prefix: string;
+  description: string;
+}
+
+function clippedOptionDetailsOf(questions: NonNullable<ConversationApproval['questions']>): ClippedOptionDetail[] {
+  return questions.flatMap((question, questionIndex) => question.options.flatMap((option, optionIndex) => {
+    if (!option.description || !option.label.endsWith(CLIPPED_LABEL_MARK)) return [];
+    const prefix = option.label.slice(0, -CLIPPED_LABEL_MARK.length);
+    if (prefix.length === 0 || !option.description.startsWith(prefix) || option.description.length <= prefix.length) return [];
+    return [{ questionIndex, prefix: `  - Option ${optionIndex + 1} (continued): ...`, description: option.description.slice(prefix.length) }];
+  }));
+}
+
+function fitClippedDescriptions(questionLines: readonly string[], details: readonly ClippedOptionDetail[], budgetChars: number): string[] {
+  if (details.length === 0) return [...questionLines];
+  const detailsByQuestion = new Map<number, string[]>();
+  let remainingChars = budgetChars;
+  let remainingCount = details.length;
+  for (const detail of details) {
+    const lineOverhead = 1 + detail.prefix.length;
+    const share = Math.floor(remainingChars / remainingCount);
+    remainingCount -= 1;
+    if (share <= lineOverhead) continue;
+    const maxTextChars = share - lineOverhead;
+    const clippedText = detail.description.length <= maxTextChars
+      ? detail.description
+      : maxTextChars > CLIPPED_LABEL_MARK.length
+        ? `${detail.description.slice(0, maxTextChars - CLIPPED_LABEL_MARK.length)}${CLIPPED_LABEL_MARK}`
+        : detail.description.slice(0, maxTextChars);
+    const line = `${detail.prefix}${clippedText}`;
+    const existing = detailsByQuestion.get(detail.questionIndex) ?? [];
+    existing.push(line);
+    detailsByQuestion.set(detail.questionIndex, existing);
+    remainingChars -= 1 + line.length;
+  }
+  return questionLines.flatMap((line, index) => [line, ...(detailsByQuestion.get(index) ?? [])]);
+}
 
 function describeQuestionNote(childName: string, childRef: string, approval: ConversationApproval): string {
   const answerCommand = `glimmervoid answer ${childRef} ${approval.requestId}`;
@@ -406,20 +451,24 @@ function describeQuestionNote(childName: string, childRef: string, approval: Con
     return [`${childName} asks a question that cannot be answered here, being too large or having two options with the same label. Pass it to the operator: ${answerCommand} --operator`, approval.summary].join('\n');
   }
   const questionLines = questions.map((question, index) => `${index + 1}. ${question.question} [${question.options.length === 0 ? FREE_TEXT_OPTION_TEXT : question.options.map((option) => option.label).join(' | ')}]`);
+  const clippedDetails = clippedOptionDetailsOf(questions);
+  const fullQuestionLines = fitClippedDescriptions(questionLines, clippedDetails, Number.POSITIVE_INFINITY);
   const exampleAnswers = Object.fromEntries(questions.map((question) => [question.question, question.options[0]?.label ?? FREE_TEXT_EXAMPLE_ANSWER]));
   const fullNote = [
     `${childName} asks:`,
-    ...questionLines,
+    ...fullQuestionLines,
     `Answer: ${answerCommand} ${shellQuote(JSON.stringify(exampleAnswers))}`,
     operatorLine,
   ].join('\n');
   if (fullNote.length <= MAX_INLINE_QUESTION_NOTE_CHARS) return fullNote;
-  return [
+  const compactHeader = [
     `${childName} asks the questions below.`,
     `Answer: ${answerCommand} '{"<question text>":"<option label>"}' with one entry per question, each keyed by its full text`,
     operatorLine,
-    ...questionLines,
-  ].join('\n');
+  ];
+  const baseCompactLength = [...compactHeader, ...questionLines].join('\n').length;
+  const fittedLines = fitClippedDescriptions(questionLines, clippedDetails, Math.max(0, MAX_INLINE_QUESTION_NOTE_CHARS - baseCompactLength));
+  return [...compactHeader, ...fittedLines].join('\n');
 }
 
 function describeWakeLine(channel: AgentChannel, side: ChannelSide): string {
@@ -447,4 +496,4 @@ export {
   WAKE_TURN_START_TIMEOUT_MS, buildChildEndEntry, childToolRequestOf, classifyChildStateStop, decideWake, describeQuestionNote, describeStopNote, describeWaitingRequest, describeWakeLine, drainChannelPage, evaluateChildDoneStatus, findOwnedChild, findSibling, hasWakingUnread, highestWakingSeq,
   isWakeLineAwaitingTurnStart, matchesMailboxCursor, openChannel, parseChannelReadCursor, postToChannel, quietUnread, readLastAssistantMessage, shouldPostStopNote, shouldReuseWithheldWakeLine, takeSessionInTurnNotices, withdrawUnreadNote,
 };
-export type { AgentChannel, ChannelEntry, ChildDoneStatus, ChildReportPhase, ChildToolRequest, ChannelPageCursor, ChannelSide };
+export type { AgentChannel, ChannelEntry, ChildDoneStatus, ChildReportPhase, ChildStopClassification, ChildToolRequest, ChannelPageCursor, ChannelSide };

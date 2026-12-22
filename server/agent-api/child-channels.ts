@@ -2,34 +2,28 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { Session } from '../../session/sessions.ts';
 import { unreadNoticeFlagPath } from '../../detection/settings-injector.ts';
-import type { AgentReadReply, ChildStopReason, ConversationApproval } from '../../shared/contracts/session.ts';
+import type { AgentReadReply, ConversationApproval } from '../../shared/contracts/session.ts';
 import { describeKeptChildAttention } from '../core/agent-api-core.ts';
 import type { ChildEndCause, ChildWorktree } from '../core/agent-api-core.ts';
-import { buildChildEndEntry, childToolRequestOf, classifyChildStateStop, decideWake, describeQuestionNote, describeStopNote, describeWaitingRequest, describeWakeLine, drainChannelPage, evaluateChildDoneStatus, findOwnedChild, findSibling, hasWakingUnread, highestWakingSeq, isWakeLineAwaitingTurnStart, matchesMailboxCursor, WAKE_TURN_START_TIMEOUT_MS, openChannel, postToChannel, quietUnread, readLastAssistantMessage, shouldPostStopNote, shouldReuseWithheldWakeLine, takeSessionInTurnNotices, withdrawUnreadNote } from '../core/child-channel-core.ts';
-import type { AgentChannel, ChannelEntry, ChildDoneStatus, ChildToolRequest, ChannelPageCursor, ChannelSide } from '../core/child-channel-core.ts';
+import { childToolRequestOf, decideWake, describeQuestionNote, describeStopNote, describeWaitingRequest, describeWakeLine, drainChannelPage, findOwnedChild, findSibling, hasWakingUnread, highestWakingSeq, isWakeLineAwaitingTurnStart, matchesMailboxCursor, WAKE_TURN_START_TIMEOUT_MS, openChannel, postToChannel, quietUnread, readLastAssistantMessage, shouldReuseWithheldWakeLine, takeSessionInTurnNotices, withdrawUnreadNote } from '../core/child-channel-core.ts';
+import type { AgentChannel, ChannelEntry, ChildStopClassification, ChildToolRequest, ChannelPageCursor, ChannelSide } from '../core/child-channel-core.ts';
 import { errorMessage, isMissingFileError } from '../../shared/text.ts';
 import { STATES, type SessionState } from '../../shared/states.ts';
 import { unrefTimer, type TimerHandle } from '../../shared/timer-deps.ts';
 import { SUBMIT_DELAY_MS } from '../../session/core/input-delivery-core.ts';
 import { CHILD_NEWS_TURN_EVENT } from '../../shared/glimmervoid-lines.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
+import { buildLinkEndEntry, clearLinkEndedRun, glimmervoidNoteEntry, recheckTurnEndDoneStatus, resolveExitDoneStatus, resolveLinkStateStop, snapshotLinkEndedRun } from './child-done-check.ts';
 import { watchChildLimit } from './child-limit-watch.ts';
 import { AGENT_LANE_TAG, type AgentApiRuntime, type ChannelLink } from './agent-api-context.ts';
 import { onParentStopped } from './parent-stop.ts';
-
 
 type WakeLineDelivery = { when?: 'idle' | 'now' };
 type StateChange = { from: SessionState; to: SessionState; event?: string };
 type InTurnNoticeOrigin = { path: 'hook' | 'mcp'; via: string };
 type HookEvent = { event: string; payload: Record<string, unknown> };
-const evaluateLinkDoneStatus = (link: ChannelLink | undefined, verification: AgentApiRuntime['verification'], isSandboxConfigOn: boolean, hadWorktree = false): ChildDoneStatus => (link === undefined ? { status: 'none' } : evaluateChildDoneStatus({ hasRequestedDone: link.hasRequestedDone, agentDoneLines: link.child.agentDoneLines, hasOwnWorktree: hadWorktree || link.child.hasOwnWorktree || link.worktreeOwnership === 'own', hasVerification: verification !== null && !isSandboxConfigOn && !verification.isSessionSandboxOn(), latestRun: verification?.latestRun(link.child.id) ?? null, staleRun: link.staleDoneRun, currentWorktreeSig: link.child.worktreeSignature() }));
-const glimmervoidNoteEntry = (text: string, at: number, wakes: boolean, stopReason?: ChildStopReason): ChannelEntry => ({ author: 'glimmervoid', text, at, wakes, ...(stopReason === undefined ? {} : { stopReason }) });
-function resolveLinkStateStop(link: ChannelLink, to: SessionState, endCause: ChildEndCause | null, verification: AgentApiRuntime['verification'], isSandboxConfigOn: boolean) {
-  if (link.child.hasOwnWorktree) link.worktreeOwnership = 'own';
-  const doneStatus = link.endedDoneStatus ?? evaluateLinkDoneStatus(link, verification, isSandboxConfigOn);
-  if (to === STATES.DONE || to === STATES.FAILED) link.endedDoneStatus = doneStatus;
-  return classifyChildStateStop({ state: to, reportPhase: link.reportPhase, doneStatus, endCause });
-}
+const recipientIdOf = (channel: AgentChannel, side: ChannelSide): string => (side === 'toChild' ? channel.childId : channel.parentId);
+const recipientOf = (link: ChannelLink, side: ChannelSide): Session => (side === 'toParent' ? link.parent : link.child);
 
 function createChildChannels(runtime: AgentApiRuntime) {
   const { listAllSessions, logger, setTimeoutFn, clearTimeoutFn, now, channelsByChildId, linksByChildId, parentsWithChannelCleanup, sessionsWithOperatorWatch, lastOperatorInputAtBySession, childIdsToDiscard, endCauseByChildId } = runtime;
@@ -72,16 +66,12 @@ function createChildChannels(runtime: AgentApiRuntime) {
     flagSyncBySessionId.set(sessionId, next);
   }
 
-  function recipientIdOf(channel: AgentChannel, side: ChannelSide): string {
-    return side === 'toChild' ? channel.childId : channel.parentId;
-  }
-
   const noteDoneChecked = (childId: string) => { const link = linksByChildId.get(childId); if (link) link.staleDoneRun = null; };
   function noteEndCause(childId: string, cause: ChildEndCause, hadWorktree = false): void {
     if (!endCauseByChildId.has(childId)) {
       endCauseByChildId.set(childId, cause);
       const link = linksByChildId.get(childId);
-      if (link && link.endedDoneStatus === null) link.endedDoneStatus = evaluateLinkDoneStatus(link, runtime.verification, runtime.config.sessionSandbox === true, hadWorktree);
+      if (link) snapshotLinkEndedRun(link, runtime.verification, runtime.config.sessionSandbox === true, hadWorktree);
     }
     if (endCauseByChildId.get(childId) !== 'parent-closed') return;
     const channel = channelsByChildId.get(childId);
@@ -135,10 +125,6 @@ function createChildChannels(runtime: AgentApiRuntime) {
       forgetLink(childId);
     }
     clearFlagErrorAfterSync(parent.id);
-  }
-
-  function recipientOf(link: ChannelLink, side: ChannelSide): Session {
-    return side === 'toParent' ? link.parent : link.child;
   }
 
   function scheduleWakeRetry(childId: string, link: ChannelLink, side: ChannelSide, retryInMs: number): void {
@@ -435,15 +421,20 @@ function createChildChannels(runtime: AgentApiRuntime) {
       wakeRecipient(childId, 'toParent');
       wakeRecipient(childId, 'toChild');
     };
+    const postStopNote = (to: SessionState, classification: ChildStopClassification) => {
+      const text = describeStateChangeNote(to, classification.unfinishedReason);
+      withdrawStateOnlyStopNote(childId, link);
+      post(childId, 'toParent', glimmervoidNoteEntry(text, now(), classification.wakes, classification.stopReason));
+      link.stateOnlyStopNoteText = link.lastChildMessage === null ? text : null;
+      link.lastChildMessage = null;
+      link.waitingStopNoteText = to === STATES.WAITING ? text : null;
+    };
     const relayStateChange = ({ from, to, event }: StateChange) => {
-      if (!((to === STATES.WAITING && link.child._conversationApproval?.kind === 'question')) && shouldPostStopNote(from, to, event)) {
-        const classification = resolveLinkStateStop(link, to, endCauseByChildId.get(childId) ?? null, runtime.verification, runtime.config.sessionSandbox === true);
-        const text = describeStateChangeNote(to, classification.unfinishedReason);
-        withdrawStateOnlyStopNote(childId, link);
-        post(childId, 'toParent', glimmervoidNoteEntry(text, now(), classification.wakes, classification.stopReason));
-        link.stateOnlyStopNoteText = link.lastChildMessage === null ? text : null;
-        link.lastChildMessage = null;
-        link.waitingStopNoteText = to === STATES.WAITING ? text : null;
+      const endCause = endCauseByChildId.get(childId) ?? null;
+      const classification = resolveLinkStateStop(link, from, to, event, endCause, runtime.verification, runtime.config.sessionSandbox === true);
+      if (classification !== null) {
+        postStopNote(to, classification);
+        if (classification.stopReason === undefined) recheckTurnEndDoneStatus(link, to, runtime, endCause, (stale) => { if (linksByChildId.get(childId) === link && link.child.state === to && !link.child._destroyed) postStopNote(to, stale); });
       }
       if (from === STATES.WAITING) lastToolRequest = null;
       wakeBothSides();
@@ -520,20 +511,20 @@ function createChildChannels(runtime: AgentApiRuntime) {
       await startAttempt.catch(() => {});
       await child._awaitPendingReaps();
       const worktree = child.getWorktreeCarry();
+      const link = linksByChildId.get(child.id);
+      const doneStatus = await resolveExitDoneStatus(child, link, worktree, worktreeAtStart !== null, runtime);
       const registeredParent = listAllSessions().find((session) => session.id === parentId);
       const isKept = await keepOrDiscardChildWorktree(child, worktree, !registeredParent);
       const cause = endCauseByChildId.get(child.id) ?? 'operator';
       endCauseByChildId.delete(child.id);
-      const link = linksByChildId.get(child.id);
       const isWorktreeKept = Boolean(registeredParent && worktree && isKept);
       if (!isWorktreeKept && cause === 'parent-closed') return;
       if (isWorktreeKept && registeredParent && worktree) {
         logger.warn(`[${AGENT_LANE_TAG} ${childName}] kept a worktree with unpushed work: ${worktree.worktreeDir}`);
         registeredParent.raiseAttention('child-kept', describeKeptChildAttention(childName, worktree));
       }
-      const doneStatus = link?.endedDoneStatus ?? evaluateLinkDoneStatus(link, runtime.verification, runtime.config.sessionSandbox === true, worktreeAtStart !== null);
       if (link) withdrawStateOnlyStopNote(child.id, link);
-      post(child.id, 'toParent', buildChildEndEntry({ childName, cause, childState: child.state, reportPhase: link?.reportPhase ?? 'open', doneStatus, worktree, hadWorktreeAtStart: worktreeAtStart !== null, isWorktreeKept, at: now() }));
+      post(child.id, 'toParent', buildLinkEndEntry({ child, childName, cause, link, doneStatus, worktree, hadWorktreeAtStart: worktreeAtStart !== null, isWorktreeKept, runtime, at: now() }));
     } catch (error) {
       logger.warn(`[${AGENT_LANE_TAG} ${childName}] could not settle the worktree: ${errorMessage(error)}`);
     }
@@ -544,7 +535,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     if (!channel) return;
     const link = linksByChildId.get(childId);
     if (link && side === 'toParent' && entry.author === 'child') link.reportPhase = 'reported';
-    if (link && side === 'toChild' && entry.author === 'parent') { link.reportPhase = 'open'; link.endedDoneStatus = null; link.staleDoneRun = runtime.verification?.latestRun(childId) ?? null; }
+    if (link && side === 'toChild' && entry.author === 'parent') { link.reportPhase = 'open'; link.endedDoneStatus = null; clearLinkEndedRun(link); link.staleDoneRun = runtime.verification?.latestRun(childId) ?? null; }
     const posted = postToChannel(channel, side, entry);
     channelsByChildId.set(childId, posted);
     logger.warn(`[child-channels] posted to ${recipientIdOf(channel, side)}: child ${childId} ${side} seq ${posted[side].nextSeq - 1} by ${entry.author} wakes ${entry.wakes}`);

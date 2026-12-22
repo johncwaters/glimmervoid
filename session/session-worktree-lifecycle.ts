@@ -196,6 +196,7 @@ function createSessionWorktreeLifecycle({
     return lifecycleState.worktreeDir || currentProjectPath();
   }
 
+  let lastTreeSignature: string | null = null;
   let stopFollowingGitMarker: () => void = () => {};
   let stopFollowingWorkingTrees: () => void = () => {};
 
@@ -326,6 +327,7 @@ function createSessionWorktreeLifecycle({
     lifecycleState.baseSha = baseSha;
     lifecycleState.commonGitDir = resolveCommonGitDir();
     lifecycleState.isWorktree = true;
+    lastTreeSignature = null;
     setMergeStatus(hasUnmerged ? "pending-review" : "none", {}, { emit });
     if (watch) startWatching();
   }
@@ -355,7 +357,7 @@ function createSessionWorktreeLifecycle({
     lifecycleState.workspace = null;
     lifecycleState.worktreeDir = null;
     lifecycleState.commonGitDir = null;
-    lifecycleState.isWorktree = false;
+    lifecycleState.isWorktree = false; lastTreeSignature = null;
     setMergeStatus(status);
     followGitMarker();
     void redetectGitMarker(currentProjectPath());
@@ -484,63 +486,47 @@ function createSessionWorktreeLifecycle({
     return stamps.join("\0");
   }
 
+  async function readGateTree(worktreeDir: string, opts: RunGitOptions = { cwd: worktreeDir, timeoutMs: 10000, maxBuffer: 16 * 1024 * 1024 }): Promise<{ status: string; head: string; sig: string }> {
+    const status = await gitOut(["--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all"], opts);
+    const changedFileStamps = await readChangedFileStamps(worktreeDir, status);
+    const head = (await gitOut(["--no-optional-locks", "rev-parse", "HEAD"], opts)).trim();
+    const sig = crypto.createHash("sha1").update(`${status} ${changedFileStamps} ${head}`).digest("hex");
+    if (lifecycleState.worktreeDir === worktreeDir) lastTreeSignature = sig;
+    return { status, head, sig };
+  }
+
   async function computeWorktreeSignature(): Promise<WorktreeSignature | null> {
     const worktreeDir = lifecycleState.worktreeDir;
     if (!worktreeDir) return null;
     const opts: RunGitOptions = { cwd: worktreeDir, timeoutMs: 10000, maxBuffer: 16 * 1024 * 1024 };
     const run = (args: string[]): Promise<string> => gitOut(["--no-optional-locks", ...args], opts);
-    let status: string;
-    let changedFileStamps: string;
-    let head: string;
-    let ahead = "0";
-    let behind = "0";
-    let rebaseBehind = "0";
-    let rebaseInProgress = false;
-    let targetSha: string | null = null;
-    let baseRef: string | null = null;
     try {
-      status = await run(["status", "--porcelain", "-z", "--untracked-files=all"]);
-      changedFileStamps = await readChangedFileStamps(worktreeDir, status);
-      head = (await run(["rev-parse", "HEAD"])).trim();
-      baseRef = (await resolveVerifiedBaseRef(opts)).ref;
-      if (baseRef) ahead = (await run(["rev-list", "--count", `${baseRef}..HEAD`])).trim();
+      const tree = await readGateTree(worktreeDir, opts);
+      const baseRef = (await resolveVerifiedBaseRef(opts)).ref;
+      const ahead = baseRef ? (await run(["rev-list", "--count", `${baseRef}..HEAD`])).trim() : "0";
       const mergeTarget = effectiveIntegrationBranch() || lifecycleState.baseSha;
       const resolvedTarget = mergeTarget ? (await gitLookup(["rev-parse", "--verify", "--quiet", mergeTarget], opts))?.trim() ?? "" : "";
-      if (resolvedTarget) {
-        targetSha = resolvedTarget;
-        behind = (await run(["rev-list", "--count", `HEAD..${mergeTarget}`])).trim();
-        rebaseBehind = behind;
-      }
+      const behind = resolvedTarget ? (await run(["rev-list", "--count", `HEAD..${mergeTarget}`])).trim() : "0";
       const rebaseTargetSha = gitWorkspace?.resolveRebaseTarget && lifecycleState.workspace
         ? await gitWorkspace.resolveRebaseTarget({ projectPath: currentProjectPath(), workspace: lifecycleState.workspace, targetBranch: effectiveIntegrationBranch() })
         : null;
-      if (rebaseTargetSha) {
-        targetSha = rebaseTargetSha;
-        rebaseBehind = (await run(["rev-list", "--count", `HEAD..${rebaseTargetSha}`])).trim();
-      }
-      const rebaseMerge = (await run(["rev-parse", "--git-path", "rebase-merge"])).trim();
-      const rebaseApply = (await run(["rev-parse", "--git-path", "rebase-apply"])).trim();
-      const resolveGitPath = (gitPath: string): string => path.isAbsolute(gitPath) ? gitPath : path.resolve(worktreeDir, gitPath);
-      rebaseInProgress = fs.existsSync(resolveGitPath(rebaseMerge)) || fs.existsSync(resolveGitPath(rebaseApply));
+      const targetSha = rebaseTargetSha || resolvedTarget || null;
+      const rebaseBehind = rebaseTargetSha ? (await run(["rev-list", "--count", `HEAD..${rebaseTargetSha}`])).trim() : behind;
+      const hasGitPath = async (name: string) => fs.existsSync(path.resolve(worktreeDir, (await run(["rev-parse", "--git-path", name])).trim()));
+      const rebaseInProgress = (await Promise.all(["rebase-merge", "rebase-apply"].map(hasGitPath))).some(Boolean);
+      lifecycleState.lastLoggedCheckFailure = null;
+      return { sig: tree.sig, dirty: tree.status.trim() !== "", ahead, behind, rebaseBehind, rebaseInProgress, headSha: tree.head, targetSha, baseRef };
     } catch (error) {
       recordWorktreeCheckFailure(error);
       return null;
     }
-    lifecycleState.lastLoggedCheckFailure = null;
-    const sig = crypto.createHash("sha1").update(`${status} ${changedFileStamps} ${head} ${ahead}`).digest("hex");
-    return { sig, dirty: status.trim() !== "", ahead, behind, rebaseBehind, rebaseInProgress, headSha: head, targetSha, baseRef };
   }
 
   async function computeGateTree(): Promise<{ sig: string; dirty: boolean; headSha: string } | null> {
-    const worktreeDir = lifecycleState.worktreeDir;
-    if (!worktreeDir) return null;
-    const opts: RunGitOptions = { cwd: worktreeDir, timeoutMs: 10000, maxBuffer: 16 * 1024 * 1024 };
+    if (!lifecycleState.worktreeDir) return null;
     try {
-      const status = await gitOut(["--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all"], opts);
-      const changedFileStamps = await readChangedFileStamps(worktreeDir, status);
-      const head = (await gitOut(["--no-optional-locks", "rev-parse", "HEAD"], opts)).trim();
-      const sig = crypto.createHash("sha1").update(`${status} ${changedFileStamps} ${head}`).digest("hex");
-      return { sig, dirty: statusPathsOf(status).some((changedPath) => !isCoherenceJournalPath(changedPath)), headSha: head };
+      const tree = await readGateTree(lifecycleState.worktreeDir);
+      return { sig: tree.sig, dirty: statusPathsOf(tree.status).some((changedPath) => !isCoherenceJournalPath(changedPath)), headSha: tree.head };
     } catch (error) {
       recordWorktreeCheckFailure(error);
       return null;
@@ -625,6 +611,7 @@ function createSessionWorktreeLifecycle({
 
   function recordWorktreeCheckFailure(error: unknown): void {
     lifecycleState.lastSignature = null;
+    lastTreeSignature = null;
     const failure = errorMessage(error);
     if (failure === lifecycleState.lastLoggedCheckFailure) return;
     lifecycleState.lastLoggedCheckFailure = failure;
@@ -670,8 +657,10 @@ function createSessionWorktreeLifecycle({
     await runAutoRebase("change", signature);
     session = port.state();
     if (session.isDestroyed || isMerging()) return;
-    if (signature.sig === lifecycleState.lastSignature && !demoted) return;
-    lifecycleState.lastSignature = signature.sig;
+    if (signatureOverride) lastTreeSignature = signature.sig;
+    const changeKey = `${signature.sig}:${signature.ahead}`;
+    if (changeKey === lifecycleState.lastSignature && !demoted) return;
+    lifecycleState.lastSignature = changeKey;
     port.emit("worktree-changed", { id, sig: signature.sig, headSha: signature.headSha, baseRef: signature.rebaseInProgress ? null : signature.baseRef });
   }
 
@@ -832,7 +821,7 @@ function createSessionWorktreeLifecycle({
     getDiff,
     getDiffFileContents,
     getChangeScopes,
-    worktreeSignature: (): string | null => lifecycleState.lastSignature,
+    worktreeSignature: (): string | null => lastTreeSignature,
     resolveEffectiveBase,
     computeWorktreeSignature,
     computeGateTree,

@@ -49,7 +49,7 @@ const RECORDED_FLAG_COUNTS = new Map<string, number>([
   ['session/screen-keeper.ts', 4],
   ['session/session-output.ts', 2],
   ['session/session-recorder.ts', 11],
-  ['session/session-worktree-lifecycle.ts', 9],
+  ['session/session-worktree-lifecycle.ts', 8],
   ['session/worktree/worktree-provisioning.ts', 3],
 ]);
 
