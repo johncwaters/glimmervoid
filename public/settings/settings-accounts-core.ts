@@ -20,7 +20,7 @@ const LANE_DESCRIPTIONS: Readonly<Record<LaneAccountLane, string>> = Object.free
   'task-title': 'Names session cards from their first prompt.',
 });
 
-const LOGIN_STATE_TEXT: Readonly<Record<LoginState, string>> = Object.freeze({
+export const LOGIN_STATE_TEXT: Readonly<Record<LoginState, string>> = Object.freeze({
   'signed-in': 'Signed in',
   'signed-out': 'Not signed in',
   connecting: 'Signing in',

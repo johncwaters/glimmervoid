@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Usage shows every account.** Limits now has a card for each Claude Code and Codex account in Settings, under the name Settings gives it. An account that no session has used yet says No reading yet, and a signed out one says Not signed in.
+- **Usage charts name the right day and stay readable.** Days on the weekly chart now start at midnight, so the now line falls in today. Chart text no longer grows with the card, lines no longer cross the labels, and days with no spend carry no $0.00. The spend receipt is as long as its rows, with the total on top so it stays put when you switch breakdowns.
 - **A parent session can answer a child's question with long options.** Antigravity writes each option as one long sentence, and an option over 200 characters made the whole question too large to answer, so only you could unblock the child. Such an option now shows its first 197 characters as the choice, with the full text beside it, and the parent's answer goes through. Two options that start with the same 197 characters still come to you.
 
 ## [0.73.4] - 2026-12-21

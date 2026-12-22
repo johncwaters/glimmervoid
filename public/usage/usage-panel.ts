@@ -1,9 +1,11 @@
 import './usage-panel.css';
+import './chart-strip.css';
 import { clock } from '#shared/clock.ts';
 import { isPanelHidden } from '../dom-helpers.ts';
 import { onSessionTick } from '../session-card/session-tick.ts';
 import { accountColourOf } from '../agent-account-colour.ts';
-import { agentAccountOf, onAgentAccountsChanged } from '../agent-logins.ts';
+import { onAgentAccountsChanged } from '../agent-logins.ts';
+import { agentAccountStatuses } from '../state/collections/agent-accounts.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import type { ViewModule, ViewRefreshReason } from '../view-registry-core.ts';
 import {
@@ -18,7 +20,8 @@ import {
   usageSnapshot,
 } from './usage-store.ts';
 import type { UsageChange } from './usage-store.ts';
-import { limitCards, usagePanelView } from './usage-view-core.ts';
+import { limitCards } from './limit-cards-core.ts';
+import { usagePanelView } from './usage-view-core.ts';
 import type { BreakdownTab, UsagePanelView, UsageRangeKey } from './usage-view-core.ts';
 import { mountUsagePanelIsland } from './UsagePanel.tsx';
 import type { UsagePanelState } from './UsagePanel.tsx';
@@ -29,7 +32,7 @@ let panelHost: HTMLElement | null = null;
 let limitCardsBuiltAtMs = 0;
 let breakdownTab: BreakdownTab = 'agent';
 
-const accounts = { labelOf: (accountId: string) => agentAccountOf(accountId)?.label ?? null, colourOf: accountColourOf };
+const accounts = { statuses: agentAccountStatuses, colourOf: accountColourOf };
 
 function currentView(now: number): UsagePanelView {
   const snapshot = usageSnapshot();

@@ -6,6 +6,7 @@ import type { TapeLine } from './usage-view-core.ts';
 export function ReceiptTape(props: { lines: readonly TapeLine[]; total: string }): JSX.Element {
   return (
     <div class="usage-tape">
+      <TapeRow name="Total" cost={props.total} share="*T" isTotal />
       <div class="usage-tape-roll">
         <For each={props.lines} keyed={(line) => line.key}>
           {(line) => (
@@ -16,7 +17,6 @@ export function ReceiptTape(props: { lines: readonly TapeLine[]; total: string }
           )}
         </For>
       </div>
-      <TapeRow name="Total" cost={props.total} share="*T" isTotal />
     </div>
   );
 }

@@ -33,6 +33,8 @@ function reconcileKeyOf(item: { key?: unknown; id?: unknown }): unknown {
 
 function UsagePanel(props: { state: UsagePanelState; actions: UsagePanelActions }): JSX.Element {
   const view = createProjection<UsagePanelView>(() => props.state.view.read(), props.state.view.peek(), { key: reconcileKeyOf });
+  const readCards = () => view.limitCards.filter((card) => card.noReadingText === '');
+  const unreadCards = () => view.limitCards.filter((card) => card.noReadingText !== '');
   const nowMs = () => props.state.nowMs.read();
   return (
     <div class="usage-content">
@@ -44,7 +46,12 @@ function UsagePanel(props: { state: UsagePanelState; actions: UsagePanelActions 
           <LimitLegend />
           <Show when={view.limitCards.length > 0} fallback={<p class="usage-note">{NO_LIMITS_TEXT}</p>}>
             <div class="usage-limits-grid">
-              <For each={view.limitCards} keyed={(card) => card.key}>{(card) => <LimitCard card={card()} nowMs={nowMs()} />}</For>
+              <For each={readCards()} keyed={(card) => card.key}>{(card) => <LimitCard card={card()} nowMs={nowMs()} />}</For>
+              <Show when={unreadCards().length > 0}>
+                <div class="usage-limits-unread">
+                  <For each={unreadCards()} keyed={(card) => card.key}>{(card) => <LimitCard card={card()} nowMs={nowMs()} />}</For>
+                </div>
+              </Show>
             </div>
           </Show>
           <Show when={view.missingLimitsNote}>{(note) => <p class="usage-note">{note()}</p>}</Show>

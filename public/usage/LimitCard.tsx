@@ -4,7 +4,7 @@ import { AgentMark } from '../session-card/AgentMark.tsx';
 import { ChartStrip } from './ChartStrip.tsx';
 import { Counter } from './Counter.tsx';
 import { reportedText } from './usage-view-core.ts';
-import type { LimitCardModel } from './usage-view-core.ts';
+import type { LimitCardModel } from './limit-cards-core.ts';
 
 export function UsageAgentMark(props: { markId: string | null; label: string }): JSX.Element {
   return (
@@ -34,6 +34,7 @@ export function LimitCard(props: { card: LimitCardModel; nowMs: number }): JSX.E
           <span class="usage-limit-account-dot" ref={(element) => { element.style.background = props.card.accountColour; }} />
           {props.card.accountLabel}
         </span>
+        <Show when={props.card.noReadingText}>{(noReadingText) => <span class="usage-limit-source">{noReadingText()}</span>}</Show>
         <Show when={props.card.reportedAtMs}>
           {(reportedAtMs) => (
             <span class="usage-limit-source" data-stale={props.card.isStale ? 'true' : undefined}>
@@ -42,23 +43,25 @@ export function LimitCard(props: { card: LimitCardModel; nowMs: number }): JSX.E
           )}
         </Show>
       </div>
-      <div class="usage-limit-slots">
-        <For each={props.card.slots} keyed={(slot) => slot.key}>
-          {(slot) => (
-            <div class="usage-limit-window">
-              <div class="usage-limit-window-head">
-                <span class="usage-limit-window-label">{slot().label}</span>
-                <span class="usage-limit-reset">{slot().resetText}</span>
-                <Counter cells={slot().counterCells} size="small" isWarning={slot().isOverPace} label={`${slot().label} ${slot().usedText} used`} />
+      <Show when={props.card.slots.length > 0}>
+        <div class="usage-limit-slots">
+          <For each={props.card.slots} keyed={(slot) => slot.key}>
+            {(slot) => (
+              <div class="usage-limit-window">
+                <div class="usage-limit-window-head">
+                  <span class="usage-limit-window-label">{slot().label}</span>
+                  <span class="usage-limit-reset">{slot().resetText}</span>
+                  <Counter cells={slot().counterCells} size="small" isWarning={slot().isOverPace} label={`${slot().label} ${slot().usedText} used`} />
+                </div>
+                <Show when={slot().strip} fallback={<p class="usage-limit-empty">{slot().emptyText}</p>}>
+                  {(strip) => <ChartStrip geometry={strip()} size="full" label={slot().lineText} />}
+                </Show>
+                <p class="usage-limit-projection">{slot().lineText}</p>
               </div>
-              <Show when={slot().strip} fallback={<p class="usage-limit-empty">{slot().emptyText}</p>}>
-                {(strip) => <ChartStrip geometry={strip()} size="full" label={slot().lineText} />}
-              </Show>
-              <p class="usage-limit-projection">{slot().lineText}</p>
-            </div>
-          )}
-        </For>
-      </div>
+            )}
+          </For>
+        </div>
+      </Show>
     </article>
   );
 }

@@ -1,6 +1,7 @@
-import { For, Show } from 'solid-js';
+import { For, Show, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import type { ChartStripGeometry } from './usage-view-core.ts';
+import { stripTextScaleOf } from './strip-geometry-core.ts';
+import type { ChartStripGeometry } from './strip-geometry-core.ts';
 
 type ChartStripProps = {
   geometry: ChartStripGeometry;
@@ -9,8 +10,17 @@ type ChartStripProps = {
 };
 
 export function ChartStrip(props: ChartStripProps): JSX.Element {
+  let stripElement: SVGSVGElement | undefined;
+  onSettled(() => {
+    const widthObserver = new ResizeObserver(([entry]) => {
+      stripElement?.style.setProperty('--usage-strip-text-scale', String(stripTextScaleOf(props.geometry.width, entry.contentRect.width)));
+    });
+    if (stripElement) widthObserver.observe(stripElement);
+    return () => widthObserver.disconnect();
+  });
   return (
     <svg
+      ref={(element) => { stripElement = element; }}
       class="usage-strip"
       data-scale={props.size}
       viewBox={`0 0 ${props.geometry.width} ${props.geometry.height}`}
@@ -35,18 +45,18 @@ export function ChartStrip(props: ChartStripProps): JSX.Element {
       <Show when={props.geometry.outLine}>
         {(line) => <line class="usage-strip-out" x1={line().x1} y1={line().y1} x2={line().x2} y2={line().y2} />}
       </Show>
-      <Show when={props.geometry.outLabel}>
-        {(label) => <text class="usage-strip-out-label" x={label().x} y={label().y} text-anchor={label().anchor}>{label().text}</text>}
-      </Show>
       <Show when={props.geometry.pacePath}>{(pacePath) => <path class="usage-strip-pace" d={pacePath()} />}</Show>
       <Show when={props.geometry.inkPath}>{(inkPath) => <path class="usage-strip-ink" d={inkPath()} />}</Show>
-      <For each={props.geometry.valueLabels}>
-        {(label) => <text class="usage-strip-value" x={label.x} y={label.y} text-anchor={label.anchor}>{label.text}</text>}
-      </For>
       <Show when={props.geometry.carriage}>
         {(line) => <line class="usage-strip-carriage" x1={line().x1} y1={line().y1} x2={line().x2} y2={line().y2} />}
       </Show>
       <Show when={props.geometry.penPath}>{(penPath) => <path class="usage-strip-pen" d={penPath()} />}</Show>
+      <Show when={props.geometry.outLabel}>
+        {(label) => <text class="usage-strip-out-label" x={label().x} y={label().y} text-anchor={label().anchor}>{label().text}</text>}
+      </Show>
+      <For each={props.geometry.valueLabels}>
+        {(label) => <text class="usage-strip-value" x={label.x} y={label.y} text-anchor={label.anchor}>{label.text}</text>}
+      </For>
     </svg>
   );
 }

@@ -43,6 +43,12 @@ export function formatUsd(value: unknown) {
   return `${sign}$${groupThousands(whole)}.${cents}`;
 }
 
+export function formatPercent(value: unknown): string {
+  const numeric = numberOr(value, null);
+  if (numeric === null) return NO_VALUE;
+  return `${Math.round(numeric)}%`;
+}
+
 export function formatTokens(value: unknown) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return NO_VALUE;
   const sign = value < 0 ? '-' : '';

@@ -164,12 +164,19 @@
 
 .usage-limit-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
 
+.usage-limits-unread {
+  display: grid;
+  gap: 16px;
+}
+
 .usage-limit-agent {
+  white-space: nowrap;
   font-size: var(--type-body);
   font-weight: 700;
   color: var(--text-head);
@@ -343,96 +350,6 @@
   border-color: color-mix(in oklab, var(--state-waiting) 45%, var(--border-dim));
 }
 
-.usage-strip {
-  display: block;
-  font-family: var(--font-mono);
-}
-
-.usage-strip[data-scale="full"] {
-  width: 100%;
-  height: auto;
-}
-
-.usage-strip[data-scale="compact"] {
-  flex: none;
-  width: 110px;
-  height: 26px;
-}
-
-.usage-strip-paper {
-  fill: var(--bg-surface);
-  stroke: var(--border);
-}
-
-.usage-strip-hole {
-  fill: var(--bg);
-  stroke: var(--border-dim);
-}
-
-.usage-strip-grid {
-  stroke: var(--border-dim);
-}
-
-.usage-strip-grid-major {
-  stroke: var(--border);
-}
-
-.usage-strip-limit {
-  stroke: var(--text-muted);
-  stroke-width: 1.25;
-}
-
-.usage-strip-axis {
-  fill: var(--text-muted);
-  font-size: var(--type-meta);
-}
-
-.usage-strip-day {
-  fill: var(--text-muted);
-  font-size: var(--type-meta);
-}
-
-.usage-strip-value {
-  fill: var(--text-dim);
-  font-size: var(--type-meta);
-}
-
-.usage-strip-ink {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.75;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-
-.usage-strip-pace {
-  fill: none;
-  stroke: var(--text-muted);
-  stroke-width: 1.25;
-  stroke-dasharray: 4 3;
-}
-
-.usage-strip-out {
-  stroke: var(--state-waiting);
-  stroke-width: 1.5;
-}
-
-.usage-strip-out-label {
-  fill: var(--state-waiting);
-  text-transform: uppercase;
-  font-size: var(--type-meta);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-.usage-strip-carriage {
-  stroke: var(--text-dim);
-}
-
-.usage-strip-pen {
-  fill: var(--text-head);
-}
-
 .usage-note {
   margin: 0;
   font-size: var(--type-meta);
@@ -539,6 +456,7 @@
 }
 
 .usage-breakdown {
+  min-block-size: 340px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -546,7 +464,6 @@
 }
 
 .usage-tape {
-  --usage-tape-roll-height: 230px;
   width: min(100%, 520px);
   padding: 16px 20px 20px;
   background: var(--bg-surface);
@@ -580,8 +497,9 @@
 }
 
 .usage-tape-roll {
-  block-size: var(--usage-tape-roll-height);
+  max-block-size: 230px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding-right: var(--scrollbar-lane);
 }
 
@@ -602,9 +520,12 @@
 }
 
 .usage-tape-total {
-  margin-top: 12px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border-hover);
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  padding-right: var(--scrollbar-lane);
+  border-bottom: 1px solid var(--border-hover);
   font-weight: 700;
 }
 

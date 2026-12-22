@@ -66,13 +66,47 @@ async function verifyCountersRestOnWholeDigits(page: Page): Promise<void> {
 
 async function verifyWeeklyOnlyCard(page: Page): Promise<void> {
   const now = Date.now();
-  const weekly = { pct: 30, resetsAtMs: now + 4 * 24 * HOUR_MS, history: [[now - 48 * HOUR_MS, 4], [now - 24 * HOUR_MS, 22], [now, 30]] };
+  const weekly = { pct: 30, resetsAtMs: now + (4 * 24 + 2) * HOUR_MS, history: [[now - 48 * HOUR_MS, 4], [now - 24 * HOUR_MS, 22], [now, 30]] };
   await ingest(page, [{ type: 'account-plan-limits', ts: now, vendor: 'claude', accountId: null, source: 'statusline', fiveHour: null, sevenDay: weekly }]);
   const card = page.locator(CARD).filter({ hasText: 'Claude Code' });
   await card.locator('.usage-counter[aria-label="Weekly 30% used"]').waitFor({ timeout: ARRIVAL_TIMEOUT_MS });
   assert.equal(await card.locator('.usage-limit-window').count(), 1, 'a window the agent does not report takes no space');
   const inkPath = await card.locator('.usage-strip-ink').getAttribute('d');
   assert.equal(inkPath?.match(/[ML]/g)?.length, 5, 'the chart runs from the window start through each recorded reading to now');
+}
+
+async function verifyNowLineSitsInToday(page: Page): Promise<void> {
+  const { todayName, dayAtNowLine } = await page.evaluate((cardSelector) => {
+    const strip = document.querySelector(`${cardSelector} .usage-strip`);
+    const nowX = Number(strip?.querySelector('.usage-strip-carriage')?.getAttribute('x1'));
+    const startedDays = [...strip?.querySelectorAll('.usage-strip-day') ?? []].filter((dayName) => Number(dayName.getAttribute('x')) - 4 <= nowX);
+    return { todayName: new Date().toLocaleDateString('en-US', { weekday: 'short' }), dayAtNowLine: startedDays.at(-1)?.textContent };
+  }, CARD);
+  assert.equal(dayAtNowLine, todayName, 'the now line falls in the day it is');
+}
+
+async function verifyChartTextKeepsItsSize(page: Page): Promise<void> {
+  const expectedPx = await page.locator('#view-usage .usage-limit-source').first().evaluate((sourceText) => Number.parseFloat(getComputedStyle(sourceText).fontSize));
+  const shownSizesPx = await page.evaluate((cardSelector) => [...document.querySelectorAll<SVGTextElement>(`${cardSelector} .usage-strip-axis`)]
+    .map((label) => Number.parseFloat(getComputedStyle(label).fontSize) * (label.getScreenCTM()?.a ?? 0)), CARD);
+  assert.ok(shownSizesPx.length > 0 && shownSizesPx.every((sizePx) => Math.abs(sizePx - expectedPx) < 0.5), `chart text shows at ${expectedPx}px, not ${shownSizesPx.join(', ')}`);
+}
+
+async function verifyAccountsWithoutReadings(page: Page): Promise<void> {
+  const accountOf = (accountId: string | null, label: string, state: 'signed-in' | 'signed-out', isPending = false) => ({
+    accountId, agent: 'claude-code', label, plan: null, detail: null, login: { state, reason: null, verificationUrl: null, userCode: null, needsPastedCode: false }, usedBy: [], isPending, isDefault: accountId === null, lanes: [],
+  });
+  await ingest(page, [{ type: 'agent-accounts', accounts: [
+    accountOf(null, 'Laptop login', 'signed-in'),
+    accountOf('second', 'Second plan', 'signed-in'),
+    accountOf('third', 'Third plan', 'signed-out'),
+    accountOf('fourth', 'Half added', 'signed-in', true),
+  ] }]);
+  const claudeCards = page.locator(CARD).filter({ hasText: 'Claude Code' });
+  await claudeCards.filter({ hasText: 'Second plan' }).waitFor({ timeout: ARRIVAL_TIMEOUT_MS });
+  assert.deepEqual(await claudeCards.locator('.usage-limit-account').allInnerTexts(), ['Laptop login', 'Second plan', 'Third plan'], 'every added account has a card under its Settings name');
+  assert.equal(await claudeCards.filter({ hasText: 'Second plan' }).locator('.usage-limit-source').innerText(), 'No reading yet');
+  assert.equal(await claudeCards.filter({ hasText: 'Third plan' }).locator('.usage-limit-source').innerText(), 'Not signed in');
 }
 
 async function verifyNowLineAdvances(page: Page): Promise<void> {
@@ -89,7 +123,7 @@ export async function verifyUsageLimitsSteady(page: Page, captureDirectory: stri
     ...limitFrames({ vendor: 'claude', accountId: null, fiveHourPct: 10, sevenDayPct: 20 }, now),
     ...limitFrames({ vendor: 'codex', accountId: null, fiveHourPct: 5, sevenDayPct: 8 }, now),
   ]);
-  await page.locator(CARD).nth(1).waitFor({ timeout: ARRIVAL_TIMEOUT_MS });
+  await page.locator(`${CARD}:has(.usage-limit-window)`).nth(1).waitFor({ timeout: ARRIVAL_TIMEOUT_MS });
   const namesBefore = await readCardNames(page);
   const markedCount = await markStripNodes(page);
   assert.ok(markedCount > 0, 'the limit cards draw their charts');
@@ -109,6 +143,9 @@ export async function verifyUsageLimitsSteady(page: Page, captureDirectory: stri
   assert.deepEqual(await page.evaluate(() => window.harnessLayoutShifts.moves()), [], 'live pushes move nothing on the Usage tab');
   await verifyCountersRestOnWholeDigits(page);
   await verifyWeeklyOnlyCard(page);
+  await verifyNowLineSitsInToday(page);
+  await verifyChartTextKeepsItsSize(page);
   await verifyNowLineAdvances(page);
+  await verifyAccountsWithoutReadings(page);
   return `${markedCount} chart nodes kept through ${PUSH_COUNT} pushes; order ${namesBefore.join(' / ')}`;
 }
