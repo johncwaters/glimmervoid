@@ -124,7 +124,7 @@ async function verifyExplainElements(page: Page, shotPrefix: string): Promise<vo
   assert.equal(await view.locator('.display-tree-children .display-tree-children .display-tree-label').textContent(), 'session-displays.ts', 'depth nests the file two levels down');
   const treeDetail = view.locator('.display-tree .display-detail-text');
   assert.equal(await treeDetail.isVisible(), false, 'a tree detail stays hidden until opened');
-  await view.locator('.display-tree .display-detail-summary').click();
+  await view.locator('.display-tree .ui-disclosure-summary').click();
   await treeDetail.waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
   assert.equal(await treeDetail.locator('a.display-link[target="_blank"]').getAttribute('href'), 'https://zod.dev/api', 'an address in a detail opens as a link, its closing full stop left out');
   await page.screenshot({ path: `${shotPrefix}--explain-tree.png` });
@@ -234,14 +234,14 @@ async function verifyPictureRecovery({ page, displaySelector, shotPrefix, showPi
   await view.waitFor({ timeout: PANE_TIMEOUT_MS });
   await page.waitForTimeout(REFUSAL_SETTLE_MS);
   await page.screenshot({ path: `${shotPrefix}--pictures-hanging.png` });
-  await waitForStatus('Loading picture');
+  await waitForStatus('Loading picture.');
   await transfers.setFate('pass');
   await returnToPage();
   await pollFor('pictures whose requests hung draw on return to the page', PANE_TIMEOUT_MS, () => arePicturesDrawn(pictures));
   assert.equal(await statuses.filter({ visible: true }).count(), 0, 'a drawn picture has no status');
 
   await showPictures();
-  await waitForStatus('Loading picture');
+  await waitForStatus('Loading picture.');
   await pollFor('pictures draw by themselves while every ordinary request hangs', PICTURE_AFTER_WAKE_MS, () => arePicturesDrawn(pictures));
   const drawnOverSocket = await pictures.evaluateAll((images) => images.map((image) => (image as HTMLImageElement).src.startsWith('blob:')));
   assert.deepEqual(drawnOverSocket, [true, true], 'both pictures arrived over their own socket');
@@ -253,7 +253,7 @@ async function verifyPictureRecovery({ page, displaySelector, shotPrefix, showPi
     await route.continue().catch(() => {});
   });
   await showPictures();
-  await waitForStatus('Loading picture');
+  await waitForStatus('Loading picture.');
   await returnToPage();
   await pollFor('a slow picture still draws when the operator returns while it downloads', PANE_TIMEOUT_MS, () => arePicturesDrawn(pictures));
   await page.unroute(PICTURE_REQUESTS);
@@ -263,7 +263,7 @@ async function verifyPictureRecovery({ page, displaySelector, shotPrefix, showPi
   await transfers.setFate('close');
   await page.route(PICTURE_REQUESTS, (route) => route.abort());
   await showPictures();
-  await waitForStatus('Picture did not load. Trying again.');
+  await waitForStatus('Not loaded. Trying again.');
   assert.deepEqual(await frameHeights(), drawnHeights, 'a frame keeps the size of its picture after a failed request');
   await page.screenshot({ path: `${shotPrefix}--pictures-failed.png` });
   await transfers.setFate('pass');

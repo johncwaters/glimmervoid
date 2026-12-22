@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import type { AgentModelCatalog, AgentSetup } from '#shared/contracts/agent-models.ts';
 import { effortOf, effortsOf, modelsOf, withEffortChoice, withModel } from '../agent-setup-core.ts';
 import { Dialog } from '../ui/Dialog.tsx';
+import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { Select } from '../ui/Select.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
@@ -68,7 +69,7 @@ function SwitchModelDialog(props: SwitchModelOptions & { onClose: () => void }):
         </Show>
       </div>
       <div class="dialog-hint" role="status">{display().statusText}</div>
-      <div class="dialog-error">{display().errorText}</div>
+      <ErrorLine text={display().errorText} />
     </Dialog>
   );
 }

@@ -16,8 +16,8 @@ const OPENED_SELECTOR_BY_DIALOG: Record<CardDialogName, string> = {
 };
 
 const LIVE_SETTLED_SELECTOR_BY_DIALOG: Record<CardDialogName, string> = {
-  'resume': '.resume-dialog .resume-empty:not(:text("Loading")), .resume-dialog .resume-item',
-  'workspace-repos': '.dialog-error:text("This session is not a workspace")',
+  'resume': '.resume-dialog .ui-empty-state:not(:text("Loading")), .resume-dialog .resume-item',
+  'workspace-repos': '.ui-error-line:has-text("This session is not a workspace")',
   'select-sheet': '.terminal-select-sheet',
 };
 const CLOSED_SELECTOR_BY_DIALOG: Record<CardDialogName, string> = {
@@ -256,7 +256,7 @@ export async function probeCardDialogBehavior(page: Page, faults: ControlFaultCo
     await page.waitForTimeout(BEHAVIOR_SETTLE_MS * 3);
     behavior.saveRefused = {
       isOpen: await isDialogOpen(page, dialogName),
-      inlineError: ((await page.locator(`${root} .dialog-error`).last().textContent()) ?? '').trim().slice(0, 80),
+      inlineError: ((await page.locator(`${root} .ui-error-line`).last().textContent()) ?? '').trim().slice(0, 80),
       notice: await readHeaderNotice(page),
     };
     faults.clearFailedRequestTypes();

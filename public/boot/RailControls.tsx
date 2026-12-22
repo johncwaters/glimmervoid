@@ -2,6 +2,7 @@ import { flush } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { sessionNameBase } from '../add-session-core.ts';
 import { queryTag } from '../dom-helpers.ts';
+import { globalBoardToggle, toggleGlobalBoard } from '../focus-view/focus-view.ts';
 import { mountCelebrationTray } from '../merge-celebration.ts';
 import { mountMuteButton } from '../mute-button.ts';
 import { revealAddedSession } from '../session-actions.ts';
@@ -9,6 +10,7 @@ import { SHELL_AGENT_ID } from '../session-card/agent-core.ts';
 import { suggestSessionName } from '../session-card/naming.ts';
 import addSessionAction from '../state/actions/add-session.ts';
 import {
+  BOARDS_ICON_PATH,
   HELP_ICON_PATH,
   MUSIC_NOTE_ICON_PATH,
   TERMINAL_ICON_PATH,
@@ -41,6 +43,14 @@ async function openNewTerminal(): Promise<void> {
 function RailControls(props: { muteState: 'idle' | 'off' }): JSX.Element {
   return (
     <>
+      <OutlineIconButton
+        label="Board"
+        icon={createLineIcon(BOARDS_ICON_PATH, '1.6')}
+        action="toggle-board"
+        states={['idle', 'pressed']}
+        state={globalBoardToggle.read()}
+        onClick={() => { void toggleGlobalBoard(); }}
+      />
       <OutlineIconButton
         label="New terminal"
         icon={createLineIcon(TERMINAL_ICON_PATH, '1.6')}

@@ -3,21 +3,21 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 10px 0;
+    padding: 8px 0;
     overflow-wrap: anywhere;
   }
 
   .pack-settings-fields {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
   }
 
   .pack-settings-footer {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     align-items: start;
-    gap: 10px;
+    gap: 8px;
   }
 
   .pack-settings-status-lines {

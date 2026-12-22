@@ -88,7 +88,7 @@ function focusedText(page: Page): Promise<string> {
 async function verifyUnknownOutcomeStandsAlone(faults: ControlFaultController, dialog: Locator, requestType: string): Promise<void> {
   faults.stubRequestReply(requestType, () => ({ reply: { type: 'error', message: REFUSAL_TEXT, scope: FORGOTTEN_RESEND_SCOPE } }));
   await dialog.getByRole('button', { name: 'Switch', exact: true }).click();
-  await dialog.locator('.dialog-error', { hasText: UNKNOWN_OUTCOME_PATTERN }).waitFor({ timeout: CHROME_TIMEOUT_MS });
+  await dialog.locator('.ui-error-line', { hasText: UNKNOWN_OUTCOME_PATTERN }).waitFor({ timeout: CHROME_TIMEOUT_MS });
 }
 
 function accountRowsOf(page: Page): Promise<{ label: string; isChecked: boolean }[]> {
@@ -168,7 +168,7 @@ async function verifySwitchModel({ page, faults, sessionId, shotPrefix }: CardCh
   });
   await dialog.getByRole('button', { name: 'Switch', exact: true }).focus();
   await page.keyboard.press('Enter');
-  await dialog.locator('.dialog-error', { hasText: REFUSAL_TEXT }).waitFor({ timeout: CHROME_TIMEOUT_MS });
+  await dialog.locator('.ui-error-line', { hasText: REFUSAL_TEXT }).waitFor({ timeout: CHROME_TIMEOUT_MS });
   await page.waitForTimeout(SETTLE_MS);
   assert.match(JSON.stringify(sentSetups), /model-two/, 'Switch sends the picked model');
   assert.ok(!(await focusedText(page)).startsWith('outside'), 'a refused model switch keeps focus in the dialog');
@@ -306,7 +306,7 @@ async function verifyPullRequests({ page, faults, sessionId, shotPrefix }: CardC
   });
   await page.keyboard.type('not a pull request');
   await page.keyboard.press('Enter');
-  await dialog.locator('.dialog-error', { hasText: 'Enter a github.com pull request URL or owner/repo#number.' }).waitFor({ timeout: CHROME_TIMEOUT_MS });
+  await dialog.locator('.ui-error-line', { hasText: 'Enter a github.com pull request URL or owner/repo#number.' }).waitFor({ timeout: CHROME_TIMEOUT_MS });
   assert.equal(await focusedText(page), 'Pull request URL or owner/repo#number', 'a refused reference keeps focus in the field');
   await page.screenshot({ path: `${shotPrefix}--pull-requests-refused.png` });
   await page.keyboard.press('ControlOrMeta+a');
@@ -369,10 +369,10 @@ async function verifySecretRequest({ page, faults, sessionId, shotPrefix }: Card
   assert.match(await request.innerText(), /Agent wants HARNESS_KEY[\s\S]*the age file[\s\S]*to run the smoke check/);
   assert.equal(await field.getAttribute('type'), 'password');
   await allowOnce.click();
-  await request.locator('.secret-request-field-error', { hasText: 'Type a value for HARNESS_KEY first.' }).waitFor({ timeout: CHROME_TIMEOUT_MS });
+  await request.locator('.ui-error-line', { hasText: 'Type a value for HARNESS_KEY first.' }).waitFor({ timeout: CHROME_TIMEOUT_MS });
   await field.click();
   await page.keyboard.type(SECRET_MARKER);
-  assert.equal(await request.locator('.secret-request-field-error').isVisible(), false, 'typing clears the field error');
+  assert.equal(await request.locator('.ui-error-line').isVisible(), false, 'typing clears the field error');
   await page.screenshot({ path: `${shotPrefix}--secret-typed.png` });
   await ingestFrame(page, { type: 'session-secret-request', id: sessionId, card: { ...SECRET_CARD, reason: 'a new reason' } });
   assert.equal(await field.inputValue(), SECRET_MARKER, 'a repainted card keeps the typed value');

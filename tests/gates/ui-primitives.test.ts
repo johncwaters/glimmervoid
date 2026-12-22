@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { frozenFeatureOfPath, readFrozenPathPrefixesByFeature } from '../helpers/frozen-paths.ts';
 
 const ROOT = path.join(import.meta.dirname, '../..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -30,6 +31,7 @@ function createsButtonIn(file: string, source: string): boolean {
 const BUTTON_LOOK_SELECTOR = /\.ui-button\b|\[data-(?:variant|size|outline-state)\b/;
 const PRIMITIVE_LAYOUT_PROPERTY = /^(?:display|visibility|order|position|inset|top|right|bottom|left|z-index|(?:min-|max-)?width|margin(?:-[a-z-]+)?|flex(?:-[a-z]+)?|grid-(?:area|column|row)(?:-[a-z]+)?|(?:align|justify|place)-self)$/;
 const OUTLINE_STATE_WRITE = /outline-?state|(?:\.element|\bbtn(?:Mute|Help))\.(?:(?:setAttribute|removeAttribute|toggleAttribute)\(\s*['"`]aria-pressed|ariaPressed\b)/i;
+const LOADING_TEXT = /['"`>](Loading\b[^'"`<{]*)/g;
 const RETIRED_CLASSES: string[] = [
   'bench-action-button',
   'btn-action',
@@ -49,12 +51,26 @@ const RETIRED_CLASSES: string[] = [
   'btn-power',
   'btn-remove',
   'btn-session-menu',
+  'dialog-advanced-panel',
+  'dialog-advanced-toggle',
+  'dialog-error',
+  'dialog-hint-warning',
+  'display-picker-error',
   'doc-editor-save',
+  'focus-empty-desc',
+  'focus-empty-title',
   'hooks-btn',
   'hooks-btn-add',
   'hooks-btn-danger',
+  'hooks-empty',
+  'hooks-warning',
+  'pack-approval-error',
+  'pack-page-problem',
+  'packs-empty',
   'phone-back',
   'phone-changes',
+  'phone-empty-desc',
+  'phone-empty-title',
   'plan-action',
   'plan-draft-chip',
   'plan-minimize-button',
@@ -68,36 +84,50 @@ const RETIRED_CLASSES: string[] = [
   'pr-session-open-button',
   'radar-action',
   'radar-open-trace',
+  'repo-roots-adder-error',
+  'resume-empty',
   'review-bar-merge',
   'review-btn',
   'review-btn-danger',
   'review-btn-primary',
   'review-composer-cancel',
   'review-composer-send',
+  'review-diff-error',
   'review-edit-file',
+  'review-empty-title',
   'review-look-show-all',
   'review-run-reviewer',
   'review-show-update',
   'review-thread-resolve',
   'reviews-refresh-button',
+  'secret-request-field-error',
   'session-group-add',
   'session-group-forget',
   'session-row-remove',
   'session-row-undo',
+  'session-wake-row-empty',
+  'settings-empty',
   'settings-update-button',
   'settings-view-back',
   'settings-view-copy-json',
   'settings-view-copy-link',
+  'settings-view-experimental-caution',
+  'settings-view-field-error',
   'settings-view-reset',
+  'settings-view-search-empty',
   'settings-view-tab-order-move',
+  'settings-view-warning',
+  'settings-warning',
   'shown-zoom-control',
   'telemetry-banner-dismiss',
   'trace-copy',
   'trace-load-earlier',
+  'ui-field-error',
   'update-banner-copy',
   'update-banner-dismiss',
   'usage-back',
   'usage-refresh',
+  'usage-warning',
   'wb-button',
   'wb-icon-button',
   'wb-inspect-action',
@@ -144,12 +174,21 @@ test('only public/ui/ styles the button component', () => {
   assert.deepEqual(offenders, [], `Button looks live in public/ui/button.css; lay buttons out from their container instead:\n  ${offenders.join('\n  ')}`);
 });
 
-test('retired button classes are gone from every stylesheet and source', () => {
+test('retired classes are gone from every stylesheet and source', () => {
   const offenders = collectFiles(PUBLIC_DIR, /\.(css|tsx?|html)$/).flatMap((file) => {
     const contents = fs.readFileSync(file, 'utf8');
     return RETIRED_CLASSES.filter((className) => new RegExp(`(?<![\\w-])${className}(?![\\w-])`).test(contents)).map((className) => `${relativeToRoot(file)}: ${className}`);
   });
-  assert.deepEqual(offenders, [], `These classes were retired by the button component:\n  ${offenders.join('\n  ')}`);
+  assert.deepEqual(offenders, [], `These classes were retired by the components in public/ui/:\n  ${offenders.join('\n  ')}`);
+});
+
+test('loading text names the thing and ends with a period', () => {
+  const frozenPrefixes = readFrozenPathPrefixesByFeature();
+  const offenders = collectFiles(PUBLIC_DIR, /\.(tsx?|html)$/).filter((file) => frozenFeatureOfPath(relativeToRoot(file), frozenPrefixes) === null).flatMap((file) => {
+    const contents = fs.readFileSync(file, 'utf8');
+    return [...contents.matchAll(LOADING_TEXT)].filter(([, text]) => !/^Loading [^.]+\.$/.test(text)).map(([, text]) => `${relativeToRoot(file)}: ${text}`);
+  });
+  assert.deepEqual(offenders, [], `Write loading text as "Loading" and the thing, with a period:\n  ${offenders.join('\n  ')}`);
 });
 
 test('only public/ui/ sets an outlined button state', () => {

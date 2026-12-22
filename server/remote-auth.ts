@@ -60,10 +60,10 @@ function htmlPage(title: string, message: string): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeMarkup(title)}</title>
 <style>
-body { background:#0f0d15; color:#cfcbd9; font:16px/1.5 system-ui, sans-serif; margin:0;
-  display:flex; align-items:center; justify-content:center; min-height:100vh; padding:24px; }
+body { background:#0f0d15; color:#cfcbd9; font:14px/1.5 'CommitMono', 'Cascadia Code', 'Fira Code', 'Consolas', 'Menlo', monospace; margin:0;
+  display:flex; align-items:center; justify-content:center; min-height:100vh; padding:24px; box-sizing:border-box; }
 main { max-width:32rem; }
-h1 { font-size:20px; line-height:1.2; margin:0 0 .5rem; color:#efedf6; }
+h1 { font-size:16px; line-height:1.3; margin:0 0 8px; color:#efedf6; }
 p { margin:0; color:#b0aabf; }
 </style></head>
 <body><main><h1>${escapeMarkup(title)}</h1><p>${escapeMarkup(message)}</p></main></body></html>`;

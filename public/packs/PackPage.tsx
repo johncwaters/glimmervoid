@@ -6,16 +6,18 @@ import { BACK_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Disclosure } from '../ui/Disclosure.tsx';
+import { EmptyState } from '../ui/EmptyState.tsx';
+import { Message } from '../ui/Message.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { PackCover } from './PackCover.tsx';
 import { PackGrants } from './PackGrants.tsx';
 import { PackSetup } from './PackSetup.tsx';
 import { packMarkdown } from './pack-markdown.ts';
 import { PACK_TRUST_LINE } from './pack-page-core.ts';
-import { WAITING_FOR_PACKS_TEXT } from './packs-catalog-core.ts';
+import { LOADING_PACKS_TEXT } from './packs-catalog-core.ts';
 import type { PackPageView } from './pack-page-core.ts';
 
-const READING_PACK_TEXT = 'Reading the pack files';
+const READING_PACK_TEXT = 'Loading pack files.';
 
 export interface PackPageActions {
   back: () => void;
@@ -47,7 +49,7 @@ export function PackPage(props: PackPageProps): JSX.Element {
   return (
     <div class="pack-page">
       <Button variant="quiet" size="small" label="All packs" class="pack-page-back" icon={createLineIcon(BACK_ICON_PATH, '1.5')} action="back-to-packs" onClick={() => props.actions.back()} />
-      <Show when={props.view()} fallback={<p class="pack-page-note">{props.isWaiting() ? WAITING_FOR_PACKS_TEXT : 'No pack with this name is installed or offered by your sources.'}</p>}>
+      <Show when={props.view()} fallback={<EmptyState text={props.isWaiting() ? LOADING_PACKS_TEXT : 'No pack with this name is installed or offered by your sources.'} />}>
         {(view) => (
           <>
             <header class="pack-page-head">
@@ -60,9 +62,9 @@ export function PackPage(props: PackPageProps): JSX.Element {
                 <p class="pack-page-meta">{view().metaText}</p>
                 <Show when={view().description}>{(description) => <p class="pack-page-description">{description()}</p>}</Show>
                 <Show when={view().readState !== 'reading' || view().step !== 'install'}>
-                  <For each={view().problems} keyed={false}>{(problem) => <p class="pack-page-problem">{problem()}</p>}</For>
+                  <For each={view().problems} keyed={false}>{(problem) => <Message tone="error" text={problem()} />}</For>
                   <Show when={view().step === 'install' || view().step === 'approve'}>
-                    <For each={view().warnings} keyed={false}>{(warning) => <p class="pack-page-problem">{warning()}</p>}</For>
+                    <For each={view().warnings} keyed={false}>{(warning) => <Message tone="warning" text={warning()} />}</For>
                   </Show>
                 </Show>
                 <div class="pack-page-act">
@@ -104,7 +106,7 @@ export function PackPage(props: PackPageProps): JSX.Element {
                       <h2 class="pack-page-section-title">What it can do</h2>
                       <PackGrants sections={view().grantSections} />
                       <Show when={view().step === 'use'}>
-                        <For each={view().warnings} keyed={false}>{(warning) => <p class="pack-page-problem">{warning()}</p>}</For>
+                        <For each={view().warnings} keyed={false}>{(warning) => <Message tone="warning" text={warning()} />}</For>
                       </Show>
                     </section>
                   </Show>
@@ -122,7 +124,6 @@ export function PackPage(props: PackPageProps): JSX.Element {
                     </dl>
                     <Show when={view().files.length > 0}>
                       <Disclosure
-                        marker="chevron"
                         class="pack-page-fold"
                         summary="Files"
                         body={<ul class="pack-page-files"><For each={view().files}>{(file) => <li>{file}</li>}</For></ul>}

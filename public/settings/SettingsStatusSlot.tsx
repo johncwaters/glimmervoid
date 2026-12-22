@@ -6,6 +6,7 @@ import { canAskNotificationPermission, ensureNotificationPermission, notificatio
 import { VaultConnection } from '../secrets/VaultConnection.tsx';
 import { Button } from '../ui/Button.tsx';
 import { mountIsland } from '../ui/island.ts';
+import { Message } from '../ui/Message.tsx';
 import { SettingsPushDelivery } from './SettingsPushDelivery.tsx';
 import { SettingsReadoutLines } from './SettingsReadoutLines.tsx';
 import { SettingsTelegramDelivery } from './SettingsTelegramDelivery.tsx';
@@ -85,6 +86,6 @@ export function buildStatusSlot(setting: SettingsSetting): HTMLElement | null {
     case 'vault-connection':
       return mountedSlot('settings-view-status-slot settings-vault-connection', () => VaultConnection());
     case 'secret-env':
-      return el('div', 'settings-view-warning settings-view-status-slot', slot.envWarningText);
+      return mountedSlot('settings-view-status-slot', () => Message({ tone: 'warning', text: slot.envWarningText }));
   }
 }

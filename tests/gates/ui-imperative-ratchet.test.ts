@@ -46,7 +46,7 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/settings/SettingsPage.tsx': { el: 0, addEventListener: 1 },
     'public/settings/SettingsReadout.tsx': { el: 1, addEventListener: 0 },
     'public/settings/SettingsShortcutKeyControl.tsx': { el: 0, addEventListener: 3 },
-    'public/settings/SettingsStatusSlot.tsx': { el: 2, addEventListener: 0 },
+    'public/settings/SettingsStatusSlot.tsx': { el: 1, addEventListener: 0 },
     'public/settings/settings-panel-navigation.ts': { el: 0, addEventListener: 1 },
     'public/sheet-width.ts': { el: 0, addEventListener: 2 },
     'public/state/seq-core.ts': { el: 0, addEventListener: 1 },

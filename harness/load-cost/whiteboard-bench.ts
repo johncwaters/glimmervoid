@@ -14,7 +14,7 @@ import type WebSocket from 'ws';
 import { z } from 'zod';
 
 import { boardReading } from '../../mcp/core/board-reading.ts';
-import { moreRow, viewKey } from '../browser/show-view.ts';
+import { sharedBoardToggle } from '../browser/show-view.ts';
 import { toolResultFromReply } from '../../mcp/core/tool-result.ts';
 import { createBackend } from '../../server/backend/backend.ts';
 import { glimmervoidStatePath } from '../../server/glimmervoid-state.ts';
@@ -429,11 +429,10 @@ async function sampleFrames(page: Page, prefix: string, label: string, drive: ()
 async function openBoardInFocus(page: Page, port: number): Promise<number> {
   await page.goto(`http://127.0.0.1:${port}/`);
   await page.locator('#loading-screen').waitFor({ state: 'hidden', timeout: OPEN_TIMEOUT_MS });
-  await viewKey(page, 'more').click({ timeout: OPEN_TIMEOUT_MS });
-  const boardRow = moreRow(page, 'boards');
-  await boardRow.waitFor({ timeout: OPEN_TIMEOUT_MS });
+  const boardToggle = sharedBoardToggle(page);
+  await boardToggle.waitFor({ timeout: OPEN_TIMEOUT_MS });
   const startedAt = performance.now();
-  await boardRow.click();
+  await boardToggle.click();
   await page.waitForFunction(() => {
     const canvas = document.querySelector<HTMLCanvasElement>('.wb-viewport .wb-gl');
     return Number(canvas?.dataset.drawnElements ?? 0) + Number(canvas?.dataset.drawnBlocks ?? 0) > 0;

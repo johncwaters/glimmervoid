@@ -1,9 +1,10 @@
 import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import { MAX_TIMEOUT_SEC } from '#shared/contracts/hooks.ts';
 import type { AgentHookGroup, AgentNote, InstalledHookRow } from '#shared/contracts/hooks.ts';
+import { metaLineOf } from './meta-line-core.ts';
 import { NOT_CONNECTED_TEXT } from './updates-view-core.ts';
 
-const HOOKS_LOADING_TEXT = 'Loading hooks';
+const HOOKS_LOADING_TEXT = 'Loading hooks.';
 export const HOOKS_EMPTY_TEXT = 'No hooks yet. A hook runs a command, or calls a URL, when a Claude Code event fires in a Glimmervoid session. Start from one of these, or add your own.';
 export const TEMPLATES_LABEL = 'Start from';
 export const FILTER_PLACEHOLDER = 'Filter by name, event or command';
@@ -105,11 +106,11 @@ function hooksErrorLine(report: HooksReport | null | undefined) {
   return report.error;
 }
 
-export function hooksNoticeOf({ report, hasReportSendFailed }: { report: HooksReport | null; hasReportSendFailed: boolean }): { className: string; text: string } | null {
+export function hooksNoticeOf({ report, hasReportSendFailed }: { report: HooksReport | null; hasReportSendFailed: boolean }): { isLoading: boolean; text: string } | null {
   if (report && !isHooksUnavailable(report)) return null;
-  if (report) return { className: 'hooks-warning', text: hooksErrorLine(report) };
-  if (hasReportSendFailed) return { className: 'hooks-warning', text: NOT_CONNECTED_TEXT };
-  return { className: 'hooks-empty', text: HOOKS_LOADING_TEXT };
+  if (report) return { isLoading: false, text: hooksErrorLine(report) };
+  if (hasReportSendFailed) return { isLoading: false, text: NOT_CONNECTED_TEXT };
+  return { isLoading: true, text: HOOKS_LOADING_TEXT };
 }
 
 function listOf(report: HooksReport | null | undefined, key: 'hooks' | 'builtinByAgent' | 'agentNotes' | 'events'): unknown[] {
@@ -240,7 +241,7 @@ export function missingProjectsLine(hook: HookRecord, projects: HookProject[]): 
 }
 
 export function hookMetaLine(hook: HookRecord, projects: HookProject[]): string {
-  return [typeLabel(hook.type), timeoutLabel(hook), scopeLabel(hook, projects)].filter(Boolean).join(' / ');
+  return metaLineOf([typeLabel(hook.type), timeoutLabel(hook), scopeLabel(hook, projects)]);
 }
 
 export function eventDescription(events: HookEvent[], name: string): string {

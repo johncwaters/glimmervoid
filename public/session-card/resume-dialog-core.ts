@@ -33,7 +33,7 @@ export const RESTART_CHOICE_BY_TARGET_KIND = { this: 'restart', fresh: 'restart-
 export function initialResumeDialogState(canListEarlier: boolean): ResumeDialogState {
   return {
     selectedIndex: 0,
-    earlier: canListEarlier ? { kind: 'message', text: 'Loading earlier conversations', count: '' } : { kind: 'hidden' },
+    earlier: canListEarlier ? { kind: 'message', text: 'Loading earlier conversations.', count: '' } : { kind: 'hidden' },
     isApplying: false,
     applyErrorText: '',
   };

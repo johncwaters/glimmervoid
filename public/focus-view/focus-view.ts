@@ -21,7 +21,7 @@ import type { AttentionTile, SessionRow } from '../attention-core.ts';
 import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, orderRoster, pickAdjacent, sessionOrderAfterDrop, sessionOrderOf } from '../attention-core.ts';
 import type { SplitBoardBySession } from './roster-groups-core.ts';
 import { closeSplit, liveShellSplits, liveSplits, openBoardSplit, openSplit, pickNeighborOfRemoved, savedBoardPairsOf, savedShellPairsOf, splitsOfBoards, splitsOfSavedBoardPairs, splitsOfSavedShellPairs, splitsWithoutSession, rosterGroupsOf, sessionRosterOf, visibleOrder } from './roster-groups-core.ts';
-import type { FocusRailGroup, RosterGroupHeaderModel } from './focus-rail-core.ts';
+import type { FocusRailGroup } from './focus-rail-core.ts';
 import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAfterToggle, memberPaneNamed, railItemsOf, rosterGroupHeaderModel } from './focus-rail-core.ts';
 import { flush } from 'solid-js';
 import { mountFocusRail } from './FocusRail.tsx';
@@ -257,7 +257,6 @@ export function mountFocusView({ railHost, center, resizer, railParts, showFocus
     railRef: (rail) => { railEl = rail; },
     events: {
       onAdd: quickAddSession,
-      onToggleBoard: (group) => void toggleGlobalBoard(group),
       onToggleCollapsed: toggleRailCollapsed,
       onMouseDown: (event) => { pressedPane = memberPaneOf(event.target); },
       onPointerOver: (event) => tetherRowOf(event.target, event.relatedTarget, true),
@@ -541,14 +540,10 @@ function openOperatorSplit(sessionId: string, boardId: string) {
 
 const GLOBAL_BOARD_TITLE = 'Board';
 
-export async function openGlobalBoardInFocus() {
-  await openGlobalBoard(centerBoard);
-}
-
-async function openGlobalBoard(arrive: (boardId: string) => void) {
+async function openGlobalBoard() {
   const boardId = boardIdOfGlobal();
   if (boardId !== null) {
-    inFocus(() => arrive(boardId));
+    inFocus(() => openBoardBesideFocusedSession(boardId));
     return;
   }
   if (!active) showFocus();
@@ -557,27 +552,30 @@ async function openGlobalBoard(arrive: (boardId: string) => void) {
     reportHeaderError({ source: 'Board', message: created.error });
     return;
   }
-  arrive(created.boardId);
+  openBoardBesideFocusedSession(created.boardId);
 }
 
-function openBoardIdNow(): string | null {
-  if (!active) return null;
-  return centeredBoardId ?? splitBoardIdOf(getFocusedSessionId());
-}
+export const globalBoardToggle = createSyncedSignal<'idle' | 'pressed'>('idle');
 
-async function toggleGlobalBoard({ projectPath }: RosterGroupHeaderModel) {
+function isGlobalBoardOpen(): boolean {
   const boardId = boardIdOfGlobal();
-  if (boardId !== null && boardId === openBoardIdNow()) {
+  if (!active || boardId === null) return false;
+  return boardId === (centeredBoardId ?? splitBoardIdOf(getFocusedSessionId()));
+}
+
+export async function toggleGlobalBoard() {
+  if (isGlobalBoardOpen()) {
     closeOpenBoard();
     return;
   }
-  await openGlobalBoard((openedBoardId) => openBoardBesideProjectSession(openedBoardId, projectPath));
+  await openGlobalBoard();
 }
 
-function openBoardBesideProjectSession(boardId: string, projectPath: string | null) {
+function openBoardBesideFocusedSession(boardId: string) {
   if (!active) return;
+  restoreFocusedSession();
   const focusedId = getFocusedSessionId();
-  if (!focusedId || sessionUIs.get(focusedId)?.path !== projectPath) {
+  if (!focusedId) {
     centerBoard(boardId);
     return;
   }
@@ -939,10 +937,9 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
     return { variant: 'session', key: `session:${id}`, source, isFocused: id === focusedSessionId, rail: { isViewed: id === focusedSessionId }, split: railSplitOf(id, roster.shellSplits) };
   });
 
-  const globalBoardId = boardIdOfGlobal();
-  const isGlobalBoardOpen = globalBoardId !== null && globalBoardId === openBoardIdNow();
+  globalBoardToggle.update(isGlobalBoardOpen() ? 'pressed' : 'idle');
   placedRailGroups = roster.sessionGroups.groups.map((group) => ({
-    header: rosterGroupHeaderModel(group, { isFolded: foldedProjectKeys.has(group.key), hasWaitingSession: countAttentionByKind(group.rows).waitingCount > 0, isBoardOpen: isGlobalBoardOpen }),
+    header: rosterGroupHeaderModel(group, { isFolded: foldedProjectKeys.has(group.key), hasWaitingSession: countAttentionByKind(group.rows).waitingCount > 0 }),
     sessionNodes: paintRows(group.rows),
   }));
   for (const id of rowSourceById.keys()) {

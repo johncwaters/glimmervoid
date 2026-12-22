@@ -5,6 +5,7 @@ import { displayClosedAtOf, displayOf } from '../state/collections/session-displ
 import { sessionDocsOf } from '../state/collections/session-docs.ts';
 import { CLOSE_ICON_PATH, PICK_ELEMENT_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { Button, OutlineIconButton } from '../ui/Button.tsx';
+import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
 import type { DisplayPagePickerBridge } from './display-page-frame.ts';
@@ -91,7 +92,7 @@ function PickedElementControls(props: PickedElementControlsProps): JSX.Element {
         </div>
       </div>
       <p class="display-picker-status" hidden={!isDelivering()}>Delivering to session</p>
-      <p class="display-picker-error" role="alert" hidden={props.state.error === ''}>{props.state.error}</p>
+      <ErrorLine text={props.state.error} />
     </>
   );
 }
@@ -116,7 +117,7 @@ export function DisplayPickerShell(props: DisplayPickerShellProps): JSX.Element 
                   <p class="display-picker-hint">Click an element on the page to pick its selector. Press Escape to cancel.</p>
                   <Button variant="quiet" size="small" label="Cancel" action="cancel-pick-display-element" onClick={() => props.picker.cancel()} />
                 </div>
-                <p class="display-picker-error" role="alert" hidden={props.picker.state().error === ''}>{props.picker.state().error}</p>
+                <ErrorLine text={props.picker.state().error} />
               </Match>
               <Match when={props.picker.state().picked}>
                 {(element) => (

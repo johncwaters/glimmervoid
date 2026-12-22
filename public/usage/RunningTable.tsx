@@ -4,10 +4,11 @@ import type { JSX } from '@solidjs/web';
 import { Pressable } from '../ui/Pressable.tsx';
 import { ChartStrip } from './ChartStrip.tsx';
 import type { RunningRowView } from './usage-view-core.ts';
+import { EmptyState } from '../ui/EmptyState.tsx';
 
 export function RunningTable(props: { rows: readonly RunningRowView[]; onOpenSession: (sessionId: string) => void }): JSX.Element {
   return (
-    <Show when={props.rows.length > 0} fallback={<p class="usage-note">No running sessions have recorded usage yet.</p>}>
+    <Show when={props.rows.length > 0} fallback={<EmptyState text="No running sessions have recorded usage yet." />}>
       <div class="usage-table-scroll">
         <table class="usage-table">
           <thead>

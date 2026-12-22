@@ -8,14 +8,14 @@
   .pack-approval {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
     min-inline-size: 0;
   }
 
   .pack-approval-heading {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
   }
 
   .pack-approval-glyph {
@@ -77,8 +77,7 @@
 
   .pack-approval-description,
   .pack-approval-grant,
-  .pack-approval-note,
-  .pack-approval-error {
+  .pack-approval-note {
     margin: 0;
     overflow-wrap: anywhere;
   }
@@ -88,17 +87,8 @@
     line-height: 1.5;
   }
 
-  .pack-approval-error {
-    color: var(--state-failed);
-  }
-
   .pack-approval-off {
     color: var(--state-waiting);
-  }
-
-  .pack-approval-details-summary {
-    cursor: pointer;
-    color: var(--text-dim);
   }
 
   .pack-approval-details p {

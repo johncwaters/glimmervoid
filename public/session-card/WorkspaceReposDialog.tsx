@@ -5,6 +5,8 @@ import setWorkspaceReposAction, { setWorkspaceReposFailureText } from '../state/
 import { requestRepoRootsScan, requestWorkspaceRepos } from '../state/collections/sessions.ts';
 import { Checkbox } from '../ui/Checkbox.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
+import { EmptyState } from '../ui/EmptyState.tsx';
+import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import {
@@ -62,7 +64,7 @@ function WorkspaceReposDialog(props: WorkspaceReposDialogProps): JSX.Element {
     >
       <fieldset class="dialog-workspace-list" aria-label="Workspace repositories">
         <Show when={display().isLoading}>
-          <div class="dialog-hint">Loading repositories...</div>
+          <EmptyState text="Loading repositories." />
         </Show>
         <For each={display().choices}>
           {(choice) => (
@@ -76,7 +78,7 @@ function WorkspaceReposDialog(props: WorkspaceReposDialogProps): JSX.Element {
         </For>
       </fieldset>
       <div class="dialog-hint" role="status">{display().statusText}</div>
-      <div class="dialog-error">{display().errorText}</div>
+      <ErrorLine text={display().errorText} />
     </Dialog>
   );
 }

@@ -2,6 +2,7 @@ import { For, Show, createEffect } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Button } from '../ui/Button.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
+import { EmptyState } from '../ui/EmptyState.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { WAKES_HINT, WAKES_LIST_LABEL } from './session-wakes-core.ts';
 import type { WakeRow } from './session-wakes-core.ts';
@@ -37,10 +38,10 @@ function WakesDialog(props: WakesDialogOptions & { onClose: () => void }): JSX.E
             </li>
           )}
         </For>
-        <Show when={props.readRows().length === 0}>
-          <li class="session-wake-row-empty">No wakes are set for this session.</li>
-        </Show>
       </ul>
+      <Show when={props.readRows().length === 0}>
+        <EmptyState variant="boxed" text="No wakes are set for this session." />
+      </Show>
     </Dialog>
   );
 }

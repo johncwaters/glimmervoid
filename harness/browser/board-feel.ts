@@ -31,9 +31,9 @@ import {
   shownBoardOf,
   startFrameRecorder,
   stopFrameRecorder,
-  openBoardFromMore,
 } from './boards.ts';
 import { pollFor } from './review-changes.ts';
+import { openSharedBoard } from './show-view.ts';
 import { WHITEBOARD_LIMITS } from '../../shared/whiteboard-constants.ts';
 import { layoutBoard } from '../../shared/whiteboard-layout-core.ts';
 import { pointsOfPath } from '../../shared/whiteboard-route-core.ts';
@@ -254,9 +254,9 @@ async function openFeelBoard(page: Page, viewport: Viewport): Promise<FeelBoard>
   for (const ops of scaleBoardPuts(BOARD_FEEL_ELEMENT_COUNT)) await controlReplyOf(page, 'whiteboard-op', { boardId, ops });
   const isPhone = await page.evaluate(() => document.documentElement.dataset.layout === 'phone');
   const panelSelector = isPhone ? '.boards-view' : '#focus-center';
-  await openBoardFromMore(page);
+  await openSharedBoard(page);
   const panel = page.locator(panelSelector);
-  await openBoardTitle(panel, LARGE_MOVE_BOARD_TITLE).waitFor();
+  await openBoardTitle(panel, LARGE_MOVE_BOARD_TITLE).waitFor({ state: 'attached' });
   await page.waitForFunction((selector) => {
     const canvas = document.querySelector<HTMLCanvasElement>(`${selector} canvas[data-drawn-elements]`);
     return Number(canvas?.dataset.drawnElements ?? 0) + Number(canvas?.dataset.drawnBlocks ?? 0) > 0;

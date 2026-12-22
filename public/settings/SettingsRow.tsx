@@ -10,8 +10,12 @@ import { SettingsRowHeading } from './SettingsRowHeading.tsx';
 import { buildStatusSlot } from './SettingsStatusSlot.tsx';
 import { fieldErrorById, onSettingsStateChanged, saveStatusById, sectionOfSetting, settingsPayload, storedValue } from './settings-panel-state.ts';
 import { rowDisplayOf, rowRefreshOf } from './settings-view-core.ts';
+import { ErrorLine } from '../ui/ActionStatusLine.tsx';
+import { Message } from '../ui/Message.tsx';
 
-function SettingsRow(props: { setting: SettingsSetting }): JSX.Element {
+type SettingsRowProps = { setting: SettingsSetting; link?: () => JSX.Element };
+
+function SettingsRow(props: SettingsRowProps): JSX.Element {
   const version = createSyncedSignal(0);
   const rebuild = createSyncedSignal(0);
   const resetGeneration = createSyncedSignal(0);
@@ -49,6 +53,7 @@ function SettingsRow(props: { setting: SettingsSetting }): JSX.Element {
             <For each={display().chips}>{(chip) => <Tag text={chip.text} tone={chip.kind === 'scope' ? 'neutral' : 'muted'} />}</For>
           </div>
         </Show>
+        {props.link?.()}
       </div>
       <div class="settings-view-setting-control">
         <SettingsControl setting={props.setting} version={version.read} rebuild={rebuild.read} resetGeneration={resetGeneration.read} />
@@ -61,20 +66,20 @@ function SettingsRow(props: { setting: SettingsSetting }): JSX.Element {
             saveStatusTone={display().saveStatusTone}
           />
         </Show>
-        <Show when={display().fieldError}>{(fieldError) => <div class="settings-view-field-error">{fieldError()}</div>}</Show>
+        <Show when={display().fieldError}>{(fieldError) => <ErrorLine text={fieldError()} />}</Show>
       </div>
       <Show when={display().showDangerWarning}>
-        <div class="settings-view-warning settings-warning">{props.setting.warning}</div>
+        <Message tone="warning" text={props.setting.warning} />
       </Show>
       {statusSlot()}
     </>
   );
 }
 
-export function SettingsRowArticle(props: { setting: SettingsSetting }): JSX.Element {
+export function SettingsRowArticle(props: SettingsRowProps): JSX.Element {
   return (
     <article class="settings-view-setting" data-setting-id={props.setting.id} data-readout={props.setting.control === 'readonly' ? 'true' : undefined}>
-      <SettingsRow setting={props.setting} />
+      <SettingsRow setting={props.setting} link={props.link} />
     </article>
   );
 }

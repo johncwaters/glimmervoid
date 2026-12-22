@@ -22,14 +22,13 @@ import type { SettingsUiEvent } from './settings-panel-bridge.ts';
 import {
   clearPhoneSectionTransition,
   decideNavigationKeydown,
-  expandAdvancedTransition,
   isAlertSoundPage,
   searchResultsDisplayOf,
   selectSectionTransition,
+  setAdvancedExpandedTransition,
+  setAnimalGalleryExpandedTransition,
   setFileOnlyOpenTransition,
   setSearchQueryTransition,
-  toggleAdvancedTransition,
-  toggleAnimalGalleryTransition,
 } from './settings-panel-core.ts';
 import type { SettingsPanelState } from './settings-panel-core.ts';
 import {
@@ -111,8 +110,8 @@ function rerenderKeepingRowFocus() {
 function flashSetting(settingId: string) {
   requestAnimationFrame(() => {
     const heading = document.getElementById(settingId);
-    if (heading?.closest('.settings-view-advanced-panel')) {
-      commitPanelState(expandAdvancedTransition(currentPanelState()));
+    if (heading?.closest('.settings-view-advanced')) {
+      commitPanelState(setAdvancedExpandedTransition(currentPanelState(), true));
       flush();
     }
     const row = heading?.closest('.settings-view-setting');
@@ -206,12 +205,12 @@ export function changeSearchQuery(query: string) {
   setSearchQuery(query);
 }
 
-export function toggleAdvancedSettings() {
-  commitPanelState(toggleAdvancedTransition(currentPanelState()));
+export function setAdvancedExpanded(isExpanded: boolean) {
+  commitPanelState(setAdvancedExpandedTransition(currentPanelState(), isExpanded));
 }
 
-export function toggleAnimalGallery() {
-  commitPanelState(toggleAnimalGalleryTransition(currentPanelState()));
+export function setAnimalGalleryExpanded(isExpanded: boolean) {
+  commitPanelState(setAnimalGalleryExpandedTransition(currentPanelState(), isExpanded));
 }
 
 export function setFileOnlyOpen(pageId: string, isOpen: boolean) {

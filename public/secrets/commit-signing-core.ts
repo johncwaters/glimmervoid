@@ -32,7 +32,7 @@ function signingViewOf(status: CommitSigningStatus): Omit<CommitSigningView, 'te
 
 function commitSigningViewOf(status: CommitSigningStatus | null | 'reading'): CommitSigningView {
   const view = { controls: [], keyWithoutGithubControls: [], publicKey: null, isPublicKeyWithoutGithub: false, problem: null, identityText: null };
-  if (status === 'reading') return { ...view, text: 'Reading commit signing.' };
+  if (status === 'reading') return { ...view, text: 'Loading commit signing.' };
   if (status === null) return { ...view, text: 'This host did not answer about commit signing.' };
   const identityText = status.identity ? `Sessions with no git identity of their own commit as ${status.identity.name} <${status.identity.email}>.` : null;
   return { ...signingViewOf(status), text: commitSigningSummaryOf(status).text, problem: status.problem, identityText };

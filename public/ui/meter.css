@@ -26,7 +26,7 @@
 
   .ui-meter[data-thickness="hair"] { --meter-height: 2px; }
   .ui-meter[data-thickness="thin"] { --meter-height: 4px; }
-  .ui-meter[data-thickness="thick"] { --meter-height: 8px; border-radius: 4px; }
+  .ui-meter[data-thickness="thick"] { --meter-height: 8px; border-radius: var(--radius); }
 
   .ui-meter[data-tone="muted"] { --meter-fill: var(--text-dim); }
   .ui-meter[data-tone="waiting"] { --meter-fill: var(--state-waiting); }

@@ -1,7 +1,6 @@
 import { createMemo, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { detailsBlockDescriptor, disclosureDescriptor } from './disclosure-core.ts';
-import type { DisclosureMarker } from './disclosure-core.ts';
 
 type DisclosureContent = JSX.Element | Node | string | readonly (Node | string)[];
 
@@ -9,7 +8,6 @@ type DisclosureProps = {
   summary: DisclosureContent;
   body?: DisclosureContent | (() => DisclosureContent);
   open?: boolean;
-  marker?: DisclosureMarker;
   class?: string;
   summaryClass?: string;
   bodyClass?: string;
@@ -26,7 +24,6 @@ type DetailsBlockProps = {
 export function Disclosure(props: DisclosureProps): JSX.Element {
   const [hasOpened, setHasOpened] = createSignal(false);
   const descriptor = createMemo(() => disclosureDescriptor({
-    marker: props.marker,
     open: props.open,
     class: props.class,
     summaryClass: props.summaryClass,
@@ -53,7 +50,6 @@ export function Disclosure(props: DisclosureProps): JSX.Element {
     <details
       {...props.dataAttributes}
       class={descriptor().className}
-      data-marker={descriptor().marker}
       open={descriptor().open}
       onToggle={(event) => {
         const isNowOpen = event.currentTarget.open;

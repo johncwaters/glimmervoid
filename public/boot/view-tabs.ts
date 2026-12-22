@@ -7,12 +7,12 @@ import { MoreScreen } from './MoreScreen.tsx';
 import { MORE_VIEW, desktopKeysOf, keyedViewsOf, latchedKeyOf, moreRowsOf, withEntryChange, withEntryOrder, withPinToggled } from './view-keys-core.ts';
 import type { ChosenKeys, ViewListState } from './view-keys-core.ts';
 import type { FeatureSurfaceSettings } from '../feature-surfaces-core.ts';
-import { centerSessionQuietly, openChangesInFocus, openGlobalBoardInFocus, openRequestedBoardInFocus, refreshFocusRoster } from '../focus-view/focus-view.ts';
+import { centerSessionQuietly, openChangesInFocus, openRequestedBoardInFocus, refreshFocusRoster } from '../focus-view/focus-view.ts';
 import { phonePanelsFromDesktopViews } from '../phone/phone-panels-core.ts';
 import { addPhonePanel, getVisiblePhoneSessionId, isPhoneShellActive, orderPhonePanels, setPhoneKeys, setPhoneScreenAttention, setPhoneScreenAvailable, showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
 import { isPhoneLayout, onLayoutChange } from '../form-factor.ts';
 import { wrapIndex } from '../roving-keys-core.ts';
-import { activateSettingsSection, setFeatureTabViews } from '../settings/settings-panel-bridge.ts';
+import { activateSettingsSection } from '../settings/settings-panel-bridge.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
 import { isSettingsHash } from '../settings-link.ts';
 import { setTraceNavigate } from '../trace-store.ts';
@@ -228,10 +228,6 @@ function centerSessionInFocus(id: string) {
 function activateView(view: string, { section, setting, persist = true }: ActivateViewOptions = {}) {
   const viewTab = findViewTab(view);
   if (!viewTab || !isViewAvailable(view)) return;
-  if (opensInFocus(view)) {
-    void openGlobalBoardInFocus();
-    return;
-  }
   const prev = getActiveView();
   if (prev !== view) recordFocusInView(document.activeElement);
   uiState.dispatch('setActiveView', view);
@@ -294,12 +290,8 @@ function availableViewTabs() {
   return VIEW_TABS.filter(isAvailableOnDesktop);
 }
 
-function opensInFocus(view: string): boolean {
-  return view === 'boards' && !isPhoneShellActive();
-}
-
 function stepView(fromView: string, direction: number) {
-  const availableTabs = availableViewTabs().filter((viewTab) => !opensInFocus(viewTab.view));
+  const availableTabs = availableViewTabs();
   const fromIndex = availableTabs.findIndex((viewTab) => viewTab.view === fromView);
   activateView(availableTabs[wrapIndex(fromIndex, direction, availableTabs.length)].view);
 }
@@ -421,7 +413,6 @@ function syncMoreRowsToLayout() {
 function mountViewTabs() {
   syncMoreRowsToLayout();
   onLayoutChange(syncMoreRowsToLayout);
-  setFeatureTabViews(VIEW_TABS);
   mountEagerViews(VIEW_TABS);
 
   for (const viewTab of VIEW_TABS) {

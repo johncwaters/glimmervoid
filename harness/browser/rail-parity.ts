@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { Page } from 'playwright-core';
-import { showView } from './show-view.ts';
+import { openSharedBoard, showView } from './show-view.ts';
 
 declare global {
   interface Window { railLog?: string[]; isRailLogOn?: boolean; railProbeTerm?: unknown; railPointer?: { x: number; y: number }; phoneReorderLog?: string[]; isRemovalRefusalStubbed?: boolean; escapeSeenBy?: string[] }
@@ -340,7 +340,7 @@ async function probeRemovalConfirm(page: Page, realSessionId: string, connectBoa
 
   await connectBoard();
   await page.waitForTimeout(SETTLE_MS * 2);
-  await showView(page, 'boards');
+  await openSharedBoard(page);
   await page.locator(BOARD_PANE_SELECTOR).waitFor();
   await armRemovalConfirmInPlace(page, realSessionId, 'board canvas press');
   await page.locator('#focus-center .pane-group[data-pane="board"] canvas').first().waitFor();

@@ -68,7 +68,7 @@
 
 :root {
 
-  --rail-inset-block: 10px;
+  --rail-inset-block: 8px;
   --rail-inset-inline: 8px;
   --scrollbar-lane: 8px;
 
@@ -88,6 +88,10 @@
   --text-muted:  #9e97af;
   --accent:      #b688fe;
   --accent-dim:  #7a4aba;
+  --accent-hover: color-mix(in oklab, var(--accent) 85%, var(--text-head));
+  --accent-faint-bg: color-mix(in oklab, var(--accent) 8%, transparent);
+  --accent-bg:   color-mix(in oklab, var(--accent) 16%, transparent);
+  --accent-line: color-mix(in oklab, var(--accent) 40%, var(--border));
   --state-monitoring:   #60a5fa;
   --state-monitoring-bg: color-mix(in oklab, var(--state-monitoring) 6%, transparent);
   --state-running:      #22c55e;
@@ -132,7 +136,6 @@
   --type-field:   16px;
   --type-doc-h1:  28px;
   --type-doc-h2:  22px;
-  --type-doc-h3:  18px;
   --type-doc-body: 16px;
   --control-height: 28px;
   --control-height-small: 22px;

@@ -10,6 +10,8 @@ import { HooksList } from './HooksList.tsx';
 import { HooksNotes } from './HooksNotes.tsx';
 import { HooksTotals } from './HooksTotals.tsx';
 import { hookEditor } from './hook-editor-state.ts';
+import { Message } from '../ui/Message.tsx';
+import { EmptyState } from '../ui/EmptyState.tsx';
 
 export function HooksPage(): JSX.Element {
   const hooks = createSyncedSignal(untrack(hooksSnapshot));
@@ -38,7 +40,11 @@ export function HooksPage(): JSX.Element {
             </>
           }
         >
-          {(shownNotice) => <p class={shownNotice().className}>{shownNotice().text}</p>}
+          {(shownNotice) => (
+            <Show when={shownNotice().isLoading} fallback={<Message tone="error" text={shownNotice().text} />}>
+              <EmptyState text={shownNotice().text} />
+            </Show>
+          )}
         </Show>
       </div>
     </div>

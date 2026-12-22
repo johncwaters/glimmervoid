@@ -35,7 +35,7 @@ export function SecretsPage(): JSX.Element {
     <div class="vault-secrets">
       <Switch>
         <Match when={approvals.read().projects === null}>
-          <div class="vault-pane vault-pane-empty"><p class="vault-meta">Waiting for the server to list secrets.</p></div>
+          <div class="vault-pane vault-pane-empty"><EmptyState variant="centered" text="Loading secrets." /></div>
         </Match>
         <Match when={entries().length === 0}>
           <div class="vault-pane vault-pane-empty">

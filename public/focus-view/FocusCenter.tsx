@@ -2,6 +2,7 @@ import type { JSX } from '@solidjs/web';
 import { mountIsland } from '../ui/island.ts';
 import type { FocusCenterFacts } from './focus-center-core.ts';
 import { focusCenterShape, NO_SESSION_DESCRIPTION, NO_SESSION_TITLE } from './focus-center-core.ts';
+import { EmptyState } from '../ui/EmptyState.tsx';
 
 interface FocusCenterProps {
   facts: FocusCenterFacts;
@@ -14,8 +15,7 @@ function FocusCenter(props: FocusCenterProps): JSX.Element {
   return (
     <>
       <div class="focus-empty" hidden={!shape().isEmptyShown} ref={(empty) => props.emptyRef(empty)}>
-        <p class="focus-empty-title" hidden={!shape().isCopyShown}>{NO_SESSION_TITLE}</p>
-        <p class="focus-empty-desc" hidden={!shape().isCopyShown}>{NO_SESSION_DESCRIPTION}</p>
+        <div hidden={!shape().isCopyShown}><EmptyState variant="centered" title={NO_SESSION_TITLE} text={NO_SESSION_DESCRIPTION} /></div>
       </div>
       {props.panes}
     </>

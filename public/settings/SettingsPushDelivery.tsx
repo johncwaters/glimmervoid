@@ -5,6 +5,8 @@ import { createActionStatus } from '../action-status.ts';
 import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
 import { requestPushTest } from '../state/actions/update-settings.ts';
 import { Button } from '../ui/Button.tsx';
+import { ErrorLine } from '../ui/ActionStatusLine.tsx';
+import { Message } from '../ui/Message.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { pushState, pushSupportHint } from '../web-push.ts';
 import { decidePushTestOutcome, pushFailureLineOf } from './settings-view-core.ts';
@@ -47,7 +49,7 @@ export function SettingsPushDelivery(): JSX.Element {
             <p class="text-meta text-text-muted" role="status">Connecting this device.</p>
           </Match>
           <Match when={failureReason()}>
-            <p class="settings-view-warning" role="alert">{failureReason()}</p>
+            <Message tone="error" text={failureReason()} />
           </Match>
           <Match when={subscribedEndpoint()}>
             <div class="settings-telegram-test">
@@ -57,7 +59,7 @@ export function SettingsPushDelivery(): JSX.Element {
           </Match>
         </Switch>
       </Show>
-      <Show when={failureLine.read()}><p class="settings-view-warning">{failureLine.read()}</p></Show>
+      <ErrorLine text={failureLine.read() ?? ''} />
     </>
   );
 }

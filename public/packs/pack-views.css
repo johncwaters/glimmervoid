@@ -19,13 +19,8 @@
   .pack-panel-notice {
     position: absolute;
     inset: 12px 12px auto;
-    padding: 10px 12px;
-    border: 1px solid var(--state-waiting);
-    border-radius: 6px;
+    border-radius: var(--radius);
     background: var(--bg-card);
-    color: var(--text);
-    font-size: var(--type-body);
-    line-height: 1.4;
   }
 
   .pack-tab-icon {

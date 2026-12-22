@@ -3,8 +3,10 @@ import type { JSX } from '@solidjs/web';
 import type { RosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
 import { AddSessionRow } from '../focus-view/AddSessionRow.tsx';
 import { RosterGroupHeader } from '../focus-view/RosterGroupHeader.tsx';
+import { Disclosure } from '../ui/Disclosure.tsx';
 import { mountIsland } from '../ui/island.ts';
 import type { createSyncedSignal } from '../ui/store-signal.ts';
+import { EmptyState } from '../ui/EmptyState.tsx';
 import { SessionRow } from '../SessionRow.tsx';
 import type { SessionRowView } from '../SessionRow.tsx';
 
@@ -68,22 +70,20 @@ function BoardScreen(props: BoardScreenProps & { slots: Partial<BoardScreenSlots
                 </For>
               </ul>
               <Show when={group().archivedBoards.length > 0}>
-                <details class="focus-board-archive phone-board-archive">
-                  <summary class="focus-board-archive-summary">Archived</summary>
+                <Disclosure class="phone-board-archive" summary="Archived">
                   <ul class="phone-board-group-rows" aria-label={`${group().header.label} archived boards`}>
                     <For each={group().archivedBoards} keyed={(view) => view.key}>
                       {(view) => <BoardRow view={view()} rows={props.rows} />}
                     </For>
                   </ul>
-                </details>
+                </Disclosure>
               </Show>
             </section>
           )}
         </For>
       </div>
       <div ref={(element) => { props.slots.empty = element; }} class="phone-empty" hidden={hasGroups()}>
-        <p class="phone-empty-title" hidden={isFirstRun()}>No sessions</p>
-        <p class="phone-empty-desc" hidden={isFirstRun()}>Spawn a session to start watching.</p>
+        <div hidden={isFirstRun()}><EmptyState variant="centered" title="No sessions" text="Spawn a session to start watching." /></div>
       </div>
       <AddSessionRow />
       {props.attentionBanner}

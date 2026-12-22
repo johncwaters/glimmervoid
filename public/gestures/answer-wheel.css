@@ -11,7 +11,7 @@
   display: grid;
   gap: 8px;
   width: min(680px, 100%);
-  padding: 14px 20px 12px;
+  padding: 12px 16px;
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -46,7 +46,7 @@
   stroke: var(--border-hover);
 }
 .answer-wheel-wedge[data-look="leaned"] {
-  fill: color-mix(in oklab, var(--accent) 28%, var(--bg-surface));
+  fill: var(--accent-line);
   stroke: var(--accent);
 }
 .answer-wheel-wedge[data-look="held"] {

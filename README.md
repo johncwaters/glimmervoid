@@ -91,7 +91,7 @@ Add another agent with a pack: its `agentClis` section names each agent's `id`, 
 ## Features
 
 - **Focus view.** A rail of every session on the left, the selected session's live terminal in the middle, its changes on the right. The top of the rail counts what needs you, and `Cmd/Alt+J` jumps straight to the next one from any tab.
-- **A worktree per agent.** Every session in a git repo gets its own worktree, so agents never step on your checkout or each other. Review the diff while the agent keeps working; merging is the agent's job. A conflicted merge parks as **Needs manual merge** for the agent or you to resolve.
+- **A worktree per agent.** Every session in a git repo gets its own worktree, so agents never step on your checkout or each other. Review the diff while the agent keeps working; merging is the agent's job. A conflicted merge parks as **Needs a manual merge** for the agent or you to resolve.
 - **Exact status.** Hooks report every state change and the terminal title fills the gaps. The screen is never scraped ([how](#how-status-detection-works)).
 - **Notifications.** Browser notifications when a session needs input, finishes or fails, with your own alert sounds if you like (drop `.ogg`, `.mp3`, `.wav`, `.m4a` or `.webm` files into `~/.glimmervoid/sounds/`). Push notifications on your phone, or Telegram, cover you when no dashboard is open.
 - **Phone layout.** Board, terminal and review screens, attention first, with a terminal that resizes around the keyboard.

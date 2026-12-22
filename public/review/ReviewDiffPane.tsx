@@ -5,6 +5,8 @@ import sessionDocOpenAction from '../state/actions/session-doc-open.ts';
 import type { ActionFailure } from '../state/define-action.ts';
 import { Button } from '../ui/Button.tsx';
 import { Checkbox } from '../ui/Checkbox.tsx';
+import { ErrorLine } from '../ui/ActionStatusLine.tsx';
+import { Message } from '../ui/Message.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { Segmented } from '../ui/Segmented.tsx';
 import type { DiffLineClick, MountedFileDiff } from './diff-view.ts';
@@ -298,13 +300,13 @@ export function ReviewDiffPane(props: ReviewDiffPaneProps): JSX.Element {
               <span class="review-update-text">The agent changed this file since you opened it.</span>
               <Button variant="secondary" size="small" label="Show update" onClick={() => setHeldFile(null)} />
             </div>
-            <p class="review-diff-error" hidden={diffNotice() === null}>{diffNotice() ?? ''}</p>
+            <ErrorLine text={diffNotice() ?? ''} />
             <Show
               when={hasShownLines()}
               fallback={<div class="review-file-binary">{file().binary ? 'Binary file not shown' : TOO_LARGE_FILE_TEXT}</div>}
             >
               <Show when={renderError()}>
-                {(errorMessage) => <div class="review-diff-body"><p class="review-diff-error">{errorMessage()}</p></div>}
+                {(errorMessage) => <div class="review-diff-body"><Message tone="error" text={errorMessage()} /></div>}
               </Show>
               <div
                 ref={(element) => { bodyElement = element; }}

@@ -5,6 +5,7 @@ import { TextInput } from '../ui/TextInput.tsx';
 import { KeyGlyph } from './KeyGlyph.tsx';
 import { accessSummaryOf } from './vault-secrets-core.ts';
 import type { SecretEntry } from './vault-secrets-core.ts';
+import { EmptyState } from '../ui/EmptyState.tsx';
 
 export function SecretList(props: { entries: SecretEntry[]; pickedName: string | null; onPick: (name: string) => void; onFilter: (text: string) => void }): JSX.Element {
   return (
@@ -23,7 +24,7 @@ export function SecretList(props: { entries: SecretEntry[]; pickedName: string |
           )}
         </For>
         <Show when={props.entries.length === 0}>
-          <p class="vault-meta vault-list-none">No secret matches.</p>
+          <div class="vault-list-none"><EmptyState text="No secret matches." /></div>
         </Show>
       </div>
     </div>

@@ -1,0 +1,42 @@
+@layer primitive-layout {
+  .ui-message {
+    grid-column: 1 / -1;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .ui-error-line {
+    min-width: 0;
+    margin: 0;
+  }
+
+  .ui-error-line[hidden] { display: none; }
+}
+
+@layer primitive-look {
+  .ui-message,
+  .ui-error-line {
+    font-family: var(--font-mono);
+    font-size: var(--type-meta);
+    font-weight: 400;
+    line-height: 1.4;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+
+  .ui-message {
+    box-sizing: border-box;
+    padding: 8px 12px;
+    border: 1px solid color-mix(in oklab, var(--state-waiting) 40%, transparent);
+    border-radius: var(--radius);
+    background: color-mix(in oklab, var(--state-waiting) 8%, transparent);
+    color: var(--text);
+  }
+
+  .ui-message[data-tone="error"] {
+    border-color: color-mix(in oklab, var(--state-failed) 40%, transparent);
+    background: color-mix(in oklab, var(--state-failed) 8%, transparent);
+  }
+
+  .ui-error-line { color: var(--state-failed); }
+}

@@ -4,6 +4,7 @@ import { EmptyState } from '../ui/EmptyState.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { SectionHeading } from '../ui/SectionHeading.tsx';
 import type { createSyncedSignal } from '../ui/store-signal.ts';
+import { Message } from '../ui/Message.tsx';
 import { CoverageTable } from './CoverageTable.tsx';
 import { LimitCard, LimitLegend } from './LimitCard.tsx';
 import { RunningTable } from './RunningTable.tsx';
@@ -39,11 +40,11 @@ function UsagePanel(props: { state: UsagePanelState; actions: UsagePanelActions 
   return (
     <div class="usage-content">
       <UsageHeader scanTs={view.scanTs} nowMs={nowMs()} refresh={props.state.refresh.read()} onRefresh={props.actions.refreshReport} />
-      <Show when={view.unavailableText === null} fallback={<EmptyState title="Usage unavailable" text={view.unavailableText ?? ''} />}>
+      <Show when={view.unavailableText === null} fallback={<Message tone="error" text={view.unavailableText} />}>
         <section class="usage-section">
           <SectionHeading level={2} title="Limits" />
           <LimitLegend />
-          <Show when={view.limitCards.length > 0} fallback={<p class="usage-note">{NO_LIMITS_TEXT}</p>}>
+          <Show when={view.limitCards.length > 0} fallback={<EmptyState text={NO_LIMITS_TEXT} />}>
             <div class="usage-limits-grid">
               <For each={readCards()} keyed={(card) => card.key}>{(card) => <LimitCard card={card()} nowMs={nowMs()} />}</For>
               <Show when={unreadCards().length > 0}>
@@ -59,7 +60,7 @@ function UsagePanel(props: { state: UsagePanelState; actions: UsagePanelActions 
           <SectionHeading level={2} title="Running now" hint="supervised sessions, last hour first" />
           <RunningTable rows={view.runningRows} onOpenSession={props.actions.openSession} />
         </section>
-        <Show when={view.warning}>{(warning) => <div class="usage-warning">{warning()}</div>}</Show>
+        <Show when={view.warning}>{(warning) => <Message tone="warning" text={warning()} />}</Show>
         <Show when={view.spend}>
           {(spend) => <SpendSection spend={spend()} onSelectRange={props.actions.selectRange} onSelectBreakdown={props.actions.selectBreakdown} />}
         </Show>

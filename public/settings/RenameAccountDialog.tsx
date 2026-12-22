@@ -1,5 +1,6 @@
 import type { JSX } from '@solidjs/web';
 import { Dialog } from '../ui/Dialog.tsx';
+import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { TextInput } from '../ui/TextInput.tsx';
@@ -52,7 +53,7 @@ function RenameAccountDialog(props: RenameAccountDialogProps): JSX.Element {
           requestAnimationFrame(() => element.select());
         }}
       />
-      <div class="dialog-error" role="alert">{display().errorText}</div>
+      <ErrorLine text={display().errorText} />
     </Dialog>
   );
 }

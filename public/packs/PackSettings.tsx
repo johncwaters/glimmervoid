@@ -19,7 +19,7 @@ interface PackSettingsProps {
 export function PackSettings(props: PackSettingsProps): JSX.Element {
   const [settingsView, setSettingsView] = createSignal<PackSettingsView | null>(null);
   const [isSaving, setIsSaving] = createSignal(false);
-  const [status, setStatus] = createSignal<SettingsStatus>({ tone: 'busy', text: 'Reading settings' });
+  const [status, setStatus] = createSignal<SettingsStatus>({ tone: 'busy', text: 'Loading settings.' });
   const [draftByKey, setDraftByKey] = createSignal<Readonly<Record<string, string>>>({});
 
   const showReply = (reply: SettingsReply): void => {

@@ -83,7 +83,7 @@ async function verifyApprovalStates(options: SettingsSecretsOptions): Promise<vo
   });
   assert.equal(isSourceFirst, true, 'the source row sits above the secrets');
   await pushApprovals(options, null, []);
-  assert.equal(await page.locator('.vault-secrets').textContent(), 'Waiting for the server to list secrets.');
+  assert.equal(await page.locator('.vault-secrets').textContent(), 'Loading secrets.');
   await page.screenshot({ path: `${shotPrefix}--vault-waiting.png` });
   await pushApprovals(options, [], []);
   assert.equal(await page.locator('.vault-secrets').getByText('No secrets yet').isVisible(), true, 'an empty vault says so');
@@ -389,7 +389,7 @@ async function verifyCommitSigning(options: SettingsSecretsOptions): Promise<voi
   faults.failRequestType(SIGNING_REQUEST);
   faults.setRequestTypeReplyDelayMs(SIGNING_REQUEST, HELD_REPLY_MS);
   await openSection(page, 'machine-github');
-  await signingDescriptionReads(page, 'Reading commit signing.');
+  await signingDescriptionReads(page, 'Loading commit signing.');
   assert.deepEqual((await signingPicture(page)).controls, [], 'no control while the first read is out');
   await signingDescriptionReads(page, 'This host did not answer about commit signing.');
   await signingStatusReads(page, 'The server sent an unexpected reply.', 'error');
@@ -525,7 +525,7 @@ async function verifyGithubPage(options: SettingsSecretsOptions): Promise<void> 
   faults.setRequestTypeReplyDelayMs(GITHUB_REQUEST, HELD_REPLY_MS);
   await openSection(page, 'machine-vault');
   await openSection(page, 'machine-github');
-  await githubStateReads(page, 'Reading the GitHub connection.');
+  await githubStateReads(page, 'Loading the GitHub connection.');
   assert.deepEqual(await githubControls(page), [], 'no control while the first read is out');
   assert.equal(await reservedConnectTakesFocus(page), false, 'the space kept for Connect while reading takes no focus');
   await githubStateReads(page, 'Waiting for this host to answer about GitHub.');

@@ -57,7 +57,7 @@ async function readOnlySectionsProblem(page: Page): Promise<string | null> {
 
 async function unavailableLineProblem(page: Page): Promise<string | null> {
   await page.evaluate(`import('/state/collections/hooks.ts').then((hooks) => hooks.applyHooksReport({ type: 'hooks-report', error: 'planted hooks error', hooks: [], builtinByAgent: [], agentNotes: [], events: [], projects: [] }))`);
-  const warning = page.locator('.hooks-content > p.hooks-warning');
+  const warning = page.locator('.hooks-content > .ui-message[data-tone="error"]');
   await warning.waitFor({ state: 'visible', timeout: 5000 });
   if (await warning.textContent() !== 'planted hooks error') return `the unavailable line reads "${await warning.textContent()}"`;
   if (await page.locator('.hooks-panel [data-action="new-hook"]').count() > 0) return 'the hooks stay on the page under the unavailable line';

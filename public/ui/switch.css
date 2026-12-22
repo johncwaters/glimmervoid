@@ -57,7 +57,7 @@
 
   .ui-switch:checked::after {
     border-color: var(--accent);
-    background: color-mix(in oklab, var(--accent) 28%, transparent);
+    background: var(--accent-bg);
   }
 
   .ui-switch:checked::before {

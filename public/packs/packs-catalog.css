@@ -29,13 +29,7 @@
 .packs-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-}
-
-.packs-empty {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--type-meta);
+  gap: 8px;
 }
 
 .my-pr-thread-excerpt { margin: 0; color: var(--text); font-size: var(--type-meta); overflow-wrap: anywhere; }
@@ -43,7 +37,7 @@
 .my-pr-thread-meta { margin: 0; color: var(--text-dim); font-size: var(--type-meta); }
 
 .packs-section-heading {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .packs-section-title {
@@ -65,7 +59,7 @@
 .packs-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 .packs-card[data-pack-state='pending'] {
@@ -117,17 +111,8 @@
   font-size: var(--type-meta);
 }
 
-.packs-content .settings-view-warning {
-  margin: 0;
-  padding: 7px 10px;
-  border: 1px solid color-mix(in oklab, var(--state-waiting) 30%, transparent);
-  border-radius: var(--radius);
-  background: color-mix(in oklab, var(--state-waiting) 12%, transparent);
-  color: var(--state-waiting);
-}
-
 .packs-sources {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .packs-sources-summary {
@@ -157,7 +142,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--border-dim);
   border-radius: var(--radius-lg);
   background: var(--bg-card);

@@ -7,6 +7,7 @@ import { ChartStrip } from './ChartStrip.tsx';
 import { Counter } from './Counter.tsx';
 import { ReceiptTape } from './ReceiptTape.tsx';
 import type { BreakdownTab, SpendView, UsageRangeKey } from './usage-view-core.ts';
+import { EmptyState } from '../ui/EmptyState.tsx';
 
 type SpendSectionProps = {
   spend: SpendView;
@@ -44,7 +45,7 @@ export function SpendSection(props: SpendSectionProps): JSX.Element {
       </Show>
       <div class="usage-breakdown">
         <Segmented label="Spend breakdown" options={props.spend.tabOptions} value={props.spend.activeTab} size="small" onChange={(tab) => props.onSelectBreakdown(tab)} />
-        <Show when={props.spend.tapeLines.length > 0} fallback={<p class="usage-note">No spend recorded in this range.</p>}>
+        <Show when={props.spend.tapeLines.length > 0} fallback={<EmptyState text="No spend recorded in this range." />}>
           <Show when={`${props.spend.rangeKey} ${props.spend.activeTab}`} keyed>
             <ReceiptTape lines={props.spend.tapeLines} total={props.spend.tapeTotal} />
           </Show>

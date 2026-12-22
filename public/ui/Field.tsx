@@ -2,6 +2,7 @@ import { Show, children, createEffect, createMemo, createSignal, createUniqueId 
 import type { JSX } from '@solidjs/web';
 import { fieldDescriptor, isLabelableTagName } from './field-core.ts';
 import type { FieldLayout } from './field-core.ts';
+import { ErrorLine } from './ActionStatusLine.tsx';
 
 type FieldProps = {
   label: string;
@@ -117,9 +118,7 @@ export function Field(props: FieldProps): JSX.Element {
       <span class="ui-field-hint" id={descriptor().hintId} hidden={descriptor().hintHidden}>
         {descriptor().hintText}
       </span>
-      <span class="ui-field-error" id={descriptor().errorId} role="alert" hidden={descriptor().errorHidden}>
-        {descriptor().errorText}
-      </span>
+      <ErrorLine id={descriptor().errorId} text={descriptor().errorText} />
     </div>
   );
 }

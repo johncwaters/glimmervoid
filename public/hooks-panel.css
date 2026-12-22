@@ -11,20 +11,16 @@
 .hooks-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 18px;
+  gap: 6px 16px;
 }
 
-.hooks-meta,
-.hooks-empty,
-.hooks-warning {
+.hooks-meta {
   margin: 0;
   max-width: 78ch;
   font-size: var(--type-meta);
   line-height: 1.4;
   color: var(--text-muted);
 }
-
-.hooks-warning { color: var(--state-waiting); }
 
 .hooks-templates {
   display: flex;
@@ -44,7 +40,7 @@
 .hooks-list-yours {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .hooks-group {
@@ -73,7 +69,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border-dim);
 }
 
@@ -104,7 +100,7 @@
 
 .hooks-row-event {
   font-size: var(--type-meta);
-  padding: 1px 6px;
+  padding: 0 6px;
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--text-dim);
@@ -139,7 +135,7 @@
   overflow-wrap: anywhere;
 }
 
-.hooks-row-builtin .hooks-row-main { flex-direction: row; align-items: baseline; gap: 10px; }
+.hooks-row-builtin .hooks-row-main { flex-direction: row; align-items: baseline; gap: 8px; }
 
 .hooks-row-actions {
   display: flex;
@@ -154,7 +150,7 @@
 
 .hooks-preview-code {
   margin: 6px 0 0;
-  padding: 8px 10px;
+  padding: 8px 12px;
   max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--border-dim);
@@ -193,14 +189,14 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 14px;
+  padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg-surface);
 }
 
 .hooks-form .hooks-templates {
-  padding-bottom: 10px;
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--border-dim);
 }
 
@@ -216,7 +212,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-top: 10px;
+  padding-top: 8px;
   border-top: 1px solid var(--border-dim);
 }
 
@@ -241,15 +237,13 @@
 
 html[data-layout="phone"] .hooks-content { gap: 16px; padding-block-start: 16px; }
 
-html[data-layout="phone"] .hooks-builtin-summary { flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-bottom: 6px; }
+html[data-layout="phone"] .hooks-builtin-summary { flex-wrap: wrap; align-items: center; gap: 4px 8px; padding-bottom: 6px; }
 html[data-layout="phone"] .hooks-builtin-title { flex: 1 1 0; min-width: 0; }
 html[data-layout="phone"] .hooks-builtin-hint { flex-basis: 100%; }
 
 html[data-layout="phone"] .hooks-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 
 html[data-layout="phone"] .hooks-meta,
-html[data-layout="phone"] .hooks-empty,
-html[data-layout="phone"] .hooks-warning,
 html[data-layout="phone"] .hooks-row-meta,
 html[data-layout="phone"] .hooks-field-hint,
 html[data-layout="phone"] .hooks-group-title { font-size: var(--type-meta); }
@@ -258,7 +252,7 @@ html[data-layout="phone"] .hooks-templates { gap: 8px; }
 html[data-layout="phone"] .hooks-templates-label { flex-basis: 100%; }
 html[data-layout="phone"] .hooks-filter { max-width: none; }
 
-html[data-layout="phone"] .hooks-row { flex-direction: column; gap: 10px; padding: 12px 10px; }
+html[data-layout="phone"] .hooks-row { flex-direction: column; gap: 8px; padding: 12px; }
 html[data-layout="phone"] .hooks-row-name { font-size: var(--type-body); }
 html[data-layout="phone"] .hooks-row-event { font-size: var(--type-meta); padding: 2px 8px; }
 html[data-layout="phone"] .hooks-row-target { white-space: normal; overflow-wrap: anywhere; font-size: var(--type-meta); }
@@ -270,7 +264,7 @@ html[data-layout="phone"] .hooks-row-actions {
 }
 html[data-layout="phone"] .hooks-row-builtin .hooks-row-main { flex-direction: column; gap: 2px; }
 html[data-layout="phone"] .hooks-preview-code { font-size: var(--type-meta); }
-html[data-layout="phone"] .hooks-form { padding: 12px 10px; gap: 14px; }
+html[data-layout="phone"] .hooks-form { padding: 12px; gap: 12px; }
 html[data-layout="phone"] .hooks-command { min-height: 96px; }
 html[data-layout="phone"] .hooks-timeout { max-width: 160px; }
 html[data-layout="phone"] .hooks-editor-footer {
@@ -278,8 +272,8 @@ html[data-layout="phone"] .hooks-editor-footer {
   bottom: 0;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 0 -10px -12px;
-  padding: 10px 10px max(10px, env(safe-area-inset-bottom));
+  margin: 0 -12px -12px;
+  padding: 8px 12px max(8px, env(safe-area-inset-bottom));
   background: var(--bg-header);
   border-top: 1px solid var(--border);
 }

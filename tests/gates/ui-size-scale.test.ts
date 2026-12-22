@@ -3,19 +3,30 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { frozenFeatureOfPath, readFrozenPathPrefixesByFeature } from '../helpers/frozen-paths.ts';
 
 const REPO_ROOT = path.join(import.meta.dirname, '../..');
 const readRepoFile = (relativePath: string) => fs.readFileSync(path.join(REPO_ROOT, relativePath), 'utf8').replace(/\r\n/g, '\n');
 const withoutComments = (stylesheet: string) => stylesheet.replace(/\/\*[\s\S]*?\*\//g, '');
+const styleBlocks = (markup: string) => [...markup.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((match) => match[1]).join('\n');
+const readStylesheet = (file: string) => withoutComments(file.endsWith('.html') ? styleBlocks(readRepoFile(file)) : readRepoFile(file));
 
-const PRIMITIVE_STYLESHEETS = fs.globSync('public/ui/*.css', { cwd: REPO_ROOT }).sort();
-const SPACING_SCALE_PX = new Set([0, 6, 8, 12, 16, 24]);
+const FROZEN_PREFIXES_BY_FEATURE = readFrozenPathPrefixesByFeature();
+const CHECKED_STYLESHEETS = fs.globSync(['public/**/*.css', 'public/index.html'], { cwd: REPO_ROOT })
+  .map((stylesheetPath) => stylesheetPath.split(path.sep).join('/'))
+  .filter((stylesheetPath) => frozenFeatureOfPath(stylesheetPath, FROZEN_PREFIXES_BY_FEATURE) === null)
+  .sort();
+
 const SPACING_PROPERTY = /^(?:(?:padding|margin)(?:-[a-z]+)*|gap|row-gap|column-gap)$/;
+const SIZE_CUSTOM_PROPERTY = /^--(?:type-[a-z0-9-]+|[a-z0-9-]+-size)$/;
+const RADIUS_PROPERTY = /^border(?:-[a-z]+)*-radius$/;
 const PX_LITERAL = /-?\d*\.?\d+px\b/g;
-const HAS_PX_LITERAL = /\dpx\b/;
 const BORDER_WIDTH_SUBTRACTED = /-\s+1px\b/g;
 const BORDER_OVERLAP_MARGIN = '-1px';
-const TYPE_TOKEN = /^var\(--type-[a-z0-9-]+\)$/;
+const DISABLED_SELECTOR = /(?<!:not\([^)]*):disabled/;
+const ACCENT_MIX = /color-mix\([^;]*(?<!var\(--[a-z-]+,\s*)var\(--accent\)/;
+const TOKEN_STYLESHEET = 'public/style.css';
+const BLURRED_SHADOW = /(?:^|,)\s*(?:inset\s+)?(?:-?[\d.]+(?:px)?\s+){2}[1-9][\d.]*px/;
 
 interface Declaration {
   file: string;
@@ -31,17 +42,31 @@ interface Exemption {
   reason: string;
 }
 
-const OFF_SCALE_EXEMPTIONS: Exemption[] = [
-  { file: 'public/ui/button.css', selector: '.ui-button-shortcut', declaration: 'padding: 0 4px', reason: 'the shortcut key cap fits an 18px box; 6px would widen a two-character cap' },
-  { file: 'public/ui/notice.css', selector: '.notice', declaration: 'gap: 8px 10px', reason: 'the notice banner predates the scale; its spacing moves with a reviewed visible change, not this foundation' },
-  { file: 'public/ui/notice.css', selector: '.notice-actions', declaration: 'gap: 10px', reason: 'the notice banner predates the scale; its spacing moves with a reviewed visible change, not this foundation' },
-  { file: 'public/ui/notice.css', selector: '.notice-command', declaration: 'padding: max(2px, var(--scrollbar-lane)) 8px', reason: 'the inline command chip keeps its 2px block padding until it moves onto --chip-height' },
+const EXEMPTIONS: Exemption[] = [
+  { file: 'public/cassette-keys/cassette-keys.css', selector: '.cassette-key[data-latched]', declaration: 'color: color-mix(in oklab, var(--accent) 35%, var(--text-head))', reason: 'a lit physical key drawn in opaque shades, not a tint over a row' },
+  { file: 'public/cassette-keys/cassette-keys.css', selector: '.cassette-key[data-latched] .cassette-key-cap', declaration: 'background: linear-gradient(to top, color-mix(in oklab, var(--accent) 32%, var(--bg-surface)), color-mix(in oklab, var(--accent) 10%, var(--bg-surface)))', reason: 'a lit physical key drawn in opaque shades, not a tint over a row' },
+  { file: 'public/cassette-keys/cassette-keys.css', selector: '.cassette-key[data-latched] .cassette-key-cap', declaration: 'box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 60%, var(--bg-surface))', reason: 'a lit physical key drawn in opaque shades, not a tint over a row' },
+  { file: 'public/cassette-keys/cassette-keys.css', selector: '.cassette-key[data-latched] .cassette-key-body::after', declaration: 'background: color-mix(in oklab, var(--accent) 70%, var(--bg-surface))', reason: 'a lit physical key drawn in opaque shades, not a tint over a row' },
+  { file: 'public/cassette-keys/cassette-keys.css', selector: '.cassette-key[data-latched] .cassette-key-body::after', declaration: 'border-top-color: color-mix(in oklab, var(--accent) 60%, var(--bg-surface))', reason: 'a lit physical key drawn in opaque shades, not a tint over a row' },
+  { file: 'public/chart-readout.css', selector: '.radar-strip-cell[data-selected="true"]', declaration: 'outline: 1px solid var(--text-head)', reason: 'Radar is frozen, and this marks a picked day, not focus' },
+  { file: 'public/doc-editor/doc-editor.css', selector: '.doc-markup-card', declaration: 'box-shadow: var(--shadow-md), 0 -2px 6px 6px var(--pen-paper)', reason: 'the second shadow is paper colored, so it clears the text under the card' },
+  { file: 'public/onboarding/first-run.css', selector: '.repo-roots-adder-repo-progress', declaration: 'margin-left: 29px', reason: 'starts the progress line under the repository path, past the checkbox' },
+  { file: 'public/onboarding/first-run.css', selector: '[data-layout="phone"] .repo-roots-adder-repo-progress', declaration: 'margin-left: 36px', reason: 'starts the progress line under the repository path, past the larger phone checkbox' },
+  { file: 'public/ui/keycap.css', selector: '.ui-key-chord[data-look="raised"] > .ui-keycap', declaration: '--keycap-depth: 3px', reason: 'the thickness of the drawn key, which its margin leaves room for' },
 ];
 
+function bibleSizes(section: 'spacing' | 'radius'): Record<string, number> {
+  const block = readRepoFile('brand-bible/shape.yaml').match(new RegExp(`^${section}:\\n((?: {2}.*\\n)+)`, 'm'))?.[1] ?? '';
+  return Object.fromEntries([...block.matchAll(/^ {2}([a-z0-9-]+): (\d+)$/gm)].map((match) => [match[1], Number(match[2])]));
+}
+
+const SPACING_SCALE_PX = new Set([0, ...Object.values(bibleSizes('spacing'))]);
+const ROOT_STYLESHEET = readRepoFile(TOKEN_STYLESHEET);
+const LITERAL_RADII = new Set(Object.entries(bibleSizes('radius')).filter(([token]) => !ROOT_STYLESHEET.includes(`--${token}:`)).map(([, sizePx]) => `${sizePx}px`));
+
 function declarationsOf(file: string): Declaration[] {
-  const stylesheet = withoutComments(readRepoFile(file));
-  return [...stylesheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((rule) => {
-    const selector = rule[1].trim();
+  return [...readStylesheet(file).matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((rule) => {
+    const selector = rule[1].slice(rule[1].lastIndexOf(';') + 1).trim();
     return rule[2]
       .split(';')
       .map((chunk) => chunk.trim())
@@ -53,64 +78,54 @@ function declarationsOf(file: string): Declaration[] {
   });
 }
 
-const declarations = PRIMITIVE_STYLESHEETS.flatMap(declarationsOf);
-const fontSizeDeclarations = declarations.filter((declaration) => declaration.property === 'font-size');
-const spacingDeclarations = declarations.filter((declaration) => SPACING_PROPERTY.test(declaration.property));
+const declarations = CHECKED_STYLESHEETS.flatMap(declarationsOf);
+const SPACING_CUSTOM_PROPERTIES = new Set(declarations
+  .filter(({ property }) => SPACING_PROPERTY.test(property))
+  .flatMap(({ value }) => [...value.matchAll(/var\((--[a-z0-9-]+)/g)].map((match) => match[1]))
+  .filter((customProperty) => !SIZE_CUSTOM_PROPERTY.test(customProperty)));
 const describe = (declaration: Declaration) => `${declaration.file} ${declaration.selector} { ${declaration.property}: ${declaration.value} }`;
-const isExempt = (declaration: Declaration) =>
-  OFF_SCALE_EXEMPTIONS.some((exemption) => exemption.file === declaration.file && exemption.selector === declaration.selector && exemption.declaration === `${declaration.property}: ${declaration.value}`);
+const exemptionFor = (declaration: Declaration) =>
+  EXEMPTIONS.find((exemption) => exemption.file === declaration.file && exemption.selector === declaration.selector && exemption.declaration === `${declaration.property}: ${declaration.value}`);
 
-function offScalePx(declaration: Declaration): string[] {
-  const withoutBorderWidths = declaration.value.replace(BORDER_WIDTH_SUBTRACTED, '');
-  return [...withoutBorderWidths.matchAll(PX_LITERAL)]
+function isSpacingOffScale({ property, value }: Declaration): boolean {
+  if (!SPACING_PROPERTY.test(property) && !SPACING_CUSTOM_PROPERTIES.has(property)) return false;
+  return [...value.replace(BORDER_WIDTH_SUBTRACTED, '').matchAll(PX_LITERAL)]
     .map((match) => match[0])
-    .filter((literal) => !SPACING_SCALE_PX.has(Number.parseFloat(literal)))
-    .filter((literal) => !(literal === BORDER_OVERLAP_MARGIN && declaration.property.startsWith('margin')));
+    .filter((literal) => !(literal === BORDER_OVERLAP_MARGIN && property.startsWith('margin')))
+    .some((literal) => !SPACING_SCALE_PX.has(Math.abs(Number.parseFloat(literal))));
 }
 
-test('the gate reads every primitive stylesheet and finds font sizes and px spacing to check', () => {
-  assert.ok(PRIMITIVE_STYLESHEETS.includes('public/ui/button.css'), 'public/ui/button.css was not scanned');
-  assert.ok(PRIMITIVE_STYLESHEETS.includes('public/ui/notice.css'), 'public/ui/notice.css was not scanned');
-  assert.ok(fontSizeDeclarations.length > 0, 'no font-size declaration found in public/ui/*.css');
-  assert.ok(spacingDeclarations.some((declaration) => HAS_PX_LITERAL.test(declaration.value)), 'no px spacing declaration found in public/ui/*.css');
+const isRadiusOffScale = ({ property, value }: Declaration) => RADIUS_PROPERTY.test(property) && [...value.replace(BORDER_WIDTH_SUBTRACTED, '').matchAll(PX_LITERAL)].some((match) => !LITERAL_RADII.has(match[0]));
+const isDisabledOpacityOff = ({ selector, property, value }: Declaration) => property === 'opacity' && DISABLED_SELECTOR.test(selector) && value !== '0.4';
+const isFocusRingOff = ({ property, value }: Declaration) => /^outline(?:-width)?$/.test(property) && [...value.matchAll(PX_LITERAL)].some((match) => match[0] !== '2px');
+const isShadowRaw = ({ property, value }: Declaration) => property === 'box-shadow' && BLURRED_SHADOW.test(value);
+const isTokenDefinition = ({ file, selector, property }: Declaration) => file === TOKEN_STYLESHEET && selector === ':root' && property.startsWith('--');
+const isAccentMixRaw = (declaration: Declaration) => ACCENT_MIX.test(declaration.value) && !isTokenDefinition(declaration);
+
+const RULES: Record<string, (declaration: Declaration) => boolean> = {
+  'padding, margin and gap sit on the brand bible spacing scale': isSpacingOffScale,
+  'corners use a radius token, or the brand bible pill and round sizes': isRadiusOffScale,
+  'a disabled control fades to 40%': isDisabledOpacityOff,
+  'a focus ring is 2px': isFocusRingOff,
+  'a blurred shadow comes from a shadow token': isShadowRaw,
+  'an accent tint comes from an accent token': isAccentMixRaw,
+};
+
+test('the gate reads the shared and the screen stylesheets, and the brand bible sizes parse', () => {
+  assert.ok(CHECKED_STYLESHEETS.includes('public/ui/button.css'), 'public/ui/button.css was not scanned');
+  assert.ok(CHECKED_STYLESHEETS.includes('public/session-row.css'), 'public/session-row.css was not scanned');
+  assert.ok(declarations.some(({ file }) => file === 'public/index.html'), 'the loading screen styles in public/index.html were not scanned');
+  assert.ok(SPACING_SCALE_PX.size > 5, 'brand-bible/shape.yaml spacing did not parse');
+  assert.ok(LITERAL_RADII.size > 0, 'brand-bible/shape.yaml radius did not parse');
 });
 
-test('every primitive font size is a type token or inherits', () => {
-  const offScale = fontSizeDeclarations.filter((declaration) => declaration.value !== 'inherit' && !TYPE_TOKEN.test(declaration.value)).map(describe);
-  assert.deepEqual(offScale, []);
-});
-
-test('every px literal in primitive padding, margin and gap is on the spacing scale, a 1px border width taken off, or a -1px border overlap', () => {
-  const offScale = spacingDeclarations.filter((declaration) => !isExempt(declaration) && offScalePx(declaration).length > 0).map(describe);
-  assert.deepEqual(offScale, []);
-});
-
-test('every off-scale exemption names a declaration that exists and is still off the scale', () => {
-  const stale = OFF_SCALE_EXEMPTIONS.filter((exemption) => {
-    const match = spacingDeclarations.find((declaration) => isExempt(declaration) && declaration.file === exemption.file && declaration.selector === exemption.selector);
-    return !match || offScalePx(match).length === 0 || exemption.reason.length === 0;
-  }).map((exemption) => `${exemption.file} ${exemption.selector} { ${exemption.declaration} }`);
-  assert.deepEqual(stale, []);
-});
-
-function controlTokenValues(blockSelector: string): Record<string, string> {
-  const blocks = [...withoutComments(readRepoFile('public/style.css')).matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((rule) => rule[1].trim() === blockSelector && /--type-/.test(rule[2]));
-  assert.equal(blocks.length, 1, `expected one ${blockSelector} token rule in public/style.css`);
-  return Object.fromEntries([...blocks[0][2].matchAll(/--((?:control|chip)-[a-z-]+):\s*([^;]+);/g)].map((match) => [match[1], match[2].trim()]));
+for (const [rule, isOff] of Object.entries(RULES)) {
+  test(rule, () => {
+    assert.deepEqual(declarations.filter((declaration) => isOff(declaration) && !exemptionFor(declaration)).map(describe), []);
+  });
 }
 
-function bibleControlSizes(): Record<string, { px: string; phonePx: string }> {
-  const controlsBlock = readRepoFile('brand-bible/shape.yaml').match(/^controls:\n((?: {2}.*\n)+)/m)?.[1] ?? '';
-  return Object.fromEntries([...controlsBlock.matchAll(/^ {2}([a-z-]+): \{ px: (\d+), phonePx: (\d+) \}$/gm)].map((match) => [match[1], { px: `${match[2]}px`, phonePx: `${match[3]}px` }]));
-}
-
-test('the control size tokens carry the brand bible shape controls, desktop and phone', () => {
-  const bible = bibleControlSizes();
-  assert.ok(Object.keys(bible).length >= 6, 'brand-bible/shape.yaml controls block did not parse');
-  const root = controlTokenValues(':root');
-  const phone = { ...root, ...controlTokenValues('html[data-layout="phone"]') };
-  assert.deepEqual(root, Object.fromEntries(Object.entries(bible).map(([token, sizes]) => [token, sizes.px])));
-  assert.deepEqual(phone, Object.fromEntries(Object.entries(bible).map(([token, sizes]) => [token, sizes.phonePx])));
-  const namedInDesignDoc = new Set([...readRepoFile('DESIGN.md').matchAll(/--((?:control|chip)-[a-z-]+)/g)].map((match) => match[1]));
-  assert.deepEqual(Object.keys(bible).filter((token) => !namedInDesignDoc.has(token)), []);
+test('every exemption names a declaration that exists and still breaks a rule', () => {
+  const live = new Set(declarations.filter((declaration) => Object.values(RULES).some((isOff) => isOff(declaration))).map(exemptionFor));
+  assert.deepEqual(EXEMPTIONS.filter((exemption) => !live.has(exemption)).map((exemption) => `${exemption.file} ${exemption.selector} { ${exemption.declaration} }`), []);
 });

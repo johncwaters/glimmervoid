@@ -53,7 +53,7 @@
 }
 
 .add-session-word:focus-visible {
-  outline: 1px solid var(--accent);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -192,7 +192,7 @@ html[data-layout="phone"] .add-session-dialog .dialog-actions {
   width: 14px;
   height: 14px;
   border: 1.5px solid var(--text-muted);
-  border-radius: 3px;
+  border-radius: 2px;
 }
 
 .add-session-row[aria-selected="true"] .add-session-row-tick {
@@ -216,7 +216,7 @@ html[data-layout="phone"] .add-session-dialog .dialog-actions {
 .add-session-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 40px;
   padding: 8px 12px;
   border: 0;
@@ -235,18 +235,18 @@ html[data-layout="phone"] .add-session-dialog .dialog-actions {
 
 .add-session-row[aria-selected="true"] {
   color: var(--accent);
-  background: color-mix(in oklab, var(--accent) 8%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 42%, var(--border));
+  background: var(--accent-bg);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
 }
 
 @media (hover: hover) {
   .add-session-row:hover {
-    background: color-mix(in srgb, var(--accent) 6%, transparent);
+    background: var(--accent-faint-bg);
   }
 }
 
 .add-session-row[data-highlighted] {
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  background: var(--accent-faint-bg);
 }
 
 ul.add-session-list,
@@ -270,8 +270,8 @@ ul.add-session-list,
 }
 
 .add-session-row:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .add-session-row-name {
@@ -303,7 +303,7 @@ ul.add-session-list,
 
 .add-session-row-meta {
   display: inline-flex;
-  gap: 10px;
+  gap: 8px;
   color: var(--text-muted);
   font-size: var(--type-meta);
   white-space: nowrap;
@@ -369,13 +369,12 @@ ul.add-session-list,
   max-height: 220px;
   overflow-y: auto;
   min-width: 0;
-  margin: 0 0 10px;
+  margin: 0 0 8px;
   padding: 0 var(--scrollbar-lane) 0 0;
   border: 0;
 }
 
 .dialog-label[hidden],
-.dialog-advanced-toggle[hidden],
 .dialog-workspace-list[hidden] {
   display: none;
 }
@@ -388,24 +387,8 @@ ul.add-session-list,
   line-height: 1.3;
 }
 
-.dialog-hint-warning {
-  display: block;
-  padding: 6px 10px;
-  margin-top: 4px;
-  background: color-mix(in oklab, var(--state-waiting) 12%, transparent);
-  border: 1px solid color-mix(in oklab, var(--state-waiting) 30%, transparent);
-  border-radius: var(--radius);
-  color: var(--state-waiting);
-  font-size: var(--type-meta);
-  font-weight: 700;
-}
-
-.dialog-hint-warning:empty {
-  display: none;
-}
-
 .add-session-list-label {
-  padding: 10px 12px 4px;
+  padding: 8px 12px 4px;
   border-top: 1px solid var(--border-dim);
   color: var(--text-muted);
   font-size: var(--type-meta);

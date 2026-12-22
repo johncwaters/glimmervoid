@@ -1,7 +1,4 @@
-export type DisclosureMarker = 'chevron' | 'plus';
-
 type DisclosureDescriptorInput = {
-  marker?: DisclosureMarker;
   open?: boolean;
   class?: string;
   summaryClass?: string;
@@ -13,7 +10,6 @@ type DisclosureDescriptor = {
   summaryClassName: string;
   markerClassName: 'ui-disclosure-marker';
   bodyClassName: string;
-  marker: DisclosureMarker;
   open: boolean;
 };
 
@@ -29,7 +25,6 @@ export function disclosureDescriptor(input: DisclosureDescriptorInput = {}): Dis
     summaryClassName: withExtraClass('ui-disclosure-summary', input.summaryClass),
     markerClassName: 'ui-disclosure-marker',
     bodyClassName: withExtraClass('ui-disclosure-body', input.bodyClass),
-    marker: input.marker ?? 'plus',
     open: input.open ?? false,
   };
 }

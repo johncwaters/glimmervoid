@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { clock } from '#shared/clock.ts';
 import type { ReviewComment } from '#shared/contracts/review-state.ts';
 import { Button } from '../ui/Button.tsx';
+import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { sendReviewRequest } from './review-store.ts';
 
 export function ReviewCommentThread(props: { sessionId: string; comment: ReviewComment; isOutdated: boolean }): JSX.Element {
@@ -36,7 +37,7 @@ export function ReviewCommentThread(props: { sessionId: string; comment: ReviewC
       <Show when={props.comment.status !== 'resolved'}>
         <div class="review-thread-actions">
           <Button variant="secondary" size="small" label="Resolve" disabled={resolveState().phase === 'resolving'} onClick={resolve} />
-          <span class="review-diff-error">{resolveState().error}</span>
+          <ErrorLine text={resolveState().error} />
         </div>
       </Show>
     </>

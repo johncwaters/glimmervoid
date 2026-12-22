@@ -27,7 +27,7 @@ type HostReadyRowsProps = { openGithubConnection?: () => void };
 type HostReadyRowsHandle = { element: HTMLElement; refresh: () => Promise<void> };
 
 const EMPTY_STATUS: StatusLineState = { tone: null, text: '' };
-const READING_STATUS: StatusLineState = { tone: 'busy', text: 'Reading this host.' };
+const READING_STATUS: StatusLineState = { tone: 'busy', text: 'Checking this host.' };
 const MISSING_HOST_READY_STATUS: StatusLineState = { tone: 'error', text: 'This host did not answer about its git setup.' };
 
 function HostReadyMark(props: { icon: StatusIcon; label: string }): JSX.Element {
@@ -119,7 +119,7 @@ function HostReadyRowsBody(props: HostReadyRowsProps & {
                   <Show when={!isGithubConnectShownIn(view()) ? view().fix : null}>
                     {(fix) => (
                       <Button
-                        variant="secondary"
+                        variant={fix() === 'connect-github' ? 'primary' : 'secondary'}
                         label={FIX_LABELS[fix()]}
                         action={`host-ready-${fix()}`}
                         disabled={isRequesting()}

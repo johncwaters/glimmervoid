@@ -1,5 +1,6 @@
 import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { Disclosure } from '../ui/Disclosure.tsx';
 import { SettingsUpdateSteps } from './SettingsUpdateSteps.tsx';
 import type { UpdateProgressDisplay } from './settings-view-core.ts';
@@ -8,7 +9,11 @@ export function SettingsUpdateProgress(props: { progress: UpdateProgressDisplay 
   return (
     <div class="settings-update-progress" data-state={props.progress.state} role="status">
       <Show when={props.progress.terminalLine}>
-        {(line) => <div class={props.progress.terminalClass}>{line()}</div>}
+        {(line) => (
+          <Show when={props.progress.isFailed} fallback={<div class="settings-update-terminal">{line()}</div>}>
+            <ErrorLine text={line()} />
+          </Show>
+        )}
       </Show>
       <Show when={props.progress.isFailed} fallback={<SettingsUpdateSteps progress={props.progress} />}>
         <Disclosure summary="Show details" summaryClass="settings-update-details-summary" bodyClass="settings-update-details">

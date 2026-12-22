@@ -142,12 +142,12 @@
 
   @media (hover: hover) {
     .ui-button[data-variant="primary-icon"]:hover:not(:disabled) {
-      background: color-mix(in oklab, var(--accent) 85%, var(--text-head));
+      background: var(--accent-hover);
     }
 
     .ui-button[data-variant="primary"]:hover:not(:disabled) {
       border-color: var(--accent);
-      background: color-mix(in oklab, var(--accent) 10%, transparent);
+      background: var(--accent-faint-bg);
     }
 
     .ui-button[data-variant="secondary"]:hover:not(:disabled) {
@@ -168,7 +168,7 @@
   }
 
   .ui-button[data-variant="primary"]:active:not(:disabled) {
-    background: color-mix(in oklab, var(--accent) 18%, transparent);
+    background: var(--accent-bg);
   }
 
   .ui-button[data-variant="secondary"]:active:not(:disabled),
@@ -186,7 +186,7 @@
 
   .ui-button[aria-pressed="true"] {
     border-color: var(--accent);
-    background: color-mix(in oklab, var(--accent) 16%, transparent);
+    background: var(--accent-bg);
     color: var(--accent);
   }
 

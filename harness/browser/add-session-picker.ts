@@ -402,7 +402,7 @@ async function verifyOpeningNeverScrollsOverlay(page: Page, dialog: Locator, tri
 async function verifyLoadErrors(page: Page, dialog: Locator, trigger: Locator, faults: ControlFaultController): Promise<void> {
   faults.failRequestType('get-settings', SETTINGS_FAILURE_TEXT);
   await openPicker(page, trigger, dialog);
-  await dialog.locator('.dialog-hint-warning', { hasText: SETTINGS_FAILURE_TEXT }).waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await dialog.locator('.ui-message[data-tone="warning"]', { hasText: SETTINGS_FAILURE_TEXT }).waitFor({ timeout: DIALOG_TIMEOUT_MS });
   faults.clearFailedRequestTypes();
   faults.failRequestType('add-session', REFUSED_TEXT);
   await pickClaudeCodeWhenAsked(dialog);
@@ -684,10 +684,10 @@ async function verifySettingsKeys(page: Page, isPhoneLayout: boolean): Promise<v
   assert.deepEqual(await turnsField.evaluate((field) => ['aria-description', 'step', 'min', 'list'].map((name) => field.getAttribute(name))), ['turns', '1', '1', null], 'a number setting names its unit and its steps');
   await turnsField.fill('101');
   await turnsField.blur();
-  await turnsRow.locator('.settings-view-field-error').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await turnsRow.locator('.ui-error-line').waitFor({ timeout: DIALOG_TIMEOUT_MS });
   await turnsField.focus();
   await page.keyboard.press('Escape');
-  await turnsRow.locator('.settings-view-field-error').waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS });
+  await turnsRow.locator('.ui-error-line').waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS });
   if (isPhoneLayout) await page.locator('[data-action="back-to-settings-list"]').press('Enter');
 }
 

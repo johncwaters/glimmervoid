@@ -96,7 +96,7 @@
 
   .ui-segmented-option[aria-checked="true"] {
     color: var(--text-head);
-    background: color-mix(in oklab, var(--accent) 14%, transparent);
+    background: var(--accent-bg);
   }
 
   .ui-segmented-option:focus-visible {

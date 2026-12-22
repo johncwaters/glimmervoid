@@ -119,7 +119,7 @@ function buildDashboardView(definition: PrimaryViewDefinition<HTMLElement>, setV
 }
 
 export function createPackView(panel: PackPanelView): DashboardView {
-  return buildDashboardView({ view: panel.viewId, label: panel.label, iconPath: BOARDS_ICON_PATH, panelClass: 'pack-panel-view', placement: IN_MORE, hasPanelChrome: false, module: packPanelModule(panel) }, () => {});
+  return buildDashboardView({ view: panel.viewId, label: panel.label, iconPath: PACKS_ICON_PATH, panelClass: 'pack-panel-view', placement: IN_MORE, hasPanelChrome: false, module: packPanelModule(panel) }, () => {});
 }
 
 function subscribePackApprovals(notify: (attention: ViewAttention) => void): void {
@@ -147,7 +147,7 @@ export function createDashboardViews(actions: ViewRegistryActions): DashboardVie
     { view: 'usage', label: 'Usage', iconPath: USAGE_ICON_PATH, panelClass: 'usage-view', placement: IN_MORE, gate: { fromSettings: FEATURE_SURFACE_RULES.usage }, load: () => import('../usage/usage-panel.ts').then((panel) => panel.view), attention: { subscribe: setUsageActivityCallback, acknowledge: acknowledgeUsageAttention }, onConnectionChange: applyUsageConnectionState, refreshOn: ['shown', 'connected', 'usage-sessions'] },
     { view: 'radar', label: 'Radar', iconPath: RADAR_ICON_PATH, panelClass: 'radar-view', placement: IN_MORE, gate: { fromSettings: FEATURE_SURFACE_RULES.posthog }, load: () => import('../radar/radar-panel.ts').then((panel) => panel.view), attention: { subscribe: setRadarActivityCallback, acknowledge: acknowledgeRadarAttention } },
     { view: 'display', label: 'Display', iconPath: DISPLAY_ICON_PATH, placement: { desktop: 'none', phone: 'more' }, panelClass: 'phone-display-view', hasPanelChrome: false, load: () => import('../phone/DisplayScreen.tsx').then((panel) => panel.view), refreshOn: ['shown', 'snapshot', 'session-removed', 'session-renamed', 'session-displays-changed', 'session-displays-snapshot', 'session-docs-changed', 'session-docs-snapshot'] },
-    { view: 'boards', label: 'Board', iconPath: BOARDS_ICON_PATH, placement: IN_MORE, panelClass: 'boards-screen', hasPanelChrome: false, load: () => import('../whiteboard/boards-view.ts').then((panel) => panel.view), refreshOn: ['shown', 'connected'] },
+    { view: 'boards', label: 'Board', iconPath: BOARDS_ICON_PATH, placement: { desktop: 'none', phone: 'more' }, panelClass: 'boards-screen', hasPanelChrome: false, load: () => import('../whiteboard/boards-view.ts').then((panel) => panel.view), refreshOn: ['shown', 'connected'] },
     { view: 'trace', label: 'Trace', iconPath: TRACE_ICON_PATH, panelClass: 'trace-view', placement: IN_MORE, gate: { subscribe: onDebugModeChanged }, load: () => import('../trace-panel.ts').then((panel) => panel.view), refreshOn: ['shown'], onAvailabilityChange: (isAvailable) => setRadarTraceOpener(isAvailable ? openTraceForSession : null), onConnectionChange: applyTraceConnectionState },
     { view: 'packs', label: 'Packs', iconPath: PACKS_ICON_PATH, panelClass: 'packs-view', placement: IN_MORE, load: () => import('../packs/packs-catalog.ts').then((panel) => panel.view), attention: { subscribe: subscribePackApprovals, acknowledge: () => {} } },
     { view: 'settings', label: 'Settings', iconPath: SETTINGS_ICON_PATH, panelClass: 'settings-view', placement: IN_MORE, hasPanelChrome: false, load: () => import('../settings/SettingsPanel.tsx').then((panel) => panel.view), refreshOn: ['shown', 'connected', 'hooks-updated'] },

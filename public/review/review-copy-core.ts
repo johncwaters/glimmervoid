@@ -36,15 +36,15 @@ export function reviewHeadline({
   if (status === 'parked') return { text: 'Parked: merge conflict' };
   if (status === 'merging') return { text: mergeReason ? `Merging: ${mergeReason}` : 'Merging' };
   if (status === 'merged') return { text: 'Merged' };
-  if (hasDiffError) return { text: 'Could not read changes' };
-  if (!fetched) return { text: 'Checking for changes' };
-  if (!hasChanges) return { text: 'No changes yet', isEmpty: true };
+  if (hasDiffError) return { text: 'Could not read changes.' };
+  if (!fetched) return { text: 'Loading changes.' };
+  if (!hasChanges) return { text: 'No changes yet.', isEmpty: true };
   return changeHeadline({ changedFileCount, hasCommits, isWorkspace, live });
 }
 
 export function parkedStatusText(reason: string | null | undefined): string {
   if (reason === 'base-diverged') return 'Resync the base branch by hand, then ask the agent to merge again.';
-  return 'Needs manual merge';
+  return 'Needs a manual merge.';
 }
 
 export type SessionDiffPayload = Pick<ServerMessageOf<'session-diff'>, 'patch' | 'omittedPaths' | 'contentHashByPath' | 'generatedPaths' | 'hasCommits' | 'commits' | 'bases'>;

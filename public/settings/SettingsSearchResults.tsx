@@ -1,6 +1,7 @@
 import { For, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { CopyButton } from '../ui/CopyButton.tsx';
+import { EmptyState } from '../ui/EmptyState.tsx';
 import { PageHeader } from '../ui/PageHeader.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
 import { Tag } from '../ui/Tag.tsx';
@@ -44,7 +45,7 @@ export function SettingsSearchResults(props: { query: string }): JSX.Element {
   return (
     <>
       <PageHeader title="Settings search" description={`${rows.length} ${rows.length === 1 ? 'result' : 'results'} for "${query}"`} />
-      <Show when={rows.length > 0} fallback={<p class="settings-empty settings-view-search-empty">No settings found.</p>}>
+      <Show when={rows.length > 0} fallback={<EmptyState text="No settings found." />}>
         <ol class="settings-view-search-results" aria-label="Settings search results">
           <For each={rows}>
             {(row) => {

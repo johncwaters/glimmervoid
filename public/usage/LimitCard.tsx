@@ -5,6 +5,7 @@ import { ChartStrip } from './ChartStrip.tsx';
 import { Counter } from './Counter.tsx';
 import { reportedText } from './usage-view-core.ts';
 import type { LimitCardModel } from './limit-cards-core.ts';
+import { EmptyState } from '../ui/EmptyState.tsx';
 
 export function UsageAgentMark(props: { markId: string | null; label: string }): JSX.Element {
   return (
@@ -53,7 +54,7 @@ export function LimitCard(props: { card: LimitCardModel; nowMs: number }): JSX.E
                   <span class="usage-limit-reset">{slot().resetText}</span>
                   <Counter cells={slot().counterCells} size="small" isWarning={slot().isOverPace} label={`${slot().label} ${slot().usedText} used`} />
                 </div>
-                <Show when={slot().strip} fallback={<p class="usage-limit-empty">{slot().emptyText}</p>}>
+                <Show when={slot().strip} fallback={<div class="usage-limit-empty"><EmptyState variant="centered" text={slot().emptyText} /></div>}>
                   {(strip) => <ChartStrip geometry={strip()} size="full" label={slot().lineText} />}
                 </Show>
                 <p class="usage-limit-projection">{slot().lineText}</p>

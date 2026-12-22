@@ -23,7 +23,6 @@ export function PackGrants(props: PackGrantsProps): JSX.Element {
                   <For each={item().folds} keyed={false}>
                     {(fold) => (
                       <Disclosure
-                        marker="chevron"
                         class="pack-page-fold"
                         summary={fold().label}
                         body={<pre class="pack-page-code">{fold().text}</pre>}

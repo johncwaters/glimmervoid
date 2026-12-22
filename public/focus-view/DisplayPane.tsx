@@ -13,6 +13,7 @@ import { sessionDocsOf } from '../state/collections/session-docs.ts';
 import { transferOverSocket } from '../transfer-socket.ts';
 import { Button } from '../ui/Button.tsx';
 import { CopyButton } from '../ui/CopyButton.tsx';
+import { Disclosure } from '../ui/Disclosure.tsx';
 import { Meter } from '../ui/Meter.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
 import { Tabs } from '../ui/Tabs.tsx';
@@ -222,7 +223,7 @@ function DiffView(props: { element: ElementOf<'diff'> }): JSX.Element {
 
 type PicturePhase = 'loading' | 'failed' | 'shown';
 
-const PICTURE_STATUS_TEXT: Readonly<Record<PicturePhase, string>> = { loading: 'Loading picture', failed: 'Picture did not load. Trying again.', shown: '' };
+const PICTURE_STATUS_TEXT: Readonly<Record<PicturePhase, string>> = { loading: 'Loading picture.', failed: 'Not loaded. Trying again.', shown: '' };
 
 const PICTURE_REQUEST_HEAD_START_MS = 1000;
 const PICTURE_SILENCE_LIMIT_MS = 5000;
@@ -315,10 +316,9 @@ function DetailDisclosure(props: { detail: string | undefined; children: JSX.Ele
     <Switch fallback={props.children}>
       <Match when={props.detail}>
         {(detail) => (
-          <details class="display-detail">
-            <summary class="display-detail-summary">{props.children}</summary>
+          <Disclosure class="display-detail" summary={props.children}>
             <p class="display-detail-text"><LinkedText text={detail()} /></p>
-          </details>
+          </Disclosure>
         )}
       </Match>
     </Switch>

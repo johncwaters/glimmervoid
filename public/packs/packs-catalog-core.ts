@@ -1,5 +1,6 @@
 import type { PackRow, PackSourceRow, PacksStatus } from '#shared/contracts/control/pack-messages.ts';
 import { packKindLabels } from '#shared/pack-approval.ts';
+import { metaLineOf } from '../meta-line-core.ts';
 import { packCoverOf } from './pack-cover-core.ts';
 import type { PackCoverView } from './pack-cover-core.ts';
 import { packChipOf, packProblemsOf, sourceLabel } from './pack-page-core.ts';
@@ -70,8 +71,7 @@ type GlyphPathOfKinds = (kinds: readonly string[]) => string;
 
 export const ADD_SOURCE_STATUS_KEY = 'add-source';
 export const PACKS_TRUST_LINE = 'An approved pack runs its commands on this machine; any change to its files asks again.';
-export const WAITING_FOR_PACKS_TEXT = 'Waiting for the server to list packs.';
-const META_SEPARATOR = ' . ';
+export const LOADING_PACKS_TEXT = 'Loading packs.';
 
 function matchesSearch(searchText: string, ...texts: (string | null)[]): boolean {
   const needle = searchText.trim().toLowerCase();
@@ -106,7 +106,7 @@ function installedCard(row: PackRow, origin: PackOrigin | null, iconUrl: string 
     packName: row.name,
     target: { packName: row.name, slug: null },
     title: row.name,
-    metaText: [...kinds, ...(originText === null ? [] : [originText])].join(META_SEPARATOR),
+    metaText: metaLineOf([...kinds, originText]),
     packState: row.state,
     chip: isPlainlyInstalled(row) ? null : packChipOf(row),
     cover: packCoverOf({ packName: row.name, previewUrl: row.previewUrl, swatches: row.themes.map((theme) => theme.swatch), iconUrl, glyphPath: glyphPathOf(kinds) }),
@@ -122,7 +122,7 @@ function discoverCard(source: PackSourceRow, pack: PackSourceRow['packs'][number
     packName: pack.name,
     target: { packName: pack.name, slug: source.slug },
     title: pack.name,
-    metaText: [...pack.kinds, originText].join(META_SEPARATOR),
+    metaText: metaLineOf([...pack.kinds, originText]),
     packState: undefined,
     chip: null,
     cover: packCoverOf({ packName: pack.name, previewUrl: pack.previewUrl, swatches: pack.themeSwatches, iconUrl: pack.iconDataUrl, glyphPath: glyphPathOf(pack.kinds) }),

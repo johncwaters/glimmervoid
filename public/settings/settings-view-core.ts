@@ -1048,7 +1048,6 @@ interface UpdateActionButtonDisplay {
 export interface UpdateProgressDisplay {
   state: string;
   terminalLine: string | null;
-  terminalClass: string;
   isFailed: boolean;
   failureDetail: string | null;
   steps: { id: string; label: string; status: string }[];
@@ -1114,7 +1113,6 @@ export function updateStatusDisplayOf(
     ? {
       state: projection.state,
       terminalLine: projection.terminalLine,
-      terminalClass: projection.state === 'failed' ? 'dialog-error' : 'settings-update-terminal',
       isFailed: projection.state === 'failed',
       failureDetail: projection.failureDetail,
       steps: projection.steps,

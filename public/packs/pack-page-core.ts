@@ -3,6 +3,7 @@ import type { PackRow, PackSourceRow, PacksStatus, PackThemeSwatch } from '#shar
 import { packVaultName } from '#shared/contracts/secrets.ts';
 import { capitalized, launcherDetail, packGrantSections, packKindLabels, packWarnings } from '#shared/pack-approval.ts';
 import type { PackGrantSection } from '#shared/pack-approval.ts';
+import { metaLineOf } from '../meta-line-core.ts';
 import type { PackPageTarget } from './pack-page-store.ts';
 import { packCoverOf } from './pack-cover-core.ts';
 import type { PackCoverView } from './pack-cover-core.ts';
@@ -50,7 +51,6 @@ type SourcePack = PackSourceRow['packs'][number];
 type PackOffer = { source: PackSourceRow; pack: SourcePack };
 
 export const PACK_TRUST_LINE = 'This approves exactly the files listed here. Any change to them asks again.';
-const META_SEPARATOR = ' . ';
 const CHANGED_FILES_TEXT = 'The files changed, so this pack is still off. Check them again, then approve.';
 const EARLIER_FILES_TEXT = 'The source went back to files you approved before, so those are on. Check them here.';
 const NEW_WARNING_TEXT = 'This pack is still off: it has a warning it did not have before. Read it, then approve.';
@@ -178,7 +178,7 @@ export function packPageViewOf(status: PacksStatus, target: PackPageTarget, deta
   return {
     packName: target.packName,
     sourceSlug: offer?.source.slug ?? null,
-    metaText: [...kinds, ...(version === null ? [] : [`v${version}`])].join(META_SEPARATOR),
+    metaText: metaLineOf([...kinds, version === null ? null : `v${version}`]),
     chip: installedRow === null ? null : packChipOf(installedRow),
     cover: packCoverOf({
       packName: target.packName,

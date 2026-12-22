@@ -21,11 +21,11 @@ function confirmServerPowerAction({ title, confirmLabel, danger, idleMessage, ac
 }
 
 function confirmServerRestart() {
-  confirmServerPowerAction({ title: 'Restart Server', confirmLabel: 'Restart', danger: false, idleMessage: 'Restart the server?', actionAfterKillingSessions: 'restart the server', send: () => sendControlMsg({ type: 'restart-server' }) });
+  confirmServerPowerAction({ title: 'Restart server', confirmLabel: 'Restart', danger: false, idleMessage: 'Restart the server?', actionAfterKillingSessions: 'restart the server', send: () => sendControlMsg({ type: 'restart-server' }) });
 }
 
 function confirmServerShutdown() {
-  confirmServerPowerAction({ title: 'Shut Down Server', confirmLabel: 'Shut Down', danger: true, idleMessage: 'Shut down the server?', actionAfterKillingSessions: 'shut down the server', send: () => sendControlMsg({ type: 'shutdown' }) });
+  confirmServerPowerAction({ title: 'Shut down server', confirmLabel: 'Shut down', danger: true, idleMessage: 'Shut down the server?', actionAfterKillingSessions: 'shut down the server', send: () => sendControlMsg({ type: 'shutdown' }) });
 }
 
 function isShutdownShown(): boolean {

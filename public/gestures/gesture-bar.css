@@ -44,7 +44,7 @@
 .gesture-bar-detail {
   display: grid;
   gap: 8px;
-  padding: 10px 12px 0;
+  padding: 8px 12px 0;
   animation: gesture-bar-appear 120ms ease-out;
 }
 .gesture-bar[data-trouble] { border-color: var(--state-failed); }
@@ -136,7 +136,7 @@
   height: 10px;
   background: var(--bg-surface);
 }
-.camera-view-gap-closed { fill: color-mix(in oklab, var(--accent) 40%, var(--bg-surface)); }
+.camera-view-gap-closed { fill: var(--accent-line); }
 .camera-view-gap-open { fill: var(--border-hover); }
 .camera-view-gap-now { fill: var(--text-head); }
 

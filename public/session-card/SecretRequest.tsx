@@ -5,6 +5,7 @@ import { paintStatusIcon } from '../status-icon.ts';
 import { createLineIcon, KEY_ICON_PATH } from '../svg-dom.ts';
 import { Button, LinkButton } from '../ui/Button.tsx';
 import { Disclosure } from '../ui/Disclosure.tsx';
+import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { detailsBlockDescriptor } from '../ui/disclosure-core.ts';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
@@ -106,7 +107,7 @@ function SecretRequest(props: SecretRequestProps): JSX.Element {
             )}
           </For>
         </div>
-        <div class="secret-request-field-error" role="alert" hidden={display().isReading || props.fieldErrorText === ''}>{props.fieldErrorText}</div>
+        <ErrorLine text={display().isReading ? '' : props.fieldErrorText} />
       </Show>
       <Show when={!display().needsSource}>
         <div class="secret-request-hint">{ALWAYS_ALLOW_HINT}</div>

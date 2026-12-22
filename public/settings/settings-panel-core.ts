@@ -1,6 +1,5 @@
 import type { SettingsSection, SettingsSetting } from '#shared/settings/registry.ts';
 import type { SettingsSearchMatch, SettingsSearchResult } from '#shared/settings/registry-core.ts';
-import type { FeatureSurfaceRule } from '../feature-surfaces-core.ts';
 import {
   fileOnlySearchCard,
   isSettingShown,
@@ -45,13 +44,11 @@ interface SearchResultRowDisplay {
   fileOnlyJsonFragment: string | null;
 }
 
-interface FeatureListRowDisplay {
+interface FeatureListRow {
+  setting: SettingsSetting;
   sectionId: string;
   settingId: string;
-  settingTitle: string;
-  tabLabel: string;
-  stateText: 'On' | 'Off';
-  description: string;
+  sectionTitle: string;
 }
 
 type SettingsPageKind = 'shortcuts' | 'about' | 'features' | 'hooks' | 'standard';
@@ -112,17 +109,14 @@ export function clearPhoneSectionTransition(state: SettingsPanelState): Settings
   return { ...state, phoneSectionId: null };
 }
 
-export function toggleAdvancedTransition(state: SettingsPanelState): SettingsPanelState {
-  return { ...state, isAdvancedExpanded: !state.isAdvancedExpanded };
+export function setAdvancedExpandedTransition(state: SettingsPanelState, isExpanded: boolean): SettingsPanelState {
+  if (state.isAdvancedExpanded === isExpanded) return state;
+  return { ...state, isAdvancedExpanded: isExpanded };
 }
 
-export function expandAdvancedTransition(state: SettingsPanelState): SettingsPanelState {
-  if (state.isAdvancedExpanded) return state;
-  return { ...state, isAdvancedExpanded: true };
-}
-
-export function toggleAnimalGalleryTransition(state: SettingsPanelState): SettingsPanelState {
-  return { ...state, isAnimalGalleryExpanded: !state.isAnimalGalleryExpanded };
+export function setAnimalGalleryExpandedTransition(state: SettingsPanelState, isExpanded: boolean): SettingsPanelState {
+  if (state.isAnimalGalleryExpanded === isExpanded) return state;
+  return { ...state, isAnimalGalleryExpanded: isExpanded };
 }
 
 export function setFileOnlyOpenTransition(state: SettingsPanelState, pageId: string, isOpen: boolean): SettingsPanelState {
@@ -200,31 +194,15 @@ export function searchResultsDisplayOf(
 }
 
 export function featureListRowsOf(
-  surfaces: readonly { sectionId: string; settingId: string; rule: string }[],
+  surfaces: readonly { sectionId: string; settingId: string }[],
   viewMap: readonly SettingsSection[],
   settingLookup: (settingId: string) => SettingsSetting | null,
-  storedValueLookup: (setting: SettingsSetting) => unknown,
-  ruleLookup: Readonly<Record<string, FeatureSurfaceRule>>,
-  tabLabelLookup: (rule: FeatureSurfaceRule) => string | undefined,
-): FeatureListRowDisplay[] {
-  const rows: FeatureListRowDisplay[] = [];
-  for (const surface of surfaces) {
-    const section = viewMap.find((entry) => entry.id === surface.sectionId);
-    const enableSetting = settingLookup(surface.settingId);
-    const rule = ruleLookup[surface.rule];
-    const tabLabel = rule ? tabLabelLookup(rule) : undefined;
-    if (!section || !enableSetting || !tabLabel) continue;
-    const isOn = storedValueLookup(enableSetting) === true;
-    rows.push({
-      sectionId: surface.sectionId,
-      settingId: surface.settingId,
-      settingTitle: enableSetting.title,
-      tabLabel,
-      stateText: isOn ? 'On' : 'Off',
-      description: section.description,
-    });
-  }
-  return rows;
+): FeatureListRow[] {
+  return surfaces.flatMap(({ sectionId, settingId }) => {
+    const section = viewMap.find((entry) => entry.id === sectionId);
+    const setting = settingLookup(settingId);
+    return section && setting ? [{ setting, sectionId, settingId, sectionTitle: section.title }] : [];
+  });
 }
 
 export function aboutVersionTextOf(appVersion: unknown): string {

@@ -246,8 +246,8 @@ async function verifyNoSessionSelected(page: Page, shotPrefix: string): Promise<
   }, { uiStateUrl: UI_STATE_URL, focusViewUrl: FOCUS_VIEW_URL });
   const empty = page.locator('#focus-center .focus-empty');
   await empty.waitFor({ timeout: STEP_TIMEOUT_MS });
-  const title = empty.locator('.focus-empty-title');
-  const description = empty.locator('.focus-empty-desc');
+  const title = empty.locator('.ui-empty-state-title');
+  const description = empty.locator('.ui-empty-state-text');
   assert.equal(await title.isVisible() ? await title.textContent() : null, 'No session selected', 'with sessions and none focused, the center names that no session is selected');
   assert.equal(await description.isVisible() ? await description.textContent() : null, 'Select a session from the rail on the left to focus it here.', 'with sessions and none focused, the center says how to pick one');
   assert.equal(await empty.locator('.first-run-checklist').isVisible(), false, 'with sessions, the first-run checklist stays hidden');

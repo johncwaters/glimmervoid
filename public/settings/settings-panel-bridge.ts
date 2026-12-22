@@ -21,15 +21,12 @@ import updateApplyAction from '../state/actions/update-apply.ts';
 import updateCheckAction from '../state/actions/update-check.ts';
 import { IDLE_UPDATE_REQUEST, reduceUpdateRequest, shouldAutoCheckUpdates, updateErrorText } from '../updates-view-core.ts';
 import type { UpdateRequestEvent, UpdateRequestState } from '../updates-view-core.ts';
-import type { PrimaryViewDefinition } from '../view-registry-core.ts';
 
 export type SettingsUiEvent =
   | { kind: 'status' }
   | { kind: 'update'; frame: 'status' | 'progress' | 'error' | 'request' }
   | { kind: 'activate' }
   | { kind: 'return-to-list' };
-
-type FeatureTabView = Pick<PrimaryViewDefinition<unknown>, 'view' | 'label' | 'gate'>;
 
 interface SectionActivation {
   sectionId: string | null;
@@ -43,7 +40,6 @@ let lastAutoUpdateCheckAt: number | null = null;
 let isUpdateCheckInFlight = false;
 let isAutoUpdateCheckAwaitingStatus = false;
 let updateCheckSendFailure: string | null = null;
-let featureTabViews: readonly FeatureTabView[] = [];
 let pendingActivation: SectionActivation | null = null;
 let phoneSettingsScreenProbe: () => string | null = () => null;
 let restartHandler = () => {};
@@ -148,14 +144,6 @@ export function setSettingsRestartHandler(handler: () => void): void {
 
 export function restartServer(): void {
   restartHandler();
-}
-
-export function setFeatureTabViews(views: readonly FeatureTabView[]): void {
-  featureTabViews = [...views];
-}
-
-export function settingsFeatureTabViews(): readonly FeatureTabView[] {
-  return featureTabViews;
 }
 
 export function activateSettingsSection(

@@ -216,7 +216,7 @@ async function loadDoc(editor: OpenEditor, docPath: string) {
   editor.baseHash = null;
   editor.textarea.readOnly = true;
   fillDocPicker(editor);
-  setStatus(editor, 'Loading');
+  setStatus(editor, 'Loading document.');
   paintControls(editor);
   const read = await editor.source.read(docPath);
   if (openEditor !== editor || editor.docPath !== docPath) return;

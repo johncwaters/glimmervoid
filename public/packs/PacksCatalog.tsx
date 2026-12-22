@@ -8,8 +8,10 @@ import { PackPage } from './PackPage.tsx';
 import type { PackPageProps } from './PackPage.tsx';
 import { PacksCatalogSection } from './PacksCatalogSection.tsx';
 import { PacksCatalogSources } from './PacksCatalogSources.tsx';
-import { PACKS_TRUST_LINE, WAITING_FOR_PACKS_TEXT } from './packs-catalog-core.ts';
+import { PACKS_TRUST_LINE, LOADING_PACKS_TEXT } from './packs-catalog-core.ts';
 import type { CatalogActionHandlers, CatalogCard, PacksCatalogView } from './packs-catalog-core.ts';
+import { Message } from '../ui/Message.tsx';
+import { EmptyState } from '../ui/EmptyState.tsx';
 
 interface PacksCatalogProps {
   view: Accessor<PacksCatalogView | null>;
@@ -46,11 +48,11 @@ function PacksCatalog(props: PacksCatalogProps): JSX.Element {
           }
         />
         <div class="packs-body">
-          <Show when={props.view()} fallback={<p class="packs-empty">{WAITING_FOR_PACKS_TEXT}</p>}>
+          <Show when={props.view()} fallback={<EmptyState text={LOADING_PACKS_TEXT} />}>
             {(view) => (
               <>
                 <For each={view().warnings} keyed={false}>
-                  {(warning) => <p class="settings-view-warning">{warning()}</p>}
+                  {(warning) => <Message tone="warning" text={warning()} />}
                 </For>
                 <PacksCatalogSection title="Installed" section={view().installed} onOpen={props.onOpenPack} />
                 <PacksCatalogSection title="Discover" section={view().discover} onOpen={props.onOpenPack} />

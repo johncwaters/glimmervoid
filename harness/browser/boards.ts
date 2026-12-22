@@ -17,7 +17,7 @@ import { percentile } from '../load-cost/report-core.ts';
 import { layoutBoard, storedRectsOfBoxes } from '../../shared/whiteboard-layout-core.ts';
 import type { PlacedBox } from '../../shared/whiteboard-layout-core.ts';
 import { inflated, pointsOfPath, unionOf } from '../../shared/whiteboard-route-core.ts';
-import { phoneKey, showView, viewKey } from './show-view.ts';
+import { openSharedBoard, phoneKey, sharedBoardToggle, showView, viewKey } from './show-view.ts';
 
 const UNCOVERED_FILE_NAME = 'board-uncovered.txt';
 const WORKTREE_TIMEOUT_MS = 15000;
@@ -2195,11 +2195,11 @@ async function verifyGesturesOverMedia(open: OpenBoard, pictureId: string): Prom
 }
 
 async function renameOpenBoard(page: Page, panel: Locator, currentTitle: string, typedTitle: string, finishKey: 'Enter' | 'Escape'): Promise<void> {
-  await panel.locator('.wb-board-title', { hasText: currentTitle }).click();
+  await openBoardMenuItem(page, panel, 'Rename board');
   await panel.getByRole('textbox', { name: 'Board title', exact: true }).fill(typedTitle);
   await page.keyboard.press(finishKey);
   const expectedTitle = finishKey === 'Enter' ? typedTitle : currentTitle;
-  await panel.getByRole('button', { name: expectedTitle, exact: true }).waitFor();
+  await openBoardTitle(panel, expectedTitle).waitFor({ state: 'attached' });
   assert.equal(await panel.getByRole('textbox', { name: 'Board title', exact: true }).count(), 0);
 }
 
@@ -2354,16 +2354,12 @@ async function submitTextDialog(page: Page, label: string, value: string, confir
   await page.getByRole('button', { name: confirmLabel, exact: true }).click();
 }
 
-export async function openBoardFromMore(page: Page): Promise<void> {
-  await showView(page, 'boards');
-}
-
 export async function verifyBoards(page: Page, layout: Layout, sessionId: string): Promise<void> {
   await page.locator('#loading-screen').waitFor({ state: 'hidden' });
   if (layout === 'phone') {
     const navButtonLabels = await page.locator('.phone-keys .cassette-key-label').allTextContents();
     assert.deepEqual(navButtonLabels, ['Focus', 'Session', 'Display', 'More']);
-    await openBoardFromMore(page);
+    await openSharedBoard(page);
     assert.equal(await phoneKey(page, 'more').getAttribute('aria-current'), 'page');
   }
   const boardTitle = `Ingest plan ${layout}`;
@@ -2549,7 +2545,7 @@ async function verifyPhoneBoardsOpensShownSessionBoard(page: Page, panel: Locato
   await page.getByRole('button', { name: 'Focus', exact: true }).click();
   await page.locator(`section.phone-screen[data-screen="board"] .session-row[data-id="${sessionId}"]`).click();
   await page.locator('section.phone-screen[data-screen="terminal"]').waitFor({ state: 'visible' });
-  await openBoardFromMore(page);
+  await openSharedBoard(page);
   await openBoardTitle(panel, connectedBoardTitle).waitFor();
   assert.equal(await panel.locator('.wb-presence').isVisible(), false, 'the phone board header shows no connected count');
 }
@@ -2565,8 +2561,8 @@ async function verifyPairedSessionDisconnect(page: Page, panel: Locator): Promis
 
 async function verifyTitleRenameOnGlobalBoard(page: Page, boardTitle: string): Promise<void> {
   const panel = page.locator('#focus-center');
-  await openBoardFromMore(page);
-  await openBoardTitle(panel, boardTitle).waitFor();
+  await openSharedBoard(page);
+  await openBoardTitle(panel, boardTitle).waitFor({ state: 'attached' });
   const renamedTitle = `${boardTitle} renamed`;
   await renameOpenBoard(page, panel, boardTitle, renamedTitle, 'Enter');
   await renameOpenBoard(page, panel, renamedTitle, 'discarded title', 'Escape');
@@ -2718,8 +2714,7 @@ export async function verifyBoardPane(page: Page, sessionId: string, projectDire
   await verifyPresentWiredCards(open);
   await verifyViewerSurvivesBoardPaneDetach(open, sessionId, projectDirectory);
   await verifyBoardSplitFollowsPicks(page, panel, sessionId, boardTitle);
-  await verifyHeaderBoardToggle(page, panel, sessionId, projectDirectory);
-  await verifyBoardFromMore(page, panel, sessionId);
+  await verifyBoardToggle(page, panel, sessionId);
 }
 
 async function verifyViewerSurvivesBoardPaneDetach(open: OpenBoard, sessionId: string, projectDirectory: string): Promise<void> {
@@ -2897,48 +2892,36 @@ async function waitForSplitBoardTitle(page: Page, sessionId: string, boardTitle:
   await pollFor(`the split beside the session shows ${boardTitle ?? 'no board'}`, BOARD_TIMEOUT_MS, async () => (await splitBoardTitleOf(page, sessionId) === boardTitle ? true : null));
 }
 
-async function verifyHeaderBoardToggle(page: Page, panel: Locator, sessionId: string, projectDirectory: string): Promise<void> {
-  const sharedBoardTitle = `Header plan ${sessionId.slice(0, 8)}`;
-  await createGlobalBoard(page, sharedBoardTitle);
-  const header = page.locator(`.focus-rail .session-group-header[data-path="${projectDirectory}"]`);
-  const toggle = header.getByRole('button', { name: 'Board', exact: true });
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'false', 'the header Board toggle is unpressed while the shared board is not open');
-  const headerBoxBefore = await header.boundingBox();
+async function verifyBoardToggle(page: Page, panel: Locator, sessionId: string): Promise<void> {
+  const sharedBoardTitle = `Toggle plan ${sessionId.slice(0, 8)}`;
+  const boardId = await createGlobalBoard(page, sharedBoardTitle);
+  assert.equal(await createBoardOverControl(page, `Other plan ${sessionId.slice(0, 8)}`), boardId, 'a second create returns the one shared board');
+  assert.equal(await page.getByRole('button', { name: 'Board', exact: true }).count(), 1, 'one button opens the shared board');
+  const toggle = sharedBoardToggle(page);
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false', 'the Board toggle is unpressed while the shared board is not open');
+  const toggleBoxBefore = await toggle.boundingBox();
   await toggle.click();
   await waitForSplitBoardTitle(page, sessionId, sharedBoardTitle);
   await waitForBoardBesideSession(panel, sharedBoardTitle);
-  assert.equal(await page.locator('#focus-pane-terminal').isVisible(), true, 'the header Board toggle opens the shared board beside the focused session');
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'true', 'the header Board toggle is pressed while the shared board is open');
-  assert.deepEqual(await header.boundingBox(), headerBoxBefore, 'pressing the header Board toggle does not move its header');
+  assert.equal(await page.locator('#focus-pane-terminal').isVisible(), true, 'the Board toggle opens the shared board beside the focused session');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true', 'the Board toggle is pressed while the shared board is open');
+  assert.deepEqual(await toggle.boundingBox(), toggleBoxBefore, 'pressing the Board toggle does not move it');
   await toggle.click();
   await page.locator('#focus-pane-board').waitFor({ state: 'hidden' });
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'false', 'pressing the header Board toggle again closes the board');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false', 'pressing the Board toggle again closes the board');
+  await showView(page, 'settings');
   await toggle.click();
-  await waitForSplitBoardTitle(page, sessionId, sharedBoardTitle);
+  await waitForBoardBesideSession(panel, sharedBoardTitle);
   await page.locator('.pane-group[data-pane="board"] [data-action="hide-session-board"]').click();
   await page.locator('#focus-pane-board').waitFor({ state: 'hidden' });
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'false', 'Hide board unpresses the header Board toggle');
-}
-
-async function verifyBoardFromMore(page: Page, panel: Locator, sessionId: string): Promise<void> {
-  const sharedBoardTitle = `Shared plan ${sessionId.slice(0, 8)}`;
-  const boardId = await createGlobalBoard(page, sharedBoardTitle);
-  assert.equal(await createBoardOverControl(page, `Other plan ${sessionId.slice(0, 8)}`), boardId, 'a second create returns the one shared board');
-  const splitTitleBefore = await splitBoardTitleOf(page, sessionId);
-  await openBoardFromMore(page);
-  await openBoardTitle(panel, sharedBoardTitle).waitFor({ state: 'visible' });
-  await page.locator('#focus-pane-terminal').waitFor({ state: 'hidden' });
-  assert.equal(await splitBoardTitleOf(page, sessionId), splitTitleBefore, 'More > Board centers the board alone and opens nothing beside the session');
-  await openBoardFromMore(page);
-  await openBoardTitle(panel, sharedBoardTitle).waitFor({ state: 'visible' });
-  assert.equal(await page.locator('#focus-pane-terminal').isVisible(), false, 'pressing More > Board again keeps the board centered');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false', 'Hide board unpresses the Board toggle');
 
   await controlReplyOf(page, 'whiteboard-delete', { boardId });
   await pollFor('no shared board is left', BOARD_TIMEOUT_MS, async () => (await globalBoardIdOf(page) === null ? true : null));
-  await openBoardFromMore(page);
-  const createdBoardId = await pollFor('More > Board creates the shared board', BOARD_TIMEOUT_MS, () => globalBoardIdOf(page));
-  assert.notEqual(createdBoardId, boardId, 'More > Board with no shared board creates a new one');
-  await panel.locator('.wb-board-title').first().waitFor({ state: 'visible' });
+  await toggle.click();
+  const createdBoardId = await pollFor('the Board toggle creates the shared board', BOARD_TIMEOUT_MS, () => globalBoardIdOf(page));
+  assert.notEqual(createdBoardId, boardId, 'the Board toggle with no shared board creates a new one');
+  await panel.locator('.wb-board-title').first().waitFor({ state: 'attached' });
 }
 
 async function verifyBoardSplitFollowsPicks(page: Page, panel: Locator, sessionId: string, shownBoardTitle: string): Promise<void> {
@@ -3225,9 +3208,9 @@ async function panToAtGrid(open: OpenBoard, placedBoxes: readonly PlacedBox[], c
 async function verifyMoveOnLargeBoard(page: Page): Promise<void> {
   const boardId = await createGlobalBoard(page, LARGE_MOVE_BOARD_TITLE);
   for (const ops of scaleBoardPuts(LARGE_MOVE_BOARD_ELEMENTS)) await controlReplyOf(page, 'whiteboard-op', { boardId, ops });
-  await openBoardFromMore(page);
+  await openSharedBoard(page);
   const panel = page.locator('#focus-center');
-  await openBoardTitle(panel, LARGE_MOVE_BOARD_TITLE).waitFor();
+  await openBoardTitle(panel, LARGE_MOVE_BOARD_TITLE).waitFor({ state: 'attached' });
   const open: OpenBoard = { page, panel, boardId };
   await page.waitForFunction(() => {
     const canvas = document.querySelector<HTMLCanvasElement>('#focus-center canvas[data-drawn-elements]');

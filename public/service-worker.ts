@@ -24,8 +24,8 @@ const OFFLINE_PAGE_STYLE = `
   main { max-width: 22rem; padding: 0 16px; text-align: center; }
   h1 { font-size: 16px; line-height: 1.3; font-weight: 700; margin: 0 0 8px; color: #efedf6; }
   p { font-size: 14px; line-height: 1.5; margin: 0 0 24px; text-wrap: balance; }
-  .action { display: inline-block; padding: 10px 18px; border-radius: 8px; background: #b688fe; color: #0f0d15; font-weight: 700; text-decoration: none; }
-  .action:focus-visible { outline: 2px solid #efedf6; outline-offset: 2px; }
+  .action { display: inline-block; padding: 12px 16px; border: 1px solid #b688fe; border-radius: 4px; color: #b688fe; font-size: 16px; line-height: 1.3; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; text-decoration: none; }
+  .action:focus-visible { outline: 2px solid #b688fe; outline-offset: 2px; }
   .action[hidden] { display: none; }
 `;
 

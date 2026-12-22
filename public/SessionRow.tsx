@@ -6,7 +6,6 @@ import { ownerIdOf } from '#shared/parent-link.ts';
 import { STATES } from '#shared/states.ts';
 import { describeOwnership } from './attention-core.ts';
 import { stateChip } from './dom-helpers.ts';
-import { PrStatusIcon } from './github/PrStatusIcon.tsx';
 import { removeActionLabel, SHELL_AGENT_ID } from './session-card/agent-core.ts';
 import { AgentMark } from './session-card/AgentMark.tsx';
 import { paintCardOwnership } from './session-card/SessionCard.tsx';
@@ -22,7 +21,7 @@ import type { ActivatableSignal } from './Signal.tsx';
 import { signalsSignature } from './signal-core.ts';
 import { paintStatusIcon } from './status-icon.ts';
 import { writeDataIfChanged, writeTextIfChanged } from './status-paint.ts';
-import { CLOSE_ICON_PATH, createLineIcon } from './svg-dom.ts';
+import { BOARDS_ICON_PATH, CLOSE_ICON_PATH, createLineIcon } from './svg-dom.ts';
 import { Button } from './ui/Button.tsx';
 import { Pressable } from './ui/Pressable.tsx';
 import { trapTabWithin } from './ui/modal-state.ts';
@@ -266,9 +265,7 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
         when={glyphIcon() === 'board'}
         fallback={<span ref={(element) => { glyphElement = element; }} class="session-row-glyph" aria-hidden="true" />}
       >
-        <span class="session-row-glyph" aria-hidden="true">
-          <PrStatusIcon icon="board" />
-        </span>
+        <span class="session-row-glyph" aria-hidden="true">{createLineIcon(BOARDS_ICON_PATH, '1.5')}</span>
       </Show>
       <span class="session-row-main">
         <span class="session-row-title" data-member={isSplit() ? 'terminal' : undefined}>
@@ -278,7 +275,7 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
         <Show when={splitBoard()}>
           {(member) => (
             <span class="session-row-split-member" data-member="board" data-member-id={member().id}>
-              <PrStatusIcon icon="board" />
+              {createLineIcon(BOARDS_ICON_PATH, '1.5')}
               <span class="session-row-split-member-title">{member().title}</span>
             </span>
           )}
@@ -353,13 +350,13 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
           <span class="session-row-confirm-name">{display().confirmName}</span>
           <p class="session-row-confirm-reason">{display().confirmReason}</p>
           <div class="session-row-confirm-actions">
-            <Button variant="danger" size="small" label="Remove" action="confirm-remove-session" onClick={(event) => {
-              event.stopPropagation();
-              confirmArmedRemoval(sessionId() ?? '');
-            }} />
             <Button variant="secondary" size="small" label="Keep" action="keep-session" ref={(element) => { keepButton = element; }} onClick={(event) => {
               event.stopPropagation();
               keepArmedSession(sessionId() ?? '');
+            }} />
+            <Button variant="danger" size="small" label="Remove" action="confirm-remove-session" onClick={(event) => {
+              event.stopPropagation();
+              confirmArmedRemoval(sessionId() ?? '');
             }} />
           </div>
         </fieldset>

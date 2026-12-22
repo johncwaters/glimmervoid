@@ -2,6 +2,7 @@ import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { PackSettings } from './PackSettings.tsx';
 import { Button } from '../ui/Button.tsx';
+import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
 import { ThemeMiniature } from './ThemeMiniature.tsx';
 import type { PackSetupView } from './pack-page-core.ts';
@@ -45,7 +46,7 @@ export function PackSetup(props: PackSetupProps): JSX.Element {
                 <div>
                   <p class="pack-page-row-title">{launcher().label}</p>
                   <p class="pack-page-row-detail">{launcher().disabledReason ?? launcher().detail}</p>
-                  <Show when={launcher().lastRun}>{(lastRun) => <p class={lastRun().isOk ? 'pack-page-row-detail' : 'pack-page-problem'}>{lastRun().text}</p>}</Show>
+                  <Show when={launcher().lastRun}>{(lastRun) => <Show when={lastRun().isOk} fallback={<ErrorLine text={lastRun().text} />}><p class="pack-page-row-detail">{lastRun().text}</p></Show>}</Show>
                 </div>
                 <Button variant="secondary" size="small" label="Start" ariaLabel={`Start ${launcher().label}`} action="pack-launch" disabled={props.isBusy || launcher().disabledReason !== null} onClick={() => props.onLaunch(launcher().launcherId)} />
               </li>

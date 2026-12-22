@@ -2,6 +2,7 @@ import { Show } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { mountIsland } from '../ui/island.ts';
+import { Message } from '../ui/Message.tsx';
 
 export interface PackPanelFrame {
   frame: HTMLIFrameElement;
@@ -13,7 +14,7 @@ function PackPanel(props: { panelFrame: Accessor<PackPanelFrame> }): JSX.Element
     <>
       {props.panelFrame().frame}
       <Show when={props.panelFrame().silentNoticeText}>
-        {(noticeText) => <div class="pack-panel-notice" role="status">{noticeText()}</div>}
+        {(noticeText) => <div class="pack-panel-notice"><Message tone="warning" text={noticeText()} /></div>}
       </Show>
     </>
   );

@@ -6,7 +6,7 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
 .trace-controls {
@@ -91,7 +91,7 @@
 .trace-turns {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 .trace-row[data-hidden] { display: none; }
@@ -108,7 +108,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border-dim);
 }
 
@@ -134,13 +134,13 @@
 
 .trace-turn-head {
   border-bottom: 1px solid var(--border);
-  background: color-mix(in oklab, var(--accent) 7%, var(--bg-surface));
+  background: var(--accent-faint-bg);
 }
 
 .trace-row-summary {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   width: auto;
   padding: 8px 12px;
@@ -157,7 +157,7 @@
 .trace-kind,
 .trace-badge {
   flex: 0 0 auto;
-  padding: 1px 5px;
+  padding: 0 4px;
   border: 1px solid color-mix(in oklab, var(--trace-chip-color, var(--border)) 45%, var(--border));
   border-radius: 2px;
   color: var(--trace-chip-color, var(--text-muted));
@@ -202,12 +202,12 @@
 .trace-badge[data-badge="error"] { --trace-chip-color: var(--state-failed); }
 
 .trace-row-body {
-  padding: 0 12px 10px 30px;
+  padding: 0 12px 8px 24px;
 }
 
 .trace-row-pre {
   margin: 6px 0 0;
-  padding: 10px 12px;
+  padding: 8px 12px;
   max-height: 520px;
   overflow: auto;
   border: 1px solid var(--border-dim);
@@ -221,14 +221,14 @@
   overflow-wrap: anywhere;
 }
 
-html[data-layout="phone"] .trace-content { width: 100%; max-width: none; gap: 14px; }
+html[data-layout="phone"] .trace-content { width: 100%; max-width: none; gap: 12px; }
 html[data-layout="phone"] .trace-controls { align-items: stretch; flex-direction: column; gap: 8px; }
 html[data-layout="phone"] .trace-filters { align-items: stretch; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 html[data-layout="phone"] .trace-filter { min-height: 44px; padding: 8px 6px; font-size: var(--type-meta); }
 html[data-layout="phone"] .trace-session-field { align-items: stretch; flex-direction: column; gap: 4px; }
 html[data-layout="phone"] .trace-session-field .ui-select { width: 100%; min-width: 0; max-width: none; }
 html[data-layout="phone"] .trace-path { white-space: normal; overflow-wrap: anywhere; font-size: var(--type-meta); }
-html[data-layout="phone"] .trace-row-summary { padding: 12px 10px; font-size: var(--type-meta); }
-html[data-layout="phone"] .trace-row-body { padding: 0 10px 12px; }
+html[data-layout="phone"] .trace-row-summary { padding: 12px; font-size: var(--type-meta); }
+html[data-layout="phone"] .trace-row-body { padding: 0 12px 12px; }
 html[data-layout="phone"] .trace-row-pre { max-height: none; font-size: var(--type-meta); }
 }

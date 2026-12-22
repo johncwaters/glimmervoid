@@ -190,7 +190,7 @@ function onConnectionStateChanged(state: string, label: string) {
     return;
   }
   if (state === 'disconnected' && shutdownScreen.classList.contains('active')) {
-    shutdownStatus.textContent = 'Waiting for server...';
+    shutdownStatus.textContent = 'Waiting for the server.';
     return;
   }
   scheduleServerUnreachableHint();

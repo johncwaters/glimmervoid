@@ -34,7 +34,7 @@
 .settings-view-toggle-wrap {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .settings-link {
@@ -42,7 +42,7 @@
 }
 
 @keyframes settings-row-flash {
-  0% { background: color-mix(in oklab, var(--accent) 18%, transparent); }
+  0% { background: var(--accent-bg); }
   100% { background: transparent; }
 }
 
@@ -51,12 +51,12 @@
   align-self: flex-start;
 }
 
-[data-layout="phone"] .settings-view :is(.settings-view-nav-item, .settings-view-search-open, .dialog-advanced-toggle, input, select, textarea, a):where(:not(.ui-checkbox-input)) {
+[data-layout="phone"] .settings-view :is(.settings-view-nav-item, .settings-view-search-open, input, select, textarea, a):where(:not(.ui-checkbox-input)) {
   min-height: 44px;
   min-width: 44px;
 }
 
-[data-layout="phone"] .settings-view :is(.settings-view-nav-item, .settings-view-search-open, .dialog-advanced-toggle, input, select, textarea):where(:not(.ui-switch, .ui-checkbox-input)) {
+[data-layout="phone"] .settings-view :is(.settings-view-nav-item, .settings-view-search-open, input, select, textarea):where(:not(.ui-switch, .ui-checkbox-input)) {
   width: 100%;
 }
 
@@ -64,13 +64,13 @@
   font-size: var(--type-field);
 }
 
-[data-layout="phone"] .settings-view :is(.settings-view-nav-item, .settings-view-search-open, .dialog-advanced-toggle, input, select, textarea, a):focus-visible {
+[data-layout="phone"] .settings-view :is(.settings-view-nav-item, .settings-view-search-open, input, select, textarea, a):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-[data-layout="phone"] .settings-view :is(.settings-view-nav-item, .settings-view-search-open, .dialog-advanced-toggle, a):active {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+[data-layout="phone"] .settings-view :is(.settings-view-nav-item, .settings-view-search-open, a):active {
+  background: var(--accent-bg);
 }
 
 [data-layout="phone"] .settings-view :is(.settings-view-toggle-wrap, .settings-update-buttons, .settings-telegram-test:not(:has(> [role="status"])), .settings-telemetry-data) {

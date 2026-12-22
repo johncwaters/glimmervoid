@@ -3,6 +3,9 @@ import type { JSX } from '@solidjs/web';
 import { CHECK_STATUS_WORDS } from '#shared/contracts/verification.ts';
 import { shortSha } from '#shared/git-text.ts';
 import { Button } from '../ui/Button.tsx';
+import { EmptyState } from '../ui/EmptyState.tsx';
+import { Message } from '../ui/Message.tsx';
+import { metaLineOf } from '../meta-line-core.ts';
 import { Pressable } from '../ui/Pressable.tsx';
 import { Select } from '../ui/Select.tsx';
 import {
@@ -17,7 +20,6 @@ import {
 import type { ReaderFile, ReviewScope } from './review-reader-core.ts';
 import type { SessionReview } from './review-store.ts';
 
-const MIDDLE_DOT = String.fromCharCode(183);
 
 interface ReviewFileColumnProps {
   review: SessionReview | null;
@@ -54,7 +56,7 @@ function ReviewFileGroup(props: {
 }): JSX.Element {
   return (
     <Show when={props.files.length > 0}>
-      <p class="review-reader-group">{`${props.groupName} ${MIDDLE_DOT} ${props.files.length}`}</p>
+      <p class="review-reader-group">{metaLineOf([props.groupName, String(props.files.length)])}</p>
       <ul class="review-reader-file-list" aria-label={props.groupName}>
         <For each={props.files}>
           {(file) => {
@@ -93,7 +95,7 @@ function ReviewChecksSection(props: { review: SessionReview }): JSX.Element {
       {(run) => (
         <>
           <p class="review-reader-group">
-            {run().status === 'running' ? 'Checks running' : `Checks ${MIDDLE_DOT} ${run().status}`}
+            {run().status === 'running' ? 'Checks running' : metaLineOf(['Checks', run().status])}
           </p>
           <ul class="review-reader-check-list" aria-label="Checks">
             <For each={run().checks}>
@@ -230,7 +232,7 @@ function ReviewBodyGroups(props: {
         onSelectFile={props.onSelectFile}
       />
       <Show when={props.review.commits.length > 0}>
-        <p class="review-reader-group">{`Commits ${MIDDLE_DOT} ${props.review.commits.length}`}</p>
+        <p class="review-reader-group">{metaLineOf(['Commits', String(props.review.commits.length)])}</p>
         <ul class="review-reader-commit-list" aria-label="Commits">
           <For each={props.review.commits}>
             {(commit) => (
@@ -250,20 +252,20 @@ function ReviewBodyGroups(props: {
 export function ReviewFileColumn(props: ReviewFileColumnProps): JSX.Element {
   return (
     <div ref={props.columnRef} class="review-reader-files">
-      <Show when={props.review} fallback={<p class="review-empty-title">No session selected</p>}>
+      <Show when={props.review} fallback={<EmptyState variant="centered" text="No session selected." />}>
         {(review) => (
           <Show
             when={!review().diffError}
             fallback={
               <>
-                <p class="review-diff-error">{review().diffError}</p>
+                <Message tone="error" text={review().diffError} />
                 <div class="review-reload"><Button variant="secondary" size="small" label="Reload changes" onClick={() => props.onReload()} /></div>
               </>
             }
           >
             <Show
               when={!review().isEmpty && review().files.length > 0}
-              fallback={<p class="review-empty-title">{review().sentence}</p>}
+              fallback={<EmptyState variant="centered" text={review().sentence} />}
             >
               <ReviewBodyGroups
                 review={review()}

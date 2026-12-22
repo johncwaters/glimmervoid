@@ -15,6 +15,8 @@ interface ActionStatusLineProps {
   tone: ActionStatusTone | null;
   text: string;
   class: string;
+  id?: string;
+  role?: 'status' | 'alert';
 }
 
 const TONE_CLASS: Readonly<Record<ActionStatusTone, string>> = {
@@ -50,7 +52,8 @@ export function ActionStatusLine(props: ActionStatusLineProps): JSX.Element {
   return (
     <p
       class={props.class}
-      role="status"
+      id={props.id}
+      role={props.role ?? 'status'}
       data-tone={props.text && props.tone ? props.tone : undefined}
       hidden={props.text === ''}
     >
@@ -73,6 +76,10 @@ export function ActionStatusLine(props: ActionStatusLineProps): JSX.Element {
       </Show>
     </p>
   );
+}
+
+export function ErrorLine(props: { text: string; id?: string }): JSX.Element {
+  return <ActionStatusLine class="ui-error-line" role="alert" tone="error" text={props.text} id={props.id} />;
 }
 
 export function paintActionStatusElement(element: HTMLElement, tone: ActionStatusTone | null, text: string): void {

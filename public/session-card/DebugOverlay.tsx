@@ -2,6 +2,7 @@ import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { CLOSE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { Button } from '../ui/Button.tsx';
+import { EmptyState } from '../ui/EmptyState.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { debugSectionsOf } from './debug-overlay-core.ts';
@@ -19,7 +20,7 @@ function DebugOverlay(props: { sections: DebugSection[] | null; onClose: () => v
         <Button variant="icon" size="small" label="Close debug overlay" icon={createLineIcon(CLOSE_ICON_PATH)} onClick={() => props.onClose()} />
       </div>
       <Show when={props.sections === null}>
-        <div class="debug-field debug-dim">Loading...</div>
+        <EmptyState text="Loading debug details." />
       </Show>
       <For each={props.sections ?? []} keyed={false}>
         {(section) => (

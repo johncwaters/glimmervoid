@@ -114,6 +114,7 @@ export function BoardTopChrome(props: BoardTopChromeProps): JSX.Element {
           hasLink={props.hasLink}
           isPhoneLayout={props.isPhoneLayout}
           onPresent={props.onPresent}
+          onRename={props.onStartRename}
           onLinkFolder={props.onLinkFolder}
           onUnlinkFolder={props.onUnlinkFolder}
           onBoardSettings={props.onBoardSettings}

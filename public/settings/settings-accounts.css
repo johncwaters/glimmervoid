@@ -10,7 +10,7 @@
 
 .settings-accounts-groups {
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 
 .settings-accounts-card {
@@ -24,14 +24,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--border);
 }
 
 .settings-accounts-card-title {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin: 0;
   color: var(--text-head);
   font-size: var(--type-body);
@@ -43,7 +43,7 @@
   grid-template-columns: minmax(0, 1fr) auto 28px;
   align-items: center;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--border-dim);
 }
 
@@ -165,7 +165,7 @@
 }
 
 [data-layout="phone"] .settings-accounts-row {
-  padding: 10px;
+  padding: 12px;
 }
 
 }

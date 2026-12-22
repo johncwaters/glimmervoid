@@ -4,7 +4,7 @@ import { ServerMessage } from '../../shared/contracts/control-messages.ts';
 import type { CardDialogName } from './card-dialogs.ts';
 import { focusTerminal, openCardDialog, readPath } from './card-dialogs.ts';
 import type { ControlFaultController } from './continuity.ts';
-import { openBoardFromMore } from './boards.ts';
+import { openSharedBoard } from './show-view.ts';
 
 export type SecondViewerAct = 'remove' | 'restart';
 
@@ -37,7 +37,7 @@ async function readCardState(page: Page, sessionId: string, dialogName: CardDial
     };
     return {
       isDialogOpen: dialog !== null,
-      dialogError: [...(dialog?.querySelectorAll('.dialog-error') ?? [])].map((element) => element.textContent?.trim() ?? '').join('|'),
+      dialogError: [...(dialog?.querySelectorAll('.ui-error-line') ?? [])].map((element) => element.textContent?.trim() ?? '').join('|'),
       hasCard: card !== null,
       cardLine: status && !status.hidden ? status.textContent?.trim() ?? '' : null,
       noticeText: notice && !notice.hidden ? notice.querySelector('span')?.textContent?.replace(/\s+/g, ' ').trim() ?? '' : null,
@@ -371,7 +371,7 @@ async function countWakeCancels(page: Page, faults: ControlFaultController, sess
 }
 
 async function countBoardCreates(page: Page, faults: ControlFaultController): Promise<{ fromField: SecondEnter; fromButton: SecondEnter }> {
-  await openBoardFromMore(page);
+  await openSharedBoard(page);
   await page.locator('.boards-view .wb-empty').getByRole('button', { name: 'new board', exact: true }).click();
   await page.getByRole('textbox', { name: 'Board title', exact: true }).fill('One board');
   await paintTwice(page);

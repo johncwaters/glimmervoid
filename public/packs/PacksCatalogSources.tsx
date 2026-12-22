@@ -1,6 +1,6 @@
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
+import { ActionStatusLine, ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Disclosure } from '../ui/Disclosure.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
@@ -25,7 +25,6 @@ export function PacksCatalogSources(props: PacksCatalogSourcesProps): JSX.Elemen
       class="packs-sources"
       summaryClass="packs-sources-summary"
       bodyClass="packs-sources-body"
-      marker="chevron"
       open={props.isOpen}
       onToggle={(isOpen) => props.onToggle(isOpen)}
       summary={(
@@ -66,7 +65,7 @@ export function PacksCatalogSources(props: PacksCatalogSourcesProps): JSX.Elemen
               </div>
               <p class="settings-view-setting-description">{source().description}</p>
               <Show when={source().error}>
-                {(error) => <p class="settings-view-warning">{error()}</p>}
+                {(error) => <ErrorLine text={error()} />}
               </Show>
             </div>
             <div class="settings-view-setting-control">

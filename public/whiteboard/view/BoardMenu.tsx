@@ -6,6 +6,7 @@ interface BoardMenuProps {
   hasLink: () => boolean;
   isPhoneLayout: () => boolean;
   onPresent: () => void;
+  onRename: () => void;
   onLinkFolder: () => void;
   onUnlinkFolder: () => void;
   onBoardSettings: () => void;
@@ -31,6 +32,7 @@ export function BoardMenu(props: BoardMenuProps): JSX.Element {
     const snapshot = openSnapshot();
     return [
       { label: 'Present', action: 'present-board', onSelect: props.onPresent },
+      { label: 'Rename board', action: 'rename-board', onSelect: props.onRename },
       { label: 'Link to folder', action: 'link-board-folder', onSelect: props.onLinkFolder },
       ...(snapshot.showUnlink ? [{ label: 'Unlink folder', action: 'unlink-board-folder', onSelect: props.onUnlinkFolder }] : []),
       ...(snapshot.showSettings ? [{ label: 'Board settings', action: 'board-settings', onSelect: props.onBoardSettings }] : []),

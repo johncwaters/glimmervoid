@@ -161,8 +161,6 @@
 
   .pack-page-description { max-width: 68ch; }
 
-  .pack-page-problem { color: var(--state-waiting); }
-
   .pack-page-actions {
     display: flex;
     flex-wrap: wrap;

@@ -34,7 +34,7 @@ function connectedTextOf(login: string, accounts: readonly string[]): string {
 
 function githubConnectViewOf(connection: GithubConnection | null | 'reading', nowMs: number): GithubConnectView {
   const view = { deviceCode: null, controls: [], isConnectWaiting: false, recheckAfterMs: null };
-  if (connection === 'reading') return { ...view, text: 'Reading the GitHub connection.' };
+  if (connection === 'reading') return { ...view, text: 'Loading the GitHub connection.' };
   if (connection === null) return { ...view, text: 'Waiting for this host to answer about GitHub.', recheckAfterMs: UNANSWERED_RECHECK_MS };
   switch (connection.state) {
     case 'unavailable':
@@ -66,7 +66,7 @@ function githubConnectViewOf(connection: GithubConnection | null | 'reading', no
 
 function githubRepoListHintOf(connection: GithubConnection | null): string {
   if (connection === null) return 'Run gh auth login on the machine running Glimmervoid to list your repositories.';
-  if (connection.state === 'connected') return 'Reading your repositories.';
+  if (connection.state === 'connected') return 'Loading your repositories.';
   if (connection.state === 'needs-install') return 'Install the App to list your repositories.';
   return 'Connect GitHub to list your repositories.';
 }

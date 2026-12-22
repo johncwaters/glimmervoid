@@ -45,11 +45,11 @@ export function FirstRunStart(props: { state: FirstRunChecklistState; actions: F
                 <div class="first-run-task">
                   <Button variant="secondary" label={task.label} textCase="inline" disabled={props.state.isStarting.read()} onClick={() => props.actions.startSession(task.prompt)} />
                   <p class="first-run-step-hint">{taskScopeText(task, repo())}</p>
-                  <Disclosure summary="Show prompt" marker="chevron" body={() => <p class="first-run-task-prompt">{task.prompt}</p>} />
+                  <Disclosure summary="Show prompt" body={() => <p class="first-run-task-prompt">{task.prompt}</p>} />
                 </div>
               )}
             </For>
-            <Disclosure summary="Write my own prompt" marker="chevron">
+            <Disclosure summary="Write my own prompt">
               <TextArea rows={3} label="Your prompt" placeholder="What should the agent do in this repo?" value={props.state.ownPrompt.read()} disabled={props.state.isStarting.read()} onInput={(prompt) => props.state.ownPrompt.update(prompt)} ref={(element) => { promptInput = element; }} />
               <div class="first-run-step-actions">
                 <Button variant="primary" label="Start session" disabled={props.state.isStarting.read()} onClick={startOwnPrompt} />

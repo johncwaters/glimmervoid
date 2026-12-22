@@ -1,12 +1,14 @@
-import { For, Show, createEffect, onSettled } from 'solid-js';
+import { For, Show, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { clock } from '#shared/clock.ts';
-import { DEFAULT_REPLY_TIMEOUT_MS, paintActionStatus, requestFailureText } from '../action-status.ts';
+import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from '../action-status.ts';
 import resumeConversationAction, { resumeConversationFailureText } from '../state/actions/resume-conversation.ts';
 import startSessionAction from '../state/actions/start-session.ts';
 import { requestConversations } from '../state/collections/sessions.ts';
 import { createLineIcon, PLUS_ICON_PATH } from '../svg-dom.ts';
 import { Dialog } from '../ui/Dialog.tsx';
+import { EmptyState } from '../ui/EmptyState.tsx';
+import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { Pressable } from '../ui/Pressable.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
@@ -48,13 +50,7 @@ function ResumeDialog(props: ResumeDialogProps): JSX.Element {
   const display = () => resumeDialogDisplayOf(dialogState.read());
   const isSelected = (optionIndex: number) => isResumeOptionSelected(dialogState.read(), optionIndex);
   const optionElements: HTMLButtonElement[] = [];
-  let statusElement: HTMLParagraphElement | undefined;
   let isMounted = true;
-
-  createEffect(
-    () => display().applyErrorText,
-    (errorText) => { if (statusElement) paintActionStatus(statusElement, 'error', errorText); },
-  );
 
   onSettled(() => {
     requestAnimationFrame(() => optionElements[0]?.focus());
@@ -155,7 +151,7 @@ function ResumeDialog(props: ResumeDialogProps): JSX.Element {
           <div class="resume-section">Earlier in this repo<span class="resume-section-count">{display().earlierCountText}</span></div>
           <fieldset class="resume-list" aria-label="Earlier in this repo">
             <Show when={display().earlierMessage}>
-              {(message) => <div class="resume-empty">{message()}</div>}
+              {(message) => <EmptyState variant="centered" text={message()} />}
             </Show>
             <For each={display().earlierRows}>
               {(row, rowIndex) => option(earlierRowOptionIndex(rowIndex()), 'resume-item', <>
@@ -171,12 +167,7 @@ function ResumeDialog(props: ResumeDialogProps): JSX.Element {
           </fieldset>
         </Show>
       </div>
-      <p
-        ref={(element) => { statusElement = element; }}
-        class={display().applyErrorText ? 'dialog-error text-meta text-state-failed' : 'dialog-error'}
-        role="status"
-        hidden={!display().applyErrorText}
-      />
+      <ErrorLine text={display().applyErrorText} />
     </Dialog>
   );
 }

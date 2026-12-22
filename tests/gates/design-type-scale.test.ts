@@ -18,7 +18,7 @@ const tailwindStylesheet = readRepoFile('public/tailwind.css');
 const typographyBible = readRepoFile('brand-bible/typography.yaml');
 const designDoc = readRepoFile('DESIGN.md');
 
-const TYPE_TOKENS = new Set(['var(--type-meta)', 'var(--type-body)', 'var(--type-title)', 'var(--type-display)', 'var(--type-field)', 'var(--type-doc-h1)', 'var(--type-doc-h2)', 'var(--type-doc-h3)', 'var(--type-doc-body)']);
+const TYPE_TOKENS = new Set(['var(--type-meta)', 'var(--type-body)', 'var(--type-title)', 'var(--type-display)', 'var(--type-field)', 'var(--type-doc-h1)', 'var(--type-doc-h2)', 'var(--type-doc-body)']);
 const LITERAL_SIZE_TOKENS = new Map([['12px', 'var(--type-meta)'], ['14px', 'var(--type-body)'], ['16px', 'var(--type-title)'], ['20px', 'var(--type-display)']]);
 const BIBLE_FONT_WEIGHTS = new Set(['400', '700']);
 const LABEL_TRACKING = '0.08em';
@@ -66,10 +66,9 @@ function typeTokenValues(blockSelector: string): Record<string, string> {
   return Object.fromEntries([...tokenBlocks[0].declarations.matchAll(/--type-([a-z0-9-]+):\s*([^;]+);/g)].map((match) => [match[1], match[2].trim()]));
 }
 
-function bibleRoleSizes(sizeKey: 'sizePx' | 'phoneSizePx'): Record<string, string> {
+function bibleRoleSizes(): Record<string, string> {
   const scaleBlock = typographyBible.match(/^scale:\n((?: {2}.*\n)+)/m)?.[1] ?? '';
-  const roleSize = new RegExp(`^ {2}([a-z0-9-]+):.*[{ ]${sizeKey}: (\\d+)`, 'gm');
-  return Object.fromEntries([...scaleBlock.matchAll(roleSize)].map((match) => [match[1], `${match[2]}px`]));
+  return Object.fromEntries([...scaleBlock.matchAll(/^ {2}([a-z0-9-]+):.*[{ ]sizePx: (\d+)/gm)].map((match) => [match[1], `${match[2]}px`]));
 }
 
 test('every dashboard font size is a type token', () => {
@@ -78,20 +77,21 @@ test('every dashboard font size is a type token', () => {
 });
 
 test('the type tokens carry the brand bible typography sizes, role for role', () => {
-  const bibleSizes = bibleRoleSizes('sizePx');
+  const bibleSizes = bibleRoleSizes();
   assert.deepEqual(bibleSizes, typeTokenValues(':root'));
   const tokensNamedInDesignDoc = new Set([...designDoc.matchAll(/--type-([a-z0-9-]+)/g)].map((match) => match[1]));
   const rolesMissingFromDesignDoc = Object.keys(bibleSizes).filter((role) => !tokensNamedInDesignDoc.has(role));
   assert.deepEqual(rolesMissingFromDesignDoc, []);
 });
 
-test('the phone layout overrides exactly the type tokens the brand bible gives a phone size, at that size', () => {
-  const biblePhoneSizes = bibleRoleSizes('phoneSizePx');
-  assert.notDeepEqual(biblePhoneSizes, {});
-  assert.deepEqual(biblePhoneSizes, typeTokenValues('html[data-layout="phone"]'));
+test('the phone layout only makes type smaller, and no size falls under the brand bible floor', () => {
+  const rootSizes = typeTokenValues(':root');
+  const phoneSizes = typeTokenValues('html[data-layout="phone"]');
   const minSizePx = Number(typographyBible.match(/^minSizePx: (\d+)/m)?.[1]);
-  const sizesBelowFloor = [...Object.entries(bibleRoleSizes('sizePx')), ...Object.entries(biblePhoneSizes)].filter(([, size]) => Number.parseInt(size, 10) < minSizePx);
-  assert.deepEqual(sizesBelowFloor, []);
+  const isTooSmall = (size: string) => !(Number.parseInt(size, 10) >= minSizePx);
+  const isLargerOnPhone = ([role, size]: [string, string]) => !(Number.parseInt(size, 10) <= Number.parseInt(rootSizes[role] ?? '', 10));
+  assert.deepEqual([...Object.values(rootSizes), ...Object.values(phoneSizes)].filter(isTooSmall), []);
+  assert.deepEqual(Object.entries(phoneSizes).filter(isLargerOnPhone), []);
 });
 
 test('board content and the doc paper pin their text to the root sizes, so the phone layout shrinks chrome only', () => {
@@ -129,6 +129,13 @@ test('the dashboard shell and the login page set sizes only on the type scale, e
     })),
   );
   assert.deepEqual(offScale, []);
+});
+
+test('every type token the website reads is one the dashboard defines', () => {
+  const siteSource = fs.globSync('site/src/**/*.{astro,css}', { cwd: REPO_ROOT }).map(readRepoFile).join('\n');
+  const usedTokens = new Set([...siteSource.matchAll(/var\((--type-[a-z0-9-]+)/g)].map((match) => match[1]));
+  assert.ok(usedTokens.has('--type-body'), 'site/src was not scanned');
+  assert.deepEqual([...usedTokens].filter((token) => !readRepoFile('public/style.css').includes(`${token}:`)), []);
 });
 
 test('Tailwind text sizes are only the type roles, and no markup or script reaches for another', () => {

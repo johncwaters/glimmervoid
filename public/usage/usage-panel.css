@@ -5,7 +5,7 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 24px;
   container: usage-panel / inline-size;
 }
 
@@ -14,15 +14,6 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-}
-
-.usage-warning {
-  padding: 10px 12px;
-  border: 1px solid color-mix(in oklab, var(--state-waiting) 55%, transparent);
-  border-radius: var(--radius);
-  background: color-mix(in oklab, var(--state-waiting) 8%, transparent);
-  font-size: var(--type-meta);
-  color: var(--text);
 }
 
 .usage-limits-grid {
@@ -36,7 +27,7 @@
 .usage-limit-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 18px;
+  gap: 16px;
   font-size: var(--type-meta);
   color: var(--text-muted);
 }
@@ -78,7 +69,7 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-  padding: 16px 20px;
+  padding: 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-card);
@@ -100,7 +91,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -142,7 +133,7 @@
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  gap: 20px;
+  gap: 16px;
 }
 
 .usage-limit-window {
@@ -155,7 +146,7 @@
 .usage-limit-window-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 26px;
 }
 
@@ -173,8 +164,6 @@
   aspect-ratio: 420 / 104;
   border: 1px dashed var(--border);
   border-radius: var(--radius);
-  font-size: var(--type-meta);
-  color: var(--text-muted);
 }
 
 .usage-limit-window-label {
@@ -205,7 +194,7 @@
 .usage-counter {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   padding: 6px;
   background: var(--bg-header);
   border: 1px solid var(--border);
@@ -226,7 +215,7 @@
 }
 
 .usage-counter-cell[data-accent] {
-  background: color-mix(in oklab, var(--accent) 14%, var(--bg-surface));
+  background: var(--accent-bg);
   color: var(--accent);
 }
 
@@ -260,7 +249,7 @@
 
 .usage-counter[data-scale="small"] {
   gap: 2px;
-  padding: 3px;
+  padding: 4px;
 }
 
 .usage-counter[data-scale="small"] .usage-counter-cell {
@@ -324,7 +313,7 @@
 }
 
 .usage-table td {
-  padding: 7px 8px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--border-dim);
   color: var(--text);
 }
@@ -374,13 +363,13 @@
 .usage-budgets {
   display: flex;
   flex-wrap: wrap;
-  gap: 20px;
+  gap: 16px;
 }
 
 .usage-budget-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   font-size: var(--type-meta);
   color: var(--text-dim);
 }
@@ -399,7 +388,7 @@
 
 .usage-tape {
   width: min(100%, 520px);
-  padding: 16px 20px 20px;
+  padding: 16px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-top: 1px dashed var(--border-hover);
@@ -408,7 +397,7 @@
 }
 
 .usage-tape-entry + .usage-tape-entry {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .usage-tape-line {

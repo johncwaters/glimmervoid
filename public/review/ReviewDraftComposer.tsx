@@ -1,6 +1,7 @@
 import { createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Button } from '../ui/Button.tsx';
+import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { TextArea } from '../ui/TextInput.tsx';
 import { composerKeyActionOf } from './review-reader-core.ts';
 import type { ReviewDraftAnchor } from './review-reader-core.ts';
@@ -68,7 +69,7 @@ export function ReviewDraftComposer(props: {
       <div class="review-thread-actions">
         <Button variant="secondary" size="small" label="Cancel" onClick={() => props.onCancel()} />
         <Button variant="primary" size="small" label="Send" disabled={sendPhase() === 'sending'} onClick={send} />
-        <span class="review-diff-error">{props.errorText()}</span>
+        <ErrorLine text={props.errorText()} />
       </div>
     </>
   );

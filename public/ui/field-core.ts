@@ -29,7 +29,6 @@ type FieldDescriptor = {
   readonly hintHidden: boolean;
   readonly errorId: string;
   readonly errorText: string;
-  readonly errorHidden: boolean;
   readonly ariaDescribedBy: string;
   readonly ariaInvalid?: 'true';
 };
@@ -38,14 +37,10 @@ export function isLabelableTagName(tagName: string): boolean {
   return LABELABLE_TAG_NAMES.has(tagName.toUpperCase());
 }
 
-function fieldMessageState(text: string): { readonly text: string; readonly hidden: boolean } {
-  return { text, hidden: text === '' };
-}
-
 export function fieldDescriptor(options: FieldCoreOptions): FieldDescriptor {
   const layout = options.layout ?? 'stacked';
-  const hint = fieldMessageState(options.hint ?? '');
-  const error = fieldMessageState(options.error ?? '');
+  const hintText = options.hint ?? '';
+  const errorText = options.error ?? '';
   const labelId = `${options.idPrefix}-label`;
   const hintId = `${options.idPrefix}-hint`;
   const errorId = `${options.idPrefix}-error`;
@@ -66,12 +61,11 @@ export function fieldDescriptor(options: FieldCoreOptions): FieldDescriptor {
     ...(describedIsWrapper ? { wrapperRole: 'group' as const } : {}),
     ...(!options.isTargetLabelable && options.label !== '' ? { ariaLabelledBy: labelId } : {}),
     hintId,
-    hintText: hint.text,
-    hintHidden: hint.hidden,
+    hintText,
+    hintHidden: hintText === '',
     errorId,
-    errorText: error.text,
-    errorHidden: error.hidden,
+    errorText,
     ariaDescribedBy,
-    ...(error.text !== '' ? { ariaInvalid: 'true' as const } : {}),
+    ...(errorText !== '' ? { ariaInvalid: 'true' as const } : {}),
   };
 }

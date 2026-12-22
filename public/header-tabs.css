@@ -10,11 +10,11 @@
   font-weight: 400;
   color: var(--text-dim);
   min-height: 26px;
-  padding: 0 12px 0 10px;
+  padding: 0 12px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   transition: color var(--transition-med), background var(--transition-med), border-color var(--transition-med);
 }
 .header-tab .line-icon { opacity: 0.85; }
@@ -28,8 +28,8 @@
 }
 .header-tab[aria-selected="true"] {
   color: var(--accent);
-  background: color-mix(in oklab, var(--accent) 8%, transparent);
-  border-color: color-mix(in oklab, var(--accent) 42%, var(--border));
+  background: var(--accent-bg);
+  border-color: var(--accent-line);
 }
 .header-tab:focus-visible {
   outline: 2px solid var(--accent);

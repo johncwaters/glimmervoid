@@ -186,7 +186,7 @@ test('remove-session refuses a worktree with uncommitted work its badge has not 
     await waitFor(() => replyTo('dirty') !== undefined, 'dirty removal replied', 10000);
     const dirtyReply = replyTo('dirty');
     assert.equal(typeof dirtyReply?.appliedSeq, 'number');
-    assert.deepEqual({ ...dirtyReply, appliedSeq: 0 }, { type: 'remove-session-result', requestId: 'dirty', ok: false, error: '"Remove Probe" has uncommitted changes or commits not merged into its base branch. Removing it deletes them.', canDiscardWork: true, appliedSeq: 0 });
+    assert.deepEqual({ ...dirtyReply, appliedSeq: 0 }, { type: 'remove-session-result', requestId: 'dirty', ok: false, error: 'This session has uncommitted changes or commits not merged into its base branch. Removing it deletes them.', canDiscardWork: true, appliedSeq: 0 });
     assert.deepEqual(config.projects.map((project) => project.id), ['remove-probe-session']);
 
     fs.rmSync(path.join(worktreeDir, 'unsaved.txt'));
@@ -215,7 +215,7 @@ test('remove-session asks before removing a session waiting for input, then remo
   await waitFor(() => replyTo('unconfirmed') !== undefined, 'unconfirmed removal replied');
   const unconfirmedReply = replyTo('unconfirmed');
   assert.equal(typeof unconfirmedReply?.appliedSeq, 'number');
-  assert.deepEqual({ ...unconfirmedReply, appliedSeq: 0 }, { type: 'remove-session-result', requestId: 'unconfirmed', ok: false, error: '"waiting-session" is waiting for your input. Removing it stops the agent mid-task.', canDiscardWork: true, appliedSeq: 0 });
+  assert.deepEqual({ ...unconfirmedReply, appliedSeq: 0 }, { type: 'remove-session-result', requestId: 'unconfirmed', ok: false, error: 'This session is waiting for your input. Removing it stops the agent mid-task.', canDiscardWork: true, appliedSeq: 0 });
   assert.deepEqual(config.projects.map((project) => project.id), ['waiting-session']);
 
   control.send({ type: 'remove-session', id: 'waiting-session', requestId: 'confirmed', discardWork: true });

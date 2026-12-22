@@ -9,9 +9,6 @@
 
   .ui-disclosure-marker {
     flex: none;
-  }
-
-  .ui-disclosure[data-marker="chevron"] > .ui-disclosure-summary > .ui-disclosure-marker {
     width: 6px;
   }
 
@@ -37,21 +34,15 @@
   }
 
   .ui-disclosure-marker {
-    color: var(--text-muted);
-  }
-
-  .ui-disclosure[data-marker="plus"] > .ui-disclosure-summary > .ui-disclosure-marker::before { content: "+"; }
-  .ui-disclosure[data-marker="plus"][open] > .ui-disclosure-summary > .ui-disclosure-marker::before { content: "-"; }
-
-  .ui-disclosure[data-marker="chevron"] > .ui-disclosure-summary > .ui-disclosure-marker {
     height: 6px;
     border-right: 1.5px solid currentColor;
     border-bottom: 1.5px solid currentColor;
     transform: rotate(-45deg);
+    color: var(--text-muted);
     transition: transform var(--transition-fast);
   }
 
-  .ui-disclosure[data-marker="chevron"][open] > .ui-disclosure-summary > .ui-disclosure-marker { transform: rotate(45deg); }
+  .ui-disclosure[open] > .ui-disclosure-summary > .ui-disclosure-marker { transform: rotate(45deg); }
 
   @media (hover: hover) {
     .ui-disclosure-summary:hover,

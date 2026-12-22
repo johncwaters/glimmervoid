@@ -4,6 +4,7 @@ import { pullRequestKeyFromReference } from '#shared/contracts/control-messages.
 import { SessionPrChips } from '../github/SessionPrChips.tsx';
 import linkSessionPrAction from '../state/actions/link-session-pr.ts';
 import { Dialog } from '../ui/Dialog.tsx';
+import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { TextInput } from '../ui/TextInput.tsx';
@@ -41,7 +42,7 @@ function LinkPullRequestDialog(props: LinkPullRequestOptions & { onClose: () => 
   };
 
   return (
-    <Dialog title="Pull requests" cancelLabel="Done" confirmLabel="Link" closeOnConfirm={false} defaultAction="autofocus" onConfirm={submitLink} onClose={() => props.onClose()}>
+    <Dialog title="Pull requests" cancelLabel="Close" confirmLabel="Link" closeOnConfirm={false} defaultAction="autofocus" onConfirm={submitLink} onClose={() => props.onClose()}>
       <SessionPrChips sessionId={props.sessionId} />
       <p class="dialog-message">Link one by pasting a GitHub pull request URL or owner/repo#number.</p>
       <TextInput
@@ -51,7 +52,7 @@ function LinkPullRequestDialog(props: LinkPullRequestOptions & { onClose: () => 
         onInput={(value) => { typedReference = value; }}
         onKeyDown={submitOnEnter}
       />
-      <div class="dialog-error" role="alert">{errorText.read()}</div>
+      <ErrorLine text={errorText.read()} />
     </Dialog>
   );
 }

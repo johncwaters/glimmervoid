@@ -26,9 +26,10 @@ import packLaunchAction from '../state/actions/pack-launch.ts';
 import { packsSnapshot, watchPacksCollection } from '../state/collections/packs.ts';
 import { hasPendingLaunch, watchPendingLaunches } from '../state/collections/sessions.ts';
 import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
-import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
+import { ActionStatusLine, ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Combobox } from '../ui/Combobox.tsx';
+import { Message } from '../ui/Message.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { Pressable } from '../ui/Pressable.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
@@ -622,23 +623,13 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
         </div>
       </div>
       <Show when={pickerState.read().agentWarning}>
-        {(warning) => (
-          <p class="dialog-hint dialog-hint-warning" role="status" id={warning().id ?? undefined}>
-            {warning().text}
-          </p>
-        )}
+        {(warning) => <Message tone="warning" text={warning().text} id={warning().id ?? undefined} />}
       </Show>
       <Show when={pickerState.read().settingsWarning}>
-        {(warning) => (
-          <p class="dialog-hint dialog-hint-warning" role="status">
-            {warning()}
-          </p>
-        )}
+        {(warning) => <Message tone="warning" text={warning()} />}
       </Show>
       <div class="add-session-message">
-        <div class="dialog-error" id="add-session-error">
-          {pickerState.read().errorText}
-        </div>
+        <ErrorLine id="add-session-error" text={pickerState.read().errorText} />
         <p class="dialog-hint" id="add-session-sign-in" role="status" hidden={display().signInHintHidden}>
           {display().signInHintText}
         </p>

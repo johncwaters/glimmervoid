@@ -4,6 +4,7 @@ import type { GithubConnection } from '#shared/contracts/watcher-link.ts';
 import { refreshWhileShown } from '../host-ready/host-ready-changes.ts';
 import { GithubConnect } from '../secrets/GithubConnect.tsx';
 import { Button } from '../ui/Button.tsx';
+import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { Field } from '../ui/Field.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
 import { mountIsland } from '../ui/island.ts';
@@ -98,7 +99,7 @@ function FolderRow(props: { state: RepoRootsAdderState }): JSX.Element {
   return (
     <div class="repo-roots-adder-folder">
       <Field label="Open a folder" labelTarget={folderInput()}>{row}</Field>
-      <p class="repo-roots-adder-error" role="alert">{props.state.folderErrorLine.read()}</p>
+      <ErrorLine text={props.state.folderErrorLine.read()} />
     </div>
   );
 }
@@ -155,7 +156,7 @@ function RepoRootsAdder(props: { state: RepoRootsAdderState }): JSX.Element {
         </div>
         <CloneUrlRow state={props.state} />
       </div>
-      <p class="repo-roots-adder-error" role="alert">{props.state.errorLine.read()}</p>
+      <ErrorLine text={props.state.errorLine.read()} />
     </>
   );
 }

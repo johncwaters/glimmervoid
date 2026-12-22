@@ -102,7 +102,7 @@ async function runConfirmDialogChecks(page: Page): Promise<ConfirmDialogCheckRes
       const probe = (window as ProbeWindow).__glimmervoidConfirmProbe;
       if (!probe) return;
       modal.openConfirmDialog({
-        title: 'Restart Server',
+        title: 'Restart server',
         message: 'Restart the server?',
         onConfirm: () => { probe.confirmCount += 1; },
       });
@@ -118,7 +118,7 @@ async function runConfirmDialogChecks(page: Page): Promise<ConfirmDialogCheckRes
       if (!modal.isModalOpen()) return 'isModalOpen() returned false while native dialog is open';
       const titleId = el.getAttribute('aria-labelledby');
       const titleEl = titleId ? document.getElementById(titleId) : null;
-      if (titleEl?.textContent !== 'Restart Server') return `unexpected aria-labelledby title: ${titleEl?.textContent}`;
+      if (titleEl?.textContent !== 'Restart server') return `unexpected aria-labelledby title: ${titleEl?.textContent}`;
       if (el.querySelector('.dialog-message')?.textContent !== 'Restart the server?') return 'unexpected dialog message';
       const buttons = [...el.querySelectorAll<HTMLButtonElement>('.dialog-actions button')];
       if (buttons.length !== 2) return `expected 2 action buttons, got ${buttons.length}`;

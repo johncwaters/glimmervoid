@@ -110,17 +110,6 @@ html[data-layout="phone"] dialog.dialog {
   color: var(--text-muted);
 }
 
-.dialog-error {
-  font-family: var(--font-mono);
-  font-size: var(--type-meta);
-  color: var(--state-failed);
-  overflow-wrap: anywhere;
-}
-
-.dialog-error:empty {
-  display: none;
-}
-
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
@@ -185,14 +174,14 @@ html[data-layout="phone"] dialog.dialog {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
   align-content: start;
-  column-gap: 10px;
+  column-gap: 8px;
   row-gap: 4px;
   padding: 12px;
 }
 
 .resume-tile > svg {
   grid-row: 1 / 3;
-  margin-top: 1px;
+  margin-top: 2px;
   color: var(--text-muted);
 }
 
@@ -251,7 +240,7 @@ html[data-layout="phone"] dialog.dialog {
   row-gap: 2px;
   flex: none;
   height: 46px;
-  padding: 6px 10px;
+  padding: 6px 12px;
   border-color: transparent;
 }
 
@@ -310,7 +299,7 @@ html[data-layout="phone"] dialog.dialog {
 .resume-tile[aria-selected="true"],
 .resume-item[aria-selected="true"] {
   border-color: var(--accent);
-  background: color-mix(in oklab, var(--accent) 10%, transparent);
+  background: var(--accent-bg);
 }
 
 .resume-tile[aria-selected="true"] {
@@ -319,21 +308,6 @@ html[data-layout="phone"] dialog.dialog {
 
 .resume-tile[aria-selected="true"] > svg {
   color: var(--accent);
-}
-
-.resume-empty {
-  display: grid;
-  place-items: center;
-  height: 100%;
-  padding: 12px;
-  border: 1px dashed var(--border-dim);
-  border-radius: var(--radius);
-  text-align: center;
-  overflow-wrap: anywhere;
-  font-family: var(--font-mono);
-  font-size: var(--type-meta);
-  line-height: 1.6;
-  color: var(--text-dim);
 }
 
 .resume-key-hint {
@@ -383,41 +357,6 @@ html[data-layout="phone"] .resume-key-hint {
   color: var(--bg-card);
   background: var(--state-complete);
   pointer-events: none;
-}
-
-.menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 14px;
-  border: none;
-  background: transparent;
-  font-family: var(--font-mono);
-  font-size: var(--type-meta);
-  font-weight: 700;
-  color: var(--text);
-  cursor: pointer;
-  text-align: left;
-  transition: background var(--transition-fast), color var(--transition-fast);
-}
-
-@media (hover: hover) {
-  .menu-item:hover {
-    background: color-mix(in srgb, var(--text) 6%, transparent);
-    color: var(--text-head);
-  }
-}
-
-.menu-divider {
-  height: 1px;
-  margin: 4px 8px;
-  background: var(--border);
-}
-
-.menu-item[hidden],
-.menu-divider[hidden] {
-  display: none;
 }
 
 .dialog-report {
@@ -537,7 +476,7 @@ html[data-layout="phone"] .resume-key-hint {
 .shortcut-rows > .shortcut-label,
 .shortcut-rows > .shortcut-keys {
   margin: 0;
-  padding: 7px 0;
+  padding: 8px 0;
   border-top: 1px solid var(--border-dim);
 }
 
@@ -553,8 +492,8 @@ html[data-layout="phone"] .resume-key-hint {
 
 .status-legend {
   display: grid;
-  gap: 10px;
-  margin-top: 28px;
+  gap: 8px;
+  margin-top: 24px;
   font-family: var(--font-mono);
 }
 
@@ -568,7 +507,7 @@ html[data-layout="phone"] .resume-key-hint {
   display: grid;
   grid-template-columns: var(--about-key-column) 1fr;
   align-items: baseline;
-  column-gap: 14px;
+  column-gap: 12px;
   font-size: var(--type-meta);
 }
 
@@ -609,7 +548,7 @@ html[data-layout="phone"] .resume-key-hint {
   color: var(--text-head);
   font-family: var(--font-mono);
   font-size: inherit;
-  padding: 1px 4px;
+  padding: 0 4px;
   outline: none;
   width: 12em;
 }

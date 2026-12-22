@@ -5,8 +5,7 @@ import { REPO_SLUG } from '#shared/repo.ts';
 import type { SettingsSection, SettingsSetting } from '#shared/settings/registry.ts';
 import { isExperimentalSection, SETTINGS_REGISTRY } from '#shared/settings/registry.ts';
 import { MACHINE_HOME } from '#shared/settings/machine-sections.ts';
-import { FEATURE_SURFACE_RULES, OPTIONAL_FEATURE_SURFACES } from '../feature-surfaces-core.ts';
-import type { FeatureSurfaceRule } from '../feature-surfaces-core.ts';
+import { OPTIONAL_FEATURE_SURFACES } from '../feature-surfaces-core.ts';
 import { renderFlyingAnimalsGallery } from '../flying-animals-gallery.ts';
 import { GESTURE_GUIDE } from '../gestures/gesture-bar-core.ts';
 import { HostReadyRows } from '../host-ready/HostReadyRows.tsx';
@@ -20,18 +19,17 @@ import { shortcutGroupsFor } from '../shortcuts-core.ts';
 import { StatusLegend } from '../StatusLegend.tsx';
 import { Disclosure } from '../ui/Disclosure.tsx';
 import { KeyChord, Keycap } from '../ui/Keycap.tsx';
+import { Message } from '../ui/Message.tsx';
 import { PageHeader } from '../ui/PageHeader.tsx';
-import { Pressable } from '../ui/Pressable.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { Tag } from '../ui/Tag.tsx';
 import { HooksPage } from './HooksPage.tsx';
 import { SettingsFileOnlyDetails } from './SettingsSearchResults.tsx';
 import { SettingsRowArticle } from './SettingsRow.tsx';
 import { ExperimentalTag } from './SettingsRowHeading.tsx';
-import { settingsFeatureTabViews } from './settings-panel-bridge.ts';
 import { aboutVersionTextOf, featureListRowsOf, pageKindOf, visibleSettingsSplitOf } from './settings-panel-core.ts';
 import type { SettingsPanelState } from './settings-panel-core.ts';
-import { setFileOnlyOpen, toggleAdvancedSettings, toggleAnimalGallery } from './settings-panel-navigation.ts';
+import { setAdvancedExpanded, setAnimalGalleryExpanded, setFileOnlyOpen } from './settings-panel-navigation.ts';
 import {
   ABOUT_PAGE_ID,
   FEATURES_PAGE_ID,
@@ -44,7 +42,6 @@ import {
   replaceSettingsHash,
   settingById,
   settingsPayload,
-  storedValue,
   storedValues,
   viewMap,
   websiteUrl,
@@ -79,10 +76,6 @@ function GithubPage(): JSX.Element {
   );
 }
 
-function featureTabLabel(rule: FeatureSurfaceRule): string | undefined {
-  return settingsFeatureTabViews().find((view) => view.gate !== undefined && 'fromSettings' in view.gate && view.gate.fromSettings === rule)?.label;
-}
-
 function ExternalLink(props: { label: string; href: string }): JSX.Element {
   return <a class="settings-about-link" href={props.href} target="_blank" rel="noopener">{props.label}</a>;
 }
@@ -101,22 +94,17 @@ function SettingsAbout(): JSX.Element {
 }
 
 function SettingsFeatureList(): JSX.Element {
-  const surfaces = featureListRowsOf(OPTIONAL_FEATURE_SURFACES, viewMap, settingById, storedValue, FEATURE_SURFACE_RULES, featureTabLabel);
   return (
-    <ul class="settings-view-stack settings-features">
-      <For each={surfaces}>
+    <div class="settings-view-stack">
+      <For each={featureListRowsOf(OPTIONAL_FEATURE_SURFACES, viewMap, settingById)}>
         {(surface) => (
-          <li class="settings-feature">
-            <div class="settings-feature-head">
-              <span class="settings-feature-name">{surface.tabLabel}</span>
-              <Tag text={surface.stateText} tone="neutral" />
-            </div>
-            <p class="settings-view-section-description">{surface.description}</p>
-            {createSettingsLink(surface.sectionId, surface.settingId, surface.settingTitle)}
-          </li>
+          <SettingsRowArticle
+            setting={surface.setting}
+            link={() => createSettingsLink(surface.sectionId, surface.settingId, `${surface.sectionTitle} settings`)}
+          />
         )}
       </For>
-    </ul>
+    </div>
   );
 }
 
@@ -185,27 +173,22 @@ function GestureGuideGroups(): JSX.Element {
 }
 
 function SettingsAnimalGallery(props: { panelState: PanelStateAccessor }): JSX.Element {
-  let gallery: HTMLElement | null = null;
-  const shownGallery = createMemo(() => {
-    if (props.panelState().isAnimalGalleryExpanded) gallery ??= renderFlyingAnimalsGallery();
-    return gallery;
-  });
   return (
-    <div class="settings-view-advanced settings-view-animal-gallery">
-      <Pressable class="dialog-advanced-toggle" text="Animal gallery" aria-controls="settings-view-animal-gallery-panel" aria-expanded={props.panelState().isAnimalGalleryExpanded ? 'true' : 'false'} onClick={toggleAnimalGallery} />
-      <div class="dialog-advanced-panel settings-view-advanced-panel" id="settings-view-animal-gallery-panel" hidden={!props.panelState().isAnimalGalleryExpanded}>{shownGallery()}</div>
-    </div>
+    <Disclosure
+      class="settings-view-animal-gallery"
+      summary="Animal gallery"
+      open={props.panelState().isAnimalGalleryExpanded}
+      onToggle={setAnimalGalleryExpanded}
+      body={renderFlyingAnimalsGallery}
+    />
   );
 }
 
 function SettingsAdvanced(props: { settings: SettingsSetting[]; panelState: PanelStateAccessor }): JSX.Element {
   return (
-    <div class="settings-view-advanced">
-      <Pressable class="dialog-advanced-toggle settings-view-advanced-toggle" text="Advanced" aria-expanded={props.panelState().isAdvancedExpanded ? 'true' : 'false'} aria-controls="settings-view-advanced-panel" onClick={toggleAdvancedSettings} />
-      <div class="dialog-advanced-panel settings-view-advanced-panel" id="settings-view-advanced-panel" hidden={!props.panelState().isAdvancedExpanded}>
-        <For each={props.settings}>{(setting) => <SettingsRowArticle setting={setting} />}</For>
-      </div>
-    </div>
+    <Disclosure class="settings-view-advanced" summary="Advanced" open={props.panelState().isAdvancedExpanded} onToggle={setAdvancedExpanded}>
+      <For each={props.settings}>{(setting) => <SettingsRowArticle setting={setting} />}</For>
+    </Disclosure>
   );
 }
 
@@ -267,7 +250,7 @@ function SettingsPageHeader(props: { page: SettingsSection }): JSX.Element {
         actions={<Tag text={SCOPE_LABELS[pageScopeOf(props.page)]} tone="neutral" />}
       />
       <Show when={isExperimental}>
-        <p class="settings-view-warning settings-view-experimental-caution">Experimental: this may change or break between releases.</p>
+        <Message tone="warning" text="Experimental: this may change or break between releases." />
       </Show>
     </>
   );
