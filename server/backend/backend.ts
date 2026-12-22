@@ -368,7 +368,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   };
   const sessionDocs = createSessionDocsWiring({ broadcastControl: broadcastControlFromWebSockets });
   const dashboardOrigin = () => webSockets.dashboardOrigin() ?? `http://localhost:${boundDashboardPort()}`;
-  const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null, ingestFile: (sourcePath, sessionId) => whiteboards.assets.ingestFile(sourcePath, sessionId), memberPathsOf: (assetId) => whiteboards.assets.memberPathsOf(assetId), onShownPortsChanged: previewUpgrades.closeUnshown, logger: console, previewBasePathOf: (sessionId, port) => previewBasePath(frameSecret, { sessionId, port }), probePreview, dashboardOrigin });
+  const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null, findSession: getSessionAny, glimmervoidPorts: () => [boundDashboardPort(), remoteListenerPort(), getHookPort()].filter((portNumber): portNumber is number => typeof portNumber === 'number' && portNumber > 0), ingestFile: (sourcePath, sessionId) => whiteboards.assets.ingestFile(sourcePath, sessionId), memberPathsOf: (assetId) => whiteboards.assets.memberPathsOf(assetId), onShownPortsChanged: previewUpgrades.closeUnshown, logger: console, previewBasePathOf: (sessionId, port) => previewBasePath(frameSecret, { sessionId, port }), probePreview, dashboardOrigin });
   const whiteboards = createWhiteboardWiring({
     boardsRoot: glimmervoidStatePath(WHITEBOARDS_FOLDER_NAME),
     displayAssetIds: () => sessionDisplays.assetIds(),

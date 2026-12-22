@@ -148,7 +148,7 @@ const PageHeight = z.number().int().min(DISPLAY_LIMITS.pageHeightMin).max(DISPLA
 const DisplayPageRequest = z.strictObject({
   type: z.literal('page'),
   path: z.string().min(1).max(DISPLAY_LIMITS.pathChars).optional().describe('An HTML file, with the files it names by relative path'),
-  port: PreviewPort.optional().describe('Instead of path: the local port an app answers on'),
+  port: PreviewPort.optional().describe("Instead of path: the local port an app answers on; omit both to auto-detect this session's dev server"),
   height: PageHeight.optional().describe('Pixels; left out, a file fits its content'),
   alt: DisplayLabel,
 });
@@ -236,7 +236,7 @@ function diffProblems(elementId: string, patch: string): string[] {
 function elementShapeProblems(elementId: string, element: AnyDisplayElement): string[] {
   if (element.type === 'flow') return flowProblems(elementId, element);
   if (element.type === 'diff') return diffProblems(elementId, element.patch);
-  if (element.type === 'page' && !('source' in element) && (element.path === undefined) === (element.port === undefined)) return [`page ${elementId} needs either a path to an HTML file or a port, not both`];
+  if (element.type === 'page' && !('source' in element) && element.path !== undefined && element.port !== undefined) return [`page ${elementId} cannot take both path and port`];
   if (element.type === 'code') {
     const lineCount = element.code.split('\n').length;
     if (lineCount > DISPLAY_LIMITS.codeLines) return [`code ${elementId} has ${lineCount} lines; show at most ${DISPLAY_LIMITS.codeLines}, the lines that matter`];
