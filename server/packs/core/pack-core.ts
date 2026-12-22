@@ -1,7 +1,7 @@
 import path from 'node:path';
 import type { PackRow, PackSourceRow, PacksStatus, PackThemeSwatch } from '../../../shared/contracts/control/pack-messages.ts';
 import type { ThemePalette } from '../../../shared/contracts/theme-palette.ts';
-import { PACK_SECTION_NAMES, WORKER_RESULT_FILENAME, isAutomaticLauncher, packSkillNameOf } from '../../../shared/contracts/pack.ts';
+import { PACK_SECTION_NAMES, WORKER_RESULT_FILENAME, packSkillNameOf } from '../../../shared/contracts/pack.ts';
 import { UNTRUSTED_PREAMBLE } from '../../../shared/contracts/untrusted-payload.ts';
 import { settingReachesCommand } from '../../../shared/contracts/pack-bridge.ts';
 import { packKindLabels } from '../../../shared/pack-approval.ts';
@@ -95,23 +95,6 @@ function packSessionSettings(pack: PackOnDisk): PackSessions | null {
 }
 
 export type LauncherProjectResolution = { ok: true; path: string } | { ok: false; reason: string };
-
-export function approvedPackLaunchers(packs: readonly PackOnDisk[], resolveProject: (project: string) => LauncherProjectResolution): PacksStatus['launchers'] {
-  return packs.flatMap((pack) => packLaunchers(pack).filter((launcher) => !isAutomaticLauncher(launcher)).map((launcher) => {
-    const resolution = resolveProject(launcher.project);
-    return {
-      pack: pack.header.name, id: launcher.id, label: launcher.label, agent: launcher.agent, model: launcher.model ?? null, effort: launcher.effort ?? null,
-      project: launcher.project, disabledReason: resolution.ok ? null : resolution.reason,
-    };
-  }));
-}
-
-export function unmatchedScheduleWarnings(packs: readonly PackOnDisk[], resolveProject: (project: string) => LauncherProjectResolution): string[] {
-  return packs.flatMap((pack) => packLaunchers(pack).filter(isAutomaticLauncher).flatMap((launcher) => {
-    const resolution = resolveProject(launcher.project);
-    return resolution.ok ? [] : [`${launcher.label} in pack ${pack.header.name} cannot run ${launcher.startsOnJob === undefined ? 'on its schedule' : `on job ${launcher.startsOnJob}`}: ${resolution.reason}`];
-  }));
-}
 
 export function approvedLauncher(packs: readonly PackOnDisk[], packName: string, launcherId: string): { launcher: PackLauncher; sessions: PackSessions | null } | null {
   const pack = packs.find((candidate) => candidate.header.name === packName);

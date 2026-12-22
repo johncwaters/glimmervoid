@@ -107,7 +107,7 @@ async function verifyDetailKeepsInputAcrossPacksChange(page: Page): Promise<Pack
         themes: [],
         panels: [],
         launchers: [],
-        providers: [],
+        automations: [], providers: [],
         warnings: [],
       });
 
@@ -269,7 +269,7 @@ async function verifyCatalogKeepsInputAcrossPacksChange(page: Page): Promise<Pac
         themes: [],
         panels: [],
         launchers: [],
-        providers: [],
+        automations: [], providers: [],
         warnings: [],
       });
 
@@ -389,7 +389,7 @@ async function verifyPanelNoticeKeepsFrame(page: Page): Promise<PacksCheckResult
           { viewId: `pack:${probePackName}/icon`, id: 'icon', pack: probePackName, label: `${probeLabel} icon`, entryUrl, iconUrl: probeIconUrl, reads: [], acts: [], isAttentionRaised: false },
         ],
         launchers: [],
-        providers: [],
+        automations: [], providers: [],
         warnings: [],
       });
 
@@ -539,7 +539,7 @@ async function showOpenProbePanel(page: Page): Promise<PacksStatus | null> {
     const originalStatus = currentStatus ? (JSON.parse(JSON.stringify(currentStatus)) as PacksStatus) : null;
     const viewId = `pack:${packName}/main`;
     ingestControlMessage({
-      type: 'packs-status', seq: currentSeq() + 1, packs: [], sources: [], themes: [], launchers: [], providers: [], warnings: [],
+      type: 'packs-status', seq: currentSeq() + 1, packs: [], sources: [], themes: [], launchers: [], automations: [], providers: [], warnings: [],
       panels: [{ viewId, id: 'main', pack: packName, label: 'Open probe', entryUrl, iconUrl: null, reads: ['sessions'], acts: [], isAttentionRaised: false }],
     } as ServerMessage);
     return originalStatus;
@@ -764,7 +764,7 @@ async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {
           themes: [],
           panels: [],
           launchers: [],
-          providers: [],
+          automations: [], providers: [],
           warnings: [],
         };
 

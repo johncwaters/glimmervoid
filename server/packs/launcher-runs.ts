@@ -1,7 +1,10 @@
 import { PackLauncherRuns } from '../../shared/contracts/pack.ts';
 import type { SeenLauncherEvents } from '../../shared/contracts/pack.ts';
+import type { PackLauncherLastRun } from '../../shared/contracts/pack-launch.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { loadJsonStateFile, loadedJsonValue, writeTextAtomic } from '../json-file.ts';
+
+const LAST_RUN_NOTE_MAX_CHARS = 300;
 
 function addMissing<Value>(target: Map<string, Value>, loaded: Readonly<Record<string, Value>>): void {
   for (const [key, value] of Object.entries(loaded)) {
@@ -9,16 +12,22 @@ function addMissing<Value>(target: Map<string, Value>, loaded: Readonly<Record<s
   }
 }
 
-export function createLauncherRuns({ runsPath, isSessionLive, scheduledFireKeys, eventLauncherKeys, log }: {
+interface LauncherRunsDeps {
   runsPath: string | null;
   isSessionLive: (sessionId: string) => boolean;
   scheduledFireKeys: () => ReadonlySet<string>;
   eventLauncherKeys: () => ReadonlySet<string>;
+  automaticRunKeys: () => ReadonlySet<string>;
+  now: () => number;
+  onLastRun: () => void;
   log: { warn: (message: string) => void };
-}) {
+}
+
+export function createLauncherRuns({ runsPath, isSessionLive, scheduledFireKeys, eventLauncherKeys, automaticRunKeys, now, onLastRun, log }: LauncherRunsDeps) {
   const sessionIdByRunKey = new Map<string, string>();
   const lastFiredAtByFireKey = new Map<string, number>();
   const seenEventsByKey = new Map<string, SeenLauncherEvents>();
+  const lastRunByRunKey = new Map<string, PackLauncherLastRun>();
   let runsLoad: Promise<boolean> | null = null;
   let runWrites: Promise<void> = Promise.resolve();
 
@@ -33,6 +42,7 @@ export function createLauncherRuns({ runsPath, isSessionLive, scheduledFireKeys,
     addMissing(sessionIdByRunKey, loaded?.sessionIdByRun ?? {});
     addMissing(lastFiredAtByFireKey, loaded?.lastFiredAtByRun ?? {});
     addMissing(seenEventsByKey, loaded?.seenEventsByRun ?? {});
+    addMissing(lastRunByRunKey, loaded?.lastRunByRun ?? {});
     return true;
   }
 
@@ -44,10 +54,12 @@ export function createLauncherRuns({ runsPath, isSessionLive, scheduledFireKeys,
   function savedRuns(startedRunKey: string | null): PackLauncherRuns {
     const fireKeys = scheduledFireKeys();
     const launcherKeys = eventLauncherKeys();
+    const runKeys = automaticRunKeys();
     return {
       sessionIdByRun: Object.fromEntries([...sessionIdByRunKey].filter(([runKey, sessionId]) => runKey === startedRunKey || isSessionLive(sessionId))),
       lastFiredAtByRun: Object.fromEntries([...lastFiredAtByFireKey].filter(([fireKey]) => fireKeys.has(fireKey))),
       seenEventsByRun: Object.fromEntries([...seenEventsByKey].filter(([launcherKey]) => launcherKeys.has(launcherKey))),
+      lastRunByRun: Object.fromEntries([...lastRunByRunKey].filter(([runKey]) => runKeys.has(runKey))),
     };
   }
 
@@ -64,7 +76,13 @@ export function createLauncherRuns({ runsPath, isSessionLive, scheduledFireKeys,
     return write;
   }
 
-  return { load, save, settled: () => runWrites, sessionIdByRunKey, lastFiredAtByFireKey, seenEventsByKey };
+  async function noteLastRun(runKey: string, { isOk, note }: Pick<PackLauncherLastRun, 'isOk' | 'note'>): Promise<void> {
+    lastRunByRunKey.set(runKey, { atMs: now(), isOk, note: note.slice(0, LAST_RUN_NOTE_MAX_CHARS) });
+    onLastRun();
+    await save(runKey);
+  }
+
+  return { load, save, noteLastRun, lastRunByRunKey, settled: () => runWrites, sessionIdByRunKey, lastFiredAtByFireKey, seenEventsByKey };
 }
 
 export type LauncherRuns = ReturnType<typeof createLauncherRuns>;

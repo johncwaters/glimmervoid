@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { ThemePalette } from './theme-palette.ts';
 import { AgentCliDeclarations } from './agent-cli.ts';
 import type { AgentCliDeclaration } from './agent-cli.ts';
-import { LaunchAgent, LaunchEffort, LaunchModel, LaunchPrompt, LauncherLabel, LauncherProject } from './pack-launch.ts';
+import { LaunchAgent, LaunchEffort, LaunchModel, LaunchPrompt, LauncherLabel, LauncherProject, PackLauncherLastRun } from './pack-launch.ts';
 import { PACK_ID_PATTERN, PackBridgeTopic, PackName, PackPanelAct, PackSettingValue, PackSourceSlug, SESSIONS_ACT_GRANT_TEXT, ENGINE_ACT_GRANT_TEXT } from './pack-bridge.ts';
 import { REVIEW_ACTIONS_GRANT_TEXT } from './reviews.ts';
 import { SKILL_NAME_PATTERN } from '../skill-frontmatter-core.ts';
@@ -176,6 +176,7 @@ export const PackLauncherRuns = z.strictObject({
   sessionIdByRun: z.record(z.string().min(1), z.string().min(1)).default({}),
   lastFiredAtByRun: z.record(z.string().min(1), z.number().int().nonnegative()).default({}),
   seenEventsByRun: z.record(z.string().min(1), SeenLauncherEvents).default({}),
+  lastRunByRun: z.record(z.string().min(1), PackLauncherLastRun).default({}),
 });
 export type PackLauncherRuns = z.infer<typeof PackLauncherRuns>;
 

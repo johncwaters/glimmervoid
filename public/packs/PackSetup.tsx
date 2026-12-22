@@ -45,6 +45,7 @@ export function PackSetup(props: PackSetupProps): JSX.Element {
                 <div>
                   <p class="pack-page-row-title">{launcher().label}</p>
                   <p class="pack-page-row-detail">{launcher().disabledReason ?? launcher().detail}</p>
+                  <Show when={launcher().lastRun}>{(lastRun) => <p class={lastRun().isOk ? 'pack-page-row-detail' : 'pack-page-problem'}>{lastRun().text}</p>}</Show>
                 </div>
                 <Button variant="secondary" size="small" label="Start" ariaLabel={`Start ${launcher().label}`} action="pack-launch" disabled={props.isBusy || launcher().disabledReason !== null} onClick={() => props.onLaunch(launcher().launcherId)} />
               </li>

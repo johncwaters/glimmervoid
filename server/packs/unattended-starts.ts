@@ -3,6 +3,7 @@ import { errorMessage } from '../../shared/text.ts';
 import type { FinishedRuns } from '../control/finished-run.ts';
 import { DEFAULT_WAKE_LIMITS } from '../core/wake-core.ts';
 import { decideScheduledFire, launcherAddSession } from './core/launcher-core.ts';
+import { launcherRunKeyOf } from './core/launcher-status-core.ts';
 import type { LauncherProjectResolution } from './core/pack-core.ts';
 import type { LauncherStart } from './launcher-events.ts';
 import type { LauncherRuns } from './launcher-runs.ts';
@@ -42,10 +43,6 @@ function refused(reason: string): LauncherStart & { ok: false } {
   return { ok: false, reason, isWaiting: false };
 }
 
-function runKeyOf({ pack, launcher }: UnattendedRun): string {
-  return JSON.stringify([pack, launcher.id]);
-}
-
 function skipReasonOf(decision: Exclude<ReturnType<typeof decideScheduledFire>, 'start'>, resolution: LauncherProjectResolution, lateByMs: number, maxScheduledSessions: number): string {
   switch (decision) {
     case 'skip-missed': return `it came due ${Math.round(lateByMs / 60000)} minutes late, as after the host slept, so it is skipped as missed`;
@@ -60,7 +57,7 @@ async function prepareRun(run: UnattendedRun, finishedRuns: FinishedRuns, deps: 
   const holdReason = await deps.budgetHoldReason();
   if (holdReason !== null) return refused(holdReason);
   const liveSessionIds = [...deps.runs.sessionIdByRunKey.values()].filter(deps.isSessionLive);
-  const previousSessionId = liveSessionIds.find((sessionId) => sessionId === deps.runs.sessionIdByRunKey.get(runKeyOf(run))) ?? null;
+  const previousSessionId = liveSessionIds.find((sessionId) => sessionId === deps.runs.sessionIdByRunKey.get(launcherRunKeyOf(pack, launcher.id))) ?? null;
   const maxScheduledSessions = deps.maxScheduledSessions();
   const decision = decideScheduledFire({
     lateByMs, missedGraceMs: DEFAULT_WAKE_LIMITS.missedGraceMs, isCatchUp: launcher.catchUp === true, isProjectResolved: resolution.ok,
@@ -86,12 +83,16 @@ async function startRun(run: UnattendedRun, { startSession, finishedRuns }: Atta
   if (run.saveBeforeStart && !await run.saveBeforeStart()) return refused('its events could not be saved, so a restart would start it again');
   const started = await startSession(request);
   if (!started.ok) return refused(`it did not start: ${started.error}`);
-  const runKey = runKeyOf(run);
+  const runKey = launcherRunKeyOf(run.pack, run.launcher.id);
   deps.runs.sessionIdByRunKey.set(runKey, started.sessionId);
   await deps.runs.save(runKey);
   const keptOpen = previousSessionId === null ? null : await finishedRuns.close(previousSessionId);
   if (keptOpen !== null) deps.log.warn(`[packs] ${run.launcher.label} in pack ${run.pack} started a new session and left the last one open: ${keptOpen.reason}`);
   return { ok: true };
+}
+
+function lastRunOf(started: LauncherStart): { isOk: boolean; note: string } {
+  return started.ok ? { isOk: true, note: 'started a session' } : { isOk: started.isWaiting, note: `skipped, ${started.reason}` };
 }
 
 export function createUnattendedStarts(deps: UnattendedStartsDeps) {
@@ -101,9 +102,18 @@ export function createUnattendedStarts(deps: UnattendedStartsDeps) {
   function startUnattended(run: UnattendedRun): Promise<LauncherStart> {
     starts = starts
       .then(() => (attached === null ? refused('Glimmervoid is still starting up') : startRun(run, attached, deps)))
-      .catch((error: unknown) => refused(errorMessage(error)));
+      .catch((error: unknown) => refused(errorMessage(error)))
+      .then(async (started) => {
+        await deps.runs.noteLastRun(launcherRunKeyOf(run.pack, run.launcher.id), lastRunOf(started));
+        return started;
+      });
     return starts;
   }
 
-  return { startUnattended, attach: (sessions: AttachedSessions) => { attached = sessions; } };
+  async function skip({ pack, launcher }: Pick<UnattendedRun, 'pack' | 'launcher'>, reason: string): Promise<void> {
+    deps.log.warn(`[packs] skipped the scheduled run of ${launcher.label} in pack ${pack}: ${reason}`);
+    await deps.runs.noteLastRun(launcherRunKeyOf(pack, launcher.id), lastRunOf(refused(reason)));
+  }
+
+  return { startUnattended, skip, attach: (sessions: AttachedSessions) => { attached = sessions; } };
 }

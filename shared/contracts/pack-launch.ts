@@ -21,3 +21,6 @@ export const PackSessionStart = z.strictObject({
   name: LauncherLabel.optional().describe('The session name; absent uses the panel label'),
 });
 export type PackSessionStart = z.infer<typeof PackSessionStart>;
+
+export const PackLauncherLastRun = z.strictObject({ atMs: z.number().int().nonnegative(), isOk: z.boolean(), note: z.string() });
+export type PackLauncherLastRun = z.infer<typeof PackLauncherLastRun>;

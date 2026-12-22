@@ -10,8 +10,10 @@ import { errorMessage } from '../../shared/text.ts';
 import { loadJsonStateFile, writeTextAtomic } from '../json-file.ts';
 import { keyedFramePath } from '../core/frame-capability-core.ts';
 import type { ProviderStatus } from '../../shared/contracts/pack-bridge.ts';
-import { NO_OPERATOR_MCP_SERVER_NAMES, agentCliClashWarnings, packAgentClis, packAgentContributions, statusUrlsOf, approvedLauncher, approvedPackLaunchers, approvedPanel, approvedPackPanels, approvedPackThemes, launcherProjects, unmatchedScheduleWarnings, packMcpServers, packMcpServersForAgent, packPreviewOf, packRow, pendingPackNote, scheduledEntries } from './core/pack-core.ts';
-import type { LauncherProjectResolution, OperatorMcpServerNames, ScheduledPackEntry } from './core/pack-core.ts';
+import { NO_OPERATOR_MCP_SERVER_NAMES, agentCliClashWarnings, packAgentClis, packAgentContributions, statusUrlsOf, approvedLauncher, approvedPanel, approvedPackPanels, approvedPackThemes, launcherProjects, packMcpServers, packMcpServersForAgent, packPreviewOf, packRow, pendingPackNote, scheduledEntries } from './core/pack-core.ts';
+import { automaticLaunchers, buttonLaunchers, unmatchedScheduleWarnings } from './core/launcher-status-core.ts';
+import type { LauncherLookups } from './core/launcher-status-core.ts';
+import type { OperatorMcpServerNames, ScheduledPackEntry } from './core/pack-core.ts';
 import { readCodexOperatorServerNames, readOperatorMcpServerNames } from './operator-mcp-servers.ts';
 import { servedPackFile } from './core/pack-page-core.ts';
 import { PACKS_DIR_NAME, packDirsUnder, readPackDir } from './pack-files.ts';
@@ -42,7 +44,7 @@ export type PackStore = EventEmitter & {
   approvedPack(packName: string): PackOnDisk | null;
   packsInUse(): PackOnDisk[];
   packDirInUse(packName: string): string | null;
-  setLauncherResolver(resolve: (project: string) => LauncherProjectResolution): void;
+  setLauncherLookups(lookups: LauncherLookups): void;
   setProviderStatuses(statusesOf: (urls: readonly string[]) => ProviderStatus[]): void;
   setAttentionLookup(isAttentionRaised: (packName: string) => boolean): void;
   setSourceRows(sourceRows: () => readonly PackSourceRow[]): void;
@@ -82,7 +84,7 @@ export function createPackStore({ homeDir, statePath, env, log, frameSecret, rel
   let homeWarning: string | null = null;
   let stopHomeWatch: StopWatching = () => {};
   let isStopped = false;
-  let resolveLauncherProject = (_project: string): LauncherProjectResolution => ({ ok: false, reason: 'projects are still being matched' });
+  let launcherLookups: LauncherLookups = { resolve: () => ({ ok: false, reason: 'projects are still being matched' }), lastRunOf: () => null };
   let isAttentionRaisedOf = (_packName: string): boolean => false;
   let providerStatusesOf = (_urls: readonly string[]): ProviderStatus[] => [];
   let sourceRowsOf = (): readonly PackSourceRow[] => [];
@@ -229,7 +231,7 @@ export function createPackStore({ homeDir, statePath, env, log, frameSecret, rel
     const inUse = packsInUse();
     return {
       type: 'packs-status', packs: rows(), sources: [...sourceRowsOf()], themes: approvedPackThemes(inUse), panels: approvedPackPanels(inUse, framePathOf, (packName) => isAttentionRaisedOf(packName)),
-      launchers: approvedPackLaunchers(inUse, resolveLauncherProject), providers: providerStatusesOf(statusUrlsOf(inUse)), warnings: [...(homeWarning === null ? [] : [homeWarning]), ...unmatchedScheduleWarnings(inUse, resolveLauncherProject), ...agentCliClashWarnings(inUse)],
+      launchers: buttonLaunchers(inUse, launcherLookups.resolve), automations: automaticLaunchers(inUse, launcherLookups.resolve, launcherLookups.lastRunOf), providers: providerStatusesOf(statusUrlsOf(inUse)), warnings: [...(homeWarning === null ? [] : [homeWarning]), ...unmatchedScheduleWarnings(inUse, launcherLookups.resolve), ...agentCliClashWarnings(inUse)],
     };
   }
 
@@ -360,7 +362,7 @@ export function createPackStore({ homeDir, statePath, env, log, frameSecret, rel
   return Object.assign(emitter, {
     start, stop, freshOperatorMcpServerNames, rescanHomePacks, setListedPaths, statusFrame, servableFile, approvedPacks, approve, panelPackDir, packsInUse, packInUse: (packName: string) => packsInUse().find((pack) => pack.header.name === packName) ?? null, approvedPack: (packName: string) => approvedEntries().find(({ pack }) => pack.header.name === packName)?.pack ?? null, packDirInUse: (packName: string) => packEntriesInUse().find(({ pack }) => pack.header.name === packName)?.packDir ?? null, isApproved: (fingerprint: string) => approvedFingerprints.has(fingerprint),
     dismissRequest, reopenRequest: (packName: string) => { dismissedFingerprintByPackName.delete(packName); }, isRequestDismissed,
-    setLauncherResolver: (resolve: (project: string) => LauncherProjectResolution) => { resolveLauncherProject = resolve; },
+    setLauncherLookups: (lookups: LauncherLookups) => { launcherLookups = lookups; },
     setProviderStatuses: (statusesOf: (urls: readonly string[]) => ProviderStatus[]) => { providerStatusesOf = statusesOf; },
     setAttentionLookup: (isAttentionRaised: (packName: string) => boolean) => { isAttentionRaisedOf = isAttentionRaised; },
     setSourceRows: (sourceRows: () => readonly PackSourceRow[]) => { sourceRowsOf = sourceRows; },

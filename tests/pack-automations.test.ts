@@ -17,11 +17,14 @@ import type { SecretRequestCard } from '../shared/contracts/secrets.ts';
 import { KILLABLE_STATES } from '../shared/states.ts';
 import { controlDeps, createControlServer } from './helpers/control-harness.ts';
 import { plainSession } from './helpers/fake-session.ts';
-import { waitFor } from './helpers/wait-for.ts';
+import { waitFor as waitForCondition } from './helpers/wait-for.ts';
 
 const HOUR_MS = 60 * 60 * 1000;
 const FIRST_FIRE_AT = Date.parse('2026-11-13T03:00:00Z');
 type Launchers = ReturnType<typeof createPackLaunchers>;
+const LOADED_HOST_DEADLINE_MS = 10_000;
+const waitFor = (predicate: () => boolean | Promise<boolean>) => waitForCondition(predicate, 'condition became true', LOADED_HOST_DEADLINE_MS);
+
 type StartedSession = Parameters<Parameters<Launchers['attachSessionStarter']>[0]>[0] & { id: string };
 
 async function automationPack(context: TestContext, launchers: (projectDir: string) => object[]) {
@@ -86,11 +89,17 @@ async function automationPack(context: TestContext, launchers: (projectDir: stri
   };
   const savedRuns = () => JSON.parse(fs.readFileSync(packLauncherRunsPath(homeDir), 'utf8'));
   let runCount = 0;
-  const pollWith = async (output: unknown) => {
+  const pollWith = async (output: unknown, lateByMs = 0) => {
     fs.writeFileSync(eventsPath, JSON.stringify(output));
-    nowMs = FIRST_FIRE_AT + runCount * HOUR_MS;
-    runCount += 1;
-    await fireArmedTimer();
+    const skippedBusyRuns = () => warnings.filter((warning) => warning.includes('its last run is still going')).length;
+    const fireWhenFree = async () => {
+      const skippedBefore = skippedBusyRuns();
+      nowMs = FIRST_FIRE_AT + runCount * HOUR_MS + lateByMs;
+      runCount += 1;
+      await fireArmedTimer();
+      return skippedBusyRuns() === skippedBefore;
+    };
+    await waitFor(fireWhenFree);
     await jobRun;
   };
   return { runsPath: packLauncherRunsPath(homeDir), settingsEnv, packStore, packRow, bootLaunchers, pollWith, savedRuns, started, warnings, endSession: (session: StartedSession | undefined) => endedSessionIds.add(session?.id ?? '') };
@@ -140,6 +149,7 @@ test('events beyond one session, or that arrive while the last session is live, 
   assert.ok(pack.started[0]?.prompt.includes('Release n20.') && !pack.started[0].prompt.includes('Release n21.'));
 
   await pack.pollWith(many);
+  await waitFor(() => pack.packStore.statusFrame().automations[0]?.lastRun?.note.startsWith('skipped, ') === true);
   await pack.pollWith({ releases: [] });
   await waitFor(() => pack.warnings.some((warning) => warning.includes('printed no valid events')));
   assert.equal(pack.started.length, 1);
@@ -185,6 +195,44 @@ test('events whose record cannot be saved start no session, so a restart never s
   fs.rmdirSync(pack.runsPath);
   await pack.pollWith(eventsOf('v1', 'v2'));
   await waitFor(() => pack.started.length === 1);
+});
+
+test('the pack status carries how the last run of an automatic launcher went, across a restart, and clears a failure once the job works again', async (context) => {
+  const pack = await automationPack(context, (projectDir) => [{ id: 'docs', label: 'Docs', project: projectDir, agent: 'codex', prompt: 'Update the docs.', startsOnJob: 'poll' }]);
+  assert.deepEqual(await pack.packStore.approve(pack.packRow().fingerprint ?? ''), { ok: true });
+  await pack.bootLaunchers();
+  const lastRun = () => pack.packStore.statusFrame().automations[0]?.lastRun ?? null;
+  assert.equal(lastRun(), null);
+  await pack.pollWith(eventsOf('v1'));
+  await waitFor(() => lastRun()?.note === 'watching for new events');
+  await pack.pollWith(eventsOf('v1', 'v2'));
+  await waitFor(() => lastRun()?.note === 'started a session');
+  await pack.pollWith({ notEvents: true });
+  await waitFor(() => lastRun()?.isOk === false);
+  assert.match(lastRun()?.note ?? '', /^job Poll /);
+  await waitFor(() => JSON.stringify(pack.savedRuns().lastRunByRun).includes('job Poll'));
+  await pack.bootLaunchers();
+  await waitFor(() => lastRun()?.isOk === false);
+  await pack.pollWith(eventsOf('v1', 'v2'));
+  await waitFor(() => lastRun()?.note === 'watching for new events');
+  await pack.pollWith(eventsOf('v1', 'v2'), 54 * 60_000);
+  await waitFor(() => lastRun()?.note.startsWith('job Poll skipped, it came due 54 minutes late') === true);
+  assert.equal(lastRun()?.isOk, false);
+  assert.equal(pack.started.length, 1);
+});
+
+test('a catch-up launcher skipped because its fire time cannot be saved says so instead of keeping its last success', async (context) => {
+  const pack = await automationPack(context, (projectDir) => [{ id: 'docs', label: 'Docs', project: projectDir, agent: 'codex', prompt: 'Update the docs.', schedule: '0 * * * *', catchUp: true }]);
+  assert.deepEqual(await pack.packStore.approve(pack.packRow().fingerprint ?? ''), { ok: true });
+  await pack.bootLaunchers();
+  const lastRun = () => pack.packStore.statusFrame().automations[0]?.lastRun ?? null;
+  await pack.pollWith(eventsOf());
+  await waitFor(() => lastRun()?.note === 'started a session');
+  fs.rmSync(pack.runsPath);
+  fs.mkdirSync(pack.runsPath);
+  await pack.pollWith(eventsOf());
+  await waitFor(() => lastRun()?.note.startsWith('skipped, its fire time could not be saved') === true);
+  assert.equal(pack.started.length, 1);
 });
 
 test('a scheduled run replaces its last session once that finished, and leaves it alone while it works, waits for an answer or a secret, has a wake pending, was just used, holds unsaved work or cannot be replaced', async (context) => {

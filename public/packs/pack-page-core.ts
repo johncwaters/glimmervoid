@@ -1,3 +1,4 @@
+import { clock } from '#shared/clock.ts';
 import type { PackRow, PackSourceRow, PacksStatus, PackThemeSwatch } from '#shared/contracts/control/pack-messages.ts';
 import { packVaultName } from '#shared/contracts/secrets.ts';
 import { capitalized, launcherDetail, packGrantSections, packKindLabels, packWarnings } from '#shared/pack-approval.ts';
@@ -11,7 +12,7 @@ export type PackChip = { text: string; tone: 'failed' | 'warning' | 'accent' };
 export type PackDetails = { row: PackRow | null; readme: string | null; error: string | null };
 type PackFact = { label: string; text: string };
 type PackThemeChoice = { themeId: string; label: string; swatch: PackThemeSwatch };
-type PackLauncherChoice = { launcherId: string; label: string; detail: string; disabledReason: string | null };
+type PackLauncherChoice = { launcherId: string; label: string; detail: string; disabledReason: string | null; lastRun: { text: string; isOk: boolean } | null };
 type PackRemoval = { kind: 'source'; slug: string } | { kind: 'folder'; dir: string };
 
 export interface PackSetupView {
@@ -110,10 +111,18 @@ function readStateOf(details: PackDetails | null): PackPageView['readState'] {
   return details.error === null ? 'read' : 'failed';
 }
 
+function lastRunTextOf({ atMs, note }: { atMs: number; note: string }): string {
+  return `${clock.format(atMs, 'date-time')}: ${note}`;
+}
+
 function launcherChoicesOf(row: PackRow, status: PacksStatus): PackLauncherChoice[] {
-  return status.launchers.filter((startable) => startable.pack === row.name).flatMap((startable) => {
+  const startables = [...status.launchers.map((launcher) => ({ ...launcher, lastRun: null })), ...status.automations];
+  return startables.filter((startable) => startable.pack === row.name).flatMap((startable) => {
     const launcher = row.launchers.find((candidate) => candidate.id === startable.id);
-    return launcher ? [{ launcherId: launcher.id, label: launcher.label, detail: capitalized(launcherDetail(launcher)), disabledReason: startable.disabledReason === null ? null : capitalized(startable.disabledReason) }] : [];
+    return launcher ? [{
+      launcherId: launcher.id, label: launcher.label, detail: capitalized(launcherDetail(launcher)), disabledReason: startable.disabledReason === null ? null : capitalized(startable.disabledReason),
+      lastRun: startable.lastRun === null ? null : { text: lastRunTextOf(startable.lastRun), isOk: startable.lastRun.isOk },
+    }] : [];
   });
 }
 

@@ -3,7 +3,7 @@ import { PrFlowPendingApproval } from '../pr-flows.ts';
 import { ThemePalette } from '../theme-palette.ts';
 import { PackBridgeTopic, PackName, PackPanelAct, PackSettingValue, PackSourceSlug, PackEngineView, PackStoreData, PackStoreKey, PackStoreValue, ProviderStatus } from '../pack-bridge.ts';
 import { ENGINE_ACTION_MAX_BYTES } from '../pack-engine.ts';
-import { PackSessionStart } from '../pack-launch.ts';
+import { PackLauncherLastRun, PackSessionStart } from '../pack-launch.ts';
 import { collectionFields, loose, looseCollection, looseMutatingReply, optionalError, requestId, sessionId } from './control-fields.ts';
 import { SecretName } from '../secrets.ts';
 
@@ -70,6 +70,8 @@ const ApprovedPackLauncher = z.strictObject({
 });
 export type ApprovedPackLauncher = z.infer<typeof ApprovedPackLauncher>;
 
+const ApprovedPackAutomation = ApprovedPackLauncher.extend({ lastRun: PackLauncherLastRun.nullable() });
+
 export const PackSourceRow = z.strictObject({
   url: z.string(),
   slug: PackSourceSlug,
@@ -87,7 +89,7 @@ export const PackSourceRow = z.strictObject({
 export type PackSourceRow = z.infer<typeof PackSourceRow>;
 
 export const PacksStatus = loose('packs-status', {
-  packs: z.array(PackRow), sources: z.array(PackSourceRow).default([]), themes: z.array(ApprovedPackTheme), panels: z.array(ApprovedPackPanel), launchers: z.array(ApprovedPackLauncher).default([]), providers: z.array(ProviderStatus).default([]), warnings: z.array(z.string()),
+  packs: z.array(PackRow), sources: z.array(PackSourceRow).default([]), themes: z.array(ApprovedPackTheme), panels: z.array(ApprovedPackPanel), launchers: z.array(ApprovedPackLauncher).default([]), automations: z.array(ApprovedPackAutomation).default([]), providers: z.array(ProviderStatus).default([]), warnings: z.array(z.string()),
 });
 export type PacksStatus = z.infer<typeof PacksStatus>;
 
