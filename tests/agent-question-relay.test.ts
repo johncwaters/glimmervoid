@@ -165,6 +165,15 @@ test('a parent reads and answers held child questions through the agent API or r
     assert.deepEqual(waitingFirstNotes.map((entry) => entry.text.split('\n')[0]), [`${child.name} asks:`]);
     assert.equal(await runAgentApiCli(['answer', child.id, heldAskIdOf(child), '--operator']), 0);
     assert.equal(await heldAfterWaiting, null);
+    const collidingLabels = [{ question: 'Which long option?', options: [{ label: 'Same choice' }, { label: 'Same choice' }] }];
+    const heldColliding = child.holdConversationPermission({ tool_name: 'AskUserQuestion', tool_input: { questions: collidingLabels } }, new AbortController().signal);
+    assert.ok(heldColliding);
+    await post('read', { child: child.id });
+    const collidingRefused = await post('answer', { child: child.id, ask: heldAskIdOf(child), answers: { 'Which long option?': 'Same choice' } });
+    assert.equal(collidingRefused.status, 409);
+    assert.match((await collidingRefused.json()).error, /toOperator set/);
+    assert.equal(await runAgentApiCli(['answer', child.id, heldAskIdOf(child), '--operator']), 0);
+    assert.equal(await heldColliding, null);
     const tooManyQuestions = [1, 2, 3, 4, 5].map((number) => ({ question: `Question ${number}?`, options: [{ label: 'yes' }, { label: 'no' }] }));
     const heldUnparsed = child.holdConversationPermission({ tool_name: 'AskUserQuestion', tool_input: { questions: tooManyQuestions } }, new AbortController().signal);
     assert.ok(heldUnparsed);
@@ -203,11 +212,23 @@ function answeredDenial(reason: string): Record<string, unknown> {
 
 const CODEX_FREE_TEXT_QUESTION_INPUT = { questions: [{ header: 'README', id: 'readme_title', question: 'What should the README title be?', options: null }] };
 
+const LONG_OPTION_TEXT = `(Recommended) Red, ${'because it reads well on the dark theme and matches the brand accents '.repeat(16)}`.trim();
+const CLIPPED_LONG_OPTION_LABEL = `${LONG_OPTION_TEXT.slice(0, 197)}...`;
+const ANTIGRAVITY_LONG_OPTION_INPUT = { questions: [{ question: 'Which color, given the reasons?', options: [LONG_OPTION_TEXT, 'Blue'], is_multi_select: false }] };
+
 const RECORDED_QUESTION_BY_AGENT: { agent: string; variant?: string; fixture: string; event: string; toolInput?: Record<string, unknown>; answers: Record<string, string>; replyOf: (reason: string) => Record<string, unknown> }[] = [
   { agent: 'codex', fixture: 'v2-codex-request-user-input.jsonl', event: 'pretooluse', answers: { 'Should the README be short or long?': 'short' }, replyOf: answeredDenial },
   { agent: 'codex', variant: ' free-text', fixture: 'v2-codex-request-user-input.jsonl', event: 'pretooluse', toolInput: CODEX_FREE_TEXT_QUESTION_INPUT, answers: { 'What should the README title be?': 'Glimmervoid in two lines' }, replyOf: answeredDenial },
   { agent: 'antigravity', fixture: 'v2-antigravity-ask-question.jsonl', event: 'pretooluse-question', answers: { 'Do you prefer red or blue?': 'Blue' }, replyOf: (reason: string) => ({ decision: 'deny', reason }) },
+  { agent: 'antigravity', variant: ' long-option', fixture: 'v2-antigravity-ask-question.jsonl', event: 'pretooluse-question', toolInput: ANTIGRAVITY_LONG_OPTION_INPUT, answers: { 'Which color, given the reasons?': CLIPPED_LONG_OPTION_LABEL }, replyOf: (reason: string) => ({ decision: 'deny', reason }) },
 ];
+
+function withToolInput(payload: Record<string, unknown>, toolInput: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (!toolInput) return payload;
+  const toolCall = payload.toolCall;
+  if (typeof toolCall === 'object' && toolCall !== null) return { ...payload, toolCall: { ...toolCall, args: toolInput } };
+  return { ...payload, tool_input: toolInput };
+}
 
 for (const { agent, variant = '', fixture, event, toolInput, answers, replyOf } of RECORDED_QUESTION_BY_AGENT) {
   test(`a child on ${agent} has its recorded${variant} question held on its hook, relayed to the parent, and answered by the parent in what the hook relay prints`, async (context) => {
@@ -257,7 +278,7 @@ for (const { agent, variant = '', fixture, event, toolInput, answers, replyOf } 
       const relayedText: string[] = [];
       const relayed = runHookRelay(
         [CONVERSATION_PERMISSION_HOOK_EVENT],
-        Readable.from([Buffer.from(JSON.stringify({ ...recordedQuestionPayload(fixture, event), ...(toolInput ? { tool_input: toolInput } : {}) }), 'utf8')]),
+        Readable.from([Buffer.from(JSON.stringify(withToolInput(recordedQuestionPayload(fixture, event), toolInput)), 'utf8')]),
         { [HOOK_URL_ENV]: `${base}/hook/${child.id}` },
         { write: (text: string) => relayedText.push(text) },
       );

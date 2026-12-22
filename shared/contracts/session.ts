@@ -40,7 +40,7 @@ export const REQUEST_USER_INPUT_ASYNC_TOOL_NAME = 'request_user_input_async';
 export const CONVERSATION_APPROVAL_SUMMARY_MAX_CHARS = 4000;
 export { CONVERSATION_PERMISSION_HOOK_EVENT } from '../question-tool-hold.ts';
 export const CONVERSATION_TOOL_RESULT_HOOK_EVENT = 'posttooluse-conversation';
-const CONVERSATION_QUESTION_MAX_CHARS = 1000;
+export const CONVERSATION_QUESTION_MAX_CHARS = 1000, CONVERSATION_OPTION_LABEL_MAX_CHARS = 200;
 const CONVERSATION_ANSWER_MAX_CHARS = 2000;
 const CONVERSATION_OPTION_PREVIEW_MAX_CHARS = 4000;
 
@@ -48,7 +48,7 @@ export const ConversationQuestion = z.object({
   question: z.string().min(1).max(CONVERSATION_QUESTION_MAX_CHARS),
   header: z.string().max(100).default(''),
   options: z.array(z.object({
-    label: z.string().min(1).max(200),
+    label: z.string().min(1).max(CONVERSATION_OPTION_LABEL_MAX_CHARS),
     description: z.string().max(CONVERSATION_QUESTION_MAX_CHARS).default(''),
     preview: z.string().default('').transform((preview) => preview.slice(0, CONVERSATION_OPTION_PREVIEW_MAX_CHARS)),
   })).max(8).default([]),

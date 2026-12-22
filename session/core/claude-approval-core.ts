@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
   CONVERSATION_APPROVAL_SUMMARY_MAX_CHARS,
+  CONVERSATION_OPTION_LABEL_MAX_CHARS,
+  CONVERSATION_QUESTION_MAX_CHARS,
   CONVERSATION_TOOL_RESULT_HOOK_EVENT,
   ConversationQuestion,
 } from '../../shared/contracts/session.ts';
@@ -80,11 +82,24 @@ function boundedSummary(summary: string): { summary: string; isSummaryTruncated:
   };
 }
 
+const CLIPPED_LABEL_MARK = '...';
+
+function optionShapeOf(option: unknown): unknown {
+  if (typeof option !== 'string') return option;
+  if (option.length <= CONVERSATION_OPTION_LABEL_MAX_CHARS) return { label: option };
+  return { label: `${option.slice(0, CONVERSATION_OPTION_LABEL_MAX_CHARS - CLIPPED_LABEL_MARK.length)}${CLIPPED_LABEL_MARK}`, description: option.slice(0, CONVERSATION_QUESTION_MAX_CHARS) };
+}
+
 function conversationQuestionShapeOf(question: unknown): unknown {
   if (typeof question !== 'object' || question === null) return question;
   const fields: Record<string, unknown> = { ...question };
-  const options = Array.isArray(fields.options) ? fields.options.map((option: unknown) => (typeof option === 'string' ? { label: option } : option)) : [];
+  const options = Array.isArray(fields.options) ? fields.options.map(optionShapeOf) : [];
   return { ...fields, question: fields.question ?? fields.title, options, multiSelect: fields.multiSelect ?? fields.is_multi_select };
+}
+
+function hasDistinctOptionLabels(question: ConversationQuestion): boolean {
+  const labels = question.options.map((option) => option.label);
+  return new Set(labels).size === labels.length;
 }
 
 function isMarkedSecret(questionField: unknown): boolean {
@@ -101,7 +116,7 @@ export function asksForSecret(request: ClaudePermissionRequest): boolean {
 export function claudeApprovalFor(request: ClaudePermissionRequest, requestId: string): ConversationApproval {
   const askedQuestions = Array.isArray(request.toolInput.questions) ? request.toolInput.questions.map(conversationQuestionShapeOf) : request.toolInput.questions;
   const questions = z.array(ConversationQuestion).min(1).max(4).safeParse(askedQuestions);
-  if (!questions.success) {
+  if (!questions.success || !questions.data.every(hasDistinctOptionLabels)) {
     return { requestId, kind: 'question', ...boundedSummary(describeToolInput(request.toolInput)), isSummaryTruncated: true };
   }
   return { requestId, kind: 'question', summary: questions.data[0].question, isSummaryTruncated: false, questions: questions.data };

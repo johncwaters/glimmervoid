@@ -403,7 +403,7 @@ function describeQuestionNote(childName: string, childRef: string, approval: Con
   const operatorLine = `Or pass it to the operator: ${answerCommand} --operator`;
   const questions = approval.questions ?? [];
   if (approval.isSummaryTruncated || questions.length === 0) {
-    return [`${childName} asks a question too large to answer here. Pass it to the operator: ${answerCommand} --operator`, approval.summary].join('\n');
+    return [`${childName} asks a question that cannot be answered here, being too large or having two options with the same label. Pass it to the operator: ${answerCommand} --operator`, approval.summary].join('\n');
   }
   const questionLines = questions.map((question, index) => `${index + 1}. ${question.question} [${question.options.length === 0 ? FREE_TEXT_OPTION_TEXT : question.options.map((option) => option.label).join(' | ')}]`);
   const exampleAnswers = Object.fromEntries(questions.map((question) => [question.question, question.options[0]?.label ?? FREE_TEXT_EXAMPLE_ANSWER]));

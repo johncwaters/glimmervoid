@@ -411,7 +411,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
       if (typeof approval.requestId !== 'string' || !child.releaseQuestionHold(approval.requestId)) return refusal(409, 'the question is no longer held');
       return { status: 200, body: { ok: true } };
     }
-    if (approval.isSummaryTruncated) return refusal(409, `${owned.channel.childName}'s question is too large to answer here; pass it to the operator with session answer, child ${request.child}, ask ${request.ask} and toOperator set`);
+    if (approval.isSummaryTruncated) return refusal(409, `${owned.channel.childName}'s question cannot be answered here, being too large or having two options with the same label; pass it to the operator with session answer, child ${request.child}, ask ${request.ask} and toOperator set`);
     if (!child.answerConversationApproval(approval.requestId, request.answers)) {
       const expectedQuestions = (approval.questions ?? []).map((question) => question.question);
       return refusal(409, `answers must match the expected question texts: ${JSON.stringify(expectedQuestions)}`);

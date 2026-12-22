@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - First setup gives repo names room to wrap and shows the full folder path when repos come from multiple roots.
 - Focus labels failed sessions and sessions that need input. Completed rows are quieter. Alt+J still visits unseen failures, requests for input and unseen finishes, in that order.
 
+### Fixed
+
+- **A parent session can answer a child's question with long options.** Antigravity writes each option as one long sentence, and an option over 200 characters made the whole question too large to answer, so only you could unblock the child. Such an option now shows its first 197 characters as the choice, with the full text beside it, and the parent's answer goes through. Two options that start with the same 197 characters still come to you.
+
 ## [0.73.4] - 2026-12-21
 
 ### Added
