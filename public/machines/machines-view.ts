@@ -1,11 +1,13 @@
 import type { LinkedGrouping } from '../focus-view/roster-groups-core.ts';
 import type { SessionRow } from '../attention-core.ts';
 import { orderRoster } from '../attention-core.ts';
+import type { RosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
+import { quickAddSession } from '../session-actions.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { homeRepositories, linkedMachines } from '../state/collections/machines.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import type { RemoteView } from './machine-frame-core.ts';
-import { shownRemoteView } from './machine-frame-host.ts';
+import { openRemoteView, shownRemoteView } from './machine-frame-host.ts';
 import { isRemoteRow, joinedRosterRows, machinesGroupOf, markOf, remoteRowIdOf } from './machines-core.ts';
 import type { MachineMarkModel, MachinesGroupModel, RemoteRosterRow } from './machines-core.ts';
 
@@ -32,6 +34,14 @@ export function createMachinesGroupView(foldedKeys: ReadonlySet<string> = new Se
     hasMachines: () => group.peek() !== null,
     refresh: () => { group.update(machinesGroupOf(linkedMachines(), foldedKeys, shownWholeMachineId())); },
   };
+}
+
+export function addSessionToGroup({ projectPath, label, remoteStart }: RosterGroupHeaderModel): void {
+  if (remoteStart === null) {
+    quickAddSession(projectPath, label);
+    return;
+  }
+  openRemoteView({ machineId: remoteStart.machineId, view: { kind: 'add-session', startBesideSessionId: remoteStart.sessionId } });
 }
 
 export function remoteSessionViewOf(rowId: string): RemoteView | null {

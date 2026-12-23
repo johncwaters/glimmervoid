@@ -3,10 +3,16 @@ import { normalizedHttpUrl } from '../http-url.ts';
 import { BUILT_IN_THEME_PALETTES } from '../theme-palettes.ts';
 import { ThemePalette } from './theme-palette.ts';
 
+const machineName = z.string().min(1).optional().catch(undefined);
+
 const FrameView = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('session'), sessionId: z.string().min(1) }),
-  z.object({ kind: z.literal('add-session') }),
-  z.object({ kind: z.literal('whole-dashboard') }),
+  z.object({ kind: z.literal('session'), sessionId: z.string().min(1), machineName }),
+  z.object({
+    kind: z.literal('add-session'),
+    machineName,
+    startBesideSessionId: z.string().min(1).optional().catch(undefined),
+  }),
+  z.object({ kind: z.literal('whole-dashboard'), machineName }),
 ]);
 
 const FramePrefs = z.object({
@@ -49,6 +55,7 @@ const FromFrame = z.discriminatedUnion('type', [
   z.object({ type: z.literal('gv-frame-shortcut'), code: z.string().min(1), altKey: z.boolean(), metaKey: z.boolean(), shiftKey: z.boolean() }),
   z.object({ type: z.literal('gv-frame-session-started'), sessionId: z.string().min(1) }),
   z.object({ type: z.literal('gv-frame-session-gone'), sessionId: z.string().min(1) }),
+  z.object({ type: z.literal('gv-frame-choose-machine') }),
   z.object({ type: z.literal('gv-frame-copy'), text: z.string() }),
   z.object({ type: z.literal('gv-frame-open-link'), url: z.string().refine((url) => normalizedHttpUrl(url) !== null) }),
 ]);

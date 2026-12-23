@@ -10,6 +10,7 @@ import type { FrameLocator, Page } from 'playwright-core';
 import { createPairingsStore } from '../../server/pairings-store.ts';
 import { reserveFreePort } from '../../tests/helpers/http-server.ts';
 import { createProject } from '../site-capture/isolated-glimmervoid.ts';
+import { verifyAddSessionOnMachine, verifyPickerWithNoMachine } from './machine-add-session.ts';
 import { pollFor } from './review-changes.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -83,7 +84,7 @@ async function startMachine(tempDirectory: string, folder: string): Promise<Runn
     port: localPort,
     remote: { port: remotePort },
     projects: [{ id: crypto.randomUUID(), name: SESSION_NAME, path: projectPath, agent: 'claude-code' }],
-    repoRoots: [],
+    repoRoots: [path.dirname(projectPath)],
     debugMode: true,
     autoResume: false,
     sessionMemoryReserveMB: 0,
@@ -256,6 +257,12 @@ async function driveMachine(options: MachineFrameOptions, machine: RunningMachin
   await verifyWholeDashboard(page, isPhone, shotPrefix);
   await verifyTrace(page, await openRemoteSession(page, isPhone), shotPrefix);
   await returnToMachineList(page, isPhone);
+  await verifyAddSessionOnMachine({ page, isPhone, machineName: MACHINE_NAME, shotPrefix }, {
+    pause: () => { machine.server.kill('SIGSTOP'); },
+    resume: () => { machine.server.kill('SIGCONT'); },
+    stop: () => stopServer(machine.server),
+    start: async () => { machine.server = await machine.start(); },
+  });
   await openRemoteSession(page, isPhone);
   await verifyUnreachable(page, isPhone, machine, shotPrefix);
 }
@@ -266,6 +273,7 @@ export async function verifyMachineFrame(options: MachineFrameOptions): Promise<
   await returnToMachineList(page, isPhone);
   assert.equal(await page.locator('.machine-line, .remote-session, .remote-view').count(), 0, 'with no machine linked nothing of the feature is drawn');
   await page.screenshot({ path: `${shotPrefix}--no-machine.png` });
+  await verifyPickerWithNoMachine(page, shotPrefix);
   const folder = path.join(tempDirectory, `machine-${isPhone ? 'phone' : 'desktop'}`);
   const machine = await startMachine(tempDirectory, folder);
   try {
@@ -276,5 +284,5 @@ export async function verifyMachineFrame(options: MachineFrameOptions): Promise<
   } finally {
     await stopServer(machine.server);
   }
-  return 'a session of a second backend opened in one opaque frame, took typing and paste, copied out, opened Changes and Trace, showed the whole dashboard, and followed the machine going away, coming back and being removed';
+  return 'a session of a second backend opened in one opaque frame, took typing and paste, copied out, opened Changes and Trace, showed the whole dashboard, started sessions from its own picker and from its project group, and followed the machine going away, coming back and being removed';
 }

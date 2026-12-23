@@ -5,8 +5,8 @@ import { EmptyState } from '../ui/EmptyState.tsx';
 import { mountIsland } from '../ui/island.ts';
 import type { RemoteNotice } from './machine-frame-core.ts';
 
-export function createRemoteFrameArea(readNotice: () => RemoteNotice | null, onTryAgain: () => void): { area: HTMLElement; frames: HTMLElement } {
-  const area = (<section class="remote-view" aria-label="Another machine" />) as HTMLElement;
+export function createRemoteFrameArea(readNotice: () => RemoteNotice | null, { onTryAgain, onPress }: { onTryAgain: () => void; onPress: () => void }): { area: HTMLElement; frames: HTMLElement } {
+  const area = (<section class="remote-view" aria-label="Another machine" onPointerDown={onPress} />) as HTMLElement;
   const frames = (<div class="remote-view-frames" />) as HTMLElement;
   mountIsland(area, () => (
     <>

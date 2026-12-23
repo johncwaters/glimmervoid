@@ -1,6 +1,6 @@
 import { For, Match, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import type { RailItem, FocusRailGroup } from './focus-rail-core.ts';
+import type { RailItem, FocusRailGroup, RosterGroupHeaderModel } from './focus-rail-core.ts';
 import { UNSPLIT_SLOT_ITEM } from './focus-rail-core.ts';
 import { AddSessionRow } from './AddSessionRow.tsx';
 import { openSpeakerAhead } from '../interface-sound/interface-sound.ts';
@@ -14,7 +14,7 @@ import { SessionRow } from '../SessionRow.tsx';
 import type { SessionRowView } from '../SessionRow.tsx';
 
 interface FocusRailEvents {
-  onAdd: (path: string | undefined, label: string | undefined) => void;
+  onAdd: (group: RosterGroupHeaderModel) => void;
   onToggleCollapsed: () => void;
   onMouseDown: (event: MouseEvent) => void;
   onPointerOver: (event: PointerEvent) => void;

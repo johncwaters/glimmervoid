@@ -458,6 +458,12 @@ export function showPhoneSession(sessionId: string) {
   return true;
 }
 
+export function showPhoneRemoteView(view: RemoteView) {
+  if (!active) return false;
+  openRemote(view);
+  return true;
+}
+
 export function showPhoneScreen(screenId: string) {
   if (!active || !canShowScreen(screenId)) return false;
   showScreen(screenId);

@@ -338,7 +338,7 @@ body[data-embed-view]:not([data-embed-view="whole-dashboard"]) :is(.phone-keys, 
   display: none;
 }
 
-body:is([data-embed-view="waiting"], [data-embed-view="add-session"]) :is(.app-main, .phone-shell) {
+body:is([data-embed-view="waiting"], [data-embed-view="add-session"]) :is(.app-main, .phone-shell, .focus-rail-host, .focus-rail-resizer) {
   visibility: hidden;
 }
 

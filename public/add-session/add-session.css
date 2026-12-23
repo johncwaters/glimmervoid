@@ -183,7 +183,7 @@ html[data-layout="phone"] .add-session-dialog .dialog-actions {
 }
 
 .add-session-pick:is([data-slot="project"], [data-slot="model"]) .add-session-slot-title,
-.add-session-pick:is([data-slot="agent"], [data-slot="account"], [data-slot="effort"]) .add-session-find {
+.add-session-pick:is([data-slot="machine"], [data-slot="agent"], [data-slot="account"], [data-slot="effort"]) .add-session-find {
   visibility: hidden;
 }
 

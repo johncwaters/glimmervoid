@@ -1,10 +1,17 @@
 import type { Pane } from '#shared/contracts/focus-layout.ts';
+import { remoteStartOf } from '../machines/machines-core.ts';
 import type { RosterGroup } from './roster-groups-core.ts';
+
+export interface RemoteStart {
+  machineId: string;
+  sessionId: string;
+}
 
 export interface RosterGroupHeaderModel {
   key: string;
   label: string;
   projectPath: string | null;
+  remoteStart: RemoteStart | null;
   sessionCount: number;
   isFolded: boolean;
   hasWaitingSession: boolean;
@@ -42,8 +49,8 @@ export function foldPressedGroupKey(target: unknown): string | null {
   return header?.dataset?.key || null;
 }
 
-export function rosterGroupHeaderModel(group: RosterGroup<unknown>, { isFolded = false, hasWaitingSession = false }: Partial<Pick<RosterGroupHeaderModel, 'isFolded' | 'hasWaitingSession'>> = {}): RosterGroupHeaderModel {
-  return { key: group.key, label: group.label, projectPath: group.projectPath, sessionCount: group.rows.length, isFolded, hasWaitingSession };
+export function rosterGroupHeaderModel(group: RosterGroup<object>, { isFolded = false, hasWaitingSession = false }: Partial<Pick<RosterGroupHeaderModel, 'isFolded' | 'hasWaitingSession'>> = {}): RosterGroupHeaderModel {
+  return { key: group.key, label: group.label, projectPath: group.projectPath, remoteStart: group.projectPath === null ? remoteStartOf(group.rows) : null, sessionCount: group.rows.length, isFolded, hasWaitingSession };
 }
 
 export function groupHeaderAttributes(group: RosterGroupHeaderModel) {
@@ -56,7 +63,7 @@ export function groupHeaderAttributes(group: RosterGroupHeaderModel) {
     expanded: group.isFolded ? 'false' as const : 'true' as const,
     count: String(group.sessionCount),
     isCountHidden: group.sessionCount === 0,
-    isAddHidden: group.projectPath === null,
+    isAddHidden: group.projectPath === null && group.remoteStart === null,
   };
 }
 

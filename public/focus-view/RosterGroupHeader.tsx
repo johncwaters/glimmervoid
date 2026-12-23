@@ -10,7 +10,7 @@ const FOLD_CHEVRON_PATH = 'M4 6l4 4l4-4';
 
 interface RosterGroupHeaderProps {
   group: RosterGroupHeaderModel;
-  onAdd: (path: string | undefined, label: string | undefined) => void;
+  onAdd: (group: RosterGroupHeaderModel) => void;
   canFold?: boolean;
   foldLabel?: string;
 }
@@ -40,7 +40,7 @@ export function RosterGroupHeader(props: RosterGroupHeaderProps): JSX.Element {
       <span class="session-group-label">{attributes().label}</span>
       <span class="session-group-count" hidden={attributes().isCountHidden}>{attributes().count}</span>
       <span class="session-group-rule" aria-hidden="true" />
-      <Button variant="icon" size="small" label="Add session to this project" icon={createLineIcon(PLUS_ICON_PATH)} action="add-group-session" hidden={attributes().isAddHidden} onClick={() => props.onAdd(attributes().path, attributes().label)} />
+      <Button variant="icon" size="small" label="Add session to this project" icon={createLineIcon(PLUS_ICON_PATH)} action="add-group-session" hidden={attributes().isAddHidden} onClick={() => props.onAdd(props.group)} />
     </div>
   );
 }

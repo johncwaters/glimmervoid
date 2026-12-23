@@ -3,7 +3,7 @@ import type { SessionRowView } from '../SessionRow.tsx';
 import { countAttentionByKind, orderAttentionLine } from '../attention-core.ts';
 import type { RemoteView } from '../machines/machine-frame-core.ts';
 import { isLastKnown, remoteRowViewOf } from '../machines/machines-core.ts';
-import { createMachinesGroupView, isHomeRow, remoteSessionViewOf, shownRemoteRowId } from '../machines/machines-view.ts';
+import { addSessionToGroup, createMachinesGroupView, isHomeRow, remoteSessionViewOf, shownRemoteRowId } from '../machines/machines-view.ts';
 import type { HomeRosterRow } from '../machines/machines-view.ts';
 import { onMachinesApplied } from '../state/collections/machines.ts';
 import { onSettingsPayloadChanged } from '../state/collections/settings.ts';
@@ -16,7 +16,7 @@ import type { RosterSplits } from '../focus-view/focus-view.ts';
 import { beginPendingBoardDelete, boardSummariesOf, onBoardListChanged, undoPendingBoardDelete } from '../whiteboard/board-store.ts';
 import { openBoardForSession } from '../whiteboard/board-chips.ts';
 import { showFirstRunChecklist } from '../onboarding/first-run-loader.ts';
-import { quickAddSession, requestSessionRemoval, undoPendingClose } from '../session-actions.ts';
+import { requestSessionRemoval, undoPendingClose } from '../session-actions.ts';
 import type { ActivityRenderKind } from '../session-card/activity.ts';
 import { pulseActivityGlyph } from '../session-card/activity.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
@@ -82,7 +82,7 @@ export function createBoardScreen({ onSelectSession, onSelectRemote, shownSessio
     state: view,
     readMachines: machinesView.read,
     attentionBanner: attentionEl,
-    onAdd: quickAddSession,
+    onAdd: addSessionToGroup,
     rows: {
       onPress: pressRow,
       onRemove: (rowView) => {

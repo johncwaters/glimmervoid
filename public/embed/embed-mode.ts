@@ -3,8 +3,6 @@ import type { FrameTheme, FrameView, FramePrefs, ToFrame } from '#shared/contrac
 import { MACHINE_LINK_PROTOCOL_VERSION } from '#shared/contracts/machines.ts';
 import { reportHeaderError } from '../action-status.ts';
 import { centerSessionInFocus } from '../boot/view-tabs.ts';
-import { describeFailure } from '../client-error-core.ts';
-import { reportToServerLog } from '../control-ws.ts';
 import { focusCenteredSessionInput, getFocusedSessionId } from '../focus-view/focus-view.ts';
 import { getVisiblePhoneSessionId, isPhoneShellActive, showPhoneSession } from '../phone/phone-shell-gate.ts';
 import { armedRemovalReason, confirmArmedRemoval, isSessionShown, requestSessionOpen } from '../session-actions.ts';
@@ -15,6 +13,7 @@ import { applyNextAttentionKeyCode } from '../shortcuts.ts';
 import { reportTerminalColors } from '../terminal-color-report.ts';
 import { applyHomeTheme, applyPhoneArrowPad } from '../theme.ts';
 import { getNextAttentionKeyCode, setInterfaceSoundsEnabled, setNextAttentionKeyCode, setNotificationsEnabled, setPhoneArrowPad, setSoundEnabled, setThemeId, setTraceHiddenKinds } from '../ui-prefs.ts';
+import { closeAddSessionView, settleAddSessionAfterSnapshot, showAddSessionView } from './add-session-view.ts';
 import { isEmbedded, isShowingOneSession, noteHomeSpoke, postToHome, setShownViewKind } from './embed-frame.ts';
 import { applyFrameVisibility } from './frame-visibility.ts';
 
@@ -23,7 +22,6 @@ const NAVIGATION_KEY = /^(?:Arrow|Page)/;
 
 let wantedView: FrameView | null = null;
 let isWantedSessionUnopened = false;
-let openPicker: { close: () => void } | null = null;
 
 function stampFrameView(shownView: FrameView['kind'] | 'waiting'): void {
   document.body.dataset.embedView = shownView;
@@ -81,6 +79,7 @@ export function forgetFrameSession(sessionId: string): void {
 }
 
 export function settleFrameAfterSnapshot(): void {
+  settleAddSessionAfterSnapshot();
   const sessionId = wantedSessionId();
   if (sessionId !== null && !isSessionShown(sessionId)) {
     forgetFrameSession(sessionId);
@@ -117,34 +116,14 @@ export function forwardFrameShortcut(event: KeyboardEvent, action: DashboardShor
   return true;
 }
 
-function handCancelToHome(): void {
-  openPicker = null;
-  postToHome({ type: 'gv-frame-shortcut', code: 'Escape', altKey: false, metaKey: false, shiftKey: false });
-}
-
-function showPicker(): void {
-  import('../dialogs.ts').then(
-    (dialogs) => {
-      if (wantedView?.kind !== 'add-session' || openPicker) return;
-      openPicker = dialogs.createAddSessionDialog({ onCancel: handCancelToHome });
-    },
-    (error: unknown) => reportToServerLog('embed', `the Add Session picker failed to load: ${describeFailure(error)}`),
-  );
-}
-
-function closePicker(): void {
-  openPicker?.close();
-  openPicker = null;
-}
-
 function showFrameView(view: FrameView): void {
   wantedView = view;
   isWantedSessionUnopened = view.kind === 'session';
   setShownViewKind(view.kind);
-  closePicker();
+  closeAddSessionView();
   if (view.kind !== 'session') {
     stampFrameView(view.kind);
-    if (view.kind === 'add-session') showPicker();
+    if (view.kind === 'add-session') showAddSessionView(view);
     return;
   }
   settleFrameView();

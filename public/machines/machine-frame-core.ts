@@ -4,7 +4,7 @@ import { reasonTextOf } from './machines-core.ts';
 
 export interface RemoteView {
   machineId: string;
-  view: Extract<FrameView, { kind: 'session' | 'whole-dashboard' }>;
+  view: FrameView;
 }
 
 export type FramePhase = { kind: 'opening' } | { kind: 'ready' } | { kind: 'failed'; reasonText: string };
@@ -22,6 +22,14 @@ const TITLE_ENDING_BY_STATE: Readonly<Record<Exclude<LinkedMachineState, 'connec
   unreachable: 'is unreachable',
   'needs-update': 'needs an update',
 };
+
+export function namedView(view: FrameView, machineName: string | undefined): FrameView {
+  return { ...view, machineName };
+}
+
+export function viewToSendAgain(view: FrameView): FrameView {
+  return view.kind === 'add-session' ? { kind: 'add-session' } : view;
+}
 
 export function remoteNoticeOf(machine: LinkedMachine | null, phase: FramePhase): RemoteNotice | null {
   if (machine === null) return { title: 'Reconnecting', text: 'Waiting for the list of linked machines.', canTryAgain: false };

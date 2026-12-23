@@ -31,7 +31,7 @@ type BoardScreenProps = {
   state: ReturnType<typeof createSyncedSignal<BoardViewState>>;
   readMachines: () => MachinesGroupModel | null;
   attentionBanner: HTMLElement;
-  onAdd: (path: string | undefined, label: string | undefined) => void;
+  onAdd: (group: RosterGroupHeaderModel) => void;
   rows: BoardRowEvents;
 };
 

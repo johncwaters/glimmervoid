@@ -7,6 +7,9 @@ import type { InstallDetail, ServerMessage } from '#shared/contracts/control-mes
 import { agentAccountOf, agentAccountSummary, CONNECTABLE_AGENT_NAMES, onAgentAccountsChanged, refreshAgentAccounts } from './agent-logins.ts';
 import { applyDialogAria, createModalOverlay } from './session-card/modal.ts';
 import { mountAddSessionPicker } from './add-session/AddSessionPicker.tsx';
+import { createMachineChoice, createNamedMachineSlot } from './add-session/machine-slot.ts';
+import type { NamedMachine } from './add-session/machine-slot.ts';
+import { openRemoteView } from './machines/machine-frame-host.ts';
 import { mountAgentSignInDialog } from './dialogs/AgentSignInDialog.tsx';
 import { mountInstallDetailsDialog } from './dialogs/InstallDetailsDialog.tsx';
 import { mountInvestigationDialog } from './dialogs/InvestigationDialog.tsx';
@@ -176,14 +179,26 @@ onSettingsPayloadChanged(() => {
   openAddSessionSheet.applyLiveSettings();
 });
 
-export function createAddSessionDialog({ onCancel }: { onCancel?: () => void } = {}) {
+interface AddSessionDialogOptions {
+  onCancel?: () => void;
+  isMachineListOpen?: boolean;
+  namedMachine?: NamedMachine;
+  openingErrorText?: string;
+}
+
+export function createAddSessionDialog({ onCancel, isMachineListOpen = false, namedMachine, openingErrorText }: AddSessionDialogOptions = {}) {
   const cancel = () => {
     close();
     onCancel?.();
   };
   const { overlay, dialog, close } = createModalOverlay({ dialogClass: 'dialog add-session-dialog', closeOnBackdrop: false, onEscape: cancel });
   overlay.classList.add('add-session-overlay');
-  const picker = mountAddSessionPicker(dialog, { onStarted: close, onCancel: cancel });
+  const handOver = (machineId: string) => {
+    close();
+    openRemoteView({ machineId, view: { kind: 'add-session' } });
+  };
+  const machineSlot = namedMachine ? createNamedMachineSlot(namedMachine) : createMachineChoice({ isListOpen: isMachineListOpen, onHandOver: handOver });
+  const picker = mountAddSessionPicker(dialog, { onStarted: close, onCancel: cancel, machineSlot, openingErrorText });
   openAddSessionSheet = { dialog, refresh: picker.refresh, applyLiveSettings: picker.applyLiveSettings, applyAgentsBroadcast: picker.applyAgentsBroadcast };
   applyDialogAria(dialog, 'add-session-title');
   return { close };

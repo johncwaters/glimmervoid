@@ -1,7 +1,7 @@
 import { borrowCard, getBorrowedCardId, releaseCard } from '../card-host.ts';
 import { adoptElement, releaseElement } from '../dom-helpers.ts';
 import { showFirstRunChecklist } from '../onboarding/first-run-loader.ts';
-import { getRestorableSessionId, isSessionShown, quickAddSession, readSessionRows, requestSessionOpen, requestSessionRemoval, selectSession, undoPendingClose } from '../session-actions.ts';
+import { getRestorableSessionId, isSessionShown, readSessionRows, requestSessionOpen, requestSessionRemoval, selectSession, undoPendingClose } from '../session-actions.ts';
 import { markSessionSeen } from '../session-card/lifecycle.ts';
 import type { ActivityRenderKind } from '../session-card/activity.ts';
 import { addActivityRenderer, pulseActivityGlyph } from '../session-card/activity.ts';
@@ -25,7 +25,7 @@ import { flush } from 'solid-js';
 import { isLastKnown, remoteRowViewOf } from '../machines/machines-core.ts';
 import { hideRemoteView, hostRemoteView, onRemoteViewChanged, showRemoteView, shownRemoteView, takeRemoteViewOffScreen } from '../machines/machine-frame-host.ts';
 import type { RemoteView } from '../machines/machine-frame-core.ts';
-import { createMachinesGroupView, isHomeRow, linkedGrouping, orderedRosterRows, remoteSessionViewOf, shownRemoteRowId } from '../machines/machines-view.ts';
+import { addSessionToGroup, createMachinesGroupView, isHomeRow, linkedGrouping, orderedRosterRows, remoteSessionViewOf, shownRemoteRowId } from '../machines/machines-view.ts';
 import type { HomeRosterRow, RosterRow } from '../machines/machines-view.ts';
 import { onMachinesApplied } from '../state/collections/machines.ts';
 import { mountFocusRail } from './FocusRail.tsx';
@@ -244,22 +244,20 @@ export function mountFocusView({ railHost, center, resizer, railParts, showFocus
   showFocus = showFocusView;
   railHostEl = railHost;
   centerEl = center;
-  if (!railHostEl || !centerEl) return;
-  const mountedRailHost = railHostEl;
-  const mountedCenter = centerEl;
+  if (!railHost || !center) return;
 
   railHeadEl = buildAttentionBanner({
     onJump: focusNextAttention,
     rowFor: pillOfSession,
   }, buildNextAttentionKeys());
 
-  mountFocusRail(mountedRailHost, {
+  mountFocusRail(railHost, {
     parts: railParts,
     head: railHeadEl,
     keyShortcuts: railAriaKeyShortcuts(SHORTCUT_PLATFORM),
     railRef: (rail) => { railEl = rail; },
     events: {
-      onAdd: quickAddSession,
+      onAdd: addSessionToGroup,
       onToggleCollapsed: toggleRailCollapsed,
       onMouseDown: (event) => { pressedPane = memberPaneOf(event.target); },
       onPointerOver: (event) => tetherRowOf(event.target, event.relatedTarget, true),
@@ -279,13 +277,13 @@ export function mountFocusView({ railHost, center, resizer, railParts, showFocus
       onRemove: removeRailRow,
       onUndoRemove: undoRailRowRemoval,
       onPressRemote: (rowId) => onPillPick(rowId),
-      onOpenWhole: (machineId) => inFocus(() => centerRemoteView({ machineId, view: { kind: 'whole-dashboard' } })),
+      onOpenWhole: (machineId) => centerRemoteView({ machineId, view: { kind: 'whole-dashboard' } }),
       onRowMounted: (sessionId, row) => { pillById.set(sessionId, row); },
       onItemMounted: (sessionId, item) => { pillItemById.set(sessionId, item); },
     },
   }, railGroups.read, machinesView.read, isUnsplitOver.read, railTabStop.read, isFoldMotion.read, railCollapsed.read);
   paintRailCollapsed();
-  wireRailResizer(resizer, mountedRailHost.querySelector<HTMLElement>('.rail'), mountedRailHost);
+  wireRailResizer(resizer, railHost.querySelector<HTMLElement>('.rail'), railHost);
 
   paneLayout = createPaneLayout();
   cardSlotEl = paneLayout.windowOf('terminal').body;
@@ -298,7 +296,7 @@ export function mountFocusView({ railHost, center, resizer, railParts, showFocus
   paneLayout.windowOf('terminal').trailSlot.append(pageButtons.element);
   mountBoardPaneControls(paneLayout.windowOf('board').leadSlot, areBoardPaneControlsShown.read, { onHide: minimizeFocusedBoard });
   syncDisplayDocEditor = mountDisplayPane(paneLayout.windowOf('display'), displayedSessionId.read, { onClose: closeFocusedDisplay }).syncDocEditor;
-  mountFocusCenter(mountedCenter, paneLayout.element, centerFacts.read, (empty) => { emptyEl = empty; });
+  mountFocusCenter(center, paneLayout.element, centerFacts.read, (empty) => { emptyEl = empty; });
   onBoardListChanged(followBoardList);
 }
 
@@ -1032,12 +1030,14 @@ function centerBoard(boardId: string) {
   refreshFocusRoster();
 }
 
-function centerRemoteView(view: RemoteView) {
-  releaseCenter();
-  centeredBoardId = null;
-  showRemoteView(view, { takesFocus: true });
-  setRailTabStop(shownRemoteRowId());
-  refreshFocusRoster();
+export function centerRemoteView(view: RemoteView, { takesFocus } = { takesFocus: true }) {
+  inFocus(() => {
+    releaseCenter();
+    centeredBoardId = null;
+    showRemoteView(view, { takesFocus });
+    setRailTabStop(shownRemoteRowId());
+    refreshFocusRoster();
+  });
 }
 
 function centerRemoteRow(rowId: string): boolean {

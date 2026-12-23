@@ -1,12 +1,12 @@
 import { announceFrameSession, forwardFrameShortcut, HOME_SHORTCUTS, reportFrameRemovalRefusal } from '../embed/embed-mode.ts';
 import { isRealInputOwningKey } from '../dom-helpers.ts';
 import { cancelActiveDisplayPicker } from '../focus-view/display-page-frame.ts';
-import { focusAdjacentInRail, focusCenteredSessionInput, focusNextAttention, focusNthInRail, isFocusActive, showFocusedBoardChange, toggleRailCollapsed, toggleShellFocus } from '../focus-view/focus-view.ts';
-import { isRemoteViewOnTop } from '../machines/machine-frame-host.ts';
+import { centerRemoteView, focusAdjacentInRail, focusCenteredSessionInput, focusNextAttention, focusNthInRail, isFocusActive, showFocusedBoardChange, toggleRailCollapsed, toggleShellFocus } from '../focus-view/focus-view.ts';
+import { isRemoteViewOnTop, setRemoteViewNavigation } from '../machines/machine-frame-host.ts';
 import { setFrameShortcutRunner } from '../machines/machine-frame-messages.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import { openSpeakerAhead } from '../interface-sound/interface-sound.ts';
-import { showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
+import { showPhoneRemoteView, showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
 import { openAddSessionDialog, requestSessionRemoval, setAddedSessionRevealer, setArmedSessionRowRevealer, spawnQuickSession, undoNewestPendingClose } from '../session-actions.ts';
 import { isModalOpen } from '../session-card/modal.ts';
 import { currentNextAttentionKeyCode, SHORTCUT_PLATFORM } from '../shortcuts.ts';
@@ -106,6 +106,10 @@ function runShortcutFromFrame({ code, altKey, metaKey, shiftKey }: Parameters<Pa
 
 function wireDashboardShortcuts() {
   setFrameShortcutRunner(runShortcutFromFrame);
+  setRemoteViewNavigation({
+    open: (view, focus) => { if (!showPhoneRemoteView(view)) centerRemoteView(view, focus); },
+    chooseMachine: () => openAddSessionDialog({ isMachineListOpen: true }),
+  });
   setAddedSessionRevealer(revealSpawnedSession);
   setArmedSessionRowRevealer(revealArmedSessionRow);
   document.addEventListener('keydown', (e) => {

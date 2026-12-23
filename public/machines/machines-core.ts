@@ -1,7 +1,7 @@
 import type { LinkedMachine, LinkedMachineState, MachineReasonCode, SessionSummary } from '#shared/contracts/machines.ts';
 import type { AttentionOwner, UnseenOutcome } from '#shared/contracts/session.ts';
 import { STATES } from '#shared/states.ts';
-import type { RosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
+import type { RemoteStart, RosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
 import type { RemotePlace } from '../focus-view/roster-groups-core.ts';
 import type { LinkedMachineSessions } from '../state/collections/machines.ts';
 
@@ -78,6 +78,10 @@ export function isLastKnown(mark: MachineMarkModel): boolean {
   return mark.state !== 'connected';
 }
 
+export function stateNoteOf(machine: LinkedMachine): string {
+  return (STATE_TEXT[machine.state] ?? 'Connected').toLowerCase();
+}
+
 export function markOf(machine: LinkedMachine): MachineMarkModel {
   return { name: machine.name, state: machine.state, stateText: STATE_TEXT[machine.state] };
 }
@@ -123,7 +127,7 @@ function rosterRowOf(machine: LinkedMachine, session: SessionSummary): RemoteRos
   };
 }
 
-function inNameOrder(linked: readonly LinkedMachineSessions[]): LinkedMachineSessions[] {
+export function inNameOrder(linked: readonly LinkedMachineSessions[]): LinkedMachineSessions[] {
   return [...linked].sort((left, right) => byText(left.machine.name, right.machine.name) || byText(left.machine.id, right.machine.id));
 }
 
@@ -166,6 +170,12 @@ export function isRemoteRow(row: object): row is RemoteRosterRow {
   return 'mark' in row;
 }
 
+export function remoteStartOf(rows: readonly object[]): RemoteStart | null {
+  if (!rows.every(isRemoteRow)) return null;
+  const startRow = rows.find(({ mark }) => !isLastKnown(mark));
+  return startRow ? { machineId: startRow.machineId, sessionId: startRow.session.id } : null;
+}
+
 export function remoteRowViewOf({ id, session, mark }: RemoteRosterRow, isOwned: boolean, isViewed: boolean): RemoteRowView {
   return { variant: 'remote', key: id, session, mark, isOwned, isViewed };
 }
@@ -174,7 +184,7 @@ export function machinesGroupOf(linked: readonly LinkedMachineSessions[], folded
   if (linked.length === 0) return null;
   const lines = inNameOrder(linked).map(({ machine }) => lineOf(machine, viewedMachineId));
   return {
-    header: { key: MACHINES_GROUP_KEY, label: 'Machines', projectPath: null, sessionCount: lines.length, isFolded: foldedKeys.has(MACHINES_GROUP_KEY), hasWaitingSession: lines.some(({ reasonText }) => reasonText !== null) },
+    header: { key: MACHINES_GROUP_KEY, label: 'Machines', projectPath: null, remoteStart: null, sessionCount: lines.length, isFolded: foldedKeys.has(MACHINES_GROUP_KEY), hasWaitingSession: lines.some(({ reasonText }) => reasonText !== null) },
     lines,
   };
 }

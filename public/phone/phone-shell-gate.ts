@@ -1,5 +1,6 @@
 import { describeFailure } from '../client-error-core.ts';
 import { reportToServerLog } from '../control-ws.ts';
+import type { RemoteView } from '../machines/machine-frame-core.ts';
 import type { PhoneKey, PhonePanel } from './phone-panels-core.ts';
 
 type PhoneShellModule = typeof import('./phone-shell.ts');
@@ -124,6 +125,10 @@ function navigateOnceActive(navigate: (shell: PhoneShellModule) => boolean): boo
 
 export function showPhoneSession(sessionId: string): boolean {
   return navigateOnceActive((shell) => shell.showPhoneSession(sessionId));
+}
+
+export function showPhoneRemoteView(view: RemoteView): boolean {
+  return navigateOnceActive((shell) => shell.showPhoneRemoteView(view));
 }
 
 export function showPhoneScreen(screenId: string): boolean {
