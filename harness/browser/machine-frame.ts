@@ -23,6 +23,7 @@ const VIEW_TIMEOUT_MS = 20_000;
 const ACT_TIMEOUT_MS = 10_000;
 const FRAME = 'iframe.remote-view-frame';
 const FRAME_TERMINAL_INPUT = '.xterm-helper-textarea';
+const HOME_PHONE_NAVIGATION = '#phone-shell .phone-keys .cassette-deck';
 const KEYED_PATH = /\/frames\/[0-9a-f]{64}\//;
 const runFile = promisify(execFile);
 
@@ -156,6 +157,8 @@ async function clipboardHolds(page: Page, expected: RegExp): Promise<void> {
 async function verifyTerminalCopy(page: Page, frame: FrameLocator, isPhone: boolean): Promise<void> {
   if (isPhone) {
     await frame.locator('.phone-key-more').click();
+    assert.equal(await frame.locator('[data-key="paste"]').count(), 0, 'a framed key strip offers no Paste, because the frame may not read the clipboard');
+    assert.ok(await page.locator(HOME_PHONE_NAVIGATION).isVisible(), 'a session of another machine keeps the home navigation bar');
     await frame.locator('.phone-key-more-sheet [data-key="copy-screen"]').click();
     await clipboardHolds(page, /tick/);
     return;
@@ -204,6 +207,14 @@ async function returnToMachineList(page: Page, isPhone: boolean): Promise<void> 
   if (isPhone) await page.locator('.phone-screen[data-screen="terminal"] [data-action="back-to-board"]').first().click();
 }
 
+async function verifyOneNavigationBar(page: Page, frame: FrameLocator): Promise<void> {
+  assert.ok(!(await page.locator(HOME_PHONE_NAVIGATION).isVisible()), 'the home navigation bar gives way to the framed one');
+  const framedBar = await frame.locator('.phone-keys').boundingBox();
+  const viewport = page.viewportSize();
+  assert.ok(framedBar && viewport, 'the framed navigation bar has a box');
+  assert.ok(Math.abs(framedBar.y + framedBar.height - viewport.height) <= 1, 'the framed navigation bar sits at the bottom of the screen');
+}
+
 async function verifyWholeDashboard(page: Page, isPhone: boolean, shotPrefix: string): Promise<void> {
   await returnToMachineList(page, isPhone);
   await page.locator('[data-action="open-whole-dashboard"]:visible').click();
@@ -212,8 +223,10 @@ async function verifyWholeDashboard(page: Page, isPhone: boolean, shotPrefix: st
   await frame.locator(isPhone ? '.phone-keys' : '.focus-rail-list').waitFor({ timeout: VIEW_TIMEOUT_MS });
   assert.equal(await frame.locator('.machine-line, .remote-session, iframe.remote-view-frame').count(), 0, 'a framed dashboard lists no machines of its own');
   assert.equal(await page.locator(FRAME).count(), 1, 'the same frame shows the whole dashboard');
+  if (isPhone) await verifyOneNavigationBar(page, frame);
   await page.screenshot({ path: `${shotPrefix}--whole-dashboard.png` });
   await returnToMachineList(page, isPhone);
+  if (isPhone) await page.locator(HOME_PHONE_NAVIGATION).waitFor({ timeout: ACT_TIMEOUT_MS });
 }
 
 async function verifyUnreachable(page: Page, isPhone: boolean, machine: RunningMachine, shotPrefix: string): Promise<void> {

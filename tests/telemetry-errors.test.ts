@@ -142,6 +142,8 @@ test('a client error from a framed dashboard never sends the keyed path that ope
       `    at open (${framedOrigin}/machines/box/local/assets/app.js:1:2)`,
       `    at draw (${framedOrigin}/machine-pages/box/local/${innerKey}/pack/pet/panel.js:3:4)`,
       `paint@${framedOrigin}/machines/box/local/@fs/home/alice/x.js:5:6`,
+      `    at load (https://home.example.com/glimmervoid/frames/${outerKey}/machines/box/local/@fs/home/alice/y.js:7:8)`,
+      `    at start (https://home.example.com/glimmervoid/frames/${outerKey}:9:1)`,
     ].join('\n'),
   });
   await telemetry.stop();
@@ -150,5 +152,5 @@ test('a client error from a framed dashboard never sends the keyed path that ope
     assert.equal(payload.includes(innerKey), false);
   }
   const filenames = sentEvents().flatMap((event) => event.properties.$exception_list[0].stacktrace.frames.map(({ filename }) => filename));
-  assert.deepEqual(filenames, ['x.js', '/pack/pet/panel.js', '/assets/app.js']);
+  assert.deepEqual(filenames, ['', 'y.js', 'x.js', '/pack/pet/panel.js', '/assets/app.js']);
 });

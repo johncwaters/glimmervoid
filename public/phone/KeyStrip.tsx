@@ -1,8 +1,9 @@
 import { For, createUniqueId, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { OperatorActionOf } from '#shared/contracts/control-messages.ts';
+import { isEmbedded } from '../embed/embed-frame.ts';
 import type { ArrowKeyId, MobileKey, StickyModifierState } from '../mobile-keys.ts';
-import { ALT_SLOT, ARROW_KEY_IDS, ARROWS_SLOT, arrowSlide, CONTROL_SLOT, isUploadKey, mobileKeyBytes, MOBILE_KEYS, MORE_SHEET_SLOTS, MORE_SLOT, STRIP_SLOTS } from '../mobile-keys.ts';
+import { ALT_SLOT, ARROW_KEY_IDS, ARROWS_SLOT, arrowSlide, CONTROL_SLOT, isClipboardKey, isUploadKey, mobileKeyBytes, MOBILE_KEYS, MORE_SHEET_SLOTS, MORE_SLOT, STRIP_SLOTS } from '../mobile-keys.ts';
 import { createLineIcon, KEYBOARD_ICON_PATH } from '../svg-dom.ts';
 import { mountIsland } from '../ui/island.ts';
 import { Pressable } from '../ui/Pressable.tsx';
@@ -12,6 +13,8 @@ const REPEAT_START_DELAY_MS = 400;
 const HOLD_REPEAT_INTERVAL_MS = 60;
 const SLIDE_REPEAT_START_DELAY_MS = 300;
 const KEY_BY_ID: ReadonlyMap<string, Readonly<MobileKey>> = new Map(MOBILE_KEYS.map((key) => [key.id, key]));
+
+const OFFERED_SHEET_SLOTS = isEmbedded() ? MORE_SHEET_SLOTS.filter((slotId) => !isClipboardKey(KEY_BY_ID.get(slotId))) : MORE_SHEET_SLOTS;
 
 type ModifierSlot = typeof CONTROL_SLOT | typeof ALT_SLOT;
 const MODIFIER_LABELS: Readonly<Record<ModifierSlot, string>> = { [CONTROL_SLOT]: 'Ctrl', [ALT_SLOT]: 'Alt' };
@@ -267,7 +270,7 @@ function KeyStrip(props: KeyStripProps): JSX.Element {
   return (
     <>
       <div class="phone-key-more-sheet" id={moreSheetId} role="toolbar" aria-label="More terminal keys" hidden={!stripState().isMoreOpen}>
-        <For each={MORE_SHEET_SLOTS}>{(slotId) => <SlotKeys slotId={slotId} strip={props} onPressKey={pressSheetKey} />}</For>
+        <For each={OFFERED_SHEET_SLOTS}>{(slotId) => <SlotKeys slotId={slotId} strip={props} onPressKey={pressSheetKey} />}</For>
       </div>
       <div class="phone-key-strip" role="toolbar" aria-label="Terminal keys">
         <For each={STRIP_SLOTS}>{(slotId) => (slotId === MORE_SLOT ? <MoreKey strip={props} moreSheetId={moreSheetId} /> : <SlotKeys slotId={slotId} strip={props} onPressKey={pressRowKey} />)}</For>

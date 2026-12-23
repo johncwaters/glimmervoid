@@ -24,7 +24,7 @@ function collectDashboardSources(dir: string, acc: string[]): string[] {
 }
 
 test("only SandboxedFrame.tsx writes a frame document, because srcdoc inherits a base URL that can carry a frame key", () => {
-  const writesDocument = /\.srcdoc\s*=|srcdoc=/;
+  const writesDocument = /\.srcdoc\s*=|srcdoc=|setAttribute(?:NS)?\((?:[^,()]*,)?\s*['"`]srcdoc['"`]/i;
   assert.match(fs.readFileSync(OWNER, "utf8"), writesDocument);
   const offenders = collectDashboardSources(PUBLIC_DIR, [])
     .filter((file) => file !== OWNER && writesDocument.test(fs.readFileSync(file, "utf8")))

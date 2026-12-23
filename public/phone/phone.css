@@ -239,6 +239,7 @@ html[data-arrow-pad] .phone-key-arrow { display: none; }
   background: var(--bg-header);
   padding-bottom: env(safe-area-inset-bottom);
 }
+.phone-screens:has(.phone-screen:not([hidden]) .remote-view-frame[data-shown]) ~ .phone-keys[data-yields-to-frame] > .cassette-deck { display: none; }
 html[data-layout="phone"] .phone-keys .cassette-key-lamp { background: var(--state-waiting); }
 html[data-layout="phone"] .more-view { padding-top: env(safe-area-inset-top); }
 html[data-layout="phone"] .phone-shell[data-keyboard="open"] :is(.phone-keys, .phone-notice-slot, .phone-terminal-bar:not(:focus-within)) { display: none; }

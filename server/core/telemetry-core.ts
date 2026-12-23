@@ -226,7 +226,7 @@ function buildExceptionProperties(
 }
 
 const BROWSER_FRAME_GECKO = /^\s*([^@]*)@(.+?):(\d+):(\d+)$/;
-const KEYED_FRAME_PREFIX = new RegExp(`^${FRAME_ROUTE}/(?:[^/]+/)*${LINKED_FRAME_KEY_SOURCE}(?:/machines/[^/]+/[^/]+)?(?=/)`);
+const KEYED_FRAME_PREFIX = new RegExp(`^.*${FRAME_ROUTE}/(?:[^/]+/)*${LINKED_FRAME_KEY_SOURCE}(?:/machines/[^/]+/[^/]+)?(?=/|$)`);
 const URL_ORIGIN = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/]*/;
 const SAFE_ERROR_TYPE_NAME = /^[A-Za-z_$][\w$]{0,127}$/;
 

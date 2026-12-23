@@ -55,6 +55,7 @@ let boardScreen: ReturnType<typeof createBoardScreen> | null = null;
 let terminalScreen: ReturnType<typeof createTerminalScreen> | null = null;
 const shellView = createSyncedSignal<PhoneShellView>({
   screenId: null,
+  isWholeDashboardOpen: false,
   attentionById: {},
   unavailableIds: [],
   chosenKeys: [],
@@ -320,7 +321,7 @@ function applyScreen(requestedScreenId: string) {
   if (screenId !== requestedScreenId) uiState.dispatch('setPhoneScreen', screenId);
   if (!isPageScreen(screenId)) closeSessionPage();
   placeSessionBar(screenId);
-  shellView.update((view) => ({ ...view, screenId }));
+  shellView.update((view) => ({ ...view, screenId, isWholeDashboardOpen: shownRemoteView()?.view.kind === 'whole-dashboard' }));
   flush();
   if (screenId === BOARD && isBoardStale) {
     isBoardStale = false;
