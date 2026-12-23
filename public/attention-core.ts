@@ -34,6 +34,7 @@ interface RosterEntry {
   id: string;
   isDormant?: boolean;
   ownerId?: string | null;
+  nearestHomeOwnerId?: string | null;
 }
 
 export interface SessionRow<Session, Name = string> extends RosterEntry {
@@ -57,15 +58,43 @@ export function buildSessionRows<Session extends SessionStateSource & { parent?:
   });
 }
 
+interface ListedIds {
+  has: (id: string) => boolean;
+}
+
+export function listedOwnerIdOf({ ownerId }: { ownerId?: string | null }, listedIds: ListedIds): string | null {
+  return ownerId && listedIds.has(ownerId) ? ownerId : null;
+}
+
+function loopMemberAbove<Row extends RosterEntry>(row: Row, rowById: ReadonlyMap<string, Row>): Row {
+  const passedRows = new Set<Row>();
+  let current = row;
+  while (!passedRows.has(current)) {
+    passedRows.add(current);
+    current = rowById.get(current.ownerId ?? '') ?? current;
+  }
+  return current;
+}
+
 function placeOwnedAfterOwners<Row extends RosterEntry>(rows: readonly Row[]): Row[] {
-  const presentIds = new Set(rows.map(({ id }) => id));
-  const presentOwnerIdOf = (row: Row) => (row.ownerId && presentIds.has(row.ownerId) ? row.ownerId : null);
+  const rowById = new Map(rows.map((row) => [row.id, row]));
   const ownedRowsByOwnerId = new Map<string, Row[]>();
   for (const row of rows) {
-    const ownerId = presentOwnerIdOf(row);
+    const ownerId = listedOwnerIdOf(row, rowById);
     if (ownerId) ownedRowsByOwnerId.set(ownerId, [...(ownedRowsByOwnerId.get(ownerId) ?? []), row]);
   }
-  return rows.flatMap((row) => (presentOwnerIdOf(row) ? [] : [row, ...(ownedRowsByOwnerId.get(row.id) ?? [])]));
+  const placedRows = new Set<Row>();
+  const placeWithOwned = (topRow: Row) => {
+    const pendingRows = [topRow];
+    for (let row = pendingRows.pop(); row; row = pendingRows.pop()) {
+      if (placedRows.has(row)) continue;
+      placedRows.add(row);
+      pendingRows.push(...[...(ownedRowsByOwnerId.get(row.id) ?? [])].reverse());
+    }
+  };
+  for (const row of rows) if (listedOwnerIdOf(row, rowById) === null) placeWithOwned(row);
+  for (const row of rows) if (!placedRows.has(row)) placeWithOwned(loopMemberAbove(row, rowById));
+  return [...placedRows];
 }
 
 export function orderRoster<Row extends RosterEntry>(list: readonly Row[], manualOrder: readonly string[] = []): Row[] {
@@ -81,20 +110,24 @@ export function sessionOrderOf(settings: Readonly<Record<string, unknown>>): str
   return sessionOrder.filter((id): id is string => typeof id === 'string');
 }
 
-export function canDropRow<Row extends RosterEntry>(dragged: Row, target: Row, groupKeyOf: (row: Row) => string, presentIds: ReadonlySet<string>): boolean {
+export function canDropRow<Row extends RosterEntry>(dragged: Row, target: Row, groupKeyOf: (row: Row) => string, listedIds: ListedIds): boolean {
   if (dragged.id === target.id) return false;
   if (groupKeyOf(dragged) !== groupKeyOf(target)) return false;
   if ((dragged.isDormant === true) !== (target.isDormant === true)) return false;
-  const presentOwnerOf = (row: Row) => (row.ownerId && presentIds.has(row.ownerId) ? row.ownerId : null);
-  return presentOwnerOf(dragged) === presentOwnerOf(target);
+  return listedOwnerIdOf(dragged, listedIds) === listedOwnerIdOf(target, listedIds);
 }
 
 export function dropAnchorId(railRows: readonly RosterEntry[], targetId: string, side: 'before' | 'after'): string {
   if (side === 'before') return targetId;
   const targetIndex = railRows.findIndex(({ id }) => id === targetId);
-  let anchorIndex = targetIndex;
-  while (anchorIndex + 1 < railRows.length && railRows[anchorIndex + 1]?.ownerId === targetId) anchorIndex += 1;
-  return railRows[anchorIndex]?.id ?? targetId;
+  let anchorId = targetId;
+  const familyIds = new Set([targetId]);
+  for (const row of railRows.slice(targetIndex + 1)) {
+    if (listedOwnerIdOf({ ownerId: row.nearestHomeOwnerId ?? row.ownerId }, familyIds) === null) return anchorId;
+    familyIds.add(row.id);
+    anchorId = row.id;
+  }
+  return anchorId;
 }
 
 export function sessionOrderAfterDrop(railRows: readonly RosterEntry[], savedOrder: readonly string[], movedId: string, targetId: string, side: 'before' | 'after'): string[] {

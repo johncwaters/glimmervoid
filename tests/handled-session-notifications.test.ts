@@ -11,7 +11,7 @@ import { projectSessionCard } from '../session/core/snapshot-projection.ts';
 import { SessionCardFields } from '../shared/contracts/control/control-fields.ts';
 import { SessionSnapshot } from '../shared/contracts/session.ts';
 import { STATES } from '../shared/states.ts';
-import { countAttentionByKind, jumpTargetCount, orderAttentionLine } from '../public/attention-core.ts';
+import { buildSessionRows, countAttentionByKind, jumpTargetCount, orderAttentionLine, orderRoster } from '../public/attention-core.ts';
 import { Session } from '../session/sessions.ts';
 
 test('a child session its parent owns never notifies the operator and tells the dashboard who attends it, while a plain session notifies', async () => {
@@ -121,4 +121,20 @@ test('a finished turn keeps its notification through an idle compaction whose Pr
 
   assert.equal(session.state, STATES.COMPLETE);
   assert.deepEqual(acknowledged, []);
+});
+
+test('a session is listed once under its owner at any depth, and when its owner is gone or its owners form a loop', () => {
+  const makeSession = createSessionFactory({
+    configStore: { configPath: path.join(os.tmpdir(), 'unused.json') }, hookRouter: null, getHookPort: () => null,
+    getGitWorkspace: () => null,
+    resolveHookTools: () => [], getUserHooks: () => [],
+  });
+  const ownerIdById = { parent: null, child: 'parent', other: null, grandchild: 'child', 'second-child': 'parent', orphan: 'gone', 'under-loop': 'first', first: 'second', second: 'first', itself: 'itself' };
+  const snapshots = Object.entries(ownerIdById).map(([id, ownerId]) => {
+    const session = makeSession({ id, name: id, path: os.tmpdir() }, { projects: [] }, { parent: ownerId === null ? null : { sessionId: ownerId, box: null } });
+    const snapshot = SessionSnapshot.parse(session.toSnapshot());
+    session.destroy();
+    return [id, { ...snapshot, currentState: snapshot.state }] as const;
+  });
+  assert.deepEqual(orderRoster(buildSessionRows(snapshots, ({ name }) => name)).map(({ id }) => id), ['parent', 'child', 'grandchild', 'second-child', 'other', 'orphan', 'first', 'under-loop', 'second', 'itself']);
 });

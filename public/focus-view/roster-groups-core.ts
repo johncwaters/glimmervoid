@@ -1,5 +1,7 @@
 import type { z } from 'zod';
 import { SplitBoardPair, SplitShellPair } from '#shared/contracts/browser-config.ts';
+import { listedOwnerIdOf } from '../attention-core.ts';
+
 const NO_PATH_KEY = '(no path)';
 
 export interface RosterGroup<Row> {
@@ -264,7 +266,8 @@ export function sessionRosterOf<Row extends { id: string; ownerId?: string | nul
   const placeOf = linked === null ? (row: Row) => placeOfPath(projectOf(row)) : linkedPlaceOf(linked, homePathsOf(linked), projectOf);
   const sessionGroups = groupRoster(order, placeOf, linked !== null);
   const groupKeyBySessionId = new Map(sessionGroups.groups.flatMap((group) => group.rows.map((row) => [row.id, group.key] as const)));
-  return { rowsInSavedOrder: inputs.rowsInSavedOrder, order, sessionGroups, groupKeyBySessionId, boardSplits: inputs.boardSplits, shellSplits: inputs.shellSplits };
+  const isOwnedRow = (row: Row) => listedOwnerIdOf(row, groupKeyBySessionId) !== null;
+  return { rowsInSavedOrder: inputs.rowsInSavedOrder, order, sessionGroups, groupKeyBySessionId, isOwnedRow, boardSplits: inputs.boardSplits, shellSplits: inputs.shellSplits };
 }
 
 export function rosterGroupsOf<Row extends { id: string; ownerId?: string | null }, Board extends RailBoard>({ boards, ...sessionInputs }: SessionRosterInputs<Row> & { boards: readonly Board[] }) {

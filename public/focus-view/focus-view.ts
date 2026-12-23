@@ -759,7 +759,7 @@ function canDropSessionOn(targetId: string) {
   const draggedRow = draggedSessionId ? rosterRowById.get(draggedSessionId) : undefined;
   const targetRow = rosterRowById.get(targetId);
   if (!draggedRow || !targetRow) return false;
-  return canDropRow(draggedRow, targetRow, (row) => rosterGroupKeyBySessionId.get(row.id) ?? '', new Set(rosterGroupKeyBySessionId.keys()));
+  return canDropRow(draggedRow, targetRow, (row) => rosterGroupKeyBySessionId.get(row.id) ?? '', rosterGroupKeyBySessionId);
 }
 
 function railRowsInRailOrder() {
@@ -927,7 +927,7 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
 
   const focusedSessionId = getFocusedSessionId();
   const paintRows = (rows: RosterRow[]) => rows.map((row): RailRowView => {
-    if (!isHomeRow(row)) return remoteRowViewOf(row, (sessionId) => roster.groupKeyBySessionId.has(sessionId));
+    if (!isHomeRow(row)) return remoteRowViewOf(row, roster.isOwnedRow(row));
     const { id } = row;
     seen.add(id);
     const attentionPosition = attentionPositionById.get(id) ?? null;
@@ -936,7 +936,7 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
     const source = isPaintNeeded || !previousSource ? rowSourceOf(row, attentionPosition) : previousSource;
     rowSourceById.set(id, source);
     paintedAttentionPositionById.set(id, attentionPosition);
-    return { variant: 'session', key: `session:${id}`, source, isFocused: id === focusedSessionId, rail: { isViewed: id === focusedSessionId }, split: railSplitOf(id, roster.shellSplits) };
+    return { variant: 'session', key: `session:${id}`, source, isOwned: roster.isOwnedRow(row), isFocused: id === focusedSessionId, rail: { isViewed: id === focusedSessionId }, split: railSplitOf(id, roster.shellSplits) };
   });
 
   machinesView.refresh();

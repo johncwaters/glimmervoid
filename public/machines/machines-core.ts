@@ -24,6 +24,7 @@ export interface MachinesGroupModel {
 
 export interface RemoteRosterRow {
   id: string;
+  machineId: string;
   isDormant: boolean;
   ownerId: string | null;
   state: string;
@@ -91,10 +92,15 @@ function attentionOwnerOf(session: SessionSummary): AttentionOwner {
   return isParentOwned ? 'parent' : 'operator';
 }
 
+function remoteRowIdOf(machineId: string, sessionId: string): string {
+  return `remote:${machineId}:${sessionId}`;
+}
+
 function rosterRowOf(machine: LinkedMachine, session: SessionSummary): RemoteRosterRow {
   const mark = markOf(machine);
   return {
-    id: session.id,
+    id: remoteRowIdOf(machine.id, session.id),
+    machineId: machine.id,
     isDormant: session.state === STATES.DORMANT,
     ownerId: session.parentSessionId,
     state: isLastKnown(mark) ? NOT_COUNTED_STATE : session.state,
@@ -110,22 +116,47 @@ function inNameOrder(linked: readonly LinkedMachineSessions[]): LinkedMachineSes
   return [...linked].sort((left, right) => byText(left.machine.name, right.machine.name) || byText(left.machine.id, right.machine.id));
 }
 
-export function remoteRosterRowsOf(linked: readonly LinkedMachineSessions[], isHomeSession: (sessionId: string) => boolean): RemoteRosterRow[] {
-  const rowById = new Map<string, RemoteRosterRow>();
-  for (const { machine, sessions } of inNameOrder(linked)) {
-    for (const session of sessions) {
-      if (!isHomeSession(session.id) && !rowById.has(session.id)) rowById.set(session.id, rosterRowOf(machine, session));
-    }
+function remoteRowsById(linked: readonly LinkedMachineSessions[]): Map<string, RemoteRosterRow> {
+  const rows = inNameOrder(linked).flatMap(({ machine, sessions }) => sessions.map((session) => rosterRowOf(machine, session)));
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+function nearestHomeOwnerIdOf(ownerId: string | null, ownerIdByRemoteRowId: ReadonlyMap<string, string | null>): string | null {
+  const passedIds = new Set<string>();
+  let nearestId = ownerId;
+  while (nearestId !== null && ownerIdByRemoteRowId.has(nearestId)) {
+    if (passedIds.has(nearestId)) return null;
+    passedIds.add(nearestId);
+    nearestId = ownerIdByRemoteRowId.get(nearestId) ?? null;
   }
-  return [...rowById.values()];
+  return nearestId;
+}
+
+export function joinedRosterRows<HomeRow extends { id: string; ownerId: string | null }>(homeRows: readonly HomeRow[], linked: readonly LinkedMachineSessions[]): (HomeRow | RemoteRosterRow)[] {
+  const remoteRowById = remoteRowsById(linked);
+  if (remoteRowById.size === 0) return [...homeRows];
+  const homeIds = new Set(homeRows.map(({ id }) => id));
+  const firstRowIdBySessionId = new Map([...remoteRowById.values()].reverse().map(({ id, session }) => [session.id, id]));
+  const ownerRowIdOf = (parentSessionId: string | null, machineId: string | null) => {
+    if (parentSessionId === null || homeIds.has(parentSessionId)) return parentSessionId;
+    const sameMachineRow = machineId === null ? undefined : remoteRowById.get(remoteRowIdOf(machineId, parentSessionId));
+    return sameMachineRow?.id ?? firstRowIdBySessionId.get(parentSessionId) ?? null;
+  };
+  const remoteRows = [...remoteRowById.values()].map((row) => ({ ...row, ownerId: ownerRowIdOf(row.session.parentSessionId, row.machineId) }));
+  const ownerIdByRemoteRowId = new Map(remoteRows.map(({ id, ownerId }) => [id, ownerId]));
+  const joinedHomeRows = homeRows.map((row) => {
+    const ownerId = ownerRowIdOf(row.ownerId, null);
+    return { ...row, ownerId, nearestHomeOwnerId: nearestHomeOwnerIdOf(ownerId, ownerIdByRemoteRowId) };
+  });
+  return [...joinedHomeRows, ...remoteRows];
 }
 
 export function isRemoteRow(row: object): row is RemoteRosterRow {
   return 'mark' in row;
 }
 
-export function remoteRowViewOf({ id, ownerId, session, mark }: RemoteRosterRow, isListed: (sessionId: string) => boolean): RemoteRowView {
-  return { variant: 'remote', key: `remote:${id}`, session, mark, isOwned: ownerId !== null && isListed(ownerId) };
+export function remoteRowViewOf({ id, session, mark }: RemoteRosterRow, isOwned: boolean): RemoteRowView {
+  return { variant: 'remote', key: id, session, mark, isOwned };
 }
 
 export function machinesGroupOf(linked: readonly LinkedMachineSessions[], foldedKeys: ReadonlySet<string>): MachinesGroupModel | null {

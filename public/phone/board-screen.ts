@@ -32,7 +32,7 @@ function memberOfPress(event: MouseEvent) {
   return { pane: memberPaneNamed(target?.dataset.member), memberId: target?.dataset.memberId ?? null };
 }
 
-function rowViewOf(entry: HomeRosterRow, isFocused: boolean, attentionPosition: number | null, splits: RosterSplits, boardTitleById: ReadonlyMap<string, string>): SessionRowView {
+function rowViewOf(entry: HomeRosterRow, isOwned: boolean, isFocused: boolean, attentionPosition: number | null, splits: RosterSplits, boardTitleById: ReadonlyMap<string, string>): SessionRowView {
   const { id, ui, state, name } = entry;
   const members = splitMembersOf(id, splits, boardTitleById);
   const isSplit = members.board !== null || members.shell !== null;
@@ -40,6 +40,7 @@ function rowViewOf(entry: HomeRosterRow, isFocused: boolean, attentionPosition: 
     variant: 'session',
     key: `session:${id}`,
     source: { variant: 'session', sessionId: id, ui, state, name: name ?? '', mergeStatus: ui.card?.dataset.merge || '', attentionPosition },
+    isOwned,
     isFocused,
     rail: null,
     split: isSplit ? { ...members, activePane: null } : null,
@@ -141,8 +142,8 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     const groups = boardGroups.groups.map((group) => ({
       header: rosterGroupHeaderModel(group),
       items: group.rows.map((entry) => (isHomeRow(entry)
-        ? rowViewOf(entry, entry.id === shownSessionId?.(), attentionPositionById.get(entry.id) ?? null, roster, boardTitleById)
-        : remoteRowViewOf(entry, (sessionId) => groupKeyBySessionId.has(sessionId)))),
+        ? rowViewOf(entry, roster.isOwnedRow(entry), entry.id === shownSessionId?.(), attentionPositionById.get(entry.id) ?? null, roster, boardTitleById)
+        : remoteRowViewOf(entry, roster.isOwnedRow(entry)))),
       boards: roster.boardsOfProject.get(group.key)?.active.map((board) => boardRowOf(board, false)) ?? [],
       archivedBoards: roster.boardsOfProject.get(group.key)?.archived.map((board) => boardRowOf(board, false)) ?? [],
     }));
@@ -164,6 +165,7 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
   wireBoardRowReorder(groupsEl, {
     rowsInBoardOrder: () => boardRowsInOrder,
     groupKeyOf: (row) => groupKeyBySessionId.get(row.id) ?? '',
+    listedIds: groupKeyBySessionId,
     itemFor: (sessionId) => boardRowById.get(sessionId)?.item,
     repaint: refresh,
   });

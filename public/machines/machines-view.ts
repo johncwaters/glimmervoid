@@ -5,7 +5,7 @@ import { countAttentionByKind, jumpTargetCount, orderRoster } from '../attention
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { homeRepositories, linkedMachines } from '../state/collections/machines.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-import { isRemoteRow, machinesGroupOf, remoteRosterRowsOf } from './machines-core.ts';
+import { isRemoteRow, joinedRosterRows, machinesGroupOf } from './machines-core.ts';
 import type { MachinesGroupModel, RemoteRosterRow } from './machines-core.ts';
 
 export type HomeRosterRow = SessionRow<SessionUi, string | null>;
@@ -16,8 +16,7 @@ export function isHomeRow(row: RosterRow): row is HomeRosterRow {
 }
 
 export function orderedRosterRows(homeRows: readonly HomeRosterRow[], savedOrder: readonly string[]): RosterRow[] {
-  const homeIds = new Set(homeRows.map(({ id }) => id));
-  return orderRoster<RosterRow>([...homeRows, ...remoteRosterRowsOf(linkedMachines(), (sessionId) => homeIds.has(sessionId))], savedOrder);
+  return orderRoster<RosterRow>(joinedRosterRows(homeRows, linkedMachines()), savedOrder);
 }
 
 export function linkedGrouping(): LinkedGrouping<RosterRow> | null {

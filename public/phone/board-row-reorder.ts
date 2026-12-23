@@ -20,6 +20,7 @@ type BoardRow = Pick<SessionRow<SessionUi>, 'id' | 'ui' | 'ownerId'>;
 interface BoardReorderDeps {
   rowsInBoardOrder: () => readonly BoardRow[];
   groupKeyOf: (row: BoardRow) => string;
+  listedIds: ReadonlyMap<string, string>;
   itemFor: (sessionId: string) => HTMLElement | undefined;
   repaint: () => void;
 }
@@ -41,7 +42,7 @@ export function wireBoardRowReorder(listEl: HTMLElement, deps: BoardReorderDeps)
     const draggedRow = rows.find(({ id }) => id === draggedId);
     const targetRow = rows.find(({ id }) => id === targetId);
     if (!draggedRow || !targetRow) return null;
-    if (!canDropRow(draggedRow, targetRow, deps.groupKeyOf, new Set(rows.map(({ id }) => id)))) return null;
+    if (!canDropRow(draggedRow, targetRow, deps.groupKeyOf, deps.listedIds)) return null;
     const rect = item.getBoundingClientRect();
     return { targetId, side: clientY < rect.top + rect.height / 2 ? 'before' : 'after' };
   }

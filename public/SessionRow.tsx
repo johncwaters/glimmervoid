@@ -73,6 +73,7 @@ interface SessionEntryView {
   variant: 'session';
   key: string;
   source: SessionRowSource;
+  isOwned: boolean;
   isFocused: boolean;
   rail: { isViewed: boolean } | null;
   split: SessionRowSplit | null;
@@ -102,11 +103,6 @@ function ownershipTextOf(ui: SessionUi): string | null {
   const ownerUi = ownerId ? sessionUIs.get(ownerId) : undefined;
   const ownedCount = attentionTally.ownedCountByOwnerId.get(ui.card.dataset.id ?? '') ?? 0;
   return describeOwnership({ ownerName: ownerUi ? sessionName(ownerUi) : null, ownedCount });
-}
-
-function isOwnedSession(ui: SessionUi): boolean {
-  const ownerId = ownerIdOf(ui.parent);
-  return ownerId !== null && sessionUIs.has(ownerId);
 }
 
 function sessionFactsOf(source: SessionRowSource): SessionRowFacts {
@@ -172,10 +168,7 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
   const glyphIcon = createMemo(() => display().glyphIcon);
   const isRemovalArmed = createMemo(() => display().isRemovalArmed);
   const closeStartedAt = createMemo(() => display().closeStartedAt);
-  const isOwned = () => {
-    const current = source();
-    return current !== null && isOwnedSession(current.ui);
-  };
+  const isOwned = () => props.view.variant === 'session' && props.view.isOwned;
   const isCurrentlyArmed = () => sessionId() !== null && armedRemovalReason(sessionId() ?? '') !== null;
 
   const sessionParts = createMemo((): SessionPartsPaint | null => {

@@ -15,7 +15,8 @@ import WebSocket, { WebSocketServer } from 'ws';
 import { createBackend } from '../server/backend/backend.ts';
 import { parseCommand, OWNED_COMMAND_SPECS } from '../server/core/cli-spec-core.ts';
 import { sessionRosterOf } from '../public/focus-view/roster-groups-core.ts';
-import { isRemoteRow, remoteRosterRowsOf } from '../public/machines/machines-core.ts';
+import { orderRoster } from '../public/attention-core.ts';
+import { isRemoteRow, joinedRosterRows } from '../public/machines/machines-core.ts';
 import { runMachineCli } from '../server/machines/machine-cli.ts';
 import { createPairingsStore } from '../server/pairings-store.ts';
 import type { ServerMessageOf } from '../shared/contracts/control-messages.ts';
@@ -394,9 +395,9 @@ test('a machine that sends more than an honest one does is refused, and an hones
   await waitForMachine(testContext, 'Desk Top', (view) => view.state === 'connected' && view.sessions.length === savedProjects.length && !view.isPartial, 'the whole list is back once it fits');
 });
 
-test('a row sits with its parent on the other machine, else with its repository, else alone', async (testContext) => {
+test('a row sits with its parent on the other machine, else with its repository, else alone, and an id a machine picks hides no other row', async (testContext) => {
   const row: SessionSummary = { id: 'child', name: 'child', projectKey: 'key', repositoryKey: null, projectName: 'elsewhere', agent: 'codex', state: 'IDLE', needsOperator: false, unseenOutcome: null, taskTitle: null, lastWorkedAt: null, parentSessionId: 'home-laptop-notes' };
-  await linkFakeMachine(testContext, 'helper', [{ type: 'rows', changed: [{ ...row, id: 'alone', parentSessionId: null }], removedIds: [] }], row);
+  await linkFakeMachine(testContext, 'helper', [{ type: 'rows', changed: [{ ...row, id: 'alone', parentSessionId: null }, { ...row, id: 'home-laptop-notes' }, { ...row, id: 'desktop-renderer' }, { ...row, id: 'closed-parent', parentSessionId: 'home-orphan' }], removedIds: [] }], row);
   let listed: ServerMessageOf<'machines-snapshot'> | null = null;
   await waitFor(async () => {
     const dashboard = await openDashboard(testContext);
@@ -405,20 +406,22 @@ test('a row sits with its parent on the other machine, else with its repository,
     const sessions = listed?.machines.flatMap((machine) => machine.sessions) ?? [];
     return listed?.homeRepositories.length === 1 && sessions.some(({ id }) => id === 'alone') && sessions.some(({ repositoryKey }) => repositoryKey === 'example/shared');
   }, 'the snapshot names every repository', LINK_DEADLINE_MS);
-  const { machines, homeRepositories } = listed ?? assert.fail('no snapshot arrived');
+  const { machines, homeRepositories } = (listed as ServerMessageOf<'machines-snapshot'> | null) ?? assert.fail('no snapshot arrived');
 
   const homePath = path.join(linkedPair().home.folder, 'projects', 'laptop-notes');
-  const homeRow = { id: 'home-laptop-notes', ownerId: null };
+  const homeRows = [{ id: 'home-laptop-notes', ownerId: null }, { id: 'home-orphan', ownerId: 'closed-parent' }];
   const roster = sessionRosterOf({
-    rowsInSavedOrder: [homeRow, ...remoteRosterRowsOf(machines, (id) => id === homeRow.id)],
+    rowsInSavedOrder: orderRoster(joinedRosterRows(homeRows, machines)),
     projectOf: (listedRow) => (isRemoteRow(listedRow) ? null : homePath),
     linked: { homeRepositories, remotePlaceOf: (listedRow) => (isRemoteRow(listedRow) ? listedRow.place : null) },
     boardSplits: {},
     shellSplits: {},
   });
-  assert.equal(roster.groupKeyBySessionId.get('child'), homePath, 'the child joins its parent');
-  assert.equal(roster.groupKeyBySessionId.get('desktop-renderer'), homePath, 'one repository is one group');
-  assert.equal(roster.groupKeyBySessionId.get('alone'), 'helper:key');
+  assert.equal(roster.groupKeyBySessionId.get('remote:helper:child'), homePath, 'the child joins its parent');
+  assert.equal(roster.groupKeyBySessionId.get('remote:desk-top:desktop-renderer'), homePath, 'one repository is one group');
+  assert.equal(roster.groupKeyBySessionId.get('remote:helper:alone'), 'helper:key');
+  const sentRowIds = machines.flatMap(({ machine, sessions }) => sessions.map(({ id }) => `remote:${machine.id}:${id}`));
+  assert.deepEqual(roster.order.map(({ id }) => id).sort(), [...homeRows.map(({ id }) => id), ...sentRowIds].sort(), 'every row is listed once');
 });
 
 test('changes a machine sends fast reach the dashboard at a bounded rate, the last one included', async (testContext) => {
