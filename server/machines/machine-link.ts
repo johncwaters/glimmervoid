@@ -90,11 +90,27 @@ function readFeed(feed: WebSocket, { canApply, onFrame, onClosed }: { canApply: 
   });
 }
 
+const RECOVERED_AFTER_MS = DASHBOARD_RECONNECT_BACKOFF.maxMs;
+
+function createRetryPace() {
+  let failedAttempts = 0;
+  let linkedAtMs: number | null = null;
+  return {
+    noteLinked: (): void => { linkedAtMs ??= performance.now(); },
+    nextDelayMs: (): number => {
+      const hasRecovered = linkedAtMs !== null && performance.now() - linkedAtMs >= RECOVERED_AFTER_MS;
+      linkedAtMs = null;
+      failedAttempts = hasRecovered ? 1 : failedAttempts + 1;
+      return nextBackoffMs({ attempt: failedAttempts, ...DASHBOARD_RECONNECT_BACKOFF });
+    },
+  };
+}
+
 function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trackFeed }: MachineLinkOptions): MachineLink {
   const events = new EventEmitter<MachineLinkEvents>();
   let entry = initialEntry;
   let status = INITIAL_MACHINE_LINK_STATUS;
-  let failedAttempts = 0;
+  const retryPace = createRetryPace();
   let retryTimer: NodeJS.Timeout | null = null;
   let feed: WebSocket | null = null;
   let isStopped = false;
@@ -111,8 +127,7 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
   function retryAfter(event: MachineLinkEvent): void {
     if (isStopped) return;
     apply(event);
-    failedAttempts += 1;
-    retryTimer = setTimeout(connect, nextBackoffMs({ attempt: failedAttempts, ...DASHBOARD_RECONNECT_BACKOFF }));
+    retryTimer = setTimeout(connect, retryPace.nextDelayMs());
     unrefTimer(retryTimer);
   }
 
@@ -123,11 +138,11 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
       canApply: (frame) => !isOverSessionLimit(nextMachineLinkStatus(status, { type: 'frame-received', frame })),
       onFrame: (frame) => {
         if (isStopped) return;
+        if (frame.type === 'summary') retryPace.noteLinked();
         apply({ type: 'frame-received', frame });
       },
       onClosed: (problem, reasonCode) => {
         feed = null;
-        if (reasonCode === null && status.state === 'connected') failedAttempts = 0;
         retryAfter({ type: 'feed-closed', problem, reasonCode });
       },
     });

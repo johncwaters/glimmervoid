@@ -53,6 +53,7 @@ function createMachineWiring({ configStore, build, remoteListenerPort, isDeviceT
     applyConfig: (config: GlimmervoidConfig): void => registry.applyConfig(config),
     stop: (): void => {
       registry.stop();
+      machineBroadcast.stop();
       endpoint.stop();
     },
   };

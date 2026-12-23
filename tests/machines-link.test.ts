@@ -270,7 +270,7 @@ test('a renamed and a removed session reach the other machine over the open feed
 
   const [listed] = dashboard.machineFrames();
   assert.ok(listed.type === 'machines-snapshot');
-  assert.deepEqual(listed.machines.map(({ machine }) => machine), [{ id: 'desk-top', name: 'Desk Top', state: 'connected', reason: null }]);
+  assert.deepEqual(listed.machines.map(({ machine }) => machine), [{ id: 'desk-top', name: 'Desk Top', state: 'connected', reason: null, isPartial: false }]);
   assert.deepEqual(listed.machines[0].sessions.map(({ name }) => name).sort(), ['renderer', 'scratch']);
   const changes = dashboard.changes();
   assert.deepEqual(changes.flatMap(({ changed }) => changed.map(({ name }) => name)), ['renderer-two'], 'only the renamed row crossed');
@@ -336,7 +336,7 @@ test('a machine on another link protocol shows as needing an update with both ve
   await dashboard.waitForFrame((frame) => frame.type === 'machine-removed' && frame.id === 'newer', 'the dashboard drops the removed machine');
 });
 
-async function linkFakeMachine(testContext: TestContext, name: string, framesAfterSummary: MachineFeedFrame[], row: SessionSummary): Promise<void> {
+async function linkFakeMachine(testContext: TestContext, name: string, framesAfterSummary: MachineFeedFrame[], row: SessionSummary, frameGapMs = 0): Promise<void> {
   const { home } = linkedPair();
   const machineInfo = { protocol: 1, name, build: '1.0.0+fake', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
   const fakeMachine = http.createServer((request, response) => {
@@ -345,7 +345,8 @@ async function linkFakeMachine(testContext: TestContext, name: string, framesAft
   });
   const feedServer = new WebSocketServer({ server: fakeMachine, path: '/machine-link/feed' });
   feedServer.on('connection', (feed) => {
-    for (const frame of [{ type: 'summary', info: machineInfo, sessions: [row] }, ...framesAfterSummary]) feed.send(JSON.stringify(frame));
+    const frames = [{ type: 'summary', info: machineInfo, sessions: [row], isPartial: false }, ...framesAfterSummary];
+    for (const [index, frame] of frames.entries()) setTimeout(() => feed.send(JSON.stringify(frame)), index * frameGapMs);
   });
   const port = await listenOnLoopback(fakeMachine);
   testContext.after(async () => {
@@ -383,9 +384,22 @@ test('a machine that sends more than an honest one does is refused, and an hones
   });
   const full = await waitForMachine(testContext, 'Desk Top', (view) => view.sessions.length === 200, 'the desktop sends as many rows as the feed holds');
   assert.equal(full.state, 'connected', full.problem ?? '');
+  assert.ok(full.isPartial, 'a cut list says so');
   assert.ok(sessionNames(full).every((name) => name.length <= 64), 'a long name is cut before it is sent');
   editConfig(desktop, (config) => { config.projects = savedProjects; });
-  await waitForMachine(testContext, 'Desk Top', (view) => view.state === 'connected' && view.sessions.length === savedProjects.length, 'the whole list is back once it fits');
+  await waitForMachine(testContext, 'Desk Top', (view) => view.state === 'connected' && view.sessions.length === savedProjects.length && !view.isPartial, 'the whole list is back once it fits');
+});
+
+test('changes a machine sends fast reach the dashboard at a bounded rate, the last one included', async (testContext) => {
+  const dashboard = await openDashboard(testContext);
+  const row: SessionSummary = { id: 'busy', name: 'busy-0', projectKey: 'key', projectName: 'project', agent: 'codex', state: 'RUNNING', needsOperator: false, unseenOutcome: null, taskTitle: null, lastWorkedAt: null, parentSessionId: null };
+  const renames = Array.from({ length: 200 }, (_, index): MachineFeedFrame => ({ type: 'rows', changed: [{ ...row, name: `busy-${index + 1}` }], removedIds: [] }));
+  const startedAtMs = performance.now();
+  await linkFakeMachine(testContext, 'fast-sender', renames, row, 5);
+  await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.changed.some(({ name }) => name === 'busy-200'), 'the last change arrived');
+  const elapsedSeconds = Math.ceil((performance.now() - startedAtMs) / 1000);
+  const relayedCount = dashboard.changes().filter(({ machine }) => machine.id === 'fast-sender').length;
+  assert.ok(relayedCount <= elapsedSeconds + 1, `${relayedCount} frames reached the dashboard in ${elapsedSeconds} s`);
 });
 
 test('a hand edit of a machine entry applies without a restart', async (testContext) => {
@@ -420,6 +434,9 @@ test('a machine whose entry was deleted while the server was stopped loses its c
 
 test('a refusal the operator must act on is named, and removing drops the credential', async (testContext) => {
   const pair = linkedPair();
+  assert.equal((await runMachine(testContext, pair.home, 'remove', 'studio')).exitCode, 0);
+  const relinked = await runMachine(testContext, pair.home, 'add', 'studio', remoteUrl(pair.desktop), mintPairingLink(pair.desktop));
+  assert.equal(relinked.exitCode, 0, relinked.output);
   const dashboard = await openDashboard(testContext);
   await stopDesktopProcess(pair.desktopProcess);
   editConfig(pair.desktop, (config) => { config.remote.ownerLogin = 'owner@example.test'; });
@@ -431,8 +448,7 @@ test('a refusal the operator must act on is named, and removing drops the creden
   editConfig(pair.desktop, (config) => { delete config.remote.ownerLogin; });
   pair.desktopProcess = await startDesktopProcess(pair.desktop);
   await waitForMachine(testContext, 'studio', (view) => view.state === 'connected', 'the link is back');
-  const [device] = pairingsOf(pair.desktop).listDevices();
-  assert.ok(pairingsOf(pair.desktop).revokeDevice(device.id).ok);
+  for (const device of pairingsOf(pair.desktop).listDevices()) assert.ok(pairingsOf(pair.desktop).revokeDevice(device.id).ok);
   const revoked = await waitForMachine(testContext, 'studio', (view) => /no longer accepts this pairing/.test(view.problem ?? ''), 'the revoked pairing closed the open feed and is named');
   assert.equal(revoked.state, 'unreachable');
   await dashboard.waitForHeader('unreachable', 'pairing-lost');

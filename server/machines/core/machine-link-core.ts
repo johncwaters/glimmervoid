@@ -8,6 +8,7 @@ interface MachineLinkStatus {
   state: MachineLinkState;
   info: MachineInfo | null;
   sessions: SessionSummary[];
+  isPartial: boolean;
   problem: string | null;
   reason: MachineReason | null;
 }
@@ -27,7 +28,7 @@ type MachineLinkEvent =
   | { type: 'wake-requested' }
   | { type: 'wake-failed'; problem: string };
 
-const INITIAL_MACHINE_LINK_STATUS: MachineLinkStatus = Object.freeze({ state: 'connecting', info: null, sessions: [], problem: null, reason: null });
+const INITIAL_MACHINE_LINK_STATUS: MachineLinkStatus = Object.freeze({ state: 'connecting', info: null, sessions: [], isPartial: false, problem: null, reason: null });
 
 function unlessPoweredDown(status: MachineLinkStatus, change: Partial<MachineLinkStatus>): MachineLinkStatus {
   return status.state === 'asleep' || status.state === 'waking' ? status : { ...status, ...change };
@@ -52,7 +53,7 @@ function sessionsAfterRows(sessions: readonly SessionSummary[], changed: readonl
 }
 
 function statusAfterFrame(status: MachineLinkStatus, frame: MachineFeedFrame): MachineLinkStatus {
-  if (frame.type === 'summary') return { state: 'connected', info: frame.info, sessions: frame.sessions, problem: null, reason: null };
+  if (frame.type === 'summary') return { state: 'connected', info: frame.info, sessions: frame.sessions, isPartial: frame.isPartial, problem: null, reason: null };
   if (status.state !== 'connected') return status;
   return { ...status, info: frame.info ?? status.info, sessions: sessionsAfterRows(status.sessions, frame.changed, frame.removedIds) };
 }

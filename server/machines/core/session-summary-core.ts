@@ -22,7 +22,7 @@ interface SummarizedSession {
 
 interface SessionListing {
   sessions: SessionSummary[];
-  isCut: boolean;
+  isPartial: boolean;
 }
 
 function clippedLine(text: string, maxChars: number): string {
@@ -52,9 +52,9 @@ function summaryOfSession(session: SummarizedSession, lastWorkedAt: number | nul
 
 function listingOf<Listed extends SummarizedSession>(sessions: readonly Listed[], lastWorkedAtOf: (sessionId: string) => number | null): SessionListing {
   const linkable = sessions.filter(({ id }) => isLinkableId(id));
-  const isCut = linkable.length > MACHINE_ROW_LIMITS.sessions;
-  const byUrgency = isCut ? linkable.toSorted((left, right) => Number(left.state === STATES.DORMANT) - Number(right.state === STATES.DORMANT)) : linkable;
-  return { sessions: byUrgency.slice(0, MACHINE_ROW_LIMITS.sessions).map((session) => summaryOfSession(session, lastWorkedAtOf(session.id))), isCut };
+  const byUrgency = linkable.length > MACHINE_ROW_LIMITS.sessions ? linkable.toSorted((left, right) => Number(left.state === STATES.DORMANT) - Number(right.state === STATES.DORMANT)) : linkable;
+  const listed = byUrgency.slice(0, MACHINE_ROW_LIMITS.sessions).map((session) => summaryOfSession(session, lastWorkedAtOf(session.id)));
+  return { sessions: listed, isPartial: listed.length < sessions.length };
 }
 
 interface ChangedRows {
@@ -84,26 +84,26 @@ function createSentRows() {
 
 function createFeedFrames() {
   const sentRows = createSentRows();
-  let wasCut = false;
+  let wasPartial = false;
   let latestInfo: MachineInfo | null = null;
 
   return {
     noteChanged: (sessionId: string): void => {
       if (isLinkableId(sessionId)) sentRows.noteChanged(sessionId);
     },
-    firstFrame: (machineInfo: MachineInfo, { sessions, isCut }: SessionListing): MachineFeedFrame => {
+    firstFrame: (machineInfo: MachineInfo, { sessions, isPartial }: SessionListing): MachineFeedFrame => {
       sentRows.forgetSent();
-      wasCut ||= isCut;
+      wasPartial ||= isPartial;
       latestInfo = machineInfo;
-      return { type: 'summary', info: machineInfo, sessions };
+      return { type: 'summary', info: machineInfo, sessions, isPartial };
     },
-    nextFrame: (changedInfo: MachineInfo | undefined, { sessions, isCut }: SessionListing): MachineFeedFrame | null => {
+    nextFrame: (changedInfo: MachineInfo | undefined, { sessions, isPartial }: SessionListing): MachineFeedFrame | null => {
       const { changed, removedIds } = sentRows.takeChanged(sessions);
       latestInfo = changedInfo ?? latestInfo;
-      if (changedInfo === undefined && changed.length === 0 && removedIds.length === 0) return null;
-      const isWholeListNeeded = isCut || wasCut || removedIds.length > MACHINE_ROW_LIMITS.sessions;
-      wasCut = isCut;
-      if (isWholeListNeeded && latestInfo !== null) return { type: 'summary', info: latestInfo, sessions };
+      if (changedInfo === undefined && changed.length === 0 && removedIds.length === 0 && isPartial === wasPartial) return null;
+      const isWholeListNeeded = isPartial || wasPartial || removedIds.length > MACHINE_ROW_LIMITS.sessions;
+      wasPartial = isPartial;
+      if (isWholeListNeeded && latestInfo !== null) return { type: 'summary', info: latestInfo, sessions, isPartial };
       return { type: 'rows', info: changedInfo, changed, removedIds };
     },
   };

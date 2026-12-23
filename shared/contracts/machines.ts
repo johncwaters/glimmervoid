@@ -96,7 +96,7 @@ export const SessionSummary = z.object({
 export type SessionSummary = z.infer<typeof SessionSummary>;
 
 export const MachineFeedFrame = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('summary'), info: MachineInfo, sessions: z.array(SessionSummary).max(MACHINE_ROW_LIMITS.sessions) }),
+  z.object({ type: z.literal('summary'), info: MachineInfo, sessions: z.array(SessionSummary).max(MACHINE_ROW_LIMITS.sessions), isPartial: z.boolean() }),
   z.object({ type: z.literal('rows'), info: MachineInfo.optional(), changed: z.array(SessionSummary).max(MACHINE_ROW_LIMITS.sessions), removedIds: z.array(LinkedSessionId).max(MACHINE_ROW_LIMITS.sessions) }),
 ]);
 export type MachineFeedFrame = z.infer<typeof MachineFeedFrame>;
@@ -112,7 +112,7 @@ export type MachineReason = z.infer<typeof MachineReason>;
 const LinkedMachineState = z.enum(['connected', 'waking', 'asleep', 'reconnecting', 'unreachable', 'needs-update']);
 export type LinkedMachineState = z.infer<typeof LinkedMachineState>;
 
-export const LinkedMachine = z.object({ id: MachineId, name: z.string(), state: LinkedMachineState, reason: MachineReason.nullable() });
+export const LinkedMachine = z.object({ id: MachineId, name: z.string(), state: LinkedMachineState, reason: MachineReason.nullable(), isPartial: z.boolean() });
 export type LinkedMachine = z.infer<typeof LinkedMachine>;
 
 export const MachineView = z.object({
@@ -121,6 +121,7 @@ export const MachineView = z.object({
   reason: MachineReason.nullable(),
   info: MachineInfo.nullable(),
   sessions: z.array(SessionSummary),
+  isPartial: z.boolean(),
   problem: z.string().nullable(),
 });
 export type MachineView = z.infer<typeof MachineView>;
