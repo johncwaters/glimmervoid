@@ -12,6 +12,7 @@ interface RosterGroupHeaderProps {
   group: RosterGroupHeaderModel;
   onAdd: (path: string | undefined, label: string | undefined) => void;
   canFold?: boolean;
+  foldLabel?: string;
 }
 
 export function RosterGroupHeader(props: RosterGroupHeaderProps): JSX.Element {
@@ -30,7 +31,7 @@ export function RosterGroupHeader(props: RosterGroupHeaderProps): JSX.Element {
         data-variant="icon"
         data-size="small"
         data-action="fold-group"
-        aria-label="Project sessions"
+        aria-label={props.foldLabel ?? 'Project sessions'}
         aria-expanded={attributes().expanded}
         hidden={!props.canFold}
       >

@@ -1,4 +1,4 @@
-import type { LinkedMachine, SessionSummary } from '#shared/contracts/machines.ts';
+import type { HomeRepository, LinkedMachine, SessionSummary } from '#shared/contracts/machines.ts';
 import { defineCollection } from '../define-collection.ts';
 
 export interface LinkedMachineSessions {
@@ -7,7 +7,7 @@ export interface LinkedMachineSessions {
 }
 
 interface MachinesCollectionState {
-  homeName: string;
+  homeRepositories: HomeRepository[];
   linkedById: Record<string, LinkedMachineSessions>;
 }
 
@@ -23,15 +23,19 @@ function sessionsAfterChange(previous: readonly SessionSummary[], changed: reado
 const machinesCollection = defineCollection<MachinesCollectionState>({
   name: 'machines',
   key: null,
-  initial: { homeName: '', linkedById: {} },
+  initial: { homeRepositories: [], linkedById: {} },
   apply(draft, message) {
     if (message.type === 'snapshot') {
       draft.linkedById = {};
       return;
     }
     if (message.type === 'machines-snapshot') {
-      draft.homeName = message.homeName;
+      draft.homeRepositories = message.homeRepositories;
       draft.linkedById = Object.fromEntries(message.machines.map((linked) => [linked.machine.id, linked]));
+      return;
+    }
+    if (message.type === 'home-repositories') {
+      draft.homeRepositories = message.homeRepositories;
       return;
     }
     if (message.type === 'machine-removed') {
@@ -39,7 +43,6 @@ const machinesCollection = defineCollection<MachinesCollectionState>({
       return;
     }
     if (message.type !== 'machine-changed') return;
-    draft.homeName = message.homeName;
     draft.linkedById[message.machine.id] = {
       machine: message.machine,
       sessions: sessionsAfterChange(draft.linkedById[message.machine.id]?.sessions ?? [], message.changed, message.removedIds),
@@ -54,8 +57,8 @@ export function linkedMachines(): LinkedMachineSessions[] {
   return Object.values(machinesCollection.state.linkedById);
 }
 
-export function homeMachineName(): string {
-  return machinesCollection.state.homeName;
+export function homeRepositories(): readonly HomeRepository[] {
+  return machinesCollection.state.homeRepositories;
 }
 
 export function onMachinesApplied(listener: () => void): () => void {

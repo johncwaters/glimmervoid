@@ -2,6 +2,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { REPO_NAME_RE } from '../../shared/new-repository-name.ts';
 import { REPO_SLUG_RE } from '../../shared/contracts/github-ids.ts';
+import { githubRepoKey } from '../../shared/git-text.ts';
 
 type RepositorySource = { ok: true; url: string; repoName: string; isGithubHttps: boolean; isSsh: boolean } | { ok: false; error: string };
 type ParsedRepositorySource = Extract<RepositorySource, { ok: true }>;
@@ -123,7 +124,7 @@ function byLatestPush(first: GithubRepo, second: GithubRepo): number {
 }
 
 function mergedGithubRepos(repoLists: readonly (readonly GithubRepo[])[]): GithubRepo[] {
-  const reposByFullName = new Map(repoLists.flat().map((repo) => [repo.fullName.toLowerCase(), repo]));
+  const reposByFullName = new Map(repoLists.flat().map((repo) => [githubRepoKey(repo.fullName), repo]));
   return [...reposByFullName.values()].toSorted(byLatestPush);
 }
 

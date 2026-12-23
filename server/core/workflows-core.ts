@@ -5,6 +5,7 @@ import type {
 } from '../../shared/contracts/workflows.ts';
 import type { Config } from '../../shared/contracts/config.ts';
 import { prKey, repoParts } from '../../shared/contracts/github-ids.ts';
+import { githubRepoKey } from '../../shared/git-text.ts';
 import { MERGED_RETENTION_MS } from '../github/core/my-prs-core.ts';
 import { isRecord } from '../../shared/coerce.ts';
 
@@ -94,7 +95,7 @@ export function workflowsShouldStart(resolution: WorkflowsSettingsResolution): {
 }
 
 export function workflowRepoKey(repo: string): string {
-  return repo.toLowerCase();
+  return githubRepoKey(repo);
 }
 
 export function workflowRepoWatchNames(repo: string): { openWatchName: string; mergedWatchName: string } {

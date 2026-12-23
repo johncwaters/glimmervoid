@@ -1,6 +1,7 @@
 import { isRecord } from '../../shared/coerce.ts';
 import { LinkedPr } from '../../shared/contracts/my-prs.ts';
 import type { GithubPr } from '../../shared/contracts/github-prs.ts';
+import { githubRepoKey } from '../../shared/git-text.ts';
 
 const PR_LINK_HOOK_EVENT = 'posttooluse';
 const PR_LINK_TOOL_NAME = 'Bash';
@@ -118,7 +119,7 @@ function openPrCandidatesByRepo(prs: readonly GithubPr[]): Map<string, ShaJoinCa
   const candidatesByRepo = new Map<string, ShaJoinCandidate[]>();
   for (const pr of prs) {
     if (pr.state !== 'OPEN' || !SAFE_BASE_REF_NAME_RE.test(pr.baseRefName)) continue;
-    const repoKey = pr.repo.toLowerCase();
+    const repoKey = githubRepoKey(pr.repo);
     const candidate = { repo: pr.repo, number: pr.number, url: pr.url, baseRefName: pr.baseRefName, headRefOid: pr.headRefOid.toLowerCase() };
     candidatesByRepo.set(repoKey, [...(candidatesByRepo.get(repoKey) ?? []), candidate]);
   }
@@ -127,7 +128,7 @@ function openPrCandidatesByRepo(prs: readonly GithubPr[]): Map<string, ShaJoinCa
 
 function candidatesForRepo(candidatesByRepo: ReadonlyMap<string, ShaJoinCandidate[]>, repoSlug: string | null): ShaJoinCandidate[] {
   if (!repoSlug) return [];
-  return candidatesByRepo.get(repoSlug.toLowerCase()) ?? [];
+  return candidatesByRepo.get(githubRepoKey(repoSlug)) ?? [];
 }
 
 function distinctBaseRefNames(candidates: readonly ShaJoinCandidate[]): string[] {

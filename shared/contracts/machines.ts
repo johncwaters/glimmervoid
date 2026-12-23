@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import { SessionState, UnseenOutcome } from './session.ts';
+import { githubRepoKey } from '../git-text.ts';
+import { repoParts } from './github-ids.ts';
 
 export const MACHINE_LINK_PROTOCOL_VERSION = 1;
 export const MACHINE_INFO_ROUTE = '/machine-link/info';
@@ -10,7 +12,7 @@ export const REMOTE_REFUSAL_HEADER = 'x-glimmervoid-refusal';
 export const MACHINE_FRAME_MAX_BYTES = 1024 * 1024;
 export const MACHINE_FRAME_MAX_FRAGMENTS = 16;
 export const LINKED_MACHINES_MAX = 8;
-export const MACHINE_ROW_LIMITS = { sessions: 200, idChars: 64, nameChars: 64, projectKeyChars: 16, projectNameChars: 255, agentChars: 32, taskTitleChars: 240 } as const;
+export const MACHINE_ROW_LIMITS = { sessions: 200, idChars: 64, nameChars: 64, projectKeyChars: 16, repositoryKeyChars: 140, projectNameChars: 255, agentChars: 32, taskTitleChars: 240 } as const;
 const HOST_NAME_MAX_CHARS = 255;
 const BUILD_MAX_CHARS = 64;
 const PRINTABLE_LINE = /^[^\p{Cc}\p{Cs}]*$/u;
@@ -80,10 +82,13 @@ const LinkedSessionState = SessionState.or(z.literal('UNKNOWN')).catch('UNKNOWN'
 
 export const LinkedSessionId = printableLine(MACHINE_ROW_LIMITS.idChars).min(1);
 
+export const GithubRepositoryKey = z.string().max(MACHINE_ROW_LIMITS.repositoryKeyChars).refine((key) => repoParts(key) !== null && key === githubRepoKey(key));
+
 export const SessionSummary = z.object({
   id: LinkedSessionId,
   name: printableLine(MACHINE_ROW_LIMITS.nameChars),
   projectKey: printableLine(MACHINE_ROW_LIMITS.projectKeyChars).min(1),
+  repositoryKey: GithubRepositoryKey.nullable().catch(null),
   projectName: printableLine(MACHINE_ROW_LIMITS.projectNameChars),
   agent: printableLine(MACHINE_ROW_LIMITS.agentChars),
   state: LinkedSessionState,
@@ -94,6 +99,9 @@ export const SessionSummary = z.object({
   parentSessionId: LinkedSessionId.nullable(),
 });
 export type SessionSummary = z.infer<typeof SessionSummary>;
+
+export const HomeRepository = z.object({ path: z.string(), repositoryKey: GithubRepositoryKey });
+export type HomeRepository = z.infer<typeof HomeRepository>;
 
 export const MachineFeedFrame = z.discriminatedUnion('type', [
   z.object({ type: z.literal('summary'), info: MachineInfo, sessions: z.array(SessionSummary).max(MACHINE_ROW_LIMITS.sessions), isPartial: z.boolean() }),

@@ -12,13 +12,12 @@ import { decideControlSend } from '../core/control-send-core.ts';
 import { readMemoryHeadroom } from '../memory-probe.ts';
 import { createHeartbeat } from '../ws-heartbeat.ts';
 import { createFeedFrames, listingOf } from './core/session-summary-core.ts';
-import type { SessionListing } from './core/session-summary-core.ts';
+import type { KnownSessionFacts, SessionListing } from './core/session-summary-core.ts';
 
 const BYTES_PER_MB = 1024 * 1024;
 
-interface MachineLinkEndpointOptions {
+interface MachineLinkEndpointOptions extends KnownSessionFacts {
   listSessions: () => Session[];
-  lastWorkedAtOf: (sessionId: string) => number | null;
   savedConfigSettled: () => Promise<unknown>;
   nextSessionWakeAt: () => number | null;
   build: string;
@@ -98,7 +97,7 @@ function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, sav
   return { join, noteSessionChanged, closeUntrustedFeeds };
 }
 
-function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, savedConfigSettled, nextSessionWakeAt, build, isRemoteRequest, isDeviceTrusted }: MachineLinkEndpointOptions) {
+function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKeyOf, savedConfigSettled, nextSessionWakeAt, build, isRemoteRequest, isDeviceTrusted }: MachineLinkEndpointOptions) {
   const feedServer = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   const heartbeat = createHeartbeat({ servers: [feedServer] });
   const machineFacts = (): MachineFacts => ({
@@ -113,7 +112,7 @@ function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, savedConfigSe
   }
 
   const broadcast = createFeedBroadcast({
-    listSummaries: () => listingOf(listSessions(), lastWorkedAtOf),
+    listSummaries: () => listingOf(listSessions(), { lastWorkedAtOf, repositoryKeyOf }),
     machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted,
   });
 

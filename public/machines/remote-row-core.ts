@@ -1,9 +1,10 @@
 import { SHELL_AGENT_ID } from '../session-card/agent-core.ts';
 import { sessionRowDisplay } from '../session-row/core/session-row-core.ts';
 import type { stateChip } from '../dom-helpers.ts';
-import type { RemoteRowModel } from './machines-core.ts';
+import { isLastKnown } from './machines-core.ts';
+import type { RemoteRowView } from './machines-core.ts';
 
-export function remoteRowDisplay({ session, isLastKnown, isOwned }: RemoteRowModel, chip: ReturnType<typeof stateChip>) {
+export function remoteRowDisplay({ session, mark, isOwned }: RemoteRowView, chip: ReturnType<typeof stateChip>) {
   const display = sessionRowDisplay({
     variant: 'session',
     name: session.name,
@@ -18,15 +19,17 @@ export function remoteRowDisplay({ session, isLastKnown, isOwned }: RemoteRowMod
     removalReason: null,
     closeStartedAt: null,
   });
+  const isStale = isLastKnown(mark);
+  const spokenState = isStale ? `${display.title}, last known` : display.accessibleLabel;
   return {
     agent: session.agent,
     title: display.title,
     glyphIcon: display.glyphIcon === 'board' ? chip.icon : display.glyphIcon,
-    state: isLastKnown ? undefined : display.state,
-    lastKnownState: isLastKnown ? display.state : undefined,
-    statusLabel: isLastKnown ? '' : display.statusLabel,
-    accessibleLabel: isLastKnown ? `${display.title}, last known` : display.accessibleLabel,
-    needsOperator: !isLastKnown && session.needsOperator ? '' : undefined,
+    state: isStale ? undefined : display.state,
+    lastKnown: isStale ? '' : undefined,
+    statusLabel: isStale ? '' : display.statusLabel,
+    accessibleLabel: [spokenState, `on ${mark.name}`, mark.stateText].filter(Boolean).join(', '),
+    needsOperator: !isStale && session.needsOperator ? '' : undefined,
     owned: isOwned ? '' : undefined,
   };
 }

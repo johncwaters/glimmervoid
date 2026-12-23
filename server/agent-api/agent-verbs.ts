@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import { SPAWNED_SESSIONS_DEFAULT } from '../../shared/settings-ranges.ts';
 import { COMMAND_ROUTES, describeSessionLimits } from '../../session/core/session-routes.ts';
@@ -22,7 +21,8 @@ import { configuredWorktreeRoot } from '../core/integration-branch-core.ts';
 import { clock } from '../../shared/clock.ts';
 import { AGENT_MESSAGE_SENT_EVENT } from '../../shared/contracts/trace.ts';
 import type { AgentMessageSignal } from '../../shared/contracts/trace.ts';
-import { githubRepoSlugFromRemote, remoteMatchesGithubRepo } from '../../shared/git-text.ts';
+import { githubRepoKey, githubRepoSlugFromRemote, remoteMatchesGithubRepo } from '../../shared/git-text.ts';
+import { isGitRepositoryFolder, pathExists, projectPathOfRepository, repositoryKeyOfFolder } from '../git/repository-projects.ts';
 import { repoParts } from '../../shared/contracts/github-ids.ts';
 import { createKeyedSerialQueue } from '../spawn-gate.ts';
 import { createPlanRuns } from '../plan-run-wiring.ts';
@@ -56,16 +56,6 @@ function parseCheckoutTarget(repo: string): CheckoutTarget {
   if (REMOTE_URL_PATTERN.test(repo)) return { kind: 'unsupported' };
   if (repoParts(repo)) return githubCheckoutTarget(repo, `https://github.com/${repo}.git`);
   return { kind: 'local', repo };
-}
-
-function pathExists(candidatePath: string): Promise<boolean> {
-  return fs.promises.stat(candidatePath).then(() => true, () => false);
-}
-
-async function isGitRepositoryFolder(folder: string): Promise<boolean> {
-  if (await pathExists(path.join(folder, '.git'))) return true;
-  const bareLayout = await Promise.all(['HEAD', 'objects', 'refs'].map((entry) => pathExists(path.join(folder, entry))));
-  return bareLayout.every(Boolean);
 }
 
 function whiteboardCallerOf(session: Session) {
@@ -470,11 +460,8 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     if (!repoClones) return { ok: false, error: `this Glimmervoid cannot clone repositories; ${CLONE_BY_HAND_HINT}` };
     const deadlineMs = clock.nowMs() + CHECKOUT_DEADLINE_MS;
     const projectPaths = config.projects.map((project) => project.path || '').filter((projectPath) => projectPath !== '');
-    for (const projectPath of projectPaths) {
-      if (!(await isGitRepositoryFolder(projectPath))) continue;
-      const originUrl = await repoClones.originUrl({ projectPath });
-      if (originUrl !== null && remoteMatchesGithubRepo(originUrl, target.slug)) return { ok: true, repoPath: path.resolve(projectPath) };
-    }
+    const configuredPath = await projectPathOfRepository(projectPaths, (folder) => repositoryKeyOfFolder(folder, (projectPath) => repoClones.originUrl({ projectPath })), githubRepoKey(target.slug));
+    if (configuredPath !== null) return { ok: true, repoPath: path.resolve(configuredPath) };
     const repoRoots = (config.repoRoots ?? []).map((root) => path.resolve(root));
     if (repoRoots.length === 0) return { ok: false, error: `${target.slug} is not on this machine and no repo root is set to clone it into; add a folder to repoRoots in Settings, or ${CLONE_BY_HAND_HINT}` };
     const cloneFolder = path.join(repoRoots[0] ?? '', target.name);

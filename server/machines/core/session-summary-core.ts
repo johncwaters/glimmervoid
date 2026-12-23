@@ -12,12 +12,18 @@ interface SummarizedSession {
   id: string;
   name: string;
   path: string;
+  isWorkspace: boolean;
   agentId: string;
   state: SessionSummary['state'];
   attentionOwner: string;
   unseenOutcome: SessionSummary['unseenOutcome'];
   taskTitle: string | null;
   parent: ParentLink | null;
+}
+
+interface KnownSessionFacts {
+  lastWorkedAtOf: (sessionId: string) => number | null;
+  repositoryKeyOf: (projectPath: string) => string | null;
 }
 
 interface SessionListing {
@@ -33,27 +39,28 @@ function isLinkableId(sessionId: string): boolean {
   return LinkedSessionId.safeParse(sessionId).success;
 }
 
-function summaryOfSession(session: SummarizedSession, lastWorkedAt: number | null): SessionSummary {
+function summaryOfSession(session: SummarizedSession, { lastWorkedAtOf, repositoryKeyOf }: KnownSessionFacts): SessionSummary {
   const ownerId = ownerIdOf(session.parent);
   return {
     id: session.id,
     name: clippedLine(session.name, MACHINE_ROW_LIMITS.nameChars),
     projectKey: crypto.createHash('sha256').update(session.path).digest('hex').slice(0, MACHINE_ROW_LIMITS.projectKeyChars),
+    repositoryKey: session.isWorkspace ? null : repositoryKeyOf(session.path),
     projectName: clippedLine(path.basename(session.path), MACHINE_ROW_LIMITS.projectNameChars),
     agent: clippedLine(session.agentId, MACHINE_ROW_LIMITS.agentChars),
     state: session.state,
     needsOperator: session.attentionOwner === 'operator' && session.state === STATES.WAITING,
     unseenOutcome: session.unseenOutcome,
     taskTitle: session.taskTitle === null ? null : clippedLine(session.taskTitle, MACHINE_ROW_LIMITS.taskTitleChars),
-    lastWorkedAt,
+    lastWorkedAt: lastWorkedAtOf(session.id),
     parentSessionId: ownerId !== null && isLinkableId(ownerId) ? ownerId : null,
   };
 }
 
-function listingOf<Listed extends SummarizedSession>(sessions: readonly Listed[], lastWorkedAtOf: (sessionId: string) => number | null): SessionListing {
+function listingOf<Listed extends SummarizedSession>(sessions: readonly Listed[], facts: KnownSessionFacts): SessionListing {
   const linkable = sessions.filter(({ id }) => isLinkableId(id));
   const byUrgency = linkable.length > MACHINE_ROW_LIMITS.sessions ? linkable.toSorted((left, right) => Number(left.state === STATES.DORMANT) - Number(right.state === STATES.DORMANT)) : linkable;
-  const listed = byUrgency.slice(0, MACHINE_ROW_LIMITS.sessions).map((session) => summaryOfSession(session, lastWorkedAtOf(session.id)));
+  const listed = byUrgency.slice(0, MACHINE_ROW_LIMITS.sessions).map((session) => summaryOfSession(session, facts));
   return { sessions: listed, isPartial: listed.length < sessions.length };
 }
 
@@ -110,4 +117,4 @@ function createFeedFrames() {
 }
 
 export { createFeedFrames, createSentRows, listingOf };
-export type { SessionListing };
+export type { KnownSessionFacts, SessionListing };

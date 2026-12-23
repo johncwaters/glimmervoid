@@ -5,6 +5,7 @@ import type { PackOnDisk, PackPrFlows } from '../../../shared/contracts/pack.ts'
 import type { PackPrFlowRule } from '../../../shared/contracts/pr-flows.ts';
 import { PR_FLOW_PLACEHOLDERS_BY_KIND, PrFlowCommand, PrFlowPrAction, PrFlowRule, PrFlowSourceCommand, PrFlowsSettings } from '../../../shared/contracts/pr-flows.ts';
 import { defineTransitions } from '../../../shared/state-transitions.ts';
+import { githubRepoKey } from '../../../shared/git-text.ts';
 import type { PrActionReportBody, PrActionRunRecord, PrActionRunState, PrActionRunView, PrFlowPendingApproval, PrFlowSourceFinding, PrFlowActionRef, PrFlowDisposition, PrFlowHandled, PrFlowItem, PrFlowPriority, PrFlowSource, PrFlowsState } from '../../../shared/contracts/pr-flows.ts';
 
 type PrFlowCandidate = {
@@ -175,8 +176,7 @@ function foldedRepoRules(repoRules: Record<string, unknown>, warnings: string[])
 }
 
 function isRepoListed(repos: readonly string[], repo: string): boolean {
-  const wantedRepo = repo.toLowerCase();
-  return repos.some((listedRepo) => listedRepo.toLowerCase() === wantedRepo);
+  return repos.some((listedRepo) => githubRepoKey(listedRepo) === githubRepoKey(repo));
 }
 
 export function scopedToRepo<Scoped extends { repos?: readonly string[] | undefined }>(entries: readonly Scoped[], repo: string): Scoped[] {
@@ -223,7 +223,7 @@ export function prFlowsConfig(configFile: unknown): PrFlowsConfig {
 
 function normalizedRepos(command: PrFlowCommand | PrFlowPrAction): string[] | null {
   if (!('repos' in command) || command.repos === undefined) return null;
-  return [...new Set(command.repos.map((repo) => repo.toLowerCase()))].sort();
+  return [...new Set(command.repos.map(githubRepoKey))].sort();
 }
 
 export function commandFingerprint(kind: PrFlowCommandKind, command: PrFlowCommand | PrFlowPrAction): string {

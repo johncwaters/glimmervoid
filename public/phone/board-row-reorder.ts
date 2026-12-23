@@ -15,7 +15,7 @@ type ReorderGesture =
   | { phase: 'pressing'; pointerId: number; sessionId: string; startX: number; startY: number; holdTimer: number }
   | { phase: 'dragging'; pointerId: number; sessionId: string; drop: BoardDrop | null };
 
-type BoardRow = SessionRow<SessionUi>;
+type BoardRow = Pick<SessionRow<SessionUi>, 'id' | 'ui' | 'ownerId'>;
 
 interface BoardReorderDeps {
   rowsInBoardOrder: () => readonly BoardRow[];

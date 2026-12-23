@@ -1,44 +1,51 @@
 import type { LinkedMachine, LinkedMachineState, MachineReasonCode, SessionSummary } from '#shared/contracts/machines.ts';
+import type { AttentionOwner, UnseenOutcome } from '#shared/contracts/session.ts';
 import { STATES } from '#shared/states.ts';
-import type { AttentionCounts } from '../attention-core.ts';
-import { countAttentionByKind, orderRoster } from '../attention-core.ts';
 import type { RosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
+import type { RemotePlace } from '../focus-view/roster-groups-core.ts';
 import type { LinkedMachineSessions } from '../state/collections/machines.ts';
 
-export interface MachineHeaderModel {
-  id: string | null;
-  title: string;
+export interface MachineMarkModel {
+  name: string;
   state: LinkedMachineState;
   stateText: string | null;
-  reasonText: string | null;
 }
 
-export interface RemoteRowModel {
+export interface MachineLineModel extends MachineMarkModel {
+  id: string;
+  reasonText: string | null;
+  partialText: string | null;
+}
+
+export interface MachinesGroupModel {
+  header: RosterGroupHeaderModel;
+  lines: MachineLineModel[];
+}
+
+export interface RemoteRosterRow {
+  id: string;
+  isDormant: boolean;
+  ownerId: string | null;
+  state: string;
+  unseenOutcome: UnseenOutcome | null;
+  attentionOwner: AttentionOwner;
+  place: RemotePlace;
   session: SessionSummary;
-  isLastKnown: boolean;
+  mark: MachineMarkModel;
+}
+
+export interface RemoteRowView {
+  variant: 'remote';
+  key: string;
+  session: SessionSummary;
+  mark: MachineMarkModel;
   isOwned: boolean;
 }
 
-interface RemoteGroupModel {
-  header: RosterGroupHeaderModel;
-  listLabel: string;
-  rows: RemoteRowModel[];
-}
+const MACHINES_GROUP_KEY = 'linked-machines';
 
-export interface MachineSectionModel {
-  id: string;
-  header: MachineHeaderModel;
-  isLastKnown: boolean;
-  groups: RemoteGroupModel[];
-}
-
-export interface MachinesModel {
-  home: MachineHeaderModel | null;
-  sections: MachineSectionModel[];
-  attention: { counts: AttentionCounts; steppedOverCount: number };
-}
-
-export const NO_MACHINES: MachinesModel = { home: null, sections: [], attention: { counts: { waitingCount: 0, finishedCount: 0, failedCount: 0 }, steppedOverCount: 0 } };
+const PARTIAL_TEXT = 'Only some of its sessions are shown.';
+const NOT_COUNTED_STATE = '';
 
 const STATE_TEXT: Readonly<Record<LinkedMachineState, string | null>> = {
   connected: null,
@@ -62,61 +69,70 @@ const REASON_TEXT: Readonly<Record<MachineReasonCode, string>> = {
 
 const byText = (left: string, right: string) => left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
 
-function canOpenRemoteRow(_session: SessionSummary): boolean {
-  return false;
+export function isLastKnown(mark: MachineMarkModel): boolean {
+  return mark.state !== 'connected';
 }
 
-function headerOf(machine: LinkedMachine): MachineHeaderModel {
-  return { id: machine.id, title: machine.name, state: machine.state, stateText: STATE_TEXT[machine.state], reasonText: machine.reason === null ? null : REASON_TEXT[machine.reason.code] };
+function markOf(machine: LinkedMachine): MachineMarkModel {
+  return { name: machine.name, state: machine.state, stateText: STATE_TEXT[machine.state] };
 }
 
-function isParentOwned(session: SessionSummary): boolean {
-  if (session.state === STATES.WAITING) return !session.needsOperator;
-  return session.parentSessionId !== null;
-}
-
-function attentionRowOf(session: SessionSummary) {
-  return { state: session.state, unseenOutcome: session.unseenOutcome, attentionOwner: isParentOwned(session) ? 'parent' as const : 'operator' as const };
-}
-
-function countedSessions({ machine, sessions }: LinkedMachineSessions): SessionSummary[] {
-  if (machine.state !== 'connected') return [];
-  return sessions.filter((session) => Object.values(countAttentionByKind([attentionRowOf(session)])).some((count) => count > 0));
-}
-
-function groupsOf({ machine, sessions }: LinkedMachineSessions, foldedKeys: ReadonlySet<string>): RemoteGroupModel[] {
-  const isLastKnown = machine.state !== 'connected';
-  const sessionIds = new Set(sessions.map(({ id }) => id));
-  const ordered = orderRoster(sessions.map((session) => ({ id: session.id, isDormant: session.state === STATES.DORMANT, ownerId: session.parentSessionId, session })));
-  const projectNameByKey = new Map(sessions.map(({ projectKey, projectName }) => [projectKey, projectName]));
-  const projects = [...projectNameByKey].sort(([leftKey, leftName], [rightKey, rightName]) => byText(leftName, rightName) || byText(leftKey, rightKey));
-  return projects.map(([projectKey, projectName]) => {
-    const key = `${machine.id}:${projectKey}`;
-    const rows = ordered.filter(({ session }) => session.projectKey === projectKey)
-      .map(({ session }) => ({ session, isLastKnown, isOwned: session.parentSessionId !== null && sessionIds.has(session.parentSessionId) }));
-    return {
-      header: { key, label: projectName, projectPath: null, sessionCount: rows.length, isFolded: foldedKeys.has(key), hasWaitingSession: !isLastKnown && rows.some(({ session }) => session.needsOperator) },
-      listLabel: `${projectName} sessions on ${machine.name}`,
-      rows,
-    };
-  });
-}
-
-export function machinesModelOf(linked: readonly LinkedMachineSessions[], homeName: string, foldedKeys: ReadonlySet<string>): MachinesModel {
-  if (linked.length === 0) return NO_MACHINES;
-  const byName = [...linked].sort((left, right) => byText(left.machine.name, right.machine.name) || byText(left.machine.id, right.machine.id));
-  const counted = byName.flatMap(countedSessions);
+function lineOf(machine: LinkedMachine): MachineLineModel {
   return {
-    home: { id: null, title: `${homeName} (this machine)`, state: 'connected', stateText: null, reasonText: null },
-    sections: byName.map((entry) => ({ id: entry.machine.id, header: headerOf(entry.machine), isLastKnown: entry.machine.state !== 'connected', groups: groupsOf(entry, foldedKeys) })),
-    attention: { counts: countAttentionByKind(counted.map(attentionRowOf)), steppedOverCount: counted.filter((session) => !canOpenRemoteRow(session)).length },
+    ...markOf(machine),
+    id: machine.id,
+    reasonText: machine.reason === null ? null : REASON_TEXT[machine.reason.code],
+    partialText: machine.isPartial ? PARTIAL_TEXT : null,
   };
 }
 
-export function sumAttention(local: AttentionCounts, remote: AttentionCounts): AttentionCounts {
+function attentionOwnerOf(session: SessionSummary): AttentionOwner {
+  const isParentOwned = session.state === STATES.WAITING ? !session.needsOperator : session.parentSessionId !== null;
+  return isParentOwned ? 'parent' : 'operator';
+}
+
+function rosterRowOf(machine: LinkedMachine, session: SessionSummary): RemoteRosterRow {
+  const mark = markOf(machine);
   return {
-    waitingCount: local.waitingCount + remote.waitingCount,
-    finishedCount: local.finishedCount + remote.finishedCount,
-    failedCount: local.failedCount + remote.failedCount,
+    id: session.id,
+    isDormant: session.state === STATES.DORMANT,
+    ownerId: session.parentSessionId,
+    state: isLastKnown(mark) ? NOT_COUNTED_STATE : session.state,
+    unseenOutcome: isLastKnown(mark) ? null : session.unseenOutcome,
+    attentionOwner: attentionOwnerOf(session),
+    place: { repositoryKey: session.repositoryKey, machineProjectKey: `${machine.id}:${session.projectKey}`, projectName: session.projectName },
+    session,
+    mark,
+  };
+}
+
+function inNameOrder(linked: readonly LinkedMachineSessions[]): LinkedMachineSessions[] {
+  return [...linked].sort((left, right) => byText(left.machine.name, right.machine.name) || byText(left.machine.id, right.machine.id));
+}
+
+export function remoteRosterRowsOf(linked: readonly LinkedMachineSessions[], isHomeSession: (sessionId: string) => boolean): RemoteRosterRow[] {
+  const rowById = new Map<string, RemoteRosterRow>();
+  for (const { machine, sessions } of inNameOrder(linked)) {
+    for (const session of sessions) {
+      if (!isHomeSession(session.id) && !rowById.has(session.id)) rowById.set(session.id, rosterRowOf(machine, session));
+    }
+  }
+  return [...rowById.values()];
+}
+
+export function isRemoteRow(row: object): row is RemoteRosterRow {
+  return 'mark' in row;
+}
+
+export function remoteRowViewOf({ id, ownerId, session, mark }: RemoteRosterRow, isListed: (sessionId: string) => boolean): RemoteRowView {
+  return { variant: 'remote', key: `remote:${id}`, session, mark, isOwned: ownerId !== null && isListed(ownerId) };
+}
+
+export function machinesGroupOf(linked: readonly LinkedMachineSessions[], foldedKeys: ReadonlySet<string>): MachinesGroupModel | null {
+  if (linked.length === 0) return null;
+  const lines = inNameOrder(linked).map(({ machine }) => lineOf(machine));
+  return {
+    header: { key: MACHINES_GROUP_KEY, label: 'Machines', projectPath: null, sessionCount: lines.length, isFolded: foldedKeys.has(MACHINES_GROUP_KEY), hasWaitingSession: lines.some(({ reasonText }) => reasonText !== null) },
+    lines,
   };
 }

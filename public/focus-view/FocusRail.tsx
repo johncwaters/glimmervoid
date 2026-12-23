@@ -4,9 +4,9 @@ import type { RailItem, FocusRailGroup } from './focus-rail-core.ts';
 import { UNSPLIT_SLOT_ITEM } from './focus-rail-core.ts';
 import { AddSessionRow } from './AddSessionRow.tsx';
 import { openSpeakerAhead } from '../interface-sound/interface-sound.ts';
-import { MachineHeader } from '../machines/MachineHeader.tsx';
-import { MachineSections } from '../machines/MachineSections.tsx';
-import type { MachinesModel } from '../machines/machines-core.ts';
+import { MachinesGroup } from '../machines/MachinesGroup.tsx';
+import { RemoteSessionRow } from '../machines/RemoteSessionRow.tsx';
+import type { MachinesGroupModel, RemoteRowView } from '../machines/machines-core.ts';
 import { mountIsland } from '../ui/island.ts';
 import { PaneToggleButton } from '../ui/PaneToggleButton.tsx';
 import { RosterGroupHeader } from './RosterGroupHeader.tsx';
@@ -45,14 +45,16 @@ export interface RailParts {
   tools: HTMLElement;
 }
 
+export type RailRowView = SessionRowView | RemoteRowView;
+
 interface FocusRailProps {
   parts: RailParts;
   head: HTMLElement;
   keyShortcuts: string;
   isFoldMotion: boolean;
   railRef: (rail: HTMLElement) => void;
-  groups: readonly FocusRailGroup<SessionRowView>[];
-  machines: MachinesModel;
+  groups: readonly FocusRailGroup<RailRowView>[];
+  machines: MachinesGroupModel | null;
   isUnsplitOver: boolean;
   tabStopSessionId: string | null;
   isCollapsed: boolean;
@@ -60,7 +62,11 @@ interface FocusRailProps {
   rows: FocusRailRowEvents;
 }
 
-function railItemKeyOf(item: RailItem<SessionRowView>): string {
+function remoteViewOf(item: RailItem<RailRowView>): RemoteRowView | undefined {
+  return typeof item !== 'string' && item.variant === 'remote' ? item : undefined;
+}
+
+function railItemKeyOf(item: RailItem<RailRowView>): string {
   return typeof item === 'string' ? item : item.key;
 }
 
@@ -73,7 +79,7 @@ function mountedSessionIdOf(view: SessionRowView, recordMounted: (sessionId: str
   if (sessionId !== null) recordMounted(sessionId);
 }
 
-function SessionList(props: { group: FocusRailGroup<SessionRowView>; events: FocusRailProps['events']; children: JSX.Element }): JSX.Element {
+function SessionList(props: { group: FocusRailGroup<RailRowView>; events: FocusRailProps['events']; children: JSX.Element }): JSX.Element {
   return (
     <div
       class="focus-rail-list"
@@ -106,11 +112,12 @@ function FocusRail(props: FocusRailProps): JSX.Element {
       itemRef={(item) => mountedSessionIdOf(view(), (sessionId) => props.rows.onItemMounted(sessionId, item))}
     />
   );
-  const itemContent = (item: () => RailItem<SessionRowView>): JSX.Element => (
+  const itemContent = (item: () => RailItem<RailRowView>): JSX.Element => (
     <Switch fallback={railRow(item as () => SessionRowView)}>
       <Match when={item() === UNSPLIT_SLOT_ITEM}>
         <div class="rail-unsplit-slot" data-over={props.isUnsplitOver ? '' : undefined}>Drop here to unsplit</div>
       </Match>
+      <Match when={remoteViewOf(item())}>{(view) => <RemoteSessionRow view={view()} itemTag="div" />}</Match>
     </Switch>
   );
   return (
@@ -133,7 +140,6 @@ function FocusRail(props: FocusRailProps): JSX.Element {
         onDrop={(event) => props.events.onRailDrop(event)}
       >
         {props.head}
-        <Show when={props.machines.home}>{(home) => <MachineHeader header={home()} />}</Show>
         <For each={props.groups} keyed={(group) => group.key}>
           {(group) => (
             <>
@@ -144,7 +150,7 @@ function FocusRail(props: FocusRailProps): JSX.Element {
             </>
           )}
         </For>
-        <MachineSections sections={props.machines.sections} listClass="focus-rail-list" onAdd={props.events.onAdd} canFold />
+        <Show when={props.machines}>{(group) => <MachinesGroup group={group()} listClass="focus-rail-list" canFold />}</Show>
       </nav>
       {props.parts.gestures}
       <div class="rail-foot">
@@ -155,6 +161,6 @@ function FocusRail(props: FocusRailProps): JSX.Element {
   );
 }
 
-export function mountFocusRail(host: HTMLElement, props: Omit<FocusRailProps, 'groups' | 'machines' | 'isUnsplitOver' | 'tabStopSessionId' | 'isFoldMotion' | 'isCollapsed'>, readGroups: () => FocusRailProps['groups'], readMachines: () => MachinesModel, isUnsplitOver: () => boolean, readTabStop: () => string | null, isFoldMotion: () => boolean, isCollapsed: () => boolean): void {
+export function mountFocusRail(host: HTMLElement, props: Omit<FocusRailProps, 'groups' | 'machines' | 'isUnsplitOver' | 'tabStopSessionId' | 'isFoldMotion' | 'isCollapsed'>, readGroups: () => FocusRailProps['groups'], readMachines: () => MachinesGroupModel | null, isUnsplitOver: () => boolean, readTabStop: () => string | null, isFoldMotion: () => boolean, isCollapsed: () => boolean): void {
   mountIsland(host, () => <FocusRail {...props} groups={readGroups()} machines={readMachines()} isUnsplitOver={isUnsplitOver()} tabStopSessionId={readTabStop()} isFoldMotion={isFoldMotion()} isCollapsed={isCollapsed()} />);
 }

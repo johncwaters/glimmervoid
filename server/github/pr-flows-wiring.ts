@@ -8,6 +8,7 @@ import { acceptReport, branchMovedNote, isCommandStillRunning, newPrActionRun, c
 import type { PrFlowsExternal } from './pr-flows-external.ts';
 import type { PackOnDisk } from '../../shared/contracts/pack.ts';
 import { clock } from '../../shared/clock.ts';
+import { githubRepoKey } from '../../shared/git-text.ts';
 import type { DeliverOptions, DeliveryOutcome } from '../../session/core/input-delivery-core.ts';
 
 const UNTRUSTED_COMMENT_MAX_CHARS = 4000;
@@ -210,7 +211,7 @@ function createPrFlowsWiring({ statePath, openPrs, linkedSession, readConfigFile
 
   async function runPrAction(request: PrActionRunRequest): Promise<PrFlowDisposeResult> {
     const setup = await currentSetup();
-    const pr = openPrs().find((candidate) => candidate.repo.toLowerCase() === request.repo.toLowerCase() && candidate.number === request.number);
+    const pr = openPrs().find((candidate) => githubRepoKey(candidate.repo) === githubRepoKey(request.repo) && candidate.number === request.number);
     if (!pr) return { ok: false, error: 'That pull request is no longer open.' };
     if (pr.headRefOid !== request.head) return { ok: false, error: 'The pull request has a new head since this view loaded; check it and click again.' };
     const action = scopedToRepo(setup.commands.prActions, pr.repo).find((candidate) => candidate.id === request.actionId && setup.approved.has(commandFingerprint('pr-action', candidate)));

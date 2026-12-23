@@ -2,7 +2,7 @@ import './helpers/isolate-home.ts';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -14,6 +14,8 @@ import WebSocket, { WebSocketServer } from 'ws';
 
 import { createBackend } from '../server/backend/backend.ts';
 import { parseCommand, OWNED_COMMAND_SPECS } from '../server/core/cli-spec-core.ts';
+import { sessionRosterOf } from '../public/focus-view/roster-groups-core.ts';
+import { isRemoteRow, remoteRosterRowsOf } from '../public/machines/machines-core.ts';
 import { runMachineCli } from '../server/machines/machine-cli.ts';
 import { createPairingsStore } from '../server/pairings-store.ts';
 import type { ServerMessageOf } from '../shared/contracts/control-messages.ts';
@@ -28,6 +30,7 @@ import { waitFor, waitForFsWatchToArm } from './helpers/wait-for.ts';
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const BOOT_DEADLINE_MS = 60_000;
 const LINK_DEADLINE_MS = 45_000;
+const SHARED_ORIGIN = 'https://github.com/example/shared.git';
 
 interface Machine {
   folder: string;
@@ -53,13 +56,14 @@ function linkedPair(): LinkedPair {
   return booted.pair;
 }
 
-async function createMachine(label: string, projectNames: string[]): Promise<Machine> {
+async function createMachine(label: string, projectNames: string[], originByProjectName: Record<string, string> = {}): Promise<Machine> {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), `glimmervoid-machine-${label}-`));
   const configPath = path.join(folder, 'config.json');
   const [localPort, remotePort] = [await reserveFreePort(), await reserveFreePort()];
   const projects = projectNames.map((name) => {
     const projectPath = path.join(folder, 'projects', name);
     fs.mkdirSync(projectPath, { recursive: true });
+    if (originByProjectName[name] !== undefined) for (const args of [['init', '-q'], ['remote', 'add', 'origin', originByProjectName[name]]]) execFileSync('git', args, { cwd: projectPath });
     return { id: `${label}-${name}`, name, path: projectPath };
   });
   fs.writeFileSync(configPath, JSON.stringify({ port: localPort, projects, repoRoots: [], remote: { port: remotePort } }));
@@ -143,7 +147,7 @@ function sessionNames(view: MachineView): string[] {
   return view.sessions.map((session) => session.name).sort();
 }
 
-type MachineFrame = ServerMessageOf<'machines-snapshot'> | ServerMessageOf<'machine-changed'> | ServerMessageOf<'machine-removed'>;
+type MachineFrame = ServerMessageOf<'home-repositories'> | ServerMessageOf<'machines-snapshot'> | ServerMessageOf<'machine-changed'> | ServerMessageOf<'machine-removed'>;
 
 async function openDashboard(testContext: TestContext) {
   const { ws, received } = await openRecordingSocket<MachineFrame>(await dashboardClient(linkedPair().home.localPort), '/control');
@@ -160,8 +164,8 @@ function storedCredentials(machine: Machine): Record<string, { deviceCookie: str
 }
 
 test.before(async () => {
-  const home = await createMachine('home', ['laptop-notes']);
-  const desktop = await createMachine('desktop', ['renderer', 'scratch']);
+  const home = await createMachine('home', ['laptop-notes'], { 'laptop-notes': SHARED_ORIGIN });
+  const desktop = await createMachine('desktop', ['renderer', 'scratch'], { renderer: SHARED_ORIGIN.replace('shared', 'Shared') });
   const previous = { GLIMMERVOID_CONFIG: process.env.GLIMMERVOID_CONFIG, GLIMMERVOID_HOME: process.env.GLIMMERVOID_HOME };
   const desktopProcess = await startDesktopProcess(desktop);
   process.env.GLIMMERVOID_CONFIG = home.configPath;
@@ -361,7 +365,7 @@ async function linkFakeMachine(testContext: TestContext, name: string, framesAft
 test('a machine that sends more than an honest one does is refused, and an honest one never sends that much', async (testContext) => {
   const { home, desktop } = linkedPair();
   const dashboard = await openDashboard(testContext);
-  const row: SessionSummary = { id: 'kept', name: 'kept', projectKey: 'key', projectName: 'project', agent: 'codex', state: 'IDLE', needsOperator: false, unseenOutcome: null, taskTitle: null, lastWorkedAt: null, parentSessionId: null };
+  const row: SessionSummary = { id: 'kept', name: 'kept', projectKey: 'key', repositoryKey: null, projectName: 'project', agent: 'codex', state: 'IDLE', needsOperator: false, unseenOutcome: null, taskTitle: null, lastWorkedAt: null, parentSessionId: null };
   const rowsFrame = (changed: SessionSummary[]): MachineFeedFrame => ({ type: 'rows', changed, removedIds: [] });
   const batchOfRows = (batch: number) => rowsFrame(Array.from({ length: 150 }, (_, index) => ({ ...row, id: `row-${batch}-${index}` })));
   const framesByMachineName: Record<string, MachineFeedFrame[]> = {
@@ -390,9 +394,36 @@ test('a machine that sends more than an honest one does is refused, and an hones
   await waitForMachine(testContext, 'Desk Top', (view) => view.state === 'connected' && view.sessions.length === savedProjects.length && !view.isPartial, 'the whole list is back once it fits');
 });
 
+test('a row sits with its parent on the other machine, else with its repository, else alone', async (testContext) => {
+  const row: SessionSummary = { id: 'child', name: 'child', projectKey: 'key', repositoryKey: null, projectName: 'elsewhere', agent: 'codex', state: 'IDLE', needsOperator: false, unseenOutcome: null, taskTitle: null, lastWorkedAt: null, parentSessionId: 'home-laptop-notes' };
+  await linkFakeMachine(testContext, 'helper', [{ type: 'rows', changed: [{ ...row, id: 'alone', parentSessionId: null }], removedIds: [] }], row);
+  let listed: ServerMessageOf<'machines-snapshot'> | null = null;
+  await waitFor(async () => {
+    const dashboard = await openDashboard(testContext);
+    await dashboard.waitForFrame((frame) => frame.type === 'machines-snapshot', 'the snapshot lists the machines');
+    listed = dashboard.machineFrames().find((frame) => frame.type === 'machines-snapshot') ?? null;
+    const sessions = listed?.machines.flatMap((machine) => machine.sessions) ?? [];
+    return listed?.homeRepositories.length === 1 && sessions.some(({ id }) => id === 'alone') && sessions.some(({ repositoryKey }) => repositoryKey === 'example/shared');
+  }, 'the snapshot names every repository', LINK_DEADLINE_MS);
+  const { machines, homeRepositories } = listed ?? assert.fail('no snapshot arrived');
+
+  const homePath = path.join(linkedPair().home.folder, 'projects', 'laptop-notes');
+  const homeRow = { id: 'home-laptop-notes', ownerId: null };
+  const roster = sessionRosterOf({
+    rowsInSavedOrder: [homeRow, ...remoteRosterRowsOf(machines, (id) => id === homeRow.id)],
+    projectOf: (listedRow) => (isRemoteRow(listedRow) ? null : homePath),
+    linked: { homeRepositories, remotePlaceOf: (listedRow) => (isRemoteRow(listedRow) ? listedRow.place : null) },
+    boardSplits: {},
+    shellSplits: {},
+  });
+  assert.equal(roster.groupKeyBySessionId.get('child'), homePath, 'the child joins its parent');
+  assert.equal(roster.groupKeyBySessionId.get('desktop-renderer'), homePath, 'one repository is one group');
+  assert.equal(roster.groupKeyBySessionId.get('alone'), 'helper:key');
+});
+
 test('changes a machine sends fast reach the dashboard at a bounded rate, the last one included', async (testContext) => {
   const dashboard = await openDashboard(testContext);
-  const row: SessionSummary = { id: 'busy', name: 'busy-0', projectKey: 'key', projectName: 'project', agent: 'codex', state: 'RUNNING', needsOperator: false, unseenOutcome: null, taskTitle: null, lastWorkedAt: null, parentSessionId: null };
+  const row: SessionSummary = { id: 'busy', name: 'busy-0', projectKey: 'key', repositoryKey: null, projectName: 'project', agent: 'codex', state: 'RUNNING', needsOperator: false, unseenOutcome: null, taskTitle: null, lastWorkedAt: null, parentSessionId: null };
   const renames = Array.from({ length: 200 }, (_, index): MachineFeedFrame => ({ type: 'rows', changed: [{ ...row, name: `busy-${index + 1}` }], removedIds: [] }));
   const startedAtMs = performance.now();
   await linkFakeMachine(testContext, 'fast-sender', renames, row, 5);
@@ -402,7 +433,7 @@ test('changes a machine sends fast reach the dashboard at a bounded rate, the la
   assert.ok(relayedCount <= elapsedSeconds + 1, `${relayedCount} frames reached the dashboard in ${elapsedSeconds} s`);
 });
 
-test('a hand edit of a machine entry applies without a restart', async (testContext) => {
+test('a hand edit of a machine entry or of the projects applies without a restart', async (testContext) => {
   const { home } = linkedPair();
   const dashboard = await openDashboard(testContext);
   editConfig(home, (config) => { Object.assign(config.machines?.[0] ?? {}, { name: 'studio', wakeCommand: ['true'], wakeDeadlineSeconds: 30 }); });
@@ -410,6 +441,12 @@ test('a hand edit of a machine entry applies without a restart', async (testCont
   await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.machine.name === 'studio', 'the dashboard shows the new name');
   assert.deepEqual(view.entry.wakeCommand, ['true']);
   assert.equal(view.state, 'connected', 'the open link is kept');
+
+  const added = await createMachine('added', ['later'], { later: 'https://github.com/example/later.git' });
+  testContext.after(() => fs.rmSync(added.folder, { recursive: true, force: true }));
+  const laterPath = path.join(added.folder, 'projects', 'later');
+  editConfig(home, (config) => { Object.assign(config.projects, { [config.projects.length]: { id: 'home-later', name: 'later', path: laterPath } }); });
+  await waitFor(() => dashboard.received.some((frame) => frame.type === 'home-repositories' && frame.homeRepositories.some(({ repositoryKey }) => repositoryKey === 'example/later')), 'the new project names its repository', LINK_DEADLINE_MS);
 });
 
 test('a machine whose entry was deleted while the server was stopped loses its credential at the next start', async (testContext) => {

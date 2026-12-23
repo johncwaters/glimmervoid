@@ -24,23 +24,60 @@ function basename(p: unknown): string {
   return tail || NO_PATH_KEY;
 }
 
-function groupRoster<Row extends { id: string }>(
-  orderedRows: readonly Row[] | null | undefined,
-  pathOf: (row: Row) => unknown,
+type GroupPlace = Omit<RosterGroup<unknown>, 'rows'>;
+
+export interface RemotePlace {
+  repositoryKey: string | null;
+  machineProjectKey: string;
+  projectName: string;
+}
+
+export interface LinkedGrouping<Row> {
+  homeRepositories: readonly { path: string; repositoryKey: string }[];
+  remotePlaceOf: (row: Row) => RemotePlace | null;
+}
+
+function placeOfPath(projectPath: unknown): GroupPlace {
+  const key = projectPath ? String(projectPath) : NO_PATH_KEY;
+  if (key === NO_PATH_KEY) return { key, label: NO_PATH_KEY, title: key, projectPath: null };
+  return { key, label: basename(key), title: key, projectPath: key };
+}
+
+function groupRoster<Row extends { id: string; ownerId?: string | null }>(
+  orderedRows: readonly Row[],
+  placeOf: (row: Row) => GroupPlace,
+  areChildrenWithParent: boolean,
 ): GroupedRoster<Row> {
-  const rows = Array.isArray(orderedRows) ? orderedRows : [];
-  const byKey = new Map<string, RosterGroup<Row>>();
-  for (const row of rows) {
-    const raw = pathOf(row);
-    const key = raw ? String(raw) : NO_PATH_KEY;
-    let g = byKey.get(key);
-    if (!g) {
-      g = { key, label: key === NO_PATH_KEY ? NO_PATH_KEY : basename(key), title: key, projectPath: key === NO_PATH_KEY ? null : key, rows: [] };
-      byKey.set(key, g);
-    }
-    g.rows.push(row);
+  const groupByKey = new Map<string, RosterGroup<Row>>();
+  const groupByRowId = new Map<string, RosterGroup<Row>>();
+  const parentGroupOf = (row: Row) => (areChildrenWithParent && row.ownerId ? groupByRowId.get(row.ownerId) : undefined);
+  const ownGroupOf = (row: Row) => {
+    const place = placeOf(row);
+    const group = groupByKey.get(place.key) ?? { ...place, rows: [] };
+    groupByKey.set(place.key, group);
+    return group;
+  };
+  for (const row of orderedRows) {
+    const group = parentGroupOf(row) ?? ownGroupOf(row);
+    groupByRowId.set(row.id, group);
+    group.rows.push(row);
   }
-  return sortedRoster([...byKey.values()]);
+  return sortedRoster([...groupByKey.values()]);
+}
+
+function linkedPlaceOf<Row>(linked: LinkedGrouping<Row>, homePaths: ReadonlySet<string>, projectOf: (row: Row) => unknown): (row: Row) => GroupPlace {
+  const homePathByRepositoryKey = new Map<string, string>();
+  for (const { path, repositoryKey } of linked.homeRepositories) {
+    if (homePaths.has(path) && !homePathByRepositoryKey.has(repositoryKey)) homePathByRepositoryKey.set(repositoryKey, path);
+  }
+  return (row) => {
+    const remotePlace = linked.remotePlaceOf(row);
+    if (remotePlace === null) return placeOfPath(projectOf(row));
+    const { repositoryKey, machineProjectKey, projectName } = remotePlace;
+    const homePath = repositoryKey === null ? undefined : homePathByRepositoryKey.get(repositoryKey);
+    if (homePath !== undefined) return placeOfPath(homePath);
+    return { key: repositoryKey === null ? machineProjectKey : `repository:${repositoryKey}`, label: projectName, title: projectName, projectPath: null };
+  };
 }
 
 function sortedRoster<Row>(groups: RosterGroup<Row>[]): GroupedRoster<Row> {
@@ -214,20 +251,24 @@ function boardsByProject<Board extends RailBoard>(boards: readonly Board[], spli
 interface SessionRosterInputs<Row extends { id: string }> {
   rowsInSavedOrder: readonly Row[];
   projectOf: (row: Row) => unknown;
+  linked: LinkedGrouping<Row> | null;
   boardSplits: SplitBoardBySession;
   shellSplits: SplitBoardBySession;
 }
 
-export function sessionRosterOf<Row extends { id: string }>(inputs: SessionRosterInputs<Row>) {
+export function sessionRosterOf<Row extends { id: string; ownerId?: string | null }>(inputs: SessionRosterInputs<Row>, boardProjects: readonly string[] = []) {
   const attachedShellIds = new Set(Object.values(inputs.shellSplits));
   const order = inputs.rowsInSavedOrder.filter((row) => !attachedShellIds.has(row.id));
-  const sessionGroups = groupRoster(order, inputs.projectOf);
+  const { linked, projectOf } = inputs;
+  const homePathsOf = ({ remotePlaceOf }: LinkedGrouping<Row>) => new Set([...boardProjects, ...order.filter((row) => remotePlaceOf(row) === null).map((row) => String(projectOf(row)))]);
+  const placeOf = linked === null ? (row: Row) => placeOfPath(projectOf(row)) : linkedPlaceOf(linked, homePathsOf(linked), projectOf);
+  const sessionGroups = groupRoster(order, placeOf, linked !== null);
   const groupKeyBySessionId = new Map(sessionGroups.groups.flatMap((group) => group.rows.map((row) => [row.id, group.key] as const)));
   return { rowsInSavedOrder: inputs.rowsInSavedOrder, order, sessionGroups, groupKeyBySessionId, boardSplits: inputs.boardSplits, shellSplits: inputs.shellSplits };
 }
 
-export function rosterGroupsOf<Row extends { id: string }, Board extends RailBoard>({ boards, ...sessionInputs }: SessionRosterInputs<Row> & { boards: readonly Board[] }) {
-  const roster = sessionRosterOf(sessionInputs);
+export function rosterGroupsOf<Row extends { id: string; ownerId?: string | null }, Board extends RailBoard>({ boards, ...sessionInputs }: SessionRosterInputs<Row> & { boards: readonly Board[] }) {
+  const roster = sessionRosterOf(sessionInputs, boards.flatMap(({ project }) => project ?? []));
   const boardsOfProject = boardsByProject(boards, roster.boardSplits);
   return { ...roster, groups: withBoardProjects(roster.sessionGroups, boardsOfProject.keys()), boardsOfProject };
 }

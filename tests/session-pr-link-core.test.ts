@@ -7,10 +7,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { Session } from '../session/sessions.ts';
 import { createGitWorkspace } from '../server/git/git-workspace.ts';
+import { projectPathOfRepository, repositoryKeyOfFolder } from '../server/git/repository-projects.ts';
 import { createSessionPrLinkWiring } from '../server/github/session-pr-link-wiring.ts';
 import { createGithubStorePoller } from '../server/github/github-store-poller.ts';
+import { createRepositoryKeys } from '../server/machines/repository-keys.ts';
+import { listingOf } from '../server/machines/core/session-summary-core.ts';
 import { createSerialQueue } from '../server/spawn-gate.ts';
 import { GithubPrDetailNode, GithubPrLightSearchNode, comparablePrKey } from '../shared/contracts/github-prs.ts';
+import { githubRepoKey } from '../shared/git-text.ts';
 import { git, hasGit } from './helpers/git-fixture.ts';
 import { manualTimers } from './helpers/manual-timers.ts';
 
@@ -141,6 +145,36 @@ test('a store snapshot links each session to the operator open PRs whose head it
     assert.deepEqual(elsewhereSession.linkedPrs, []);
   } finally {
     for (const repoDir of [pushing.repoDir, settled.repoDir, elsewhere.repoDir]) fs.rmSync(repoDir, { recursive: true, force: true });
+  }
+});
+
+test('every spelling of one origin is one repository to the machine feed, the checkout match and the pull request link', async (context) => {
+  const spellings = ['https://github.com/acme/widgets', 'https://github.com/Acme/Widgets.git', 'ssh://git@github.com/acme/widgets.git', 'git@github.com:ACME/widgets.git'];
+  const clones = spellings.map((originUrl) => makeRepoAheadOfOrigin(originUrl, { commitsAhead: 1 }));
+  context.after(() => { for (const { repoDir } of clones) fs.rmSync(repoDir, { recursive: true, force: true }); });
+  const harness = storeHarness(context, clones.map(({ headSha }, index) => openPr('Acme/widgets', index + 1, headSha)));
+  const gitWorkspace = createGitWorkspace();
+  let joinsSettled = Promise.resolve();
+  const wiring = createSessionPrLinkWiring({
+    store: { ...harness.store, subscribe: (event, listener) => harness.store.subscribe(event, () => { joinsSettled = Promise.resolve(listener()); }) },
+    now: () => LINKED_AT_MS, git: gitWorkspace,
+  });
+  const sessions = clones.map(({ repoDir }, index) => new Session({ id: `clone-${index}`, name: `clone-${index}`, path: repoDir }));
+  for (const session of sessions) wiring.attachSession(session);
+  harness.store.registerWatch({ name: 'my-prs-open', qualifiers: 'is:open author:@me', needsDetail: true });
+  await harness.store.tick();
+  await joinsSettled;
+  await harness.flushRefreshes();
+  await joinsSettled;
+  assert.deepEqual(sessions.map((session) => session.linkedPrs.map((link) => link.number)), [[1], [2], [3], [4]]);
+
+  const repositoryKeys = createRepositoryKeys(() => {});
+  await repositoryKeys.repositoriesOf(sessions.map((session) => session.path));
+  const { sessions: rows } = listingOf(sessions, { lastWorkedAtOf: () => null, repositoryKeyOf: repositoryKeys.keyOf });
+  assert.deepEqual(rows.map((row) => row.repositoryKey), spellings.map(() => 'acme/widgets'));
+  for (const { repoDir } of clones) {
+    const matchedPath = await projectPathOfRepository([repoDir], (folder) => repositoryKeyOfFolder(folder, (projectPath) => gitWorkspace.originUrl({ projectPath })), githubRepoKey('ACME/Widgets'));
+    assert.equal(matchedPath, repoDir);
   }
 });
 

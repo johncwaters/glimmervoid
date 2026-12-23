@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { githubRepoKey } from '../git-text.ts';
 import { CommitSha } from './github-ids.ts';
 import { GithubPrsFreshness } from './github-polling.ts';
 import { MyPr, MyPrSearchNode, pullRequestKeyFormat } from './my-prs.ts';
@@ -9,7 +10,7 @@ export const GithubPrKey = z.string().refine((key) => pullRequestKeyFormat.safeP
 export type GithubPrKey = z.infer<typeof GithubPrKey>;
 
 export function comparablePrKey(pr: { repo: string; number: number }): string {
-  return `${pr.repo}#${pr.number}`.toLowerCase();
+  return `${githubRepoKey(pr.repo)}#${pr.number}`;
 }
 
 export const GithubPrLightSearchNode = z.object({

@@ -4,6 +4,7 @@ import type { LinkedPr, MyPr, MyPrLaneEntry, MyPrStage, MyPrsStatus } from '#sha
 import { myPrFromGithubPr, myPrMergeBlocker } from '#shared/contracts/my-pr-merge.ts';
 import type { ReviewQueueAction, ReviewQueueGroupId, ReviewQueueItem, ReviewsSnapshot } from '#shared/contracts/reviews.ts';
 import type { z } from 'zod';
+import { githubRepoKey } from '#shared/git-text.ts';
 import type { StateTone } from '../state-tone-core.ts';
 import type { PrStatusIcon } from './pr-status-icon-core.ts';
 
@@ -48,11 +49,11 @@ interface MyPrStack { root: MyPr; rows: MyPrStackRow[] }
 
 function groupStackedMyPrs(prs: readonly MyPr[]): MyPrStack[] {
   const stackParentCandidates = prs.filter((pr) => pr.state === 'OPEN' && !pr.isCrossRepository);
-  const prByHeadBranch = new Map(stackParentCandidates.map((pr) => [JSON.stringify([pr.repo.toLowerCase(), pr.headRefName]), pr]));
+  const prByHeadBranch = new Map(stackParentCandidates.map((pr) => [JSON.stringify([githubRepoKey(pr.repo), pr.headRefName]), pr]));
   const childrenByParentKey = new Map<string, MyPr[]>();
   const roots: MyPr[] = [];
   for (const pr of prs) {
-    const parent = pr.state === 'OPEN' ? prByHeadBranch.get(JSON.stringify([pr.repo.toLowerCase(), pr.baseRefName])) : undefined;
+    const parent = pr.state === 'OPEN' ? prByHeadBranch.get(JSON.stringify([githubRepoKey(pr.repo), pr.baseRefName])) : undefined;
     if (!parent || parent.key === pr.key) {
       roots.push(pr);
       continue;

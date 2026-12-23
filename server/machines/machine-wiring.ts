@@ -9,6 +9,7 @@ import type { MachineFrame } from './machine-broadcast.ts';
 import { createMachineRegistry } from './machine-registry.ts';
 import { mountLinkedMachineRoutes } from './machine-routes.ts';
 import type { RefuseNonLocalCaller } from './machine-routes.ts';
+import { createRepositoryKeys } from './repository-keys.ts';
 
 interface MachineWiringOptions {
   configStore: ConfigStore;
@@ -22,13 +23,18 @@ interface MachineWiringOptions {
 
 function createMachineWiring({ configStore, build, remoteListenerPort, isDeviceTrusted, listSessions, pendingWakesBySession, broadcast }: MachineWiringOptions) {
   const registry = createMachineRegistry({ configStore, ownBuild: build });
-  const machineBroadcast = createMachineBroadcast({ registry, broadcast });
+  const repositoryKeys = createRepositoryKeys((projectPath) => {
+    for (const session of listSessions()) if (session.path === projectPath) endpoint.noteSessionChanged(session.id);
+  });
+  const readHomeRepositories = () => repositoryKeys.repositoriesOf(configStore.config.projects.flatMap((project) => (project.repos === undefined && project.path ? [project.path] : [])));
+  const machineBroadcast = createMachineBroadcast({ registry, readHomeRepositories, broadcast });
   const endpoint = createMachineLinkEndpoint({
     listSessions,
     lastWorkedAtOf: (sessionId) => {
       const lastWorkedAt = configStore.config.projects.find((project) => project.id === sessionId)?.lastWorkedAt;
       return typeof lastWorkedAt === 'number' ? lastWorkedAt : null;
     },
+    repositoryKeyOf: repositoryKeys.keyOf,
     savedConfigSettled: () => configStore.idle(),
     nextSessionWakeAt: () => {
       const fireTimes = pendingWakesBySession().flatMap(({ wakes }) => wakes.map((wake) => wake.nextFireAt));
@@ -50,7 +56,10 @@ function createMachineWiring({ configStore, build, remoteListenerPort, isDeviceT
     noteSessionMessage: (message: { type?: unknown; id?: unknown }): void => {
       if (String(message.type).startsWith('session-') && typeof message.id === 'string') endpoint.noteSessionChanged(message.id);
     },
-    applyConfig: (config: GlimmervoidConfig): void => registry.applyConfig(config),
+    applyConfig: (config: GlimmervoidConfig): void => {
+      registry.applyConfig(config);
+      machineBroadcast.noteHomeProjectsChanged();
+    },
     stop: (): void => {
       registry.stop();
       machineBroadcast.stop();

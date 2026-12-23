@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { CommitSha } from './github-ids.ts';
 import { MyPrSearchNode, repositoryName } from './my-prs.ts';
 import { GH_SEGMENT } from './github-ids.ts';
+import { githubRepoKey } from '../git-text.ts';
 import { WORKFLOWS_MAX_CONCURRENT_SESSIONS_RANGE } from '../settings-ranges.ts';
 
 const WORKFLOW_TRIGGERS = Object.freeze(['opened', 'checks-failed', 'review-requested', 'approved', 'commented', 'merged'] as const);
@@ -89,9 +90,9 @@ export const WorkflowRule = z.strictObject({
   trigger: WorkflowTrigger,
   actions: nonEmptyList('workflows.rules[].actions', WorkflowAction),
 }, { error: 'workflows.rules[] must be an object' }).superRefine((rule, ctx) => {
-  const watchedRepoKeys = new Set(rule.repos.map((repo) => repo.toLowerCase()));
+  const watchedRepoKeys = new Set(rule.repos.map(githubRepoKey));
   for (const [index, action] of rule.actions.entries()) {
-    if (action.type !== 'spawn' || !action.writes || !watchedRepoKeys.has(action.writes.repo.toLowerCase())) continue;
+    if (action.type !== 'spawn' || !action.writes || !watchedRepoKeys.has(githubRepoKey(action.writes.repo))) continue;
     ctx.addIssue({ code: 'custom', path: ['actions', index, 'writes', 'repo'], message: `workflows.rules[].actions[].writes.repo must not be one of the repositories the rule watches, so a pull request can never steer writes to its own repository` });
   }
 });

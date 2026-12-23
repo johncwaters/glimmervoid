@@ -17,17 +17,18 @@ import { setTerminalActiveViewer } from '../session-card/terminal.ts';
 import { SHELL_AGENT_ID } from '../session-card/agent-core.ts';
 import { getRailFoldedProjectKeys, getRailWidth, isRailCollapsed, setRailCollapsed, setRailFoldedProjectKeys, setRailWidth, forgetSplitsSavedInThisBrowser, splitsSavedInThisBrowser } from '../ui-prefs.ts';
 import { uiState } from '../ui-state-core.ts';
-import type { SessionRow } from '../attention-core.ts';
-import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, orderRoster, pickAdjacent, sessionOrderAfterDrop, sessionOrderOf } from '../attention-core.ts';
+import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, pickAdjacent, sessionOrderAfterDrop, sessionOrderOf } from '../attention-core.ts';
 import type { SplitBoardBySession } from './roster-groups-core.ts';
 import { closeSplit, liveShellSplits, liveSplits, openBoardSplit, openSplit, pickNeighborOfRemoved, savedBoardPairsOf, savedShellPairsOf, splitsOfBoards, splitsOfSavedBoardPairs, splitsOfSavedShellPairs, splitsWithoutSession, rosterGroupsOf, sessionRosterOf, visibleOrder } from './roster-groups-core.ts';
 import type { FocusRailGroup } from './focus-rail-core.ts';
 import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAfterToggle, memberPaneNamed, railItemsOf, rosterGroupHeaderModel } from './focus-rail-core.ts';
 import { flush } from 'solid-js';
-import { createMachinesView, revealWaitingRemoteRow } from '../machines/machines-view.ts';
+import { remoteRowViewOf } from '../machines/machines-core.ts';
+import { createMachinesGroupView, isHomeRow, linkedGrouping, orderedRosterRows, paintRosterBanner, revealWaitingRemoteRow } from '../machines/machines-view.ts';
+import type { HomeRosterRow, RosterRow } from '../machines/machines-view.ts';
 import { onMachinesApplied } from '../state/collections/machines.ts';
 import { mountFocusRail } from './FocusRail.tsx';
-import type { RailParts } from './FocusRail.tsx';
+import type { RailParts, RailRowView } from './FocusRail.tsx';
 import { isPhoneLayout } from '../form-factor.ts';
 import { mountFocusCenter } from './FocusCenter.tsx';
 import { createTerminalKeyBar } from '../phone/terminal-key-bar.ts';
@@ -57,17 +58,13 @@ import { registerSessionPages } from '../session-pages/pages.ts';
 import type { SessionPageHost } from '../page-registry.ts';
 import { closeSessionPage, createSessionPageButtons, openSessionPage, releaseSessionPageHost, setSessionPageHost } from '../page-registry.ts';
 
-type RosterRow = SessionRow<SessionUi, string | null>;
-
 type BoardsViewModule = typeof import('../whiteboard/boards-view.ts');
-
-const projectPathOf = (row: RosterRow) => row.ui.path;
 
 const SESSION_ROW_MIME = 'application/x-glimmervoid-session-row';
 
 interface PlacedRailGroup {
   header: ReturnType<typeof rosterGroupHeaderModel>;
-  sessionNodes: SessionRowView[];
+  sessionNodes: RailRowView[];
 }
 
 const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -93,7 +90,7 @@ let activePane: Pane = 'terminal';
 let terminalKeyBar: ReturnType<typeof createTerminalKeyBar> | null = null;
 let placedRailGroups: PlacedRailGroup[] = [];
 let pressedPane: Pane = 'terminal';
-const railGroups = createSyncedSignal<readonly FocusRailGroup<SessionRowView>[]>([]);
+const railGroups = createSyncedSignal<readonly FocusRailGroup<RailRowView>[]>([]);
 const isUnsplitOver = createSyncedSignal(false);
 const isFoldMotion = createSyncedSignal(false);
 let unsplitAfterSessionId: string | null = null;
@@ -110,12 +107,12 @@ const rowSourceById = new Map<string, SessionRowSource>();
 const railTabStop = createSyncedSignal<string | null>(null);
 let lastRailOrder: string[] = [];
 let draggedSessionId: string | null = null;
-let rosterRowById = new Map<string, RosterRow>();
+let rosterRowById = new Map<string, HomeRosterRow>();
 let rosterGroupKeyBySessionId = new Map<string, string>();
 
 const foldedProjectKeys = new Set(getRailFoldedProjectKeys());
-const machinesView = createMachinesView(foldedProjectKeys);
-function railVisibleIds() { return visibleOrder(sessionRosterOf(sessionRosterInputs()).sessionGroups, railCollapsed.peek() ? new Set<string>() : foldedProjectKeys, getFocusedSessionId()); }
+const machinesView = createMachinesGroupView(foldedProjectKeys);
+function railVisibleIds() { return visibleOrder(sessionRosterOf(sessionRosterInputs()).sessionGroups, railCollapsed.peek() ? new Set<string>() : foldedProjectKeys, getFocusedSessionId()).filter((id) => sessionUIs.has(id)); }
 
 const FOLD_MOTION_MS = 300;
 let foldMotionTimer: ReturnType<typeof setTimeout> | undefined;
@@ -149,8 +146,9 @@ function isRailBoard(board: BoardSummary) {
 
 function sessionRosterInputs() {
   return {
-    rowsInSavedOrder: sessionsWithAttachedShells(),
-    projectOf: projectPathOf,
+    rowsInSavedOrder: orderedRosterRows(readSessionRows(sessionName), savedSessionOrder()),
+    projectOf: (row: RosterRow) => (isHomeRow(row) ? row.ui.path : null),
+    linked: linkedGrouping(),
     boardSplits: currentLiveSplits(),
     shellSplits: currentShellSplits(),
   };
@@ -177,7 +175,7 @@ export function splitMembersOf(id: string, splits: RosterSplits, boardTitleById:
   };
 }
 
-function unsplitAfterViewOf(sessionNodes: readonly SessionRowView[]): SessionRowView | null {
+function unsplitAfterViewOf(sessionNodes: readonly RailRowView[]): RailRowView | null {
   return sessionNodes.find((view) => view.variant === 'session' && view.source.sessionId === unsplitAfterSessionId) ?? null;
 }
 
@@ -195,7 +193,7 @@ function repaintRailSplits() {
   publishRail();
 }
 
-function withFreshSplit(view: SessionRowView, shellSplits: SplitBoardBySession): SessionRowView {
+function withFreshSplit(view: RailRowView, shellSplits: SplitBoardBySession): RailRowView {
   if (view.variant !== 'session') return view;
   return { ...view, split: railSplitOf(view.source.sessionId, shellSplits) };
 }
@@ -674,7 +672,7 @@ function railRowsInOrder() {
 }
 
 function sessionsWithAttachedShells() {
-  return orderRoster(readSessionRows(sessionName), savedSessionOrder());
+  return orderedRosterRows(readSessionRows(sessionName), savedSessionOrder()).filter(isHomeRow);
 }
 
 function pillOfSession(sessionId: string) {
@@ -761,7 +759,7 @@ function canDropSessionOn(targetId: string) {
   const draggedRow = draggedSessionId ? rosterRowById.get(draggedSessionId) : undefined;
   const targetRow = rosterRowById.get(targetId);
   if (!draggedRow || !targetRow) return false;
-  return canDropRow(draggedRow, targetRow, (row) => rosterGroupKeyBySessionId.get(row.id) ?? '', new Set(rosterRowById.keys()));
+  return canDropRow(draggedRow, targetRow, (row) => rosterGroupKeyBySessionId.get(row.id) ?? '', new Set(rosterGroupKeyBySessionId.keys()));
 }
 
 function railRowsInRailOrder() {
@@ -888,7 +886,7 @@ function railSplitOf(id: string, shellSplits: SplitBoardBySession): SessionRowSp
   return { board: null, shell, activePane: id === getFocusedSessionId() && shell !== null ? activePane : null };
 }
 
-function rowSourceOf({ id, ui, state, name }: RosterRow, attentionPosition: number | null): SessionRowSource {
+function rowSourceOf({ id, ui, state, name }: HomeRosterRow, attentionPosition: number | null): SessionRowSource {
   const mergeStatus = mergeStatusById.get(id) || 'none';
   return { variant: 'session', sessionId: id, ui, state, name: name ?? '', mergeStatus: mergeStatus === 'none' ? '' : mergeStatus, attentionPosition };
 }
@@ -918,17 +916,18 @@ const paintedAttentionPositionById = new Map<string, number | null>();
 export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   if (!railEl || !isRailShown()) return;
   const roster = sessionRosterOf(sessionRosterInputs());
-  rosterRowById = new Map(roster.order.map((row) => [row.id, row]));
+  rosterRowById = new Map(roster.order.filter(isHomeRow).map((row) => [row.id, row]));
   rosterGroupKeyBySessionId = roster.groupKeyBySessionId;
   const boardSummaries = boardSummariesOf();
   if (centeredBoardId && !boardSummaries.some((summary) => summary.id === centeredBoardId)) centeredBoardId = null;
   const seen = new Set<string>();
-  const attentionRows = sessionsWithAttachedShells();
-  const attentionTiles = orderAttentionLine(attentionRows, getFocusedSessionId());
+  const homeRows = roster.rowsInSavedOrder.filter(isHomeRow);
+  const attentionTiles = orderAttentionLine(homeRows, getFocusedSessionId());
   const attentionPositionById = new Map(attentionTiles.map(({ id }, index) => [id, index + 1]));
 
   const focusedSessionId = getFocusedSessionId();
-  const paintRows = (rows: RosterRow[]) => rows.map((row): SessionRowView => {
+  const paintRows = (rows: RosterRow[]) => rows.map((row): RailRowView => {
+    if (!isHomeRow(row)) return remoteRowViewOf(row, (sessionId) => roster.groupKeyBySessionId.has(sessionId));
     const { id } = row;
     seen.add(id);
     const attentionPosition = attentionPositionById.get(id) ?? null;
@@ -962,8 +961,8 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   publishRail();
 
   const previousRailOrder = lastRailOrder;
-  lastRailOrder = visibleOrder(roster.sessionGroups);
-  if (railHeadEl) machinesView.paintBanner(railHeadEl, attentionRows, attentionTiles);
+  lastRailOrder = visibleOrder(roster.sessionGroups).filter((id) => sessionUIs.has(id));
+  if (railHeadEl) paintRosterBanner(railHeadEl, roster.rowsInSavedOrder, attentionTiles);
   if (!active) {
     if (!railTabStop.peek()) setRailTabStop(railVisibleIds()[0] ?? null);
     return;
@@ -983,7 +982,7 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
     }
   }
 
-  updateCenter(roster.rowsInSavedOrder.length > 0);
+  updateCenter(homeRows.length > 0);
   const centeredId = getFocusedSessionId();
   const ui = centeredId ? sessionUIs.get(centeredId) : undefined;
   const isNewlyCentered = centeredId !== null && ui !== undefined && ui.card.parentElement !== cardSlotEl;

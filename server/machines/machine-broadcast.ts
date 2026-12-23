@@ -1,14 +1,13 @@
-import os from 'node:os';
-
 import type { UnsentServerMessageOf } from '../../shared/contracts/control-messages.ts';
-import type { LinkedMachine, MachineView } from '../../shared/contracts/machines.ts';
+import type { HomeRepository, LinkedMachine, MachineView } from '../../shared/contracts/machines.ts';
+import { errorMessage } from '../../shared/text.ts';
 import { unrefTimer } from '../../shared/timer-deps.ts';
 import { linkedMachineStateOf } from './core/machine-link-core.ts';
 import { createSentRows } from './core/session-summary-core.ts';
 import type { MachineRegistry } from './machine-registry.ts';
 
 type MachinesSnapshot = UnsentServerMessageOf<'machines-snapshot'>;
-type MachineFrame = UnsentServerMessageOf<'machine-changed'> | UnsentServerMessageOf<'machine-removed'>;
+type MachineFrame = UnsentServerMessageOf<'home-repositories'> | UnsentServerMessageOf<'machine-changed'> | UnsentServerMessageOf<'machine-removed'>;
 
 const RELAY_GAP_MS = 1000;
 
@@ -33,7 +32,7 @@ function createMachineRelay(broadcast: (frame: MachineFrame) => void) {
     const isUnchanged = headerText === sentHeaderText && changed.length === 0 && removedIds.length === 0;
     sentHeaderText = headerText;
     sentSessionIds = sessionIds;
-    return isUnchanged ? null : { type: 'machine-changed', homeName: os.hostname(), machine, changed, removedIds };
+    return isUnchanged ? null : { type: 'machine-changed', machine, changed, removedIds };
   }
 
   function relay(view: MachineView): void {
@@ -60,10 +59,35 @@ function createMachineRelay(broadcast: (frame: MachineFrame) => void) {
   };
 }
 
-function createMachineBroadcast({ registry, broadcast }: { registry: Pick<MachineRegistry, 'events' | 'list'>; broadcast: (frame: MachineFrame) => void }) {
+interface MachineBroadcastOptions {
+  registry: Pick<MachineRegistry, 'events' | 'list'>;
+  readHomeRepositories: () => Promise<HomeRepository[]>;
+  broadcast: (frame: MachineFrame) => void;
+}
+
+function createMachineBroadcast({ registry, readHomeRepositories, broadcast }: MachineBroadcastOptions) {
   const relayByMachineId = new Map<string, ReturnType<typeof createMachineRelay>>();
 
+  let homeRepositories: HomeRepository[] = [];
+  let repositoryReadCount = 0;
+
+  async function relayHomeRepositories(): Promise<void> {
+    if (registry.list().length === 0) return;
+    repositoryReadCount += 1;
+    const ownReadCount = repositoryReadCount;
+    const latestRepositories = await readHomeRepositories();
+    const isOutdated = ownReadCount !== repositoryReadCount || registry.list().length === 0;
+    if (isOutdated || JSON.stringify(latestRepositories) === JSON.stringify(homeRepositories)) return;
+    homeRepositories = latestRepositories;
+    broadcast({ type: 'home-repositories', homeRepositories });
+  }
+
+  function noteHomeProjectsChanged(): void {
+    relayHomeRepositories().catch((error: unknown) => console.warn(`[machines] this machine's repositories could not be read: ${errorMessage(error)}`));
+  }
+
   registry.events.on('change', (view) => {
+    if (!relayByMachineId.has(view.entry.id)) noteHomeProjectsChanged();
     const machineRelay = relayByMachineId.get(view.entry.id) ?? createMachineRelay(broadcast);
     relayByMachineId.set(view.entry.id, machineRelay);
     machineRelay.relay(view);
@@ -73,13 +97,15 @@ function createMachineBroadcast({ registry, broadcast }: { registry: Pick<Machin
     relayByMachineId.get(machineId)?.stop();
     relayByMachineId.delete(machineId);
     broadcast({ type: 'machine-removed', id: machineId });
+    if (registry.list().length === 0) homeRepositories = [];
   });
 
   return {
+    noteHomeProjectsChanged,
     snapshotMessage: (): MachinesSnapshot | null => {
       const views = registry.list().map((view) => relayByMachineId.get(view.entry.id)?.relayedView() ?? view);
       if (views.length === 0) return null;
-      return { type: 'machines-snapshot', homeName: os.hostname(), machines: views.map((view) => ({ machine: linkedMachineOf(view), sessions: view.sessions })) };
+      return { type: 'machines-snapshot', homeRepositories, machines: views.map((view) => ({ machine: linkedMachineOf(view), sessions: view.sessions })) };
     },
     stop: (): void => { for (const machineRelay of relayByMachineId.values()) machineRelay.stop(); },
   };

@@ -89,8 +89,13 @@ function githubRepoSlugFromRemote(remoteUrl: string): string | null {
   return `${owner}/${name}`;
 }
 
-function remoteMatchesGithubRepo(remoteUrl: string, repo: string): boolean {
-  return githubRepoSlugFromRemote(remoteUrl)?.toLowerCase() === repo.toLowerCase();
+function githubRepoKey(repo: string): string {
+  return repo.toLowerCase();
 }
 
-export { FULL_SHA_RE, GH_SEGMENT, diffHeaderPathsOf, githubRepoSlugFromRemote, isCredentialLikePath, isGithubDirectoryPath, parseRawCommitLog, remoteMatchesGithubRepo, shortSha };
+function remoteMatchesGithubRepo(remoteUrl: string, repo: string): boolean {
+  const remoteSlug = githubRepoSlugFromRemote(remoteUrl);
+  return remoteSlug !== null && githubRepoKey(remoteSlug) === githubRepoKey(repo);
+}
+
+export { FULL_SHA_RE, GH_SEGMENT, diffHeaderPathsOf, githubRepoKey, githubRepoSlugFromRemote, isCredentialLikePath, isGithubDirectoryPath, parseRawCommitLog, remoteMatchesGithubRepo, shortSha };
