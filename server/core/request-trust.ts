@@ -1,7 +1,7 @@
 import { normalizeClientTrust } from '../../shared/client-trust.ts';
 import { decideOriginAllowed } from './origin-policy.ts';
 
-const PAIR_PATH_PREFIX = '/pair/';
+export const PAIR_PATH_PREFIX = '/pair/';
 const HOME_SCREEN_ICON_PATHS = new Set([
   '/manifest.webmanifest',
   '/favicon.svg',

@@ -22,6 +22,18 @@ function connectFramesOf({ getUpdateStatus, getUpdateJournal, getPostTurnLeftove
   return frames;
 }
 
+function noteStarHintReport(starHint: ControlHandlerDeps['starHint'], report: DashboardTelemetryReport): void {
+  if (!starHint || report.event !== 'operator_action' || report.properties.surface !== 'star') return;
+  if (report.properties.action === 'shown') void starHint.settleStar('shown');
+  if (report.properties.action === 'open') void starHint.settleStar('starred');
+  if (report.properties.action === 'dismiss') void starHint.settleStar('dismissed');
+}
+
+function answerMachineFramePath(machines: ControlHandlerDeps['machines'], msg: ClientMessageOf<'machine-frame-path'>, ws: ControlSocket): void {
+  const outcome = machines?.framePathFor(ws, msg.machineId) ?? { ok: false, error: 'Linked machines are not available on this server.' };
+  ws.send(JSON.stringify({ type: 'machine-frame-path-result', requestId: msg.requestId || null, machineId: msg.machineId, ...outcome }));
+}
+
 function createServerHandlers(context: ControlContext, deps: ControlHandlerDeps): ControlHandlerGroup {
   const { replyApplied } = context;
   const {
@@ -42,17 +54,10 @@ function createServerHandlers(context: ControlContext, deps: ControlHandlerDeps)
     ws.send(JSON.stringify({ type: 'pong', requestId: msg.requestId }));
   }
 
-  function noteStarHintReport(report: DashboardTelemetryReport): void {
-    if (!starHint || report.event !== 'operator_action' || report.properties.surface !== 'star') return;
-    if (report.properties.action === 'shown') void starHint.settleStar('shown');
-    if (report.properties.action === 'open') void starHint.settleStar('starred');
-    if (report.properties.action === 'dismiss') void starHint.settleStar('dismissed');
-  }
-
   function captureDashboardTelemetry(msg: ClientMessageOf<'dashboard-telemetry'>): void {
     const report = DashboardTelemetryReport.safeParse(msg);
     if (!report.success) return;
-    noteStarHintReport(report.data);
+    noteStarHintReport(starHint, report.data);
     deps.telemetry?.capture?.(report.data.event, report.data.properties);
   }
 
@@ -106,6 +111,7 @@ function createServerHandlers(context: ControlContext, deps: ControlHandlerDeps)
     'update-check': handleUpdateCheck,
     'update-apply': handleUpdateApply,
     'alert-seen': (msg: ClientMessageOf<'alert-seen'>) => { if (acknowledgeSeenAlert) acknowledgeSeenAlert(msg.id); },
+    'machine-frame-path': (msg: ClientMessageOf<'machine-frame-path'>, ws: ControlSocket) => { answerMachineFramePath(deps.machines, msg, ws); },
     'terminal-colors': (msg: ClientMessageOf<'terminal-colors'>) => { setTerminalColors?.({ background: msg.background, foreground: msg.foreground }); },
     'client-error': (msg: ClientMessageOf<'client-error'>) => {
       if (typeof msg.name !== 'string' || typeof msg.stack !== 'string') return;
@@ -123,6 +129,7 @@ function createServerHandlers(context: ControlContext, deps: ControlHandlerDeps)
 
   const invalidReplies = {
     'ping': (_msg, requestId, message) => ({ type: 'pong', requestId, error: message }),
+    'machine-frame-path': (_msg, requestId, message) => ({ type: 'machine-frame-path-result', requestId, ok: false, error: message }),
     'update-check': (_msg, requestId, message) => ({ type: 'update-action-result', requestId, ok: false, error: message }),
     'update-apply': (_msg, requestId, message) => ({ type: 'update-action-result', requestId, ok: false, error: message }),
   } satisfies InvalidReplyTable;

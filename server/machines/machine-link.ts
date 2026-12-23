@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type WebSocket from 'ws';
 
@@ -22,9 +23,16 @@ interface MachineLinkEvents {
   stopped: [];
 }
 
+interface MachineFrameAccess {
+  secret: Buffer;
+  origin: string;
+  deviceCookie: string;
+}
+
 interface MachineLink {
   readonly events: EventEmitter<MachineLinkEvents>;
   view(): MachineView;
+  frameAccess(): MachineFrameAccess | null;
   setEntry(entry: MachineEntry): void;
   start(): void;
   stop(): void;
@@ -60,6 +68,14 @@ async function tryToLink({ url, readCredential, ownBuild }: { url: string; readC
   return { kind: 'linked', deviceCookie: credential.deviceCookie };
 }
 
+type FrameGrant = Pick<MachineFrameAccess, 'secret' | 'deviceCookie'>;
+
+function frameGrantAfter(attempt: LinkAttempt, grant: FrameGrant | null): FrameGrant | null {
+  if (attempt.kind === 'linked') return grant?.deviceCookie === attempt.deviceCookie ? grant : { secret: crypto.randomBytes(32), deviceCookie: attempt.deviceCookie };
+  const isOnlyUnreachable = attempt.event.type === 'attempt-failed' && attempt.event.reasonCode === null;
+  return isOnlyUnreachable ? grant : null;
+}
+
 const REFUSED_FRAME_ERROR_PREFIX = 'WS_ERR_';
 
 function readFeed(feed: WebSocket, { canApply, onFrame, onClosed }: { canApply: (frame: MachineFeedFrame) => boolean; onFrame: (frame: MachineFeedFrame) => void; onClosed: (problem: string, reasonCode: MachineReasonCode | null) => void }): void {
@@ -92,16 +108,19 @@ function readFeed(feed: WebSocket, { canApply, onFrame, onClosed }: { canApply: 
 
 const RECOVERED_AFTER_MS = DASHBOARD_RECONNECT_BACKOFF.maxMs;
 
-function createRetryPace() {
+function createRetries() {
+  let retryTimer: NodeJS.Timeout | null = null;
   let failedAttempts = 0;
   let linkedAtMs: number | null = null;
   return {
     noteLinked: (): void => { linkedAtMs ??= performance.now(); },
-    nextDelayMs: (): number => {
+    cancel: (): void => { if (retryTimer !== null) clearTimeout(retryTimer); },
+    schedule: (connect: () => void): void => {
       const hasRecovered = linkedAtMs !== null && performance.now() - linkedAtMs >= RECOVERED_AFTER_MS;
       linkedAtMs = null;
       failedAttempts = hasRecovered ? 1 : failedAttempts + 1;
-      return nextBackoffMs({ attempt: failedAttempts, ...DASHBOARD_RECONNECT_BACKOFF });
+      retryTimer = setTimeout(connect, nextBackoffMs({ attempt: failedAttempts, ...DASHBOARD_RECONNECT_BACKOFF }));
+      unrefTimer(retryTimer);
     },
   };
 }
@@ -110,8 +129,8 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
   const events = new EventEmitter<MachineLinkEvents>();
   let entry = initialEntry;
   let status = INITIAL_MACHINE_LINK_STATUS;
-  const retryPace = createRetryPace();
-  let retryTimer: NodeJS.Timeout | null = null;
+  const retries = createRetries();
+  let frameGrant: FrameGrant | null = null;
   let feed: WebSocket | null = null;
   let isStopped = false;
 
@@ -127,8 +146,7 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
   function retryAfter(event: MachineLinkEvent): void {
     if (isStopped) return;
     apply(event);
-    retryTimer = setTimeout(connect, retryPace.nextDelayMs());
-    unrefTimer(retryTimer);
+    retries.schedule(connect);
   }
 
   function followFeed(openedFeed: WebSocket): void {
@@ -138,7 +156,7 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
       canApply: (frame) => !isOverSessionLimit(nextMachineLinkStatus(status, { type: 'frame-received', frame })),
       onFrame: (frame) => {
         if (isStopped) return;
-        if (frame.type === 'summary') retryPace.noteLinked();
+        if (frame.type === 'summary') retries.noteLinked();
         apply({ type: 'frame-received', frame });
       },
       onClosed: (problem, reasonCode) => {
@@ -152,19 +170,20 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
     apply({ type: 'attempt-started' });
     const attempt = await tryToLink({ url: entry.url, readCredential, ownBuild });
     if (isStopped) return;
+    frameGrant = frameGrantAfter(attempt, frameGrant);
     if (attempt.kind === 'refused') return retryAfter(attempt.event);
     if (attempt.kind === 'not-paired') return apply(attempt.event);
     followFeed(openMachineFeed(entry.url, attempt.deviceCookie));
   }
 
   function connect(): void {
-    retryTimer = null;
     attemptLink().catch(() => retryAfter({ type: 'attempt-failed', problem: FEED_LOST_PROBLEM, reasonCode: null }));
   }
 
   return {
     events,
     view,
+    frameAccess: () => (isStopped || frameGrant === null ? null : { ...frameGrant, origin: new URL(entry.url).origin }),
     setEntry: (changedEntry) => {
       entry = changedEntry;
       events.emit('change', view());
@@ -172,7 +191,7 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
     start: connect,
     stop: () => {
       isStopped = true;
-      if (retryTimer !== null) clearTimeout(retryTimer);
+      retries.cancel();
       feed?.terminate();
       events.emit('stopped');
     },
@@ -180,4 +199,4 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
 }
 
 export { createMachineLink };
-export type { MachineLink };
+export type { MachineFrameAccess, MachineLink };

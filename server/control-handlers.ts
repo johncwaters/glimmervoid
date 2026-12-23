@@ -55,7 +55,7 @@ import { createLaneHandlers } from './control/handlers/lane-handlers.ts';
 import { createPushHandlers } from './control/handlers/push-handlers.ts';
 import { createRadarHandlers } from './control/handlers/radar-handlers.ts';
 import { createServerHandlers } from './control/handlers/server-handlers.ts';
-import type { MachinesSnapshot } from './machines/machine-broadcast.ts';
+import type { MachineWiring } from './machines/machine-wiring.ts';
 import { createSessionHandlers } from './control/handlers/session-handlers.ts';
 import type { WakeView } from '../shared/contracts/wakes.ts';
 import { createSettingsHandlers } from './control/handlers/settings-handlers.ts';
@@ -165,7 +165,7 @@ interface ControlHandlerDeps {
   remoteSetup?: { start: (agent: RemoteSetupAgent) => Promise<RemoteSetupOutcome> } | null;
   mintPhonePairingLink?: (() => PhonePairingOutcome) | null;
   starHint?: Pick<StarHintWiring, 'settleStar' | 'pendingHintMessages'> | null;
-  machines?: { snapshotMessage: () => MachinesSnapshot | null } | null;
+  machines?: Pick<MachineWiring, 'snapshotMessage' | 'framePathFor'> | null;
 }
 
 function describeDroppedClientMessage(msg: Record<string, unknown> | null, error: z.ZodError): string {

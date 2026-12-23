@@ -96,4 +96,4 @@ function openMachineFeed(machineUrl: string, deviceCookie: string): WebSocket {
   });
 }
 
-export { checkMachineInfo, openMachineFeed, redeemPairing };
+export { checkMachineInfo, cookieHeaderOf, openMachineFeed, redeemPairing };

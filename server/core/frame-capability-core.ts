@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
+import { LINKED_FRAME_KEY_SOURCE, LINKED_FRAME_SCOPE_SEGMENTS as FRAME_SCOPE_SEGMENTS } from '../../shared/contracts/machines.ts';
 import { FRAME_ROUTE } from '../../shared/contracts/whiteboard.ts';
 
-const FRAME_SCOPE_SEGMENTS = 3;
-const FRAME_KEY_PATTERN = /^[0-9a-f]{64}$/;
+const FRAME_KEY_PATTERN = new RegExp(`^${LINKED_FRAME_KEY_SOURCE}$`);
 
 type FrameRequest = { scope: readonly string[]; restPath: string };
 

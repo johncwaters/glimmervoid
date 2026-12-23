@@ -177,7 +177,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     localPort: port,
     remoteConfig: config.remote,
     env: process.env,
-    onPairingsChanged: () => { broadcastSettings?.(); machines.closeUntrustedFeeds(); },
+    onPairingsChanged: () => { broadcastSettings?.(); machines.closeUntrusted(); },
   });
   const {
     remote,
@@ -288,7 +288,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const dictationModel = () => configStore.config.dictationWhisperModel ?? DEFAULT_WHISPER_MODEL;
   const speechInstaller = createSpeechInstaller({ speechDir: glimmervoidStatePath('speech') });
   const speechEngine = createSpeechEngine({ installer: speechInstaller, readModel: dictationModel });
-  const machines = createMachineWiring({ configStore, build: serverBuild, remoteListenerPort, isDeviceTrusted: remoteAuth.isDeviceTrusted, listSessions: () => [...sessions.values(), ...agentSessions.values()], pendingWakesBySession: () => agentApi?.sessionWakes.pendingWakesBySession() ?? [], broadcast: (frame) => broadcastControl?.(frame) });
+  const machines = createMachineWiring({ configStore, build: serverBuild, remoteListenerPort, remoteAuth, listSessions: () => [...sessions.values(), ...agentSessions.values()], pendingWakesBySession: () => agentApi?.sessionWakes.pendingWakesBySession() ?? [], broadcast: (frame) => broadcastControl?.(frame) });
   const app = createBackendHttpApp({
     ...agentIngressDependencies,
     staticDir,
@@ -299,7 +299,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     remoteListenerPort,
     tokenMatches,
     openUrlOnHost: createHostUrlOpener(),
-    mountMachineRoutes: machines.mountRoutes,
+    machines,
     startCliSession: (input) => laneAssembly.packLaunchers.startCliSession({
       ...input,
       skipsPermissionsByDefault: machineSkipsPermissionsByDefault(configStore.config),
@@ -321,7 +321,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     agentAccounts.stop();
   });
 
-  const previewUpgrades = createPreviewUpgrades({ secret: frameSecret, isPreviewShown: (sessionId, port) => sessionDisplays.isPortShown(sessionId, port), glimmervoidPortsFor: (request) => listenerPortsFor(request.socket), logger: console });
+  const previewUpgrades = createPreviewUpgrades({ secret: frameSecret, isPreviewShown: (sessionId, port) => sessionDisplays.isPortShown(sessionId, port), glimmervoidPortsFor: (request) => listenerPortsFor(request.socket), machineFrames: machines.frames, logger: console });
   const webSockets = createBackendWebSockets({
     remote,
     remoteAuth,

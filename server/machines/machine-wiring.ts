@@ -1,11 +1,15 @@
+import type { IncomingMessage } from 'node:http';
+
 import type { Express } from 'express';
 
 import type { Session } from '../../session/sessions.ts';
 import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
+import type { RequestTrust } from '../core/request-trust.ts';
 import type { WakeWiring } from '../wakes/wake-wiring.ts';
 import { createMachineLinkEndpoint } from './link-endpoint.ts';
 import { createMachineBroadcast } from './machine-broadcast.ts';
 import type { MachineFrame } from './machine-broadcast.ts';
+import { createMachineFrames } from './machine-frames.ts';
 import { createMachineRegistry } from './machine-registry.ts';
 import { mountLinkedMachineRoutes } from './machine-routes.ts';
 import type { RefuseNonLocalCaller } from './machine-routes.ts';
@@ -15,19 +19,20 @@ interface MachineWiringOptions {
   configStore: ConfigStore;
   build: string;
   remoteListenerPort: () => number | null;
-  isDeviceTrusted: (deviceId: string) => boolean;
+  remoteAuth: { isDeviceTrusted: (deviceId: string) => boolean; isOwner: (request: IncomingMessage) => boolean; trustOf: (request: IncomingMessage) => RequestTrust };
   listSessions: () => Session[];
   pendingWakesBySession: () => ReturnType<WakeWiring['pendingWakesBySession']>;
   broadcast: (frame: MachineFrame) => void;
 }
 
-function createMachineWiring({ configStore, build, remoteListenerPort, isDeviceTrusted, listSessions, pendingWakesBySession, broadcast }: MachineWiringOptions) {
+function createMachineWiring({ configStore, build, remoteListenerPort, remoteAuth, listSessions, pendingWakesBySession, broadcast }: MachineWiringOptions) {
   const registry = createMachineRegistry({ configStore, ownBuild: build });
   const repositoryKeys = createRepositoryKeys((projectPath) => {
     for (const session of listSessions()) if (session.path === projectPath) endpoint.noteSessionChanged(session.id);
   });
   const readHomeRepositories = () => repositoryKeys.repositoriesOf(configStore.config.projects.flatMap((project) => (project.repos === undefined && project.path ? [project.path] : [])));
   const machineBroadcast = createMachineBroadcast({ registry, readHomeRepositories, broadcast });
+  const frames = createMachineFrames({ registry, ...remoteAuth });
   const endpoint = createMachineLinkEndpoint({
     listSessions,
     lastWorkedAtOf: (sessionId) => {
@@ -42,7 +47,7 @@ function createMachineWiring({ configStore, build, remoteListenerPort, isDeviceT
     },
     build,
     isRemoteRequest: (request) => request.socket.localPort === remoteListenerPort(),
-    isDeviceTrusted,
+    isDeviceTrusted: remoteAuth.isDeviceTrusted,
   });
 
   return {
@@ -51,8 +56,13 @@ function createMachineWiring({ configStore, build, remoteListenerPort, isDeviceT
       mountLinkedMachineRoutes(app, registry, refusalOfCaller);
     },
     snapshotMessage: machineBroadcast.snapshotMessage,
+    frames,
+    framePathFor: frames.pathFor,
     acceptFeed: endpoint.acceptFeed,
-    closeUntrustedFeeds: endpoint.closeUntrustedFeeds,
+    closeUntrusted: (): void => {
+      endpoint.closeUntrustedFeeds();
+      frames.closeRefused();
+    },
     noteSessionMessage: (message: { type?: unknown; id?: unknown }): void => {
       if (String(message.type).startsWith('session-') && typeof message.id === 'string') endpoint.noteSessionChanged(message.id);
     },
@@ -68,4 +78,7 @@ function createMachineWiring({ configStore, build, remoteListenerPort, isDeviceT
   };
 }
 
+type MachineWiring = ReturnType<typeof createMachineWiring>;
+
 export { createMachineWiring };
+export type { MachineWiring };

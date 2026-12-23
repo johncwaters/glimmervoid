@@ -20,6 +20,7 @@ function logOutcomes(machineId: string, link: MachineLink): void {
 interface MachineLinksEvents {
   change: [view: MachineView];
   removed: [machineId: string];
+  stopped: [machineId: string];
 }
 
 function createMachineLinks({ credentials, ownBuild }: { credentials: MachineCredentials; ownBuild: string }) {
@@ -46,7 +47,7 @@ function createMachineLinks({ credentials, ownBuild }: { credentials: MachineCre
 
   function stopLink(machineId: string): void {
     linkById.get(machineId)?.stop();
-    linkById.delete(machineId);
+    if (linkById.delete(machineId)) events.emit('stopped', machineId);
   }
 
   function reconcile(entries: readonly MachineEntry[]): void {

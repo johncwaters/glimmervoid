@@ -1,5 +1,5 @@
 import { Agent, request as httpRequest } from 'node:http';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ClientRequest, IncomingMessage, ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { Express, NextFunction, Request, Response } from 'express';
@@ -20,9 +20,18 @@ import {
   verifiedPreviewOf,
 } from './core/preview-proxy-core.ts';
 import type { PreviewProbeAnswer, PreviewProbeProblem } from './core/preview-proxy-core.ts';
+import type { MachineForward, MachineFrames } from './machines/machine-frames.ts';
+import { createPagePathRewriter } from './machines/machine-page-rewrite.ts';
 import { errorMessage } from '../shared/text.ts';
 
 const LOOPBACK_EITHER_FAMILY_AGENT = new Agent({ autoSelectFamily: true });
+const NOT_FOUND_STATUS = 404;
+const BAD_GATEWAY_STATUS = 502;
+const MACHINE_REFUSED_TEXT = 'This page of a linked machine cannot be opened here.';
+const MACHINE_SILENT_TEXT = 'The linked machine did not answer.';
+const MACHINE_REPLY_SILENCE_MS = 150_000;
+const MACHINE_UPGRADE_TIMEOUT_MS = 15_000;
+const REFUSED_UPGRADE_HEAD = 'HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n';
 const PREVIEW_PROBE_TIMEOUT_MS = 10_000;
 const PREVIEW_PROBE_MAX_HTML_BYTES = 512 * 1024;
 
@@ -30,6 +39,7 @@ interface PreviewProxyDependencies {
   secret: Buffer;
   isPreviewShown: (sessionId: string, port: number) => boolean;
   glimmervoidPortsFor: (request: IncomingMessage) => number[];
+  machineFrames?: MachineFrames | null;
   logger: Pick<Console, 'warn'>;
 }
 
@@ -167,13 +177,69 @@ function forwardPreviewResponse(
   streamInjectedHtmlResponse({ upstreamResponse, response, statusCode, headers, isStillShown, logger });
 }
 
-export function mountPreviewProxy(app: Express, { secret, isPreviewShown, glimmervoidPortsFor, logger }: PreviewProxyDependencies): void {
-  const proxy = createProxyServer({ xfwd: false, changeOrigin: true, selfHandleResponse: true, agent: LOOPBACK_EITHER_FAMILY_AGENT });
+function forwardMachineResponse(upstreamResponse: IncomingMessage, response: ServerResponse, forward: MachineForward, logger: Pick<Console, 'warn'>): void {
+  const statusCode = upstreamResponse.statusCode ?? BAD_GATEWAY_STATUS;
+  const headers = forward.responseHeadersOf(upstreamResponse.headers, statusCode);
+  if (headers === null) {
+    refuseMachineRequest(response, NOT_FOUND_STATUS, MACHINE_REFUSED_TEXT);
+    upstreamResponse.destroy();
+    return;
+  }
+  attachPreviewStreamGuards(upstreamResponse, response, forward.isStillAllowed);
+  const pathRewrite = forward.pathRewriteOf(upstreamResponse.headers, statusCode);
+  if (pathRewrite !== null) {
+    delete headers['content-length'];
+    delete headers['accept-ranges'];
+  }
+  if (!safeWriteHead(response, statusCode, upstreamResponse.statusMessage, previewPassthroughHeaders(headers), upstreamResponse, logger)) return;
+  response.flushHeaders();
+  const page = pathRewrite === null ? upstreamResponse : upstreamResponse.pipe(createPagePathRewriter(pathRewrite));
+  page.pipe(response);
+}
+
+function refuseMachineRequest(response: ServerResponse, statusCode: number, text: string): void {
+  response.writeHead(statusCode, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "sandbox; default-src 'none'" });
+  response.end(text);
+}
+
+export function mountPreviewProxy(app: Express, { secret, isPreviewShown, glimmervoidPortsFor, machineFrames = null, logger }: PreviewProxyDependencies): void {
+  const machineForwardByRequest = new WeakMap<IncomingMessage, MachineForward>();
+  const proxy = createProxyServer({ xfwd: false, changeOrigin: true, selfHandleResponse: true });
   proxy.on('proxyRes', (upstreamResponse, request, response) => {
+    const machineForward = machineForwardByRequest.get(request);
+    if (machineForward !== undefined) {
+      forwardMachineResponse(upstreamResponse, response, machineForward, logger);
+      return;
+    }
     const preview = verifiedPreviewOf(secret, request.url ?? '');
     forwardPreviewResponse(upstreamResponse, request, response, () => preview !== null && isPreviewShown(preview.sessionId, preview.port), logger);
   });
+
+  function answerMachineRequest(request: Request, response: Response): boolean {
+    const answer = machineFrames?.answerOf(request, false) ?? null;
+    if (machineFrames === null || answer === null) return false;
+    if (answer.action === 'refuse') {
+      refuseMachineRequest(response, NOT_FOUND_STATUS, MACHINE_REFUSED_TEXT);
+      return true;
+    }
+    if (answer.action === 'answer') {
+      response.writeHead(answer.status, answer.headers);
+      response.end();
+      return true;
+    }
+    const { forward } = answer;
+    machineForwardByRequest.set(request, forward);
+    machineFrames.keepOpenWhileAllowed(response, forward);
+    request.url = forward.upstreamUrl;
+    proxy.web(request, response, { target: forward.origin, proxyTimeout: MACHINE_REPLY_SILENCE_MS }).catch((forwardError: unknown) => {
+      logger.warn(`[machines] ${forward.machineId} page: ${errorMessage(forwardError)}`);
+      if (!response.headersSent) refuseMachineRequest(response, BAD_GATEWAY_STATUS, MACHINE_SILENT_TEXT);
+    });
+    return true;
+  }
+
   app.use((request: Request, response: Response, next: NextFunction) => {
+    if (answerMachineRequest(request, response)) return;
     const preview = verifiedPreviewOf(secret, request.url ?? '');
     if (preview === null) {
       next();
@@ -188,36 +254,63 @@ export function mountPreviewProxy(app: Express, { secret, isPreviewShown, glimme
     for (const header of OPERATOR_HEADERS_DROPPED) delete request.headers[header];
     if (shouldStripAcceptEncoding(request.method, request.headers.accept)) delete request.headers['accept-encoding'];
     request.headers[PREVIEW_PREFIX_HEADER] = previewBasePath(secret, preview).slice(0, -1);
-    proxy.web(request, response, { target: `http://localhost:${port}` }).catch((forwardError: unknown) => {
+    proxy.web(request, response, { target: `http://localhost:${port}`, agent: LOOPBACK_EITHER_FAMILY_AGENT }).catch((forwardError: unknown) => {
       logger.warn(`[preview] ${sessionId} on port ${port}: ${errorMessage(forwardError)}`);
       if (!response.headersSent) response.status(502).type('text/plain').send(`nothing answered on port ${port}; is the dev server running?`);
     });
   });
 }
 
-export function createPreviewUpgrades({ secret, isPreviewShown, glimmervoidPortsFor, logger }: PreviewProxyDependencies) {
+function relayUpgradeAnswer(upstreamRequest: ClientRequest, socket: Duplex, browserHeadersOf: (upstreamResponse: IncomingMessage) => Record<string, string | string[] | undefined>): void {
+  socket.once('close', () => upstreamRequest.destroy());
+  upstreamRequest.once('response', (upstreamResponse) => {
+    upstreamResponse.headers = browserHeadersOf(upstreamResponse) as IncomingMessage['headers'];
+  });
+  upstreamRequest.once('upgrade', (upstreamResponse, upstreamSocket) => {
+    upstreamResponse.headers = browserHeadersOf(upstreamResponse) as IncomingMessage['headers'];
+    socket.once('close', () => upstreamSocket.destroy());
+    upstreamSocket.once('close', () => socket.destroy());
+  });
+}
+
+export function createPreviewUpgrades({ secret, isPreviewShown, glimmervoidPortsFor, machineFrames = null, logger }: PreviewProxyDependencies) {
+  const machineForwardByRequest = new WeakMap<IncomingMessage, MachineForward>();
   const previewByOpenSocket = new Map<Duplex, { sessionId: string; port: number }>();
-  const proxy = createProxyServer({ xfwd: false, changeOrigin: true, agent: LOOPBACK_EITHER_FAMILY_AGENT });
-  proxy.on('proxyReqWs', (upstreamRequest, _request, socket) => {
-    socket.once('close', () => upstreamRequest.destroy());
-    upstreamRequest.once('response', (upstreamResponse) => {
-      upstreamResponse.headers = previewUpstreamHeaders(upstreamResponse.headers, undefined);
-    });
-    upstreamRequest.once('upgrade', (upstreamResponse, upstreamSocket) => {
-      upstreamResponse.headers = previewUpstreamHeaders(upstreamResponse.headers, undefined);
-      socket.once('close', () => upstreamSocket.destroy());
-      upstreamSocket.once('close', () => socket.destroy());
-    });
+  const proxy = createProxyServer({ xfwd: false, changeOrigin: true });
+  proxy.on('proxyReqWs', (upstreamRequest, request, socket) => {
+    const machineForward = machineForwardByRequest.get(request);
+    const browserHeadersOf = (upstreamResponse: IncomingMessage) => machineForward?.responseHeadersOf(upstreamResponse.headers, upstreamResponse.statusCode) ?? previewUpstreamHeaders(upstreamResponse.headers, undefined);
+    relayUpgradeAnswer(upstreamRequest, socket, browserHeadersOf);
   });
 
+  function tryMachineUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): boolean {
+    const answer = machineFrames?.answerOf(request, true) ?? null;
+    if (machineFrames === null || answer === null) return false;
+    socket.on('error', () => socket.destroy());
+    if (answer.action !== 'forward') {
+      socket.end(REFUSED_UPGRADE_HEAD);
+      return true;
+    }
+    const { forward } = answer;
+    machineForwardByRequest.set(request, forward);
+    machineFrames.keepOpenWhileAllowed(socket, forward);
+    request.url = forward.upstreamUrl;
+    proxy.ws(request, socket as Socket, { target: forward.origin, upgradeTimeout: MACHINE_UPGRADE_TIMEOUT_MS }, head).catch((forwardError: unknown) => {
+      logger.warn(`[machines] ${forward.machineId} socket: ${errorMessage(forwardError)}`);
+      socket.destroy();
+    });
+    return true;
+  }
+
   function tryUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): boolean {
+    if (tryMachineUpgrade(request, socket, head)) return true;
     const preview = verifiedPreviewOf(secret, request.url ?? '');
     if (preview === null) return false;
     const { sessionId, port } = preview;
     const refusal = previewRefusal({ port, isShown: isPreviewShown(sessionId, port) }, glimmervoidPortsFor(request));
     socket.on('error', () => socket.destroy());
     if (refusal !== null) {
-      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      socket.end(REFUSED_UPGRADE_HEAD);
       return true;
     }
     for (const header of OPERATOR_HEADERS_DROPPED) delete request.headers[header];
@@ -226,7 +319,7 @@ export function createPreviewUpgrades({ secret, isPreviewShown, glimmervoidPorts
     request.headers[PREVIEW_PREFIX_HEADER] = previewBasePath(secret, preview).slice(0, -1);
     previewByOpenSocket.set(socket, preview);
     socket.once('close', () => previewByOpenSocket.delete(socket));
-    proxy.ws(request, socket as Socket, { target }, head).catch((forwardError: unknown) => {
+    proxy.ws(request, socket as Socket, { target, agent: LOOPBACK_EITHER_FAMILY_AGENT }, head).catch((forwardError: unknown) => {
       logger.warn(`[preview] ${sessionId} socket on port ${port}: ${errorMessage(forwardError)}`);
       socket.destroy();
     });

@@ -17,7 +17,7 @@
 | `usage/` | Usage lane: transcript scanner, pricing loader, lane ledger and wiring (`usage/AGENTS.md`) |
 | `github/` | GitHub lanes: my PRs, team PR review and its reaper and thread judge, `gh` queries, the shared clock and rate limit (`github/AGENTS.md`) |
 | `radar/` | Radar lane: the PostHog API client, poller, wiring and report, with its cores (`radar/AGENTS.md`) |
-| `machines/` | Links to the operator's other machines: `machines/machine-registry.ts` applies changes, `machines/machine-links.ts` holds one `machines/machine-link.ts` per entry, `machines/link-endpoint.ts` answers the other side, lifecycle in `machines/core/machine-link-core.ts` |
+| `machines/` | Links to the operator's other machines: `machines/machine-registry.ts` applies changes, `machines/machine-links.ts` holds one `machines/machine-link.ts` per entry, `machines/link-endpoint.ts` answers the other side, `machines/machine-frames.ts` forwards a linked dashboard through `preview-proxy.ts`, lifecycle in `machines/core/machine-link-core.ts` |
 | `git/git-workspace.ts` | Runs every `git worktree` command (gated) |
 | `config-store.ts` | Runtime config load/save/defaults |
 | `child-process-safe.ts` | Sole `node:child_process` importer (gated); on Linux it hands buffered and `isShortLived` launches to `session/process-launcher.ts` (`process-launcher/launcher-client.ts`), because fork cost grows with server memory |
@@ -89,8 +89,10 @@
 ### Machine Links
 
 - A stored machine credential is a pairing cookie, so it is RCE on the linked machine: it lives only in `machine-links.json` (0600, fails closed on corruption) and never enters a log line, a reply or a control frame (`server/machines/machine-credentials.ts`).
-- Machines link by protocol number, never by build, because the machines update at different times. A change an older machine would misread bumps `MACHINE_LINK_PROTOCOL_VERSION` (`shared/contracts/machines.ts`).
-- `/machine-link/*` answers on the remote listener only and `/linked-machines` on the local one only, so a paired device can read this machine's sessions but never reach through it to the machines it is linked to.
+- Machines link by protocol number, never by build, because the machines update at different times. A change an older machine would misread, the keyed frame path included, bumps `MACHINE_LINK_PROTOCOL_VERSION` (`shared/contracts/machines.ts`).
+- `/machine-link/*` answers on the remote listener only and `/linked-machines` on the local one only, so a paired device never manages this machine's links.
+- A paired device reaches a linked machine only through a frame path bound to its device id (`server/machines/core/machine-proxy-core.ts`), and then drives that machine's whole dashboard: the page is opaque-origin and sends no cookies, so the path is the whole permission. It is handed only on the viewer's own control socket and dies with either pairing, the link (a refused protocol included) or the process; a relink never revives it. Never crossing: the stored credential toward a browser, the home credential toward the machine, `/pair/` and `/machine-link/`, and the machine's own machine frames (one hop, which that machine also refuses by `LINKED_HOME_HEADER`).
+- Knowing the full path is the only guard on a linked machine's control token, so only its entry page is navigable there; a nested page moves to a narrower path sent without the credential, and a request without fetch metadata is refused. Refuse unknown navigations, never list known ones.
 
 ### Session Trace
 

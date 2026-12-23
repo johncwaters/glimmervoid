@@ -6,7 +6,7 @@ import { machineIdFromName } from './core/machine-link-core.ts';
 import { redeemPairing } from './machine-client.ts';
 import { createMachineCredentials } from './machine-credentials.ts';
 import type { MachineCredentials } from './machine-credentials.ts';
-import type { MachineLink } from './machine-link.ts';
+import type { MachineFrameAccess, MachineLink } from './machine-link.ts';
 import { createMachineLinks } from './machine-links.ts';
 import type { MachineLinks } from './machine-links.ts';
 
@@ -19,6 +19,7 @@ interface MachineRegistry {
   remove(name: string): Promise<MachineOutcome>;
   readonly events: MachineLinks['events'];
   list(): MachineView[];
+  frameAccess(machineId: string): MachineFrameAccess | null;
   applyConfig(config: Pick<GlimmervoidConfig, 'machines'>): void;
   stop(): void;
 }
@@ -149,6 +150,7 @@ function createMachineRegistry({ configStore, ownBuild }: MachineRegistryOptions
     remove: (name) => afterLastChange(() => removeMachine(name)),
     events: links.events,
     list: links.views,
+    frameAccess: (machineId) => links.linkOf(machineId)?.frameAccess() ?? null,
     applyConfig: ({ machines }) => {
       configStore.config.machines = machines;
       links.reconcile(machines ?? []);

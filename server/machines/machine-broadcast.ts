@@ -112,4 +112,4 @@ function createMachineBroadcast({ registry, readHomeRepositories, broadcast }: M
 }
 
 export { createMachineBroadcast };
-export type { MachineFrame, MachinesSnapshot };
+export type { MachineFrame };

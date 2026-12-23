@@ -2,52 +2,28 @@ import './helpers/isolate-home.ts';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
-import type { Server } from 'node:http';
 import type { Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import WebSocket, { WebSocketServer } from 'ws';
+import WebSocket from 'ws';
 
 import { createBackend } from '../server/backend/backend.ts';
-import { parseCommand, OWNED_COMMAND_SPECS } from '../server/core/cli-spec-core.ts';
 import { sessionRosterOf } from '../public/focus-view/roster-groups-core.ts';
 import { orderRoster } from '../public/attention-core.ts';
 import { isRemoteRow, joinedRosterRows } from '../public/machines/machines-core.ts';
-import { runMachineCli } from '../server/machines/machine-cli.ts';
-import { createPairingsStore } from '../server/pairings-store.ts';
 import type { ServerMessageOf } from '../shared/contracts/control-messages.ts';
-import { MachineListReply } from '../shared/contracts/machines.ts';
+import { LINKED_HOME_HEADER } from '../shared/contracts/machines.ts';
 import type { MachineFeedFrame, MachineView, SessionSummary } from '../shared/contracts/machines.ts';
-import { dashboardClient, openRecordingSocket } from './helpers/dashboard-ws.ts';
-import { closeServer, listenOnLoopback, reserveFreePort } from './helpers/http-server.ts';
+import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { settleBackendShutdown } from './helpers/lanes.ts';
-import type { Backend } from './helpers/lanes.ts';
+import { LINK_DEADLINE_MS, NAVIGATION, openDashboard, openForwardedSocket, openViewer, PAGE_FETCH, pairPhone, startRecordingRelay } from './helpers/machine-frames.ts';
+import { createMachine, editConfig, environmentRestorer, FAKE_ROW, listMachines, mintPairingLink, pairingsOf, remoteUrl, REPO_ROOT, runMachine, sessionNames, startDesktopProcess, startFakeMachine, stopDesktopProcess, storedCredentials } from './helpers/machine-pair.ts';
+import type { FakeMachineOptions, LinkedPair } from './helpers/machine-pair.ts';
 import { waitFor, waitForFsWatchToArm } from './helpers/wait-for.ts';
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '..');
-const BOOT_DEADLINE_MS = 60_000;
-const LINK_DEADLINE_MS = 45_000;
 const SHARED_ORIGIN = 'https://github.com/example/shared.git';
-
-interface Machine {
-  folder: string;
-  configPath: string;
-  localPort: number;
-  remotePort: number;
-}
-
-interface LinkedPair {
-  home: Machine;
-  homeBackend: Backend;
-  homeServers: Server[];
-  desktop: Machine;
-  desktopProcess: ChildProcess;
-  restoreEnvironment: () => void;
-}
 
 const remoteSockets = new Set<Socket>();
 const booted: { pair: LinkedPair | null } = { pair: null };
@@ -55,83 +31,6 @@ const booted: { pair: LinkedPair | null } = { pair: null };
 function linkedPair(): LinkedPair {
   if (booted.pair === null) throw new Error('the two machines were never booted');
   return booted.pair;
-}
-
-async function createMachine(label: string, projectNames: string[], originByProjectName: Record<string, string> = {}): Promise<Machine> {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), `glimmervoid-machine-${label}-`));
-  const configPath = path.join(folder, 'config.json');
-  const [localPort, remotePort] = [await reserveFreePort(), await reserveFreePort()];
-  const projects = projectNames.map((name) => {
-    const projectPath = path.join(folder, 'projects', name);
-    fs.mkdirSync(projectPath, { recursive: true });
-    if (originByProjectName[name] !== undefined) for (const args of [['init', '-q'], ['remote', 'add', 'origin', originByProjectName[name]]]) execFileSync('git', args, { cwd: projectPath });
-    return { id: `${label}-${name}`, name, path: projectPath };
-  });
-  fs.writeFileSync(configPath, JSON.stringify({ port: localPort, projects, repoRoots: [], remote: { port: remotePort } }));
-  return { folder, configPath, localPort, remotePort };
-}
-
-function editConfig(machine: Machine, edit: (config: { projects: { id: string; name: string }[]; remote: Record<string, unknown>; machines?: Record<string, unknown>[] }) => void): void {
-  const config = JSON.parse(fs.readFileSync(machine.configPath, 'utf8'));
-  edit(config);
-  fs.writeFileSync(machine.configPath, JSON.stringify(config, null, 2));
-}
-
-async function startDesktopProcess(desktop: Machine): Promise<ChildProcess> {
-  const env: NodeJS.ProcessEnv = { ...process.env, GLIMMERVOID_HOME: desktop.folder, GLIMMERVOID_CONFIG: desktop.configPath, GLIMMERVOID_TELEMETRY: '0' };
-  delete env.NODE_TEST_CONTEXT;
-  const child = spawn(process.execPath, [path.join(REPO_ROOT, 'server', 'index.ts'), '--no-open'], { cwd: REPO_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  let output = '';
-  for (const stream of [child.stdout, child.stderr]) stream?.on('data', (chunk: Buffer) => { output += chunk.toString('utf8'); });
-  await waitFor(() => {
-    assert.equal(child.exitCode, null, `the desktop server exited early: ${output}`);
-    return output.includes('Glimmervoid remote listener on') && output.includes('Open http://');
-  }, 'the desktop server is listening', BOOT_DEADLINE_MS);
-  return child;
-}
-
-async function stopDesktopProcess(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = new Promise<void>((resolve) => { child.once('exit', () => resolve()); });
-  child.kill('SIGKILL');
-  await exited;
-}
-
-function remoteUrl(machine: Machine): string {
-  return `http://127.0.0.1:${machine.remotePort}`;
-}
-
-function pairingsOf(machine: Machine) {
-  return createPairingsStore({ filePath: path.join(machine.folder, 'pairings.json') });
-}
-
-function mintPairingLink(machine: Machine): string {
-  const minted = pairingsOf(machine).mintPending({ name: 'linked machine' });
-  assert.ok(minted, 'the machine minted a pairing link');
-  return `${remoteUrl(machine)}/pair/${minted.token}`;
-}
-
-async function runMachine(testContext: TestContext, machine: Machine, ...commandWords: string[]): Promise<{ exitCode: number; output: string }> {
-  const parsed = parseCommand(OWNED_COMMAND_SPECS.machine, commandWords);
-  if (parsed.kind !== 'run') return { exitCode: 1, output: parsed.text };
-  const previousPort = process.env.GLIMMERVOID_PORT;
-  process.env.GLIMMERVOID_PORT = String(machine.localPort);
-  const printed: string[] = [];
-  const writers = (['log', 'error'] as const).map((method) => testContext.mock.method(console, method, (line: unknown) => { printed.push(String(line)); }));
-  try {
-    const exitCode = await runMachineCli(parsed);
-    return { exitCode, output: printed.at(-1) ?? '' };
-  } finally {
-    for (const writer of writers) writer.mock.restore();
-    if (previousPort === undefined) delete process.env.GLIMMERVOID_PORT;
-    if (previousPort !== undefined) process.env.GLIMMERVOID_PORT = previousPort;
-  }
-}
-
-async function listMachines(testContext: TestContext, machine: Machine): Promise<MachineView[]> {
-  const listed = await runMachine(testContext, machine, 'list', '--json');
-  assert.equal(listed.exitCode, 0, listed.output);
-  return MachineListReply.parse(JSON.parse(listed.output)).machines;
 }
 
 async function waitForMachine(testContext: TestContext, name: string, isExpected: (view: MachineView) => boolean, label: string, viewer = linkedPair().home): Promise<MachineView> {
@@ -144,31 +43,12 @@ async function waitForMachine(testContext: TestContext, name: string, isExpected
   return latest;
 }
 
-function sessionNames(view: MachineView): string[] {
-  return view.sessions.map((session) => session.name).sort();
-}
-
-type MachineFrame = ServerMessageOf<'home-repositories'> | ServerMessageOf<'machines-snapshot'> | ServerMessageOf<'machine-changed'> | ServerMessageOf<'machine-removed'>;
-
-async function openDashboard(testContext: TestContext) {
-  const { ws, received } = await openRecordingSocket<MachineFrame>(await dashboardClient(linkedPair().home.localPort), '/control');
-  testContext.after(() => ws.terminate());
-  const machineFrames = () => received.filter((frame) => frame.type.startsWith('machine'));
-  const changes = () => machineFrames().filter((frame) => frame.type === 'machine-changed');
-  const waitForFrame = (isExpected: (frame: MachineFrame) => boolean, label: string) => waitFor(() => machineFrames().some(isExpected), label, LINK_DEADLINE_MS);
-  const waitForHeader = (state: string, reasonCode: string | null) => waitForFrame((frame) => frame.type === 'machine-changed' && frame.machine.state === state && (frame.machine.reason?.code ?? null) === reasonCode, `the dashboard shows ${state}`);
-  return { received, machineFrames, changes, waitForFrame, waitForHeader };
-}
-
-function storedCredentials(machine: Machine): Record<string, { deviceCookie: string }> {
-  return JSON.parse(fs.readFileSync(path.join(machine.folder, 'machine-links.json'), 'utf8'));
-}
-
 test.before(async () => {
-  const home = await createMachine('home', ['laptop-notes'], { 'laptop-notes': SHARED_ORIGIN });
-  const desktop = await createMachine('desktop', ['renderer', 'scratch'], { renderer: SHARED_ORIGIN.replace('shared', 'Shared') });
-  const previous = { GLIMMERVOID_CONFIG: process.env.GLIMMERVOID_CONFIG, GLIMMERVOID_HOME: process.env.GLIMMERVOID_HOME };
+  const machineFolder = (label: string) => fs.mkdtempSync(path.join(os.tmpdir(), `glimmervoid-machine-${label}-`));
+  const home = await createMachine(machineFolder('home'), 'home', ['laptop-notes'], { 'laptop-notes': SHARED_ORIGIN });
+  const desktop = await createMachine(machineFolder('desktop'), 'desktop', ['renderer', 'scratch'], { renderer: SHARED_ORIGIN.replace('shared', 'Shared') });
   const desktopProcess = await startDesktopProcess(desktop);
+  const restoreEnvironment = environmentRestorer('GLIMMERVOID_CONFIG', 'GLIMMERVOID_HOME');
   process.env.GLIMMERVOID_CONFIG = home.configPath;
   process.env.GLIMMERVOID_HOME = home.folder;
   const [localServer, remoteServer] = [http.createServer(), http.createServer()];
@@ -182,15 +62,7 @@ test.before(async () => {
   });
   await listenOnLoopback(remoteServer, home.remotePort);
   homeBackend.remote.markBound(home.remotePort);
-  booted.pair = {
-    home, homeBackend, homeServers: [localServer, remoteServer], desktop, desktopProcess,
-    restoreEnvironment: () => {
-      for (const [name, value] of Object.entries(previous)) {
-        if (value === undefined) delete process.env[name];
-        if (value !== undefined) process.env[name] = value;
-      }
-    },
-  };
+  booted.pair = { home, homeBackend, homeServers: [localServer, remoteServer], desktop, desktopProcess, restoreEnvironment };
   await waitForFsWatchToArm();
 });
 
@@ -209,7 +81,7 @@ test.after(async () => {
 
 test('two machines link through a pairing and list each other\'s sessions', async (testContext) => {
   const { home, desktop } = linkedPair();
-  const dashboard = await openDashboard(testContext);
+  const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
   await waitFor(() => dashboard.received.some((frame) => String(frame.type) === 'snapshot'), 'the snapshot arrived');
   const pairingLink = mintPairingLink(desktop);
   assert.deepEqual(dashboard.machineFrames(), [], 'a dashboard hears nothing about machines while none is linked');
@@ -260,9 +132,97 @@ test('the link routes answer paired devices on the remote listener only', async 
   assert.equal((await fetch(`http://127.0.0.1:${desktop.remotePort}/linked-machines`, { headers: { cookie } })).status, 403, 'a paired device cannot reach the registry');
 });
 
+test('a linked machine page opens only through the path of the viewer that asked, until that viewer or the machine is gone', async (testContext) => {
+  const { home, desktop } = linkedPair();
+  const recorded = await startRecordingRelay(testContext, home.relayPort, home.remotePort);
+  const added = await runMachine(testContext, desktop, 'add', 'relayed', `http://127.0.0.1:${home.relayPort}`, mintPairingLink(home));
+  assert.equal(added.exitCode, 0, added.output);
+  const machineCookie = storedCredentials(desktop).relayed.deviceCookie;
+  const [machineDeviceId, machineSecret] = machineCookie.split('.');
+  const phoneToken = pairingsOf(desktop).mintPending({ name: 'phone' })?.token ?? '';
+  const phoneLogin = await pairPhone(remoteUrl(desktop), phoneToken);
+  const local = await openViewer(testContext, desktop.localPort, null);
+  const phone = await openViewer(testContext, desktop.remotePort, phoneLogin.cookie);
+  const localPath = (await local.askForPath('relayed')).path ?? '';
+  const phonePath = (await phone.askForPath('relayed')).path ?? '';
+  assert.match(localPath, /^\/frames\/[0-9a-f]{64}\/machines\/relayed\/local\/$/);
+  assert.match(phonePath, /^\/frames\/[0-9a-f]{64}\/machines\/relayed\/(?!local)[^/]+\/$/, 'the viewer comes from the socket, never the message');
+  assert.equal((await local.askForPath('nobody')).ok, false);
+
+  const seenByBrowsers: string[] = [];
+  for (const [viewer, ownPath, otherPath] of [[local, localPath, phonePath], [phone, phonePath, localPath]] as const) {
+    const page = await viewer.load(ownPath, { ...NAVIGATION, authorization: 'Bearer home-secret', referer: `http://home.test${ownPath}` });
+    assert.equal(page.status, 200, page.text);
+    assert.match(page.text, /<html/i);
+    assert.match(String(page.headers['content-security-policy']), /sandbox allow-scripts allow-forms allow-downloads$/);
+    assert.equal(page.headers['referrer-policy'], 'no-referrer');
+    assert.equal(page.headers['set-cookie'], undefined);
+    const tokenAnswer = await viewer.load(`${ownPath}control-token`, PAGE_FETCH);
+    assert.equal(tokenAnswer.headers['access-control-allow-origin'], 'null');
+    assert.equal((await viewer.load(ownPath, {})).status, 404, 'a request without fetch metadata is refused');
+    assert.equal((await viewer.load(otherPath, NAVIGATION)).status, 404, 'the path of another viewer is refused');
+    assert.equal((await viewer.load(ownPath.replace(/[0-9a-f]{64}/, '0'.repeat(64)), NAVIGATION)).status, 404);
+    seenByBrowsers.push(JSON.stringify(page), JSON.stringify(tokenAnswer), JSON.stringify(viewer.received));
+  }
+
+  const machineToken = JSON.parse((await local.load(`${localPath}control-token`, PAGE_FETCH)).text).token;
+  const socketPath = (framePath: string) => `${framePath}control?token=${encodeURIComponent(machineToken)}`;
+  const localSocket = openForwardedSocket(testContext, desktop.localPort, socketPath(localPath));
+  const phoneSocket = openForwardedSocket(testContext, desktop.remotePort, socketPath(phonePath), phoneLogin.cookie);
+  await waitFor(() => [localSocket, phoneSocket].every(({ received }) => received.includes('laptop-notes')), 'both viewers hear the linked machine');
+  assert.ok(![...seenByBrowsers, localSocket.received, phoneSocket.received].join().includes(machineSecret), 'the machine credential reaches no browser');
+  assert.ok(recorded.toMachine.includes(machineSecret), 'the relay saw the credential go to the machine');
+  for (const withheld of [phoneLogin.secret, 'home-secret', 'home.test', localPath, phonePath]) assert.ok(!recorded.toMachine.includes(withheld), `the machine never receives ${withheld}`);
+
+  const [phoneDevice] = pairingsOf(desktop).listDevices().filter(({ name }) => name === 'phone');
+  assert.ok(pairingsOf(desktop).revokeDevice(phoneDevice.id).ok);
+  await waitFor(() => phoneSocket.isClosed, 'the revoked phone lost its forwarded socket');
+  assert.equal((await phone.load(phonePath, NAVIGATION)).status, 404);
+  assert.equal(localSocket.isClosed, false, 'the other viewer keeps its socket');
+  assert.equal((await runMachine(testContext, desktop, 'remove', 'relayed')).exitCode, 0);
+  await waitFor(() => localSocket.isClosed, 'the removed machine closed its forwarded socket');
+  assert.equal((await local.load(localPath, NAVIGATION)).status, 404);
+  assert.ok(pairingsOf(home).revokeDevice(machineDeviceId).ok);
+});
+
+test('a linked machine path never reaches its pairing or link routes, and a nested page gets a narrower path', async (testContext) => {
+  const { home } = linkedPair();
+  await waitForMachine(testContext, 'Desk Top', (view) => view.state === 'connected', 'the link is up');
+  const laptop = await openViewer(testContext, home.localPort, null);
+  const framePath = (await laptop.askForPath('desk-top')).path ?? '';
+  assert.equal((await laptop.load(`${framePath}assets/none.js`, PAGE_FETCH)).status, 404);
+  const spellings = ['pair/x', 'PAIR/x', '/pair/x', '%2fpair/x', 'pair%2Fx', '%70air/x', '%2570air/x', 'assets/../pair/x', 'assets/%2e%2e/pair/x', 'assets/..%2fpair/x', '.%5cpair/x', 'machine-link/info', 'Machine-Link/info', '//machine-link/info', 'x/%252e%252e/machine-link/info'];
+  for (const spelling of spellings) {
+    const refused = await laptop.load(`${framePath}${spelling}`, PAGE_FETCH);
+    assert.equal(refused.text, 'This page of a linked machine cannot be opened here.', spelling);
+  }
+  const feedSocket = openForwardedSocket(testContext, home.localPort, `${framePath}machine-link/feed`);
+  await waitFor(() => feedSocket.isRefused, 'the machine feed is refused through the path');
+
+  const frameKey = 'a'.repeat(64);
+  const machineFrame = await laptop.load(`${framePath}frames/${frameKey}/machines/laptop/local/`, NAVIGATION);
+  assert.equal(machineFrame.status, 404, 'a machine frame of the linked machine is one hop too many');
+  const statusByAsker = [await laptop.load(`${framePath}control-token`, PAGE_FETCH), await laptop.load(`${framePath}control-token`, { ...PAGE_FETCH, [LINKED_HOME_HEADER]: '1' })].map(({ status }) => status);
+  assert.deepEqual(statusByAsker, [200, 404], 'a machine serves no machine frame to another home');
+  for (const outsideEntry of ['control-token', 'index.html', 'frames/open/machines/laptop/local/']) assert.equal((await laptop.load(`${framePath}${outsideEntry}`, NAVIGATION)).status, 404, outsideEntry);
+
+  const opened = await laptop.load(`${framePath}frames/open/whiteboards/pages/${'b'.repeat(64)}/index.html?theme=dark`, NAVIGATION);
+  const narrowPath = opened.headers.location ?? '';
+  assert.equal(opened.status, 302, opened.text);
+  assert.match(narrowPath, /^\/frames\/[0-9a-f]{64}\/machine-pages\/desk-top\/local\/[0-9a-f]{64}\/whiteboards\/pages\/b{64}\/index\.html\?theme=dark$/);
+  assert.ok(!JSON.stringify(opened).includes(framePath.split('/')[2]), 'a nested page never learns the full path');
+  assert.match((await laptop.load(narrowPath, NAVIGATION)).headers['content-security-policy']?.toString() ?? '', /sandbox/);
+  const narrowScope = narrowPath.slice(0, narrowPath.indexOf('index.html'));
+  const redirected = await laptop.load(`${framePath}frames/${narrowScope.split('/')[6]}/whiteboards/pages/${'b'.repeat(64)}/index.html`, NAVIGATION);
+  assert.equal(redirected.headers.location, `${narrowScope}index.html`, 'a keyed page moves to the same narrower path');
+  for (const outsidePath of [`${narrowScope}../../../../control-token`, `${narrowScope}%2e%2e/%2e%2e/control-token`, narrowPath.replace('b'.repeat(64), 'c'.repeat(64)), `${narrowPath.split('/').slice(0, 6).join('/')}/control-token`]) {
+    assert.equal((await laptop.load(outsidePath, PAGE_FETCH)).text, 'This page of a linked machine cannot be opened here.', outsidePath);
+  }
+});
+
 test('a renamed and a removed session reach the other machine over the open feed', async (testContext) => {
   const { home, desktop } = linkedPair();
-  const dashboard = await openDashboard(testContext);
+  const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
   await dashboard.waitForFrame((frame) => frame.type === 'machines-snapshot', 'the linked machines were listed at connect');
   editConfig(desktop, (config) => {
     config.projects = config.projects.filter((project) => project.name !== 'scratch');
@@ -281,12 +241,12 @@ test('a renamed and a removed session reach the other machine over the open feed
   assert.deepEqual(changes.flatMap(({ changed }) => changed.map(({ name }) => name)), ['renderer-two'], 'only the renamed row crossed');
   assert.deepEqual(changes.flatMap(({ removedIds }) => removedIds), ['desktop-scratch']);
   const sent = JSON.stringify(dashboard.machineFrames());
-  for (const withheld of [storedCredentials(home)['desk-top'].deviceCookie.split('.')[1], String(desktop.remotePort), '127.0.0.1', 'wakeCommand']) assert.ok(!sent.includes(withheld), `no frame carries ${withheld}`);
+  for (const withheld of [storedCredentials(home)['desk-top'].deviceCookie.split('.')[1], `:${desktop.remotePort}`, '127.0.0.1', 'wakeCommand']) assert.ok(!sent.includes(withheld), `no frame carries ${withheld}`);
 });
 
 test('an unreachable machine keeps its last known sessions and reconnects by itself', async (testContext) => {
   const pair = linkedPair();
-  const dashboard = await openDashboard(testContext);
+  const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
   await stopDesktopProcess(pair.desktopProcess);
   const lost = await waitForMachine(testContext, 'Desk Top', (view) => view.state === 'unreachable' && /cannot be reached/.test(view.problem ?? ''), 'the machine shows as unreachable');
   assert.deepEqual(sessionNames(lost), ['renderer-two']);
@@ -330,7 +290,7 @@ test('a machine on another link protocol shows as needing an update with both ve
   });
   const port = await listenOnLoopback(newerMachine);
   testContext.after(() => closeServer(newerMachine));
-  const dashboard = await openDashboard(testContext);
+  const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
   const added = await runMachine(testContext, home, 'add', 'newer', `http://127.0.0.1:${port}`, `http://127.0.0.1:${port}/pair/token`);
   assert.equal(added.exitCode, 0, added.output);
   const view = (await listMachines(testContext, home)).find((candidate) => candidate.entry.name === 'newer');
@@ -341,41 +301,68 @@ test('a machine on another link protocol shows as needing an update with both ve
   await dashboard.waitForFrame((frame) => frame.type === 'machine-removed' && frame.id === 'newer', 'the dashboard drops the removed machine');
 });
 
-async function linkFakeMachine(testContext: TestContext, name: string, framesAfterSummary: MachineFeedFrame[], row: SessionSummary, frameGapMs = 0): Promise<void> {
+async function linkFakeMachine(testContext: TestContext, name: string, framesAfterSummary: MachineFeedFrame[], options: FakeMachineOptions = {}) {
   const { home } = linkedPair();
-  const machineInfo = { protocol: 1, name, build: '1.0.0+fake', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
-  const fakeMachine = http.createServer((request, response) => {
-    const isPairing = request.url?.startsWith('/pair/') ?? false;
-    response.writeHead(isPairing ? 303 : 200, isPairing ? { 'set-cookie': 'glimmervoid_device=device.secret; Path=/', location: '/' } : { 'content-type': 'application/json' }).end(isPairing ? undefined : JSON.stringify(machineInfo));
-  });
-  const feedServer = new WebSocketServer({ server: fakeMachine, path: '/machine-link/feed' });
-  feedServer.on('connection', (feed) => {
-    const frames = [{ type: 'summary', info: machineInfo, sessions: [row], isPartial: false }, ...framesAfterSummary];
-    for (const [index, frame] of frames.entries()) setTimeout(() => feed.send(JSON.stringify(frame)), index * frameGapMs);
-  });
-  const port = await listenOnLoopback(fakeMachine);
+  const fakeMachine = await startFakeMachine(name, framesAfterSummary, options);
   testContext.after(async () => {
     await runMachine(testContext, home, 'remove', name);
-    for (const feed of feedServer.clients) feed.terminate();
-    await closeServer(fakeMachine);
+    await fakeMachine.close();
   });
-  const added = await runMachine(testContext, home, 'add', name, `http://127.0.0.1:${port}`, `http://127.0.0.1:${port}/pair/token`);
+  const added = await runMachine(testContext, home, 'add', name, fakeMachine.url, `${fakeMachine.url}/pair/token`);
   assert.equal(added.exitCode, 0, added.output);
+  return fakeMachine;
 }
+
+test('a preview nested in a linked machine loads its own files, and a machine on another protocol gets no page', async (testContext) => {
+  const { home } = linkedPair();
+  const previewBase = `/frames/${'a'.repeat(64)}/previews/session/4000/`;
+  const pageHalves = [`<script src="${previewBase.slice(0, 30)}`, `${previewBase.slice(30)}main.js"></script>`];
+  const { machineInfo, dropFeed } = await linkFakeMachine(testContext, 'previewer', [], { answerPage: (request, response) => {
+    if (request.url === `${previewBase}events`) return void response.writeHead(200, { 'content-type': 'text/event-stream' }).write('data: reload\n\n');
+    if (request.url !== previewBase) {
+      response.writeHead(request.url === `${previewBase}main.js` ? 200 : 404, { 'content-type': 'text/javascript' }).end('started');
+      return;
+    }
+    response.writeHead(500, { 'content-type': 'text/html' });
+    response.write(pageHalves[0]);
+    setTimeout(() => response.end(pageHalves[1]), 50);
+  } });
+  const viewer = await openViewer(testContext, home.localPort, null);
+  const framePath = (await viewer.askForPath('previewer')).path ?? '';
+  const moved = await viewer.load(`${framePath}${previewBase.slice(1)}`, NAVIGATION);
+  const page = await viewer.load(moved.headers.location ?? '', NAVIGATION);
+  const scriptPath = /src="([^"]+)"/.exec(page.text)?.[1] ?? '';
+  assert.equal(moved.status, 302);
+  assert.equal((await viewer.load(scriptPath, PAGE_FETCH)).text, 'started', page.text);
+  const events = await fetch(`http://127.0.0.1:${home.localPort}${scriptPath.replace('main.js', 'events')}`, { signal: AbortSignal.timeout(5000) });
+  const { value: firstEvent } = await events.body?.getReader().read() ?? {};
+  assert.equal(Buffer.from(firstEvent ?? []).toString(), 'data: reload\n\n', 'an open stream passes each event on at once');
+  const refused = await viewer.load(`${framePath}frames/open/whiteboards/pages/gone/`, NAVIGATION);
+  assert.deepEqual([refused.status, refused.text], [404, 'This page of a linked machine cannot be opened here.']);
+
+  machineInfo.protocol = 2;
+  dropFeed();
+  await waitForMachine(testContext, 'previewer', (view) => view.state === 'incompatible', 'the machine moved to another protocol');
+  assert.equal((await viewer.askForPath('previewer')).ok, false);
+  assert.equal((await viewer.load(`${framePath}${previewBase.slice(1)}`, NAVIGATION)).status, 404);
+  machineInfo.protocol = 1;
+  await waitForMachine(testContext, 'previewer', (view) => view.state === 'connected', 'the machine is back on this protocol');
+  assert.equal((await viewer.askForPath('previewer')).ok, true);
+  assert.equal((await viewer.load(`${framePath}${previewBase.slice(1)}`, NAVIGATION)).status, 404, 'a path from before the refusal stays dead');
+});
 
 test('a machine that sends more than an honest one does is refused, and an honest one never sends that much', async (testContext) => {
   const { home, desktop } = linkedPair();
-  const dashboard = await openDashboard(testContext);
-  const row: SessionSummary = { id: 'kept', name: 'kept', projectKey: 'key', repositoryKey: null, projectName: 'project', agent: 'codex', state: 'IDLE', needsOperator: false, unseenOutcome: null, taskTitle: null, lastWorkedAt: null, parentSessionId: null };
+  const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
   const rowsFrame = (changed: SessionSummary[]): MachineFeedFrame => ({ type: 'rows', changed, removedIds: [] });
-  const batchOfRows = (batch: number) => rowsFrame(Array.from({ length: 150 }, (_, index) => ({ ...row, id: `row-${batch}-${index}` })));
+  const batchOfRows = (batch: number) => rowsFrame(Array.from({ length: 150 }, (_, index) => ({ ...FAKE_ROW, id: `row-${batch}-${index}` })));
   const framesByMachineName: Record<string, MachineFeedFrame[]> = {
-    'long-title': [rowsFrame([{ ...row, taskTitle: 'x'.repeat(500_000) }])],
-    'huge-frame': [rowsFrame([{ ...row, taskTitle: 'x'.repeat(5_000_000) }])],
+    'long-title': [rowsFrame([{ ...FAKE_ROW, taskTitle: 'x'.repeat(500_000) }])],
+    'huge-frame': [rowsFrame([{ ...FAKE_ROW, taskTitle: 'x'.repeat(5_000_000) }])],
     'many-rows': [batchOfRows(1), batchOfRows(2)],
   };
   for (const [name, frames] of Object.entries(framesByMachineName)) {
-    await linkFakeMachine(testContext, name, frames, row);
+    await linkFakeMachine(testContext, name, frames);
     await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.machine.id === name && frame.machine.reason?.code === 'not-understood', `${name} is refused`);
     const view = (await listMachines(testContext, home)).find((candidate) => candidate.entry.name === name);
     assert.ok(view?.sessions.some(({ id }) => id === 'kept') && view.sessions.length <= 200, 'the last known rows stay, within the cap');
@@ -396,11 +383,11 @@ test('a machine that sends more than an honest one does is refused, and an hones
 });
 
 test('a row sits with its parent on the other machine, else with its repository, else alone, and an id a machine picks hides no other row', async (testContext) => {
-  const row: SessionSummary = { id: 'child', name: 'child', projectKey: 'key', repositoryKey: null, projectName: 'elsewhere', agent: 'codex', state: 'IDLE', needsOperator: false, unseenOutcome: null, taskTitle: null, lastWorkedAt: null, parentSessionId: 'home-laptop-notes' };
-  await linkFakeMachine(testContext, 'helper', [{ type: 'rows', changed: [{ ...row, id: 'alone', parentSessionId: null }, { ...row, id: 'home-laptop-notes' }, { ...row, id: 'desktop-renderer' }, { ...row, id: 'closed-parent', parentSessionId: 'home-orphan' }], removedIds: [] }], row);
+  const row: SessionSummary = { ...FAKE_ROW, id: 'child', name: 'child', parentSessionId: 'home-laptop-notes' };
+  await linkFakeMachine(testContext, 'helper', [{ type: 'rows', changed: [{ ...row, id: 'alone', parentSessionId: null }, { ...row, id: 'home-laptop-notes' }, { ...row, id: 'desktop-renderer' }, { ...row, id: 'closed-parent', parentSessionId: 'home-orphan' }], removedIds: [] }], { row });
   let listed: ServerMessageOf<'machines-snapshot'> | null = null;
   await waitFor(async () => {
-    const dashboard = await openDashboard(testContext);
+    const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
     await dashboard.waitForFrame((frame) => frame.type === 'machines-snapshot', 'the snapshot lists the machines');
     listed = dashboard.machineFrames().find((frame) => frame.type === 'machines-snapshot') ?? null;
     const sessions = listed?.machines.flatMap((machine) => machine.sessions) ?? [];
@@ -425,11 +412,10 @@ test('a row sits with its parent on the other machine, else with its repository,
 });
 
 test('changes a machine sends fast reach the dashboard at a bounded rate, the last one included', async (testContext) => {
-  const dashboard = await openDashboard(testContext);
-  const row: SessionSummary = { id: 'busy', name: 'busy-0', projectKey: 'key', repositoryKey: null, projectName: 'project', agent: 'codex', state: 'RUNNING', needsOperator: false, unseenOutcome: null, taskTitle: null, lastWorkedAt: null, parentSessionId: null };
-  const renames = Array.from({ length: 200 }, (_, index): MachineFeedFrame => ({ type: 'rows', changed: [{ ...row, name: `busy-${index + 1}` }], removedIds: [] }));
+  const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
+  const renames = Array.from({ length: 200 }, (_, index): MachineFeedFrame => ({ type: 'rows', changed: [{ ...FAKE_ROW, name: `busy-${index + 1}` }], removedIds: [] }));
   const startedAtMs = performance.now();
-  await linkFakeMachine(testContext, 'fast-sender', renames, row, 5);
+  await linkFakeMachine(testContext, 'fast-sender', renames, { frameGapMs: 5 });
   await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.changed.some(({ name }) => name === 'busy-200'), 'the last change arrived');
   const elapsedSeconds = Math.ceil((performance.now() - startedAtMs) / 1000);
   const relayedCount = dashboard.changes().filter(({ machine }) => machine.id === 'fast-sender').length;
@@ -438,14 +424,14 @@ test('changes a machine sends fast reach the dashboard at a bounded rate, the la
 
 test('a hand edit of a machine entry or of the projects applies without a restart', async (testContext) => {
   const { home } = linkedPair();
-  const dashboard = await openDashboard(testContext);
+  const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
   editConfig(home, (config) => { Object.assign(config.machines?.[0] ?? {}, { name: 'studio', wakeCommand: ['true'], wakeDeadlineSeconds: 30 }); });
   const view = await waitForMachine(testContext, 'studio', () => true, 'the renamed entry is listed');
   await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.machine.name === 'studio', 'the dashboard shows the new name');
   assert.deepEqual(view.entry.wakeCommand, ['true']);
   assert.equal(view.state, 'connected', 'the open link is kept');
 
-  const added = await createMachine('added', ['later'], { later: 'https://github.com/example/later.git' });
+  const added = await createMachine(fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-machine-added-')), 'added', ['later'], { later: 'https://github.com/example/later.git' });
   testContext.after(() => fs.rmSync(added.folder, { recursive: true, force: true }));
   const laterPath = path.join(added.folder, 'projects', 'later');
   editConfig(home, (config) => { Object.assign(config.projects, { [config.projects.length]: { id: 'home-later', name: 'later', path: laterPath } }); });
@@ -477,7 +463,7 @@ test('a refusal the operator must act on is named, and removing drops the creden
   assert.equal((await runMachine(testContext, pair.home, 'remove', 'studio')).exitCode, 0);
   const relinked = await runMachine(testContext, pair.home, 'add', 'studio', remoteUrl(pair.desktop), mintPairingLink(pair.desktop));
   assert.equal(relinked.exitCode, 0, relinked.output);
-  const dashboard = await openDashboard(testContext);
+  const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
   await stopDesktopProcess(pair.desktopProcess);
   editConfig(pair.desktop, (config) => { config.remote.ownerLogin = 'owner@example.test'; });
   pair.desktopProcess = await startDesktopProcess(pair.desktop);
@@ -488,9 +474,16 @@ test('a refusal the operator must act on is named, and removing drops the creden
   editConfig(pair.desktop, (config) => { delete config.remote.ownerLogin; });
   pair.desktopProcess = await startDesktopProcess(pair.desktop);
   await waitForMachine(testContext, 'studio', (view) => view.state === 'connected', 'the link is back');
+  const viewer = await openViewer(testContext, pair.home.localPort, null);
+  const framePath = (await viewer.askForPath('studio')).path ?? '';
+  const { token } = JSON.parse((await viewer.load(`${framePath}control-token`, PAGE_FETCH)).text);
+  const forwarded = openForwardedSocket(testContext, pair.home.localPort, `${framePath}control?token=${encodeURIComponent(token)}`);
+  await waitFor(() => forwarded.received !== '', 'the forwarded socket is open', LINK_DEADLINE_MS);
   for (const device of pairingsOf(pair.desktop).listDevices()) assert.ok(pairingsOf(pair.desktop).revokeDevice(device.id).ok);
   const revoked = await waitForMachine(testContext, 'studio', (view) => /no longer accepts this pairing/.test(view.problem ?? ''), 'the revoked pairing closed the open feed and is named');
   assert.equal(revoked.state, 'unreachable');
+  await waitFor(() => forwarded.isClosed, 'a revoke on the linked machine closes the forwarded socket', LINK_DEADLINE_MS);
+  assert.equal((await viewer.askForPath('studio')).ok, false);
   await dashboard.waitForHeader('unreachable', 'pairing-lost');
 
   const removed = await runMachine(testContext, pair.home, 'remove', 'studio');

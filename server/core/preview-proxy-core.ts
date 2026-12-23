@@ -10,7 +10,7 @@ type PreviewTarget = { sessionId: string; port: number };
 const PREVIEW_CONTENT_POLICY = 'sandbox allow-scripts allow-forms';
 
 const OPAQUE_ORIGIN = 'null';
-const UPSTREAM_HEADERS_DROPPED = ['access-control-allow-origin', 'access-control-allow-credentials', 'content-security-policy', 'content-security-policy-report-only', 'x-frame-options', 'set-cookie', 'clear-site-data', 'strict-transport-security'];
+export const UPSTREAM_HEADERS_DROPPED: readonly string[] = ['access-control-allow-origin', 'access-control-allow-credentials', 'content-security-policy', 'content-security-policy-report-only', 'x-frame-options', 'set-cookie', 'clear-site-data', 'strict-transport-security'];
 export const PREVIEW_PREFIX_HEADER = 'x-forwarded-prefix';
 export const OPERATOR_HEADERS_DROPPED: readonly string[] = ['cookie', 'authorization', 'x-glimmervoid-page-token'];
 

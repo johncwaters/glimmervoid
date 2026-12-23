@@ -136,7 +136,7 @@ interface BackendHttpDependencies {
   tokenMatches?: (presented: unknown) => boolean;
   openUrlOnHost?: HostUrlOpener;
   startCliSession?: StartCliSession;
-  mountMachineRoutes?: (app: Express, refusalOfCaller: (request: Request) => string | null) => void;
+  machines?: Pick<import('../machines/machine-wiring.ts').MachineWiring, 'frames' | 'mountRoutes'>;
   isLinkPreviewEnabled?: () => boolean;
   fetchLinkPreview?: LinkPreviewFetcher;
   speech?: SpeechService;
@@ -1061,7 +1061,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
     next();
   });
 
-  mountPreviewProxy(app, { secret: frameSecret, isPreviewShown: dependencies.isPreviewShown ?? (() => false), glimmervoidPortsFor: (request) => listenerPortsFor(request.socket), logger });
+  mountPreviewProxy(app, { secret: frameSecret, isPreviewShown: dependencies.isPreviewShown ?? (() => false), glimmervoidPortsFor: (request) => listenerPortsFor(request.socket), machineFrames: dependencies.machines?.frames, logger });
   mountKeyedFrameRoutes(app, {
     secret: frameSecret,
     serveBoardPageFile: (req, res, assetId, memberPath) => serveBoardPageFile(req, res, dependencies.getWhiteboardAssets?.() ?? null, assetId, memberPath),
@@ -1074,7 +1074,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
     remoteAuth.mountPairRoutes(app);
   }
   const callerGuard: LocalCallerGuard = { remoteListenerPort, listenerPortsFor, tokenMatches };
-  dependencies.mountMachineRoutes?.(app, (request) => localCliRefusal(request, callerGuard));
+  dependencies.machines?.mountRoutes(app, (request) => localCliRefusal(request, callerGuard));
   mountFrameOpenRoute(app, frameSecret);
 
   app.get('/control-token', (req, res) => {

@@ -103,6 +103,7 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'machine-changed', machine: { id: 'desk-top', name: 'Desk Top', state: 'unreachable', reason: { code: 'pairing-lost' }, isPartial: false }, changed: [], removedIds: ['remote-1'] },
   { type: 'home-repositories', homeRepositories: [{ path: '/home/me/rig', repositoryKey: 'example/widgets' }] },
   { type: 'machine-removed', id: 'desk-top' },
+  { type: 'machine-frame-path-result', requestId: 'frame-1', machineId: 'desk-top', ok: true, path: '/frames/key/machines/desk-top/local/' },
   { type: 'session-prs', id: 'session-1', linkedPrs: [{ repo: 'PostHog/glimmervoid', number: 42, url: 'https://github.com/PostHog/glimmervoid/pull/42', source: 'hook', linkedAt: NOW }] },
   { type: 'session-wakes', id: 'session-1', wakes: [{ id: 'w4', kind: 'cron', pattern: '0 9 * * 1-5', text: 'run nightly QA and report', nextFireAt: NOW, nextFire: '09:00 tomorrow (in 14h)' }] },
   { type: 'session-modified', id: 'session-1', session: 'glimmervoid', path: '/repo/glimmervoid', agent: 'claude-code', state: STATES.DORMANT, stateSince: NOW, skipPerms: true, saneYolo: true, worktree: false, resumeSessionId: null },

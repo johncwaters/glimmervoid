@@ -11,7 +11,7 @@ import {
 } from './core/pairing-token.ts';
 import { pairUrlOf } from './core/remote-config.ts';
 import type { RemoteConfig } from './core/remote-config.ts';
-import { classifyRequestOrigin, decideOwnerAccess, decideRequestAccess, isPageNavigation, normalizePathname } from './core/request-trust.ts';
+import { PAIR_PATH_PREFIX, classifyRequestOrigin, decideOwnerAccess, decideRequestAccess, isPageNavigation, normalizePathname } from './core/request-trust.ts';
 import type { RequestTrust } from './core/request-trust.ts';
 import type { PairedDevice, PairingsStore, SeenStore } from './pairings-store.ts';
 import type { TailscaleServeWatch } from './tailscale-serve.ts';
@@ -51,6 +51,7 @@ interface RemoteAuth {
   mountPairRoutes(app: Express): void;
   authenticate(req: IncomingMessage): AuthOutcome;
   isDeviceTrusted(deviceId: string): boolean;
+  isOwner(req: IncomingMessage): boolean;
   mintPhonePairingLink(): PhonePairingOutcome;
   trustOf(req: IncomingMessage): RequestTrust;
   stop(): Promise<void> | null;
@@ -186,7 +187,7 @@ function createRemoteAuth({
             return;
           }
           log(`[remote] minted a pairing link for Tailscale login ${ownerLogin}`);
-          res.redirect(303, `/pair/${minted.token}`);
+          res.redirect(303, `${PAIR_PATH_PREFIX}${minted.token}`);
         })
         .catch(next);
       return;
@@ -204,7 +205,7 @@ function createRemoteAuth({
   }
 
   function mountPairRoutes(app: Express): void {
-    app.get('/pair/:token', (req: Request, res: Response) => {
+    app.get(`${PAIR_PATH_PREFIX}:token`, (req: Request, res: Response) => {
       const outcome = pairingsStore.redeem(req.params.token, {
         fallbackName: deviceNameFromUserAgent(req.headers['user-agent']),
       });
@@ -233,7 +234,7 @@ function createRemoteAuth({
     return seenStore?.pending ?? null;
   }
 
-  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, mintPhonePairingLink, trustOf, stop };
+  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, isOwner, mintPhonePairingLink, trustOf, stop };
 }
 
 export { createRemoteAuth, sendRefusal };
