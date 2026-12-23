@@ -2125,7 +2125,7 @@ test('a parent turn started only by its child news finishes without asking for t
   }
 });
 
-test('a child that stops while its parent works wakes the parent once the parent turn ends with a background shell still running', async () => {
+test('a child that stops while its parent works wakes the parent once the parent turn ends with a background shell still running and the title still spins', async () => {
   const { clock, advanceBy } = manualClock();
   const fixture = wiringFixture({ clock });
   const written: string[] = [];
@@ -2136,6 +2136,7 @@ test('a child that stops while its parent works wakes the parent once the parent
     await fixture.spawn(fixture.parent, { prompt: 'build U2' });
     const child = fixture.created[0];
     await fixture.parent.start();
+    fixture.parent._hooksReportPrompts = true;
     fixture.parent.transition('first_output');
     fixture.parent.ingestHookSignal({ event: 'UserPromptSubmit', signal: 'resume', source: 'hook', ts: 1, payload: { prompt: 'watch the match in the background' } });
     fixture.parent.transition('new_output');
@@ -2148,6 +2149,7 @@ test('a child that stops while its parent works wakes the parent once the parent
 
     fixture.parent.ingestHookSignal({ event: 'Stop', signal: 'ready', source: 'hook', ts: 2, payload: { background_tasks: [{ id: 'match-watch', type: 'shell', status: 'running' }] } });
     await waitFor(() => fixture.parent.isBetweenTurns(), 'parent entered between-turns state', 5_000);
+    fixture.parent._titleSource.feed(`\x1b]0;${String.fromCharCode(0x2802)} Claude Code\x07`);
     assert.equal(fixture.parent.state, STATES.RUNNING);
     assert.equal(fixture.parent.isBetweenTurns(), true);
     advanceBy(1000);

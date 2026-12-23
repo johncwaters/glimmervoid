@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Idle sessions no longer say IDLE in the session list.** The status icon beside the title already shows it.
 
+### Fixed
+
+- **News from a spawned session reaches a parent that is waiting on a background workflow.** The message used to sit typed but unsent in the parent's input box, and the parent showed as running until you pressed Enter.
+
 ## [0.74.0] - 2026-12-22
 
 ### Added

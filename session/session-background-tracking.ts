@@ -77,7 +77,7 @@ interface SessionBackgroundTracking {
   trackWakeup(raw: HookSignal): void;
   pendingWakeup(): PendingWakeup | null;
   clearWakeups(): void;
-  noteStatus(signal: string): number;
+  noteStatus(signal: string, evidence: { isTurnEvidence: boolean }): number;
   hasOrphanStopEvidence(): boolean;
   resetTurnEvidence(): void;
   agentBreakdown(): TaskRegistryBreakdown;
@@ -495,9 +495,9 @@ function createSessionBackgroundTracking({
     emitWakeupChange();
   }
 
-  function noteStatus(signal: string): number {
+  function noteStatus(signal: string, { isTurnEvidence }: { isTurnEvidence: boolean }): number {
     signalSeq += 1;
-    if (signal !== "ready") {
+    if (signal !== "ready" && (isTurnEvidence || gateHeldReady?.hadWorkAtHold !== true)) {
       lastActivitySeq = signalSeq;
       if (gateHeldReady) evaluateGateHeldReady();
     }

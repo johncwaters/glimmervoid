@@ -1183,7 +1183,7 @@ class Session extends EventEmitter {
     if (this._isSignalConsumedByCompactionEnd(s)) return;
     if (suppressCompactionSignal(this._compaction, s.signal)) return;
 
-    const signalSeq = this.backgroundTracking.noteStatus(s.signal);
+    const signalSeq = this.backgroundTracking.noteStatus(s.signal, { isTurnEvidence: s.source !== "title" || !this._hooksReportPrompts });
 
     if (s.signal === "working") {
       this._setPendingPromptKind(null);
