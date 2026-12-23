@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { remoteListenerPortPath, resolveLocalPort } from '../core/remote-config.ts';
+import { resolveLocalPort } from '../core/remote-config.ts';
+import { createMachineWiring } from '../machines/machine-wiring.ts';
+import { createRemoteListenerPortFile } from './remote-listener-port-file.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { customAgentFingerprint, resolveAdapter, scanAgentCommands, setCustomAgents } from '../../session/adapters/index.ts';
@@ -175,7 +177,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     localPort: port,
     remoteConfig: config.remote,
     env: process.env,
-    onPairingsChanged: () => broadcastSettings?.(),
+    onPairingsChanged: () => { broadcastSettings?.(); machines.closeUntrustedFeeds(); },
   });
   const {
     remote,
@@ -286,6 +288,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const dictationModel = () => configStore.config.dictationWhisperModel ?? DEFAULT_WHISPER_MODEL;
   const speechInstaller = createSpeechInstaller({ speechDir: glimmervoidStatePath('speech') });
   const speechEngine = createSpeechEngine({ installer: speechInstaller, readModel: dictationModel });
+  const machines = createMachineWiring({ configStore, build: serverBuild, remoteListenerPort, isDeviceTrusted: remoteAuth.isDeviceTrusted, listSessions: () => [...sessions.values(), ...agentSessions.values()], pendingWakesBySession: () => agentApi?.sessionWakes.pendingWakesBySession() ?? [] });
   const app = createBackendHttpApp({
     ...agentIngressDependencies,
     staticDir,
@@ -296,6 +299,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     remoteListenerPort,
     tokenMatches,
     openUrlOnHost: createHostUrlOpener(),
+    mountMachineRoutes: machines.mountRoutes,
     startCliSession: (input) => laneAssembly.packLaunchers.startCliSession({
       ...input,
       skipsPermissionsByDefault: machineSkipsPermissionsByDefault(configStore.config),
@@ -327,6 +331,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     tokenMatches,
     hasOtherUpgradeListener: httpServer.listenerCount('upgrade') > 0,
     tryPreviewUpgrade: previewUpgrades.tryUpgrade,
+    acceptMachineFeed: machines.acceptFeed,
     getSession: getSessionAny,
     recordOutcome,
     logger: console,
@@ -357,6 +362,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   }
   broadcastControl = (message) => {
     broadcastControlFromWebSockets(message);
+    machines.noteSessionMessage(message);
     if (message.type !== 'session-removed' || typeof message.id !== 'string') return;
     void whiteboards.forgetSession(message.id);
     void reviews.forgetSession(message.id);
@@ -687,6 +693,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   function applyConfigReload(newConfig: GlimmervoidConfig): void {
     reconcileProjectsOnReload(newConfig);
+    machines.applyConfig(newConfig);
     void laneAssembly.packLaunchers.refresh();
   }
 
@@ -844,6 +851,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   });
   let stopConfigWatch: (() => void) | null = null;
   let shouldReleaseHomeLockOnShutdown = true;
+  const remoteListenerPortFile = createRemoteListenerPortFile(port);
   const stopBackend = createBackendShutdown({
     configStore,
     bootWork,
@@ -883,6 +891,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     uploadsWiring,
     sessionDisplays,
     previewUpgrades,
+    machines,
     whiteboards,
     traceChangeBroadcast,
     taskTitleRefiner: laneAssembly.taskTitleRefiner,
@@ -894,7 +903,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     githubConnectionAlerts,
     diskAlerts,
     telegramInbound: notifications.telegramInbound,
-    remoteListenerPortFile: { stop: withdrawRemoteListenerPort },
+    remoteListenerPortFile,
     controlWss,
     dataWss,
     transferWss,
@@ -906,16 +915,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     return outcome;
   };
   const lifecycleServers: Server[] = [agentIngressServer];
-  const remoteListenerPortFile = remoteListenerPortPath(glimmervoidHomeDir(), port);
-  const remoteListenerPortOwner = `${process.pid}-${crypto.randomUUID()}`;
-  function publishRemoteListenerPort(boundPort: number): void {
-    fs.mkdirSync(path.dirname(remoteListenerPortFile), { recursive: true });
-    fs.writeFileSync(remoteListenerPortFile, `${boundPort}\n${remoteListenerPortOwner}\n`);
-  }
-  function withdrawRemoteListenerPort(): void {
-    const publishedText = fs.existsSync(remoteListenerPortFile) ? fs.readFileSync(remoteListenerPortFile, 'utf8') : '';
-    if (publishedText.split('\n')[1] === remoteListenerPortOwner) fs.rmSync(remoteListenerPortFile, { force: true });
-  }
   watcherLink.registerProbeSource({
     ...laneAssembly.githubStore.probeSource,
     onWatcherProblem: (problem) => {
@@ -1065,7 +1064,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       publicHost: remote.publicHost,
       markBound(boundPort: number) {
         trust.markRemoteListenerBound(boundPort);
-        publishRemoteListenerPort(boundPort);
+        remoteListenerPortFile.publish(boundPort);
       },
       attach(remoteHttpServer: Server) {
         remoteHttpServer.on('request', (request, response) => {

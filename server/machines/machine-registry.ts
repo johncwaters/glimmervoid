@@ -1,0 +1,156 @@
+import { MachineEntry } from '../../shared/contracts/machines.ts';
+import type { MachineAddRequest, MachineView } from '../../shared/contracts/machines.ts';
+import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
+import { ABORT_CONFIG_SAVE } from '../config-store.ts';
+import { machineIdFromName } from './core/machine-link-core.ts';
+import { redeemPairing } from './machine-client.ts';
+import { createMachineCredentials } from './machine-credentials.ts';
+import type { MachineCredentials } from './machine-credentials.ts';
+import type { MachineLink } from './machine-link.ts';
+import { createMachineLinks } from './machine-links.ts';
+import type { MachineLinks } from './machine-links.ts';
+
+const PAIRING_LINK_PATH = /^\/pair\/([^/]+)\/?$/;
+
+type MachineOutcome = { ok: true; machine: MachineView } | { ok: false; error: string };
+
+interface MachineRegistry {
+  add(request: MachineAddRequest): Promise<MachineOutcome>;
+  remove(name: string): Promise<MachineOutcome>;
+  list(): MachineView[];
+  applyConfig(config: Pick<GlimmervoidConfig, 'machines'>): void;
+  stop(): void;
+}
+
+type MachineConfigStore = Pick<ConfigStore, 'config' | 'saveAsync' | 'lastSaveFailureReason'>;
+
+interface MachineRegistryOptions {
+  configStore: MachineConfigStore;
+  ownBuild: string;
+}
+
+function machineAddressOf(address: string): string | null {
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(address) ? address : `https://${address}`;
+  const parsed = URL.parse(withScheme);
+  if (parsed === null || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) return null;
+  return parsed.origin;
+}
+
+function pairingTokenOf(pairingLink: string): string | null {
+  const parsed = URL.parse(pairingLink);
+  return parsed === null ? null : PAIRING_LINK_PATH.exec(parsed.pathname)?.[1] ?? null;
+}
+
+function firstSettledView(link: MachineLink): Promise<MachineView> {
+  return new Promise((resolve) => {
+    const settle = (view: MachineView): void => {
+      if (view.state !== 'connecting') resolve(view);
+    };
+    link.events.on('change', settle);
+    link.events.once('stopped', () => resolve(link.view()));
+    settle(link.view());
+  });
+}
+
+function isNameTaken(saved: readonly MachineEntry[], entry: MachineEntry): boolean {
+  return saved.some((other) => other.id === entry.id || other.name === entry.name);
+}
+
+function readAddRequest({ name, address, pairingLink }: MachineAddRequest): { ok: true; entry: MachineEntry; pairingToken: string } | { ok: false; error: string } {
+  const url = machineAddressOf(address);
+  if (url === null) return { ok: false, error: `${address} is not an address. Give the machine's remote address, such as https://desktop.example.ts.net` };
+  const pairingToken = pairingTokenOf(pairingLink);
+  if (pairingToken === null) return { ok: false, error: 'That is not a pairing link. Run glimmervoid pair on the other machine and give the whole link it prints.' };
+  const entry = MachineEntry.safeParse({ id: machineIdFromName(name), name, url });
+  if (!entry.success) return { ok: false, error: 'A machine name is 1 to 40 characters with at least one letter or digit from a to z or 0 to 9' };
+  return { ok: true, entry: entry.data, pairingToken };
+}
+
+function createMachineChanges({ configStore, credentials, links }: { configStore: MachineConfigStore; credentials: MachineCredentials; links: MachineLinks }) {
+  const entries = (): MachineEntry[] => configStore.config.machines ?? [];
+
+  async function saveEntries(changeEntries: (saved: MachineEntry[]) => MachineEntry[] | null): Promise<string | null> {
+    let isUnchanged = false;
+    const saved = await configStore.saveAsync((config) => {
+      const changedEntries = changeEntries(config.machines ?? []);
+      isUnchanged = changedEntries === null;
+      if (changedEntries === null) return ABORT_CONFIG_SAVE;
+      config.machines = changedEntries;
+      return undefined;
+    });
+    if (saved === null) return isUnchanged ? 'that change is already in config.json' : `config.json was not saved: ${configStore.lastSaveFailureReason() ?? 'the server log says why'}`;
+    configStore.config.machines = saved.machines;
+    return null;
+  }
+
+  async function storePairedMachine(entry: MachineEntry, deviceCookie: string): Promise<string | null> {
+    const saveProblem = await saveEntries((saved) => (isNameTaken(saved, entry) ? null : [...saved, entry]));
+    if (saveProblem !== null) return saveProblem;
+    if (credentials.save(entry.id, deviceCookie)) return null;
+    await saveEntries((saved) => saved.filter((other) => other.id !== entry.id));
+    return 'its credential could not be written';
+  }
+
+  async function addMachine(request: MachineAddRequest): Promise<MachineOutcome> {
+    const requested = readAddRequest(request);
+    if (!requested.ok) return requested;
+    const { entry, pairingToken } = requested;
+    if (isNameTaken(entries(), entry)) return { ok: false, error: `A machine named ${entry.name} is already linked. Remove it first or pick another name.` };
+    const stored = await credentials.read(entry.id);
+    if (!stored.ok) return { ok: false, error: `${entry.name} ${stored.problem}` };
+    const redeemed = await redeemPairing(entry.url, pairingToken);
+    if (!redeemed.ok) return { ok: false, error: `${entry.name} ${redeemed.problem}` };
+    if (links.isStopped()) return { ok: false, error: 'Glimmervoid is shutting down. Try again with a new pairing link.' };
+    const storeProblem = await storePairedMachine(entry, redeemed.deviceCookie);
+    if (storeProblem !== null) return { ok: false, error: `${entry.name} was not added: ${storeProblem}. The pairing link is used up, so run glimmervoid pair there for a new one.` };
+    links.stopLink(entry.id);
+    links.reconcile(entries());
+    const link = links.linkOf(entry.id);
+    if (link === undefined) return { ok: false, error: `${entry.name} was removed while it was being added` };
+    return { ok: true, machine: await firstSettledView(link) };
+  }
+
+  async function removeMachine(name: string): Promise<MachineOutcome> {
+    const entry = entries().find((candidate) => candidate.name === name) ?? entries().find((candidate) => candidate.id === name);
+    const link = entry === undefined ? undefined : links.linkOf(entry.id);
+    if (entry === undefined || link === undefined) return { ok: false, error: `No machine named ${name} is linked. glimmervoid machine list shows them.` };
+    const removedView = link.view();
+    const stored = await credentials.read(entry.id);
+    if (!stored.ok) return { ok: false, error: `${name} was not removed: it ${stored.problem}` };
+    if (!credentials.forget(entry.id)) return { ok: false, error: `${name} was not removed: its credential could not be deleted. The server log says why.` };
+    const saveProblem = await saveEntries((saved) => saved.filter((other) => other.id !== entry.id));
+    if (saveProblem !== null) return { ok: false, error: `${name} was not removed: ${saveProblem}` };
+    links.reconcile(entries());
+    return { ok: true, machine: removedView };
+  }
+
+  return { addMachine, removeMachine };
+}
+
+function createMachineRegistry({ configStore, ownBuild }: MachineRegistryOptions): MachineRegistry {
+  const credentials = createMachineCredentials();
+  const links = createMachineLinks({ credentials, ownBuild });
+  const { addMachine, removeMachine } = createMachineChanges({ configStore, credentials, links });
+  let lastChange: Promise<unknown> = Promise.resolve();
+
+  function afterLastChange(change: () => Promise<MachineOutcome>): Promise<MachineOutcome> {
+    const nextChange = lastChange.then(change, change);
+    lastChange = nextChange;
+    return nextChange;
+  }
+
+  links.reconcile(configStore.config.machines ?? []);
+  return {
+    add: (request) => afterLastChange(() => addMachine(request)),
+    remove: (name) => afterLastChange(() => removeMachine(name)),
+    list: links.views,
+    applyConfig: ({ machines }) => {
+      configStore.config.machines = machines;
+      links.reconcile(machines ?? []);
+    },
+    stop: links.stop,
+  };
+}
+
+export { createMachineRegistry };
+export type { MachineOutcome, MachineRegistry };

@@ -1,0 +1,161 @@
+import { EventEmitter } from 'node:events';
+import type WebSocket from 'ws';
+
+import { nextBackoffMs } from '../../shared/backoff.ts';
+import { MachineFeedFrame } from '../../shared/contracts/machines.ts';
+import type { MachineEntry, MachineView } from '../../shared/contracts/machines.ts';
+import { unrefTimer } from '../../shared/timer-deps.ts';
+import { parseJsonRecord } from '../core/json-core.ts';
+import { LAUNCH_PROBE_TIMEOUT_MS } from '../core/open-launch-core.ts';
+import { INITIAL_MACHINE_LINK_STATUS, nextMachineLinkStatus } from './core/machine-link-core.ts';
+import type { MachineLinkEvent } from './core/machine-link-core.ts';
+import { checkMachineInfo, openMachineFeed } from './machine-client.ts';
+import type { StoredCredential } from './machine-credentials.ts';
+
+const DASHBOARD_RECONNECT_BACKOFF = { baseMs: 500, maxMs: 30_000, jitter: 'half' } as const;
+const NOT_PAIRED_PROBLEM = 'has no pairing on this machine. Remove it, run glimmervoid pair there and add it again.';
+const FEED_LOST_PROBLEM = 'dropped the link. Trying again.';
+const FEED_UNREADABLE_PROBLEM = 'sent a session list this Glimmervoid cannot read. Update Glimmervoid on both machines.';
+
+interface MachineLinkEvents {
+  change: [view: MachineView];
+  stopped: [];
+}
+
+interface MachineLink {
+  readonly events: EventEmitter<MachineLinkEvents>;
+  view(): MachineView;
+  setEntry(entry: MachineEntry): void;
+  start(): void;
+  stop(): void;
+}
+
+interface MachineLinkOptions {
+  entry: MachineEntry;
+  readCredential: () => Promise<StoredCredential>;
+  ownBuild: string;
+  trackFeed: (feed: WebSocket) => void;
+}
+
+type ReadFrame = { kind: 'frame'; frame: MachineFeedFrame } | { kind: 'unknown-type' } | { kind: 'unreadable' };
+
+type LinkAttempt = { kind: 'linked'; deviceCookie: string } | { kind: 'not-paired' } | { kind: 'refused'; event: MachineLinkEvent };
+
+const KNOWN_FRAME_TYPES: ReadonlySet<unknown> = new Set(MachineFeedFrame.options.map((option) => option.shape.type.value));
+
+function readFeedFrame(frameText: string): ReadFrame {
+  const record = parseJsonRecord(frameText);
+  if (record !== null && !KNOWN_FRAME_TYPES.has(record.type)) return { kind: 'unknown-type' };
+  const parsed = MachineFeedFrame.safeParse(record);
+  return parsed.success ? { kind: 'frame', frame: parsed.data } : { kind: 'unreadable' };
+}
+
+async function tryToLink({ url, readCredential, ownBuild }: { url: string; readCredential: () => Promise<StoredCredential>; ownBuild: string }): Promise<LinkAttempt> {
+  const credential = await readCredential();
+  if (!credential.ok) return { kind: 'refused', event: { type: 'attempt-failed', problem: credential.problem } };
+  if (credential.deviceCookie === null) return { kind: 'not-paired' };
+  const check = await checkMachineInfo(url, credential.deviceCookie, ownBuild);
+  if (check.kind === 'failed') return { kind: 'refused', event: { type: 'attempt-failed', problem: check.problem } };
+  if (check.kind === 'version-refused') return { kind: 'refused', event: { type: 'version-refused', info: check.info, problem: check.problem } };
+  return { kind: 'linked', deviceCookie: credential.deviceCookie };
+}
+
+function readFeed(feed: WebSocket, { onFrame, onClosed }: { onFrame: (frame: MachineFeedFrame) => void; onClosed: (problem: string) => void }): void {
+  let closeProblem = FEED_LOST_PROBLEM;
+  const firstFrameDeadline = setTimeout(() => feed.terminate(), LAUNCH_PROBE_TIMEOUT_MS);
+  feed.on('message', (frameBytes) => {
+    const read = readFeedFrame(String(frameBytes));
+    if (read.kind === 'unknown-type') return;
+    if (read.kind === 'unreadable') {
+      closeProblem = FEED_UNREADABLE_PROBLEM;
+      feed.terminate();
+      return;
+    }
+    if (read.frame.type === 'summary') clearTimeout(firstFrameDeadline);
+    onFrame(read.frame);
+  });
+  feed.on('error', () => feed.terminate());
+  feed.once('close', () => {
+    clearTimeout(firstFrameDeadline);
+    onClosed(closeProblem);
+  });
+}
+
+function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trackFeed }: MachineLinkOptions): MachineLink {
+  const events = new EventEmitter<MachineLinkEvents>();
+  let entry = initialEntry;
+  let status = INITIAL_MACHINE_LINK_STATUS;
+  let failedAttempts = 0;
+  let retryTimer: NodeJS.Timeout | null = null;
+  let feed: WebSocket | null = null;
+  let isStopped = false;
+
+  const view = (): MachineView => ({ entry, ...status });
+
+  function apply(event: MachineLinkEvent): void {
+    const next = nextMachineLinkStatus(status, event);
+    if (next === status) return;
+    status = next;
+    events.emit('change', view());
+  }
+
+  function retryAfter(event: MachineLinkEvent): void {
+    if (isStopped) return;
+    apply(event);
+    failedAttempts += 1;
+    retryTimer = setTimeout(connect, nextBackoffMs({ attempt: failedAttempts, ...DASHBOARD_RECONNECT_BACKOFF }));
+    unrefTimer(retryTimer);
+  }
+
+  function followFeed(openedFeed: WebSocket): void {
+    feed = openedFeed;
+    trackFeed(openedFeed);
+    readFeed(openedFeed, {
+      onFrame: (frame) => {
+        if (isStopped) return;
+        if (frame.type === 'summary') failedAttempts = 0;
+        apply({ type: 'frame-received', frame });
+      },
+      onClosed: (problem) => {
+        feed = null;
+        retryAfter({ type: 'feed-closed', problem });
+      },
+    });
+  }
+
+  async function attemptLink(): Promise<void> {
+    apply({ type: 'attempt-started' });
+    const attempt = await tryToLink({ url: entry.url, readCredential, ownBuild });
+    if (isStopped) return;
+    if (attempt.kind === 'refused') {
+      retryAfter(attempt.event);
+      return;
+    }
+    if (attempt.kind === 'not-paired') {
+      apply({ type: 'attempt-failed', problem: NOT_PAIRED_PROBLEM });
+      return;
+    }
+    followFeed(openMachineFeed(entry.url, attempt.deviceCookie));
+  }
+
+  function connect(): void {
+    retryTimer = null;
+    attemptLink().catch(() => retryAfter({ type: 'attempt-failed', problem: FEED_LOST_PROBLEM }));
+  }
+
+  return {
+    events,
+    view,
+    setEntry: (changedEntry) => { entry = changedEntry; },
+    start: connect,
+    stop: () => {
+      isStopped = true;
+      if (retryTimer !== null) clearTimeout(retryTimer);
+      feed?.terminate();
+      events.emit('stopped');
+    },
+  };
+}
+
+export { createMachineLink };
+export type { MachineLink };

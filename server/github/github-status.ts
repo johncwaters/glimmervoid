@@ -1,6 +1,7 @@
 import { StatuspageSummary, STATUS_REFRESH_INTERVAL_MS, isStatusReadDue, openIncidents, statusReadErrorText } from './core/github-status-core.ts';
 import type { ProviderStatus } from '../../shared/contracts/pack-bridge.ts';
 import { clock } from '../../shared/clock.ts';
+import { cappedResponseText } from '../http-body.ts';
 import { DEFAULT_TIMER_FNS, unrefTimer } from '../../shared/timer-deps.ts';
 import type { ClearIntervalFn, SetIntervalFn, TimerHandle } from '../../shared/timer-deps.ts';
 
@@ -9,22 +10,6 @@ const STATUS_READ_TIMEOUT_MS = 5000;
 const STATUS_RESPONSE_MAX_BYTES = 512 * 1024;
 
 type StatusReaderDeps = { fetchFn: typeof fetch; now: () => number; log: Pick<Console, 'warn'> };
-
-async function cappedResponseText(response: Response, maxBytes: number): Promise<string> {
-  const reader = response.body?.getReader();
-  if (!reader) return '';
-  const chunks: Uint8Array[] = [];
-  let receivedBytes = 0;
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-    receivedBytes += chunk.value.byteLength;
-    if (receivedBytes > maxBytes) {
-      await reader.cancel();
-      throw new Error(`the response is over ${maxBytes} bytes`);
-    }
-    chunks.push(chunk.value);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
 
 function createStatusReader(url: string, { fetchFn, now, log }: StatusReaderDeps) {
   let status: ProviderStatus = { url, name: null, incidents: [], checkedAtMs: null, error: null };

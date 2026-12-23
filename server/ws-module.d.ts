@@ -14,7 +14,7 @@ declare module "ws" {
     readonly readyState: number;
     readonly bufferedAmount: number;
     readonly extensions: string;
-    constructor(address: string, options?: { origin?: string; headers?: Record<string, string> });
+    constructor(address: string, options?: { origin?: string; headers?: Record<string, string>; maxPayload?: number });
     send(data: string | Buffer, callback?: (error?: Error) => void): void;
     ping(data?: string | Buffer): void;
     pong(data?: string | Buffer): void;

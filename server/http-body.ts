@@ -3,6 +3,22 @@ import type { Request } from 'express';
 import { createTopLevelAgentIdScanner } from '../shared/hook-oversize-core.ts';
 import { parseJsonRecord } from './core/json-core.ts';
 
+async function cappedResponseText(response: Response, maxBytes: number): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return '';
+  const chunks: Uint8Array[] = [];
+  let receivedBytes = 0;
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+    receivedBytes += chunk.value.byteLength;
+    if (receivedBytes > maxBytes) {
+      await reader.cancel();
+      throw new Error(`the response is over ${maxBytes} bytes`);
+    }
+    chunks.push(chunk.value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 function readCappedBytes(
   req: IncomingMessage,
   capBytes: number,
@@ -125,4 +141,4 @@ function readCappedBodyOrDrainHead(
   });
 }
 
-export { declaredContentLength, decodeHeaderText, parseJsonBody, readCappedBody, readCappedBodyOrDrainHead, readCappedBytes };
+export { cappedResponseText, declaredContentLength, decodeHeaderText, parseJsonBody, readCappedBody, readCappedBodyOrDrainHead, readCappedBytes };

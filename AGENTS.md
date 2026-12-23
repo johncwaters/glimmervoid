@@ -66,7 +66,7 @@ Radar and the celebration extras (flying animals, nyan cat, merge celebration) s
 | Agent Adapters | `session/adapters/AGENTS.md` |
 | Session Spawning, Auto-Resume and Shutdown, Session Recording | `session/AGENTS.md` |
 | Notifications | `notifications/AGENTS.md` |
-| Worktree Auto-Rebase, Worktree Cleanup, Worktree Base Branch, Remote Branch GC, Held Questions, Session Trace, Security: Trust Boundary, Transport and Session Identity, Session Temp Folders, Telemetry | `server/AGENTS.md` |
+| Worktree Auto-Rebase, Worktree Cleanup, Worktree Base Branch, Remote Branch GC, Held Questions, Session Trace, Security: Trust Boundary, Machine Links, Transport and Session Identity, Session Temp Folders, Telemetry | `server/AGENTS.md` |
 | Ephemeral Lane Write Boundaries, Lane PostHog MCP | `server/lanes/AGENTS.md` |
 | Usage Tracking | `server/usage/AGENTS.md` |
 | Shared GitHub Store | `server/github/AGENTS.md` |

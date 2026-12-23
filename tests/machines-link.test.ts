@@ -1,0 +1,329 @@
+import './helpers/isolate-home.ts';
+import test from 'node:test';
+import type { TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import type { Server } from 'node:http';
+import type { Socket } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import WebSocket from 'ws';
+
+import { createBackend } from '../server/backend/backend.ts';
+import { parseCommand, OWNED_COMMAND_SPECS } from '../server/core/cli-spec-core.ts';
+import { runMachineCli } from '../server/machines/machine-cli.ts';
+import { createPairingsStore } from '../server/pairings-store.ts';
+import { MachineListReply } from '../shared/contracts/machines.ts';
+import type { MachineView } from '../shared/contracts/machines.ts';
+import { closeServer, listenOnLoopback, reserveFreePort } from './helpers/http-server.ts';
+import { settleBackendShutdown } from './helpers/lanes.ts';
+import type { Backend } from './helpers/lanes.ts';
+import { waitFor, waitForFsWatchToArm } from './helpers/wait-for.ts';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
+const BOOT_DEADLINE_MS = 60_000;
+const LINK_DEADLINE_MS = 45_000;
+
+interface Machine {
+  folder: string;
+  configPath: string;
+  localPort: number;
+  remotePort: number;
+}
+
+interface LinkedPair {
+  home: Machine;
+  homeBackend: Backend;
+  homeServers: Server[];
+  desktop: Machine;
+  desktopProcess: ChildProcess;
+  restoreEnvironment: () => void;
+}
+
+const remoteSockets = new Set<Socket>();
+const booted: { pair: LinkedPair | null } = { pair: null };
+
+function linkedPair(): LinkedPair {
+  if (booted.pair === null) throw new Error('the two machines were never booted');
+  return booted.pair;
+}
+
+async function createMachine(label: string, projectNames: string[]): Promise<Machine> {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), `glimmervoid-machine-${label}-`));
+  const configPath = path.join(folder, 'config.json');
+  const [localPort, remotePort] = [await reserveFreePort(), await reserveFreePort()];
+  const projects = projectNames.map((name) => {
+    const projectPath = path.join(folder, 'projects', name);
+    fs.mkdirSync(projectPath, { recursive: true });
+    return { id: `${label}-${name}`, name, path: projectPath };
+  });
+  fs.writeFileSync(configPath, JSON.stringify({ port: localPort, projects, repoRoots: [], remote: { port: remotePort } }));
+  return { folder, configPath, localPort, remotePort };
+}
+
+function editConfig(machine: Machine, edit: (config: { projects: { id: string; name: string }[]; remote: Record<string, unknown>; machines?: Record<string, unknown>[] }) => void): void {
+  const config = JSON.parse(fs.readFileSync(machine.configPath, 'utf8'));
+  edit(config);
+  fs.writeFileSync(machine.configPath, JSON.stringify(config, null, 2));
+}
+
+async function startDesktopProcess(desktop: Machine): Promise<ChildProcess> {
+  const env: NodeJS.ProcessEnv = { ...process.env, GLIMMERVOID_HOME: desktop.folder, GLIMMERVOID_CONFIG: desktop.configPath, GLIMMERVOID_TELEMETRY: '0' };
+  delete env.NODE_TEST_CONTEXT;
+  const child = spawn(process.execPath, [path.join(REPO_ROOT, 'server', 'index.ts'), '--no-open'], { cwd: REPO_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) stream?.on('data', (chunk: Buffer) => { output += chunk.toString('utf8'); });
+  await waitFor(() => {
+    assert.equal(child.exitCode, null, `the desktop server exited early: ${output}`);
+    return output.includes('Glimmervoid remote listener on') && output.includes('Open http://');
+  }, 'the desktop server is listening', BOOT_DEADLINE_MS);
+  return child;
+}
+
+async function stopDesktopProcess(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise<void>((resolve) => { child.once('exit', () => resolve()); });
+  child.kill('SIGKILL');
+  await exited;
+}
+
+function remoteUrl(machine: Machine): string {
+  return `http://127.0.0.1:${machine.remotePort}`;
+}
+
+function pairingsOf(machine: Machine) {
+  return createPairingsStore({ filePath: path.join(machine.folder, 'pairings.json') });
+}
+
+function mintPairingLink(machine: Machine): string {
+  const minted = pairingsOf(machine).mintPending({ name: 'linked machine' });
+  assert.ok(minted, 'the machine minted a pairing link');
+  return `${remoteUrl(machine)}/pair/${minted.token}`;
+}
+
+async function runMachine(testContext: TestContext, machine: Machine, ...commandWords: string[]): Promise<{ exitCode: number; output: string }> {
+  const parsed = parseCommand(OWNED_COMMAND_SPECS.machine, commandWords);
+  if (parsed.kind !== 'run') return { exitCode: 1, output: parsed.text };
+  const previousPort = process.env.GLIMMERVOID_PORT;
+  process.env.GLIMMERVOID_PORT = String(machine.localPort);
+  const printed: string[] = [];
+  const writers = (['log', 'error'] as const).map((method) => testContext.mock.method(console, method, (line: unknown) => { printed.push(String(line)); }));
+  try {
+    const exitCode = await runMachineCli(parsed);
+    return { exitCode, output: printed.at(-1) ?? '' };
+  } finally {
+    for (const writer of writers) writer.mock.restore();
+    if (previousPort === undefined) delete process.env.GLIMMERVOID_PORT;
+    if (previousPort !== undefined) process.env.GLIMMERVOID_PORT = previousPort;
+  }
+}
+
+async function listMachines(testContext: TestContext, machine: Machine): Promise<MachineView[]> {
+  const listed = await runMachine(testContext, machine, 'list', '--json');
+  assert.equal(listed.exitCode, 0, listed.output);
+  return MachineListReply.parse(JSON.parse(listed.output)).machines;
+}
+
+async function waitForMachine(testContext: TestContext, name: string, isExpected: (view: MachineView) => boolean, label: string, viewer = linkedPair().home): Promise<MachineView> {
+  let latest: MachineView | undefined;
+  await waitFor(async () => {
+    latest = (await listMachines(testContext, viewer)).find((view) => view.entry.name === name);
+    return latest !== undefined && isExpected(latest);
+  }, label, LINK_DEADLINE_MS);
+  assert.ok(latest);
+  return latest;
+}
+
+function sessionNames(view: MachineView): string[] {
+  return view.sessions.map((session) => session.name).sort();
+}
+
+function storedCredentials(machine: Machine): Record<string, { deviceCookie: string }> {
+  return JSON.parse(fs.readFileSync(path.join(machine.folder, 'machine-links.json'), 'utf8'));
+}
+
+test.before(async () => {
+  const home = await createMachine('home', ['laptop-notes']);
+  const desktop = await createMachine('desktop', ['renderer', 'scratch']);
+  const previous = { GLIMMERVOID_CONFIG: process.env.GLIMMERVOID_CONFIG, GLIMMERVOID_HOME: process.env.GLIMMERVOID_HOME };
+  const desktopProcess = await startDesktopProcess(desktop);
+  process.env.GLIMMERVOID_CONFIG = home.configPath;
+  process.env.GLIMMERVOID_HOME = home.folder;
+  const [localServer, remoteServer] = [http.createServer(), http.createServer()];
+  const homeBackend = createBackend(localServer, { staticDir: path.join(REPO_ROOT, 'public') });
+  localServer.on('request', homeBackend.app);
+  await listenOnLoopback(localServer, home.localPort);
+  homeBackend.remote.attach(remoteServer);
+  remoteServer.on('connection', (socket) => {
+    remoteSockets.add(socket);
+    socket.once('close', () => { remoteSockets.delete(socket); });
+  });
+  await listenOnLoopback(remoteServer, home.remotePort);
+  homeBackend.remote.markBound(home.remotePort);
+  booted.pair = {
+    home, homeBackend, homeServers: [localServer, remoteServer], desktop, desktopProcess,
+    restoreEnvironment: () => {
+      for (const [name, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[name];
+        if (value !== undefined) process.env[name] = value;
+      }
+    },
+  };
+  await waitForFsWatchToArm();
+});
+
+test.after(async () => {
+  if (booted.pair === null) return;
+  const { home, homeBackend, homeServers, desktop, desktopProcess, restoreEnvironment } = booted.pair;
+  await stopDesktopProcess(desktopProcess);
+  await settleBackendShutdown(homeBackend);
+  for (const server of homeServers) {
+    server.closeAllConnections();
+    await closeServer(server);
+  }
+  restoreEnvironment();
+  for (const { folder } of [home, desktop]) fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+});
+
+test('two machines link through a pairing and list each other\'s sessions', async (testContext) => {
+  const { home, desktop } = linkedPair();
+  const pairingLink = mintPairingLink(desktop);
+  const added = await runMachine(testContext, home, 'add', 'Desk Top', remoteUrl(desktop), pairingLink);
+  assert.equal(added.exitCode, 0, added.output);
+
+  const [desktopView] = await listMachines(testContext, home);
+  assert.equal(desktopView.state, 'connected', desktopView.problem ?? '');
+  assert.equal(desktopView.entry.id, 'desk-top');
+  assert.deepEqual(sessionNames(desktopView), ['renderer', 'scratch']);
+  assert.match(desktopView.info?.build ?? '', /^\d+\.\d+\.\d+\+/);
+  const printedList = await runMachine(testContext, home, 'list');
+  for (const expected of ['connected', desktopView.info?.build ?? '', 'link protocol 1', 'renderer']) assert.ok(printedList.output.includes(expected), `the list names ${expected}`);
+
+  const { deviceCookie } = storedCredentials(home)['desk-top'];
+  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(home.folder, 'machine-links.json')).mode & 0o777, 0o600);
+  const secret = deviceCookie.split('.')[1];
+  for (const seen of [added.output, printedList.output, JSON.stringify(desktopView), fs.readFileSync(home.configPath, 'utf8')]) assert.ok(!seen.includes(secret), 'the credential stays in its own file');
+
+  const back = await runMachine(testContext, desktop, 'add', 'laptop', remoteUrl(home), mintPairingLink(home));
+  assert.equal(back.exitCode, 0, back.output);
+  assert.deepEqual(sessionNames((await listMachines(testContext, desktop))[0]), ['laptop-notes']);
+
+  const reused = await runMachine(testContext, home, 'add', 'again', remoteUrl(desktop), pairingLink);
+  assert.equal(reused.exitCode, 1);
+  assert.match(reused.output, /already used, has expired/);
+});
+
+test('the link routes answer paired devices on the remote listener only', async () => {
+  const { home, desktop } = linkedPair();
+  const cookie = `glimmervoid_device=${storedCredentials(home)['desk-top'].deviceCookie}`;
+  const infoStatus = async (port: number, headers: Record<string, string>) => (await fetch(`http://127.0.0.1:${port}/machine-link/info`, { headers })).status;
+  assert.equal(await infoStatus(desktop.remotePort, { cookie }), 200);
+  assert.equal(await infoStatus(desktop.remotePort, {}), 401);
+  assert.equal(await infoStatus(desktop.localPort, { cookie }), 404);
+
+  const isFeedOpened = (port: number, headers: Record<string, string>) => new Promise<boolean>((resolve) => {
+    const feed = new WebSocket(`ws://127.0.0.1:${port}/machine-link/feed`, { headers });
+    feed.on('open', () => { feed.terminate(); resolve(true); });
+    feed.on('error', () => resolve(false));
+  });
+  assert.equal(await isFeedOpened(desktop.remotePort, { cookie }), true);
+  assert.equal(await isFeedOpened(desktop.remotePort, {}), false);
+  assert.equal(await isFeedOpened(desktop.localPort, { cookie }), false);
+
+  assert.equal((await fetch(`http://127.0.0.1:${desktop.localPort}/linked-machines`)).status, 403, 'the registry needs the page token');
+  assert.equal((await fetch(`http://127.0.0.1:${desktop.remotePort}/linked-machines`, { headers: { cookie } })).status, 403, 'a paired device cannot reach the registry');
+});
+
+test('a renamed and a removed session reach the other machine over the open feed', async (testContext) => {
+  const { desktop } = linkedPair();
+  editConfig(desktop, (config) => {
+    config.projects = config.projects.filter((project) => project.name !== 'scratch');
+    config.projects[0].name = 'renderer-two';
+  });
+  const view = await waitForMachine(testContext, 'Desk Top', (candidate) => sessionNames(candidate).join() === 'renderer-two', 'the changed rows arrived');
+  assert.equal(view.state, 'connected');
+});
+
+test('an unreachable machine keeps its last known sessions and reconnects by itself', async (testContext) => {
+  const pair = linkedPair();
+  await stopDesktopProcess(pair.desktopProcess);
+  const lost = await waitForMachine(testContext, 'Desk Top', (view) => view.state === 'unreachable' && /cannot be reached/.test(view.problem ?? ''), 'the machine shows as unreachable');
+  assert.deepEqual(sessionNames(lost), ['renderer-two']);
+  assert.ok(lost.info, 'its build stays known');
+
+  pair.desktopProcess = await startDesktopProcess(pair.desktop);
+  const back = await waitForMachine(testContext, 'Desk Top', (view) => view.state === 'connected', 'the link came back by itself');
+  assert.equal(back.problem, null);
+  assert.notEqual(back.info?.build, lost.info.build, 'another build of the same protocol links');
+});
+
+test('a session that returns to its state from before a dropped link still reaches the other machine', async (testContext) => {
+  const { home, homeServers: [, remoteServer], desktop } = linkedPair();
+  const renameHomeSession = (name: string) => editConfig(home, (config) => { config.projects[0].name = name; });
+  const waitForName = (name: string) => waitForMachine(testContext, 'laptop', (view) => view.state === 'connected' && sessionNames(view).join() === name, `the desktop shows ${name}`, desktop);
+  renameHomeSession('before-drop');
+  await waitForName('before-drop');
+
+  const closed = closeServer(remoteServer);
+  for (const socket of remoteSockets) socket.destroy();
+  await closed;
+  await waitForMachine(testContext, 'laptop', (view) => view.state === 'unreachable', 'the desktop lost the link', desktop);
+  renameHomeSession('while-dropped');
+  await waitFor(() => linkedPair().homeBackend.getSession('home-laptop-notes')?.name === 'while-dropped', 'the home applied the rename', LINK_DEADLINE_MS);
+  await listenOnLoopback(remoteServer, home.remotePort);
+  await waitForName('while-dropped');
+  renameHomeSession('before-drop');
+  await waitForName('before-drop');
+});
+
+test('a machine on another link protocol shows as needing an update with both versions', async (testContext) => {
+  const { home } = linkedPair();
+  const newerMachine = http.createServer((request, response) => {
+    if (request.url?.startsWith('/pair/')) {
+      response.writeHead(303, { 'set-cookie': 'glimmervoid_device=device.secret; Path=/', location: '/' }).end();
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ protocol: 2, build: '9.9.9+newer' }));
+  });
+  const port = await listenOnLoopback(newerMachine);
+  testContext.after(() => closeServer(newerMachine));
+  const added = await runMachine(testContext, home, 'add', 'newer', `http://127.0.0.1:${port}`, `http://127.0.0.1:${port}/pair/token`);
+  assert.equal(added.exitCode, 0, added.output);
+  const view = (await listMachines(testContext, home)).find((candidate) => candidate.entry.name === 'newer');
+  assert.equal(view?.state, 'incompatible');
+  assert.match(view?.problem ?? '', /needs an update: it runs Glimmervoid 9\.9\.9\+newer \(link protocol 2\) and this machine runs \d+\.\d+\.\d+\+\w+ \(link protocol 1\)/);
+  assert.equal((await runMachine(testContext, home, 'remove', 'newer')).exitCode, 0);
+});
+
+test('a hand edit of a machine entry applies without a restart', async (testContext) => {
+  const { home } = linkedPair();
+  editConfig(home, (config) => { Object.assign(config.machines?.[0] ?? {}, { name: 'studio', wakeCommand: ['true'], wakeDeadlineSeconds: 30 }); });
+  const view = await waitForMachine(testContext, 'studio', () => true, 'the renamed entry is listed');
+  assert.deepEqual(view.entry.wakeCommand, ['true']);
+  assert.equal(view.state, 'connected', 'the open link is kept');
+});
+
+test('a refusal the operator must act on is named, and removing drops the credential', async (testContext) => {
+  const pair = linkedPair();
+  await stopDesktopProcess(pair.desktopProcess);
+  editConfig(pair.desktop, (config) => { config.remote.ownerLogin = 'owner@example.test'; });
+  pair.desktopProcess = await startDesktopProcess(pair.desktop);
+  await waitForMachine(testContext, 'studio', (view) => /only answers its owner's Tailscale login/.test(view.problem ?? ''), 'the owner mismatch is named');
+
+  await stopDesktopProcess(pair.desktopProcess);
+  editConfig(pair.desktop, (config) => { delete config.remote.ownerLogin; });
+  pair.desktopProcess = await startDesktopProcess(pair.desktop);
+  await waitForMachine(testContext, 'studio', (view) => view.state === 'connected', 'the link is back');
+  const [device] = pairingsOf(pair.desktop).listDevices();
+  assert.ok(pairingsOf(pair.desktop).revokeDevice(device.id).ok);
+  const revoked = await waitForMachine(testContext, 'studio', (view) => /no longer accepts this pairing/.test(view.problem ?? ''), 'the revoked pairing closed the open feed and is named');
+  assert.equal(revoked.state, 'unreachable');
+
+  const removed = await runMachine(testContext, pair.home, 'remove', 'studio');
+  assert.equal(removed.exitCode, 0, removed.output);
+  assert.deepEqual(await listMachines(testContext, pair.home), []);
+  assert.deepEqual(storedCredentials(pair.home), {});
+});

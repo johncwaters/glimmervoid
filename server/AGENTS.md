@@ -17,6 +17,7 @@
 | `usage/` | Usage lane: transcript scanner, pricing loader, lane ledger and wiring (`usage/AGENTS.md`) |
 | `github/` | GitHub lanes: my PRs, team PR review and its reaper and thread judge, `gh` queries, the shared clock and rate limit (`github/AGENTS.md`) |
 | `radar/` | Radar lane: the PostHog API client, poller, wiring and report, with its cores (`radar/AGENTS.md`) |
+| `machines/` | Links to the operator's other machines: `machines/machine-registry.ts` applies changes, `machines/machine-links.ts` holds one `machines/machine-link.ts` per entry, `machines/link-endpoint.ts` answers the other side, lifecycle in `machines/core/machine-link-core.ts` |
 | `git/git-workspace.ts` | Runs every `git worktree` command (gated) |
 | `config-store.ts` | Runtime config load/save/defaults |
 | `child-process-safe.ts` | Sole `node:child_process` importer (gated); on Linux it hands buffered and `isShortLived` launches to `session/process-launcher.ts` (`process-launcher/launcher-client.ts`), because fork cost grows with server memory |
@@ -84,6 +85,12 @@
 - Remote config is unreachable from the control WS. The remote listener is always on, because the watcher's nudges and paired devices both enter there. Binding wider needs `GLIMMERVOID_INSECURE_BIND=1`.
 - A dashboard socket reads or saves only a path its session surfaced through `glimmervoid edit`, plus reads an image that doc showed when the agent surfaced it, outside code fences, by an image extension on the real path (capped), and every read and save re-runs containment against the checkout, so the browser never widens file access past what the agent token surfaced.
 - Two HTTP write ingresses. `POST /hook/:glimmervoidId/:event` keeps its per-session bearer token, and its RESPONSE is also an ingress, so only Glimmervoid-authored text may be injected. A lane prompt carries untrusted text only in its `untrusted.json` payload, and inline text only inside a fence it cannot close (`fencedUntrusted`, or the digest markers of `fencedUntrustedSections` for titles). `POST /upload/:sessionId` sits behind remote-auth with a size cap; a non-image upload keeps only a sanitized extension from the client name, never the name itself.
+
+### Machine Links
+
+- A stored machine credential is a pairing cookie, so it is RCE on the linked machine: it lives only in `machine-links.json` (0600, fails closed on corruption) and never enters a log line, a reply or a control frame (`server/machines/machine-credentials.ts`).
+- Machines link by protocol number, never by build, because the machines update at different times. A change an older machine would misread bumps `MACHINE_LINK_PROTOCOL_VERSION` (`shared/contracts/machines.ts`).
+- `/machine-link/*` answers on the remote listener only and `/linked-machines` on the local one only, so a paired device can read this machine's sessions but never reach through it to the machines it is linked to.
 
 ### Session Trace
 

@@ -85,4 +85,4 @@ async function runStartCli(options: StartCliOptions): Promise<number> {
   return 0;
 }
 
-export { runStartCli };
+export { readControlToken, runStartCli };

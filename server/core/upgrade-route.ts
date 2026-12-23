@@ -1,3 +1,4 @@
+import { MACHINE_FEED_ROUTE } from '../../shared/contracts/machines.ts';
 import { TRANSFER_PATH } from '../../shared/contracts/transfer-messages.ts';
 import { isLoopbackHost } from './remote-config.ts';
 
@@ -17,10 +18,18 @@ function upgradePathname(rawUrl: unknown): string {
   return rawUrl.slice(0, queryOrFragmentAt);
 }
 
-function classifyUpgradePath(rawUrl: unknown): 'control' | 'data' | 'transfer' | 'unknown' {
+type UpgradeRoute = 'control' | 'data' | 'transfer' | 'machine-feed' | 'unknown';
+
+function refusedUpgradeStatus({ route, trust, isAllowed, isRetiredHub }: { route: UpgradeRoute; trust: 'local' | 'remote'; isAllowed: boolean; isRetiredHub: boolean }): string | null {
+  if (!isAllowed || (route === 'machine-feed' && trust !== 'remote')) return '401 Unauthorized';
+  return route === 'control' && isRetiredHub ? '410 Gone' : null;
+}
+
+function classifyUpgradePath(rawUrl: unknown): UpgradeRoute {
   const pathname = upgradePathname(rawUrl);
   if (pathname === '/control') return 'control';
   if (pathname === TRANSFER_PATH) return 'transfer';
+  if (pathname === MACHINE_FEED_ROUTE) return 'machine-feed';
   if (pathname.startsWith(DATA_PATH_PREFIX)) return 'data';
   return 'unknown';
 }
@@ -71,4 +80,10 @@ function isSameMachineViewer({ trust, peerAddress, hostHeader }: TerminalViewerF
   return trust === 'local' && isLoopbackPeerAddress(peerAddress) && isLoopbackHostHeader(hostHeader);
 }
 
-export { classifyUpgradePath, dataSessionIdFromUrl, isSameMachineViewer, upgradeTokenFromUrl };
+function webOriginOf(originHeader: string | undefined): string | null {
+  const parsed = originHeader ? URL.parse(originHeader) : null;
+  if (parsed === null || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) return null;
+  return parsed.origin;
+}
+
+export { classifyUpgradePath, dataSessionIdFromUrl, isSameMachineViewer, refusedUpgradeStatus, upgradeTokenFromUrl, webOriginOf };

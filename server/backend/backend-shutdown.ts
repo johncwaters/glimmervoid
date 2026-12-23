@@ -43,6 +43,7 @@ interface BackendShutdownDependencies {
   uploadsWiring?: Stoppable | null;
   sessionDisplays?: Stoppable | null;
   previewUpgrades?: Stoppable | null;
+  machines?: Stoppable | null;
   whiteboards?: { stopFollowingLinkedFolders: () => void; close: () => Promise<void> } | null;
   traceChangeBroadcast?: Stoppable | null;
   configStore?: { idle: () => unknown };
@@ -131,7 +132,7 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     addOptionalStopper(stoppers, 'star-hint', dependencies.starHint);
     addOptionalStopper(stoppers, 'speech-engine', dependencies.speechEngine);
     destroySessions([dependencies.investigationSessions], pendingReaps);
-    if (dependencies.traceChangeBroadcast) dependencies.traceChangeBroadcast.stop();
+    dependencies.traceChangeBroadcast?.stop();
     if (dependencies.traceWiring) {
       const traceWiring = dependencies.traceWiring;
       stoppers.add('trace', async () => {
@@ -141,7 +142,7 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     }
     addOptionalStopper(stoppers, 'uploads', dependencies.uploadsWiring);
     dependencies.sessionDisplays?.stop();
-    dependencies.previewUpgrades?.stop();
+    for (const upgradeOwner of [dependencies.previewUpgrades, dependencies.machines]) upgradeOwner?.stop();
     if (dependencies.whiteboards) {
       const whiteboards = dependencies.whiteboards;
       whiteboards.stopFollowingLinkedFolders();

@@ -12,6 +12,7 @@ import { mountPreviewProxy } from '../preview-proxy.ts';
 import express from 'express';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import { HOOK_EVENTS } from '../../detection/settings-injector.ts';
+import { sendRefusal } from '../remote-auth.ts';
 import { CONVERSATION_TOOL_RESULT_HOOK_EVENT } from '../../shared/contracts/session.ts';
 import { HELD_HOOK_ROUTES } from '../../shared/contracts/held-hook-routes.ts';
 import { holdOpenerFor } from '../core/held-hook-dispatch-core.ts';
@@ -135,6 +136,7 @@ interface BackendHttpDependencies {
   tokenMatches?: (presented: unknown) => boolean;
   openUrlOnHost?: HostUrlOpener;
   startCliSession?: StartCliSession;
+  mountMachineRoutes?: (app: Express, refusalOfCaller: (request: Request) => string | null) => void;
   isLinkPreviewEnabled?: () => boolean;
   fetchLinkPreview?: LinkPreviewFetcher;
   speech?: SpeechService;
@@ -213,12 +215,19 @@ function parseStartSessionInput(parsed: Record<string, unknown>): { ok: true; in
   };
 }
 
-function answerStartSession({ request, response, remoteListenerPort, listenerPortsFor, tokenMatches, startCliSession, logger }: {
+type LocalCallerGuard = Pick<SpeechRouteGuard, 'remoteListenerPort' | 'listenerPortsFor' | 'tokenMatches'>;
+
+function localCliRefusal(request: Request, { remoteListenerPort, listenerPortsFor, tokenMatches }: LocalCallerGuard): string | null {
+  const trust = classifyRequestOrigin({ localPort: request.socket.localPort, remoteListenerPort: remoteListenerPort() });
+  if (!isLoopbackRequest(request) || trust !== 'local') return 'loopback only';
+  if (!decideOriginAllowed(request.headers.origin, [], { listenerPorts: listenerPortsFor(request.socket), requireOrigin: false })) return 'origin not allowed';
+  return tokenMatches(request.headers['x-glimmervoid-page-token']) ? null : 'page token required';
+}
+
+function answerStartSession({ request, response, callerGuard, startCliSession, logger }: {
   request: Request;
   response: Response;
-  remoteListenerPort: () => number | null;
-  listenerPortsFor: BackendHttpDependencies['listenerPortsFor'];
-  tokenMatches: (presented: unknown) => boolean;
+  callerGuard: LocalCallerGuard;
   startCliSession: StartCliSession | null;
   logger: Pick<Console, 'warn'>;
 }): void {
@@ -233,21 +242,12 @@ function answerStartSession({ request, response, remoteListenerPort, listenerPor
   };
   void readCappedBody(request, START_SESSION_BODY_CAP_BYTES, overCap).then(async (body) => {
     if (body === null) return;
-    const trust = classifyRequestOrigin({ localPort: request.socket.localPort, remoteListenerPort: remoteListenerPort() });
-    if (!isLoopbackRequest(request) || trust !== 'local') {
-      response.status(403).json({ ok: false, error: 'loopback only' });
+    const refusal = localCliRefusal(request, callerGuard);
+    if (refusal !== null) {
+      response.status(403).json({ ok: false, error: refusal });
       return;
     }
-    if (!decideOriginAllowed(request.headers.origin, [], { listenerPorts: listenerPortsFor(request.socket), requireOrigin: false })) {
-      response.status(403).json({ ok: false, error: 'origin not allowed' });
-      return;
-    }
-    const parsed = parseJsonBody(body);
-    if (!tokenMatches(request.headers['x-glimmervoid-page-token'])) {
-      response.status(403).json({ ok: false, error: 'page token required' });
-      return;
-    }
-    const validated = parseStartSessionInput(parsed);
+    const validated = parseStartSessionInput(parseJsonBody(body));
     if (!validated.ok) {
       response.status(400).json({ ok: false, error: validated.error });
       return;
@@ -655,7 +655,7 @@ function mountHostAllowList(app: Express, allowedHosts: string[]): void {
       next();
       return;
     }
-    res.status(403).type('text/plain').send('Host not allowed');
+    sendRefusal(res, 'host-not-allowed', 'text/plain', 'Host not allowed');
   });
 }
 
@@ -1043,7 +1043,6 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
     remoteAuth,
     allowedHosts,
     listenerPortsFor,
-    pageToken,
     remoteListenerPort = () => null,
     tokenMatches = () => false,
     openUrlOnHost = async () => 'unsupported-platform',
@@ -1051,7 +1050,6 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
     isLinkPreviewEnabled = () => false,
     fetchLinkPreview = async () => ({}),
     speech = NO_SPEECH_SERVICE,
-    getSession,
     frameSecret = crypto.randomBytes(32),
     logger = console,
   } = dependencies;
@@ -1075,6 +1073,8 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
     app.use(remoteAuth.httpMiddleware);
     remoteAuth.mountPairRoutes(app);
   }
+  const callerGuard: LocalCallerGuard = { remoteListenerPort, listenerPortsFor, tokenMatches };
+  dependencies.mountMachineRoutes?.(app, (request) => localCliRefusal(request, callerGuard));
   mountFrameOpenRoute(app, frameSecret);
 
   app.get('/control-token', (req, res) => {
@@ -1084,7 +1084,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
       return;
     }
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ token: pageToken });
+    res.json({ token: dependencies.pageToken });
   });
 
   app.post('/open-external', (req, res) => {
@@ -1092,7 +1092,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
   });
 
   app.post('/start-session', (request, response) => {
-    answerStartSession({ request, response, remoteListenerPort, listenerPortsFor, tokenMatches, startCliSession, logger });
+    answerStartSession({ request, response, callerGuard, startCliSession, logger });
   });
 
   app.post('/link-preview', (req, res) => {
@@ -1101,7 +1101,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
 
   mountPrActionReportRoute(app, { getPrActionReports: dependencies.getPrActionReports ?? (() => null), remoteListenerPort, logger });
 
-  const speechGuard: SpeechRouteGuard = { allowedOrigins: remote.allowedOrigins, remoteListenerPort, listenerPortsFor, tokenMatches };
+  const speechGuard: SpeechRouteGuard = { allowedOrigins: remote.allowedOrigins, ...callerGuard };
   app.post(SPEECH_TRANSCRIBE_ROUTE, (request, response) => {
     if (isSpeechRequestRefused(request, response, speechGuard)) return;
     answerSpeechTranscribe(request, response, speech);
@@ -1121,7 +1121,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
       logger.warn(`[upload] session ${sessionLabel} refused: ${error}, declared ${declaredBytes ?? 'unknown'} bytes`);
       res.status(status).json({ error });
     };
-    const sess = getSession(req.params.sessionId);
+    const sess = dependencies.getSession(req.params.sessionId);
     if (!sess || !isSafePathSegment(sess.id)) {
       refuse(JSON.stringify(req.params.sessionId), 404, 'unknown session');
       return;

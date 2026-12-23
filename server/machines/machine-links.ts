@@ -1,0 +1,75 @@
+import type WebSocket from 'ws';
+
+import type { MachineEntry, MachineView } from '../../shared/contracts/machines.ts';
+import { createHeartbeat } from '../ws-heartbeat.ts';
+import type { MachineCredentials } from './machine-credentials.ts';
+import { createMachineLink } from './machine-link.ts';
+import type { MachineLink } from './machine-link.ts';
+
+function logOutcomes(machineId: string, link: MachineLink): void {
+  let loggedOutcome = '';
+  link.events.on('change', ({ state, problem }) => {
+    const outcome = problem === null ? state : `${state}: it ${problem}`;
+    if (state === 'connecting' || outcome === loggedOutcome) return;
+    loggedOutcome = outcome;
+    console.log(`[machines] ${machineId} is ${outcome}`);
+  });
+}
+
+function createMachineLinks({ credentials, ownBuild }: { credentials: MachineCredentials; ownBuild: string }) {
+  const linkById = new Map<string, MachineLink>();
+  const feeds = new Set<WebSocket>();
+  const heartbeat = createHeartbeat({ servers: [{ clients: feeds }] });
+  let isStopped = false;
+
+  function trackFeed(feed: WebSocket): void {
+    feeds.add(feed);
+    heartbeat.track(feed);
+    heartbeat.start();
+    feed.once('close', () => { feeds.delete(feed); });
+  }
+
+  function startLink(entry: MachineEntry): void {
+    const link = createMachineLink({ entry, readCredential: () => credentials.read(entry.id), ownBuild, trackFeed });
+    logOutcomes(entry.id, link);
+    linkById.set(entry.id, link);
+    link.start();
+  }
+
+  function stopLink(machineId: string): void {
+    linkById.get(machineId)?.stop();
+    linkById.delete(machineId);
+  }
+
+  function reconcile(entries: readonly MachineEntry[]): void {
+    if (isStopped) return;
+    const entryById = new Map(entries.map((entry) => [entry.id, entry]));
+    for (const [machineId, link] of [...linkById]) {
+      const entry = entryById.get(machineId);
+      if (entry === undefined || entry.url !== link.view().entry.url) stopLink(machineId);
+      if (entry !== undefined) link.setEntry(entry);
+      if (entry === undefined && !credentials.forget(machineId)) console.warn(`[machines] ${machineId} was removed, but its credential could not be deleted`);
+    }
+    for (const entry of entries) {
+      if (!linkById.has(entry.id)) startLink(entry);
+    }
+  }
+
+  return {
+    reconcile,
+    stopLink,
+    linkOf: (machineId: string): MachineLink | undefined => linkById.get(machineId),
+    views: (): MachineView[] => [...linkById.values()].map((link) => link.view()),
+    isStopped: (): boolean => isStopped,
+    stop: (): void => {
+      isStopped = true;
+      heartbeat.stop();
+      for (const machineId of [...linkById.keys()]) stopLink(machineId);
+    },
+  };
+}
+
+type MachineLinks = ReturnType<typeof createMachineLinks>;
+
+export { createMachineLinks };
+export type { MachineLinks };

@@ -10,6 +10,7 @@ import { WorkflowsSettingsUpdate } from './workflows.ts';
 import { AgentHomeKind, AgentSetup } from './agent-models.ts';
 import { AGENT_ID_RE, AGENT_ID_SHAPE_MESSAGE } from './agent-cli.ts';
 import { AgentAccountDefaults, AgentAccountId, AgentAccounts, AgentLocalAccountLabels, LaneAccounts } from './agent-accounts.ts';
+import { MachineEntries } from './machines.ts';
 import type { BranchGcFileSettings as BranchGcFileSettingsSchema, WorktreeFileSettings } from './browser-config.ts';
 
 export {
@@ -134,6 +135,7 @@ const FILE_CONFIG_SHAPE = {
   agentAccountDefaults: AgentAccountDefaults.optional(),
   agentLocalAccountLabels: AgentLocalAccountLabels.optional(),
   laneAccounts: LaneAccounts.optional(),
+  machines: MachineEntries.optional(),
 };
 export const Config = z.object({
   ...FILE_CONFIG_SHAPE,

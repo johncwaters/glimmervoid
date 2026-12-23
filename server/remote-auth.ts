@@ -15,6 +15,8 @@ import { classifyRequestOrigin, decideOwnerAccess, decideRequestAccess, isPageNa
 import type { RequestTrust } from './core/request-trust.ts';
 import type { PairedDevice, PairingsStore, SeenStore } from './pairings-store.ts';
 import type { TailscaleServeWatch } from './tailscale-serve.ts';
+import { REMOTE_REFUSAL_HEADER } from '../shared/contracts/machines.ts';
+import type { RemoteRefusal } from '../shared/contracts/machines.ts';
 import { escapeMarkup } from '../shared/escape-markup.ts';
 import { clock } from '../shared/clock.ts';
 
@@ -52,6 +54,11 @@ interface RemoteAuth {
   mintPhonePairingLink(): PhonePairingOutcome;
   trustOf(req: IncomingMessage): RequestTrust;
   stop(): Promise<void> | null;
+}
+
+function sendRefusal(response: Response, refusal: RemoteRefusal, contentType: string, body: string): void {
+  response.status(403).setHeader(REMOTE_REFUSAL_HEADER, refusal);
+  response.type(contentType).send(body);
 }
 
 function htmlPage(title: string, message: string): string {
@@ -185,9 +192,7 @@ function createRemoteAuth({
       return;
     }
     if (decision.action === 'not-owner') {
-      res.status(403)
-        .type('html')
-        .send(htmlPage('Not the owner', 'This Glimmervoid only answers its owner\'s Tailscale login.'));
+      sendRefusal(res, 'not-owner', 'html', htmlPage('Not the owner', 'This Glimmervoid only answers its owner\'s Tailscale login.'));
       return;
     }
     rejectUnpaired(res);
@@ -203,15 +208,9 @@ function createRemoteAuth({
       const outcome = pairingsStore.redeem(req.params.token, {
         fallbackName: deviceNameFromUserAgent(req.headers['user-agent']),
       });
-      if (!outcome.ok) {
-        log(`[remote] pairing rejected (${outcome.reason})`);
-        res.status(403)
-          .type('html')
-          .send(htmlPage('Pairing link not valid', 'This link was already used, has expired, or is not recognized. Run "glimmervoid pair" on the host machine for a fresh one.'));
-        return;
-      }
-      if (!outcome.device) {
-        res.status(403).type('html').send(htmlPage('Pairing link not valid', 'This link was already used, has expired, or is not recognized. Run "glimmervoid pair" on the host machine for a fresh one.'));
+      if (!outcome.ok) log(`[remote] pairing rejected (${outcome.reason})`);
+      if (!outcome.ok || !outcome.device) {
+        sendRefusal(res, 'pairing-link-invalid', 'html', htmlPage('Pairing link not valid', 'This link was already used, has expired, or is not recognized. Run "glimmervoid pair" on the host machine for a fresh one.'));
         return;
       }
       const flags = decideCookieFlags({ forwardedProto: req.headers['x-forwarded-proto'] });
@@ -237,5 +236,5 @@ function createRemoteAuth({
   return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, mintPhonePairingLink, trustOf, stop };
 }
 
-export { createRemoteAuth };
+export { createRemoteAuth, sendRefusal };
 export type { PhonePairingOutcome };

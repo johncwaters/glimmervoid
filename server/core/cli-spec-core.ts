@@ -200,6 +200,15 @@ const OWNED_COMMAND_SPECS = {
       PORT_OPTION,
     ],
   },
+  machine: {
+    name: 'machine',
+    summary: 'Link other machines that run Glimmervoid, so this one follows their sessions; a machine that is linked holds a pairing that can run sessions there',
+    subcommands: [
+      { name: 'add', summary: 'Link a machine by its remote address, with a pairing link made by glimmervoid pair on it', positionals: { usage: '<name> <address> <pairing link>', min: 3, max: 3 }, options: [CONFIG_OPTION, PORT_OPTION], missingArgumentHint: 'add needs a name, an address and a pairing link, for example "glimmervoid machine add desktop https://desktop.example.ts.net https://desktop.example.ts.net/pair/abc"' },
+      { name: 'list', summary: 'Every linked machine with its state, build, link protocol and sessions', options: [JSON_OPTION, CONFIG_OPTION, PORT_OPTION] },
+      { name: 'remove', summary: 'Drop a linked machine and its credential; its sessions keep running there', positionals: { usage: '<name>', min: 1, max: 1 }, options: [CONFIG_OPTION, PORT_OPTION], missingArgumentHint: 'remove needs a machine name, for example "glimmervoid machine remove desktop"' },
+    ],
+  },
   settings: {
     name: 'settings',
     summary: 'Read and change config.json from the command line',

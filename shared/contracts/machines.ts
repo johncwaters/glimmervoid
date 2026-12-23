@@ -1,0 +1,104 @@
+import { z } from 'zod';
+
+import { SessionState, UnseenOutcome } from './session.ts';
+
+export const MACHINE_LINK_PROTOCOL_VERSION = 1;
+export const MACHINE_INFO_ROUTE = '/machine-link/info';
+export const MACHINE_FEED_ROUTE = '/machine-link/feed';
+export const LINKED_MACHINES_ROUTE = '/linked-machines';
+export const REMOTE_REFUSAL_HEADER = 'x-glimmervoid-refusal';
+export const RemoteRefusal = z.enum(['not-owner', 'host-not-allowed', 'pairing-link-invalid']);
+export type RemoteRefusal = z.infer<typeof RemoteRefusal>;
+
+const MACHINE_ID_SHAPE_MESSAGE = 'machines[].id must be 1 to 32 lowercase letters, digits and dashes, starting with a letter or digit';
+const MachineId = z.string({ error: MACHINE_ID_SHAPE_MESSAGE }).regex(/^[a-z0-9][a-z0-9-]{0,31}$/, { error: MACHINE_ID_SHAPE_MESSAGE });
+
+function commandLineSchema(fieldName: string) {
+  const error = `machines[].${fieldName} must be null or a list of 1 to 32 words, the program first, such as ["wakeonlan", "aa:bb:cc:dd:ee:ff"]`;
+  return z.array(z.string({ error }).min(1, { error }).max(400, { error }), { error }).min(1, { error }).max(32, { error }).nullable().default(null);
+}
+
+function positiveWholeNumberSchema(fieldName: string) {
+  const error = `machines[].${fieldName} must be null or a whole number above 0`;
+  return z.number({ error }).int({ error }).positive({ error }).nullable().default(null);
+}
+
+const MACHINE_NAME_SHAPE_MESSAGE = 'machines[].name must be 1 to 40 characters';
+const MACHINE_URL_SHAPE_MESSAGE = 'machines[].url must be an http or https address, such as https://desktop.example.ts.net';
+
+export const MachineEntry = z.strictObject({
+  id: MachineId,
+  name: z.string({ error: MACHINE_NAME_SHAPE_MESSAGE }).min(1, { error: MACHINE_NAME_SHAPE_MESSAGE }).max(40, { error: MACHINE_NAME_SHAPE_MESSAGE }),
+  url: z.url({ protocol: /^https?$/, error: MACHINE_URL_SHAPE_MESSAGE }),
+  wakeCommand: commandLineSchema('wakeCommand'),
+  sleepCommand: commandLineSchema('sleepCommand'),
+  wakeDeadlineSeconds: positiveWholeNumberSchema('wakeDeadlineSeconds'),
+  idleSleepMinutes: positiveWholeNumberSchema('idleSleepMinutes'),
+})
+  .refine((entry) => entry.wakeCommand === null || entry.wakeDeadlineSeconds !== null, { error: 'machines[].wakeCommand needs wakeDeadlineSeconds beside it' })
+  .refine((entry) => entry.idleSleepMinutes === null || entry.sleepCommand !== null, { error: 'machines[].idleSleepMinutes needs a sleepCommand beside it' });
+export type MachineEntry = z.infer<typeof MachineEntry>;
+
+export const MachineEntries = z.array(MachineEntry, { error: 'machines must be a list' })
+  .superRefine((entries, ctx) => {
+    for (const field of ['id', 'name'] as const) {
+      const seenValues = new Set<string>();
+      for (const [index, entry] of entries.entries()) {
+        if (seenValues.has(entry[field])) ctx.addIssue({ code: 'custom', path: [index, field], message: `machines[${index}].${field} "${entry[field]}" is declared more than once` });
+        seenValues.add(entry[field]);
+      }
+    }
+  });
+
+export const MachineInfo = z.object({
+  protocol: z.number().int(),
+  name: z.string(),
+  build: z.string(),
+  liveSessionCount: z.number().int(),
+  memoryAvailableMb: z.number().nullable(),
+  nextSessionWakeAt: z.number().nullable(),
+});
+export type MachineInfo = z.infer<typeof MachineInfo>;
+
+export const MachineVersion = MachineInfo.pick({ protocol: true, build: true });
+export type MachineVersion = z.infer<typeof MachineVersion>;
+
+const LinkedSessionState = SessionState.or(z.literal('UNKNOWN')).catch('UNKNOWN');
+
+export const SessionSummary = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  projectName: z.string(),
+  agent: z.string(),
+  state: LinkedSessionState,
+  needsOperator: z.boolean(),
+  unseenOutcome: UnseenOutcome.nullable().catch(null),
+  taskTitle: z.string().nullable(),
+  lastWorkedAt: z.number().nullable(),
+  parentSessionId: z.string().nullable(),
+});
+export type SessionSummary = z.infer<typeof SessionSummary>;
+
+export const MachineFeedFrame = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('summary'), info: MachineInfo, sessions: z.array(SessionSummary) }),
+  z.object({ type: z.literal('rows'), info: MachineInfo.optional(), changed: z.array(SessionSummary), removedIds: z.array(z.string()) }),
+]);
+export type MachineFeedFrame = z.infer<typeof MachineFeedFrame>;
+
+const MachineLinkState = z.enum(['connecting', 'connected', 'unreachable', 'waking', 'asleep', 'incompatible']);
+export type MachineLinkState = z.infer<typeof MachineLinkState>;
+
+export const MachineView = z.object({
+  entry: MachineEntry,
+  state: MachineLinkState,
+  info: MachineInfo.nullable(),
+  sessions: z.array(SessionSummary),
+  problem: z.string().nullable(),
+});
+export type MachineView = z.infer<typeof MachineView>;
+
+export const MachineAddRequest = z.strictObject({ name: z.string(), address: z.string(), pairingLink: z.string() });
+export type MachineAddRequest = z.infer<typeof MachineAddRequest>;
+export const MachineRemoveRequest = z.strictObject({ name: z.string() });
+export const MachineListReply = z.object({ machines: z.array(MachineView) });
+export const MachineReply = z.object({ machine: MachineView });
