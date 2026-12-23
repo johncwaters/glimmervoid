@@ -1,0 +1,24 @@
+.machine-header { border-top: 1px solid var(--border); background: var(--bg-surface); font-family: var(--font-mono); }
+.app-body:not([data-rail-collapsed]) .focus-rail > .machine-header { margin-inline: 0; }
+.focus-rail > * + .machine-header { margin-top: 8px; }
+.machine-header-line { display: flex; align-items: center; gap: 8px; min-height: 32px; padding-inline: 8px 4px; }
+.machine-header-name { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-body); font-weight: 700; color: var(--text-head); }
+.machine-header-state { flex: none; font-size: var(--type-meta); color: var(--text-muted); }
+.machine-header:is([data-link="reconnecting"], [data-link="unreachable"]) .machine-header-state { color: var(--state-failed); }
+.machine-header[data-link="needs-update"] .machine-header-state { color: var(--state-waiting); }
+.machine-header-reason { margin: 0; padding: 0 8px 8px; font-size: var(--type-meta); color: var(--text-muted); overflow-wrap: anywhere; }
+
+.remote-session-list { margin: 0; padding: 0; list-style: none; }
+.remote-session-list[data-last-known] { opacity: 0.5; }
+.remote-session > .session-row { cursor: default; }
+.remote-session:is(:hover, :has(> .session-row:active)) { background: none; }
+.remote-session-list[data-last-known] .session-row-meta { display: none; }
+.remote-session:has(> .session-row:is([data-last-known-state="WAITING"], [data-last-known-state="FAILED"])) { --row-anchor-align: flex-start; }
+
+.app-body[data-rail-collapsed] .machine-header { width: 40px; margin-top: 4px; }
+.app-body[data-rail-collapsed] .machine-header-line { min-height: 24px; padding-inline: 2px; }
+.app-body[data-rail-collapsed] .machine-header-name { font-size: var(--type-meta); }
+.app-body[data-rail-collapsed] :is(.machine-header-state, .machine-header-reason) { display: none; }
+
+html[data-layout="phone"] .phone-board-list > .machine-header { margin-top: 8px; }
+html[data-layout="phone"] .machine-header-line { min-height: 44px; }

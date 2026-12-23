@@ -3,6 +3,9 @@ import type { JSX } from '@solidjs/web';
 import type { RosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
 import { AddSessionRow } from '../focus-view/AddSessionRow.tsx';
 import { RosterGroupHeader } from '../focus-view/RosterGroupHeader.tsx';
+import { MachineHeader } from '../machines/MachineHeader.tsx';
+import { MachineSections } from '../machines/MachineSections.tsx';
+import type { MachinesModel } from '../machines/machines-core.ts';
 import { Disclosure } from '../ui/Disclosure.tsx';
 import { mountIsland } from '../ui/island.ts';
 import type { createSyncedSignal } from '../ui/store-signal.ts';
@@ -24,6 +27,7 @@ type BoardViewState = { groups: BoardGroupView[]; isFirstRun: boolean };
 
 type BoardScreenProps = {
   state: ReturnType<typeof createSyncedSignal<BoardViewState>>;
+  readMachines: () => MachinesModel;
   attentionBanner: HTMLElement;
   onAdd: (path: string | undefined, label: string | undefined) => void;
   rows: BoardRowEvents;
@@ -51,12 +55,13 @@ function BoardRow(props: { view: SessionRowView; rows: BoardRowEvents }): JSX.El
 
 function BoardScreen(props: BoardScreenProps & { slots: Partial<BoardScreenSlots> }): JSX.Element {
   const groups = () => props.state.read().groups;
-  const hasGroups = () => groups().length > 0;
+  const hasGroups = () => groups().length > 0 || props.readMachines().home !== null;
   const isFirstRun = () => props.state.read().isFirstRun;
   return (
     <>
       <header ref={(element) => { props.slots.topBar = element; }} class="phone-topbar" />
       <div ref={(element) => { props.slots.list = element; }} class="phone-board-list" hidden={!hasGroups()}>
+        <Show when={props.readMachines().home}>{(home) => <MachineHeader header={home()} />}</Show>
         <For each={groups()} keyed={(group) => group.header.key}>
           {(group) => (
             <section class="phone-board-group">
@@ -81,6 +86,7 @@ function BoardScreen(props: BoardScreenProps & { slots: Partial<BoardScreenSlots
             </section>
           )}
         </For>
+        <MachineSections sections={props.readMachines().sections} listClass="phone-board-group-rows" onAdd={props.onAdd} />
       </div>
       <div ref={(element) => { props.slots.empty = element; }} class="phone-empty" hidden={hasGroups()}>
         <div hidden={isFirstRun()}><EmptyState variant="centered" title="No sessions" text="Spawn a session to start watching." /></div>

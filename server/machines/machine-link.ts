@@ -3,7 +3,7 @@ import type WebSocket from 'ws';
 
 import { nextBackoffMs } from '../../shared/backoff.ts';
 import { MachineFeedFrame } from '../../shared/contracts/machines.ts';
-import type { MachineEntry, MachineView } from '../../shared/contracts/machines.ts';
+import type { MachineEntry, MachineReasonCode, MachineView } from '../../shared/contracts/machines.ts';
 import { unrefTimer } from '../../shared/timer-deps.ts';
 import { parseJsonRecord } from '../core/json-core.ts';
 import { LAUNCH_PROBE_TIMEOUT_MS } from '../core/open-launch-core.ts';
@@ -39,7 +39,7 @@ interface MachineLinkOptions {
 
 type ReadFrame = { kind: 'frame'; frame: MachineFeedFrame } | { kind: 'unknown-type' } | { kind: 'unreadable' };
 
-type LinkAttempt = { kind: 'linked'; deviceCookie: string } | { kind: 'not-paired' } | { kind: 'refused'; event: MachineLinkEvent };
+type LinkAttempt = { kind: 'linked'; deviceCookie: string } | { kind: 'not-paired'; event: MachineLinkEvent } | { kind: 'refused'; event: MachineLinkEvent };
 
 const KNOWN_FRAME_TYPES: ReadonlySet<unknown> = new Set(MachineFeedFrame.options.map((option) => option.shape.type.value));
 
@@ -52,22 +52,22 @@ function readFeedFrame(frameText: string): ReadFrame {
 
 async function tryToLink({ url, readCredential, ownBuild }: { url: string; readCredential: () => Promise<StoredCredential>; ownBuild: string }): Promise<LinkAttempt> {
   const credential = await readCredential();
-  if (!credential.ok) return { kind: 'refused', event: { type: 'attempt-failed', problem: credential.problem } };
-  if (credential.deviceCookie === null) return { kind: 'not-paired' };
+  if (!credential.ok) return { kind: 'refused', event: { type: 'attempt-failed', problem: credential.problem, reasonCode: 'credentials-unreadable' } };
+  if (credential.deviceCookie === null) return { kind: 'not-paired', event: { type: 'attempt-failed', problem: NOT_PAIRED_PROBLEM, reasonCode: 'pairing-lost' } };
   const check = await checkMachineInfo(url, credential.deviceCookie, ownBuild);
-  if (check.kind === 'failed') return { kind: 'refused', event: { type: 'attempt-failed', problem: check.problem } };
-  if (check.kind === 'version-refused') return { kind: 'refused', event: { type: 'version-refused', info: check.info, problem: check.problem } };
+  if (check.kind === 'failed') return { kind: 'refused', event: { type: 'attempt-failed', problem: check.problem, reasonCode: check.reasonCode } };
+  if (check.kind === 'version-refused') return { kind: 'refused', event: { type: 'version-refused', info: check.info, problem: check.problem, reasonCode: check.reasonCode } };
   return { kind: 'linked', deviceCookie: credential.deviceCookie };
 }
 
-function readFeed(feed: WebSocket, { onFrame, onClosed }: { onFrame: (frame: MachineFeedFrame) => void; onClosed: (problem: string) => void }): void {
-  let closeProblem = FEED_LOST_PROBLEM;
+function readFeed(feed: WebSocket, { onFrame, onClosed }: { onFrame: (frame: MachineFeedFrame) => void; onClosed: (problem: string, reasonCode: MachineReasonCode | null) => void }): void {
+  let isUnreadable = false;
   const firstFrameDeadline = setTimeout(() => feed.terminate(), LAUNCH_PROBE_TIMEOUT_MS);
   feed.on('message', (frameBytes) => {
     const read = readFeedFrame(String(frameBytes));
     if (read.kind === 'unknown-type') return;
     if (read.kind === 'unreadable') {
-      closeProblem = FEED_UNREADABLE_PROBLEM;
+      isUnreadable = true;
       feed.terminate();
       return;
     }
@@ -77,7 +77,11 @@ function readFeed(feed: WebSocket, { onFrame, onClosed }: { onFrame: (frame: Mac
   feed.on('error', () => feed.terminate());
   feed.once('close', () => {
     clearTimeout(firstFrameDeadline);
-    onClosed(closeProblem);
+    if (isUnreadable) {
+      onClosed(FEED_UNREADABLE_PROBLEM, 'not-understood');
+      return;
+    }
+    onClosed(FEED_LOST_PROBLEM, null);
   });
 }
 
@@ -116,9 +120,9 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
         if (frame.type === 'summary') failedAttempts = 0;
         apply({ type: 'frame-received', frame });
       },
-      onClosed: (problem) => {
+      onClosed: (problem, reasonCode) => {
         feed = null;
-        retryAfter({ type: 'feed-closed', problem });
+        retryAfter({ type: 'feed-closed', problem, reasonCode });
       },
     });
   }
@@ -131,22 +135,22 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
       retryAfter(attempt.event);
       return;
     }
-    if (attempt.kind === 'not-paired') {
-      apply({ type: 'attempt-failed', problem: NOT_PAIRED_PROBLEM });
-      return;
-    }
+    if (attempt.kind === 'not-paired') return apply(attempt.event);
     followFeed(openMachineFeed(entry.url, attempt.deviceCookie));
   }
 
   function connect(): void {
     retryTimer = null;
-    attemptLink().catch(() => retryAfter({ type: 'attempt-failed', problem: FEED_LOST_PROBLEM }));
+    attemptLink().catch(() => retryAfter({ type: 'attempt-failed', problem: FEED_LOST_PROBLEM, reasonCode: null }));
   }
 
   return {
     events,
     view,
-    setEntry: (changedEntry) => { entry = changedEntry; },
+    setEntry: (changedEntry) => {
+      entry = changedEntry;
+      events.emit('change', view());
+    },
     start: connect,
     stop: () => {
       isStopped = true;

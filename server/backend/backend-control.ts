@@ -111,6 +111,7 @@ interface BackendControlDependencies {
   githubConnection: (action: GithubConnectionAction) => Promise<GithubConnection | null>;
   commitSigning: Pick<CommitSigning, 'act'>;
   hostReady: HostReadyReader;
+  machines: NonNullable<ControlHandlerDeps['machines']>;
   whiteboards: Pick<WhiteboardPort, 'handleOperator' | 'snapshotMessage' | 'tiles' | 'readPlanBoard' | 'putWithoutReadCheck'>;
   reviews: ReviewPort;
   verification: Pick<VerificationWiring, 'latestRun'>;
@@ -217,6 +218,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     githubConnection: dependencies.githubConnection,
     commitSigning: dependencies.commitSigning,
     hostReady: dependencies.hostReady,
+    machines: dependencies.machines,
     whiteboards: dependencies.whiteboards,
     reviews: dependencies.reviews,
     verification: dependencies.verification,

@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import type WebSocket from 'ws';
 
 import type { MachineEntry, MachineView } from '../../shared/contracts/machines.ts';
@@ -16,7 +17,13 @@ function logOutcomes(machineId: string, link: MachineLink): void {
   });
 }
 
+interface MachineLinksEvents {
+  change: [view: MachineView];
+  removed: [machineId: string];
+}
+
 function createMachineLinks({ credentials, ownBuild }: { credentials: MachineCredentials; ownBuild: string }) {
+  const events = new EventEmitter<MachineLinksEvents>();
   const linkById = new Map<string, MachineLink>();
   const feeds = new Set<WebSocket>();
   const heartbeat = createHeartbeat({ servers: [{ clients: feeds }] });
@@ -32,6 +39,7 @@ function createMachineLinks({ credentials, ownBuild }: { credentials: MachineCre
   function startLink(entry: MachineEntry): void {
     const link = createMachineLink({ entry, readCredential: () => credentials.read(entry.id), ownBuild, trackFeed });
     logOutcomes(entry.id, link);
+    link.events.on('change', (view) => { events.emit('change', view); });
     linkById.set(entry.id, link);
     link.start();
   }
@@ -47,7 +55,8 @@ function createMachineLinks({ credentials, ownBuild }: { credentials: MachineCre
     for (const [machineId, link] of [...linkById]) {
       const entry = entryById.get(machineId);
       if (entry === undefined || entry.url !== link.view().entry.url) stopLink(machineId);
-      if (entry !== undefined) link.setEntry(entry);
+      if (entry === undefined) events.emit('removed', machineId);
+      if (entry !== undefined && linkById.has(machineId)) link.setEntry(entry);
       if (entry === undefined && !credentials.forget(machineId)) console.warn(`[machines] ${machineId} was removed, but its credential could not be deleted`);
     }
     for (const entry of entries) {
@@ -56,6 +65,7 @@ function createMachineLinks({ credentials, ownBuild }: { credentials: MachineCre
   }
 
   return {
+    events,
     reconcile,
     stopLink,
     linkOf: (machineId: string): MachineLink | undefined => linkById.get(machineId),

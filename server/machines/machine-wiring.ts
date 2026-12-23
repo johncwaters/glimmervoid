@@ -4,6 +4,8 @@ import type { Session } from '../../session/sessions.ts';
 import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
 import type { WakeWiring } from '../wakes/wake-wiring.ts';
 import { createMachineLinkEndpoint } from './link-endpoint.ts';
+import { createMachineBroadcast } from './machine-broadcast.ts';
+import type { MachineFrame } from './machine-broadcast.ts';
 import { createMachineRegistry } from './machine-registry.ts';
 import { mountLinkedMachineRoutes } from './machine-routes.ts';
 import type { RefuseNonLocalCaller } from './machine-routes.ts';
@@ -15,10 +17,12 @@ interface MachineWiringOptions {
   isDeviceTrusted: (deviceId: string) => boolean;
   listSessions: () => Session[];
   pendingWakesBySession: () => ReturnType<WakeWiring['pendingWakesBySession']>;
+  broadcast: (frame: MachineFrame) => void;
 }
 
-function createMachineWiring({ configStore, build, remoteListenerPort, isDeviceTrusted, listSessions, pendingWakesBySession }: MachineWiringOptions) {
+function createMachineWiring({ configStore, build, remoteListenerPort, isDeviceTrusted, listSessions, pendingWakesBySession, broadcast }: MachineWiringOptions) {
   const registry = createMachineRegistry({ configStore, ownBuild: build });
+  const machineBroadcast = createMachineBroadcast({ registry, broadcast });
   const endpoint = createMachineLinkEndpoint({
     listSessions,
     lastWorkedAtOf: (sessionId) => {
@@ -40,6 +44,7 @@ function createMachineWiring({ configStore, build, remoteListenerPort, isDeviceT
       endpoint.mountRoutes(app);
       mountLinkedMachineRoutes(app, registry, refusalOfCaller);
     },
+    snapshotMessage: machineBroadcast.snapshotMessage,
     acceptFeed: endpoint.acceptFeed,
     closeUntrustedFeeds: endpoint.closeUntrustedFeeds,
     noteSessionMessage: (message: { type?: unknown; id?: unknown }): void => {

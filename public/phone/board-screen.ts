@@ -1,10 +1,12 @@
 import { flush } from 'solid-js';
 import type { SessionRowView } from '../SessionRow.tsx';
 import type { SessionRow } from '../attention-core.ts';
-import { countAttentionByKind, orderAttentionLine } from '../attention-core.ts';
+import { orderAttentionLine } from '../attention-core.ts';
+import { createMachinesView, revealWaitingRemoteRow } from '../machines/machines-view.ts';
+import { onMachinesApplied } from '../state/collections/machines.ts';
 import { onSettingsPayloadChanged } from '../state/collections/settings.ts';
 import { wireBoardRowReorder } from './board-row-reorder.ts';
-import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow } from '../focus-view/AttentionBanner.tsx';
+import { buildAttentionBanner, pressAttentionBanner, sendAttentionTileToRow } from '../focus-view/AttentionBanner.tsx';
 import { pickNeighborOfRemoved } from '../focus-view/roster-groups-core.ts';
 import { memberPaneNamed, rosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
 import { boardRowOf, rosterModel, splitMembersOf } from '../focus-view/focus-view.ts';
@@ -30,12 +32,27 @@ function memberOfPress(event: MouseEvent) {
   return { pane: memberPaneNamed(target?.dataset.member), memberId: target?.dataset.memberId ?? null };
 }
 
+function rowViewOf(entry: BoardRow, isFocused: boolean, attentionPosition: number | null, splits: RosterSplits, boardTitleById: ReadonlyMap<string, string>): SessionRowView {
+  const { id, ui, state, name } = entry;
+  const members = splitMembersOf(id, splits, boardTitleById);
+  const isSplit = members.board !== null || members.shell !== null;
+  return {
+    variant: 'session',
+    key: `session:${id}`,
+    source: { variant: 'session', sessionId: id, ui, state, name, mergeStatus: ui.card?.dataset.merge || '', attentionPosition },
+    isFocused,
+    rail: null,
+    split: isSplit ? { ...members, activePane: null } : null,
+  };
+}
+
 export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelectSession?: (id: string) => void; shownSessionId?: () => string | null }) {
   const attentionEl = buildAttentionBanner({
     onJump: () => {
       pressAttentionBanner(attentionEl);
       const nextId = orderAttentionLine(currentOrderedRows(), null)[0]?.id;
-      if (nextId) openAttentionSession(nextId);
+      if (!nextId) return revealWaitingRemoteRow(groupsEl);
+      openAttentionSession(nextId);
     },
     rowFor: (id) => boardRowById.get(id)?.row,
   });
@@ -56,9 +73,11 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     onSelectSession?.(id);
   }
 
+  const machinesView = createMachinesView();
   const view = createSyncedSignal<BoardViewState>({ groups: [], isFirstRun: false });
   const { screen, topBar, list: groupsEl, empty: emptyEl } = mountBoardScreen({
     state: view,
+    readMachines: machinesView.read,
     attentionBanner: attentionEl,
     onAdd: quickAddSession,
     rows: {
@@ -94,20 +113,6 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     selectSession(pane === 'shell' && memberId ? memberId : rowView.source.sessionId);
   }
 
-  function rowViewOf(entry: BoardRow, attentionPosition: number | null, splits: RosterSplits, boardTitleById: ReadonlyMap<string, string>): SessionRowView {
-    const { id, ui, state, name } = entry;
-    const members = splitMembersOf(id, splits, boardTitleById);
-    const isSplit = members.board !== null || members.shell !== null;
-    return {
-      variant: 'session',
-      key: `session:${id}`,
-      source: { variant: 'session', sessionId: id, ui, state, name, mergeStatus: ui.card?.dataset.merge || '', attentionPosition },
-      isFocused: id === shownSessionId?.(),
-      rail: null,
-      split: isSplit ? { ...members, activePane: null } : null,
-    };
-  }
-
   function currentOrderedRows() {
     return rosterModel().rowsInSavedOrder;
   }
@@ -128,14 +133,14 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     boardRowsInOrder = boardGroups.groups.flatMap((group) => group.rows);
     groupKeyBySessionId.clear();
     for (const group of boardGroups.groups) for (const entry of group.rows) groupKeyBySessionId.set(entry.id, group.key);
-    const attentionCounts = countAttentionByKind(orderedRows);
+    machinesView.refresh();
     const attentionLine = orderAttentionLine(orderedRows, null);
     const attentionPositionById = new Map(attentionLine.map(({ id }, index) => [id, index + 1]));
-    paintAttentionBanner(attentionEl, attentionCounts, attentionLine);
+    machinesView.paintBanner(attentionEl, orderedRows, attentionLine);
 
     const groups = boardGroups.groups.map((group) => ({
       header: rosterGroupHeaderModel(group),
-      items: group.rows.map((entry) => rowViewOf(entry, attentionPositionById.get(entry.id) ?? null, roster, boardTitleById)),
+      items: group.rows.map((entry) => rowViewOf(entry, entry.id === shownSessionId?.(), attentionPositionById.get(entry.id) ?? null, roster, boardTitleById)),
       boards: roster.boardsOfProject.get(group.key)?.active.map((board) => boardRowOf(board, false)) ?? [],
       archivedBoards: roster.boardsOfProject.get(group.key)?.archived.map((board) => boardRowOf(board, false)) ?? [],
     }));
@@ -144,7 +149,7 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
       if (!shownIds.has(id)) boardRowById.delete(id);
     }
 
-    const isFirstRun = orderedRows.length === 0;
+    const isFirstRun = orderedRows.length === 0 && !machinesView.hasMachines();
     view.update(() => ({ groups, isFirstRun }));
     showFirstRunChecklist(emptyEl, isFirstRun);
     attentionEl.hidden = isFirstRun;
@@ -178,6 +183,10 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
   });
 
   onSettingsPayloadChanged(() => {
+    if (screen.isConnected) refresh();
+  });
+
+  onMachinesApplied(() => {
     if (screen.isConnected) refresh();
   });
 

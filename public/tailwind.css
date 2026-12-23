@@ -72,6 +72,7 @@
 @import "./focus-view/display-pane.css" layer(components);
 @import "./plan/plan-review.css" layer(components);
 @import "./session-row.css" layer(components);
+@import "./machines/machines.css" layer(components);
 @import "./review/review-reader.css" layer(components);
 @import "./settings/settings-view.css" layer(components);
 @import "./dialog-advanced.css" layer(components);

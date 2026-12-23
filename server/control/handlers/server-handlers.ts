@@ -8,6 +8,20 @@ import type { ControlContext } from '../control-context.ts';
 import { sendError } from '../control-context.ts';
 import type { ControlHandlerGroup, ControlHandlerTable, InvalidReplyTable } from '../core/control-dispatch-core.ts';
 
+function connectFramesOf({ getUpdateStatus, getUpdateJournal, getPostTurnLeftoversNotice, starHint, machines }: ControlHandlerDeps): readonly unknown[] {
+  const frames: unknown[] = [];
+  const update = getUpdateStatus?.() ?? null;
+  if (update) frames.push({ type: 'update-status', ...update });
+  const updateJournal = getUpdateJournal?.() ?? null;
+  if (updateJournal) frames.push({ type: 'update-progress', journal: updateJournal });
+  const postTurnLeftoversNotice = getPostTurnLeftoversNotice?.() ?? null;
+  if (postTurnLeftoversNotice) frames.push(postTurnLeftoversNotice);
+  frames.push(...(starHint?.pendingHintMessages() ?? []));
+  const machinesSnapshot = machines?.snapshotMessage() ?? null;
+  if (machinesSnapshot) frames.push(machinesSnapshot);
+  return frames;
+}
+
 function createServerHandlers(context: ControlContext, deps: ControlHandlerDeps): ControlHandlerGroup {
   const { replyApplied } = context;
   const {
@@ -16,9 +30,6 @@ function createServerHandlers(context: ControlContext, deps: ControlHandlerDeps)
     requestRestart,
     acknowledgeSeenAlert,
     setTerminalColors,
-    getUpdateStatus,
-    getUpdateJournal = null,
-    getPostTurnLeftoversNotice = null,
     recheckPostTurnLeftovers = null,
     starHint = null,
     checkNow = null,
@@ -84,18 +95,6 @@ function createServerHandlers(context: ControlContext, deps: ControlHandlerDeps)
     void broadcastControlFlushed({ type: 'restarting' }).then(() => requestRestart?.());
   }
 
-  function connectFrames(): readonly unknown[] {
-    const frames: unknown[] = [];
-    const update = typeof getUpdateStatus === 'function' ? getUpdateStatus() : null;
-    if (update) frames.push({ type: 'update-status', ...update });
-    const updateJournal = typeof getUpdateJournal === 'function' ? getUpdateJournal() : null;
-    if (updateJournal) frames.push({ type: 'update-progress', journal: updateJournal });
-    const postTurnLeftoversNotice = getPostTurnLeftoversNotice?.() ?? null;
-    if (postTurnLeftoversNotice) frames.push(postTurnLeftoversNotice);
-    frames.push(...(starHint?.pendingHintMessages() ?? []));
-    return frames;
-  }
-
   function afterConnect(): void {
     recheckPostTurnLeftovers?.();
   }
@@ -128,7 +127,7 @@ function createServerHandlers(context: ControlContext, deps: ControlHandlerDeps)
     'update-apply': (_msg, requestId, message) => ({ type: 'update-action-result', requestId, ok: false, error: message }),
   } satisfies InvalidReplyTable;
 
-  return { handlers, invalidReplies, connectFrames, afterConnect };
+  return { handlers, invalidReplies, connectFrames: () => connectFramesOf(deps), afterConnect };
 }
 
 export { createServerHandlers };

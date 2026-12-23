@@ -16,8 +16,10 @@ import { createBackend } from '../server/backend/backend.ts';
 import { parseCommand, OWNED_COMMAND_SPECS } from '../server/core/cli-spec-core.ts';
 import { runMachineCli } from '../server/machines/machine-cli.ts';
 import { createPairingsStore } from '../server/pairings-store.ts';
+import type { ServerMessageOf } from '../shared/contracts/control-messages.ts';
 import { MachineListReply } from '../shared/contracts/machines.ts';
 import type { MachineView } from '../shared/contracts/machines.ts';
+import { dashboardClient, openRecordingSocket } from './helpers/dashboard-ws.ts';
 import { closeServer, listenOnLoopback, reserveFreePort } from './helpers/http-server.ts';
 import { settleBackendShutdown } from './helpers/lanes.ts';
 import type { Backend } from './helpers/lanes.ts';
@@ -141,6 +143,18 @@ function sessionNames(view: MachineView): string[] {
   return view.sessions.map((session) => session.name).sort();
 }
 
+type MachineFrame = ServerMessageOf<'machines-snapshot'> | ServerMessageOf<'machine-changed'> | ServerMessageOf<'machine-removed'>;
+
+async function openDashboard(testContext: TestContext) {
+  const { ws, received } = await openRecordingSocket<MachineFrame>(await dashboardClient(linkedPair().home.localPort), '/control');
+  testContext.after(() => ws.terminate());
+  const machineFrames = () => received.filter((frame) => frame.type.startsWith('machine'));
+  const changes = () => machineFrames().filter((frame) => frame.type === 'machine-changed');
+  const waitForFrame = (isExpected: (frame: MachineFrame) => boolean, label: string) => waitFor(() => machineFrames().some(isExpected), label, LINK_DEADLINE_MS);
+  const waitForHeader = (state: string, reasonCode: string | null) => waitForFrame((frame) => frame.type === 'machine-changed' && frame.machine.state === state && (frame.machine.reason?.code ?? null) === reasonCode, `the dashboard shows ${state}`);
+  return { received, machineFrames, changes, waitForFrame, waitForHeader };
+}
+
 function storedCredentials(machine: Machine): Record<string, { deviceCookie: string }> {
   return JSON.parse(fs.readFileSync(path.join(machine.folder, 'machine-links.json'), 'utf8'));
 }
@@ -190,9 +204,13 @@ test.after(async () => {
 
 test('two machines link through a pairing and list each other\'s sessions', async (testContext) => {
   const { home, desktop } = linkedPair();
+  const dashboard = await openDashboard(testContext);
+  await waitFor(() => dashboard.received.some((frame) => String(frame.type) === 'snapshot'), 'the snapshot arrived');
   const pairingLink = mintPairingLink(desktop);
+  assert.deepEqual(dashboard.machineFrames(), [], 'a dashboard hears nothing about machines while none is linked');
   const added = await runMachine(testContext, home, 'add', 'Desk Top', remoteUrl(desktop), pairingLink);
   assert.equal(added.exitCode, 0, added.output);
+  await dashboard.waitForHeader('connected', null);
 
   const [desktopView] = await listMachines(testContext, home);
   assert.equal(desktopView.state, 'connected', desktopView.problem ?? '');
@@ -238,21 +256,38 @@ test('the link routes answer paired devices on the remote listener only', async 
 });
 
 test('a renamed and a removed session reach the other machine over the open feed', async (testContext) => {
-  const { desktop } = linkedPair();
+  const { home, desktop } = linkedPair();
+  const dashboard = await openDashboard(testContext);
+  await dashboard.waitForFrame((frame) => frame.type === 'machines-snapshot', 'the linked machines were listed at connect');
   editConfig(desktop, (config) => {
     config.projects = config.projects.filter((project) => project.name !== 'scratch');
     config.projects[0].name = 'renderer-two';
   });
   const view = await waitForMachine(testContext, 'Desk Top', (candidate) => sessionNames(candidate).join() === 'renderer-two', 'the changed rows arrived');
   assert.equal(view.state, 'connected');
+  await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.removedIds.length > 0, 'the removed row reached the dashboard');
+  await waitFor(() => dashboard.changes().some(({ changed }) => changed.length > 0), 'the renamed row reached the dashboard', LINK_DEADLINE_MS);
+
+  const [listed] = dashboard.machineFrames();
+  assert.ok(listed.type === 'machines-snapshot');
+  assert.deepEqual(listed.machines.map(({ machine }) => machine), [{ id: 'desk-top', name: 'Desk Top', state: 'connected', reason: null }]);
+  assert.deepEqual(listed.machines[0].sessions.map(({ name }) => name).sort(), ['renderer', 'scratch']);
+  const changes = dashboard.changes();
+  assert.deepEqual(changes.flatMap(({ changed }) => changed.map(({ name }) => name)), ['renderer-two'], 'only the renamed row crossed');
+  assert.deepEqual(changes.flatMap(({ removedIds }) => removedIds), ['desktop-scratch']);
+  const sent = JSON.stringify(dashboard.machineFrames());
+  for (const withheld of [storedCredentials(home)['desk-top'].deviceCookie.split('.')[1], String(desktop.remotePort), '127.0.0.1', 'wakeCommand']) assert.ok(!sent.includes(withheld), `no frame carries ${withheld}`);
 });
 
 test('an unreachable machine keeps its last known sessions and reconnects by itself', async (testContext) => {
   const pair = linkedPair();
+  const dashboard = await openDashboard(testContext);
   await stopDesktopProcess(pair.desktopProcess);
   const lost = await waitForMachine(testContext, 'Desk Top', (view) => view.state === 'unreachable' && /cannot be reached/.test(view.problem ?? ''), 'the machine shows as unreachable');
   assert.deepEqual(sessionNames(lost), ['renderer-two']);
   assert.ok(lost.info, 'its build stays known');
+  await dashboard.waitForHeader('reconnecting', null);
+  assert.deepEqual(dashboard.changes().flatMap(({ changed, removedIds }) => [...changed, ...removedIds]), [], 'the dashboard keeps the last known rows');
 
   pair.desktopProcess = await startDesktopProcess(pair.desktop);
   const back = await waitForMachine(testContext, 'Desk Top', (view) => view.state === 'connected', 'the link came back by itself');
@@ -290,18 +325,23 @@ test('a machine on another link protocol shows as needing an update with both ve
   });
   const port = await listenOnLoopback(newerMachine);
   testContext.after(() => closeServer(newerMachine));
+  const dashboard = await openDashboard(testContext);
   const added = await runMachine(testContext, home, 'add', 'newer', `http://127.0.0.1:${port}`, `http://127.0.0.1:${port}/pair/token`);
   assert.equal(added.exitCode, 0, added.output);
   const view = (await listMachines(testContext, home)).find((candidate) => candidate.entry.name === 'newer');
   assert.equal(view?.state, 'incompatible');
   assert.match(view?.problem ?? '', /needs an update: it runs Glimmervoid 9\.9\.9\+newer \(link protocol 2\) and this machine runs \d+\.\d+\.\d+\+\w+ \(link protocol 1\)/);
+  await dashboard.waitForHeader('needs-update', 'update-this-machine');
   assert.equal((await runMachine(testContext, home, 'remove', 'newer')).exitCode, 0);
+  await dashboard.waitForFrame((frame) => frame.type === 'machine-removed' && frame.id === 'newer', 'the dashboard drops the removed machine');
 });
 
 test('a hand edit of a machine entry applies without a restart', async (testContext) => {
   const { home } = linkedPair();
+  const dashboard = await openDashboard(testContext);
   editConfig(home, (config) => { Object.assign(config.machines?.[0] ?? {}, { name: 'studio', wakeCommand: ['true'], wakeDeadlineSeconds: 30 }); });
   const view = await waitForMachine(testContext, 'studio', () => true, 'the renamed entry is listed');
+  await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.machine.name === 'studio', 'the dashboard shows the new name');
   assert.deepEqual(view.entry.wakeCommand, ['true']);
   assert.equal(view.state, 'connected', 'the open link is kept');
 });
@@ -328,10 +368,12 @@ test('a machine whose entry was deleted while the server was stopped loses its c
 
 test('a refusal the operator must act on is named, and removing drops the credential', async (testContext) => {
   const pair = linkedPair();
+  const dashboard = await openDashboard(testContext);
   await stopDesktopProcess(pair.desktopProcess);
   editConfig(pair.desktop, (config) => { config.remote.ownerLogin = 'owner@example.test'; });
   pair.desktopProcess = await startDesktopProcess(pair.desktop);
   await waitForMachine(testContext, 'studio', (view) => /only answers its owner's Tailscale login/.test(view.problem ?? ''), 'the owner mismatch is named');
+  await dashboard.waitForHeader('unreachable', 'not-owner');
 
   await stopDesktopProcess(pair.desktopProcess);
   editConfig(pair.desktop, (config) => { delete config.remote.ownerLogin; });
@@ -341,6 +383,7 @@ test('a refusal the operator must act on is named, and removing drops the creden
   assert.ok(pairingsOf(pair.desktop).revokeDevice(device.id).ok);
   const revoked = await waitForMachine(testContext, 'studio', (view) => /no longer accepts this pairing/.test(view.problem ?? ''), 'the revoked pairing closed the open feed and is named');
   assert.equal(revoked.state, 'unreachable');
+  await dashboard.waitForHeader('unreachable', 'pairing-lost');
 
   const removed = await runMachine(testContext, pair.home, 'remove', 'studio');
   assert.equal(removed.exitCode, 0, removed.output);

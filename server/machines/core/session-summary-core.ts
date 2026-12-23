@@ -1,7 +1,12 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
 
 import type { SessionSummary } from '../../../shared/contracts/machines.ts';
+import type { ParentLink } from '../../../shared/contracts/session.ts';
+import { ownerIdOf } from '../../../shared/parent-link.ts';
 import { STATES } from '../../../shared/states.ts';
+
+const PROJECT_KEY_LENGTH = 16;
 
 interface SummarizedSession {
   id: string;
@@ -12,13 +17,14 @@ interface SummarizedSession {
   attentionOwner: string;
   unseenOutcome: SessionSummary['unseenOutcome'];
   taskTitle: string | null;
-  parent: { sessionId: string } | null;
+  parent: ParentLink | null;
 }
 
 function summaryOfSession(session: SummarizedSession, lastWorkedAt: number | null): SessionSummary {
   return {
     id: session.id,
     name: session.name,
+    projectKey: crypto.createHash('sha256').update(session.path).digest('hex').slice(0, PROJECT_KEY_LENGTH),
     projectName: path.basename(session.path),
     agent: session.agentId,
     state: session.state,
@@ -26,7 +32,7 @@ function summaryOfSession(session: SummarizedSession, lastWorkedAt: number | nul
     unseenOutcome: session.unseenOutcome,
     taskTitle: session.taskTitle,
     lastWorkedAt,
-    parentSessionId: session.parent?.sessionId ?? null,
+    parentSessionId: ownerIdOf(session.parent),
   };
 }
 

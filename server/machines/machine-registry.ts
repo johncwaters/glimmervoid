@@ -17,6 +17,7 @@ type MachineOutcome = { ok: true; machine: MachineView } | { ok: false; error: s
 interface MachineRegistry {
   add(request: MachineAddRequest): Promise<MachineOutcome>;
   remove(name: string): Promise<MachineOutcome>;
+  readonly events: MachineLinks['events'];
   list(): MachineView[];
   applyConfig(config: Pick<GlimmervoidConfig, 'machines'>): void;
   stop(): void;
@@ -145,6 +146,7 @@ function createMachineRegistry({ configStore, ownBuild }: MachineRegistryOptions
   return {
     add: (request) => afterLastChange(() => addMachine(request)),
     remove: (name) => afterLastChange(() => removeMachine(name)),
+    events: links.events,
     list: links.views,
     applyConfig: ({ machines }) => {
       configStore.config.machines = machines;

@@ -83,6 +83,12 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+.attention-banner[data-empty] .attention-banner-count {
+  height: 32px;
+  align-content: safe center;
+  overflow: hidden;
+  line-height: 16px;
+}
 @container (min-width: 150px) {
   .attention-banner[data-short-summary] .attention-banner-count {
     position: static;

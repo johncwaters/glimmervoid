@@ -1,24 +1,26 @@
 import WebSocket from 'ws';
 
 import { MACHINE_FEED_ROUTE, MACHINE_INFO_ROUTE, MachineInfo, MachineVersion, REMOTE_REFUSAL_HEADER, RemoteRefusal } from '../../shared/contracts/machines.ts';
+import type { MachineReasonCode } from '../../shared/contracts/machines.ts';
 import { DEFAULT_HARD_CEILING } from '../core/control-send-core.ts';
 import { COOKIE_NAME, readDeviceCookie } from '../core/cookie.ts';
 import { LAUNCH_PROBE_TIMEOUT_MS } from '../core/open-launch-core.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
 import { cappedResponseText } from '../http-body.ts';
 import { missingLinkRefusal, versionRefusalOf } from './core/machine-link-core.ts';
+import type { MachineRefusal } from './core/machine-link-core.ts';
 
 type MachinePage = { ok: true; response: Response; pageText: string } | { ok: false; problem: string };
 type RedeemOutcome = { ok: true; deviceCookie: string } | { ok: false; problem: string };
 type InfoOutcome =
   | { kind: 'ready' }
-  | { kind: 'failed'; problem: string }
-  | { kind: 'version-refused'; info: MachineInfo | null; problem: string };
+  | { kind: 'failed'; problem: string; reasonCode: MachineReasonCode | null }
+  | ({ kind: 'version-refused'; info: MachineInfo | null } & MachineRefusal);
 
-const PROBLEM_BY_REFUSAL: Readonly<Record<RemoteRefusal, string>> = {
-  'not-owner': 'only answers its owner\'s Tailscale login, and this machine reached it as someone else. Sign this machine in to Tailscale with the login in remote.ownerLogin there, or clear that setting.',
-  'host-not-allowed': 'does not know the address it was reached by. Set remote.publicHost there to the host name in this address, then restart it.',
-  'pairing-link-invalid': 'refused the pairing link: it was already used, has expired or is not one of its links. Run glimmervoid pair there for a new one.',
+const REFUSAL_BY_HEADER: Readonly<Record<RemoteRefusal, MachineRefusal>> = {
+  'not-owner': { reasonCode: 'not-owner', problem: 'only answers its owner\'s Tailscale login, and this machine reached it as someone else. Sign this machine in to Tailscale with the login in remote.ownerLogin there, or clear that setting.' },
+  'host-not-allowed': { reasonCode: 'host-not-allowed', problem: 'does not know the address it was reached by. Set remote.publicHost there to the host name in this address, then restart it.' },
+  'pairing-link-invalid': { reasonCode: 'pairing-lost', problem: 'refused the pairing link: it was already used, has expired or is not one of its links. Run glimmervoid pair there for a new one.' },
 };
 
 function unreachableProblem(machineUrl: string): string {
@@ -29,9 +31,9 @@ function unexpectedAnswerProblem(machineUrl: string, status: number): string {
   return `did not answer as Glimmervoid does (HTTP ${status}). Check that ${machineUrl} is its remote address and that Glimmervoid runs there.`;
 }
 
-function forbiddenProblem(response: Response): string {
+function forbiddenRefusal(response: Response): MachineRefusal {
   const refusal = RemoteRefusal.safeParse(response.headers.get(REMOTE_REFUSAL_HEADER));
-  return refusal.success ? PROBLEM_BY_REFUSAL[refusal.data] : 'refused this machine without a reason this Glimmervoid knows (HTTP 403). Update Glimmervoid on both machines.';
+  return refusal.success ? REFUSAL_BY_HEADER[refusal.data] : { reasonCode: 'not-understood', problem: 'refused this machine without a reason this Glimmervoid knows (HTTP 403). Update Glimmervoid on both machines.' };
 }
 
 async function requestPage(machineUrl: string, route: string, headers: Record<string, string>): Promise<MachinePage> {
@@ -60,7 +62,7 @@ async function redeemPairing(machineUrl: string, pairingToken: string): Promise<
   const page = await requestPage(machineUrl, `/pair/${encodeURIComponent(pairingToken)}`, {});
   if (!page.ok) return page;
   const { response } = page;
-  if (response.status === 403) return { ok: false, problem: forbiddenProblem(response) };
+  if (response.status === 403) return { ok: false, problem: forbiddenRefusal(response).problem };
   const deviceCookie = deviceCookieFrom(response);
   if (deviceCookie === null) return { ok: false, problem: unexpectedAnswerProblem(machineUrl, response.status) };
   return { ok: true, deviceCookie };
@@ -72,16 +74,16 @@ function cookieHeaderOf(deviceCookie: string): string {
 
 async function checkMachineInfo(machineUrl: string, deviceCookie: string, ownBuild: string): Promise<InfoOutcome> {
   const page = await requestPage(machineUrl, MACHINE_INFO_ROUTE, { cookie: cookieHeaderOf(deviceCookie) });
-  if (!page.ok) return { kind: 'failed', problem: page.problem };
+  if (!page.ok) return { kind: 'failed', problem: page.problem, reasonCode: null };
   const { response, pageText } = page;
-  if (response.status === 401) return { kind: 'failed', problem: 'no longer accepts this pairing: it was revoked there or has expired. Remove this machine, run glimmervoid pair there and add it again.' };
-  if (response.status === 403) return { kind: 'failed', problem: forbiddenProblem(response) };
-  if (!response.ok && response.status !== 404) return { kind: 'failed', problem: unexpectedAnswerProblem(machineUrl, response.status) };
+  if (response.status === 401) return { kind: 'failed', reasonCode: 'pairing-lost', problem: 'no longer accepts this pairing: it was revoked there or has expired. Remove this machine, run glimmervoid pair there and add it again.' };
+  if (response.status === 403) return { kind: 'failed', ...forbiddenRefusal(response) };
+  if (!response.ok && response.status !== 404) return { kind: 'failed', problem: unexpectedAnswerProblem(machineUrl, response.status), reasonCode: null };
   const presentedInfo = parseJsonOrNull(pageText);
   const version = MachineVersion.safeParse(presentedInfo);
-  if (!response.ok || !version.success) return { kind: 'version-refused', info: null, problem: missingLinkRefusal(ownBuild) };
+  if (!response.ok || !version.success) return { kind: 'version-refused', info: null, ...missingLinkRefusal(ownBuild) };
   const versionRefusal = versionRefusalOf(version.data, ownBuild);
-  if (versionRefusal !== null) return { kind: 'version-refused', info: MachineInfo.safeParse(presentedInfo).data ?? null, problem: versionRefusal };
+  if (versionRefusal !== null) return { kind: 'version-refused', info: MachineInfo.safeParse(presentedInfo).data ?? null, ...versionRefusal };
   return { kind: 'ready' };
 }
 

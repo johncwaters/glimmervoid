@@ -288,7 +288,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const dictationModel = () => configStore.config.dictationWhisperModel ?? DEFAULT_WHISPER_MODEL;
   const speechInstaller = createSpeechInstaller({ speechDir: glimmervoidStatePath('speech') });
   const speechEngine = createSpeechEngine({ installer: speechInstaller, readModel: dictationModel });
-  const machines = createMachineWiring({ configStore, build: serverBuild, remoteListenerPort, isDeviceTrusted: remoteAuth.isDeviceTrusted, listSessions: () => [...sessions.values(), ...agentSessions.values()], pendingWakesBySession: () => agentApi?.sessionWakes.pendingWakesBySession() ?? [] });
+  const machines = createMachineWiring({ configStore, build: serverBuild, remoteListenerPort, isDeviceTrusted: remoteAuth.isDeviceTrusted, listSessions: () => [...sessions.values(), ...agentSessions.values()], pendingWakesBySession: () => agentApi?.sessionWakes.pendingWakesBySession() ?? [], broadcast: (frame) => broadcastControl?.(frame) });
   const app = createBackendHttpApp({
     ...agentIngressDependencies,
     staticDir,
@@ -1007,6 +1007,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     githubConnection,
     commitSigning,
     hostReady,
+    machines,
     whiteboards,
     reviews,
     verification,
@@ -1018,8 +1019,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   webSockets.attachDataConnection();
   attachTransferConnections({ transferWss, dashboardAddress: boundDashboardAddress, logger: console });
-  const { handleUpgrade } = webSockets;
-  httpServer.on('upgrade', handleUpgrade);
+  httpServer.on('upgrade', webSockets.handleUpgrade);
   updateApply.startAfterListening(httpServer);
   httpServer.once('listening', startPostTurnLeftoverCleanup);
   httpServer.once('listening', updateHomeLockPortOnListen);
@@ -1074,7 +1074,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
           }
           app(request, response);
         });
-        remoteHttpServer.on('upgrade', handleUpgrade);
+        remoteHttpServer.on('upgrade', webSockets.handleUpgrade);
         lifecycleServers.push(remoteHttpServer);
       },
     },

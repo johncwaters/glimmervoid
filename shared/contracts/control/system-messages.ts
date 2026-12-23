@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LinkedMachine, SessionSummary } from '../machines.ts';
 import { UpdateJournal } from '../update-journal.ts';
 import { requestId, sessionId, loose, looseCollection, looseMutatingReply, optionalError, updateStatusShape, ClientErrorReport, ClientLogReport, DASHBOARD_TELEMETRY_EVENTS } from './control-fields.ts';
 
@@ -23,6 +24,9 @@ export const systemServerVariants = [
   loose('pong', { requestId }),
   loose('telemetry-deletion-result', { requestId, ok: z.boolean() }),
   looseCollection('client-trust', { trust: z.enum(['local', 'remote']) }),
+  looseCollection('machines-snapshot', { homeName: z.string(), machines: z.array(z.object({ machine: LinkedMachine, sessions: z.array(SessionSummary) })) }),
+  looseCollection('machine-changed', { homeName: z.string(), machine: LinkedMachine, changed: z.array(SessionSummary), removedIds: z.array(z.string()) }),
+  looseCollection('machine-removed', { id: z.string() }),
   loose('shutting-down'),
   loose('restarting'),
   loose('star-hint'),

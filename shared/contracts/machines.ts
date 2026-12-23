@@ -68,6 +68,7 @@ const LinkedSessionState = SessionState.or(z.literal('UNKNOWN')).catch('UNKNOWN'
 export const SessionSummary = z.object({
   id: z.string().min(1),
   name: z.string(),
+  projectKey: z.string().min(1),
   projectName: z.string(),
   agent: z.string(),
   state: LinkedSessionState,
@@ -88,9 +89,21 @@ export type MachineFeedFrame = z.infer<typeof MachineFeedFrame>;
 const MachineLinkState = z.enum(['connecting', 'connected', 'unreachable', 'waking', 'asleep', 'incompatible']);
 export type MachineLinkState = z.infer<typeof MachineLinkState>;
 
+const MachineReasonCode = z.enum(['pairing-lost', 'not-owner', 'host-not-allowed', 'credentials-unreadable', 'not-understood', 'update-that-machine', 'update-this-machine', 'wake-failed']);
+export type MachineReasonCode = z.infer<typeof MachineReasonCode>;
+const MachineReason = z.object({ code: MachineReasonCode });
+export type MachineReason = z.infer<typeof MachineReason>;
+
+const LinkedMachineState = z.enum(['connected', 'waking', 'asleep', 'reconnecting', 'unreachable', 'needs-update']);
+export type LinkedMachineState = z.infer<typeof LinkedMachineState>;
+
+export const LinkedMachine = z.object({ id: MachineId, name: z.string(), state: LinkedMachineState, reason: MachineReason.nullable() });
+export type LinkedMachine = z.infer<typeof LinkedMachine>;
+
 export const MachineView = z.object({
   entry: MachineEntry,
   state: MachineLinkState,
+  reason: MachineReason.nullable(),
   info: MachineInfo.nullable(),
   sessions: z.array(SessionSummary),
   problem: z.string().nullable(),
