@@ -7,6 +7,18 @@ export const MACHINE_INFO_ROUTE = '/machine-link/info';
 export const MACHINE_FEED_ROUTE = '/machine-link/feed';
 export const LINKED_MACHINES_ROUTE = '/linked-machines';
 export const REMOTE_REFUSAL_HEADER = 'x-glimmervoid-refusal';
+export const MACHINE_FRAME_MAX_BYTES = 1024 * 1024;
+export const MACHINE_FRAME_MAX_FRAGMENTS = 16;
+export const LINKED_MACHINES_MAX = 8;
+export const MACHINE_ROW_LIMITS = { sessions: 200, idChars: 64, nameChars: 64, projectKeyChars: 16, projectNameChars: 255, agentChars: 32, taskTitleChars: 240 } as const;
+const HOST_NAME_MAX_CHARS = 255;
+const BUILD_MAX_CHARS = 64;
+const PRINTABLE_LINE = /^[^\p{Cc}\p{Cs}]*$/u;
+
+function printableLine(maxChars: number) {
+  return z.string().max(maxChars).regex(PRINTABLE_LINE);
+}
+
 export const RemoteRefusal = z.enum(['not-owner', 'host-not-allowed', 'pairing-link-invalid']);
 export type RemoteRefusal = z.infer<typeof RemoteRefusal>;
 
@@ -40,6 +52,7 @@ export const MachineEntry = z.strictObject({
 export type MachineEntry = z.infer<typeof MachineEntry>;
 
 export const MachineEntries = z.array(MachineEntry, { error: 'machines must be a list' })
+  .max(LINKED_MACHINES_MAX, { error: `machines lists at most ${LINKED_MACHINES_MAX} machines` })
   .superRefine((entries, ctx) => {
     for (const field of ['id', 'name'] as const) {
       const seenValues = new Set<string>();
@@ -52,8 +65,8 @@ export const MachineEntries = z.array(MachineEntry, { error: 'machines must be a
 
 export const MachineInfo = z.object({
   protocol: z.number().int(),
-  name: z.string(),
-  build: z.string(),
+  name: printableLine(HOST_NAME_MAX_CHARS),
+  build: printableLine(BUILD_MAX_CHARS),
   liveSessionCount: z.number().int(),
   memoryAvailableMb: z.number().nullable(),
   nextSessionWakeAt: z.number().nullable(),
@@ -65,24 +78,26 @@ export type MachineVersion = z.infer<typeof MachineVersion>;
 
 const LinkedSessionState = SessionState.or(z.literal('UNKNOWN')).catch('UNKNOWN');
 
+export const LinkedSessionId = printableLine(MACHINE_ROW_LIMITS.idChars).min(1);
+
 export const SessionSummary = z.object({
-  id: z.string().min(1),
-  name: z.string(),
-  projectKey: z.string().min(1),
-  projectName: z.string(),
-  agent: z.string(),
+  id: LinkedSessionId,
+  name: printableLine(MACHINE_ROW_LIMITS.nameChars),
+  projectKey: printableLine(MACHINE_ROW_LIMITS.projectKeyChars).min(1),
+  projectName: printableLine(MACHINE_ROW_LIMITS.projectNameChars),
+  agent: printableLine(MACHINE_ROW_LIMITS.agentChars),
   state: LinkedSessionState,
   needsOperator: z.boolean(),
   unseenOutcome: UnseenOutcome.nullable().catch(null),
-  taskTitle: z.string().nullable(),
+  taskTitle: printableLine(MACHINE_ROW_LIMITS.taskTitleChars).nullable(),
   lastWorkedAt: z.number().nullable(),
-  parentSessionId: z.string().nullable(),
+  parentSessionId: LinkedSessionId.nullable(),
 });
 export type SessionSummary = z.infer<typeof SessionSummary>;
 
 export const MachineFeedFrame = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('summary'), info: MachineInfo, sessions: z.array(SessionSummary) }),
-  z.object({ type: z.literal('rows'), info: MachineInfo.optional(), changed: z.array(SessionSummary), removedIds: z.array(z.string()) }),
+  z.object({ type: z.literal('summary'), info: MachineInfo, sessions: z.array(SessionSummary).max(MACHINE_ROW_LIMITS.sessions) }),
+  z.object({ type: z.literal('rows'), info: MachineInfo.optional(), changed: z.array(SessionSummary).max(MACHINE_ROW_LIMITS.sessions), removedIds: z.array(LinkedSessionId).max(MACHINE_ROW_LIMITS.sessions) }),
 ]);
 export type MachineFeedFrame = z.infer<typeof MachineFeedFrame>;
 

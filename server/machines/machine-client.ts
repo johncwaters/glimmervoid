@@ -1,8 +1,7 @@
 import WebSocket from 'ws';
 
-import { MACHINE_FEED_ROUTE, MACHINE_INFO_ROUTE, MachineInfo, MachineVersion, REMOTE_REFUSAL_HEADER, RemoteRefusal } from '../../shared/contracts/machines.ts';
+import { MACHINE_FEED_ROUTE, MACHINE_FRAME_MAX_BYTES, MACHINE_FRAME_MAX_FRAGMENTS, MACHINE_INFO_ROUTE, MachineInfo, MachineVersion, REMOTE_REFUSAL_HEADER, RemoteRefusal } from '../../shared/contracts/machines.ts';
 import type { MachineReasonCode } from '../../shared/contracts/machines.ts';
-import { DEFAULT_HARD_CEILING } from '../core/control-send-core.ts';
 import { COOKIE_NAME, readDeviceCookie } from '../core/cookie.ts';
 import { LAUNCH_PROBE_TIMEOUT_MS } from '../core/open-launch-core.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
@@ -44,7 +43,7 @@ async function requestPage(machineUrl: string, route: string, headers: Record<st
       redirect: 'manual',
       signal: AbortSignal.timeout(LAUNCH_PROBE_TIMEOUT_MS),
     });
-    return { ok: true, response, pageText: await cappedResponseText(response, DEFAULT_HARD_CEILING) };
+    return { ok: true, response, pageText: await cappedResponseText(response, MACHINE_FRAME_MAX_BYTES) };
   } catch {
     return { ok: false, problem: response === null ? unreachableProblem(machineUrl) : unexpectedAnswerProblem(machineUrl, response.status) };
   }
@@ -92,7 +91,8 @@ function openMachineFeed(machineUrl: string, deviceCookie: string): WebSocket {
   feedUrl.protocol = feedUrl.protocol === 'https:' ? 'wss:' : 'ws:';
   return new WebSocket(feedUrl.href, {
     headers: { cookie: cookieHeaderOf(deviceCookie) },
-    maxPayload: DEFAULT_HARD_CEILING,
+    maxPayload: MACHINE_FRAME_MAX_BYTES,
+    maxFragments: MACHINE_FRAME_MAX_FRAGMENTS,
   });
 }
 

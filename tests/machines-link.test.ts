@@ -10,7 +10,7 @@ import type { Server } from 'node:http';
 import type { Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import WebSocket from 'ws';
+import WebSocket, { WebSocketServer } from 'ws';
 
 import { createBackend } from '../server/backend/backend.ts';
 import { parseCommand, OWNED_COMMAND_SPECS } from '../server/core/cli-spec-core.ts';
@@ -18,7 +18,7 @@ import { runMachineCli } from '../server/machines/machine-cli.ts';
 import { createPairingsStore } from '../server/pairings-store.ts';
 import type { ServerMessageOf } from '../shared/contracts/control-messages.ts';
 import { MachineListReply } from '../shared/contracts/machines.ts';
-import type { MachineView } from '../shared/contracts/machines.ts';
+import type { MachineFeedFrame, MachineView, SessionSummary } from '../shared/contracts/machines.ts';
 import { dashboardClient, openRecordingSocket } from './helpers/dashboard-ws.ts';
 import { closeServer, listenOnLoopback, reserveFreePort } from './helpers/http-server.ts';
 import { settleBackendShutdown } from './helpers/lanes.ts';
@@ -334,6 +334,58 @@ test('a machine on another link protocol shows as needing an update with both ve
   await dashboard.waitForHeader('needs-update', 'update-this-machine');
   assert.equal((await runMachine(testContext, home, 'remove', 'newer')).exitCode, 0);
   await dashboard.waitForFrame((frame) => frame.type === 'machine-removed' && frame.id === 'newer', 'the dashboard drops the removed machine');
+});
+
+async function linkFakeMachine(testContext: TestContext, name: string, framesAfterSummary: MachineFeedFrame[], row: SessionSummary): Promise<void> {
+  const { home } = linkedPair();
+  const machineInfo = { protocol: 1, name, build: '1.0.0+fake', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
+  const fakeMachine = http.createServer((request, response) => {
+    const isPairing = request.url?.startsWith('/pair/') ?? false;
+    response.writeHead(isPairing ? 303 : 200, isPairing ? { 'set-cookie': 'glimmervoid_device=device.secret; Path=/', location: '/' } : { 'content-type': 'application/json' }).end(isPairing ? undefined : JSON.stringify(machineInfo));
+  });
+  const feedServer = new WebSocketServer({ server: fakeMachine, path: '/machine-link/feed' });
+  feedServer.on('connection', (feed) => {
+    for (const frame of [{ type: 'summary', info: machineInfo, sessions: [row] }, ...framesAfterSummary]) feed.send(JSON.stringify(frame));
+  });
+  const port = await listenOnLoopback(fakeMachine);
+  testContext.after(async () => {
+    await runMachine(testContext, home, 'remove', name);
+    for (const feed of feedServer.clients) feed.terminate();
+    await closeServer(fakeMachine);
+  });
+  const added = await runMachine(testContext, home, 'add', name, `http://127.0.0.1:${port}`, `http://127.0.0.1:${port}/pair/token`);
+  assert.equal(added.exitCode, 0, added.output);
+}
+
+test('a machine that sends more than an honest one does is refused, and an honest one never sends that much', async (testContext) => {
+  const { home, desktop } = linkedPair();
+  const dashboard = await openDashboard(testContext);
+  const row: SessionSummary = { id: 'kept', name: 'kept', projectKey: 'key', projectName: 'project', agent: 'codex', state: 'IDLE', needsOperator: false, unseenOutcome: null, taskTitle: null, lastWorkedAt: null, parentSessionId: null };
+  const rowsFrame = (changed: SessionSummary[]): MachineFeedFrame => ({ type: 'rows', changed, removedIds: [] });
+  const batchOfRows = (batch: number) => rowsFrame(Array.from({ length: 150 }, (_, index) => ({ ...row, id: `row-${batch}-${index}` })));
+  const framesByMachineName: Record<string, MachineFeedFrame[]> = {
+    'long-title': [rowsFrame([{ ...row, taskTitle: 'x'.repeat(500_000) }])],
+    'huge-frame': [rowsFrame([{ ...row, taskTitle: 'x'.repeat(5_000_000) }])],
+    'many-rows': [batchOfRows(1), batchOfRows(2)],
+  };
+  for (const [name, frames] of Object.entries(framesByMachineName)) {
+    await linkFakeMachine(testContext, name, frames, row);
+    await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.machine.id === name && frame.machine.reason?.code === 'not-understood', `${name} is refused`);
+    const view = (await listMachines(testContext, home)).find((candidate) => candidate.entry.name === name);
+    assert.ok(view?.sessions.some(({ id }) => id === 'kept') && view.sessions.length <= 200, 'the last known rows stay, within the cap');
+  }
+  assert.ok(dashboard.machineFrames().every((frame) => JSON.stringify(frame).length < 100_000), 'no oversized text reached the dashboard');
+
+  const { projects: savedProjects } = JSON.parse(fs.readFileSync(desktop.configPath, 'utf8'));
+  editConfig(desktop, (config) => {
+    config.projects[0].name = 'n'.repeat(300);
+    config.projects.push(...Array.from({ length: 205 }, (_, index) => ({ ...config.projects[0], id: `extra-${index}`, name: `extra-${index}` })));
+  });
+  const full = await waitForMachine(testContext, 'Desk Top', (view) => view.sessions.length === 200, 'the desktop sends as many rows as the feed holds');
+  assert.equal(full.state, 'connected', full.problem ?? '');
+  assert.ok(sessionNames(full).every((name) => name.length <= 64), 'a long name is cut before it is sent');
+  editConfig(desktop, (config) => { config.projects = savedProjects; });
+  await waitForMachine(testContext, 'Desk Top', (view) => view.state === 'connected' && view.sessions.length === savedProjects.length, 'the whole list is back once it fits');
 });
 
 test('a hand edit of a machine entry applies without a restart', async (testContext) => {

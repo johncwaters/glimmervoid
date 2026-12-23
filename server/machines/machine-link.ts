@@ -7,7 +7,7 @@ import type { MachineEntry, MachineReasonCode, MachineView } from '../../shared/
 import { unrefTimer } from '../../shared/timer-deps.ts';
 import { parseJsonRecord } from '../core/json-core.ts';
 import { LAUNCH_PROBE_TIMEOUT_MS } from '../core/open-launch-core.ts';
-import { INITIAL_MACHINE_LINK_STATUS, nextMachineLinkStatus } from './core/machine-link-core.ts';
+import { INITIAL_MACHINE_LINK_STATUS, isOverSessionLimit, nextMachineLinkStatus } from './core/machine-link-core.ts';
 import type { MachineLinkEvent } from './core/machine-link-core.ts';
 import { checkMachineInfo, openMachineFeed } from './machine-client.ts';
 import type { StoredCredential } from './machine-credentials.ts';
@@ -60,13 +60,15 @@ async function tryToLink({ url, readCredential, ownBuild }: { url: string; readC
   return { kind: 'linked', deviceCookie: credential.deviceCookie };
 }
 
-function readFeed(feed: WebSocket, { onFrame, onClosed }: { onFrame: (frame: MachineFeedFrame) => void; onClosed: (problem: string, reasonCode: MachineReasonCode | null) => void }): void {
+const REFUSED_FRAME_ERROR_PREFIX = 'WS_ERR_';
+
+function readFeed(feed: WebSocket, { canApply, onFrame, onClosed }: { canApply: (frame: MachineFeedFrame) => boolean; onFrame: (frame: MachineFeedFrame) => void; onClosed: (problem: string, reasonCode: MachineReasonCode | null) => void }): void {
   let isUnreadable = false;
   const firstFrameDeadline = setTimeout(() => feed.terminate(), LAUNCH_PROBE_TIMEOUT_MS);
   feed.on('message', (frameBytes) => {
     const read = readFeedFrame(String(frameBytes));
     if (read.kind === 'unknown-type') return;
-    if (read.kind === 'unreadable') {
+    if (read.kind === 'unreadable' || !canApply(read.frame)) {
       isUnreadable = true;
       feed.terminate();
       return;
@@ -74,7 +76,10 @@ function readFeed(feed: WebSocket, { onFrame, onClosed }: { onFrame: (frame: Mac
     if (read.frame.type === 'summary') clearTimeout(firstFrameDeadline);
     onFrame(read.frame);
   });
-  feed.on('error', () => feed.terminate());
+  feed.on('error', ({ code }) => {
+    isUnreadable ||= code?.startsWith(REFUSED_FRAME_ERROR_PREFIX) ?? false;
+    feed.terminate();
+  });
   feed.once('close', () => {
     clearTimeout(firstFrameDeadline);
     if (isUnreadable) {
@@ -115,13 +120,14 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
     feed = openedFeed;
     trackFeed(openedFeed);
     readFeed(openedFeed, {
+      canApply: (frame) => !isOverSessionLimit(nextMachineLinkStatus(status, { type: 'frame-received', frame })),
       onFrame: (frame) => {
         if (isStopped) return;
-        if (frame.type === 'summary') failedAttempts = 0;
         apply({ type: 'frame-received', frame });
       },
       onClosed: (problem, reasonCode) => {
         feed = null;
+        if (reasonCode === null && status.state === 'connected') failedAttempts = 0;
         retryAfter({ type: 'feed-closed', problem, reasonCode });
       },
     });
@@ -131,10 +137,7 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
     apply({ type: 'attempt-started' });
     const attempt = await tryToLink({ url: entry.url, readCredential, ownBuild });
     if (isStopped) return;
-    if (attempt.kind === 'refused') {
-      retryAfter(attempt.event);
-      return;
-    }
+    if (attempt.kind === 'refused') return retryAfter(attempt.event);
     if (attempt.kind === 'not-paired') return apply(attempt.event);
     followFeed(openMachineFeed(entry.url, attempt.deviceCookie));
   }

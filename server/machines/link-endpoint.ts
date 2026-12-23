@@ -6,12 +6,13 @@ import { WebSocket, WebSocketServer } from 'ws';
 
 import type { Session } from '../../session/sessions.ts';
 import { MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
-import type { MachineFeedFrame, MachineInfo, SessionSummary } from '../../shared/contracts/machines.ts';
+import type { MachineFeedFrame, MachineInfo } from '../../shared/contracts/machines.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { decideControlSend } from '../core/control-send-core.ts';
 import { readMemoryHeadroom } from '../memory-probe.ts';
 import { createHeartbeat } from '../ws-heartbeat.ts';
-import { createSentRows, summaryOfSession } from './core/session-summary-core.ts';
+import { createFeedFrames, listingOf } from './core/session-summary-core.ts';
+import type { SessionListing } from './core/session-summary-core.ts';
 
 const BYTES_PER_MB = 1024 * 1024;
 
@@ -28,7 +29,7 @@ interface MachineLinkEndpointOptions {
 type MachineFacts = Pick<MachineInfo, 'liveSessionCount' | 'nextSessionWakeAt'>;
 
 interface FeedBroadcastOptions {
-  listSummaries: () => SessionSummary[];
+  listSummaries: () => SessionListing;
   machineFacts: () => MachineFacts;
   readMachineInfo: () => Promise<MachineInfo>;
   savedConfigSettled: () => Promise<unknown>;
@@ -46,7 +47,7 @@ function sendFrame(feed: WebSocket, frame: MachineFeedFrame): void {
 
 function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted }: FeedBroadcastOptions) {
   const deviceIdByFeed = new Map<WebSocket, string>();
-  const sentRows = createSentRows();
+  const feedFrames = createFeedFrames();
   let sentMachineFacts = '';
   let isFlushScheduled = false;
 
@@ -61,20 +62,21 @@ function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, sav
     closeUntrustedFeeds();
     const changedInfo = JSON.stringify(machineFacts()) === sentMachineFacts ? undefined : await readMachineInfo();
     sentMachineFacts = JSON.stringify(machineFacts());
-    const { changed, removedIds } = sentRows.takeChanged(listSummaries());
-    if (changedInfo === undefined && changed.length === 0 && removedIds.length === 0) return;
-    for (const feed of deviceIdByFeed.keys()) sendFrame(feed, { type: 'rows', info: changedInfo, changed, removedIds });
-    if (changed.length > 0) await resendOnceWorkTimesAreSaved(changed);
+    const frame = feedFrames.nextFrame(changedInfo, listSummaries());
+    if (frame === null) return;
+    for (const feed of deviceIdByFeed.keys()) sendFrame(feed, frame);
+    const sentSummaries = frame.type === 'rows' ? frame.changed : frame.sessions;
+    if (sentSummaries.length > 0) await resendOnceWorkTimesAreSaved(sentSummaries);
   }
 
-  async function resendOnceWorkTimesAreSaved(sentSummaries: readonly SessionSummary[]): Promise<void> {
+  async function resendOnceWorkTimesAreSaved(sentSummaries: SessionListing['sessions']): Promise<void> {
     await savedConfigSettled();
     setImmediate(() => { for (const { id } of sentSummaries) noteSessionChanged(id); });
   }
 
   function noteSessionChanged(sessionId: string): void {
     if (deviceIdByFeed.size === 0) return;
-    sentRows.noteChanged(sessionId);
+    feedFrames.noteChanged(sessionId);
     if (isFlushScheduled) return;
     isFlushScheduled = true;
     setImmediate(() => { flushRows().catch((error: unknown) => console.warn(`[machines] the session feed failed: ${errorMessage(error)}`)); });
@@ -88,9 +90,8 @@ function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, sav
       feed.terminate();
       return;
     }
-    sentRows.forgetSent();
     sentMachineFacts = '';
-    sendFrame(feed, { type: 'summary', info: machineInfo, sessions: listSummaries() });
+    sendFrame(feed, feedFrames.firstFrame(machineInfo, listSummaries()));
     deviceIdByFeed.set(feed, deviceId);
   }
 
@@ -112,7 +113,7 @@ function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, savedConfigSe
   }
 
   const broadcast = createFeedBroadcast({
-    listSummaries: () => listSessions().map((session) => summaryOfSession(session, lastWorkedAtOf(session.id))),
+    listSummaries: () => listingOf(listSessions(), lastWorkedAtOf),
     machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted,
   });
 

@@ -1,4 +1,4 @@
-import { MACHINE_LINK_PROTOCOL_VERSION } from '../../../shared/contracts/machines.ts';
+import { MACHINE_LINK_PROTOCOL_VERSION, MACHINE_ROW_LIMITS } from '../../../shared/contracts/machines.ts';
 import type { LinkedMachineState, MachineFeedFrame, MachineInfo, MachineLinkState, MachineReason, MachineReasonCode, MachineVersion, SessionSummary } from '../../../shared/contracts/machines.ts';
 import { TASK_TITLE_CONTROL_CHARACTERS } from '../../../shared/contracts/session.ts';
 
@@ -57,6 +57,10 @@ function statusAfterFrame(status: MachineLinkStatus, frame: MachineFeedFrame): M
   return { ...status, info: frame.info ?? status.info, sessions: sessionsAfterRows(status.sessions, frame.changed, frame.removedIds) };
 }
 
+function isOverSessionLimit({ sessions }: MachineLinkStatus): boolean {
+  return sessions.length > MACHINE_ROW_LIMITS.sessions;
+}
+
 function nextMachineLinkStatus(status: MachineLinkStatus, event: MachineLinkEvent): MachineLinkStatus {
   switch (event.type) {
     case 'frame-received': return statusAfterFrame(status, event.frame);
@@ -90,5 +94,5 @@ function withoutControlCharacters(text: string): string {
   return text.replace(CONTROL_CHARACTERS, ' ');
 }
 
-export { INITIAL_MACHINE_LINK_STATUS, linkedMachineStateOf, machineIdFromName, missingLinkRefusal, nextMachineLinkStatus, versionRefusalOf, withoutControlCharacters };
+export { INITIAL_MACHINE_LINK_STATUS, isOverSessionLimit, linkedMachineStateOf, machineIdFromName, missingLinkRefusal, nextMachineLinkStatus, versionRefusalOf, withoutControlCharacters };
 export type { MachineLinkEvent, MachineRefusal };

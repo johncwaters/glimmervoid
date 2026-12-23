@@ -1,4 +1,4 @@
-import { MachineEntry } from '../../shared/contracts/machines.ts';
+import { LINKED_MACHINES_MAX, MachineEntry } from '../../shared/contracts/machines.ts';
 import type { MachineAddRequest, MachineView } from '../../shared/contracts/machines.ts';
 import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
 import { ABORT_CONFIG_SAVE } from '../config-store.ts';
@@ -97,6 +97,7 @@ function createMachineChanges({ configStore, credentials, links }: { configStore
     if (!requested.ok) return requested;
     const { entry, pairingToken } = requested;
     if (isNameTaken(entries(), entry)) return { ok: false, error: `A machine named ${entry.name} is already linked. Remove it first or pick another name.` };
+    if (entries().length >= LINKED_MACHINES_MAX) return { ok: false, error: `${LINKED_MACHINES_MAX} machines are already linked, the most one Glimmervoid holds. Remove one first.` };
     const stored = await credentials.read(entry.id);
     if (!stored.ok) return { ok: false, error: `${entry.name} ${stored.problem}` };
     const redeemed = await redeemPairing(entry.url, pairingToken);
