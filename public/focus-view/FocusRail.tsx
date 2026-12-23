@@ -37,7 +37,6 @@ interface FocusRailRowEvents {
   onRowMounted: (sessionId: string, row: HTMLButtonElement) => void;
   onItemMounted: (sessionId: string, item: HTMLElement) => void;
   onPressRemote: (rowId: string) => void;
-  onOpenWhole: (machineId: string) => void;
 }
 
 export interface RailParts {
@@ -165,7 +164,7 @@ function FocusRail(props: FocusRailProps): JSX.Element {
             </>
           )}
         </For>
-        <Show when={props.machines}>{(group) => <MachinesGroup group={group()} listClass="focus-rail-list" canFold onOpenWhole={props.rows.onOpenWhole} />}</Show>
+        <Show when={props.machines}>{(group) => <MachinesGroup group={group()} listClass="focus-rail-list" canFold />}</Show>
       </nav>
       {props.parts.gestures}
       <div class="rail-foot">

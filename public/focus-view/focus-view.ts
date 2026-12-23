@@ -277,7 +277,6 @@ export function mountFocusView({ railHost, center, resizer, railParts, showFocus
       onRemove: removeRailRow,
       onUndoRemove: undoRailRowRemoval,
       onPressRemote: (rowId) => onPillPick(rowId),
-      onOpenWhole: (machineId) => centerRemoteView({ machineId, view: { kind: 'whole-dashboard' } }),
       onRowMounted: (sessionId, row) => { pillById.set(sessionId, row); },
       onItemMounted: (sessionId, item) => { pillItemById.set(sessionId, item); },
     },

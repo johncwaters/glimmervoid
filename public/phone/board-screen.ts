@@ -96,7 +96,6 @@ export function createBoardScreen({ onSelectSession, onSelectRemote, shownSessio
       onRowMounted: (sessionId, row) => { boardRowById.set(sessionId, { ...boardRowById.get(sessionId), row }); },
       onItemMounted: (sessionId, item) => { boardRowById.set(sessionId, { ...boardRowById.get(sessionId), item }); },
       onPressRemote: selectSession,
-      onOpenWhole: (machineId) => onSelectRemote({ machineId, view: { kind: 'whole-dashboard' } }),
     },
   });
 

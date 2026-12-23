@@ -69,8 +69,8 @@ function openWithDialogs(openDialog: (dialogs: DialogsModule) => void) {
   });
 }
 
-export function openAddSessionDialog({ isMachineListOpen = false }: { isMachineListOpen?: boolean } = {}) {
-  openWithDialogs((dialogs) => dialogs.createAddSessionDialog({ isMachineListOpen }));
+export function openAddSessionDialog(options: { machineId?: string; isMachineListOpen?: boolean } = {}) {
+  openWithDialogs((dialogs) => dialogs.createAddSessionDialog(options));
 }
 
 let revealSessionInView: (id: string) => void = selectSession;

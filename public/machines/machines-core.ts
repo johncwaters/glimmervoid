@@ -15,8 +15,6 @@ export interface MachineLineModel extends MachineMarkModel {
   id: string;
   reasonText: string | null;
   partialText: string | null;
-  canOpenWhole: boolean;
-  isViewed: boolean;
 }
 
 export interface MachinesGroupModel {
@@ -90,14 +88,12 @@ export function reasonTextOf({ reason }: LinkedMachine): string | null {
   return reason === null ? null : REASON_TEXT[reason.code];
 }
 
-function lineOf(machine: LinkedMachine, viewedMachineId: string | null): MachineLineModel {
+function lineOf(machine: LinkedMachine): MachineLineModel {
   return {
     ...markOf(machine),
     id: machine.id,
     reasonText: reasonTextOf(machine),
     partialText: machine.isPartial ? PARTIAL_TEXT : null,
-    canOpenWhole: machine.state === 'connected',
-    isViewed: machine.id === viewedMachineId,
   };
 }
 
@@ -180,9 +176,9 @@ export function remoteRowViewOf({ id, session, mark }: RemoteRosterRow, isOwned:
   return { variant: 'remote', key: id, session, mark, isOwned, isViewed };
 }
 
-export function machinesGroupOf(linked: readonly LinkedMachineSessions[], foldedKeys: ReadonlySet<string>, viewedMachineId: string | null): MachinesGroupModel | null {
+export function machinesGroupOf(linked: readonly LinkedMachineSessions[], foldedKeys: ReadonlySet<string>): MachinesGroupModel | null {
   if (linked.length === 0) return null;
-  const lines = inNameOrder(linked).map(({ machine }) => lineOf(machine, viewedMachineId));
+  const lines = inNameOrder(linked).map(({ machine }) => lineOf(machine));
   return {
     header: { key: MACHINES_GROUP_KEY, label: 'Machines', projectPath: null, remoteStart: null, sessionCount: lines.length, isFolded: foldedKeys.has(MACHINES_GROUP_KEY), hasWaitingSession: lines.some(({ reasonText }) => reasonText !== null) },
     lines,

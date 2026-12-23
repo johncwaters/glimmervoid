@@ -1,3 +1,4 @@
+import { isEmbedded } from '../embed/embed-frame.ts';
 import { onThemeShown } from '../theme.ts';
 import { viewSizeFor } from './quiet-void-core.ts';
 import type { QuietVoidMessage, ThemeTokens } from './quiet-void-core.ts';
@@ -9,6 +10,7 @@ function readThemeTokens(): ThemeTokens {
 }
 
 export function startQuietVoidPainter(host: HTMLElement, canvas: HTMLCanvasElement): () => void {
+  if (isEmbedded()) return () => {};
   const worker = new Worker(new URL('./quiet-void-worker.ts', import.meta.url), { type: 'module', name: 'quiet-void' });
   const post = (message: QuietVoidMessage, transfer: Transferable[] = []) => worker.postMessage(message, transfer);
   let hasStarted = false;

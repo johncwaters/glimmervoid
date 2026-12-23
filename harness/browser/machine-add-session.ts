@@ -4,8 +4,9 @@ import { pollFor } from './review-changes.ts';
 
 const DIALOG_TIMEOUT_MS = 20_000;
 const SETTLE_MS = 2_500;
-const LATE_START_MS = 1_500;
-const SHOWN_FRAME = 'iframe.remote-view-frame[data-shown]';
+const SHOWN_FRAME = 'iframe.remote-view-frame[data-shown="page"]';
+const PICKER_FRAME = 'iframe.remote-view-frame[data-shown="picker"]';
+const BOX_TOLERANCE_PX = 1;
 const PROJECT_NAME = 'shop';
 const EARLIER_SESSION_NAME = 'laptop shop';
 
@@ -46,11 +47,11 @@ function machineWordOf(dialog: Locator): Locator {
 }
 
 async function remotePickerOf({ page, machineName }: AddSessionScene): Promise<Locator> {
-  const dialog = page.frameLocator(SHOWN_FRAME).locator('.add-session-dialog');
+  const dialog = page.frameLocator(PICKER_FRAME).locator('.add-session-dialog');
   await dialog.getByRole('option').first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
   assert.match((await dialog.locator('.add-session-sentence').textContent()) ?? '', new RegExp(`^On ${machineName}, start `), 'the picker of the other machine leads with its name');
   assert.equal(await page.locator('.add-session-dialog').count(), 0, 'the hand-over closes the home picker');
-  assert.equal(await page.frameLocator(SHOWN_FRAME).locator(':is(.focus-rail-host, .app-main, .phone-shell):visible').count(), 0, 'nothing of the other dashboard shows behind its picker');
+  assert.equal(await page.frameLocator(PICKER_FRAME).locator(':is(.focus-rail-host, .app-main, .phone-shell):visible').count(), 0, 'nothing of the other dashboard shows behind its picker');
   assert.equal(await page.locator('iframe.remote-view-frame').count(), 1, 'the picker shows in the one frame of its machine');
   return dialog;
 }
@@ -60,11 +61,52 @@ async function handOver(scene: AddSessionScene): Promise<Locator> {
   assert.match((await dialog.locator('.add-session-sentence').textContent()) ?? '', /^On this machine, start /, 'this machine is the default');
   await machineWordOf(dialog).click();
   await dialog.getByRole('option', { name: scene.machineName }).click();
-  return remotePickerOf(scene);
+  const remoteDialog = await remotePickerOf(scene);
+  await pageBehindIsKept(scene);
+  return remoteDialog;
+}
+
+async function pageBehindIsKept({ page, isPhone }: AddSessionScene): Promise<void> {
+  const box = await page.locator(PICKER_FRAME).boundingBox();
+  const viewport = page.viewportSize();
+  assert.ok(box && viewport, 'the picker of the other machine has a box');
+  assert.ok(box.height < viewport.height && (isPhone || box.width < viewport.width), 'another machine never covers the whole page');
+  assert.ok(await page.locator(isPhone ? '.phone-screen[data-screen="board"]' : '.focus-rail-host').isVisible(), 'the page behind the picker stays');
+  assert.equal(await page.locator('.remote-view[data-picking] > .remote-view-scrim').isVisible(), true, 'the home page dims itself behind the picker');
+}
+
+async function verifySameRectangle(scene: AddSessionScene): Promise<void> {
+  const { page, machineName } = scene;
+  const dialog = await openHomePicker(page);
+  await machineWordOf(dialog).click();
+  const boxes = await dialog.evaluateHandle((element) => {
+    const seen: { homeBox: DOMRect } = { homeBox: element.getBoundingClientRect() };
+    const watcher = new ResizeObserver(() => { if (element.isConnected) seen.homeBox = element.getBoundingClientRect(); });
+    watcher.observe(element);
+    return seen;
+  });
+  await dialog.getByRole('option', { name: machineName }).click();
+  await remotePickerOf(scene);
+  const homeBox = await boxes.evaluate(({ homeBox: { x, y, width, height } }) => ({ x, y, width, height }));
+  const remoteBox = await page.locator(PICKER_FRAME).boundingBox();
+  assert.ok(remoteBox, 'the picker of the other machine has a box');
+  for (const side of ['x', 'y', 'width', 'height'] as const) assert.ok(Math.abs(homeBox[side] - remoteBox[side]) <= BOX_TOLERANCE_PX, `the ${side} of the picker does not jump: ${homeBox[side]} then ${remoteBox[side]}`);
+  await page.keyboard.press('Escape');
+  await homeViewIsBack(scene);
+}
+
+async function verifyCancelReturnsToRemoteSession(scene: AddSessionScene): Promise<void> {
+  const { page, isPhone } = scene;
+  if (isPhone) return;
+  await page.locator('.focus-rail-list .remote-session button').first().click();
+  await page.frameLocator(SHOWN_FRAME).locator('body[data-embed-view="session"]').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await (await handOver(scene)).getByRole('button', { name: 'Cancel' }).click();
+  await page.frameLocator(SHOWN_FRAME).locator('body[data-embed-view="session"] .session-card[data-link="live"]:visible').first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await lookAway(scene);
 }
 
 async function homeViewIsBack({ page, isPhone }: AddSessionScene): Promise<void> {
-  await page.locator('.remote-view:not([data-shown])').waitFor({ state: 'attached', timeout: DIALOG_TIMEOUT_MS });
+  await page.locator('.remote-view:not([data-shown], [data-picking])').waitFor({ state: 'attached', timeout: DIALOG_TIMEOUT_MS });
   await page.locator(isPhone ? '.phone-screen[data-screen="board"]' : '.focus-center .session-card').first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
 }
 
@@ -81,7 +123,7 @@ async function oneMoreSessionIsShown(scene: AddSessionScene, previousCount: numb
 
 async function lookAway({ page, isPhone }: AddSessionScene): Promise<void> {
   if (isPhone) {
-    await page.locator('.phone-screen[data-screen="terminal"] [data-action="back-to-board"]').first().click();
+    await page.locator('#phone-key-board').click();
     return;
   }
   await page.locator('.focus-rail-list .session-row[data-id]:not(.remote-session *)').first().click();
@@ -139,13 +181,17 @@ async function verifyStart(scene: AddSessionScene): Promise<void> {
   await lookAway(scene);
 }
 
-async function verifyStartWhileAway(scene: AddSessionScene): Promise<void> {
+async function verifyStartWhileAway(scene: AddSessionScene, power: MachinePower): Promise<void> {
   const previousCount = await remoteRowCount(scene.page);
-  const dialog = await handOver(scene);
-  await pickProject(dialog);
-  await dialog.getByRole('button', { name: 'Start session' }).evaluate((button: HTMLButtonElement, delayMs) => { setTimeout(() => button.click(), delayMs); }, LATE_START_MS);
-  await lookAway(scene);
-  assert.equal(await scene.page.locator(`${SHOWN_FRAME}:visible`).count(), 0, 'the operator looked away before the start');
+  power.pause();
+  try {
+    await groupAddButton(scene.page).click();
+    await scene.page.frameLocator(SHOWN_FRAME).getByText(`Starting a session in ${PROJECT_NAME}`).waitFor({ timeout: DIALOG_TIMEOUT_MS });
+    await lookAway(scene);
+    assert.equal(await scene.page.locator(`${SHOWN_FRAME}:visible`).count(), 0, 'the operator looked away before the start');
+  } finally {
+    power.resume();
+  }
   await oneMoreSessionIsShown(scene, previousCount);
   await scene.page.locator(SHOWN_FRAME).waitFor({ timeout: DIALOG_TIMEOUT_MS });
   assert.notEqual(await scene.page.evaluate(() => document.activeElement?.tagName), 'IFRAME', 'a start that arrives while the operator is elsewhere never takes the keyboard');
@@ -155,6 +201,24 @@ async function verifyStartWhileAway(scene: AddSessionScene): Promise<void> {
     assert.equal(await scene.page.evaluate(() => document.activeElement?.tagName), 'IFRAME', 'a click gives that session the keyboard');
   }
   await lookAway(scene);
+}
+
+async function verifyReloadWhileAway(scene: AddSessionScene, power: MachinePower): Promise<void> {
+  const { page } = scene;
+  const previousCount = await remoteRowCount(page);
+  power.pause();
+  try {
+    await groupAddButton(page).click();
+    await page.frameLocator(SHOWN_FRAME).getByText(`Starting a session in ${PROJECT_NAME}`).waitFor({ timeout: DIALOG_TIMEOUT_MS });
+    await lookAway(scene);
+    await page.frameLocator('.remote-view-frame').locator('body').evaluate(() => { setTimeout(() => location.reload(), 0); });
+  } finally {
+    power.resume();
+  }
+  await pollFor('the start sent before the reload is listed', DIALOG_TIMEOUT_MS, async () => ((await remoteRowCount(page)) === previousCount + 1 ? true : null));
+  await page.waitForTimeout(SETTLE_MS);
+  await homeViewIsBack(scene);
+  assert.equal(await page.locator('.add-session-dialog').count(), 0, 'a frame that reloads off screen never opens Add Session');
 }
 
 async function verifyStartBeforeFrameIsReady(scene: AddSessionScene): Promise<void> {
@@ -193,7 +257,7 @@ async function verifyGroupButton(scene: AddSessionScene, power: MachinePower): P
   await pollFor('the start sent before the reload is listed', DIALOG_TIMEOUT_MS, async () => ((await remoteRowCount(page)) === firstCount + 2 ? true : null));
   await page.waitForTimeout(SETTLE_MS);
   assert.equal(await remoteRowCount(page), firstCount + 2, 'a frame reload never starts a second session');
-  await page.frameLocator(SHOWN_FRAME).getByRole('button', { name: 'Cancel' }).click();
+  await page.frameLocator(PICKER_FRAME).getByRole('button', { name: 'Cancel' }).click();
   await homeViewIsBack(scene);
 }
 
@@ -216,9 +280,13 @@ async function verifyMachineAway(scene: AddSessionScene, power: MachinePower): P
 }
 
 export async function verifyAddSessionOnMachine(scene: AddSessionScene, power: MachinePower): Promise<void> {
+  await lookAway(scene);
+  await verifySameRectangle(scene);
   await verifyCancelAndWord(scene);
+  await verifyCancelReturnsToRemoteSession(scene);
   await verifyStart(scene);
-  await verifyStartWhileAway(scene);
+  await verifyStartWhileAway(scene, power);
+  await verifyReloadWhileAway(scene, power);
   await verifyStartBeforeFrameIsReady(scene);
   await verifyGroupButton(scene, power);
   await verifyMachineAway(scene, power);

@@ -32,7 +32,7 @@ export function createMachinesGroupView(foldedKeys: ReadonlySet<string> = new Se
   return {
     read: group.read,
     hasMachines: () => group.peek() !== null,
-    refresh: () => { group.update(machinesGroupOf(linkedMachines(), foldedKeys, shownWholeMachineId())); },
+    refresh: () => { group.update(machinesGroupOf(linkedMachines(), foldedKeys)); },
   };
 }
 
@@ -61,9 +61,4 @@ export function shownRemoteRowId(): string | null {
 export function shownRemoteMark(): MachineMarkModel | null {
   const machine = linkedMachines().find((linked) => linked.machine.id === shownRemoteView()?.machineId)?.machine;
   return machine ? markOf(machine) : null;
-}
-
-function shownWholeMachineId(): string | null {
-  const shown = shownRemoteView();
-  return shown?.view.kind === 'whole-dashboard' ? shown.machineId : null;
 }

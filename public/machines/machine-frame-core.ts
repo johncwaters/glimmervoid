@@ -7,6 +7,8 @@ export interface RemoteView {
   view: FrameView;
 }
 
+export type PhoneFrameScreen = Extract<FrameView, { kind: 'session' }>['phoneScreen'];
+
 export type FramePhase = { kind: 'opening' } | { kind: 'ready' } | { kind: 'failed'; reasonText: string };
 
 export interface RemoteNotice {
@@ -27,8 +29,8 @@ export function namedView(view: FrameView, machineName: string | undefined): Fra
   return { ...view, machineName };
 }
 
-export function viewToSendAgain(view: FrameView): FrameView {
-  return view.kind === 'add-session' ? { kind: 'add-session' } : view;
+export function onPhoneScreen(view: FrameView, phoneScreen: PhoneFrameScreen): FrameView {
+  return view.kind === 'session' ? { ...view, phoneScreen } : view;
 }
 
 export function remoteNoticeOf(machine: LinkedMachine | null, phase: FramePhase): RemoteNotice | null {
@@ -41,6 +43,6 @@ export function remoteNoticeOf(machine: LinkedMachine | null, phase: FramePhase)
     };
   }
   if (phase.kind === 'failed') return { title: `${machine.name} did not open`, text: phase.reasonText, canTryAgain: true };
-  if (phase.kind === 'opening') return { title: `Opening ${machine.name}`, text: 'Loading its dashboard.', canTryAgain: false };
+  if (phase.kind === 'opening') return { title: `Opening ${machine.name}`, text: 'Connecting to it.', canTryAgain: false };
   return null;
 }

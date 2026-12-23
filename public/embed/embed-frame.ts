@@ -1,7 +1,7 @@
 import { parseFromFrame } from '#shared/contracts/machine-frame.ts';
 import type { FrameView, FromFrame } from '#shared/contracts/machine-frame.ts';
 
-let shownViewKind: FrameView['kind'] = 'whole-dashboard';
+let shownViewKind: FrameView['kind'] | null = null;
 let hasHomeSpoken = false;
 
 export function isEmbedded(): boolean {
@@ -31,5 +31,5 @@ export function setShownViewKind(kind: FrameView['kind']): void {
 }
 
 export function isShowingOneSession(): boolean {
-  return shownViewKind !== 'whole-dashboard';
+  return shownViewKind !== null;
 }

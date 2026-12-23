@@ -333,15 +333,18 @@ html[data-layout="phone"] .add-session-actions .action-status-text,
   flex-direction: column;
 }
 
-body[data-embed-view]:not([data-embed-view="whole-dashboard"])[data-active-view="focus"] :is(.focus-rail-host, .focus-rail-resizer),
-body[data-embed-view]:not([data-embed-view="whole-dashboard"]) :is(.phone-keys, .phone-screen[data-screen="board"], .phone-screen[data-screen="terminal"] [data-action="back-to-board"]) {
+body[data-embed-view] :is(.focus-rail-host, .focus-rail-resizer, .phone-keys, .phone-screen[data-screen="board"], .phone-screen[data-screen="terminal"] [data-action="back-to-board"]) {
   display: none;
 }
 
-body:is([data-embed-view="waiting"], [data-embed-view="add-session"]) :is(.app-main, .phone-shell, .focus-rail-host, .focus-rail-resizer) {
+body[data-embed-view="waiting"] :is(.app-main, .phone-shell) {
   visibility: hidden;
 }
 
-body[data-embed-view]:not([data-embed-view="whole-dashboard"]) .notice-stack > :not(#header-error-notice, :has(#header-error-notice)) {
+html > body[data-embed-view="add-session"] :is(.app-shell > .app-body, .phone-shell) {
+  display: none;
+}
+
+body[data-embed-view] .notice-stack > :not(#header-error-notice, :has(#header-error-notice)) {
   display: none;
 }

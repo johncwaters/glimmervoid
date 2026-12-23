@@ -10,8 +10,6 @@
 .machine-line { padding: 6px 8px; }
 .machine-line-head { display: flex; align-items: center; gap: 8px; }
 .machine-line-head > [role="status"] { flex: 1 1 auto; min-width: 0; }
-.machine-line-head > button { flex: none; }
-.machine-line[data-viewed] { background: var(--accent-bg); }
 .machine-line .machine-mark-name { color: var(--text-head); }
 .machine-line-note { margin: 4px 0 0 16px; font-size: var(--type-meta); color: var(--text-muted); overflow-wrap: anywhere; }
 
@@ -24,10 +22,22 @@
 
 html[data-layout="phone"] .machine-line { min-height: 44px; }
 
-.remote-view { position: absolute; inset: 0; visibility: hidden; background: var(--bg-surface); }
-.remote-view[data-shown] { visibility: visible; }
-.remote-view-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; visibility: hidden; }
-.remote-view[data-shown] .remote-view-frame[data-shown] { visibility: visible; }
+.remote-view { position: fixed; inset: 0; visibility: hidden; pointer-events: none; outline: none; }
+.phone-shell > .remote-view { position: absolute; }
+.remote-view[data-picking] { z-index: 200; pointer-events: auto; }
+.remote-view-frames { display: contents; }
+:is(.remote-view-page, .remote-view-frame) { position: absolute; left: var(--page-left, 0); top: var(--page-top, 0); width: var(--page-width, 100%); height: var(--page-height, 100%); }
+.remote-view-page { background: var(--bg-surface); }
+.remote-view[data-shown] .remote-view-page { visibility: visible; pointer-events: auto; }
+.remote-view-frame { box-sizing: border-box; border: 0; outline: none; visibility: hidden; }
+.remote-view-frame[data-shown] { visibility: visible; pointer-events: auto; }
+html[data-layout="phone"] .remote-view-frame[data-shown="page"] { padding-top: env(safe-area-inset-top); background: var(--bg-header); }
+.remote-view-scrim { position: absolute; inset: 0; background: var(--scrim); }
+.remote-view[data-picking] > .remote-view-scrim { visibility: visible; }
+.remote-view-frame[data-shown="picker"] { z-index: 1; inset: 0; margin: auto; width: var(--picker-width); height: var(--picker-height); max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); border: 1px solid var(--border-hover); border-radius: var(--radius-lg); background: var(--bg-card); }
+html[data-layout="phone"] .remote-view-frame[data-shown="picker"] { margin: auto 0 0; width: 100%; max-width: 100%; max-height: 92dvh; border-bottom: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding-bottom: env(safe-area-inset-bottom); }
+.phone-shell:has(> .remote-view[data-shown] .remote-view-frame[data-shown="page"]) .phone-screen[data-screen="terminal"] .phone-terminal-bar { display: none; }
+.phone-shell:has(> .remote-view[data-shown]) .phone-screen[data-screen="display"] { visibility: hidden; }
 .remote-view-notice { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; }
 .phone-remote-slot { position: relative; flex: 1 1 auto; min-height: 0; }
 .phone-remote-slot[hidden] { display: none; }

@@ -12,7 +12,6 @@ type DotAttention = string | boolean;
 
 type PhoneShellView = {
   screenId: string | null;
-  isWholeDashboardOpen: boolean;
   attentionById: Readonly<Record<string, DotAttention>>;
   unavailableIds: readonly string[];
   chosenKeys: readonly PhoneKey[];
@@ -84,7 +83,7 @@ function PhoneShell(props: PhoneShellProps & { slots: Partial<PhoneShellSlots> &
           {(panel) => <PhoneScreenSection screen={{ id: panel.id, label: panel.label, content: 'panel' }} />}
         </For>
       </div>
-      <div class="phone-keys" data-yields-to-frame={view().isWholeDashboardOpen ? '' : undefined}>
+      <div class="phone-keys">
         <CassetteKeys label="Screens" idPrefix="phone-key" keys={keys()} latchedId={latchedKeyId()} onPress={(screenId) => props.onShowScreen(screenId)} />
       </div>
     </>

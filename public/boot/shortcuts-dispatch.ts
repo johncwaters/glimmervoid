@@ -108,7 +108,7 @@ function wireDashboardShortcuts() {
   setFrameShortcutRunner(runShortcutFromFrame);
   setRemoteViewNavigation({
     open: (view, focus) => { if (!showPhoneRemoteView(view)) centerRemoteView(view, focus); },
-    chooseMachine: () => openAddSessionDialog({ isMachineListOpen: true }),
+    chooseMachine: openAddSessionDialog,
   });
   setAddedSessionRevealer(revealSpawnedSession);
   setArmedSessionRowRevealer(revealArmedSessionRow);

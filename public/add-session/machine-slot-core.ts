@@ -1,5 +1,6 @@
 import type { LinkedMachine } from '#shared/contracts/machines.ts';
 import { remoteNoticeOf } from '../machines/machine-frame-core.ts';
+import type { FramePhase } from '../machines/machine-frame-core.ts';
 import { reasonTextOf, stateNoteOf } from '../machines/machines-core.ts';
 import type { ActionStatusTone } from '../ui/ActionStatusLine.tsx';
 import type { addSessionDisplayOf } from './add-session-picker-core.ts';
@@ -7,6 +8,7 @@ import type { addSessionDisplayOf } from './add-session-picker-core.ts';
 export interface MachineChoiceState {
   machines: readonly LinkedMachine[];
   pickedMachineId: string | null;
+  pickedPhase: FramePhase;
   isListOpen: boolean;
 }
 
@@ -42,11 +44,12 @@ export function pickedMachineOf({ machines, pickedMachineId }: MachineChoiceStat
   return machines.find(({ id }) => id === pickedMachineId) ?? null;
 }
 
-function awayPanelOf(machine: LinkedMachine): MachineSlotPanelView | null {
-  const notice = remoteNoticeOf(machine, { kind: 'ready' });
+function awayPanelOf(machine: LinkedMachine, phase: FramePhase): MachineSlotPanelView | null {
+  const notice = remoteNoticeOf(machine, phase);
   if (notice === null) return null;
-  const isOnItsWay = machine.state === 'reconnecting' || machine.state === 'waking';
-  return { kind: 'away', tone: isOnItsWay ? 'busy' : 'error', stateText: notice.title, reasonText: reasonTextOf(machine) ?? CONNECTING_TEXT };
+  const isOnItsWay = machine.state === 'reconnecting' || machine.state === 'waking' || (machine.state === 'connected' && phase.kind === 'opening');
+  const failedText = machine.state === 'connected' && phase.kind === 'failed' ? phase.reasonText : null;
+  return { kind: 'away', tone: isOnItsWay ? 'busy' : 'error', stateText: notice.title, reasonText: failedText ?? reasonTextOf(machine) ?? CONNECTING_TEXT };
 }
 
 export function machineSlotViewOf(state: MachineChoiceState): MachineSlotView {
@@ -54,7 +57,7 @@ export function machineSlotViewOf(state: MachineChoiceState): MachineSlotView {
   const pickedMachine = pickedMachineOf(state);
   const options = [HOME_OPTION, ...state.machines.map(optionOf)];
   const listPanel: MachineSlotPanelView = { kind: 'list', options, pickedKey: pickedMachine ? optionOf(pickedMachine).key : HOME_OPTION.key };
-  const awayPanel = pickedMachine ? awayPanelOf(pickedMachine) : null;
+  const awayPanel = pickedMachine ? awayPanelOf(pickedMachine, state.pickedPhase) : null;
   return { wordText: pickedMachine?.name ?? HOME_WORD, panel: state.isListOpen ? listPanel : awayPanel, isHomePicked: pickedMachine === null };
 }
 

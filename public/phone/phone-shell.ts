@@ -9,7 +9,7 @@ import { addActivityRenderer } from '../session-card/activity.ts';
 import { attentionTally, sessionUIs } from '../session-card/card-registry.ts';
 import { markSessionSeen } from '../session-card/lifecycle.ts';
 import type { RemoteView } from '../machines/machine-frame-core.ts';
-import { hideRemoteView, onRemoteViewChanged, showRemoteView, shownRemoteView } from '../machines/machine-frame-host.ts';
+import { hideRemoteView, hostRemoteView, onRemoteViewChanged, showRemoteView, shownRemoteView } from '../machines/machine-frame-host.ts';
 import { registerSessionPages } from '../session-pages/pages.ts';
 import type { SessionPageHost } from '../page-registry.ts';
 import { canStepBackInSessionPage, closeSessionPage, isSessionPageOpen, onSessionPageChange, openSessionPage, releaseSessionPageHost, sessionPages, setSessionPageHost, stepBackInSessionPage } from '../page-registry.ts';
@@ -24,6 +24,7 @@ import type { PhoneShellScreen, PhoneShellView } from './PhoneShell.tsx';
 const BOARD = 'board';
 const TERMINAL = 'terminal';
 const MORE = 'more';
+const DISPLAY = 'display';
 
 interface PhoneScreenSpec {
   id: string;
@@ -55,7 +56,6 @@ let boardScreen: ReturnType<typeof createBoardScreen> | null = null;
 let terminalScreen: ReturnType<typeof createTerminalScreen> | null = null;
 const shellView = createSyncedSignal<PhoneShellView>({
   screenId: null,
-  isWholeDashboardOpen: false,
   attentionById: {},
   unavailableIds: [],
   chosenKeys: [],
@@ -321,7 +321,7 @@ function applyScreen(requestedScreenId: string) {
   if (screenId !== requestedScreenId) uiState.dispatch('setPhoneScreen', screenId);
   if (!isPageScreen(screenId)) closeSessionPage();
   placeSessionBar(screenId);
-  shellView.update((view) => ({ ...view, screenId, isWholeDashboardOpen: shownRemoteView()?.view.kind === 'whole-dashboard' }));
+  shellView.update((view) => ({ ...view, screenId }));
   flush();
   if (screenId === BOARD && isBoardStale) {
     isBoardStale = false;
@@ -333,6 +333,8 @@ function applyScreen(requestedScreenId: string) {
     return;
   }
   terminalScreen.unview();
+  const displaySlot = screenId === DISPLAY && shownRemoteView() ? mountElById.get(DISPLAY) : undefined;
+  if (displaySlot) hostRemoteView(displaySlot, DISPLAY);
   if (isPageScreen(screenId)) {
     const shownSessionId = terminalScreen.getSessionId();
     if (shownSessionId) markSessionSeen(shownSessionId);

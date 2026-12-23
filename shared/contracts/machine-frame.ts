@@ -6,13 +6,17 @@ import { ThemePalette } from './theme-palette.ts';
 const machineName = z.string().min(1).optional().catch(undefined);
 
 const FrameView = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('session'), sessionId: z.string().min(1), machineName }),
+  z.object({
+    kind: z.literal('session'),
+    machineName,
+    sessionId: z.string().min(1),
+    phoneScreen: z.enum(['display']).optional().catch(undefined),
+  }),
   z.object({
     kind: z.literal('add-session'),
     machineName,
     startBesideSessionId: z.string().min(1).optional().catch(undefined),
   }),
-  z.object({ kind: z.literal('whole-dashboard'), machineName }),
 ]);
 
 const FramePrefs = z.object({

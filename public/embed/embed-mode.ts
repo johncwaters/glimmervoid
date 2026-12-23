@@ -4,7 +4,7 @@ import { MACHINE_LINK_PROTOCOL_VERSION } from '#shared/contracts/machines.ts';
 import { reportHeaderError } from '../action-status.ts';
 import { centerSessionInFocus } from '../boot/view-tabs.ts';
 import { focusCenteredSessionInput, getFocusedSessionId } from '../focus-view/focus-view.ts';
-import { getVisiblePhoneSessionId, isPhoneShellActive, showPhoneSession } from '../phone/phone-shell-gate.ts';
+import { getPhoneSessionId, getVisiblePhoneSessionId, isPhoneShellActive, showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
 import { armedRemovalReason, confirmArmedRemoval, isSessionShown, requestSessionOpen } from '../session-actions.ts';
 import { recolorTerminals } from '../session-card/terminal.ts';
 import { loadXtermRuntime } from '../session-card/xterm-runtime.ts';
@@ -27,8 +27,13 @@ function stampFrameView(shownView: FrameView['kind'] | 'waiting'): void {
   document.body.dataset.embedView = shownView;
 }
 
+function wantedPhoneScreen(): string | null {
+  return (wantedView?.kind === 'session' && wantedView.phoneScreen) || null;
+}
+
 function shownSessionId(): string | null {
-  return isPhoneShellActive() ? getVisiblePhoneSessionId() : getFocusedSessionId();
+  if (!isPhoneShellActive()) return getFocusedSessionId();
+  return wantedPhoneScreen() === null ? getVisiblePhoneSessionId() : getPhoneSessionId();
 }
 
 function isDashboardRevealed(): boolean {
@@ -50,7 +55,11 @@ function focusSessionOnceRevealed(): void {
 
 function openSessionInFrame(sessionId: string): void {
   isWantedSessionUnopened = false;
-  if (showPhoneSession(sessionId)) return;
+  if (showPhoneSession(sessionId)) {
+    const phoneScreen = wantedPhoneScreen();
+    if (phoneScreen !== null) showPhoneScreen(phoneScreen);
+    return;
+  }
   requestSessionOpen(sessionId);
   centerSessionInFocus(sessionId);
   loadXtermRuntime().then(focusSessionOnceRevealed, focusSessionOnceRevealed);
@@ -121,9 +130,9 @@ function showFrameView(view: FrameView): void {
   isWantedSessionUnopened = view.kind === 'session';
   setShownViewKind(view.kind);
   closeAddSessionView();
-  if (view.kind !== 'session') {
+  if (view.kind === 'add-session') {
     stampFrameView(view.kind);
-    if (view.kind === 'add-session') showAddSessionView(view);
+    showAddSessionView(view);
     return;
   }
   settleFrameView();
@@ -175,7 +184,6 @@ export function mountEmbedMode(): void {
   setSoundEnabled(false);
   setInterfaceSoundsEnabled(false);
   setNotificationsEnabled(false);
-  stampFrameView('whole-dashboard');
   window.addEventListener('message', receiveFromHome);
   postToHome({ type: 'gv-frame-ready', protocol: MACHINE_LINK_PROTOCOL_VERSION });
 }

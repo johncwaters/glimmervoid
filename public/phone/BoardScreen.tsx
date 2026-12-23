@@ -22,7 +22,6 @@ type BoardRowEvents = {
   onRowMounted: (sessionId: string, row: HTMLButtonElement) => void;
   onItemMounted: (sessionId: string, item: HTMLElement) => void;
   onPressRemote: (rowId: string) => void;
-  onOpenWhole: (machineId: string) => void;
 };
 
 type BoardViewState = { groups: BoardGroupView[]; isFirstRun: boolean };
@@ -104,7 +103,7 @@ function BoardScreen(props: BoardScreenProps & { slots: Partial<BoardScreenSlots
             </section>
           )}
         </For>
-        <Show when={props.readMachines()}>{(group) => <MachinesGroup group={group()} listClass="phone-board-group-rows" onOpenWhole={props.rows.onOpenWhole} />}</Show>
+        <Show when={props.readMachines()}>{(group) => <MachinesGroup group={group()} listClass="phone-board-group-rows" />}</Show>
       </div>
       <div ref={(element) => { props.slots.empty = element; }} class="phone-empty" hidden={hasGroups()}>
         <div hidden={isFirstRun()}><EmptyState variant="centered" title="No sessions" text="Spawn a session to start watching." /></div>

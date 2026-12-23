@@ -31,7 +31,7 @@ function showPicker(openingErrorText?: string): void {
   import('../dialogs.ts').then(
     (dialogs) => {
       if (shownView !== wantedView || openPicker) return;
-      openPicker = dialogs.createAddSessionDialog({ onCancel: handCancelToHome, namedMachine: namedMachineOf(wantedView), openingErrorText });
+      openPicker = dialogs.createAddSessionDialog({ onCancel: handCancelToHome, fillsFrame: wantedView.startBesideSessionId === undefined, namedMachine: namedMachineOf(wantedView), openingErrorText });
     },
     (error: unknown) => reportToServerLog('embed', `the Add Session picker failed to load: ${describeFailure(error)}`),
   );

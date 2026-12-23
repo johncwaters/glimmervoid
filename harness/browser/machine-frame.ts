@@ -12,6 +12,7 @@ import { reserveFreePort } from '../../tests/helpers/http-server.ts';
 import { createProject } from '../site-capture/isolated-glimmervoid.ts';
 import { verifyAddSessionOnMachine, verifyPickerWithNoMachine } from './machine-add-session.ts';
 import { pollFor } from './review-changes.ts';
+import { showView } from './show-view.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const MACHINE_NAME = 'laptop';
@@ -205,29 +206,25 @@ async function verifyNestedFrameKeepsNoPath(frame: FrameLocator): Promise<void> 
 }
 
 async function returnToMachineList(page: Page, isPhone: boolean): Promise<void> {
-  if (isPhone) await page.locator('.phone-screen[data-screen="terminal"] [data-action="back-to-board"]').first().click();
+  if (isPhone) await page.locator('#phone-key-board').click();
 }
 
-async function verifyOneNavigationBar(page: Page, frame: FrameLocator): Promise<void> {
-  assert.ok(!(await page.locator(HOME_PHONE_NAVIGATION).isVisible()), 'the home navigation bar gives way to the framed one');
-  const framedBar = await frame.locator('.phone-keys').boundingBox();
-  const viewport = page.viewportSize();
-  assert.ok(framedBar && viewport, 'the framed navigation bar has a box');
-  assert.ok(Math.abs(framedBar.y + framedBar.height - viewport.height) <= 1, 'the framed navigation bar sits at the bottom of the screen');
+async function verifyDrawnOnce(page: Page, frame: FrameLocator, isPhone: boolean): Promise<void> {
+  assert.equal(await frame.locator(':is(.focus-rail-host, .focus-rail-resizer, .phone-keys):visible').count(), 0, 'a framed session draws no session list and no navigation bar of its own');
+  if (!isPhone) return;
+  await page.locator('.phone-screen[data-screen="terminal"] .phone-terminal-bar').waitFor({ state: 'hidden', timeout: ACT_TIMEOUT_MS });
+  assert.equal(await frame.locator('.phone-terminal-bar:visible').count(), 1, 'one top bar, the one of the session');
+  assert.ok(await page.locator(HOME_PHONE_NAVIGATION).isVisible(), 'the home navigation bar stays');
 }
 
-async function verifyWholeDashboard(page: Page, isPhone: boolean, shotPrefix: string): Promise<void> {
-  await returnToMachineList(page, isPhone);
-  await page.locator('[data-action="open-whole-dashboard"]:visible').click();
-  const frame = page.frameLocator(`${FRAME}[data-shown]`);
-  await frame.locator('body[data-embed-view="whole-dashboard"]').waitFor({ timeout: VIEW_TIMEOUT_MS });
-  await frame.locator(isPhone ? '.phone-keys' : '.focus-rail-list').waitFor({ timeout: VIEW_TIMEOUT_MS });
-  assert.equal(await frame.locator('.machine-line, .remote-session, iframe.remote-view-frame').count(), 0, 'a framed dashboard lists no machines of its own');
-  assert.equal(await page.locator(FRAME).count(), 1, 'the same frame shows the whole dashboard');
-  if (isPhone) await verifyOneNavigationBar(page, frame);
-  await page.screenshot({ path: `${shotPrefix}--whole-dashboard.png` });
-  await returnToMachineList(page, isPhone);
-  if (isPhone) await page.locator(HOME_PHONE_NAVIGATION).waitFor({ timeout: ACT_TIMEOUT_MS });
+async function verifyPhoneDisplay(page: Page, frame: FrameLocator, shotPrefix: string): Promise<void> {
+  await showView(page, 'display');
+  await frame.locator('.phone-screen[data-screen="display"] .phone-display-session', { hasText: SESSION_NAME }).waitFor({ timeout: VIEW_TIMEOUT_MS });
+  assert.equal(await page.getByText('No session selected').locator('visible=true').count(), 0, 'the home Display screen stays behind the one of the session');
+  assert.equal(await page.locator(FRAME).count(), 1, 'the same frame shows the Display');
+  await page.screenshot({ path: `${shotPrefix}--display.png` });
+  await showView(page, 'terminal');
+  await frame.locator('.phone-screen[data-screen="terminal"] .session-card[data-link="live"]').first().waitFor({ timeout: VIEW_TIMEOUT_MS });
 }
 
 async function verifyUnreachable(page: Page, isPhone: boolean, machine: RunningMachine, shotPrefix: string): Promise<void> {
@@ -254,8 +251,13 @@ async function driveMachine(options: MachineFrameOptions, machine: RunningMachin
   await page.keyboard.press('Enter');
   await verifyNestedFrameKeepsNoPath(frame);
   await verifyChanges(page, frame, isPhone, shotPrefix);
-  await verifyWholeDashboard(page, isPhone, shotPrefix);
-  await verifyTrace(page, await openRemoteSession(page, isPhone), shotPrefix);
+  await returnToMachineList(page, isPhone);
+  const reopenedFrame = await openRemoteSession(page, isPhone);
+  await verifyDrawnOnce(page, reopenedFrame, isPhone);
+  if (isPhone) await verifyPhoneDisplay(page, reopenedFrame, shotPrefix);
+  await verifyTrace(page, reopenedFrame, shotPrefix);
+  await verifyDrawnOnce(page, reopenedFrame, false);
+  if (!isPhone) await openRemoteSession(page, isPhone);
   await returnToMachineList(page, isPhone);
   await verifyAddSessionOnMachine({ page, isPhone, machineName: MACHINE_NAME, shotPrefix }, {
     pause: () => { machine.server.kill('SIGSTOP'); },
@@ -270,6 +272,7 @@ async function driveMachine(options: MachineFrameOptions, machine: RunningMachin
 export async function verifyMachineFrame(options: MachineFrameOptions): Promise<string> {
   const { page, isPhone, projectDirectory, shotPrefix } = options;
   const tempDirectory = path.resolve(projectDirectory, '..', '..');
+  await page.screenshot({ path: `${shotPrefix}--home-session.png` });
   await returnToMachineList(page, isPhone);
   assert.equal(await page.locator('.machine-line, .remote-session, .remote-view').count(), 0, 'with no machine linked nothing of the feature is drawn');
   await page.screenshot({ path: `${shotPrefix}--no-machine.png` });
@@ -284,5 +287,5 @@ export async function verifyMachineFrame(options: MachineFrameOptions): Promise<
   } finally {
     await stopServer(machine.server);
   }
-  return 'a session of a second backend opened in one opaque frame, took typing and paste, copied out, opened Changes and Trace, showed the whole dashboard, started sessions from its own picker and from its project group, and followed the machine going away, coming back and being removed';
+  return 'a session of a second backend opened in one opaque frame, took typing and paste, copied out, opened Changes and Trace, drew one session list and one bar of each kind, started sessions from its own picker and from its project group, and followed the machine going away, coming back and being removed';
 }
