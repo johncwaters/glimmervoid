@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-22
+
 ### Added
 
 - **Display live pages auto-detect your session's dev server.** An agent can now show a Display `page` element without naming `path` or `port`: Glimmervoid scans listening loopback and wildcard sockets on demand across Linux, macOS, and Windows 11, attributes them to the session by worktree directory, process tree, Windows command line, or active host listeners printed in the session's terminal output (excluding Glimmervoid's own ports), and probes the single match through the existing preview base path. When zero or more than one listening port matches, Display fails cleanly with the candidate ports listed so it never guesses.
