@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Link your other machines from the shell.** Run `glimmervoid pair` on a desktop or a rented server, then `glimmervoid machine add <name> <address> <pairing link>` on the machine you work at. `glimmervoid machine list` shows each linked machine with its state, build and live sessions, and which of them need you. Machines on different Glimmervoid versions work together as long as their link protocol matches; otherwise the list says which one to update. A dropped link keeps the last known sessions and reconnects by itself, and `glimmervoid machine remove <name>` drops a machine without touching its sessions.
-- **See the sessions of your linked machines in the dashboard.** Once a machine is linked, its sessions appear in the session list on desktop and on the phone Board, next to yours: in the group of the same GitHub repository, or under the session that started them. Each one carries the name of its machine and shows its agent, state and task, and whether it needs you. They count toward the Needs you line. A Machines group at the end lists each linked machine. A machine that is asleep, out of reach or needs an update says so there and on its sessions, says why when you have to act, and keeps its last known sessions dimmed until the link is back. You cannot open a session of another machine from here yet. With no machine linked, nothing changes.
+- **See the sessions of your linked machines in the dashboard.** Once a machine is linked, its sessions appear in the session list on desktop and on the phone Board, next to yours: in the group of the same GitHub repository, or under the session that started them. Each one carries the name of its machine and shows its agent, state and task, and whether it needs you. They count toward the Needs you line. A Machines group at the end lists each linked machine. A machine that is asleep, out of reach or needs an update says so there and on its sessions, says why when you have to act, and keeps its last known sessions dimmed until the link is back. With no machine linked, nothing changes.
+- **Open a session of a linked machine in place.** Click its row, or tap it on the phone, and that machine's own session view opens where yours do, with its terminal, Changes and Trace. Typing and paste go to that machine, and what you copy there lands on this device's clipboard. Whole dashboard, on the machine's line in the Machines group, opens everything else that machine shows, such as Usage and Settings. The Needs you line now steps onto these sessions too. If the machine drops out while you look at it, the view says so and comes back by itself once the link is up. On the phone, paste with the keyboard or a long press: the Paste key is not allowed to read your clipboard for another machine.
 
 ### Changed
 
@@ -20,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **News from a spawned session reaches a parent that is waiting on a background workflow.** The message used to sit typed but unsent in the parent's input box, and the parent showed as running until you pressed Enter.
+- **A dashboard that loses its server waits longer between tries.** It used to ask again without a pause while it had no access token.
 
 ## [0.74.0] - 2026-12-22
 

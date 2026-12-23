@@ -15,6 +15,8 @@ export interface MachineLineModel extends MachineMarkModel {
   id: string;
   reasonText: string | null;
   partialText: string | null;
+  canOpenWhole: boolean;
+  isViewed: boolean;
 }
 
 export interface MachinesGroupModel {
@@ -24,6 +26,7 @@ export interface MachinesGroupModel {
 
 export interface RemoteRosterRow {
   id: string;
+  name: string;
   machineId: string;
   isDormant: boolean;
   ownerId: string | null;
@@ -41,6 +44,7 @@ export interface RemoteRowView {
   session: SessionSummary;
   mark: MachineMarkModel;
   isOwned: boolean;
+  isViewed: boolean;
 }
 
 const MACHINES_GROUP_KEY = 'linked-machines';
@@ -74,16 +78,22 @@ export function isLastKnown(mark: MachineMarkModel): boolean {
   return mark.state !== 'connected';
 }
 
-function markOf(machine: LinkedMachine): MachineMarkModel {
+export function markOf(machine: LinkedMachine): MachineMarkModel {
   return { name: machine.name, state: machine.state, stateText: STATE_TEXT[machine.state] };
 }
 
-function lineOf(machine: LinkedMachine): MachineLineModel {
+export function reasonTextOf({ reason }: LinkedMachine): string | null {
+  return reason === null ? null : REASON_TEXT[reason.code];
+}
+
+function lineOf(machine: LinkedMachine, viewedMachineId: string | null): MachineLineModel {
   return {
     ...markOf(machine),
     id: machine.id,
-    reasonText: machine.reason === null ? null : REASON_TEXT[machine.reason.code],
+    reasonText: reasonTextOf(machine),
     partialText: machine.isPartial ? PARTIAL_TEXT : null,
+    canOpenWhole: machine.state === 'connected',
+    isViewed: machine.id === viewedMachineId,
   };
 }
 
@@ -92,7 +102,7 @@ function attentionOwnerOf(session: SessionSummary): AttentionOwner {
   return isParentOwned ? 'parent' : 'operator';
 }
 
-function remoteRowIdOf(machineId: string, sessionId: string): string {
+export function remoteRowIdOf(machineId: string, sessionId: string): string {
   return `remote:${machineId}:${sessionId}`;
 }
 
@@ -100,6 +110,7 @@ function rosterRowOf(machine: LinkedMachine, session: SessionSummary): RemoteRos
   const mark = markOf(machine);
   return {
     id: remoteRowIdOf(machine.id, session.id),
+    name: session.name,
     machineId: machine.id,
     isDormant: session.state === STATES.DORMANT,
     ownerId: session.parentSessionId,
@@ -155,13 +166,13 @@ export function isRemoteRow(row: object): row is RemoteRosterRow {
   return 'mark' in row;
 }
 
-export function remoteRowViewOf({ id, session, mark }: RemoteRosterRow, isOwned: boolean): RemoteRowView {
-  return { variant: 'remote', key: id, session, mark, isOwned };
+export function remoteRowViewOf({ id, session, mark }: RemoteRosterRow, isOwned: boolean, isViewed: boolean): RemoteRowView {
+  return { variant: 'remote', key: id, session, mark, isOwned, isViewed };
 }
 
-export function machinesGroupOf(linked: readonly LinkedMachineSessions[], foldedKeys: ReadonlySet<string>): MachinesGroupModel | null {
+export function machinesGroupOf(linked: readonly LinkedMachineSessions[], foldedKeys: ReadonlySet<string>, viewedMachineId: string | null): MachinesGroupModel | null {
   if (linked.length === 0) return null;
-  const lines = inNameOrder(linked).map(({ machine }) => lineOf(machine));
+  const lines = inNameOrder(linked).map(({ machine }) => lineOf(machine, viewedMachineId));
   return {
     header: { key: MACHINES_GROUP_KEY, label: 'Machines', projectPath: null, sessionCount: lines.length, isFolded: foldedKeys.has(MACHINES_GROUP_KEY), hasWaitingSession: lines.some(({ reasonText }) => reasonText !== null) },
     lines,

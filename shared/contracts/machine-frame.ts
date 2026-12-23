@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { normalizedHttpUrl } from '../http-url.ts';
+import { BUILT_IN_THEME_PALETTES } from '../theme-palettes.ts';
 import { ThemePalette } from './theme-palette.ts';
 
 const FrameView = z.discriminatedUnion('kind', [
@@ -9,17 +10,38 @@ const FrameView = z.discriminatedUnion('kind', [
 ]);
 
 const FramePrefs = z.object({
-  nextAttentionKeyCode: z.string().optional(),
-  phoneArrowPad: z.boolean().optional(),
-  traceHiddenKinds: z.array(z.string()).optional(),
+  nextAttentionKeyCode: z.string().optional().catch(undefined),
+  phoneArrowPad: z.boolean().optional().catch(undefined),
+  traceHiddenKinds: z.array(z.string()).optional().catch(undefined),
 });
 
-const FrameTheme = z.object({ id: z.string().min(1), palette: ThemePalette });
+function colorsFromAnyRelease<Colors extends Record<string, string>>(colorSchemas: Readonly<Record<string, z.ZodType<string>>>, ownColors: Colors) {
+  const colorEntries = Object.entries(colorSchemas).map(([name, color]) => [name, color.catch(ownColors[name])] as const);
+  return z.object(Object.fromEntries(colorEntries)).catch(ownColors).transform((colors): Colors => ({ ...ownColors, ...colors }));
+}
+
+function paletteFromAnyRelease<Mode extends ThemePalette['mode']>(mode: Mode, ownPalette: ThemePalette) {
+  return z.object({
+    label: ThemePalette.shape.label.catch(ownPalette.label),
+    mode: z.literal(mode),
+    accentAnsiSlot: ThemePalette.shape.accentAnsiSlot.catch(ownPalette.accentAnsiSlot),
+    chrome: colorsFromAnyRelease(ThemePalette.shape.chrome.shape, ownPalette.chrome),
+    states: colorsFromAnyRelease(ThemePalette.shape.states.shape, ownPalette.states),
+  });
+}
+
+const FrameTheme = z.object({
+  id: z.string().min(1),
+  palette: z.discriminatedUnion('mode', [
+    paletteFromAnyRelease('dark', BUILT_IN_THEME_PALETTES.glimmer),
+    paletteFromAnyRelease('light', BUILT_IN_THEME_PALETTES['glimmer-light']),
+  ]),
+});
 
 const ToFrame = z.discriminatedUnion('type', [
   z.object({ type: z.literal('gv-frame-show'), view: FrameView }),
-  z.object({ type: z.literal('gv-frame-visible'), isVisible: z.boolean(), visibleHeightPx: z.number().positive().nullable() }),
-  z.object({ type: z.literal('gv-frame-prefs'), theme: FrameTheme, prefs: FramePrefs }),
+  z.object({ type: z.literal('gv-frame-visible'), isVisible: z.boolean(), visibleHeightPx: z.number().positive().nullable().catch(null) }),
+  z.object({ type: z.literal('gv-frame-prefs'), theme: FrameTheme.nullable().catch(null), prefs: FramePrefs.catch({}) }),
 ]);
 
 const FromFrame = z.discriminatedUnion('type', [

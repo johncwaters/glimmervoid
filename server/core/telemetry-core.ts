@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { BUILTIN_AGENT_IDS } from '../../shared/contracts/config.ts';
 import type { Config } from '../../shared/contracts/config.ts';
 import type { ClientErrorReport } from '../../shared/contracts/control-messages.ts';
+import { LINKED_FRAME_KEY_SOURCE } from '../../shared/contracts/machines.ts';
+import { FRAME_ROUTE } from '../../shared/contracts/whiteboard.ts';
 import {
   FeatureFlagsResponse, MAX_AI_MODEL_LENGTH, MAX_AI_PROVIDER_LENGTH, MAX_EXCEPTION_FRAMES, MAX_TEXT_LENGTH, TELEMETRY_KILL_SWITCH_FLAG,
 } from '../../shared/contracts/telemetry.ts';
@@ -224,6 +226,7 @@ function buildExceptionProperties(
 }
 
 const BROWSER_FRAME_GECKO = /^\s*([^@]*)@(.+?):(\d+):(\d+)$/;
+const KEYED_FRAME_PREFIX = new RegExp(`^${FRAME_ROUTE}/(?:[^/]+/)*${LINKED_FRAME_KEY_SOURCE}(?:/machines/[^/]+/[^/]+)?(?=/)`);
 const URL_ORIGIN = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/]*/;
 const SAFE_ERROR_TYPE_NAME = /^[A-Za-z_$][\w$]{0,127}$/;
 
@@ -235,7 +238,8 @@ function lastPathSegment(urlPath: string): string {
   return urlPath.slice(urlPath.lastIndexOf('/') + 1);
 }
 
-function scrubWebPath(webPath: string): string {
+function scrubWebPath(pathInUrl: string): string {
+  const webPath = pathInUrl.replace(KEYED_FRAME_PREFIX, '');
   const nodeModulesAt = webPath.lastIndexOf('/node_modules/');
   if (nodeModulesAt >= 0) return webPath.slice(nodeModulesAt + 1);
   if (webPath.startsWith('/@fs/')) return lastPathSegment(webPath);

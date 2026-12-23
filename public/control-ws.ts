@@ -1,6 +1,6 @@
 import { clock } from '#shared/clock.ts';
 import { CLIENT_LOG_SCOPE_MAX_CHARS, CLIENT_LOG_TEXT_MAX_CHARS, FORGOTTEN_RESEND_SCOPE } from '#shared/contracts/control/control-fields.ts';
-import { nextReconnectDelayMs } from './reconnect-backoff.ts';
+import { createReconnectTimer } from './reconnect-backoff.ts';
 import { createHandshakeRace } from './handshake-race-core.ts';
 import { serverSocketUrl } from './server-url.ts';
 import { advanceSeq } from './state/seq.ts';
@@ -76,8 +76,7 @@ export function nextRequestId(prefix: string): string {
 
 function createControlClient(options: ControlClientOptions): ControlClient {
   let controlWs: WebSocket | null = null;
-  let controlRetryTimer: ReturnType<typeof setTimeout> | null = null;
-  let controlRetryAttempt = 0;
+  const reconnectTimer = createReconnectTimer(connect);
   let lastSeq = 0;
   let isAbandoned = false;
   let isTokenFetchPending = false;
@@ -180,17 +179,12 @@ function createControlClient(options: ControlClientOptions): ControlClient {
     failRequest(requestId, UNREADABLE_SERVER_MESSAGE_TEXT);
   }
 
-  function clearControlRetryTimer() {
-    if (controlRetryTimer !== null) clearTimeout(controlRetryTimer);
-    controlRetryTimer = null;
-  }
-
   function abandon() {
     const abandonedSocket = controlWs;
     controlWs = null;
     liveSocketUnderChallenge = null;
     isAbandoned = true;
-    clearControlRetryTimer();
+    reconnectTimer.cancel();
     handshakeRace.closeAll();
     holdPendingRequests();
     options.onStateChange?.('disconnected', 'Reconnecting');
@@ -199,7 +193,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
 
   function reconnectNow() {
     abandon();
-    controlRetryAttempt = 0;
+    reconnectTimer.restartBackoff();
     connect();
   }
 
@@ -262,14 +256,19 @@ function createControlClient(options: ControlClientOptions): ControlClient {
 
   function connect() {
     isAbandoned = false;
-    clearControlRetryTimer();
+    reconnectTimer.cancel();
 
     if (isTokenFetchPending) return;
     if (!pageToken()) {
       isTokenFetchPending = true;
       void loadPageToken().finally(() => {
         isTokenFetchPending = false;
-        if (!isAbandoned) connect();
+        if (isAbandoned) return;
+        if (pageToken()) {
+          connect();
+          return;
+        }
+        reconnectTimer.retryAfterBackoff();
       });
       return;
     }
@@ -290,7 +289,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
       liveSocketUnderChallenge = null;
       supersededSocket?.close();
       hasEverOpened = true;
-      controlRetryAttempt = 0;
+      reconnectTimer.restartBackoff();
       resendPendingRequests(ws);
       raceHeldFrames.flushUnsent();
       options.onStateChange?.('connected', 'Connected');
@@ -311,9 +310,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
 
       options.onStateChange?.('disconnected', 'Reconnecting');
       options.onSocketChange?.('closed');
-      const retryDelayMs = nextReconnectDelayMs(controlRetryAttempt);
-      controlRetryAttempt += 1;
-      controlRetryTimer = setTimeout(connect, retryDelayMs);
+      reconnectTimer.retryAfterBackoff();
     });
   }
 

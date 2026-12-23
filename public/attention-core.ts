@@ -217,10 +217,6 @@ export function fitAttentionTiles(availableWidthPx: number, tileCount: number) {
   return Math.max(1, Math.min(tileCount - 1, 1 + tilesAfterHead));
 }
 
-export function steppedOverRoomPx(steppedOverCount: number) {
-  return steppedOverCount > 0 ? ATTENTION_TILE_SIZES_PX.overflowSlot + ATTENTION_TILE_SIZES_PX.tileGap : 0;
-}
-
 type AttentionCountRow = SessionAttentionRow | null | undefined;
 
 export interface AttentionCounts {

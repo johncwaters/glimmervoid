@@ -1,0 +1,276 @@
+import type { LinkedMachine, LinkedMachineState } from '#shared/contracts/machines.ts';
+import { parseFromFrame } from '#shared/contracts/machine-frame.ts';
+import type { FromFrame, ToFrame } from '#shared/contracts/machine-frame.ts';
+import { flush } from 'solid-js';
+import { onControlSocketChange } from '../control-ws.ts';
+import { createSandboxedFrame } from '../SandboxedFrame.tsx';
+import { linkedMachines, onMachinesApplied } from '../state/collections/machines.ts';
+import { requestMachineFramePath } from '../state/machine-frame-path-request.ts';
+import { onThemeShown } from '../theme.ts';
+import { createSyncedSignal } from '../ui/store-signal.ts';
+import { createRemoteFrameArea } from './RemoteNoticePanel.tsx';
+import { remoteNoticeOf } from './machine-frame-core.ts';
+import type { FramePhase, RemoteNotice, RemoteView } from './machine-frame-core.ts';
+import { applyShownFrameMessage, framePrefsMessage } from './machine-frame-messages.ts';
+
+interface MachineFrame {
+  machineId: string;
+  machineState: LinkedMachineState;
+  phase: FramePhase;
+  path: string | null;
+  element: HTMLIFrameElement | null;
+  readyTimer: ReturnType<typeof setTimeout> | null;
+}
+
+const READY_DEADLINE_MS = 30_000;
+const MACHINE_LIST_GRACE_MS = 5_000;
+const NOT_READY_TEXT = 'It did not answer in time.';
+
+const frameByMachineId = new Map<string, MachineFrame>();
+const changeListeners = new Set<() => void>();
+const notice = createSyncedSignal<RemoteNotice | null>(null);
+
+let shownView: RemoteView | null = null;
+let isOnScreen = false;
+let areaHost: HTMLElement | null = null;
+let builtArea: ReturnType<typeof createRemoteFrameArea> | null = null;
+let focusAwaitedFrom: Element | null = null;
+let isMachineListAwaited = false;
+let machineListTimer: ReturnType<typeof setTimeout> | null = null;
+
+function machineOf(machineId: string): LinkedMachine | null {
+  return linkedMachines().find(({ machine }) => machine.id === machineId)?.machine ?? null;
+}
+
+function post(frame: MachineFrame, message: ToFrame): void {
+  frame.element?.contentWindow?.postMessage(message, '*');
+}
+
+function isShownFrame(frame: MachineFrame): boolean {
+  return shownView?.machineId === frame.machineId;
+}
+
+function tellVisibility(frame: MachineFrame): void {
+  if (frame.phase.kind === 'ready') post(frame, { type: 'gv-frame-visible', isVisible: isOnScreen && isShownFrame(frame), visibleHeightPx: null });
+}
+
+function tellShownView(frame: MachineFrame): void {
+  if (frame.phase.kind !== 'ready' || !shownView || !isShownFrame(frame)) return;
+  post(frame, framePrefsMessage());
+  tellVisibility(frame);
+  post(frame, { type: 'gv-frame-show', view: shownView.view });
+}
+
+function focusShownFrame(): void {
+  const frame = shownView ? frameByMachineId.get(shownView.machineId) : undefined;
+  if (!focusAwaitedFrom || frame?.phase.kind !== 'ready') return;
+  const isFocusElsewhere = document.activeElement !== document.body && document.activeElement !== focusAwaitedFrom;
+  focusAwaitedFrom = null;
+  if (!isFocusElsewhere) frame.element?.focus({ preventScroll: true });
+}
+
+function dropElement(frame: MachineFrame): void {
+  if (frame.readyTimer !== null) clearTimeout(frame.readyTimer);
+  frame.readyTimer = null;
+  frame.element?.remove();
+  frame.element = null;
+  frame.path = null;
+}
+
+function dropFrame(frame: MachineFrame): void {
+  dropElement(frame);
+  frameByMachineId.delete(frame.machineId);
+}
+
+function failFrame(frame: MachineFrame, reasonText: string): void {
+  dropElement(frame);
+  frame.phase = { kind: 'failed', reasonText };
+  paint();
+}
+
+function loadFrame(frame: MachineFrame, path: string): void {
+  dropElement(frame);
+  frame.path = path;
+  frame.phase = { kind: 'opening' };
+  frame.element = createSandboxedFrame({ source: { kind: 'url', url: path }, className: 'remote-view-frame', title: `${machineOf(frame.machineId)?.name ?? 'Another machine'} dashboard`, allowsScripts: true });
+  frame.readyTimer = setTimeout(() => failFrame(frame, NOT_READY_TEXT), READY_DEADLINE_MS);
+  builtArea?.frames.append(frame.element);
+  paint();
+}
+
+async function askForPath(frame: MachineFrame): Promise<void> {
+  const answer = await requestMachineFramePath(frame.machineId);
+  if (frameByMachineId.get(frame.machineId) !== frame) return;
+  if (answer.kind === 'path') {
+    if (answer.path !== frame.path) loadFrame(frame, answer.path);
+    return;
+  }
+  if (answer.kind === 'unanswered' && frame.element !== null) return;
+  failFrame(frame, answer.reasonText);
+}
+
+function refreshPath(frame: MachineFrame): void {
+  askForPath(frame).catch(() => { failFrame(frame, NOT_READY_TEXT); });
+}
+
+function openFrame(machine: LinkedMachine): void {
+  const frame: MachineFrame = { machineId: machine.id, machineState: machine.state, phase: { kind: 'opening' }, path: null, element: null, readyTimer: null };
+  frameByMachineId.set(machine.id, frame);
+  refreshPath(frame);
+}
+
+function paint(): void {
+  const machine = shownView ? machineOf(shownView.machineId) : null;
+  const shownFrame = shownView ? frameByMachineId.get(shownView.machineId) : undefined;
+  builtArea?.area.toggleAttribute('data-shown', shownView !== null);
+  for (const frame of frameByMachineId.values()) frame.element?.toggleAttribute('data-shown', frame === shownFrame && frame.phase.kind === 'ready');
+  notice.update(shownView ? remoteNoticeOf(machine, shownFrame?.phase ?? { kind: 'opening' }) : null);
+  flush();
+}
+
+function announceChange(): void {
+  for (const listener of [...changeListeners]) listener();
+}
+
+function awaitMachineList(): void {
+  isMachineListAwaited = true;
+  if (machineListTimer !== null) clearTimeout(machineListTimer);
+  machineListTimer = setTimeout(settleMachineList, MACHINE_LIST_GRACE_MS);
+}
+
+function settleMachineList(): void {
+  if (machineListTimer !== null) clearTimeout(machineListTimer);
+  machineListTimer = null;
+  isMachineListAwaited = false;
+  followMachines();
+}
+
+function followMachines(): void {
+  for (const frame of [...frameByMachineId.values()]) {
+    const machine = machineOf(frame.machineId);
+    if (machine === null && isMachineListAwaited) continue;
+    if (machine?.state !== frame.machineState) dropFrame(frame);
+  }
+  if (!shownView) return;
+  const machine = machineOf(shownView.machineId);
+  if (machine === null && !isMachineListAwaited) {
+    hideRemoteView();
+    announceChange();
+    return;
+  }
+  if (machine?.state === 'connected' && !frameByMachineId.has(machine.id)) openFrame(machine);
+  paint();
+}
+
+function noteFrameReady(frame: MachineFrame): void {
+  if (frame.readyTimer !== null) clearTimeout(frame.readyTimer);
+  frame.readyTimer = null;
+  frame.phase = { kind: 'ready' };
+  paint();
+  if (isShownFrame(frame)) tellShownView(frame);
+  if (!isShownFrame(frame)) tellVisibility(frame);
+  focusShownFrame();
+}
+
+function applyFrameMessage(frame: MachineFrame, message: FromFrame): void {
+  if (message.type === 'gv-frame-ready') {
+    noteFrameReady(frame);
+    return;
+  }
+  if (!shownView || !isShownFrame(frame)) return;
+  if (message.type === 'gv-frame-session-gone') {
+    if (shownView.view.kind !== 'session' || shownView.view.sessionId !== message.sessionId) return;
+    hideRemoteView();
+    announceChange();
+    return;
+  }
+  if (!isOnScreen) return;
+  if (message.type === 'gv-frame-session-started') {
+    shownView = { machineId: frame.machineId, view: { kind: 'session', sessionId: message.sessionId } };
+    tellShownView(frame);
+    announceChange();
+    return;
+  }
+  applyShownFrameMessage(message);
+}
+
+function receiveFromFrame(event: MessageEvent): void {
+  const frame = [...frameByMachineId.values()].find(({ element }) => element !== null && element.contentWindow === event.source);
+  if (!frame || event.origin !== 'null') return;
+  const message = parseFromFrame(event.data);
+  if (message) applyFrameMessage(frame, message);
+}
+
+function tryAgain(): void {
+  const frame = shownView ? frameByMachineId.get(shownView.machineId) : undefined;
+  if (frame) dropFrame(frame);
+  followMachines();
+}
+
+function buildArea(): ReturnType<typeof createRemoteFrameArea> {
+  if (builtArea) return builtArea;
+  builtArea = createRemoteFrameArea(notice.read, tryAgain);
+  window.addEventListener('message', receiveFromFrame);
+  onMachinesApplied((message) => {
+    if (message.type === 'snapshot') return awaitMachineList();
+    if (message.type === 'machines-snapshot') return settleMachineList();
+    followMachines();
+  });
+  onControlSocketChange((change) => {
+    if (change !== 'opened') return;
+    for (const frame of frameByMachineId.values()) refreshPath(frame);
+  });
+  onThemeShown(() => {
+    for (const frame of frameByMachineId.values()) if (frame.phase.kind === 'ready') post(frame, framePrefsMessage());
+  });
+  return builtArea;
+}
+
+function placeArea(): void {
+  const { area } = buildArea();
+  if (areaHost && area.parentElement !== areaHost) areaHost.append(area);
+}
+
+export function shownRemoteView(): RemoteView | null {
+  return shownView;
+}
+
+export function isRemoteViewOnTop(): boolean {
+  return shownView !== null && isOnScreen;
+}
+
+export function onRemoteViewChanged(listener: () => void): void {
+  changeListeners.add(listener);
+}
+
+export function showRemoteView(nextView: RemoteView, { takesFocus }: { takesFocus: boolean }): void {
+  shownView = nextView;
+  focusAwaitedFrom = takesFocus ? document.activeElement : null;
+  placeArea();
+  followMachines();
+  for (const frame of frameByMachineId.values()) if (!isShownFrame(frame)) tellVisibility(frame);
+  const shownFrame = frameByMachineId.get(nextView.machineId);
+  if (shownFrame) tellShownView(shownFrame);
+  focusShownFrame();
+}
+
+export function hideRemoteView(): void {
+  if (!shownView) return;
+  shownView = null;
+  focusAwaitedFrom = null;
+  paint();
+  for (const frame of frameByMachineId.values()) tellVisibility(frame);
+}
+
+export function hostRemoteView(host: HTMLElement): void {
+  areaHost = host;
+  isOnScreen = true;
+  if (!shownView) return;
+  placeArea();
+  for (const frame of frameByMachineId.values()) tellVisibility(frame);
+}
+
+export function takeRemoteViewOffScreen(): void {
+  isOnScreen = false;
+  for (const frame of frameByMachineId.values()) tellVisibility(frame);
+}

@@ -9,6 +9,9 @@ import { sessionUIs } from '../session-card/card-registry.ts';
 import { markSessionSeen } from '../session-card/lifecycle.ts';
 import { onSessionTick, sessionElapsedText } from '../session-card/session-tick.ts';
 import { setTerminalActiveViewer } from '../session-card/terminal.ts';
+import { hostRemoteView, shownRemoteView, takeRemoteViewOffScreen } from '../machines/machine-frame-host.ts';
+import { shownRemoteMark } from '../machines/machines-view.ts';
+import { onMachinesApplied } from '../state/collections/machines.ts';
 import { createSessionPageButtons } from '../page-registry.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { clock } from '#shared/clock.ts';
@@ -17,11 +20,17 @@ import { createTerminalKeyBar } from './terminal-key-bar.ts';
 import { mountTerminalScreen } from './TerminalScreen.tsx';
 import type { TerminalChromeState } from './TerminalScreen.tsx';
 
+function returnToCard(adopted: HTMLElement | null, borrowingSlot: HTMLElement) {
+  if (!adopted) return;
+  releaseElement(adopted);
+  if (adopted.parentElement === borrowingSlot) adopted.remove();
+}
+
 export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
-  const chrome = createSyncedSignal<TerminalChromeState>({ shownSession: null });
+  const chrome = createSyncedSignal<TerminalChromeState>({ shownSession: null, shownRemote: null });
   const keyBar = createTerminalKeyBar(() => shownId);
   const pageButtons = createSessionPageButtons({ style: 'phone' });
-  const { screen, topBar, badge, nameHost, titleHost, actionSlot, cardSlot } = mountTerminalScreen({
+  const { screen, topBar, badge, nameHost, titleHost, actionSlot, cardSlot, remoteSlot } = mountTerminalScreen({
     state: chrome,
     pageButtons: pageButtons.element,
     keyStrip: keyBar.element,
@@ -55,11 +64,12 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
     pageButtons.showSession(hasSession ? shownId : null);
     keyBar.syncKeyboardOpen();
     if (!hasSession) {
-      chrome.update({ shownSession: null });
+      chrome.update({ shownSession: null, shownRemote: shownRemoteView() ? { mark: shownRemoteMark() } : null });
       return;
     }
     const state = ui.currentState || STATES.DORMANT;
     chrome.update({
+      shownRemote: null,
       shownSession: { state, awaitingBackgroundTasks: ui.awaitingBackgroundTasks === true, pendingPromptKind: ui.pendingPromptKind ?? null, agentId: ui.agent ?? null, elapsedText: sessionElapsedText(ui), limitResetText: ui.usageLimit ? resetClockText(ui.usageLimit.resetsAtMs, clock.nowMs()) : null },
     });
     const sessionName = ui.card?.dataset.session || shownId;
@@ -77,12 +87,6 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
     adoptedTags = null;
     returnToCard(adoptedActions, actionSlot);
     adoptedActions = null;
-  }
-
-  function returnToCard(adopted: HTMLElement | null, borrowingSlot: HTMLElement) {
-    if (!adopted) return;
-    releaseElement(adopted);
-    if (adopted.parentElement === borrowingSlot) adopted.remove();
   }
 
   function show(sessionId: string) {
@@ -109,6 +113,7 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
   }
 
   function clear() {
+    takeRemoteViewOffScreen();
     releaseBorrowedChrome();
     if (getBorrowedCardId() === shownId) releaseCard();
     shownId = null;
@@ -134,6 +139,7 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
   }
 
   function unview() {
+    takeRemoteViewOffScreen();
     const currentId = shownId;
     if (!currentId) return;
     sessionUIs.get(currentId)?.menu.close();
@@ -142,6 +148,7 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
 
   function reveal() {
     refresh();
+    hostRemoteView(remoteSlot);
     const currentId = shownId;
     if (!currentId) return;
     const ui = sessionUIs.get(currentId);
@@ -150,11 +157,13 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
     markSessionSeen(currentId);
   }
 
+  onMachinesApplied(() => { if (shownRemoteView()) paint(); });
+
   onSessionTick(() => {
     const ui = shownId ? sessionUIs.get(shownId) : null;
     if (!ui) return;
     const elapsedText = sessionElapsedText(ui);
-    chrome.update((current) => (current.shownSession ? { shownSession: { ...current.shownSession, elapsedText } } : current));
+    chrome.update((current) => (current.shownSession ? { ...current, shownSession: { ...current.shownSession, elapsedText } } : current));
   });
 
   paint();

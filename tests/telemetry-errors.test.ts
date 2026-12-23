@@ -130,3 +130,25 @@ test('a control handler rejection is captured as a handled exception and a clien
   assert.deepEqual(capturedClientErrors, [{ name: 'TypeError', stack: '    at x (http://localhost/app.js:1:2)' }]);
   assert.deepEqual(connection.sent, []);
 });
+
+test('a client error from a framed dashboard never sends the keyed path that opens the machine', async () => {
+  const outerKey = 'a1'.repeat(32);
+  const innerKey = 'b2'.repeat(32);
+  const framedOrigin = `https://home.example.com/frames/${outerKey}`;
+  const { telemetry, sentBodies, sentEvents } = buildTelemetry();
+  telemetry.captureClientError({
+    name: 'TypeError',
+    stack: [
+      `    at open (${framedOrigin}/machines/box/local/assets/app.js:1:2)`,
+      `    at draw (${framedOrigin}/machine-pages/box/local/${innerKey}/pack/pet/panel.js:3:4)`,
+      `paint@${framedOrigin}/machines/box/local/@fs/home/alice/x.js:5:6`,
+    ].join('\n'),
+  });
+  await telemetry.stop();
+  for (const payload of sentBodies) {
+    assert.equal(payload.includes(outerKey), false);
+    assert.equal(payload.includes(innerKey), false);
+  }
+  const filenames = sentEvents().flatMap((event) => event.properties.$exception_list[0].stacktrace.frames.map(({ filename }) => filename));
+  assert.deepEqual(filenames, ['x.js', '/pack/pet/panel.js', '/assets/app.js']);
+});

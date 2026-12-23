@@ -23,6 +23,15 @@ function collectDashboardSources(dir: string, acc: string[]): string[] {
   return acc;
 }
 
+test("only SandboxedFrame.tsx writes a frame document, because srcdoc inherits a base URL that can carry a frame key", () => {
+  const writesDocument = /\.srcdoc\s*=|srcdoc=/;
+  assert.match(fs.readFileSync(OWNER, "utf8"), writesDocument);
+  const offenders = collectDashboardSources(PUBLIC_DIR, [])
+    .filter((file) => file !== OWNER && writesDocument.test(fs.readFileSync(file, "utf8")))
+    .map((file) => path.relative(ROOT, file));
+  assert.deepEqual(offenders, [], `Write frame documents through writeSandboxedFrameDocument in public/SandboxedFrame.tsx instead:\n  ${offenders.join("\n  ")}`);
+});
+
 test("only SandboxedFrame.tsx creates iframes in the dashboard", () => {
   const files = collectDashboardSources(PUBLIC_DIR, []);
   assert.ok(files.includes(OWNER), "public/SandboxedFrame.tsx must exist");

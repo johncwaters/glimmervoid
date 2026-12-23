@@ -1,6 +1,8 @@
 import { Show, createEffect, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { stateChip } from '../dom-helpers.ts';
+import { MachineMark } from '../machines/MachineMark.tsx';
+import type { MachineMarkModel } from '../machines/machines-core.ts';
 import { AgentMark } from '../session-card/AgentMark.tsx';
 import { promptStatusLabel } from '../session-row/core/session-row-core.ts';
 import { paintStatusIcon } from '../status-icon.ts';
@@ -21,6 +23,7 @@ type ShownSessionStatus = {
 
 type TerminalChromeState = {
   shownSession: ShownSessionStatus | null;
+  shownRemote: { mark: MachineMarkModel | null } | null;
 };
 
 type TerminalScreenProps = {
@@ -38,6 +41,7 @@ type TerminalScreenSlots = {
   titleHost: HTMLElement;
   actionSlot: HTMLElement;
   cardSlot: HTMLElement;
+  remoteSlot: HTMLElement;
 };
 
 function shownSessionOf(props: TerminalScreenProps): ShownSessionStatus | null {
@@ -86,6 +90,7 @@ function TerminalBar(props: TerminalScreenProps & { topBar: HTMLElement; slots: 
           <span class="phone-terminal-elapsed" aria-hidden="true">{shownSession()?.elapsedText ?? ''}</span>
         </span>
       </div>
+      <Show when={props.state.read().shownRemote?.mark}>{(mark) => <MachineMark mark={mark()} />}</Show>
       {props.pageButtons}
       <div ref={(element) => { props.slots.actionSlot = element; }} class="phone-terminal-actions" />
     </>
@@ -94,6 +99,7 @@ function TerminalBar(props: TerminalScreenProps & { topBar: HTMLElement; slots: 
 
 function TerminalBody(props: TerminalScreenProps & { topBar: HTMLElement; slots: Partial<TerminalScreenSlots> }): JSX.Element {
   const hasSession = () => shownSessionOf(props) !== null;
+  const hasRemote = () => props.state.read().shownRemote !== null;
   return (
     <>
       {props.topBar}
@@ -102,7 +108,8 @@ function TerminalBody(props: TerminalScreenProps & { topBar: HTMLElement; slots:
         class="phone-card-slot"
         hidden={!hasSession()}
       />
-      <Show when={!hasSession()}>
+      <div ref={(element) => { props.slots.remoteSlot = element; }} class="phone-remote-slot" hidden={!hasRemote()} />
+      <Show when={!hasSession() && !hasRemote()}>
         <EmptyState title="No session selected" text="Select a session from the board to watch it here." variant="centered" />
       </Show>
       {props.keyStrip}

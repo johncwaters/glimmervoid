@@ -20,6 +20,7 @@ const RESOLVED_BEFORE = /(?:serverUrl|serverSocketUrl|serverSocketUrl\(withPageT
 const URL_SINK = /(?:\bfetch\(|\bnew WebSocket\(|\.src = |<(?:img|video|audio|iframe|source)\b[^>]*?\ssrc=\{|^\s*src=\{)(?<url>[^,;{}]+)/g;
 const RESOLVED_URL = /^(?:serverUrl|serverSocketUrl|mediaOriginalUrlOf|mediaDrawnUrlOf|mediaNamedUrlOf)\(/;
 const SINKS_FED_A_RESOLVED_OR_LOCAL_URL = new Set([
+  "public/SandboxedFrame.tsx documentUrlWithoutFrameKeyBase(html)",
   "public/control-ws.ts url)",
   "public/alert-sound.ts soundUrl",
   "public/boot/view-registry.ts entryChunkUrl",

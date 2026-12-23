@@ -28,8 +28,7 @@ import { verifyUsageLimitsSteady } from './usage-limits.ts';
 import { verifySettingsSearchFocus } from './settings-search-focus.ts';
 import { verifyPhoneMoreMenuReach } from './phone-more-menu.ts';
 import { writeCardDialogParity, writeOverlayFocus, writeSecondEnter, writeSecondViewerParity } from './card-dialog-parity.ts';
-import { assertRailFocusKept, writeRailParity } from './rail-parity.ts';
-import { verifyCardChrome } from './card-chrome.ts';
+import { writeRailParity } from './rail-parity.ts';
 import { closeCardDialog, openCardDialog, writeCardDialogBehavior } from './card-dialogs.ts';
 import { verifyHooks } from './hooks.ts';
 import { verifySettingsSecrets } from './settings-secrets.ts';
@@ -44,8 +43,7 @@ import { verifyRailMinimize } from './rail-minimize.ts';
 import { showView } from './show-view.ts';
 import { verifyViewKeys } from './view-keys.ts';
 import { verifyCameraGestures } from './camera-gestures.ts';
-import { verifyPaneLayout } from './pane-layout.ts';
-import { verifyDisplayPane } from './display-pane.ts';
+import { isPaneStep, verifyPaneStep } from './pane-steps.ts';
 import { verifyLazyViews } from './lazy-views.ts';
 import { verifyConfirmDialog } from './confirm-dialog.ts';
 import { CARD_REGISTRY_URL, boardRowIds, sessionCardIds, dispatchWindowBlur, dropDataSocket, holdConfirmedSessionRemovals, pillIds, readDocumentEngagement, readGrid, readLayout, readSettingsHistory, readTerminalFocus, readTerminalWatch, scrollTerminalToTop, setDocumentEngagement, setFitMeasurement, watchTerminal } from './probe.ts';
@@ -1752,7 +1750,6 @@ export async function runCase({
     }
     if (step.kind === 'open-card-dialog') return passedOutcome('card-dialog', await openCardDialog(viewer.page, viewer.controlFaults, sessionId, step.dialog, step.isLive === true));
     if (step.kind === 'probe-card-dialog-parity') return passedOutcome('card-dialog-parity', await writeCardDialogParity(viewer.page, viewer.controlFaults, sessionId, viewer.width <= 600, path.join(artifacts.shotsDir, `${key}--parity.json`)));
-    if (step.kind === 'assert-rail-focus-kept') return passedOutcome('rail-focus-kept', await assertRailFocusKept({ page: viewer.page, sessionId }));
     if (step.kind === 'probe-rail-parity') {
       const connectBoard = async () => {
         const boardId = await createSeparateBoardOverControl(viewer.page, 'Rail parity board');
@@ -1761,9 +1758,7 @@ export async function runCase({
       const createBoard = async (title: string) => { await createSeparateBoardOverControl(viewer.page, title); };
       return passedOutcome('rail-parity', await writeRailParity({ page: viewer.page, sessionId, isPhone: viewer.width <= 600, shotPrefix: path.join(artifacts.shotsDir, key), connectBoard, createBoard }));
     }
-    if (step.kind === 'assert-card-chrome') return passedOutcome('card-chrome', await verifyCardChrome({ page: viewer.page, faults: viewer.controlFaults, sessionId, shotPrefix: path.join(artifacts.shotsDir, key) }));
-    if (step.kind === 'assert-pane-layout') return passedOutcome('pane-layout', await verifyPaneLayout({ page: viewer.page, sessionId, projectDirectory, shotPrefix: path.join(artifacts.shotsDir, key) }));
-    if (step.kind === 'assert-display-pane') return passedOutcome('display-pane', await verifyDisplayPane({ page: viewer.page, sessionId, projectDirectory, shotPrefix: path.join(artifacts.shotsDir, key) }));
+    if (isPaneStep(step)) return passedOutcome(step.kind.replace('assert-', ''), await verifyPaneStep(step.kind, { page: viewer.page, faults: viewer.controlFaults, sessionId, projectDirectory, isPhone: viewer.width <= 600, shotPrefix: path.join(artifacts.shotsDir, key) }));
     if (step.kind === 'probe-overlay-focus') return passedOutcome('overlay-focus', await writeOverlayFocus(viewer.page, path.join(artifacts.shotsDir, `${key}--overlay-focus.json`)));
     if (step.kind === 'probe-second-enter') return passedOutcome('second-enter', await writeSecondEnter(viewer.page, viewer.controlFaults, sessionId, viewer.width <= 600, path.join(artifacts.shotsDir, `${key}--second-enter.json`)));
     if (step.kind === 'probe-second-viewer') {

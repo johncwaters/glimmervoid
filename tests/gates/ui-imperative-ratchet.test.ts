@@ -26,6 +26,7 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/focus-view/display-page-frame.ts': { el: 0, addEventListener: 1 },
     'public/focus-view/focus-view.ts': { el: 0, addEventListener: 1 },
     'public/gestures/gesture-control.ts': { el: 0, addEventListener: 1 },
+    'public/machines/machine-frame-host.ts': { el: 0, addEventListener: 1 },
     'public/mute-button.ts': { el: 0, addEventListener: 1 },
     'public/notifications.ts': { el: 0, addEventListener: 1 },
     'public/onboarding/first-run-checklist.ts': { el: 0, addEventListener: 2 },

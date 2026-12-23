@@ -21,6 +21,8 @@ type BoardRowEvents = {
   onUndoRemove: (view: SessionRowView) => void;
   onRowMounted: (sessionId: string, row: HTMLButtonElement) => void;
   onItemMounted: (sessionId: string, item: HTMLElement) => void;
+  onPressRemote: (rowId: string) => void;
+  onOpenWhole: (machineId: string) => void;
 };
 
 type BoardViewState = { groups: BoardGroupView[]; isFirstRun: boolean };
@@ -57,7 +59,15 @@ function BoardItem(props: { view: SessionRowView | RemoteRowView; rows: BoardRow
   const remoteView = () => (props.view.variant === 'remote' ? props.view : undefined);
   return (
     <Show when={remoteView()} fallback={<BoardRow view={props.view as SessionRowView} rows={props.rows} />}>
-      {(view) => <RemoteSessionRow view={view()} itemTag="li" />}
+      {(view) => (
+        <RemoteSessionRow
+          view={view()}
+          itemTag="li"
+          onPress={() => props.rows.onPressRemote(view().key)}
+          rowRef={(row) => props.rows.onRowMounted(view().key, row)}
+          itemRef={(item) => props.rows.onItemMounted(view().key, item)}
+        />
+      )}
     </Show>
   );
 }
@@ -94,7 +104,7 @@ function BoardScreen(props: BoardScreenProps & { slots: Partial<BoardScreenSlots
             </section>
           )}
         </For>
-        <Show when={props.readMachines()}>{(group) => <MachinesGroup group={group()} listClass="phone-board-group-rows" />}</Show>
+        <Show when={props.readMachines()}>{(group) => <MachinesGroup group={group()} listClass="phone-board-group-rows" onOpenWhole={props.rows.onOpenWhole} />}</Show>
       </div>
       <div ref={(element) => { props.slots.empty = element; }} class="phone-empty" hidden={hasGroups()}>
         <div hidden={isFirstRun()}><EmptyState variant="centered" title="No sessions" text="Spawn a session to start watching." /></div>

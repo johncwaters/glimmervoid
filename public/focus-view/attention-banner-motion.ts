@@ -47,7 +47,6 @@ export interface AttentionBannerHooks {
 export interface BannerMotion {
   hooks: AttentionBannerHooks;
   tiles: readonly AttentionTile[];
-  steppedOverCount: number;
   tileById: Map<string, HTMLSpanElement>;
   headId: string | null;
   flyingIds: Set<string>;
@@ -213,7 +212,7 @@ function showAllClearLine(motion: BannerMotion): void {
 export function pressAttentionBanner(banner: HTMLElement): void {
   const motion = motionOf(banner);
   playInterfaceSound('nextSession');
-  if (banner.hasAttribute('data-empty') && motion.steppedOverCount === 0) showAllClearLine(motion);
+  if (banner.hasAttribute('data-empty')) showAllClearLine(motion);
   for (const animation of motion.pressAnimations) animation.cancel();
   motion.pressAnimations = [];
   if (!canAnimate(banner)) return;

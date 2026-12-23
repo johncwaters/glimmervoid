@@ -1,4 +1,6 @@
+import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import type { HomeRepository, LinkedMachine, SessionSummary } from '#shared/contracts/machines.ts';
+import { isEmbedded } from '../../embed/embed-frame.ts';
 import { defineCollection } from '../define-collection.ts';
 
 export interface LinkedMachineSessions {
@@ -11,7 +13,7 @@ interface MachinesCollectionState {
   linkedById: Record<string, LinkedMachineSessions>;
 }
 
-const appliedListeners = new Set<() => void>();
+const appliedListeners = new Set<(message: ServerMessage) => void>();
 
 function sessionsAfterChange(previous: readonly SessionSummary[], changed: readonly SessionSummary[], removedIds: readonly string[]): SessionSummary[] {
   const sessionById = new Map(previous.map((session) => [session.id, session]));
@@ -25,6 +27,7 @@ const machinesCollection = defineCollection<MachinesCollectionState>({
   key: null,
   initial: { homeRepositories: [], linkedById: {} },
   apply(draft, message) {
+    if (isEmbedded()) return;
     if (message.type === 'snapshot') {
       draft.linkedById = {};
       return;
@@ -48,8 +51,8 @@ const machinesCollection = defineCollection<MachinesCollectionState>({
       sessions: sessionsAfterChange(draft.linkedById[message.machine.id]?.sessions ?? [], message.changed, message.removedIds),
     };
   },
-  onApplied() {
-    for (const listener of [...appliedListeners]) listener();
+  onApplied(message) {
+    for (const listener of [...appliedListeners]) listener(message);
   },
 });
 
@@ -61,7 +64,7 @@ export function homeRepositories(): readonly HomeRepository[] {
   return machinesCollection.state.homeRepositories;
 }
 
-export function onMachinesApplied(listener: () => void): () => void {
+export function onMachinesApplied(listener: (message: ServerMessage) => void): () => void {
   appliedListeners.add(listener);
   return () => { appliedListeners.delete(listener); };
 }

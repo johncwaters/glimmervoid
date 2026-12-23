@@ -5,7 +5,7 @@ import { STATE_ICONS } from '#shared/state-icons.ts';
 import { STATES } from '#shared/states.ts';
 import { canAnimate } from '../attention-banner.ts';
 import type { AttentionCounts, AttentionKind, AttentionTile } from '../attention-core.ts';
-import { ATTENTION_TILE_SIZES_PX, attentionSummaryText, fitAttentionTiles, steppedOverRoomPx } from '../attention-core.ts';
+import { ATTENTION_TILE_SIZES_PX, attentionSummaryText, fitAttentionTiles } from '../attention-core.ts';
 import { paintStatusIcon } from '../status-icon.ts';
 import { Pressable } from '../ui/Pressable.tsx';
 import { mountIsland } from '../ui/island.ts';
@@ -135,7 +135,7 @@ function syncBannerTiles(banner: HTMLElement): void {
   const mounted = mountedByBanner.get(banner);
   if (!mounted) return;
   const shouldAnimate = canAnimate(banner);
-  const visibleTiles = motion.tiles.slice(0, fitAttentionTiles(mounted.chips.clientWidth - steppedOverRoomPx(motion.steppedOverCount), motion.tiles.length));
+  const visibleTiles = motion.tiles.slice(0, fitAttentionTiles(mounted.chips.clientWidth, motion.tiles.length));
   const visibleIds = new Set(visibleTiles.map(({ id }) => id));
   const previousIds = new Set(motion.tileById.keys());
   const leftBeforeById = new Map<string, number>();
@@ -156,7 +156,7 @@ function syncBannerTiles(banner: HTMLElement): void {
   mounted.view.update((previous) => ({
     ...previous,
     visibleTiles,
-    hiddenCount: motion.tiles.length - visibleTiles.length + motion.steppedOverCount,
+    hiddenCount: motion.tiles.length - visibleTiles.length,
   }));
   flush();
   animateBannerTileTransition(banner, motion, visibleTiles, leftBeforeById, previousIds, previousHeadId);
@@ -188,7 +188,6 @@ export function buildAttentionBanner(hooks: AttentionBannerHooks, jumpKeys?: HTM
   motionByBanner.set(banner, {
     hooks,
     tiles: [],
-    steppedOverCount: 0,
     tileById,
     headId: null,
     flyingIds: new Set(),
@@ -221,19 +220,18 @@ export function buildAttentionBanner(hooks: AttentionBannerHooks, jumpKeys?: HTM
   return banner;
 }
 
-export function paintAttentionBanner(banner: HTMLElement, counts: AttentionCounts, tiles: readonly AttentionTile[], steppedOverCount = 0): void {
+export function paintAttentionBanner(banner: HTMLElement, counts: AttentionCounts, tiles: readonly AttentionTile[]): void {
   const motion = motionOf(banner);
   const mounted = mountedByBanner.get(banner);
   if (!mounted) return;
   motion.tiles = tiles;
-  motion.steppedOverCount = steppedOverCount;
   const isJumpable = tiles.length > 0;
   banner.toggleAttribute('data-empty', !isJumpable);
   banner.toggleAttribute('data-jumpable', isJumpable);
   const totalCount = counts.waitingCount + counts.finishedCount + counts.failedCount;
   const hasShortSummary = isJumpable && totalCount === tiles.length && totalCount <= 2 && tiles[0]?.kind === tiles.at(-1)?.kind;
   banner.toggleAttribute('data-short-summary', hasShortSummary);
-  if (isJumpable || steppedOverCount > 0) endAllClearLine(motion);
+  if (isJumpable) endAllClearLine(motion);
   mounted.view.update((previous) => ({
     ...previous,
     summaryText: attentionSummaryText(counts),

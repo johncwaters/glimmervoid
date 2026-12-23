@@ -1,5 +1,4 @@
 import { borrowCard, getBorrowedCardId, releaseCard } from '../card-host.ts';
-import { wireColumnResizer } from '../column-resizer.ts';
 import { adoptElement, releaseElement } from '../dom-helpers.ts';
 import { showFirstRunChecklist } from '../onboarding/first-run-loader.ts';
 import { getRestorableSessionId, isSessionShown, quickAddSession, readSessionRows, requestSessionOpen, requestSessionRemoval, selectSession, undoPendingClose } from '../session-actions.ts';
@@ -15,7 +14,7 @@ import { writeHiddenIfChanged, writeTextIfChanged } from '../status-paint.ts';
 import { onLiveSessionTick, sessionElapsedText } from '../session-card/session-tick.ts';
 import { setTerminalActiveViewer } from '../session-card/terminal.ts';
 import { SHELL_AGENT_ID } from '../session-card/agent-core.ts';
-import { getRailFoldedProjectKeys, getRailWidth, isRailCollapsed, setRailCollapsed, setRailFoldedProjectKeys, setRailWidth, forgetSplitsSavedInThisBrowser, splitsSavedInThisBrowser } from '../ui-prefs.ts';
+import { getRailFoldedProjectKeys, isRailCollapsed, setRailCollapsed, setRailFoldedProjectKeys, forgetSplitsSavedInThisBrowser, splitsSavedInThisBrowser } from '../ui-prefs.ts';
 import { uiState } from '../ui-state-core.ts';
 import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, pickAdjacent, sessionOrderAfterDrop, sessionOrderOf } from '../attention-core.ts';
 import type { SplitBoardBySession } from './roster-groups-core.ts';
@@ -23,8 +22,10 @@ import { closeSplit, liveShellSplits, liveSplits, openBoardSplit, openSplit, pic
 import type { FocusRailGroup } from './focus-rail-core.ts';
 import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAfterToggle, memberPaneNamed, railItemsOf, rosterGroupHeaderModel } from './focus-rail-core.ts';
 import { flush } from 'solid-js';
-import { remoteRowViewOf } from '../machines/machines-core.ts';
-import { createMachinesGroupView, isHomeRow, linkedGrouping, orderedRosterRows, paintRosterBanner, revealWaitingRemoteRow } from '../machines/machines-view.ts';
+import { isLastKnown, remoteRowViewOf } from '../machines/machines-core.ts';
+import { hideRemoteView, hostRemoteView, onRemoteViewChanged, showRemoteView, shownRemoteView, takeRemoteViewOffScreen } from '../machines/machine-frame-host.ts';
+import type { RemoteView } from '../machines/machine-frame-core.ts';
+import { createMachinesGroupView, isHomeRow, linkedGrouping, orderedRosterRows, remoteSessionViewOf, shownRemoteRowId } from '../machines/machines-view.ts';
 import type { HomeRosterRow, RosterRow } from '../machines/machines-view.ts';
 import { onMachinesApplied } from '../state/collections/machines.ts';
 import { mountFocusRail } from './FocusRail.tsx';
@@ -41,7 +42,9 @@ import { paneItemOf } from './display-pane-core.ts';
 import { isSameCenterFacts, type FocusCenterFacts } from './focus-center-core.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
-import { buildAttentionBanner, pressAttentionBanner, sendAttentionTileToRow, tetherAttentionTile } from './AttentionBanner.tsx';
+import { flashAttention } from './attention-flash.ts';
+import { wireRailResizer } from './rail-resizer.ts';
+import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow, tetherAttentionTile } from './AttentionBanner.tsx';
 import type { SessionRowSource, SessionRowSplit, SessionRowView } from '../SessionRow.tsx';
 import { reportHeaderError } from '../action-status.ts';
 import { describeFailure } from '../client-error-core.ts';
@@ -66,8 +69,6 @@ interface PlacedRailGroup {
   header: ReturnType<typeof rosterGroupHeaderModel>;
   sessionNodes: RailRowView[];
 }
-
-const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
 let railEl: HTMLElement | null = null;
 let railHostEl: HTMLElement | null = null;
@@ -112,7 +113,9 @@ let rosterGroupKeyBySessionId = new Map<string, string>();
 
 const foldedProjectKeys = new Set(getRailFoldedProjectKeys());
 const machinesView = createMachinesGroupView(foldedProjectKeys);
-function railVisibleIds() { return visibleOrder(sessionRosterOf(sessionRosterInputs()).sessionGroups, railCollapsed.peek() ? new Set<string>() : foldedProjectKeys, getFocusedSessionId()).filter((id) => sessionUIs.has(id)); }
+function railVisibleIds() { return visibleOrder(sessionRosterOf(sessionRosterInputs()).sessionGroups, railCollapsed.peek() ? new Set<string>() : foldedProjectKeys, viewedRowId()).filter((id) => sessionUIs.has(id) || remoteSessionViewOf(id) !== null); }
+function viewedRowId(): string | null { return getFocusedSessionId() ?? shownRemoteRowId(); }
+function canOpenRow(id: string): boolean { return isSessionShown(id) || remoteSessionViewOf(id) !== null; }
 
 const FOLD_MOTION_MS = 300;
 let foldMotionTimer: ReturnType<typeof setTimeout> | undefined;
@@ -275,12 +278,14 @@ export function mountFocusView({ railHost, center, resizer, railParts, showFocus
       onPress: pressRailRow,
       onRemove: removeRailRow,
       onUndoRemove: undoRailRowRemoval,
+      onPressRemote: (rowId) => onPillPick(rowId),
+      onOpenWhole: (machineId) => inFocus(() => centerRemoteView({ machineId, view: { kind: 'whole-dashboard' } })),
       onRowMounted: (sessionId, row) => { pillById.set(sessionId, row); },
       onItemMounted: (sessionId, item) => { pillItemById.set(sessionId, item); },
     },
   }, railGroups.read, machinesView.read, isUnsplitOver.read, railTabStop.read, isFoldMotion.read, railCollapsed.read);
   paintRailCollapsed();
-  wireRailResizer(resizer);
+  wireRailResizer(resizer, mountedRailHost.querySelector<HTMLElement>('.rail'), mountedRailHost);
 
   paneLayout = createPaneLayout();
   cardSlotEl = paneLayout.windowOf('terminal').body;
@@ -294,14 +299,22 @@ export function mountFocusView({ railHost, center, resizer, railParts, showFocus
   mountBoardPaneControls(paneLayout.windowOf('board').leadSlot, areBoardPaneControlsShown.read, { onHide: minimizeFocusedBoard });
   syncDisplayDocEditor = mountDisplayPane(paneLayout.windowOf('display'), displayedSessionId.read, { onClose: closeFocusedDisplay }).syncDocEditor;
   mountFocusCenter(mountedCenter, paneLayout.element, centerFacts.read, (empty) => { emptyEl = empty; });
-  onBoardListChanged(() => {
-    const wasBoardCentered = centeredBoardId !== null;
-    refreshFocusRoster();
-    if (wasBoardCentered && centeredBoardId === null) restoreFocusedSession();
-  });
+  onBoardListChanged(followBoardList);
+}
+
+function followBoardList() {
+  const wasBoardCentered = centeredBoardId !== null;
+  refreshFocusRoster();
+  if (wasBoardCentered && centeredBoardId === null) restoreFocusedSession();
 }
 
 onMachinesApplied(() => refreshFocusRoster(new Set()));
+onRemoteViewChanged(() => {
+  if (!active) return;
+  restoreFocusedSession();
+  if (shownRemoteView()) setRailTabStop(shownRemoteRowId());
+  refreshFocusRoster();
+});
 onBoardListChanged(() => saveSplits(splitsOfBoards(splitBoardBySession, boardSummariesOf())));
 
 function isLiveSession(sessionId: string) {
@@ -618,24 +631,6 @@ export function toggleRailCollapsed() {
   paintRailCollapsed();
 }
 
-const RAIL_BOUNDS = { minPx: 280, maxPx: 480 };
-const RAIL_KEY_STEP_PX = 16;
-
-function wireRailResizer(resizer: HTMLElement | null) {
-  const railColumn = railEl?.closest<HTMLElement>('.rail');
-  if (!resizer || !railColumn || !railHostEl) return;
-  wireColumnResizer({
-    resizer,
-    column: railColumn,
-    widthHost: railHostEl,
-    widthProperty: '--rail-width',
-    bounds: RAIL_BOUNDS,
-    keyStepPx: RAIL_KEY_STEP_PX,
-    getStoredWidth: getRailWidth,
-    setStoredWidth: setRailWidth,
-  });
-}
-
 function onRailClick(event: MouseEvent) {
   const pressedGroupKey = foldPressedGroupKey(event.target);
   if (pressedGroupKey) toggleProjectFold(pressedGroupKey);
@@ -669,10 +664,6 @@ function railRowsInOrder() {
   if (!railEl) return [];
   const rows = [...railEl.querySelectorAll<HTMLElement>('button.session-row[data-id]')];
   return railCollapsed.peek() ? rows : rows.filter((row) => !row.closest('.focus-rail-list[data-folded="true"] > :not([data-viewed="true"])'));
-}
-
-function sessionsWithAttachedShells() {
-  return orderedRosterRows(readSessionRows(sessionName), savedSessionOrder()).filter(isHomeRow);
 }
 
 function pillOfSession(sessionId: string) {
@@ -841,6 +832,7 @@ function onPillPick(id: string, pane: Pane = 'terminal') {
 }
 
 function centerPickedSession(id: string, pane: Pane) {
+  if (centerRemoteRow(id)) return;
   const ui = requestSessionOpen(id);
   if (!ui) return;
   const previousFocusedId = getFocusedSessionId();
@@ -872,6 +864,7 @@ function focusBoardPaneAfterSettle(id: string) {
 }
 
 function onPillCycle(id: string) {
+  if (centerRemoteRow(id)) return;
   const ui = requestSessionOpen(id);
   if (ui) centerOpenedSession(ui, id);
 }
@@ -913,6 +906,17 @@ onLiveSessionTick((id, ui) => {
 
 const paintedAttentionPositionById = new Map<string, number | null>();
 
+function forgetRowsNotIn(listedIds: ReadonlySet<string>) {
+  for (const id of new Set([...rowSourceById.keys(), ...pillById.keys()])) {
+    if (listedIds.has(id)) continue;
+    rowSourceById.delete(id);
+    pillById.delete(id);
+    pillItemById.delete(id);
+    paintedAttentionPositionById.delete(id);
+    if (id === railTabStop.peek()) railTabStop.update(null);
+  }
+}
+
 export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   if (!railEl || !isRailShown()) return;
   const roster = sessionRosterOf(sessionRosterInputs());
@@ -922,12 +926,16 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   if (centeredBoardId && !boardSummaries.some((summary) => summary.id === centeredBoardId)) centeredBoardId = null;
   const seen = new Set<string>();
   const homeRows = roster.rowsInSavedOrder.filter(isHomeRow);
-  const attentionTiles = orderAttentionLine(homeRows, getFocusedSessionId());
+  const attentionTiles = orderAttentionLine(roster.rowsInSavedOrder, viewedRowId());
   const attentionPositionById = new Map(attentionTiles.map(({ id }, index) => [id, index + 1]));
 
   const focusedSessionId = getFocusedSessionId();
+  const viewedId = viewedRowId();
   const paintRows = (rows: RosterRow[]) => rows.map((row): RailRowView => {
-    if (!isHomeRow(row)) return remoteRowViewOf(row, roster.isOwnedRow(row));
+    if (!isHomeRow(row)) {
+      if (!isLastKnown(row.mark)) seen.add(row.id);
+      return remoteRowViewOf(row, roster.isOwnedRow(row), row.id === viewedId);
+    }
     const { id } = row;
     seen.add(id);
     const attentionPosition = attentionPositionById.get(id) ?? null;
@@ -945,14 +953,7 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
     header: rosterGroupHeaderModel(group, { isFolded: foldedProjectKeys.has(group.key), hasWaitingSession: countAttentionByKind(group.rows).waitingCount > 0 }),
     sessionNodes: paintRows(group.rows),
   }));
-  for (const id of rowSourceById.keys()) {
-    if (seen.has(id)) continue;
-    rowSourceById.delete(id);
-    pillById.delete(id);
-    pillItemById.delete(id);
-    paintedAttentionPositionById.delete(id);
-    if (id === railTabStop.peek()) railTabStop.update(null);
-  }
+  forgetRowsNotIn(seen);
 
   for (const id of [...mergeStatusById.keys()]) {
     if (!sessionUIs.has(id)) mergeStatusById.delete(id);
@@ -962,11 +963,13 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
 
   const previousRailOrder = lastRailOrder;
   lastRailOrder = visibleOrder(roster.sessionGroups).filter((id) => sessionUIs.has(id));
-  if (railHeadEl) paintRosterBanner(railHeadEl, roster.rowsInSavedOrder, attentionTiles);
+  if (railHeadEl) paintAttentionBanner(railHeadEl, countAttentionByKind(roster.rowsInSavedOrder), attentionTiles);
   if (!active) {
     if (!railTabStop.peek()) setRailTabStop(railVisibleIds()[0] ?? null);
     return;
   }
+  const viewedRemoteId = shownRemoteRowId();
+  if (!railTabStop.peek() && viewedRemoteId !== null && seen.has(viewedRemoteId)) setRailTabStop(viewedRemoteId);
 
   const staleFocusedId = getFocusedSessionId();
   if (staleFocusedId && !isSessionShown(staleFocusedId)) {
@@ -1023,13 +1026,28 @@ export function boardRowOf(board: BoardSummary, isViewed: boolean): SessionRowVi
 function centerBoard(boardId: string) {
   if (!active) return;
   releaseCenter();
+  hideRemoteView();
   centeredBoardId = boardId;
   setRailTabStop(null);
   refreshFocusRoster();
 }
 
+function centerRemoteView(view: RemoteView) {
+  releaseCenter();
+  centeredBoardId = null;
+  showRemoteView(view, { takesFocus: true });
+  setRailTabStop(shownRemoteRowId());
+  refreshFocusRoster();
+}
+
+function centerRemoteRow(rowId: string): boolean {
+  const view = remoteSessionViewOf(rowId);
+  if (view) centerRemoteView(view);
+  return view !== null;
+}
+
 function attentionLine() {
-  return orderAttentionLine(sessionsWithAttachedShells(), getFocusedSessionId());
+  return orderAttentionLine(orderedRosterRows(readSessionRows(sessionName), savedSessionOrder()), viewedRowId());
 }
 
 export function focusNextAttention() {
@@ -1039,8 +1057,7 @@ export function focusNextAttention() {
   }
   if (railHeadEl) pressAttentionBanner(railHeadEl);
   const nextId = attentionLine()[0]?.id;
-  if (!nextId) return revealWaitingRemoteRow(railEl);
-  openAttentionSession(nextId);
+  if (nextId) openAttentionSession(nextId);
 }
 
 function arriveAtNextAttention() {
@@ -1052,7 +1069,8 @@ function openAttentionSession(id: string) {
   if (!active) return;
   requestSessionOpen(id);
   pillOfSession(id)?.scrollIntoView({ block: 'nearest' });
-  if (railHeadEl) sendAttentionTileToRow(railHeadEl, id, () => flashAttention(id));
+  if (railHeadEl) sendAttentionTileToRow(railHeadEl, id, () => flashAttention({ row: pillOfSession(id), item: pillItemById.get(hostSessionOfShell(id) ?? id), card: sessionUIs.get(id)?.card }));
+  if (centerRemoteRow(id)) return;
   focusSession(id);
   focusSessionInputAfterSettle(sessionUIs.get(id), id);
 }
@@ -1067,29 +1085,6 @@ function focusSessionInputAfterSettle(ui: SessionUi | null | undefined, id: stri
     if (!active || getFocusedSessionId() !== id || isMenuHoldingFocus()) return;
     ui.term?.focus();
   }));
-}
-
-function flashAttention(id: string) {
-  if (reducedMotion?.matches || document.hidden) return;
-  const pill = pillOfSession(id);
-  if (pill?.animate) {
-    pill.animate(
-      [
-        { transform: 'scale(1)' },
-        { transform: 'scale(1.045)', offset: 0.3 },
-        { transform: 'scale(1)' },
-      ],
-      { duration: 360, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
-    );
-    pillItemById.get(hostSessionOfShell(id) ?? id)?.animate(
-      [{ boxShadow: '0 0 0 3px var(--accent)' }, { boxShadow: '0 0 0 3px transparent' }],
-      { duration: 700, easing: 'ease-out' },
-    );
-  }
-  const card = sessionUIs.get(id)?.card;
-  if (card?.animate) {
-    card.animate([{ opacity: 0.8 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' });
-  }
 }
 
 function lendHeader(header: HTMLElement | null, titleSlot: HTMLElement) {
@@ -1235,6 +1230,7 @@ function focusSession(requestedId: string) {
   const previousFocusedId = getFocusedSessionId();
   if (id === previousFocusedId) return;
   releaseCenter();
+  hideRemoteView();
   centeredBoardId = null;
   uiState.dispatch('focusSession', id);
   railTabStop.update(id);
@@ -1244,10 +1240,11 @@ function focusSession(requestedId: string) {
 function updateCenter(hasSessions: boolean) {
   if (!emptyEl) return;
   const centeredId = getFocusedSessionId();
-  const nextFacts = { hasCenter: Boolean(centeredBoardId) || Boolean(centeredId && sessionUIs.has(centeredId)), hasSessions };
+  const isRemoteShown = shownRemoteView() !== null;
+  const nextFacts = { hasCenter: isRemoteShown || Boolean(centeredBoardId) || Boolean(centeredId && sessionUIs.has(centeredId)), hasSessions };
   centerFacts.update((previous) => (isSameCenterFacts(previous, nextFacts) ? previous : nextFacts));
   flush();
-  if (paneLayout) writeHiddenIfChanged(paneLayout.element, !nextFacts.hasCenter);
+  if (paneLayout) writeHiddenIfChanged(paneLayout.element, isRemoteShown || !nextFacts.hasCenter);
   showFirstRunChecklist(emptyEl, !nextFacts.hasSessions);
 }
 
@@ -1285,15 +1282,15 @@ export function centerSessionQuietly(id: string) {
 
 export function focusNthInRail(n: number) {
   const id = railVisibleIds()[n - 1];
-  if (id && isSessionShown(id)) onPillPick(id);
+  if (id && canOpenRow(id)) onPillPick(id);
 }
 
 export function focusAdjacentInRail(dir: number) {
   if (!active) showFocus();
   const tabStopId = railTabStop.peek();
-  const cyclableIds = railVisibleIds().filter((railId) => railId === tabStopId || isSessionShown(railId));
+  const cyclableIds = railVisibleIds().filter((railId) => railId === tabStopId || canOpenRow(railId));
   const id = pickAdjacent(cyclableIds, tabStopId, dir);
-  if (id == null || !isSessionShown(id)) return;
+  if (id == null || !canOpenRow(id)) return;
   onPillCycle(id);
   pillById.get(id)?.scrollIntoView({ block: 'nearest' });
 }
@@ -1308,7 +1305,7 @@ export function aimedSessionInRail(): string | null {
 }
 
 export function roomInRail(fromId: string | null): { above: number; below: number } {
-  const shownIds = railVisibleIds().filter(isSessionShown);
+  const shownIds = railVisibleIds().filter(canOpenRow);
   const fromIndex = fromId === null ? -1 : shownIds.indexOf(fromId);
   return fromIndex < 0 ? { above: 0, below: 0 } : { above: fromIndex, below: shownIds.length - 1 - fromIndex };
 }
@@ -1320,8 +1317,8 @@ export function leanAimInRail(lean: number) {
 export function aimInRail(fromId: string | null, step: number): string | null {
   if (!active) showFocus();
   if (fromId !== null) unfoldProjectOf(fromId);
-  const shownIds = railVisibleIds().filter(isSessionShown);
-  const startId = fromId ?? getFocusedSessionId() ?? shownIds[0];
+  const shownIds = railVisibleIds().filter(canOpenRow);
+  const startId = fromId ?? viewedRowId() ?? shownIds[0];
   if (!startId || !shownIds.includes(startId)) return null;
   const aimedIndex = Math.min(Math.max(shownIds.indexOf(startId) + step, 0), shownIds.length - 1);
   const aimedId = shownIds[aimedIndex];
@@ -1334,12 +1331,12 @@ export function aimInRail(fromId: string | null, step: number): string | null {
 export function stopAimingInRail() {
   railEl?.toggleAttribute('data-aiming', false);
   railEl?.style.removeProperty('--aim-lean');
-  setRailTabStop(getFocusedSessionId());
+  setRailTabStop(viewedRowId());
 }
 
 export function openAimedSession(sessionId: string) {
   stopAimingInRail();
-  if (isSessionShown(sessionId)) onPillPick(sessionId);
+  if (canOpenRow(sessionId)) onPillPick(sessionId);
 }
 
 window.addEventListener('focus', () => {
@@ -1351,9 +1348,10 @@ export function activateFocusView() {
   if (!railEl) return;
   active = true;
   setSessionPageHost(focusPageHost);
+  if (centerEl) hostRemoteView(centerEl);
 
   releaseCenter();
-  railTabStop.update(null);
+  railTabStop.update(shownRemoteRowId());
   refreshFocusRoster();
   if (arriveInFocus) {
     arriveInFocus();
@@ -1363,7 +1361,7 @@ export function activateFocusView() {
 }
 
 export function restoreFocusedSession() {
-  if (!active || getFocusedSessionId() || centeredBoardId) return;
+  if (!active || getFocusedSessionId() || centeredBoardId || shownRemoteView()) return;
   const id = getRestorableSessionId();
   if (!id) return;
   focusSession(id);
@@ -1372,6 +1370,7 @@ export function restoreFocusedSession() {
 export function deactivateFocusView() {
   if (!active) return;
   releaseCenter();
+  takeRemoteViewOffScreen();
   releaseSessionPageHost(focusPageHost);
   railTabStop.update(null);
   active = false;

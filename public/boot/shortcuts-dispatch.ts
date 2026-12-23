@@ -1,7 +1,9 @@
-import { announceFrameSession, forwardFrameShortcut, reportFrameRemovalRefusal } from '../embed/embed-mode.ts';
+import { announceFrameSession, forwardFrameShortcut, HOME_SHORTCUTS, reportFrameRemovalRefusal } from '../embed/embed-mode.ts';
 import { isRealInputOwningKey } from '../dom-helpers.ts';
 import { cancelActiveDisplayPicker } from '../focus-view/display-page-frame.ts';
 import { focusAdjacentInRail, focusCenteredSessionInput, focusNextAttention, focusNthInRail, isFocusActive, showFocusedBoardChange, toggleRailCollapsed, toggleShellFocus } from '../focus-view/focus-view.ts';
+import { isRemoteViewOnTop } from '../machines/machine-frame-host.ts';
+import { setFrameShortcutRunner } from '../machines/machine-frame-messages.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import { openSpeakerAhead } from '../interface-sound/interface-sound.ts';
 import { showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
@@ -33,7 +35,7 @@ function revealArmedSessionRow(id: string) {
 }
 
 function addSessionLikeTheFocusedOne() {
-  const sourceId = focusedTerminalSessionId() ?? getSelectedId();
+  const sourceId = isRemoteViewOnTop() ? null : focusedTerminalSessionId() ?? getSelectedId();
   if (!sourceId) {
     openAddSessionDialog();
     return;
@@ -44,7 +46,7 @@ function addSessionLikeTheFocusedOne() {
 function runDashboardShortcut({ action, step }: ResolvedDashboardShortcut) {
   switch (action) {
     case 'close-session': {
-      const selectedSessionId = getSelectedId();
+      const selectedSessionId = isRemoteViewOnTop() ? null : getSelectedId();
       if (!selectedSessionId) return false;
       requestSessionRemoval(selectedSessionId);
       return true;
@@ -96,7 +98,14 @@ function forwardOrRunShortcut(event: KeyboardEvent, shortcut: Parameters<typeof 
   return forwardFrameShortcut(event, shortcut.action) || runDashboardShortcut(shortcut);
 }
 
+function runShortcutFromFrame({ code, altKey, metaKey, shiftKey }: Parameters<Parameters<typeof setFrameShortcutRunner>[0]>[0]) {
+  const shortcut = resolveDashboardShortcut({ key: code, code, altKey, ctrlKey: false, metaKey, shiftKey }, SHORTCUT_PLATFORM, { isTerminalFocused: false }, currentNextAttentionKeyCode());
+  if (!shortcut || !HOME_SHORTCUTS.has(shortcut.action) || isModalOpen()) return;
+  runDashboardShortcut(shortcut);
+}
+
 function wireDashboardShortcuts() {
+  setFrameShortcutRunner(runShortcutFromFrame);
   setAddedSessionRevealer(revealSpawnedSession);
   setArmedSessionRowRevealer(revealArmedSessionRow);
   document.addEventListener('keydown', (e) => {

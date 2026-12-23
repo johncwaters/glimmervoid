@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
+import { setImmediate as nextEventLoopTurn, setTimeout as delay } from 'node:timers/promises';
 import NodeWebSocket from 'ws';
 
 import { NOT_CONNECTED_TEXT } from '../public/updates-view-core.ts';
@@ -148,4 +148,29 @@ test('a dashboard request whose control socket is replaced before the answer arr
     control.dropLiveControlRace();
     assert.equal(raceFrameCount('sent before the live socket answered'), 1);
   });
+});
+
+test('a page token fetch that fails at once is retried after a delay, because a removed frame fails it at once forever', async (testContext) => {
+  const FETCH_COUNT_THAT_PROVES_A_LOOP = 50;
+  const previousGlobals = { location: Reflect.get(globalThis, 'location'), fetch: globalThis.fetch };
+  let fetchCount = 0;
+  Object.assign(globalThis, {
+    location: new URL('http://127.0.0.1/'),
+    fetch: () => {
+      fetchCount += 1;
+      return fetchCount < FETCH_COUNT_THAT_PROVES_A_LOOP ? Promise.reject(new TypeError('Failed to fetch')) : new Promise(() => {});
+    },
+  });
+  const control = await import('../public/control-ws.ts');
+  const { clearPageToken } = await import('../public/ws-token.ts');
+  testContext.after(() => {
+    control.abandonControlSocket();
+    Object.assign(globalThis, previousGlobals);
+  });
+
+  clearPageToken();
+  control.connectControl();
+  await nextEventLoopTurn();
+
+  assert.equal(fetchCount, 1);
 });

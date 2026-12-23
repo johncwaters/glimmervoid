@@ -1,12 +1,13 @@
 import type { LinkedGrouping } from '../focus-view/roster-groups-core.ts';
-import { paintAttentionBanner } from '../focus-view/AttentionBanner.tsx';
-import type { AttentionTile, SessionRow } from '../attention-core.ts';
-import { countAttentionByKind, jumpTargetCount, orderRoster } from '../attention-core.ts';
+import type { SessionRow } from '../attention-core.ts';
+import { orderRoster } from '../attention-core.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { homeRepositories, linkedMachines } from '../state/collections/machines.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-import { isRemoteRow, joinedRosterRows, machinesGroupOf } from './machines-core.ts';
-import type { MachinesGroupModel, RemoteRosterRow } from './machines-core.ts';
+import type { RemoteView } from './machine-frame-core.ts';
+import { shownRemoteView } from './machine-frame-host.ts';
+import { isRemoteRow, joinedRosterRows, machinesGroupOf, markOf, remoteRowIdOf } from './machines-core.ts';
+import type { MachineMarkModel, MachinesGroupModel, RemoteRosterRow } from './machines-core.ts';
 
 export type HomeRosterRow = SessionRow<SessionUi, string | null>;
 export type RosterRow = HomeRosterRow | RemoteRosterRow;
@@ -29,15 +30,30 @@ export function createMachinesGroupView(foldedKeys: ReadonlySet<string> = new Se
   return {
     read: group.read,
     hasMachines: () => group.peek() !== null,
-    refresh: () => { group.update(machinesGroupOf(linkedMachines(), foldedKeys)); },
+    refresh: () => { group.update(machinesGroupOf(linkedMachines(), foldedKeys, shownWholeMachineId())); },
   };
 }
 
-export function paintRosterBanner(banner: HTMLElement, rows: readonly RosterRow[], tiles: readonly AttentionTile[]): void {
-  const steppedOverCount = jumpTargetCount(countAttentionByKind(rows.filter(isRemoteRow)));
-  paintAttentionBanner(banner, countAttentionByKind(rows), tiles, steppedOverCount);
+export function remoteSessionViewOf(rowId: string): RemoteView | null {
+  for (const { machine, sessions } of linkedMachines()) {
+    if (machine.state !== 'connected') continue;
+    const session = sessions.find(({ id }) => remoteRowIdOf(machine.id, id) === rowId);
+    if (session) return { machineId: machine.id, view: { kind: 'session', sessionId: session.id } };
+  }
+  return null;
 }
 
-export function revealWaitingRemoteRow(list: HTMLElement | null): void {
-  list?.querySelector('[data-needs-operator]')?.scrollIntoView({ block: 'nearest' });
+export function shownRemoteRowId(): string | null {
+  const shown = shownRemoteView();
+  return shown?.view.kind === 'session' ? remoteRowIdOf(shown.machineId, shown.view.sessionId) : null;
+}
+
+export function shownRemoteMark(): MachineMarkModel | null {
+  const machine = linkedMachines().find((linked) => linked.machine.id === shownRemoteView()?.machineId)?.machine;
+  return machine ? markOf(machine) : null;
+}
+
+function shownWholeMachineId(): string | null {
+  const shown = shownRemoteView();
+  return shown?.view.kind === 'whole-dashboard' ? shown.machineId : null;
 }

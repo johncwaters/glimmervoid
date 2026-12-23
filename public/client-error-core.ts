@@ -1,7 +1,10 @@
 import { CLIENT_ERROR_NAME_MAX_CHARS, CLIENT_ERROR_STACK_MAX_CHARS, CLIENT_LOG_SCOPE_MAX_CHARS, CLIENT_LOG_TEXT_MAX_CHARS, TELEMETRY_TEXT_MAX_CHARS } from '#shared/contracts/control-messages.ts';
+import { LINKED_FRAME_KEY_SOURCE } from '#shared/contracts/machines.ts';
 import type { ClientErrorReport, InstallFailureKind, NoticeId, NoticeTone } from '#shared/contracts/control-messages.ts';
 
 const MAX_REPORTS_PER_PAGE = 32;
+const FRAME_KEY_IN_PATH = new RegExp(`(?<=/)${LINKED_FRAME_KEY_SOURCE}(?![0-9a-f])`, 'g');
+const REMOVED_FRAME_KEY = 'frame-key';
 const STACK_FRAME_LINE = /^\s*at .+:\d+:\d+\)?$|^[^@\s]*@.+:\d+:\d+$/;
 
 type SendReport = (message: Record<string, unknown>) => boolean;
@@ -82,13 +85,17 @@ function createHoldingSender(sendReport: SendReport): { sendOrHold: SendReport; 
   };
 }
 
+function withoutFrameKeys(text: string): string {
+  return text.replace(FRAME_KEY_IN_PATH, REMOVED_FRAME_KEY);
+}
+
 function createClientLogReporter(sendReport: SendReport): { report: (scope: string, text: string) => void; flushUnsent: () => void } {
   const holdingSender = createHoldingSender(sendReport);
   const sendLimitNotice = () => holdingSender.sendOrHold({ type: 'client-log', scope: 'client-log', text: `More than ${MAX_REPORTS_PER_PAGE} distinct log lines on this page; later ones were not sent.` });
   const sendOnce = createOncePerKeySender(holdingSender.sendOrHold, MAX_REPORTS_PER_PAGE, sendLimitNotice);
   return {
     report(scope, text) {
-      const logLine = { scope: scope.slice(0, CLIENT_LOG_SCOPE_MAX_CHARS), text: text.slice(0, CLIENT_LOG_TEXT_MAX_CHARS) };
+      const logLine = { scope: scope.slice(0, CLIENT_LOG_SCOPE_MAX_CHARS), text: withoutFrameKeys(text).slice(0, CLIENT_LOG_TEXT_MAX_CHARS) };
       sendOnce(`${logLine.scope}\n${logLine.text}`, { type: 'client-log', ...logLine });
     },
     flushUnsent: holdingSender.flushUnsent,

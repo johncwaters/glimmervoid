@@ -52,6 +52,7 @@ export type Step =
   | { kind: 'assert-rail-focus-kept'; viewer?: ViewerId }
   | { kind: 'assert-pane-layout'; viewer?: ViewerId }
   | { kind: 'assert-display-pane'; viewer?: ViewerId }
+  | { kind: 'assert-machine-frame'; viewer?: ViewerId }
   | { kind: 'probe-second-enter'; viewer?: ViewerId }
   | { kind: 'probe-second-viewer'; dialog: CardDialogName; act: SecondViewerAct; viewer?: ViewerId }
   | { kind: 'assert-link-repaint'; viewer?: ViewerId }
@@ -408,6 +409,11 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'display-pane',
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-display-pane' }],
+  },
+  {
+    name: 'machine-frame',
+    viewports: ['desktop-1280', 'phone-393'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-machine-frame' }],
   },
   {
     name: 'overlay-focus',

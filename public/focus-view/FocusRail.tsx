@@ -36,6 +36,8 @@ interface FocusRailRowEvents {
   onUndoRemove: (view: SessionRowView) => void;
   onRowMounted: (sessionId: string, row: HTMLButtonElement) => void;
   onItemMounted: (sessionId: string, item: HTMLElement) => void;
+  onPressRemote: (rowId: string) => void;
+  onOpenWhole: (machineId: string) => void;
 }
 
 export interface RailParts {
@@ -100,6 +102,19 @@ function SessionList(props: { group: FocusRailGroup<RailRowView>; events: FocusR
   );
 }
 
+function RailRemoteRow(props: { view: RemoteRowView } & Pick<FocusRailProps, 'tabStopSessionId' | 'rows'>): JSX.Element {
+  return (
+    <RemoteSessionRow
+      view={props.view}
+      itemTag="div"
+      isTabStop={props.view.key === props.tabStopSessionId}
+      onPress={() => props.rows.onPressRemote(props.view.key)}
+      rowRef={(row) => props.rows.onRowMounted(props.view.key, row)}
+      itemRef={(item) => props.rows.onItemMounted(props.view.key, item)}
+    />
+  );
+}
+
 function FocusRail(props: FocusRailProps): JSX.Element {
   const railRow = (view: () => SessionRowView): JSX.Element => (
     <SessionRow
@@ -117,7 +132,7 @@ function FocusRail(props: FocusRailProps): JSX.Element {
       <Match when={item() === UNSPLIT_SLOT_ITEM}>
         <div class="rail-unsplit-slot" data-over={props.isUnsplitOver ? '' : undefined}>Drop here to unsplit</div>
       </Match>
-      <Match when={remoteViewOf(item())}>{(view) => <RemoteSessionRow view={view()} itemTag="div" />}</Match>
+      <Match when={remoteViewOf(item())}>{(view) => <RailRemoteRow view={view()} tabStopSessionId={props.tabStopSessionId} rows={props.rows} />}</Match>
     </Switch>
   );
   return (
@@ -150,7 +165,7 @@ function FocusRail(props: FocusRailProps): JSX.Element {
             </>
           )}
         </For>
-        <Show when={props.machines}>{(group) => <MachinesGroup group={group()} listClass="focus-rail-list" canFold />}</Show>
+        <Show when={props.machines}>{(group) => <MachinesGroup group={group()} listClass="focus-rail-list" canFold onOpenWhole={props.rows.onOpenWhole} />}</Show>
       </nav>
       {props.parts.gestures}
       <div class="rail-foot">

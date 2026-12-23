@@ -7,8 +7,9 @@ import { describeFailure } from '../client-error-core.ts';
 import { reportToServerLog } from '../control-ws.ts';
 import { focusCenteredSessionInput, getFocusedSessionId } from '../focus-view/focus-view.ts';
 import { getVisiblePhoneSessionId, isPhoneShellActive, showPhoneSession } from '../phone/phone-shell-gate.ts';
-import { armedRemovalReason, confirmArmedRemoval, isSessionShown } from '../session-actions.ts';
+import { armedRemovalReason, confirmArmedRemoval, isSessionShown, requestSessionOpen } from '../session-actions.ts';
 import { recolorTerminals } from '../session-card/terminal.ts';
+import { loadXtermRuntime } from '../session-card/xterm-runtime.ts';
 import type { DashboardShortcutAction } from '../shortcuts-core.ts';
 import { applyNextAttentionKeyCode } from '../shortcuts.ts';
 import { reportTerminalColors } from '../terminal-color-report.ts';
@@ -17,7 +18,7 @@ import { getNextAttentionKeyCode, setInterfaceSoundsEnabled, setNextAttentionKey
 import { isEmbedded, isShowingOneSession, noteHomeSpoke, postToHome, setShownViewKind } from './embed-frame.ts';
 import { applyFrameVisibility } from './frame-visibility.ts';
 
-const HOME_SHORTCUTS: ReadonlySet<DashboardShortcutAction> = new Set(['rail-toggle', 'new-session', 'next-attention', 'rail-step', 'view-step', 'session-nth']);
+export const HOME_SHORTCUTS: ReadonlySet<DashboardShortcutAction> = new Set(['rail-toggle', 'new-session', 'next-attention', 'rail-step', 'view-step', 'session-nth']);
 const NAVIGATION_KEY = /^(?:Arrow|Page)/;
 
 let wantedView: FrameView | null = null;
@@ -32,11 +33,29 @@ function shownSessionId(): string | null {
   return isPhoneShellActive() ? getVisiblePhoneSessionId() : getFocusedSessionId();
 }
 
+function isDashboardRevealed(): boolean {
+  return document.body.classList.contains('app-revealed');
+}
+
+function focusSessionOnceRevealed(): void {
+  if (isDashboardRevealed()) {
+    focusCenteredSessionInput();
+    return;
+  }
+  const revealObserver = new MutationObserver(() => {
+    if (!isDashboardRevealed()) return;
+    revealObserver.disconnect();
+    focusCenteredSessionInput();
+  });
+  revealObserver.observe(document.body, { attributeFilter: ['class'] });
+}
+
 function openSessionInFrame(sessionId: string): void {
   isWantedSessionUnopened = false;
   if (showPhoneSession(sessionId)) return;
+  requestSessionOpen(sessionId);
   centerSessionInFocus(sessionId);
-  focusCenteredSessionInput();
+  loadXtermRuntime().then(focusSessionOnceRevealed, focusSessionOnceRevealed);
 }
 
 function wantedSessionId(): string | null {
@@ -131,11 +150,14 @@ function showFrameView(view: FrameView): void {
   settleFrameView();
 }
 
-function applyFramePrefs(theme: FrameTheme, prefs: FramePrefs): void {
+function applyFrameTheme(theme: FrameTheme): void {
   setThemeId(theme.id);
   applyHomeTheme(theme.id, theme.palette);
   recolorTerminals();
   reportTerminalColors();
+}
+
+function applyFramePrefs(prefs: FramePrefs): void {
   if (prefs.phoneArrowPad !== undefined) {
     setPhoneArrowPad(prefs.phoneArrowPad);
     applyPhoneArrowPad(prefs.phoneArrowPad);
@@ -156,7 +178,8 @@ function applyHomeMessage(message: ToFrame): void {
       applyFrameVisibility(message.isVisible, message.visibleHeightPx);
       return;
     case 'gv-frame-prefs':
-      applyFramePrefs(message.theme, message.prefs);
+      if (message.theme) applyFrameTheme(message.theme);
+      applyFramePrefs(message.prefs);
   }
 }
 
