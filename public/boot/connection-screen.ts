@@ -5,6 +5,7 @@ import type { RevealInput } from '../app-reveal-core.ts';
 import { refreshOpenAddSessionDialog } from '../dialogs.ts';
 import { sendControlRequest, setConnectionStateCallback } from '../control-ws.ts';
 import { SERVER_UNREACHABLE_DETAIL } from '../connection-supervisor-core.ts';
+import { isEmbedded } from '../embed/embed-frame.ts';
 import { queryTag } from '../dom-helpers.ts';
 import { revealFlyingAnimals } from '../flying-animals.ts';
 import { refreshFirstRunChecklist, revealFirstRunChecklist } from '../onboarding/first-run-loader.ts';
@@ -55,8 +56,10 @@ function revealApp() {
   prefetchViewsWhenIdle(VIEW_TABS);
   keepChosenAlertSound();
   onSoundEnabledChange(keepChosenAlertSound);
-  revealFlyingAnimals();
-  revealFirstRunChecklist();
+  if (!isEmbedded()) {
+    revealFlyingAnimals();
+    revealFirstRunChecklist();
+  }
   playLoadingUnlock(loadingScreen).then(fadeOutLoadingScreen, fadeOutLoadingScreen);
 }
 
@@ -152,8 +155,10 @@ function onControlConnected() {
   refreshOpenAddSessionDialog();
   refreshAgentAccounts();
   reloadOpenPackStores();
-  syncPushSubscription();
-  showPushNotice();
+  if (!isEmbedded()) {
+    syncPushSubscription();
+    showPushNotice();
+  }
   document.body.classList.add('app-ready');
   if (!appRevealed && controlConnectedAt === null) {
     controlConnectedAt = performance.now();

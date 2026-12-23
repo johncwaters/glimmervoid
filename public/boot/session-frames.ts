@@ -2,6 +2,7 @@ import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-m
 import { setSessionPlanGate } from '../plan/PlanGatePanel.tsx';
 import { STATES } from '#shared/states.ts';
 import { SessionState } from '#shared/contracts/session.ts';
+import { forgetFrameSession, settleFrameAfterSnapshot, settleFrameView } from '../embed/embed-mode.ts';
 import { clearHeaderError, clearHeaderErrorsForSession, reportHeaderError } from '../action-status.ts';
 import { openInstallDetailsDialog } from '../dialogs.ts';
 import { refreshFavicon } from '../favicon.ts';
@@ -53,12 +54,14 @@ function refreshAttentionSurfaces() {
 function refreshRosterAndAttentionSurfaces() {
   refreshFocusRoster();
   refreshAttentionSurfaces();
+  settleFrameView();
 }
 
 function wireStatusPainters() {
   setStatusPainter((dirtySessionIds) => {
     refreshFocusRoster(dirtySessionIds);
     refreshAttentionSurfaces();
+    settleFrameView();
   });
 }
 
@@ -76,6 +79,7 @@ function forgetSession(sessionId: string) {
   forgetReview(sessionId);
   forgetSessionLinkedPrs(sessionId);
   forgetAttentionNotes(sessionId);
+  forgetFrameSession(sessionId);
 }
 
 function forgetSessionsMissingFromSnapshot(rows: ServerMessageOf<'snapshot'>['sessions']) {
@@ -117,6 +121,7 @@ function handleSnapshot(rows: ServerMessageOf<'snapshot'>['sessions']) {
   syncTraceSessionsFromCards();
   markShownPhoneSessionSeen();
   openLinkedSessionAfterSnapshot();
+  settleFrameAfterSnapshot();
   noteSnapshotReceived();
 }
 

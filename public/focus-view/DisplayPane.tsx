@@ -1,16 +1,12 @@
 import type { JSX } from '@solidjs/web';
-import { For, Match, Switch, createSignal, onCleanup, untrack } from 'solid-js';
+import { For, Match, Switch, createSignal, onCleanup } from 'solid-js';
 import type { DisplayElement, SessionDisplay } from '#shared/contracts/session-displays.ts';
 import type { SessionDoc } from '#shared/contracts/session.ts';
 import { parseUnifiedDiff } from '#shared/unified-diff.ts';
-import { WHITEBOARD_ASSET_ROUTE, boardMediaDrawnFilename, boardMediaOriginalFilename } from '#shared/contracts/whiteboard.ts';
-import { onConnectionReturn } from '../connection-supervisor.ts';
 import type { DocCloseCause } from '../doc-editor/doc-editor.ts';
-import { nextReconnectDelayMs } from '../reconnect-backoff.ts';
 import { mountPatchDiff } from '../review/diff-view.ts';
 import { displayClosedAtOf, displayOf } from '../state/collections/session-displays.ts';
 import { sessionDocsOf } from '../state/collections/session-docs.ts';
-import { transferOverSocket } from '../transfer-socket.ts';
 import { Button } from '../ui/Button.tsx';
 import { CopyButton } from '../ui/CopyButton.tsx';
 import { Disclosure } from '../ui/Disclosure.tsx';
@@ -26,6 +22,7 @@ import { createDisplayPickerBridge, mountDisplayPage } from './display-page-fram
 import type { DisplayPagePickerBridge, FittedHeight } from './display-page-frame.ts';
 import type { TreeBranch } from './display-pane-core.ts';
 import { FLOW_NODE_HEIGHT, LINE_CHART_HEIGHT, LINE_CHART_WIDTH, withBlankContextLines, codeRowsOf, flowLayoutOf, displayCellText, displayOfItem, docOfItem, linePointsOf, paneItemOf, progressShare, progressText, shareOfLargest, tagToneOf, textRunsOf, treeBranchesOf } from './display-pane-core.ts';
+import { PictureFrame } from './PictureFrame.tsx';
 
 type ElementOf<Type extends DisplayElement['type']> = Extract<DisplayElement, { type: Type }>;
 type ElementsById = Readonly<Record<string, DisplayElement>>;
@@ -219,80 +216,6 @@ function DiffFigure(props: { patch: string }): JSX.Element {
 
 function DiffView(props: { element: ElementOf<'diff'> }): JSX.Element {
   return <For each={[props.element.patch]}>{(patch) => <DiffFigure patch={patch} />}</For>;
-}
-
-type PicturePhase = 'loading' | 'failed' | 'shown';
-
-const PICTURE_STATUS_TEXT: Readonly<Record<PicturePhase, string>> = { loading: 'Loading picture.', failed: 'Not loaded. Trying again.', shown: '' };
-
-const PICTURE_REQUEST_HEAD_START_MS = 1000;
-const PICTURE_SILENCE_LIMIT_MS = 5000;
-
-function PictureFrame(props: { element: ElementOf<'image'> }): JSX.Element {
-  const [phase, setPhase] = createSignal<PicturePhase>('loading');
-  const [transferredUrl, setTransferredUrl] = createSignal<string | null>(null);
-  let runningTransfer = new AbortController();
-  let failuresInARow = 0;
-  let transferTimer: number | null = null;
-  const media = () => ({ ...props.element, kind: 'image' as const });
-  const originalUrl = () => `${WHITEBOARD_ASSET_ROUTE}/${boardMediaOriginalFilename(media())}`;
-  const drawnFilename = () => boardMediaDrawnFilename(media()) ?? boardMediaOriginalFilename(media());
-  const drawnUrl = () => `${WHITEBOARD_ASSET_ROUTE}/${drawnFilename()}`;
-  const releaseTransferredUrl = (): void => {
-    const url = untrack(transferredUrl);
-    if (url !== null) URL.revokeObjectURL(url);
-  };
-  const stopTransfer = (): void => {
-    if (transferTimer !== null) window.clearTimeout(transferTimer);
-    transferTimer = null;
-    runningTransfer.abort();
-  };
-  const transferAfter = (delayMs: number): void => {
-    stopTransfer();
-    transferTimer = window.setTimeout(() => { void transferPicture(); }, delayMs);
-  };
-  const retryAfterFailure = (): void => {
-    setPhase('failed');
-    transferAfter(nextReconnectDelayMs(failuresInARow));
-    failuresInARow += 1;
-  };
-  const transferPicture = async (): Promise<void> => {
-    stopTransfer();
-    const transfer = new AbortController();
-    runningTransfer = transfer;
-    const outcome = await transferOverSocket({ kind: 'picture', filename: untrack(drawnFilename) }, { silenceLimitMs: PICTURE_SILENCE_LIMIT_MS, signal: transfer.signal });
-    if (transfer.signal.aborted) return;
-    if (outcome.kind === 'lost' || outcome.status !== 200) {
-      retryAfterFailure();
-      return;
-    }
-    releaseTransferredUrl();
-    setTransferredUrl(URL.createObjectURL(outcome.body));
-  };
-  const transferOnReturn = (): void => {
-    if (untrack(phase) === 'shown') return;
-    failuresInARow = 0;
-    setPhase('loading');
-    void transferPicture();
-  };
-  const noteShown = (): void => {
-    setPhase('shown');
-    stopTransfer();
-    releaseTransferredUrl();
-  };
-  transferAfter(PICTURE_REQUEST_HEAD_START_MS);
-  const stopWatchingReturns = onConnectionReturn(transferOnReturn);
-  onCleanup(() => {
-    stopTransfer();
-    stopWatchingReturns();
-    releaseTransferredUrl();
-  });
-  return (
-    <a class="display-image" data-phase={phase()} href={originalUrl()} target="_blank" rel="noopener">
-      <img class="display-image-picture" src={transferredUrl() ?? drawnUrl()} width={props.element.width} height={props.element.height} alt={props.element.alt} onLoad={noteShown} onError={retryAfterFailure} />
-      <span class="display-image-status" hidden={phase() === 'shown'}>{PICTURE_STATUS_TEXT[phase()]}</span>
-    </a>
-  );
 }
 
 function ImageView(props: { element: ElementOf<'image'> }): JSX.Element {

@@ -8,6 +8,7 @@ import { BoardMediaUploadReply, WHITEBOARD_ASSET_ROUTE } from '#shared/contracts
 import { ANSWER_UNKNOWN_TEXT, sendControlRequest } from '../control-ws.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, reportHeaderError, requestFailureText } from '../action-status.ts';
 import { SESSION_CLOSE_UNDO_WINDOW_MS } from '../session-actions.ts';
+import { serverUrl } from '../server-url.ts';
 
 type WhiteboardReplyMessage = ServerMessageOf<'whiteboard-result'> | ServerMessageOf<'whiteboard-read-result'>;
 type BoardCommandOutcome = { ok: true; reply: WhiteboardReplyMessage } | { ok: false; error: string; isConflict: boolean };
@@ -166,7 +167,7 @@ export async function saveLinkedBoardDoc(boardId: string, boxId: string, text: s
 export async function uploadBoardMedia(file: File): Promise<{ ok: true; media: BoxMedia } | { ok: false; error: string }> {
   const headers: Record<string, string> = { 'x-glimmervoid-upload-name': encodeURIComponent(file.name) };
   if (file.type) headers['content-type'] = file.type;
-  const response = await fetch(WHITEBOARD_ASSET_ROUTE, { method: 'POST', body: file, headers }).catch(() => null);
+  const response = await fetch(serverUrl(WHITEBOARD_ASSET_ROUTE), { method: 'POST', body: file, headers }).catch(() => null);
   if (!response) return { ok: false, error: `${file.name} was not added because the server did not answer` };
   const reply: unknown = await response.json().catch(() => null);
   const stored = BoardMediaUploadReply.safeParse(reply);

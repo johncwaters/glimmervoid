@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { createLineIcon } from '../svg-dom.ts';
 import { loadInterfaceSounds, playInterfaceSound, unlockInterfaceSound } from '../interface-sound/interface-sound.ts';
 import { Pressable } from '../ui/Pressable.tsx';
+import { serverUrl } from '../server-url.ts';
 
 export interface CassetteKey {
   readonly id: string;
@@ -89,7 +90,7 @@ export function CassetteKeys(props: CassetteKeysProps): JSX.Element {
           >
             <span class="cassette-key-body">
               <span class="cassette-key-cap">
-                {key().iconUrl === null ? createLineIcon(key().iconPath) : <img class="pack-tab-icon" src={key().iconUrl ?? ''} alt="" decoding="async" referrerpolicy="no-referrer" />}
+                {key().iconUrl === null ? createLineIcon(key().iconPath) : <img class="pack-tab-icon" src={serverUrl(key().iconUrl ?? '')} alt="" decoding="async" referrerpolicy="no-referrer" />}
                 <span class="cassette-key-label">{key().label}</span>
                 <Show when={key().attention.isActive}><span class="cassette-key-lamp" data-attention={key().attention.level ?? undefined} aria-hidden="true" /></Show>
               </span>

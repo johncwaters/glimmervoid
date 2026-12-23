@@ -2,7 +2,7 @@ import { Match, Show, Switch, flush } from 'solid-js';
 import type { BoxMedia, LinkStateOfBox } from '#shared/contracts/whiteboard.ts';
 import { mountIsland } from '../../ui/island.ts';
 import { createSyncedSignal } from '../../ui/store-signal.ts';
-import { mediaOriginalUrlOf } from '../board-media-layer-core.ts';
+import { mediaOriginalUrlOf } from '../board-media-url.ts';
 import type { SheetHeadData } from '../board-media-layer-core.ts';
 import { BoardMediaDocCard, prepareBoardDoc } from './BoardMediaDocCard.tsx';
 import type { PreparedBoardDoc } from './BoardMediaDocCard.tsx';

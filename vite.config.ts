@@ -130,7 +130,9 @@ function brotliOutputPlugin(): Plugin {
 
 const LAZY_ONLY_MODULE_PATH = /[\\/](?:public[\\/](?:whiteboard|github|settings|gestures|radar|usage|phone|plan|merge-celebration|onboarding)[\\/]|shared[\\/](?:contracts[\\/])?whiteboard-)/;
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  base: command === 'build' ? './' : '/',
+
   plugins: [
     solid({ include: SOLID_COMPILED_SOURCES }),
     tailwindcss(),
@@ -190,4 +192,4 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
   },
-});
+}));

@@ -2,7 +2,7 @@ import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-m
 import { describeFailure } from './client-error-core.ts';
 import { sendControlRequest } from './control-ws.ts';
 import { ensureNotificationPermission } from './notifications.ts';
-import { serviceWorkerUrl } from './offline-page-kind-core.ts';
+import { serviceWorkerUrl } from './server-url.ts';
 import { createSyncedSignal } from './ui/store-signal.ts';
 import { getPushEndpoint, isPushEnabled, setPushEndpoint } from './ui-prefs.ts';
 
@@ -41,7 +41,7 @@ async function acceptedPushReply(request: Promise<ServerMessage>): Promise<Serve
 }
 
 async function readyPushManager(): Promise<PushManager> {
-  await navigator.serviceWorker.register(serviceWorkerUrl(location.hostname));
+  await navigator.serviceWorker.register(serviceWorkerUrl());
   const registration = await navigator.serviceWorker.ready;
   return registration.pushManager;
 }

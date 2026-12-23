@@ -176,12 +176,17 @@ onSettingsPayloadChanged(() => {
   openAddSessionSheet.applyLiveSettings();
 });
 
-export function createAddSessionDialog() {
-  const { overlay, dialog, close } = createModalOverlay({ dialogClass: 'dialog add-session-dialog', closeOnBackdrop: false });
+export function createAddSessionDialog({ onCancel }: { onCancel?: () => void } = {}) {
+  const cancel = () => {
+    close();
+    onCancel?.();
+  };
+  const { overlay, dialog, close } = createModalOverlay({ dialogClass: 'dialog add-session-dialog', closeOnBackdrop: false, onEscape: cancel });
   overlay.classList.add('add-session-overlay');
-  const picker = mountAddSessionPicker(dialog, { onStarted: close, onCancel: close });
+  const picker = mountAddSessionPicker(dialog, { onStarted: close, onCancel: cancel });
   openAddSessionSheet = { dialog, refresh: picker.refresh, applyLiveSettings: picker.applyLiveSettings, applyAgentsBroadcast: picker.applyAgentsBroadcast };
   applyDialogAria(dialog, 'add-session-title');
+  return { close };
 }
 
 export function applyAgentsListedBroadcast(message: ServerMessage) {

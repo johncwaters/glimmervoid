@@ -50,8 +50,8 @@ import type { BoardSummary } from '#shared/contracts/whiteboard.ts';
 import { boardIdOfGlobal, boardSummariesOf, boardsConnectedTo, connectSessionToBoard, createBoard, detachBoardFromSession, isBoardDeleting, onBoardListChanged, pendingBoardDeleteStartedAt, requestBoardFocus, takeOpenBoardRequest } from '../whiteboard/board-store.ts';
 import { markAgentChangeShown, unshownAgentChangeOf } from '../whiteboard/board-agent-change-store.ts';
 import type { Pane } from '#shared/contracts/focus-layout.ts';
-import type { PaneLayout } from './PaneLayout.tsx';
-import { createPaneLayout } from './PaneLayout.tsx';
+import { createPaneLayout, type PaneLayout } from './PaneLayout.tsx';
+import { isShowingOneSession } from '../embed/embed-frame.ts';
 import { registerSessionPages } from '../session-pages/pages.ts';
 import type { SessionPageHost } from '../page-registry.ts';
 import { closeSessionPage, createSessionPageButtons, openSessionPage, releaseSessionPageHost, setSessionPageHost } from '../page-registry.ts';
@@ -970,7 +970,7 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
     closeSessionPage();
     uiState.dispatch('focusSession', null);
     railTabStop.update(null);
-    const neighborId = pickNeighborOfRemoved(previousRailOrder, staleFocusedId, isSessionShown, lastRailOrder);
+    const neighborId = isShowingOneSession() ? null : pickNeighborOfRemoved(previousRailOrder, staleFocusedId, isSessionShown, lastRailOrder);
     if (neighborId) {
       const wasTerminalFocusLost = !document.activeElement || document.activeElement === document.body;
       focusSession(neighborId);

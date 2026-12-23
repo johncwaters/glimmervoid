@@ -1,3 +1,5 @@
+import { serverUrl } from './server-url.ts';
+
 type SandboxedFrameSource = { kind: 'url'; url: string } | { kind: 'srcdoc'; html: string };
 
 interface SandboxedFrameOptions {
@@ -13,6 +15,6 @@ export function createSandboxedFrame({ source, className, title, allowsScripts }
   frame.setAttribute('sandbox', allowsScripts ? 'allow-scripts allow-forms' : '');
   frame.title = title;
   if (source.kind === 'srcdoc') frame.srcdoc = source.html;
-  if (source.kind === 'url') frame.src = source.url;
+  if (source.kind === 'url') frame.src = serverUrl(source.url);
   return frame;
 }

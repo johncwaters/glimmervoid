@@ -1,9 +1,9 @@
-import { boardMediaDrawnFilename, NOTE_TONE_HEX, TITLE_GRADIENT_HEX, WHITEBOARD_ASSET_ROUTE } from '#shared/contracts/whiteboard.ts';
+import { NOTE_TONE_HEX, TITLE_GRADIENT_HEX } from '#shared/contracts/whiteboard.ts';
 import type { NoteTone } from '#shared/contracts/whiteboard.ts';
 import { BLOCK_RASTER_PX } from '#shared/contracts/whiteboard-tiles.ts';
 import type { Board } from '#shared/contracts/whiteboard.ts';
 import { elementSignature, layoutBoard } from '#shared/whiteboard-layout-core.ts';
-import type { BoardLayout, LaidOutBox, LaidOutElement, LaidOutMedia, Rect } from '#shared/whiteboard-layout-core.ts';
+import type { BoardLayout, LaidOutBox, LaidOutElement, Rect } from '#shared/whiteboard-layout-core.ts';
 import { forEachSlotTouching, gridOfRects } from '#shared/spatial-grid-core.ts';
 import { BOARD_GRID_SPACING } from '#shared/whiteboard-svg-core.ts';
 import { DEVICE_CATALOG } from '#shared/whiteboard-devices.ts';
@@ -24,6 +24,7 @@ import { prefersReducedMotion } from '../attention-banner.ts';
 import { reportEveryLineToServerLog, reportToServerLog } from '../control-ws.ts';
 import { onWakeStarted } from '../wake-timeline.ts';
 import type { DrawnMedia, PaintCommand, PaintedGeometry, PaintReport, PreviewEntry } from './board-paint-protocol.ts';
+import { mediaDrawnUrlOf } from './board-media-url.ts';
 
 interface Camera {
   x: number;
@@ -117,11 +118,6 @@ const FRAME_EDGE_TOLERANCE_PX = 6;
 const UNSIZED_MEDIA_EDGE_PX = 1024;
 const MEDIA_IMAGE_BUDGET_BYTES = 128 * 1024 * 1024;
 const BYTES_PER_PIXEL = 4;
-
-function servedAssetHref(media: LaidOutMedia): string | null {
-  const drawnFilename = boardMediaDrawnFilename(media);
-  return drawnFilename ? `${WHITEBOARD_ASSET_ROUTE}/${drawnFilename}` : null;
-}
 
 function pointToSegmentDistance(point: Point, from: Point, to: Point): number {
   const deltaX = to.x - from.x;
@@ -510,7 +506,7 @@ export function createBoardRenderer(options: RendererOptions): BoardRenderer {
     if (geometry.hitShape.kind !== 'rect' || !geometry.hitShape.hasDrawnMedia) return null;
     const box = elementOf(current, geometry.id);
     if (box?.kind !== 'box' || !box.media) return null;
-    const href = servedAssetHref(box.media);
+    const href = mediaDrawnUrlOf(box.media);
     if (!href) return null;
     ensureMediaImage(href, box.media);
     const clipRadius = box.device ? DEVICE_CATALOG[box.device.name].bezel.screenRadius * box.device.scale : 0;
@@ -573,7 +569,7 @@ export function createBoardRenderer(options: RendererOptions): BoardRenderer {
   function forgetMediaNotIn(layout: BoardLayout): void {
     const hrefsInUse = new Set(layout.elements.flatMap((element) => {
       if (element.kind !== 'box' || !element.media) return [];
-      const href = servedAssetHref(element.media);
+      const href = mediaDrawnUrlOf(element.media);
       return href ? [href] : [];
     }));
     const droppedHrefs = [...mediaImages.keys()].filter((href) => !hrefsInUse.has(href));
@@ -635,7 +631,7 @@ export function createBoardRenderer(options: RendererOptions): BoardRenderer {
 
   function isMediaDrawable(box: LaidOutBox): boolean {
     if (!box.media) return false;
-    const href = servedAssetHref(box.media);
+    const href = mediaDrawnUrlOf(box.media);
     return href !== null && mediaImages.get(href)?.state !== 'failed';
   }
 
@@ -844,7 +840,7 @@ export function createBoardRenderer(options: RendererOptions): BoardRenderer {
     }
     if (!isInside(localPoint, shape.rect)) return null;
     if (shape.mediaRect && element.kind === 'box' && element.media && isInside(localPoint, shape.mediaRect)) {
-      const href = element.media.kind === 'image' ? servedAssetHref(element.media) ?? '' : '';
+      const href = element.media.kind === 'image' ? mediaDrawnUrlOf(element.media) ?? '' : '';
       return { ...hit, part: 'media', media: { href, alt: element.media.alt } };
     }
     const link = shape.kind === 'rect' ? shape.text.links.find((candidate) => camera.scale >= candidate.minScale && isInside(localPoint, candidate.rect)) : undefined;

@@ -1,5 +1,3 @@
-import { boardMediaOriginalFilename, WHITEBOARD_ASSET_ROUTE } from '#shared/contracts/whiteboard.ts';
-import type { BoxMedia } from '#shared/contracts/whiteboard.ts';
 import { parseSheetText, sheetDelimiterOfMime } from '#shared/sheet-csv-core.ts';
 
 const DOC_CARD_TEXT_MAX_CHARS = 16 * 1024;
@@ -12,10 +10,6 @@ export const SCREENPLAY_MIME = 'text/x-fountain';
 export interface SheetHeadData {
   text: string;
   isWhole: boolean;
-}
-
-export function mediaOriginalUrlOf(media: Pick<BoxMedia, 'asset' | 'mime'>): string {
-  return `${WHITEBOARD_ASSET_ROUTE}/${boardMediaOriginalFilename(media)}`;
 }
 
 export function openingOf(docText: string): string {

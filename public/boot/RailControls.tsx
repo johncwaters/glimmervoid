@@ -1,7 +1,8 @@
-import { flush } from 'solid-js';
+import { flush, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { sessionNameBase } from '../add-session-core.ts';
 import { queryTag } from '../dom-helpers.ts';
+import { isEmbedded } from '../embed/embed-frame.ts';
 import { globalBoardToggle, toggleGlobalBoard } from '../focus-view/focus-view.ts';
 import { mountCelebrationTray } from '../merge-celebration.ts';
 import { mountMuteButton } from '../mute-button.ts';
@@ -43,14 +44,16 @@ async function openNewTerminal(): Promise<void> {
 function RailControls(props: { muteState: 'idle' | 'off' }): JSX.Element {
   return (
     <>
-      <OutlineIconButton
-        label="Board"
-        icon={createLineIcon(BOARDS_ICON_PATH, '1.6')}
-        action="toggle-board"
-        states={['idle', 'pressed']}
-        state={globalBoardToggle.read()}
-        onClick={() => { void toggleGlobalBoard(); }}
-      />
+      <Show when={!isEmbedded()}>
+        <OutlineIconButton
+          label="Board"
+          icon={createLineIcon(BOARDS_ICON_PATH, '1.6')}
+          action="toggle-board"
+          states={['idle', 'pressed']}
+          state={globalBoardToggle.read()}
+          onClick={() => { void toggleGlobalBoard(); }}
+        />
+      </Show>
       <OutlineIconButton
         label="New terminal"
         icon={createLineIcon(TERMINAL_ICON_PATH, '1.6')}

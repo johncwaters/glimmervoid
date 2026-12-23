@@ -1,4 +1,4 @@
-import { BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_PARAMS_MESSAGE, BOARD_PAGE_SCROLL_MESSAGE, type BoardPageFeed, BoardPageGesture, BoardPageScrolled, BOARD_PAGE_TUNED_QUERY, boardMediaOriginalFilename, boardPagePath, boardSheetTextFilename, WHITEBOARD_ASSET_ROUTE } from '#shared/contracts/whiteboard.ts';
+import { BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_PARAMS_MESSAGE, BOARD_PAGE_SCROLL_MESSAGE, type BoardPageFeed, BoardPageGesture, BoardPageScrolled, BOARD_PAGE_TUNED_QUERY, boardPagePath, boardSheetTextFilename, WHITEBOARD_ASSET_ROUTE } from '#shared/contracts/whiteboard.ts';
 import type { BoxMedia, DialValue, LinkStateOfBox } from '#shared/contracts/whiteboard.ts';
 import type { BoardBackdrop } from '#shared/contracts/whiteboard-tiles.ts';
 import { DEVICE_CATALOG } from '#shared/whiteboard-devices.ts';
@@ -14,9 +14,11 @@ import { createSandboxedFrame } from '../SandboxedFrame.tsx';
 import { routeWheel, settleReply } from './page-wheel-latch-core.ts';
 import type { WheelLatch } from './page-wheel-latch-core.ts';
 import type { SheetHeadData } from './board-media-layer-core.ts';
+import { mediaOriginalUrlOf } from './board-media-url.ts';
 import { createBoardBackdropHost } from './media/BoardMediaBackdrop.tsx';
 import { createBoardMediaLayerHost, mountBoardMediaCard } from './media/BoardMediaCard.tsx';
 import type { BoardMediaCardContent } from './media/BoardMediaCard.tsx';
+import { serverUrl } from '../server-url.ts';
 
 const VIEWPORT_WIDTH_PX_BY_KIND = { page: 1280, doc: 800, sheet: 960 } as const;
 const SHEET_CARD_HEAD_BYTES = 32 * 1024;
@@ -93,20 +95,20 @@ function applyMask(node: HTMLElement, maskImage: string | null): void {
 }
 
 export async function fetchBoardDocText(media: Pick<BoxMedia, 'asset' | 'mime'>): Promise<string | null> {
-  const response = await fetch(`${WHITEBOARD_ASSET_ROUTE}/${boardMediaOriginalFilename(media)}`).catch(() => null);
+  const response = await fetch(mediaOriginalUrlOf(media)).catch(() => null);
   if (!response?.ok) return null;
   return response.text().catch(() => null);
 }
 
 export async function fetchBoardSheetText(media: Pick<BoxMedia, 'asset' | 'mime'>, sheetIndex: number): Promise<string | null> {
-  const response = await fetch(`${WHITEBOARD_ASSET_ROUTE}/${boardSheetTextFilename(media, sheetIndex)}`).catch(() => null);
+  const response = await fetch(serverUrl(`${WHITEBOARD_ASSET_ROUTE}/${boardSheetTextFilename(media, sheetIndex)}`)).catch(() => null);
   if (!response?.ok) return null;
   const bytes = await response.arrayBuffer().catch(() => null);
   return bytes ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) : null;
 }
 
 async function fetchSheetHead(media: Pick<BoxMedia, 'asset' | 'mime'>): Promise<SheetHeadData | null> {
-  const response = await fetch(`${WHITEBOARD_ASSET_ROUTE}/${boardSheetTextFilename(media, 0)}`, { headers: { Range: `bytes=0-${SHEET_CARD_HEAD_BYTES - 1}` } }).catch(() => null);
+  const response = await fetch(serverUrl(`${WHITEBOARD_ASSET_ROUTE}/${boardSheetTextFilename(media, 0)}`), { headers: { Range: `bytes=0-${SHEET_CARD_HEAD_BYTES - 1}` } }).catch(() => null);
   if (response?.status === RANGE_NOT_SATISFIABLE_STATUS) return { text: '', isWhole: true };
   if (!response?.ok) return null;
   const bytes = await response.arrayBuffer().catch(() => null);

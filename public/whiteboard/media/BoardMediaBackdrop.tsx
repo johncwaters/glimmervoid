@@ -2,7 +2,7 @@ import { Match, Switch, flush } from 'solid-js';
 import type { BoardBackdrop } from '#shared/contracts/whiteboard-tiles.ts';
 import { mountIsland } from '../../ui/island.ts';
 import { createSyncedSignal } from '../../ui/store-signal.ts';
-import { mediaOriginalUrlOf } from '../board-media-layer-core.ts';
+import { mediaOriginalUrlOf } from '../board-media-url.ts';
 
 export function createBoardBackdropHost() {
   const state = createSyncedSignal<{ backdrop: BoardBackdrop | null; frame: HTMLIFrameElement | null }>({ backdrop: null, frame: null });

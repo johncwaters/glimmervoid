@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { onConnectionReturn } from '../connection-supervisor.ts';
 import { ThemeMiniature } from './ThemeMiniature.tsx';
 import type { PackCoverView, PatternCoverView } from './pack-cover-core.ts';
+import { serverUrl } from '../server-url.ts';
 
 interface PackCoverProps {
   cover: PackCoverView;
@@ -23,7 +24,7 @@ function PatternCover(props: { cover: PatternCoverView }): JSX.Element {
       <span class="pack-cover-emblem">
         {props.cover.iconUrl === null
           ? <svg class="pack-cover-glyph" aria-hidden="true" viewBox="0 0 16 16"><path d={props.cover.glyphPath} /></svg>
-          : <img class="pack-cover-glyph" src={props.cover.iconUrl ?? ''} alt="" decoding="async" referrerpolicy="no-referrer" />}
+          : <img class="pack-cover-glyph" src={serverUrl(props.cover.iconUrl ?? '')} alt="" decoding="async" referrerpolicy="no-referrer" />}
       </span>
     </>
   );
@@ -35,7 +36,7 @@ function ImageCover(props: { url: string; coverOnFailure: PatternCoverView }): J
   onCleanup(stopWatchingReturns);
   return (
     <Show when={failedUrl() !== props.url} fallback={<PatternCover cover={props.coverOnFailure} />}>
-      <img class="pack-cover-image" src={props.url} alt="" decoding="async" onError={() => setFailedUrl(props.url)} />
+      <img class="pack-cover-image" src={serverUrl(props.url)} alt="" decoding="async" onError={() => setFailedUrl(props.url)} />
     </Show>
   );
 }

@@ -8,7 +8,7 @@ import { noteWakeMark } from '../wake-timeline.ts';
 import { createHandshakeRace } from '../handshake-race-core.ts';
 import type { HandshakeRace } from '../handshake-race-core.ts';
 import { renderScheduler } from '../render-scheduler.ts';
-import { buildWebSocketUrl } from '../ws-url-core.ts';
+import { serverSocketUrl } from '../server-url.ts';
 import { clearPageToken, loadPageToken, pageToken, withPageToken } from '../ws-token.ts';
 import { noteSessionOutput } from './activity.ts';
 import { findSessionUi, sessionUIs } from './card-registry.ts';
@@ -361,7 +361,7 @@ const prewarmedDataSocketBySessionId = new Map<string, PrewarmedDataSocket>();
 function prewarmDataSocket(sessionId: string) {
   if (!pageToken() || prewarmedDataSocketBySessionId.has(sessionId) || sessionUIs.get(sessionId)?.dataWs) return;
   const attachPath = dataAttachPath(sessionId, false, false);
-  const socket = new WebSocket(buildWebSocketUrl(location, withPageToken(attachPath)));
+  const socket = new WebSocket(serverSocketUrl(withPageToken(attachPath)));
   socket.binaryType = 'arraybuffer';
   const bufferedMessages: MessageEvent[] = [];
   const bufferMessage = (event: MessageEvent) => bufferedMessages.push(event);
@@ -465,7 +465,7 @@ function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
   const isAttachedFlowing = isTerminalOutputWanted(sessionId);
   const attachPath = dataAttachPath(sessionId, isDeepAttach, !isAttachedFlowing);
   const prewarmed = claimPrewarmedDataSocket(sessionId, attachPath);
-  const ws = prewarmed?.socket ?? new WebSocket(buildWebSocketUrl(location, withPageToken(attachPath)));
+  const ws = prewarmed?.socket ?? new WebSocket(serverSocketUrl(withPageToken(attachPath)));
   outputFlowBySocket.set(ws, isAttachedFlowing ? 'flowing' : 'paused');
   ws.binaryType = 'arraybuffer';
   const handshakeRace = handshakeRaceOf(ui);

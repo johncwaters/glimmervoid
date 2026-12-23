@@ -3,6 +3,8 @@ import './tailwind.css';
 import { describeFailure } from './client-error-core.ts';
 import { superviseConnection } from './connection-supervisor.ts';
 import { connectControl, reportDashboardTelemetry, reportNoticeShown, reportToServerLog, sendControlMsg } from './control-ws.ts';
+import { isEmbedded } from './embed/embed-frame.ts';
+import { mountEmbedMode } from './embed/embed-mode.ts';
 import { routeExternalAnchorsThroughHost } from './external-link.ts';
 import { applyFlyingAnimals } from './flying-animals.ts';
 import { trackVisibleViewport } from './visible-viewport.ts';
@@ -36,10 +38,10 @@ import { mountLayoutSwitch } from './boot/layout-switch.ts';
 import { mountCameraLight } from './gestures/CameraLight.tsx';
 import { wireDashboardShortcuts } from './boot/shortcuts-dispatch.ts';
 import { wireClientErrorReporting } from './boot/client-errors.ts';
-import { serviceWorkerUrl } from './offline-page-kind-core.ts';
+import { serviceWorkerUrl } from './server-url.ts';
 
 applyTheme(getThemeId());
-onUnicornThemeEntered(() => {
+if (!isEmbedded()) onUnicornThemeEntered(() => {
   void import('./alert-sound.ts').then(
     (alertSound) => alertSound.playNyanJingle(),
     (error: unknown) => reportToServerLog('alert-sound', `nyan jingle failed to load: ${describeFailure(error)}`),
@@ -49,6 +51,7 @@ applyFlyingAnimals(isFlyingAnimalsEnabled());
 
 initFormFactor();
 trackVisibleViewport();
+mountEmbedMode();
 routeExternalAnchorsThroughHost(document);
 
 mountConnectionScreen();
@@ -92,6 +95,7 @@ wireDashboardShortcuts();
 mountCameraLight();
 let hasRequestedGestureControl = false;
 function syncCameraGestures() {
+  if (isEmbedded()) return;
   if (!hasRequestedGestureControl && (!isCameraGesturesEnabled() || isPhoneLayout())) return;
   hasRequestedGestureControl = true;
   void import('./gestures/gesture-control.ts').then(
@@ -109,8 +113,8 @@ wireClientErrorReporting();
 
 whenBundledMonoFontLoads(refreshTerminalFonts);
 
-if ('serviceWorker' in navigator) {
-  void navigator.serviceWorker.register(serviceWorkerUrl(location.hostname)).catch(() => {});
+if (!isEmbedded() && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register(serviceWorkerUrl()).catch(() => {});
 }
 
 scheduleServerUnreachableHint();

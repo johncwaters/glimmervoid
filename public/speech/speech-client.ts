@@ -1,10 +1,11 @@
 import { SPEECH_INSTALL_ROUTE, SPEECH_LANGUAGE_HEADER, SPEECH_STATUS_ROUTE, SPEECH_TRANSCRIBE_ROUTE, SpeechEngineStatus, SpeechTranscribeReply } from '#shared/contracts/speech.ts';
+import { serverUrl } from '../server-url.ts';
 import { loadPageToken } from '../ws-token.ts';
 
 async function postToSpeech(route: string, body?: Blob, headers: Record<string, string> = {}): Promise<unknown> {
   try {
     const token = await loadPageToken();
-    const response = await fetch(route, {
+    const response = await fetch(serverUrl(route), {
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',

@@ -1,7 +1,7 @@
 import { TRANSFER_CHUNK_BYTES, TRANSFER_COMPLETE_CLOSE_CODE, TRANSFER_PATH, TransferReply, parseTransferFrame } from '#shared/contracts/transfer-messages.ts';
 import type { TransferRequest } from '#shared/contracts/transfer-messages.ts';
+import { serverSocketUrl } from './server-url.ts';
 import { loadPageToken, withPageToken } from './ws-token.ts';
-import { buildWebSocketUrl } from './ws-url-core.ts';
 
 const MAX_UNSENT_BYTES = 1024 * 1024;
 const PROGRESS_CHECK_MS = 50;
@@ -22,7 +22,7 @@ export async function transferOverSocket(request: TransferRequest, options: Tran
 
 function runTransfer(request: TransferRequest, { silenceLimitMs, file, signal }: TransferOptions): Promise<TransferOutcome> {
   return new Promise((resolve) => {
-    const socket = new WebSocket(buildWebSocketUrl(location, withPageToken(TRANSFER_PATH)));
+    const socket = new WebSocket(serverSocketUrl(withPageToken(TRANSFER_PATH)));
     socket.binaryType = 'arraybuffer';
     const receivedChunks: ArrayBuffer[] = [];
     let reply: TransferReply | null = null;

@@ -7,6 +7,7 @@ import type { ViewModule } from '../view-registry-core.ts';
 import { packsSnapshot, watchPacksCollection } from '../state/collections/packs.ts';
 import { mountPackPanel } from './PackPanel.tsx';
 import type { PackPanelFrame } from './PackPanel.tsx';
+import { serverUrl } from '../server-url.ts';
 
 export type PackPanelView = PacksStatus['panels'][number];
 
@@ -51,7 +52,7 @@ function bridgeShownFrame(viewId: string, shownFrame: ShownPanelFrame, frame: HT
 
 function pointFrameAt(viewId: string, url: string, label: string, grant: PanelGrant): void {
   const shownFrame = shownFrameByViewId.get(viewId);
-  if (!shownFrame || shownFrame.peek().frame.getAttribute('src') === url) return;
+  if (!shownFrame || shownFrame.peek().frame.getAttribute('src') === serverUrl(url)) return;
   const frame = panelFrame(url, label);
   shownFrame.update({ frame, silentNoticeText: null });
   bridgeShownFrame(viewId, shownFrame, frame, label, grant);

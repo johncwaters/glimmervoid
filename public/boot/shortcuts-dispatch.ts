@@ -1,3 +1,4 @@
+import { announceFrameSession, forwardFrameShortcut, reportFrameRemovalRefusal } from '../embed/embed-mode.ts';
 import { isRealInputOwningKey } from '../dom-helpers.ts';
 import { cancelActiveDisplayPicker } from '../focus-view/display-page-frame.ts';
 import { focusAdjacentInRail, focusCenteredSessionInput, focusNextAttention, focusNthInRail, isFocusActive, showFocusedBoardChange, toggleRailCollapsed, toggleShellFocus } from '../focus-view/focus-view.ts';
@@ -19,12 +20,14 @@ function focusedTerminalSessionId() {
 }
 
 function revealSpawnedSession(id: string) {
+  if (announceFrameSession(id)) return;
   if (showPhoneSession(id)) return;
   centerSessionInFocus(id);
   focusCenteredSessionInput();
 }
 
 function revealArmedSessionRow(id: string) {
+  if (reportFrameRemovalRefusal(id)) return;
   if (showPhoneScreen('board')) return;
   centerSessionInFocus(id);
 }
@@ -89,6 +92,10 @@ function tryCancelDisplayPickerKey(event: KeyboardEvent, isTerminalFocused: bool
   return cancelActiveDisplayPicker();
 }
 
+function forwardOrRunShortcut(event: KeyboardEvent, shortcut: Parameters<typeof runDashboardShortcut>[0]): boolean {
+  return forwardFrameShortcut(event, shortcut.action) || runDashboardShortcut(shortcut);
+}
+
 function wireDashboardShortcuts() {
   setAddedSessionRevealer(revealSpawnedSession);
   setArmedSessionRowRevealer(revealArmedSessionRow);
@@ -109,7 +116,7 @@ function wireDashboardShortcuts() {
     const shortcut = resolveDashboardShortcut(e, SHORTCUT_PLATFORM, { isTerminalFocused }, currentNextAttentionKeyCode());
     if (!shortcut) return;
     if (isModalOpen()) return;
-    if (runDashboardShortcut(shortcut)) e.preventDefault();
+    if (forwardOrRunShortcut(e, shortcut)) e.preventDefault();
   });
 }
 

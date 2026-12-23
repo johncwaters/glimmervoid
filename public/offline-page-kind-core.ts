@@ -10,9 +10,5 @@ function offlinePageKind(hostname: string): OfflinePageKind {
   return 'remote';
 }
 
-function serviceWorkerUrl(hostname: string): string {
-  return `/service-worker.js?page=${offlinePageKind(hostname)}`;
-}
-
-export { offlinePageKind, serviceWorkerUrl };
+export { offlinePageKind };
 export type { OfflinePageKind };

@@ -1,16 +1,16 @@
 import {
   ALERT_NEWS,
-  CUSTOM_SOUNDS_ROUTE,
   DEFAULT_SOUND_ID,
   TONES_BY_SOUND_ID,
   customSoundFileName,
-  customSoundUrl,
   parseCustomSoundList,
   resolveSoundId as resolveSoundIdAgainst,
   soundOptions as soundOptionsFrom,
 } from './alert-sound-core.ts';
 import type { AlertNews, SoundOption, ToneSequence } from './alert-sound-core.ts';
+import { serverUrl } from './server-url.ts';
 
+const CUSTOM_SOUNDS_PATH = 'custom-sounds';
 const CUSTOM_SOUND_VOLUME = 0.24;
 const TAKE_VOLUME = 0.2;
 const SOUND_WAIT_MS = 1500;
@@ -39,9 +39,13 @@ export function resolveSoundId(soundId: unknown): string {
   return resolveSoundIdAgainst(soundId, knownCustomSoundNames);
 }
 
+function customSoundUrl(fileName: string): string {
+  return serverUrl(`${CUSTOM_SOUNDS_PATH}/${encodeURIComponent(fileName)}`);
+}
+
 export async function loadCustomSounds(): Promise<void> {
   try {
-    const response = await fetch(CUSTOM_SOUNDS_ROUTE, { credentials: 'same-origin', cache: 'no-store' });
+    const response = await fetch(serverUrl(CUSTOM_SOUNDS_PATH), { credentials: 'same-origin', cache: 'no-store' });
     if (!response.ok) return;
     knownCustomSoundNames = parseCustomSoundList(await response.json());
     const keptCustomSoundUrls = knownCustomSoundNames.map(customSoundUrl).filter((soundUrl) => keptBytesBySoundUrl.has(soundUrl));

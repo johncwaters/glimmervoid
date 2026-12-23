@@ -1,3 +1,4 @@
+import { isShowingOneSession } from './embed/embed-frame.ts';
 import { clearHeaderError, reportHeaderError } from './action-status.ts';
 import type { SessionRow } from './attention-core.ts';
 import { buildSessionRows } from './attention-core.ts';
@@ -210,7 +211,11 @@ async function requestUndoableSessionRemoval(ui: SessionUi, id: string) {
 
 export function requestSessionRemoval(id: string) {
   const ui = sessionUIs.get(id);
-  if (!ui || pendingCloseById.has(id) || armedRemovalById.has(id)) return;
+  if (!ui || pendingCloseById.has(id)) return;
+  if (armedRemovalById.has(id)) {
+    if (isShowingOneSession()) revealArmedSessionRow(id);
+    return;
+  }
   void requestUndoableSessionRemoval(ui, id);
 }
 

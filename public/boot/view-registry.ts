@@ -1,6 +1,7 @@
 import { describeFailure } from '../client-error-core.ts';
 import { reportToServerLog } from '../control-ws.ts';
 import { queryTag } from '../dom-helpers.ts';
+import { isEmbedded } from '../embed/embed-frame.ts';
 import { FEATURE_SURFACE_RULES } from '../feature-surfaces-core.ts';
 import { activateFocusView, deactivateFocusView, mountFocusView, reopenFocusBoard } from '../focus-view/focus-view.ts';
 import type { RailParts } from '../focus-view/FocusRail.tsx';
@@ -75,18 +76,19 @@ export function prefetchViewsWhenIdle(views: readonly DashboardView[]): void {
   setTimeout(prefetchAvailableViews, PREFETCH_FALLBACK_DELAY_MS);
 }
 
-function reloadOnceWithinWindow(storage: Storage): void {
+function reloadOnceWithinWindow(storage: Storage | null): void {
+  if (!storage) return;
   const nowMs = clock.nowMs();
   if (!shouldReloadAfterPreloadError(storage.getItem(PRELOAD_RELOAD_KEY), nowMs, PRELOAD_RELOAD_WINDOW_MS)) return;
   storage.setItem(PRELOAD_RELOAD_KEY, String(nowMs));
   location.reload();
 }
 
-export function reloadOnceOnPreloadError(readStorage: () => Storage): void {
+export function reloadOnceOnPreloadError(readStorage: () => Storage | null): void {
   window.addEventListener('vite:preloadError', () => reloadOnceWithinWindow(readStorage()));
 }
 
-export function reloadOnceIfBundleRetired(entryChunkUrl: string, readStorage: () => Storage): void {
+export function reloadOnceIfBundleRetired(entryChunkUrl: string, readStorage: () => Storage | null): void {
   fetch(entryChunkUrl, { method: 'HEAD', cache: 'no-store' })
     .then((response) => {
       if (response.status !== 404) return;
@@ -154,5 +156,6 @@ export function createDashboardViews(actions: ViewRegistryActions): DashboardVie
     { view: MORE_VIEW, label: 'More', iconPath: MORE_ICON_PATH, panelClass: 'more-view', placement: { desktop: 'key', phone: 'key' }, hasPanelChrome: false, module: { mount: actions.mountMoreScreen } },
   ];
 
-  return definitions.map((definition) => buildDashboardView(definition, actions.setViewAttention));
+  const runnableDefinitions = definitions.filter(({ view }) => view !== 'boards' || !isEmbedded());
+  return runnableDefinitions.map((definition) => buildDashboardView(definition, actions.setViewAttention));
 }

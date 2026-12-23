@@ -1,3 +1,6 @@
+import { boardMediaSavedName } from '#shared/contracts/whiteboard.ts';
+import type { BoxMedia } from '#shared/contracts/whiteboard.ts';
+import { mediaNamedUrlOf } from '../board-media-url.ts';
 export function createPaneViewerPanel(panelClass: string, titleId: string): HTMLDivElement {
   const panel = (
     <div
@@ -33,7 +36,8 @@ export function createViewerImage(src: string, alt: string): HTMLImageElement {
   return picture;
 }
 
-export function triggerBoardDownload(href: string, fileName: string): void {
-  const download = document.adoptNode((<a href={href} download={fileName}>{fileName}</a>) as HTMLAnchorElement);
+export function downloadBoardMedia(media: BoxMedia, boxTitle: string): void {
+  const fileName = boardMediaSavedName(media, boxTitle);
+  const download = document.adoptNode((<a href={mediaNamedUrlOf(media, boxTitle)} download={fileName}>{fileName}</a>) as HTMLAnchorElement);
   download.click();
 }

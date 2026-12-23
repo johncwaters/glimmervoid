@@ -1,5 +1,6 @@
 import type { AdoptableElement } from '../dom-helpers.ts';
 import { flush } from 'solid-js';
+import { isEmbedded, isShowingOneSession } from '../embed/embed-frame.ts';
 import { adoptElement, releaseElement } from '../dom-helpers.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { jumpTargetCount } from '../attention-core.ts';
@@ -142,7 +143,7 @@ function goBackFromSession() {
     syncPhoneHistory();
     return;
   }
-  showScreen(BOARD);
+  showScreen(isShowingOneSession() ? TERMINAL : BOARD);
 }
 
 function placeSessionBar(screenId: string) {
@@ -245,7 +246,7 @@ function isCurrentHistoryStateFor(screenId: string, depth: number) {
 }
 
 export function syncPhoneHistory() {
-  if (!active || urlAwaitingOwnHistoryPop !== null) return;
+  if (!active || isEmbedded() || urlAwaitingOwnHistoryPop !== null) return;
   const screenId = uiState.snapshot().phoneScreen || BOARD;
   const desiredDepth = desiredHistoryDepth(screenId);
   if (pushedHistoryDepth > desiredDepth) {

@@ -19,7 +19,6 @@ export interface ToneSequence {
 
 export const DEFAULT_SOUND_ID = 'chime';
 const CUSTOM_SOUND_PREFIX = 'custom:';
-export const CUSTOM_SOUNDS_ROUTE = '/custom-sounds';
 
 const CHIME_TONES: ToneSequence = {
   peakGain: 0.096,
@@ -66,10 +65,6 @@ const BUILT_IN_SOUND_OPTIONS: readonly SoundOption[] = Object.freeze(
 
 function customSoundId(fileName: string): string {
   return `${CUSTOM_SOUND_PREFIX}${fileName}`;
-}
-
-export function customSoundUrl(fileName: string): string {
-  return `${CUSTOM_SOUNDS_ROUTE}/${encodeURIComponent(fileName)}`;
 }
 
 export function customSoundFileName(soundId: string): string | null {

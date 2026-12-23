@@ -122,7 +122,7 @@ export function dataAttachPath(sessionId: string, isDeepHistory: boolean, isOutp
   const query = new URLSearchParams();
   if (isDeepHistory) query.set(DATA_ATTACH_HISTORY_PARAM, 'deep');
   if (isOutputPaused) query.set(DATA_ATTACH_OUTPUT_PARAM, DATA_ATTACH_PAUSED_OUTPUT);
-  const sessionPath = `/terminals/${encodeURIComponent(sessionId)}`;
+  const sessionPath = `terminals/${encodeURIComponent(sessionId)}`;
   const queryText = query.toString();
   return queryText ? `${sessionPath}?${queryText}` : sessionPath;
 }

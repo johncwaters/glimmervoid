@@ -2,7 +2,7 @@ import { clock } from '#shared/clock.ts';
 import { CLIENT_LOG_SCOPE_MAX_CHARS, CLIENT_LOG_TEXT_MAX_CHARS, FORGOTTEN_RESEND_SCOPE } from '#shared/contracts/control/control-fields.ts';
 import { nextReconnectDelayMs } from './reconnect-backoff.ts';
 import { createHandshakeRace } from './handshake-race-core.ts';
-import { buildWebSocketUrl } from './ws-url-core.ts';
+import { serverSocketUrl } from './server-url.ts';
 import { advanceSeq } from './state/seq.ts';
 import { clearPageToken, loadPageToken, pageToken, withPageToken } from './ws-token.ts';
 import { ServerMessage } from '#shared/contracts/control-messages.ts';
@@ -275,7 +275,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
     }
 
     const since = lastSeq > 0 ? `?since=${lastSeq}` : '';
-    const url = buildWebSocketUrl(location, withPageToken(`/control${since}`));
+    const url = serverSocketUrl(withPageToken(`control${since}`));
     const ws = new WebSocket(url);
     const startedAtMs = performance.now();
     handshakeRace.start(ws);

@@ -4,7 +4,7 @@ import { refPathOf } from '#shared/whiteboard-anchor-core.ts';
 import { ElementInput } from '#shared/contracts/whiteboard.ts';
 import { noteBoxTextOf } from '#shared/contracts/whiteboard-ops-core.ts';
 import { SHAPE_TRAITS } from '#shared/whiteboard-shapes.ts';
-import { BoardPageArrow, BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_TUNED_QUERY, BoardPageContentWidth, BOARD_PAGE_ZOOMED_MESSAGE, BoardPageGesture, BOARD_MEDIA_EXTENSION_BY_MIME, BOARD_MEDIA_MAX_EDGE_PX, boardMediaNamedPath, boardMediaSavedName, BOARD_PAGE_SAVED_NAME_QUERY, boardPagePath, dialValuesOfBox, BOARD_LINK_PATH_MAX_LENGTH, WHITEBOARD_LIMITS } from '#shared/contracts/whiteboard.ts';
+import { BoardPageArrow, BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_TUNED_QUERY, BoardPageContentWidth, BOARD_PAGE_ZOOMED_MESSAGE, BoardPageGesture, BOARD_MEDIA_EXTENSION_BY_MIME, BOARD_MEDIA_MAX_EDGE_PX, boardMediaSavedName, BOARD_PAGE_SAVED_NAME_QUERY, boardPagePath, dialValuesOfBox, BOARD_LINK_PATH_MAX_LENGTH, WHITEBOARD_LIMITS } from '#shared/contracts/whiteboard.ts';
 import { COMPACT_FLOORED_AGO, elapsedText } from '#shared/display-text.ts';
 import type { ActionStatusTone } from '../action-status.ts';
 import { isRealInputOwningKey } from '../dom-helpers.ts';
@@ -38,7 +38,7 @@ import { applyPageGesture, attachMediaZoom } from './media-zoom.ts';
 import { disposeMediaViewerIslands, mountMediaViewerHeader } from './MediaViewerHeader.tsx';
 import { mountBoardHostView } from './view/BoardHostView.tsx';
 import type { MountedBoardHostView } from './view/BoardHostView.tsx';
-import { createImageViewerStage, createPaneViewerPanel, createViewerImage, createViewerVideo, triggerBoardDownload } from './view/BoardMediaViewer.tsx';
+import { createImageViewerStage, createPaneViewerPanel, createViewerImage, createViewerVideo, downloadBoardMedia } from './view/BoardMediaViewer.tsx';
 import { openBoardTextDialog } from './view/BoardTextDialog.tsx';
 import type { BoardStatusDisplay } from './view/BoardTopChrome.tsx';
 import type { MediaZoomControl } from './media-zoom.ts';
@@ -52,6 +52,7 @@ import {
 } from './board-store.ts';
 import { clock } from '#shared/clock.ts';
 import { getPhoneSessionId } from '../phone/phone-shell-gate.ts';
+import { mediaNamedUrlOf } from './board-media-url.ts';
 
 const EMPTY_TEXT = 'No boards yet. Make one here, or have an agent run glimmervoid whiteboard new <title>.';
 const PICK_TEXT = 'Pick a board above.';
@@ -673,7 +674,7 @@ function pressedMediaOf({ boxId }: PressedImage): BoxMedia | null {
 
 function enlargedMediaOf(pressedImage: PressedImage, media: BoxMedia | null, listening: AbortSignal): HTMLElement {
   const boxTitle = pressedBoxTitleOf(pressedImage);
-  const originalHref = media ? boardMediaNamedPath(media, boxTitle) : pressedImage.href;
+  const originalHref = media ? mediaNamedUrlOf(media, boxTitle) : pressedImage.href;
   if (media?.kind === 'deck') return createDeckFrame(originalHref, pressedImage.alt || boxTitle || 'deck', listening);
   if (media?.kind === 'page') {
     const savedNameQuery = `${BOARD_PAGE_SAVED_NAME_QUERY}=${encodeURIComponent(boardMediaSavedName(media, boxTitle))}`;
@@ -931,8 +932,7 @@ function wireViewerWidth(zoomStage: HTMLElement, mediaSheet: HTMLElement, widthH
 
 function downloadOriginalOf(pressedImage: PressedImage, media: BoxMedia | null): void {
   if (!media) return;
-  const boxTitle = pressedBoxTitleOf(pressedImage);
-  triggerBoardDownload(boardMediaNamedPath(media, boxTitle), boardMediaSavedName(media, boxTitle));
+  downloadBoardMedia(media, pressedBoxTitleOf(pressedImage));
 }
 
 const UNWIRED_PRESENT_TEXT = 'Wire boxes in order, from each slide to the next, to present them.';
