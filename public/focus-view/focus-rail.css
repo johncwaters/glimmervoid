@@ -127,8 +127,8 @@
 .app-body:not([data-rail-collapsed]) .focus-rail > :not(.session-group-header, .focus-rail-list) { margin-inline: 8px; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-group-header { margin-top: 8px; padding-right: 4px; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row-item { --rail-row-lines: calc(var(--row-line) * 2 + 4px); --remove-center: calc(var(--rail-row-lines) / 2); --remove-right: 4px; }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row-item:has(:is(.session-row-links, .session-row-signals):not([hidden]), > .session-row:is([data-prompt="plan"], [data-prompt="rate-limit"], [data-state="FAILED"], [data-state="WAITING"], [data-state="IDLE"])) { --remove-center: calc(var(--row-line) / 2); }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row-item:has(:is(.session-row-links, .session-row-signals):not([hidden]), > .session-row:is([data-prompt="plan"], [data-prompt="rate-limit"], [data-state="FAILED"], [data-state="WAITING"], [data-state="IDLE"])):has(.session-row-attention-tab:not([hidden])) { --remove-right: calc(4px + 16px); }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row-item:has(:is(.session-row-links, .session-row-signals):not([hidden]), > .session-row:is([data-prompt="plan"], [data-prompt="rate-limit"], [data-state="FAILED"], [data-state="WAITING"])) { --remove-center: calc(var(--row-line) / 2); }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row-item:has(:is(.session-row-links, .session-row-signals):not([hidden]), > .session-row:is([data-prompt="plan"], [data-prompt="rate-limit"], [data-state="FAILED"], [data-state="WAITING"])):has(.session-row-attention-tab:not([hidden])) { --remove-right: calc(4px + 16px); }
 .app-body:not([data-rail-collapsed]) .focus-rail :is(.session-row-links, .session-row-signals) { position: relative; z-index: 3; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row { gap: 6px; min-height: calc(var(--rail-row-lines) + 16px); padding: 8px; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row > .session-row-glyph { align-self: var(--row-anchor-align, center); margin-top: 0; }

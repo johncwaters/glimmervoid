@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Idle sessions no longer say IDLE in the session list.** The status icon beside the title already shows it.
+
 ## [0.74.0] - 2026-12-22
 
 ### Added
