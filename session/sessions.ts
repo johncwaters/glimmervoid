@@ -694,9 +694,8 @@ class Session extends EventEmitter {
       ...(statusConflictMs != null ? { conflictWindowMs: statusConflictMs } : {}),
       ...(statusDedupMs != null ? { dedupWindowMs: statusDedupMs } : {}),
     });
-    this._titleSource.on("title", (title: string) => {
-      this._taskTitle.noteOscTitle(title, this._titleProjectName());
-    });
+    this._titleSource.on("title", (title: string) => this._taskTitle.noteOscTitle(title, this._titleProjectName()));
+    this._titleSource.on("title", (title: string) => this._observability.recordTitle(title));
     this._titleSource.on("signal", (s) => {
       if (this._titleGate === "quiet") return;
       this._statusSource.ingest(s);
@@ -1496,14 +1495,14 @@ class Session extends EventEmitter {
   releaseDroppedWorkspaceMembers(keepRepoPaths: string[]) { return this.worktreeLifecycle.releaseDroppedWorkspaceMembers(keepRepoPaths); }
 
   deliver(text: string, options: DeliverOptions): DeliveryOutcome {
-    const outcome = this._driver.send(cleanPastedText(text), {
+    return this._driver.send(cleanPastedText(text), {
       ...options,
       onSettled: (settlement, detail) => {
+        this._observability.recordDelivery(this.name, { ts: clock.nowMs(), kind: "delivery", settlement, when: options.when, submit: options.submit === true, state: this.state, isBetweenTurns: this.isBetweenTurns() });
         if (settlement === "submitted") this.emit("delivered-input");
         options.onSettled?.(settlement, detail);
       },
     });
-    return outcome;
   }
 
   hasPendingPaste(): boolean { return this._driver.hasPendingPaste(); }

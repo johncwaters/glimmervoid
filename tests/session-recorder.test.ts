@@ -164,7 +164,7 @@ test('a URL password after a quoted user name and a refresh or access token glue
   }
 });
 
-test('signals mode records hooks and state transitions but no PTY bytes, input or resizes', async () => {
+test('signals mode records hooks, state transitions and title changes but no other PTY bytes, input or resizes', async () => {
   const baseDir = makeBaseDir();
   try {
     const recorder = new SessionRecorder({ name: 'signals-only', baseDir });
@@ -173,22 +173,28 @@ test('signals mode records hooks and state transitions but no PTY bytes, input o
     recorder.writeData('lots and lots of raw pty bytes');
     recorder.writeInput('secret typing');
     recorder.writeResize(120, 40);
+    recorder.writeTitle(`${String.fromCharCode(0x2802)} Claude Code`);
+    recorder.writeTitle(`${String.fromCharCode(0x2810)} Claude Code`);
+    recorder.writeTitle(`${String.fromCharCode(0x2733)} Claude Code`);
     recorder.writeHook('Stop', { session_id: 'abc', background_tasks: [{ id: 't1', type: 'teammate', status: 'running' }] });
     recorder.writeDecision({ ts: 7, kind: 'signal', signal: 'ready', source: 'hook', active: 1, action: 'gate-held' });
     recorder.writeState('RUNNING', 'COMPLETE', 'task_complete', { source: 'hook', signal: 'ready', deferred: true });
+    recorder.writeTitle(`${String.fromCharCode(0x2733)} Claude Code`);
     recorder.writeFooter('pty_exit', 0);
     await closeAndFlush(recorder);
 
     const records = readLines(findRecordingFile(baseDir, 'signals-only'));
-    assert.deepEqual(records.map((r) => r.type), ['header', 'hook', 'decision', 'state', 'footer']);
+    assert.deepEqual(records.map((record) => record.type), ['header', 'data', 'data', 'hook', 'decision', 'state', 'data', 'footer']);
     assert.equal(records[0].records, 'signals', 'the header declares the verbosity level');
+    assert.deepEqual(records.slice(1, 3).map((r) => r.data), [`\x1b]0;${String.fromCharCode(0x2802)} Claude Code\x07`, `\x1b]0;${String.fromCharCode(0x2733)} Claude Code\x07`], 'a title change is kept for replay, a spinner frame alone is not');
+    assert.equal(records[6].data, `\x1b]0;${String.fromCharCode(0x2733)} Claude Code\x07`, 'a repeated title after another record is kept, since replay re-reads it after a resync');
     assert.deepEqual(
-      (records[1].payload as Record<string, unknown>).background_tasks,
+      (records[3].payload as Record<string, unknown>).background_tasks,
       [{ id: 't1', type: 'teammate', status: 'running' }],
       'background task state needed for the completion gate remains recorded',
     );
-    assert.equal(records[2].action, 'gate-held', 'decisions ride the default signals mode');
-    assert.equal((records[3].detail as Record<string, unknown>).deferred, true);
+    assert.equal(records[4].action, 'gate-held', 'decisions ride the default signals mode');
+    assert.equal((records[5].detail as Record<string, unknown>).deferred, true);
   } finally {
     fs.rmSync(baseDir, { recursive: true, force: true });
   }

@@ -13,6 +13,7 @@ import type { DecisionEntry } from "./core/decision-log.ts";
 import type { SessionState } from "../shared/states.ts";
 import type { HookPayload } from "../shared/contracts/index.ts";
 import { projectHookPayload } from "./core/hook-payload-projection.ts";
+import { isSpinnerChar } from "./core/title-classifier-core.ts";
 import { clock } from '../shared/clock.ts';
 
 function defaultRecordingsDir(): string {
@@ -81,6 +82,7 @@ class SessionRecorder {
   _isAwaitingRunHeader: boolean;
   _deliveredSecretValues: readonly string[] = [];
   _heldBackData = "";
+  _lastTitleWithoutSpinnerFrame: string | null = null; // only while a title is the file's last record: a replay needs the next frame after any other record
   retentionDone: Promise<void>;
 
   constructor({ name, baseDir, recordData = false, maxFileSize, retainDays, retainFiles, retainBytes }: SessionRecorderOptions) {
@@ -157,6 +159,14 @@ class SessionRecorder {
     this._write({ type: "data", ts: clock.nowMs(), len: data.length, data });
   }
 
+  writeTitle(title: string): void {
+    if (this._recordData) return;
+    const titleWithoutSpinnerFrame = isSpinnerChar(String.fromCodePoint(title.codePointAt(0) ?? 0)) ? `spinner:${title.slice(1)}` : title;
+    if (titleWithoutSpinnerFrame === this._lastTitleWithoutSpinnerFrame) return;
+    const titleSequence = `\x1b]0;${title}\x07`;
+    this._write({ type: "data", ts: clock.nowMs(), len: titleSequence.length, data: titleSequence }, titleWithoutSpinnerFrame);
+  }
+
   writeHook(event: string, payload: HookPayload | null | undefined): void {
     this._write({ type: "hook", ts: clock.nowMs(), event, payload: projectHookPayload(payload) });
   }
@@ -213,7 +223,7 @@ class SessionRecorder {
   }
 
 
-  _write(record: Record<string, unknown>): void {
+  _write(record: Record<string, unknown>, titleWithoutSpinnerFrame: string | null = null): void {
     if (this._disabled || this._closed || this._isAwaitingRunHeader) return;
     if (!this._opened) this.open();
     if (!this._stream) return;
@@ -221,8 +231,10 @@ class SessionRecorder {
       const line = `${JSON.stringify(this._masked(record))}\n`;
       this._stream.write(line);
       this._currentSize += Buffer.byteLength(line, "utf8");
+      this._lastTitleWithoutSpinnerFrame = titleWithoutSpinnerFrame;
 
       if (this._currentSize >= this._maxFileSize) {
+        this._lastTitleWithoutSpinnerFrame = null;
         this._rotate();
       }
     } catch (err) {

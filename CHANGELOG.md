@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Idle sessions no longer say IDLE in the session list.** The status icon beside the title already shows it.
+- **The server log says when a message typed into a session is left unsent,** and session recordings keep each message's outcome and the session's title changes, so a stuck message can be traced and replayed.
 
 ### Fixed
 
