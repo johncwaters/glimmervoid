@@ -9,6 +9,7 @@ import { glimmervoidStatePath } from '../glimmervoid-state.ts';
 import { loadJsonStateFile, loadJsonStateFileSync, writeJsonAtomicSync } from '../json-file.ts';
 
 const LOCK_MAX_ATTEMPTS = 10;
+const HOME_CONFIG_FILENAME = 'config.json';
 const MachineLinksFile = z.record(z.string(), z.strictObject({ deviceCookie: z.string().min(1) }));
 type MachineLinksFile = z.infer<typeof MachineLinksFile>;
 
@@ -18,9 +19,14 @@ interface MachineCredentials {
   read(machineId: string): Promise<StoredCredential>;
   save(machineId: string, deviceCookie: string): boolean;
   forget(machineId: string): boolean;
+  forgetAllExcept(machineIds: readonly string[]): boolean;
 }
 
-function createMachineCredentials(): MachineCredentials {
+function createMachineCredentials({ configPath }: { configPath: string }): MachineCredentials {
+  const configFilename = path.basename(configPath);
+  const ownKeyPrefix = configFilename === HOME_CONFIG_FILENAME ? '' : `${configFilename}/`;
+  const keyOf = (machineId: string): string => `${ownKeyPrefix}${machineId}`;
+  const isOwnKey = (key: string): boolean => key.slice(0, key.lastIndexOf('/') + 1) === ownKeyPrefix;
   const filePath = glimmervoidStatePath(MACHINE_LINKS_FILENAME);
 
   const loadPolicy = { filePath, parse: (raw: unknown) => MachineLinksFile.safeParse(raw).data ?? null, quarantine: false, includeNotDir: false };
@@ -52,10 +58,18 @@ function createMachineCredentials(): MachineCredentials {
     read: async (machineId) => {
       const links = linksFrom(await loadJsonStateFile(loadPolicy));
       if (links === null) return { ok: false, problem: unreadableProblem };
-      return { ok: true, deviceCookie: Object.hasOwn(links, machineId) ? links[machineId].deviceCookie : null };
+      return { ok: true, deviceCookie: Object.hasOwn(links, keyOf(machineId)) ? links[keyOf(machineId)].deviceCookie : null };
     },
-    save: (machineId, deviceCookie) => replaceLinks((links) => ({ ...links, [machineId]: { deviceCookie } })),
-    forget: (machineId) => replaceLinks((links) => Object.fromEntries(Object.entries(links).filter(([linkedId]) => linkedId !== machineId))),
+    save: (machineId, deviceCookie) => replaceLinks((links) => ({ ...links, [keyOf(machineId)]: { deviceCookie } })),
+    forgetAllExcept: (machineIds) => {
+      const keptKeys = new Set(machineIds.map(keyOf));
+      const isOrphan = (key: string): boolean => isOwnKey(key) && !keptKeys.has(key);
+      const links = linksFrom(loadJsonStateFileSync(loadPolicy));
+      if (links === null) return false;
+      if (!Object.keys(links).some(isOrphan)) return true;
+      return replaceLinks((lockedLinks) => Object.fromEntries(Object.entries(lockedLinks).filter(([key]) => !isOrphan(key))));
+    },
+    forget: (machineId) => replaceLinks((links) => Object.fromEntries(Object.entries(links).filter(([key]) => key !== keyOf(machineId)))),
   };
 }
 

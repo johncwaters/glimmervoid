@@ -22,7 +22,7 @@ interface MachineRegistry {
   stop(): void;
 }
 
-type MachineConfigStore = Pick<ConfigStore, 'config' | 'saveAsync' | 'lastSaveFailureReason'>;
+type MachineConfigStore = Pick<ConfigStore, 'config' | 'configPath' | 'saveAsync' | 'lastSaveFailureReason'>;
 
 interface MachineRegistryOptions {
   configStore: MachineConfigStore;
@@ -128,7 +128,7 @@ function createMachineChanges({ configStore, credentials, links }: { configStore
 }
 
 function createMachineRegistry({ configStore, ownBuild }: MachineRegistryOptions): MachineRegistry {
-  const credentials = createMachineCredentials();
+  const credentials = createMachineCredentials({ configPath: configStore.configPath });
   const links = createMachineLinks({ credentials, ownBuild });
   const { addMachine, removeMachine } = createMachineChanges({ configStore, credentials, links });
   let lastChange: Promise<unknown> = Promise.resolve();
@@ -139,7 +139,9 @@ function createMachineRegistry({ configStore, ownBuild }: MachineRegistryOptions
     return nextChange;
   }
 
-  links.reconcile(configStore.config.machines ?? []);
+  const configuredEntries = configStore.config.machines ?? [];
+  if (!credentials.forgetAllExcept(configuredEntries.map((entry) => entry.id))) console.warn('[machines] credentials of machines no longer in config.json could not be deleted at this start');
+  links.reconcile(configuredEntries);
   return {
     add: (request) => afterLastChange(() => addMachine(request)),
     remove: (name) => afterLastChange(() => removeMachine(name)),

@@ -306,6 +306,26 @@ test('a hand edit of a machine entry applies without a restart', async (testCont
   assert.equal(view.state, 'connected', 'the open link is kept');
 });
 
+test('a machine whose entry was deleted while the server was stopped loses its credential at the next start', async (testContext) => {
+  const pair = linkedPair();
+  const { desktop } = pair;
+  await waitForMachine(testContext, 'laptop', () => true, 'the desktop still links the laptop', desktop);
+  await stopDesktopProcess(pair.desktopProcess);
+  const { laptop } = storedCredentials(desktop);
+  assert.ok(laptop, 'the stopped desktop holds the laptop credential');
+  const otherConfigPath = path.join(desktop.folder, 'config-trial.json');
+  fs.writeFileSync(otherConfigPath, JSON.stringify({ port: desktop.localPort, projects: [], repoRoots: [], remote: { port: desktop.remotePort } }));
+  pair.desktopProcess = await startDesktopProcess({ ...desktop, configPath: otherConfigPath });
+  await stopDesktopProcess(pair.desktopProcess);
+  assert.deepEqual(storedCredentials(desktop), { laptop }, 'a start on another config file in the folder keeps it');
+
+  fs.writeFileSync(path.join(desktop.folder, 'machine-links.json'), JSON.stringify({ laptop, tower: laptop }), { mode: 0o600 });
+  editConfig(desktop, (config) => { config.machines = [{ id: 'tower', name: 'tower', url: config.machines?.[0].url }]; });
+
+  pair.desktopProcess = await startDesktopProcess(desktop);
+  assert.deepEqual(storedCredentials(desktop), { tower: laptop });
+});
+
 test('a refusal the operator must act on is named, and removing drops the credential', async (testContext) => {
   const pair = linkedPair();
   await stopDesktopProcess(pair.desktopProcess);
