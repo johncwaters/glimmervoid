@@ -277,11 +277,21 @@ const MERGED_ROWS = [
     .pack-gallery { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pr" "radar" "launcher" "drafts"; }
     .pr-row, .pr-row.is-merged { grid-template-columns: 5ch minmax(0, 1fr) 9ch 10px; }
     .pr-repo { display: none; }
+    .pack-panel.is-pr-table { padding-bottom: 132px; }
+    .pr-ambient.is-life { top: auto; height: 120px; }
     .pr-ambient.is-rain { width: 72px; }
   }
   @media (max-width: 480px) {
     .mock-tab:not(.is-active) { display: none; }
-    .draft-row { grid-template-columns: 5ch minmax(0, 1fr) auto; }
+    .pr-row { grid-template-columns: 5ch minmax(0, 1fr) 10px; row-gap: 2px; }
+    .pr-row.is-merged { grid-template-columns: 5ch minmax(0, 1fr); padding-right: 40px; }
+    .pr-row, .draft-row { align-items: baseline; }
+    .pr-row > .pr-title, .draft-row > .pr-title { white-space: normal; }
+    .pr-status { grid-area: 2 / 2; }
+    .pr-ci { grid-area: 1 / 3; }
+    .pr-ambient.is-rain { width: 36px; }
+    .draft-row { grid-template-columns: 5ch minmax(0, 1fr); row-gap: 4px; }
+    .draft-verdict { grid-column: 2; justify-self: start; }
     .draft-findings { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
