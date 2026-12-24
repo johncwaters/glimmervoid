@@ -21,7 +21,7 @@ import { waitFor } from './helpers/wait-for.ts';
 
 const RELAY_DEADLINE_MS = 5_000;
 const INFO = { protocol: MACHINE_LINK_PROTOCOL_VERSION, name: 'node', build: '1.0.0+fake', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
-const waiting = (id: string, sequence: number): SessionSummary => ({ ...FAKE_ROW, id, name: id, state: 'WAITING', needsOperator: true, alert: { category: 'waiting', sequence } });
+const waiting = (id: string, sequence: number): SessionSummary => ({ ...FAKE_ROW, id, name: id, state: 'WAITING', needsOperator: true, alert: { category: 'waiting', sequence, agentNote: null } });
 const running = (id: string): SessionSummary => ({ ...FAKE_ROW, id, name: id, state: 'RUNNING', needsOperator: false });
 const rowsFrame = (...changed: SessionSummary[]): MachineLinkEvent => ({ type: 'frame-received', frame: { type: 'rows', changed, removedIds: [] } });
 const summaryFrame = (...sessions: SessionSummary[]): MachineLinkEvent => ({ type: 'frame-received', frame: { type: 'summary', info: INFO, sessions, isPartial: false, latestAlertSequence: 0 } });

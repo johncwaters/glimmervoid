@@ -1,18 +1,15 @@
-import type { IncomingMessage } from 'node:http';
-import type { Express, Request, Response } from 'express';
+import type { Express } from 'express';
 import type { z } from 'zod';
 
-import { ChildVerbRequest, LINKED_HOME_HEADER, MACHINE_CHILDREN_ROUTE, MachineSpawnRequest, PlacedChildId } from '../../shared/contracts/machines.ts';
+import { ChildVerbRequest, MACHINE_CHILDREN_ROUTE, MachineSpawnRequest, PlacedChildId } from '../../shared/contracts/machines.ts';
 import type { ChildVerb, MachineChildReply } from '../../shared/contracts/machines.ts';
 import type { ChildCaller, HomeChildren } from '../agent-api/home-children.ts';
-import { parseJsonBody, readCappedBody } from '../http-body.ts';
-
-const CHILD_REQUEST_CAP_BYTES = 256 * 1024;
+import { NOT_A_LINKED_HOME, NOT_UNDERSTOOD } from './linked-home-requests.ts';
+import type { AnswerHome } from './linked-home-requests.ts';
 
 interface ChildRoutesOptions {
   homeChildren: () => HomeChildren | null;
-  isRemoteRequest: (request: IncomingMessage) => boolean;
-  deviceIdOf: (request: IncomingMessage) => string | null;
+  answerHome: AnswerHome;
 }
 
 interface ChildRouteReply {
@@ -20,39 +17,19 @@ interface ChildRouteReply {
   body: MachineChildReply;
 }
 
-const NOT_UNDERSTOOD: ChildRouteReply = { status: 400, body: { ok: false, error: 'did not understand the request. Update Glimmervoid on both machines.' } };
-
-function mountChildRoutes(app: Express, { homeChildren, isRemoteRequest, deviceIdOf }: ChildRoutesOptions): void {
-  function callerOf(request: Request): (ChildCaller & { children: HomeChildren }) | null {
-    const children = homeChildren();
-    const deviceId = deviceIdOf(request);
-    if (!isRemoteRequest(request) || children === null || deviceId === null || request.headers[LINKED_HOME_HEADER] === undefined) return null;
-    return { children, deviceId };
-  }
-
-  async function answerWith<Body>(request: Request, response: Response, schema: z.ZodType<Body>, act: (caller: ChildCaller & { children: HomeChildren }, body: Body) => Promise<ChildRouteReply> | ChildRouteReply): Promise<void> {
-    const caller = callerOf(request);
-    if (caller === null) {
-      request.resume();
-      response.status(404).json({ ok: false, error: 'answered on the remote listener only, to a linked Glimmervoid' });
-      return;
-    }
-    const bodyText = await readCappedBody(request, CHILD_REQUEST_CAP_BYTES, () => { response.status(413).json({ ok: false, error: 'the request is too large' }); });
-    if (bodyText === null) return;
-    const parsed = schema.safeParse(parseJsonBody(bodyText));
-    const reply = parsed.success ? await act(caller, parsed.data) : NOT_UNDERSTOOD;
-    response.setHeader('Cache-Control', 'no-store');
-    response.status(reply.status).json(reply.body);
-  }
-
+function mountChildRoutes(app: Express, { homeChildren, answerHome }: ChildRoutesOptions): void {
   app.post(MACHINE_CHILDREN_ROUTE, (request, response, next) => {
-    answerWith(request, response, MachineSpawnRequest, ({ children, ...caller }, body) => children.spawn(caller, body)).catch(next);
+    answerHome(request, response, MachineSpawnRequest, (deviceId, body) => homeChildren()?.spawn({ deviceId }, body) ?? NOT_A_LINKED_HOME).catch(next);
   });
 
   function mountVerb<Body>(verb: ChildVerb, schema: z.ZodType<Body>, act: (children: HomeChildren, caller: ChildCaller, childId: string, body: Body) => Promise<ChildRouteReply> | ChildRouteReply): void {
     app.post(`${MACHINE_CHILDREN_ROUTE}/:childId/${verb}`, (request, response, next) => {
       const childId = PlacedChildId.safeParse(request.params.childId);
-      answerWith(request, response, schema, ({ children, ...caller }, body) => (childId.success ? act(children, caller, childId.data, body) : NOT_UNDERSTOOD)).catch(next);
+      answerHome(request, response, schema, (deviceId, body) => {
+        const children = homeChildren();
+        if (children === null) return NOT_A_LINKED_HOME;
+        return childId.success ? act(children, { deviceId }, childId.data, body) : NOT_UNDERSTOOD;
+      }).catch(next);
     });
   }
   mountVerb('send', ChildVerbRequest.send, (children, ...request) => children.send(...request));

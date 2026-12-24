@@ -10,6 +10,7 @@ import { createWebNotificationChannel } from '../../notifications/channels/web-n
 import { createPhoneAlerts } from '../../notifications/phone-alerts.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
 import type { Session } from '../../session/sessions.ts';
+import { createLinkedSessions } from '../machines/linked-sessions.ts';
 import type { MachineWiring } from '../machines/machine-wiring.ts';
 import type { ControlBroadcast, ControlConnectionHandler } from './backend-websockets.ts';
 import type { OutcomeRecorder } from '../../shared/outcome-names.ts';
@@ -41,7 +42,7 @@ interface DataWsServer extends NotificationWsServer {
 interface BackendNotificationDependencies {
   config: NotificationConfig;
   sessions: Map<string, Session>;
-  linkedMachines: Pick<MachineWiring, 'hasActiveAgents' | 'noteNotificationChange'>;
+  linkedMachines: Pick<MachineWiring, 'childMachines' | 'hasActiveAgents' | 'noteNotificationChange' | 'snapshotMessage'>;
   controlWss: NotificationWsServer;
   onControlConnection: (handleConnection: ControlConnectionHandler) => void;
   dataWss: DataWsServer;
@@ -80,9 +81,10 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
     };
   }
 
+  const linkedSessions = createLinkedSessions(linkedMachines);
   const telegramTargets = createTelegramTargets({
     getConfig: () => config.telegram,
-    getHeldAskId: (sessionId) => sessions.get(sessionId)?._conversationApproval?.requestId ?? null,
+    getHeldAskId: (sessionId) => sessions.get(sessionId)?._conversationApproval?.requestId ?? linkedSessions.heldAskIdOf(sessionId),
     send: sendAndRecordTelegram,
     recordOutcome,
   });
@@ -118,6 +120,7 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
       isAcceptingReplies: config.telegram?.acceptReplies === true,
     }),
     liveSessions: () => sessions.values(),
+    linkedSessions,
     replyInChat: (text) => sendAndRecordTelegram(text),
     onLastingRefusal: (message) => { lastTelegramFailure = { message, failedAt: clock.nowMs() }; },
     logger,
@@ -131,13 +134,12 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
     });
     heartbeat.track(socket);
   });
-  dataWss.on('connection', (socket) => heartbeat.track(socket));
-  transferWss.on('connection', (socket) => heartbeat.track(socket));
+  for (const server of [dataWss, transferWss]) server.on('connection', (socket) => heartbeat.track(socket));
   heartbeat.start();
   const reviewSessions = new Map<string, Session>();
   const investigationSessions = new Map<string, Session>();
-  notificationManager.on('notification-state-change', ({ session, from, to, event, category }) => {
-    linkedMachines.noteNotificationChange({ session, event, category });
+  notificationManager.on('notification-state-change', ({ session, from, to, event, category, agentNote }) => {
+    linkedMachines.noteNotificationChange({ session, event, category, agentNote });
     sessions.get(session)?.recordNotifyDecision({ ts: clock.nowMs(), kind: 'notify-state', from, to, event, category });
   });
 

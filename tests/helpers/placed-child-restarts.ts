@@ -10,6 +10,7 @@ import { restartHomeBackend } from './linked-pair.ts';
 import { LINK_DEADLINE_MS, openDashboard } from './machine-frames.ts';
 import { editConfig, linkFakeMachine, listMachines } from './machine-pair.ts';
 import type { LinkedPair, Machine } from './machine-pair.ts';
+import { registerPhoneReplyTests } from './phone-replies.ts';
 import { installFakeClaude, QUESTION, readUntil, registerPlacedChildTests, runningParent, verbsOf, waitDescribing } from './placed-children.ts';
 import { waitFor } from './wait-for.ts';
 
@@ -26,6 +27,7 @@ function newsFrame(childId: string, seq: number, text: string, overrides: Partia
 
 function registerMachineChildTests(linkedPair: () => LinkedPair): void {
   registerPlacedChildTests(linkedPair);
+  registerPhoneReplyTests(linkedPair);
   test('a child on a machine outlives a restart of the home server, and is closed when its parent or the record of it does not come back', async (testContext) => {
     const pair = linkedPair();
     const { home, desktop } = pair;

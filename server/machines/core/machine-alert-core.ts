@@ -11,4 +11,4 @@ function alertedNameOf(machineName: string, sessionName: string): string {
   return `${unlinkedText(machineName)}: ${unlinkedText(sessionName) || 'a session'}`;
 }
 
-export { alertedNameOf };
+export { alertedNameOf, unlinkedText };

@@ -50,7 +50,7 @@ interface SessionEventDependencies {
   phoneAlerts: { recheck: () => void };
   notificationManager: {
     acknowledge: (id: string) => void;
-    trigger: (id: string, category: string, message: string) => void;
+    trigger: (id: string, category: string, message: string, agentNote?: string | null) => void;
     noteOperatorActivity: () => void;
   };
   attachSessionPrLink: (session: Session) => void;
@@ -338,11 +338,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       }
       if (!category || !hasNotifyMessage(category)) return;
       const agentNoteForCopy = pendingPromptKind === 'agent' ? pendingAgentNote : null;
-      dependencies.notificationManager.trigger(
-        session.id,
-        category,
-        notifyMessageOf(category, session.name, agentNoteForCopy),
-      );
+      dependencies.notificationManager.trigger(session.id, category, notifyMessageOf(category, session.name, agentNoteForCopy), agentNoteForCopy);
       if (agentNoteForCopy !== null) pendingAgentNote = null;
     });
 

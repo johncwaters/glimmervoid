@@ -1,6 +1,7 @@
 import WebSocket from 'ws';
+import type { z } from 'zod';
 
-import { LINKED_HOME_HEADER, MACHINE_FEED_ROUTE, MACHINE_FRAME_MAX_BYTES, MACHINE_FRAME_MAX_FRAGMENTS, MACHINE_INFO_ROUTE, MachineChildReply, MachineInfo, MachineVersion, REMOTE_REFUSAL_HEADER, RemoteRefusal } from '../../shared/contracts/machines.ts';
+import { LINKED_HOME_HEADER, MACHINE_FEED_ROUTE, MACHINE_FRAME_MAX_BYTES, MACHINE_FRAME_MAX_FRAGMENTS, MACHINE_INFO_ROUTE, MachineInfo, MachineVersion, REMOTE_REFUSAL_HEADER, RemoteRefusal } from '../../shared/contracts/machines.ts';
 import type { MachineReasonCode } from '../../shared/contracts/machines.ts';
 import { COOKIE_NAME, readDeviceCookie } from '../core/cookie.ts';
 import { LAUNCH_PROBE_TIMEOUT_MS } from '../core/open-launch-core.ts';
@@ -11,7 +12,7 @@ import type { MachineRefusal } from './core/machine-link-core.ts';
 
 type MachinePage = { ok: true; response: Response; pageText: string } | { ok: false; problem: string };
 type RedeemOutcome = { ok: true; deviceCookie: string } | { ok: false; problem: string };
-type ChildAnswer = { kind: 'answered'; status: number; reply: MachineChildReply } | { kind: 'unanswered' };
+type MachineAnswer<Reply> = { kind: 'answered'; status: number; reply: Reply } | { kind: 'unanswered' };
 type InfoOutcome =
   | { kind: 'ready' }
   | { kind: 'failed'; problem: string; reasonCode: MachineReasonCode | null }
@@ -89,11 +90,11 @@ async function checkMachineInfo(machineUrl: string, deviceCookie: string, ownBui
   return { kind: 'ready' };
 }
 
-async function askMachineAboutChild({ machineUrl, deviceCookie, route, body, timeoutMs }: { machineUrl: string; deviceCookie: string; route: string; body: object; timeoutMs: number }): Promise<ChildAnswer> {
+async function askMachine<Reply>({ machineUrl, deviceCookie, route, body, timeoutMs, replySchema }: { machineUrl: string; deviceCookie: string; route: string; body: object; timeoutMs: number; replySchema: z.ZodType<Reply> }): Promise<MachineAnswer<Reply>> {
   const headers = { cookie: cookieHeaderOf(deviceCookie), 'content-type': 'application/json', [LINKED_HOME_HEADER]: '1' };
   const page = await requestPage(machineUrl, route, headers, { method: 'POST', body: JSON.stringify(body), timeoutMs });
   if (!page.ok) return { kind: 'unanswered' };
-  const reply = MachineChildReply.safeParse(parseJsonOrNull(page.pageText));
+  const reply = replySchema.safeParse(parseJsonOrNull(page.pageText));
   return reply.success ? { kind: 'answered', status: page.response.status, reply: reply.data } : { kind: 'unanswered' };
 }
 
@@ -107,5 +108,5 @@ function openMachineFeed(machineUrl: string, deviceCookie: string): WebSocket {
   });
 }
 
-export { askMachineAboutChild, checkMachineInfo, cookieHeaderOf, openMachineFeed, redeemPairing };
-export type { ChildAnswer };
+export { askMachine, checkMachineInfo, cookieHeaderOf, openMachineFeed, redeemPairing };
+export type { MachineAnswer };

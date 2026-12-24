@@ -2,7 +2,7 @@ import { notifyMessageOf } from '../../notifications/core/notify-copy-core.ts';
 import type { NotificationManager } from '../../notifications/notification-manager.ts';
 import type { MachineEntry, MachineFeedFrame, MachineView, SessionAlertCategory, SessionSummary } from '../../shared/contracts/machines.ts';
 import { remoteRowIdOf, remoteRowOf } from '../../shared/session-link.ts';
-import { alertedNameOf } from './core/machine-alert-core.ts';
+import { alertedNameOf, unlinkedText } from './core/machine-alert-core.ts';
 import { linkedMachineStateOf } from './core/machine-link-core.ts';
 
 type AlertLifecycle = Pick<NotificationManager, 'acknowledge' | 'recheckPhoneAlerts' | 'savedAlertIds' | 'trigger'>;
@@ -23,6 +23,7 @@ interface MachineDecisionsOptions {
 interface WaitingAlert {
   category: SessionAlertCategory;
   sessionName: string;
+  agentNote: string | null;
 }
 
 function latestSequenceOf(rows: readonly SessionSummary[]): number {
@@ -69,7 +70,7 @@ function createMachineDecisions({ acknowledge, savedSessionIds }: MachineDecisio
     if (alert === null || isNewDecision) clearAlert(id);
     if (alert === null) return;
     alertedSessionIds.add(id);
-    if (isNewDecision) waitingAlertBySessionId.set(id, { category: alert.category, sessionName: name });
+    if (isNewDecision) waitingAlertBySessionId.set(id, { category: alert.category, sessionName: name, agentNote: alert.agentNote });
   }
 
   return {
@@ -161,8 +162,8 @@ function createMachineAlerts({ notifications, isHomeSession, nowMs = () => perfo
     },
     raiseWaiting: (machine: MachineEntry, isOwnRow: (sessionId: string) => boolean): boolean => {
       const raisable = knownMachineOf(machine.id).takeWaiting().filter(([sessionId]) => isOwnRow(sessionId) && !isHomeSession(sessionId));
-      for (const [sessionId, { category, sessionName }] of raisable) {
-        notifications().trigger(remoteRowIdOf(machine.id, sessionId), category, notifyMessageOf(category, alertedNameOf(machine.name, sessionName)));
+      for (const [sessionId, { category, sessionName, agentNote }] of raisable) {
+        notifications().trigger(remoteRowIdOf(machine.id, sessionId), category, notifyMessageOf(category, alertedNameOf(machine.name, sessionName), unlinkedText(agentNote ?? '')));
       }
       return raisable.length > 0;
     },

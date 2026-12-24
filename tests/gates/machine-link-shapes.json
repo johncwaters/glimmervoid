@@ -1,5 +1,5 @@
 {
-  "protocol": 5,
+  "protocol": 6,
   "digestByShape": {
     "to-machine list-start-picks": "c96c54a80936f30a",
     "to-machine restart": "82c48c2afe2292bf",
@@ -116,12 +116,15 @@
     "child send": "2947130ff87eaaac",
     "child answer": "98d2f6cd273eec7b",
     "child close": "3ac918068c07ce2c",
-    "link feed-frame": "0ca30e62f0c8f6ac",
+    "link feed-frame": "3814f1b2158ade4e",
     "link info": "20d1a4c0e94b153c",
     "link refusal": "9faef84f18da31b6",
     "link-preview from-machine": "2b4d56a5c6ac179f",
     "terminal to-machine": "0941837f61d583a0",
     "terminal from-machine": "90beec2dbf5dcfbe",
+    "session reply": "b3bb97562c1a9369",
+    "session reply-outcome": "d0ddb829cc904543",
+    "session routes": "daf5093315d9f51f",
     "transfer to-machine": "a8f9736bebb3e46d",
     "transfer from-machine": "41c4d3b8e15fd3df"
   },

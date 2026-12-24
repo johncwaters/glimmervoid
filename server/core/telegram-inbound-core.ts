@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto';
 import { isRecord } from '../../shared/coerce.ts';
+import { SESSION_REPLY_LIMITS } from '../../shared/contracts/machines.ts';
+import type { SessionReplyRequest } from '../../shared/contracts/machines.ts';
+import { remoteRowOf } from '../../shared/session-link.ts';
 
 const TAG_TOKEN_CHARS = 8;
-const SESSION_TAG_PATTERN = /\[gv:([0-9a-f]{8})(?:\.([0-9a-f]{8}))?\]/g;
-const MAX_INBOUND_TEXT_CHARS = 4000;
+const LINKED_TAG_TOKEN_CHARS = 16;
+const SESSION_TAG_PATTERN = /\[gv:([0-9a-f]{16}|[0-9a-f]{8})(?:\.([0-9a-f]{8}))?\]/g;
 
 interface ReplyTag {
   sessionToken: string;
@@ -23,22 +26,22 @@ interface ParsedUpdate {
 interface RoutableSession {
   id: string;
   name: string;
-  heldQuestion: { askId: string; question: string; optionLabels: string[] } | null;
 }
 
-type InboundRoute =
-  | { kind: 'answer'; sessionId: string; askId: string; question: string; option: string }
-  | { kind: 'deliver'; sessionId: string; text: string }
-  | { kind: 'reply'; text: string };
+type InboundRoute = { kind: 'session'; session: RoutableSession; reply: SessionReplyRequest } | { kind: 'reply'; text: string };
 
 function sessionTagFor(sessionId: string, askId: string | null = null): string {
-  const sessionToken = tagTokenOf(sessionId);
+  const sessionToken = sessionTokenOf(sessionId);
   if (askId === null) return `[gv:${sessionToken}]`;
   return `[gv:${sessionToken}.${tagTokenOf(askId)}]`;
 }
 
-function tagTokenOf(id: string): string {
-  return createHash('sha256').update(id).digest('hex').slice(0, TAG_TOKEN_CHARS);
+function tagTokenOf(id: string, chars = TAG_TOKEN_CHARS): string {
+  return createHash('sha256').update(id).digest('hex').slice(0, chars);
+}
+
+function sessionTokenOf(sessionId: string): string {
+  return tagTokenOf(sessionId, remoteRowOf(sessionId) === null ? TAG_TOKEN_CHARS : LINKED_TAG_TOKEN_CHARS);
 }
 
 function withoutSessionTags(text: string): string {
@@ -72,48 +75,26 @@ function parseInboundUpdate(update: unknown, allowedChatId: string): ParsedUpdat
   const repliedTo = isRecord(message.reply_to_message) ? textOf(message.reply_to_message.text) : '';
   const ownTags = replyTagsIn(ownText);
   const tags = ownTags.length > 0 ? ownTags : replyTagsIn(repliedTo);
-  const text = ownText.replace(SESSION_TAG_PATTERN, '').trim().slice(0, MAX_INBOUND_TEXT_CHARS);
+  const text = ownText.replace(SESSION_TAG_PATTERN, '').trim().slice(0, SESSION_REPLY_LIMITS.textChars);
   return { updateId, message: { tags, text } };
 }
 
-function matchedOption(text: string, optionLabels: readonly string[]): string | null {
-  const wanted = text.trim().toLowerCase();
-  const byNumber = /^\d+$/.test(wanted) ? optionLabels[Number(wanted) - 1] : undefined;
-  if (byNumber !== undefined) return byNumber;
-  return optionLabels.find((label) => label.toLowerCase() === wanted) ?? null;
+function unmatchedText(sessionToken: string, awayMachineNames: readonly string[]): string {
+  if (sessionToken.length === TAG_TOKEN_CHARS || awayMachineNames.length === 0) return `No live session here matches [gv:${sessionToken}].`;
+  return `No session of a linked machine matches [gv:${sessionToken}], so nothing was sent. Not connected now: ${awayMachineNames.join(', ')}.`;
 }
 
-function optionListText(optionLabels: readonly string[]): string {
-  return optionLabels.map((label, index) => `${index + 1}. ${label}`).join('\n');
-}
-
-function heldQuestionText(name: string, held: NonNullable<RoutableSession['heldQuestion']>, heldTag: string): string {
-  return `${name} is waiting on a question: ${withoutSessionTags(held.question)}\nReply with one of:\n${withoutSessionTags(optionListText(held.optionLabels))}\n${heldTag}`;
-}
-
-function routeInbound(message: InboundMessage, sessions: readonly RoutableSession[]): InboundRoute {
+function routeInbound(message: InboundMessage, sessions: readonly RoutableSession[], awayMachineNames: readonly string[]): InboundRoute {
   if (message.tags.length !== 1) {
     return { kind: 'reply', text: 'Reply to an alert from one session, or start the message with its [gv:...] tag, so Glimmervoid knows where to send it.' };
   }
   const [{ sessionToken, askToken }] = message.tags;
-  const matches = sessions.filter((session) => tagTokenOf(session.id) === sessionToken);
-  if (matches.length !== 1) return { kind: 'reply', text: `No live session here matches [gv:${sessionToken}].` };
+  const matches = sessions.filter((session) => sessionTokenOf(session.id) === sessionToken);
+  if (matches.length !== 1) return { kind: 'reply', text: unmatchedText(sessionToken, awayMachineNames) };
   const [session] = matches;
-  const tag = sessionTagFor(session.id);
-  const name = withoutSessionTags(session.name);
-  if (message.text.length === 0) return { kind: 'reply', text: `Nothing to send to ${name}. ${tag}` };
-  const held = session.heldQuestion;
-  if (held === null && askToken !== null) return { kind: 'reply', text: `${name} is no longer waiting on that question. ${tag}` };
-  if (held === null) return { kind: 'deliver', sessionId: session.id, text: message.text };
-  if (held.optionLabels.length === 0) return { kind: 'reply', text: `${name} is waiting on a question that needs the dashboard: ${withoutSessionTags(held.question)} ${tag}` };
-  const heldTag = sessionTagFor(session.id, held.askId);
-  if (askToken !== tagTokenOf(held.askId)) {
-    return { kind: 'reply', text: `That reply was not for the question ${name} is waiting on now, so nothing was sent. Reply to this message instead.\n${heldQuestionText(name, held, heldTag)}` };
-  }
-  const option = matchedOption(message.text, held.optionLabels);
-  if (option === null) return { kind: 'reply', text: heldQuestionText(name, held, heldTag) };
-  return { kind: 'answer', sessionId: session.id, askId: held.askId, question: held.question, option };
+  if (message.text.length === 0) return { kind: 'reply', text: `Nothing to send to ${withoutSessionTags(session.name)}. ${sessionTagFor(session.id)}` };
+  return { kind: 'session', session, reply: { text: message.text, askToken } };
 }
 
-export { parseInboundUpdate, routeInbound, sessionTagFor, withoutSessionTags };
+export { parseInboundUpdate, routeInbound, sessionTagFor, tagTokenOf, withoutSessionTags };
 export type { InboundRoute, RoutableSession };

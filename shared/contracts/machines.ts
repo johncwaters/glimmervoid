@@ -2,14 +2,15 @@ import { z } from 'zod';
 
 import { LinkedMachineState } from './agent-machines.ts';
 import { AgentSpawnRequest } from './agent-spawn.ts';
-import { ChildStopReason, HeldAskId, SessionState, UnseenOutcome } from './session.ts';
+import { ATTENTION_NOTE_MAX_CHARS, ChildStopReason, HeldAskId, SessionState, UnseenOutcome } from './session.ts';
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 5;
+export const MACHINE_LINK_PROTOCOL_VERSION = 6;
 export const MACHINE_INFO_ROUTE = '/machine-link/info';
 export const MACHINE_FEED_ROUTE = '/machine-link/feed';
 export const MACHINE_CHILDREN_ROUTE = '/machine-link/children';
+export const MACHINE_SESSIONS_ROUTE = '/machine-link/sessions';
 export const LINKED_FRAME_KEY_SOURCE = '[0-9a-f]{64}';
 export const LINKED_FRAME_SCOPE_SEGMENTS = 3;
 export const LINKED_HOME_HEADER = 'x-glimmervoid-linked-home';
@@ -18,7 +19,7 @@ export const REMOTE_REFUSAL_HEADER = 'x-glimmervoid-refusal';
 export const MACHINE_FRAME_MAX_BYTES = 1024 * 1024;
 export const MACHINE_FRAME_MAX_FRAGMENTS = 16;
 export const LINKED_MACHINES_MAX = 8;
-export const MACHINE_ROW_LIMITS = { sessions: 200, idChars: 64, nameChars: 64, projectKeyChars: 16, repositoryKeyChars: 140, projectNameChars: 255, agentChars: 32, taskTitleChars: 240 } as const;
+export const MACHINE_ROW_LIMITS = { sessions: 200, idChars: 64, nameChars: 64, projectKeyChars: 16, repositoryKeyChars: 140, projectNameChars: 255, agentChars: 32, taskTitleChars: 240, alertNoteChars: ATTENTION_NOTE_MAX_CHARS } as const;
 const HOST_NAME_MAX_CHARS = 255;
 const BUILD_MAX_CHARS = 64;
 const PRINTABLE_LINE = /^[^\p{Cc}\p{Cs}]*$/u;
@@ -92,7 +93,7 @@ export const GithubRepositoryKey = z.string().max(MACHINE_ROW_LIMITS.repositoryK
 
 export const SessionAlertCategory = z.enum(['waiting', 'complete', 'failed']);
 export type SessionAlertCategory = z.infer<typeof SessionAlertCategory>;
-const SessionAlert = z.object({ category: SessionAlertCategory, sequence: z.number().int().positive() });
+const SessionAlert = z.object({ category: SessionAlertCategory, sequence: z.number().int().positive(), agentNote: printableLine(MACHINE_ROW_LIMITS.alertNoteChars).nullable() });
 export type SessionAlert = z.infer<typeof SessionAlert>;
 
 export const SessionSummary = z.object({
@@ -106,6 +107,7 @@ export const SessionSummary = z.object({
   needsOperator: z.boolean(),
   unseenOutcome: UnseenOutcome.nullable().catch(null),
   alert: SessionAlert.nullable(),
+  heldAskId: HeldAskId.nullable(),
   hasActiveAgents: z.boolean(),
   taskTitle: printableLine(MACHINE_ROW_LIMITS.taskTitleChars).nullable(),
   lastWorkedAt: z.number().nullable(),
@@ -193,6 +195,25 @@ export type ChildVerbRequestOf<Verb extends ChildVerb> = z.infer<(typeof ChildVe
 
 export const MachineChildReply = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), error: z.string().max(CHILD_MESSAGE_LIMITS.answerErrorChars) })]);
 export type MachineChildReply = z.infer<typeof MachineChildReply>;
+
+export const SESSION_REPLY_LIMITS = { textChars: 4000, questionChars: 300, options: 10, optionChars: 200, reasonChars: 100 } as const;
+export const SessionReplyRequest = z.strictObject({ text: z.string().min(1).max(SESSION_REPLY_LIMITS.textChars), askToken: z.string().regex(/^[0-9a-f]{8}$/).nullable() });
+export type SessionReplyRequest = z.infer<typeof SessionReplyRequest>;
+export const SessionReplyOutcome = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('sent') }),
+  z.object({ kind: z.literal('answered'), option: printableLine(SESSION_REPLY_LIMITS.optionChars) }),
+  z.object({ kind: z.literal('not-taken'), reason: printableLine(SESSION_REPLY_LIMITS.reasonChars) }),
+  z.object({ kind: z.literal('no-longer-waiting') }),
+  z.object({
+    kind: z.literal('asks'),
+    askId: HeldAskId,
+    question: printableLine(SESSION_REPLY_LIMITS.questionChars),
+    optionLabels: z.array(printableLine(SESSION_REPLY_LIMITS.optionChars)).max(SESSION_REPLY_LIMITS.options),
+    isForAnotherQuestion: z.boolean(),
+  }),
+  z.object({ kind: z.literal('ended') }),
+]);
+export type SessionReplyOutcome = z.infer<typeof SessionReplyOutcome>;
 
 const MachineLinkState = z.enum(['connecting', 'connected', 'unreachable', 'waking', 'asleep', 'incompatible']);
 export type MachineLinkState = z.infer<typeof MachineLinkState>;

@@ -133,7 +133,7 @@ function storedCredentials(machine: Machine): Record<string, { deviceCookie: str
   return JSON.parse(fs.readFileSync(path.join(machine.folder, 'machine-links.json'), 'utf8'));
 }
 
-const FAKE_ROW: SessionSummary = { id: 'kept', name: 'kept', projectKey: 'key', repositoryKey: null, projectName: 'project', agent: 'codex', state: 'IDLE', needsOperator: false, unseenOutcome: null, alert: null, hasActiveAgents: false, taskTitle: null, lastWorkedAt: null, parentSessionId: null };
+const FAKE_ROW: SessionSummary = { id: 'kept', name: 'kept', projectKey: 'key', repositoryKey: null, projectName: 'project', agent: 'codex', state: 'IDLE', needsOperator: false, unseenOutcome: null, alert: null, heldAskId: null, hasActiveAgents: false, taskTitle: null, lastWorkedAt: null, parentSessionId: null };
 
 interface FakeMachineOptions {
   answerPage?: (request: http.IncomingMessage, response: http.ServerResponse) => void;

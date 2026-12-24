@@ -1,7 +1,10 @@
 import https from 'node:https';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { parseInboundUpdate, routeInbound, sessionTagFor, withoutSessionTags } from './core/telegram-inbound-core.ts';
-import type { InboundRoute, RoutableSession } from './core/telegram-inbound-core.ts';
+import { parseInboundUpdate, routeInbound } from './core/telegram-inbound-core.ts';
+import type { InboundRoute } from './core/telegram-inbound-core.ts';
+import { outcomeTextOf } from './core/session-reply-core.ts';
+import { replyToSession } from './session-reply.ts';
+import type { LinkedSessions } from './machines/linked-sessions.ts';
 import { errorMessage } from '../shared/text.ts';
 import type { Session } from '../session/sessions.ts';
 
@@ -19,6 +22,13 @@ class TelegramPollRefusal extends Error {
   }
 }
 
+const NO_LINKED_SESSIONS: LinkedSessions = {
+  list: () => [],
+  awayMachineNames: () => [],
+  heldAskIdOf: () => null,
+  reply: () => Promise.reject(new Error('no machine is linked')),
+};
+
 interface TelegramInboundConfig {
   botToken: string;
   chatId: string;
@@ -30,6 +40,7 @@ type FetchUpdates = (botToken: string, query: { offset: number; timeoutSeconds: 
 interface TelegramInboundDeps {
   readConfig: () => TelegramInboundConfig;
   liveSessions: () => Iterable<Session>;
+  linkedSessions?: LinkedSessions;
   replyInChat: (text: string) => unknown;
   onLastingRefusal: (message: string) => void;
   logger: Pick<Console, 'warn'>;
@@ -68,27 +79,7 @@ function fetchTelegramUpdates(botToken: string, { offset, timeoutSeconds }: { of
   });
 }
 
-function routableSessionOf(session: Session): RoutableSession {
-  const approval = session._conversationApproval;
-  if (approval === null) return { id: session.id, name: session.name, heldQuestion: null };
-  const questions = approval.questions ?? [];
-  const [onlyQuestion] = questions;
-  const isAnswerableFromChat = questions.length === 1 && !onlyQuestion.multiSelect && !approval.isSummaryTruncated;
-  return {
-    id: session.id,
-    name: session.name,
-    heldQuestion: isAnswerableFromChat
-      ? { askId: approval.requestId, question: onlyQuestion.question, optionLabels: onlyQuestion.options.map((option) => option.label) }
-      : { askId: approval.requestId, question: approval.summary.slice(0, 300), optionLabels: [] },
-  };
-}
-
-function answerForOperator(session: Session, { askId, question, option }: Extract<InboundRoute, { kind: 'answer' }>): boolean {
-  session.noteOperatorChatSend();
-  return session.answerConversationApproval(askId, { [question]: option });
-}
-
-function createTelegramInbound({ readConfig, liveSessions, replyInChat, onLastingRefusal, logger, fetchUpdates = fetchTelegramUpdates }: TelegramInboundDeps) {
+function createTelegramInbound({ readConfig, liveSessions, linkedSessions = NO_LINKED_SESSIONS, replyInChat, onLastingRefusal, logger, fetchUpdates = fetchTelegramUpdates }: TelegramInboundDeps) {
   const stopping = new AbortController();
   let nextOffset: number | null = null;
   let pollingToken = '';
@@ -115,21 +106,14 @@ function createTelegramInbound({ readConfig, liveSessions, replyInChat, onLastin
       replyInChat(route.text);
       return;
     }
-    const session = [...liveSessions()].find((candidate) => candidate.id === route.sessionId);
-    if (!session) {
-      replyInChat('That session has ended.');
+    const session = [...liveSessions()].find((candidate) => candidate.id === route.session.id);
+    if (session !== undefined) {
+      replyInChat(outcomeTextOf(session, replyToSession(session, route.reply)));
       return;
     }
-    const name = withoutSessionTags(session.name);
-    const tag = sessionTagFor(session.id);
-    if (route.kind === 'answer') {
-      const isAnswered = answerForOperator(session, route);
-      replyInChat(isAnswered ? `Answered ${name}: ${withoutSessionTags(route.option)} ${tag}` : `${name} is no longer waiting on that question. ${tag}`);
-      return;
-    }
-    session.noteOperatorDraft();
-    const delivery = session.deliver(route.text, { when: 'ready', submit: true });
-    replyInChat(delivery.ok ? `Sent to ${name}. ${tag}` : `${name} did not take the text (${delivery.reason}). ${tag}`);
+    linkedSessions.reply(route.session, route.reply)
+      .then(replyInChat)
+      .catch((error: unknown) => logger.warn(`[telegram-inbound] a reply for a linked machine failed: ${errorMessage(error)}`));
   }
 
   function handle(updates: readonly unknown[], chatId: string): void {
@@ -138,7 +122,7 @@ function createTelegramInbound({ readConfig, liveSessions, replyInChat, onLastin
       if (parsed === null) continue;
       nextOffset = Math.max(nextOffset ?? 0, parsed.updateId + 1);
       if (parsed.message === null) continue;
-      act(routeInbound(parsed.message, [...liveSessions()].map(routableSessionOf)));
+      act(routeInbound(parsed.message, [...liveSessions(), ...linkedSessions.list()], linkedSessions.awayMachineNames()));
     }
   }
 

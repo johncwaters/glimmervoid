@@ -45,12 +45,14 @@ process.stdin.on('data', (typed) => log({ typed: typed.toString() }));
   log({ sent: await call(process.env.GLIMMERVOID_AGENT_URL, 'send', { words: ['the index is built'] }) });
   log({ answered: await hook('permissionrequest-conversation', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: ${JSON.stringify(QUESTION)}, header: 'Store', multiSelect: false, options: [{ label: 'sqlite', description: '' }, { label: 'postgres', description: '' }] }] } }) });
   await hook('Stop', {});
-  const sayPath = path.join(__dirname, 'say.txt');
+  const isPhoned = path.basename(process.cwd()).startsWith('phoned');
+  const sayPath = path.join(__dirname, isPhoned ? 'note.txt' : 'say.txt');
   setInterval(async () => {
     if (!fs.existsSync(sayPath)) return;
     const text = fs.readFileSync(sayPath, 'utf8');
     fs.rmSync(sayPath);
-    await call(process.env.GLIMMERVOID_AGENT_URL, 'send', { words: [text] });
+    const [verb, body] = isPhoned ? ['attention', { note: text }] : ['send', { words: [text] }];
+    await call(process.env.GLIMMERVOID_AGENT_URL, verb, body);
     log({ said: text });
   }, 100);
 })().catch((error) => log({ failed: String(error) }));

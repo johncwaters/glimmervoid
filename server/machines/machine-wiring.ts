@@ -10,6 +10,8 @@ import type { WakeWiring } from '../wakes/wake-wiring.ts';
 import type { HomeChildren } from '../agent-api/home-children.ts';
 import { createChildMachines } from './child-machines.ts';
 import { mountChildRoutes } from './child-routes.ts';
+import { createAnswerHome } from './linked-home-requests.ts';
+import type { LinkedHomeCheck } from './linked-home-requests.ts';
 import { createMachineLinkEndpoint } from './link-endpoint.ts';
 import { createMachineAlerts } from './machine-alerts.ts';
 import type { AlertLifecycle } from './machine-alerts.ts';
@@ -21,6 +23,7 @@ import { mountLinkedMachineRoutes } from './machine-routes.ts';
 import type { RefuseNonLocalCaller } from './machine-routes.ts';
 import { createRepositoryKeys } from './repository-keys.ts';
 import { createSessionAlerts } from './session-alerts.ts';
+import { mountSessionReplyRoute } from './session-reply-route.ts';
 
 interface MachineWiringOptions {
   configStore: ConfigStore;
@@ -32,6 +35,12 @@ interface MachineWiringOptions {
   pendingWakesBySession: () => ReturnType<WakeWiring['pendingWakesBySession']>;
   broadcast: (frame: MachineFrame) => void;
   notifications: () => AlertLifecycle;
+}
+
+function mountLinkedHomeRoutes(app: Express, { homeChildren, listSessions, ...linkedHomeCheck }: Pick<MachineWiringOptions, 'homeChildren' | 'listSessions'> & LinkedHomeCheck): void {
+  const answerHome = createAnswerHome(linkedHomeCheck);
+  mountChildRoutes(app, { homeChildren, answerHome });
+  mountSessionReplyRoute(app, { listSessions, answerHome });
 }
 
 function createMachineWiring({ configStore, build, remoteListenerPort, remoteAuth, listSessions, homeChildren, pendingWakesBySession, broadcast, notifications }: MachineWiringOptions) {
@@ -72,7 +81,7 @@ function createMachineWiring({ configStore, build, remoteListenerPort, remoteAut
     sendToDevice: endpoint.sendToDevice,
     mountRoutes: (app: Express, refusalOfCaller: RefuseNonLocalCaller): void => {
       endpoint.mountRoutes(app);
-      mountChildRoutes(app, { homeChildren, isRemoteRequest, deviceIdOf: (request) => remoteAuth.authenticate(request).device?.id ?? null });
+      mountLinkedHomeRoutes(app, { homeChildren, listSessions, isRemoteRequest, deviceIdOf: (request) => remoteAuth.authenticate(request).device?.id ?? null });
       mountLinkedMachineRoutes(app, registry, refusalOfCaller);
     },
     entryOf: (machineId: string): MachineEntry | null => registry.list().find(({ entry }) => entry.id === machineId)?.entry ?? null,

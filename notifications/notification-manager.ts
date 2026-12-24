@@ -38,6 +38,7 @@ interface NotificationEntry {
   state: NotificationState;
   category: string | null;
   message: string | null;
+  agentNote: string | null;
   timer: NodeJS.Timeout | null;
   escalationCount: number;
 }
@@ -108,7 +109,7 @@ class NotificationManager extends EventEmitter {
     this._phoneAlerts?.recheck();
   }
 
-  trigger(sessionName: string, category: string, message: string): boolean {
+  trigger(sessionName: string, category: string, message: string, agentNote: string | null = null): boolean {
     this._ensureEntry(sessionName);
     const entry = this._entries.get(sessionName);
     if (!entry) return false;
@@ -117,6 +118,7 @@ class NotificationManager extends EventEmitter {
     if (wouldNoteHideLiveAlert(entry, category)) return false;
     entry.category = category;
     entry.message = message;
+    entry.agentNote = agentNote;
     entry.escalationCount = 0;
     const hasAlerted = this._transition(sessionName, 'trigger');
     if (hasAlerted && !isQuietCategory(category)) this._phoneAlerts?.raise(sessionName, category, message);
@@ -149,6 +151,7 @@ class NotificationManager extends EventEmitter {
         state: NS.IDLE,
         category: null,
         message: null,
+        agentNote: null,
         timer: null,
         escalationCount: 0,
       });
@@ -180,6 +183,7 @@ class NotificationManager extends EventEmitter {
       session: sessionName,
       from, to, event,
       category: entry.category,
+      agentNote: entry.agentNote,
     });
 
     return true;

@@ -8,7 +8,7 @@ import { NODE_MESSAGE_TYPES, TYPES_SENT_TO_NODE } from '../../public/state/sessi
 import { ClientMessage, ServerMessage } from '../../shared/contracts/control-messages.ts';
 import { DataClientMessage, InputAckFrame, OutputBeatFrame, PtySizeFrame } from '../../shared/contracts/data-messages.ts';
 import { LinkPreview } from '../../shared/contracts/link-preview.ts';
-import { ChildVerbRequest, LINKED_HOME_HEADER, MACHINE_CHILDREN_ROUTE, MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION, MachineChildFrame, MachineChildReply, MachineFeedFrame, MachineInfo, MachineSpawnRequest, RemoteRefusal } from '../../shared/contracts/machines.ts';
+import { ChildVerbRequest, LINKED_HOME_HEADER, MACHINE_CHILDREN_ROUTE, MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_SESSIONS_ROUTE, MachineChildFrame, MachineChildReply, MachineFeedFrame, MachineInfo, MachineSpawnRequest, RemoteRefusal, SessionReplyOutcome, SessionReplyRequest } from '../../shared/contracts/machines.ts';
 import { TransferReply, TransferRequest } from '../../shared/contracts/transfer-messages.ts';
 import { readTracked } from '../helpers/tracked-files.ts';
 
@@ -60,6 +60,9 @@ function currentDigestByShape(): DigestByShape {
     ['link-preview from-machine', digestOf(LinkPreview)],
     ['terminal to-machine', digestOf(DataClientMessage)],
     ['terminal from-machine', digestOf(z.union([PtySizeFrame, OutputBeatFrame, InputAckFrame]))],
+    ['session reply', digestOf(SessionReplyRequest)],
+    ['session reply-outcome', digestOf(SessionReplyOutcome)],
+    ['session routes', digestOf(z.literal([MACHINE_SESSIONS_ROUTE]))],
     ['transfer to-machine', digestOf(TransferRequest)],
     ['transfer from-machine', digestOf(TransferReply)],
   ]);

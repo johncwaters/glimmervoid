@@ -21,6 +21,7 @@ interface SummarizedSession {
   taskTitle: string | null;
   parent: ParentLink | null;
   backgroundTracking: { activeAgentCount: () => number };
+  _conversationApproval: { requestId: string } | null;
 }
 
 interface KnownSessionFacts {
@@ -56,6 +57,7 @@ function summaryOfSession(session: SummarizedSession, { lastWorkedAtOf, reposito
     needsOperator: session.attentionOwner === 'operator' && session.state === STATES.WAITING,
     unseenOutcome: session.unseenOutcome,
     alert: alertOf(session.id),
+    heldAskId: session._conversationApproval?.requestId ?? null,
     hasActiveAgents: session.backgroundTracking.activeAgentCount() > 0,
     taskTitle: session.taskTitle === null ? null : clippedLine(session.taskTitle, MACHINE_ROW_LIMITS.taskTitleChars),
     lastWorkedAt: lastWorkedAtOf(session.id),
@@ -124,5 +126,5 @@ function createFeedFrames() {
   };
 }
 
-export { createFeedFrames, createSentRows, listingOf };
+export { clippedLine, createFeedFrames, createSentRows, listingOf };
 export type { KnownSessionFacts, SessionListing };
