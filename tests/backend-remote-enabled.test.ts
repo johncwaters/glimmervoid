@@ -261,7 +261,18 @@ test('an unpaired device gets the home screen icons but a traversal dressed as a
   }
 });
 
-test('a board page frame opens only with the pairing cookie, then loads its files by key alone the way the local listener does', async () => {
+function revokeDeviceOf(cookie: string): void {
+  const deviceId = cookie.split('=')[1].split('.')[0];
+  assert.deepEqual(createPairingsStore({ filePath: glimmervoidStatePath('pairings.json') }).revokeDevice(deviceId), { ok: true, reason: null });
+}
+
+async function openedFramePath(port: number, openPath: string, cookie: string | null): Promise<string> {
+  const opened = await fetch(`http://127.0.0.1:${port}${openPath}`, { redirect: 'manual', headers: cookie === null ? {} : { Cookie: cookie } });
+  assert.equal(opened.status, 302, `${openPath} opens`);
+  return String(opened.headers.get('location'));
+}
+
+test('a board page frame opens only with the pairing cookie at an address of that device alone, which loads its files with no cookie until the device is revoked', async () => {
   const { backend, tmpDir, localPort, remotePort } = ctx();
   const pageDir = fs.mkdtempSync(path.join(tmpDir, 'page-'));
   const shotBytes = Buffer.from('shot bytes');
@@ -271,16 +282,18 @@ test('a board page frame opens only with the pairing cookie, then loads its file
   const ingested = await backend.whiteboards.assets.ingestFile(path.join(pageDir, 'page.html'));
   assert.ok(ingested.ok, JSON.stringify(ingested));
   const openPath = `/frames/open/whiteboards/pages/${ingested.media.asset}/index.html?tuned=1`;
+  const statusOf = async (port: number, framePath: string) => (await fetch(`http://127.0.0.1:${port}${framePath}`, { headers: { origin: 'null' } })).status;
+  const shotPathOf = (pagePath: string) => pagePath.replace(/index\.html\?tuned=1$/, 'shot.png');
 
   assert.equal((await fetch(`http://127.0.0.1:${remotePort}${openPath}`, { redirect: 'manual' })).status, 401);
   const cookie = await pairDevice();
-  const opened = await fetch(`http://127.0.0.1:${remotePort}${openPath}`, { redirect: 'manual', headers: { Cookie: cookie } });
-  assert.equal(opened.status, 302);
-  const keyedPagePath = String(opened.headers.get('location'));
-  const locallyOpened = await fetch(`http://127.0.0.1:${localPort}${openPath}`, { redirect: 'manual' });
-  assert.equal(locallyOpened.headers.get('location'), keyedPagePath, 'both listeners hand out the same frame URL');
+  const otherCookie = await pairDevice();
+  const keyedPagePath = await openedFramePath(remotePort, openPath, cookie);
+  const otherShotPath = shotPathOf(await openedFramePath(remotePort, openPath, otherCookie));
+  const localShotPath = shotPathOf(await openedFramePath(localPort, openPath, null));
+  const keyedShotPath = shotPathOf(keyedPagePath);
+  assert.equal(new Set([keyedShotPath, otherShotPath, localShotPath]).size, 3, 'each paired device and the local listener get an address of their own');
 
-  const keyedShotPath = keyedPagePath.replace(/index\.html\?tuned=1$/, 'shot.png');
   const shot = await fetch(`http://127.0.0.1:${remotePort}${keyedShotPath}`, { headers: { origin: 'null' } });
   assert.equal(shot.status, 200, 'a frame file loads with no cookie');
   assert.deepEqual(Buffer.from(await shot.arrayBuffer()), shotBytes);
@@ -293,10 +306,20 @@ test('a board page frame opens only with the pairing cookie, then loads its file
   assert.ok(stylesheetDataUri, 'the stylesheet is inlined too');
   assert.equal(Buffer.from(stylesheetDataUri, 'base64').toString('utf8'), `body{background:url(${shotDataUri})}`);
   const wrongKeyPath = keyedShotPath.replace(/^\/frames\/[0-9a-f]{64}\//, `/frames/${'0'.repeat(64)}/`);
-  assert.equal((await fetch(`http://127.0.0.1:${remotePort}${wrongKeyPath}`)).status, 404);
-  assert.equal((await fetch(`http://127.0.0.1:${remotePort}/frames/whiteboards/pages/${ingested.media.asset}/shot.png`)).status, 404);
+  assert.equal(await statusOf(remotePort, wrongKeyPath), 404);
+  assert.equal(await statusOf(remotePort, `/frames/whiteboards/pages/${ingested.media.asset}/shot.png`), 404);
   const otherScopePath = keyedShotPath.replace(ingested.media.asset, 'f'.repeat(64));
-  assert.equal((await fetch(`http://127.0.0.1:${remotePort}${otherScopePath}`)).status, 404, 'a key opens only the frame it was minted for');
+  assert.equal(await statusOf(remotePort, otherScopePath), 404, 'a key opens only the frame it was minted for');
+  assert.equal(await statusOf(localPort, localShotPath), 200);
+  assert.equal(await statusOf(remotePort, localShotPath), 404, 'the address this machine opens for itself opens nothing for a remote device');
+  assert.equal(await statusOf(localPort, keyedShotPath), 404, 'the address of a paired device opens nothing on the local listener');
+
+  revokeDeviceOf(cookie);
+  const answerOf = (framePath: string) => statusOf(remotePort, framePath).catch(() => 'cut by the revoke');
+  await waitFor(async () => await answerOf(keyedShotPath) === 404, 'the address a revoked device saved stops answering', REVOKE_DEADLINE_MS);
+  assert.equal(await statusOf(remotePort, keyedPagePath), 404);
+  assert.equal(await statusOf(remotePort, otherShotPath), 200, 'another paired device keeps its address');
+  assert.equal((await fetch(`http://127.0.0.1:${remotePort}${openPath}`, { redirect: 'manual', headers: { Cookie: cookie } })).status, 401, 'the revoked device opens no new address');
 });
 
 async function holdSockets(testContext: TestContext, port: number, sessionId: string, cookie: string | null) {

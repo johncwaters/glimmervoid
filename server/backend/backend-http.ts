@@ -46,6 +46,7 @@ import { decideLinkPreviewRequest } from '../core/link-preview-core.ts';
 import type { LinkPreviewFetcher } from '../link-preview-fetcher.ts';
 import { decideOriginAllowed } from '../core/origin-policy.ts';
 import { classifyRequestOrigin } from '../core/request-trust.ts';
+import type { DeviceFrameAuth } from '../frame-viewer-auth.ts';
 import type { HostUrlOpener } from '../host-url-opener.ts';
 import type { OutcomeRecorder } from '../../shared/outcome-names.ts';
 import { glimmervoidHomeDir } from '../config-store.ts';
@@ -129,7 +130,7 @@ interface BackendHttpDependencies {
   staticDir: string | null;
   customSoundsDir?: string;
   remote: { allowedOrigins: string[] };
-  remoteAuth: { httpMiddleware: RequestHandler; mountPairRoutes: (app: Express) => void } | null;
+  remoteAuth: ({ httpMiddleware: RequestHandler; mountPairRoutes: (app: Express) => void } & Partial<DeviceFrameAuth>) | null;
   allowedHosts: string[];
   listenerPortsFor: (socket: { localPort?: number | null } | null) => number[];
   pageToken: string;
@@ -1060,20 +1061,19 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
   });
 
   mountPreviewProxy(app, { secret: frameSecret, isPreviewShown: dependencies.isPreviewShown ?? (() => false), glimmervoidPortsFor: (request) => listenerPortsFor(request.socket), machineFrames: dependencies.machines?.frames, logger });
+  const frameViewerAuth = { remoteListenerPort, devices: remoteAuth };
   mountKeyedFrameRoutes(app, {
-    secret: frameSecret,
+    secret: frameSecret, viewerAuth: frameViewerAuth, packFileSource: dependencies.getPackFile ?? null,
     serveBoardPageFile: (req, res, assetId, memberPath) => serveBoardPageFile(req, res, dependencies.getWhiteboardAssets?.() ?? null, assetId, memberPath),
-    packFileSource: dependencies.getPackFile ?? null,
   });
   mountPackPreviewRoutes(app, dependencies.packPreviews ?? null);
-
   if (remoteAuth) {
     app.use(remoteAuth.httpMiddleware);
     remoteAuth.mountPairRoutes(app);
   }
   const callerGuard: LocalCallerGuard = { remoteListenerPort, listenerPortsFor, tokenMatches };
   dependencies.machines?.mountRoutes(app, (request) => localCliRefusal(request, callerGuard));
-  mountFrameOpenRoute(app, frameSecret);
+  mountFrameOpenRoute(app, frameSecret, frameViewerAuth);
 
   app.get(CONTROL_TOKEN_ROUTE, (req, res) => {
     const origin = req.headers.origin;

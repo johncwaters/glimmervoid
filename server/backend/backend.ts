@@ -459,7 +459,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     },
     config,
     rebaseSigningArgs: hostSigningKeys.serverSigningArgsFor,
-    frameSecret,
     githubUserCredential: () => githubUserCredentialOfLink(),
     githubSource,
     appVersion: packageJson.version,

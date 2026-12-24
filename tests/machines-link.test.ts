@@ -164,7 +164,7 @@ test('a linked machine answers only through the path of the viewer that asked, u
 });
 
 test('a linked machine path never reaches its pairing or link routes, and a nested page gets a narrower path', async (testContext) => {
-  const { home } = linkedPair();
+  const { home, desktop } = linkedPair();
   await waitForMachine(testContext, 'Desk Top', (view) => view.state === 'connected', 'the link is up');
   const laptop = await openViewer(testContext, home.localPort, null);
   const framePath = (await laptop.askForPath('desk-top')).path ?? '';
@@ -189,9 +189,13 @@ test('a linked machine path never reaches its pairing or link routes, and a nest
   assert.equal(opened.status, 302, opened.text);
   assert.match(narrowPath, /^\/frames\/[0-9a-f]{64}\/machine-pages\/desk-top\/local\/[0-9a-f]{64}\/whiteboards\/pages\/b{64}\/index\.html\?theme=dark$/);
   assert.ok(!JSON.stringify(opened).includes(framePath.split('/')[2]), 'a nested page never learns the full path');
+  const openedByHome = await fetch(`${remoteUrl(desktop)}/frames/open/whiteboards/pages/${'b'.repeat(64)}/index.html`, { redirect: 'manual', headers: { cookie: `glimmervoid_device=${storedCredentials(home)['desk-top'].deviceCookie}` } });
+  const machineKey = openedByHome.headers.get('location')?.split('/')[2] ?? '';
+  assert.match(machineKey, /^[0-9a-f]{64}$/);
+  assert.ok(!JSON.stringify(opened).includes(machineKey), 'a viewer never learns the key the linked machine gave its home');
   assert.match((await laptop.load(narrowPath, NAVIGATION)).headers['content-security-policy']?.toString() ?? '', /sandbox/);
   const narrowScope = narrowPath.slice(0, narrowPath.indexOf('index.html'));
-  const redirected = await laptop.load(`${framePath}frames/${narrowScope.split('/')[6]}/whiteboards/pages/${'b'.repeat(64)}/index.html`, NAVIGATION);
+  const redirected = await laptop.load(`${framePath}frames/${machineKey}/whiteboards/pages/${'b'.repeat(64)}/index.html`, NAVIGATION);
   assert.equal(redirected.headers.location, `${narrowScope}index.html`, 'a keyed page moves to the same narrower path');
   for (const outsidePath of [`${narrowScope}../../../../control-token`, `${narrowScope}%2e%2e/%2e%2e/control-token`, narrowPath.replace('b'.repeat(64), 'c'.repeat(64)), `${narrowPath.split('/').slice(0, 6).join('/')}/control-token`]) {
     assert.equal((await laptop.load(outsidePath, PAGE_FETCH)).text, 'This page of a linked machine cannot be opened here.', outsidePath);

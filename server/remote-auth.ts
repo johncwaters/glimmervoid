@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { IncomingMessage } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { Express, NextFunction, Request, Response } from 'express';
 
@@ -53,6 +53,7 @@ interface RemoteAuth {
   authenticate(req: IncomingMessage): AuthOutcome;
   isDeviceTrusted(deviceId: string): boolean;
   closeUntrustedRequests(): void;
+  trackDeviceRequest(request: IncomingMessage, response: ServerResponse, deviceId: string): void;
   isOwner(req: IncomingMessage): boolean;
   mintPhonePairingLink(): PhonePairingOutcome;
   trustOf(req: IncomingMessage): RequestTrust;
@@ -234,8 +235,8 @@ function createRemoteAuth({
     return seenStore?.pending ?? null;
   }
 
-  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, closeUntrustedRequests: () => openDeviceRequests.closeUntrusted(isDeviceTrusted), isOwner, mintPhonePairingLink, trustOf, stop };
+  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, closeUntrustedRequests: () => openDeviceRequests.closeUntrusted(isDeviceTrusted), trackDeviceRequest: (request, response, deviceId) => openDeviceRequests.track(request.socket, response, deviceId), isOwner, mintPhonePairingLink, trustOf, stop };
 }
 
 export { createRemoteAuth, sendRefusal };
-export type { PhonePairingOutcome };
+export type { PhonePairingOutcome, RemoteAuth };

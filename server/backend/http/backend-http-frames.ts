@@ -1,5 +1,7 @@
 import type { Express, Request, Response } from 'express';
 import { keyedFramePath, verifiedFrameRequest } from '../../core/frame-capability-core.ts';
+import { frameListenerOf, isFrameViewerAllowed, openingViewerOf, trackFrameResponse } from '../../frame-viewer-auth.ts';
+import type { FrameViewerAuth } from '../../frame-viewer-auth.ts';
 import { packFileHeaders } from '../../packs/core/pack-core.ts';
 import { FRAME_OPEN_ROUTE, FRAME_ROUTE } from '../../../shared/contracts/whiteboard.ts';
 
@@ -24,10 +26,11 @@ function servePackFile(req: Request, res: Response, bytes: Buffer | null, filePa
   res.end(bytes);
 }
 
-export function mountKeyedFrameRoutes(app: Express, { secret, serveBoardPageFile, packFileSource }: { secret: Buffer; serveBoardPageFile: BoardPageFileServer; packFileSource: PackFileSource | null }): void {
+export function mountKeyedFrameRoutes(app: Express, { secret, viewerAuth, serveBoardPageFile, packFileSource }: { secret: Buffer; viewerAuth: FrameViewerAuth; serveBoardPageFile: BoardPageFileServer; packFileSource: PackFileSource | null }): void {
   app.get(`${FRAME_ROUTE}/:key/*innerPath`, (req, res, next) => {
     const innerPath = requestedFilePath(req.params.innerPath);
-    const frame = innerPath === null ? null : verifiedFrameRequest(secret, String(req.params.key), innerPath);
+    const verified = innerPath === null ? null : verifiedFrameRequest(secret, String(req.params.key), innerPath, frameListenerOf(viewerAuth, req));
+    const frame = verified !== null && isFrameViewerAllowed(viewerAuth, req, verified.viewer) ? verified : null;
     if (frame === null && req.params.key === FRAME_OPEN_KEY) {
       next();
       return;
@@ -36,6 +39,7 @@ export function mountKeyedFrameRoutes(app: Express, { secret, serveBoardPageFile
       res.status(404).end();
       return;
     }
+    trackFrameResponse(viewerAuth, req, res, frame.viewer);
     const [family, kind, scopeId] = frame.scope;
     if (family === 'whiteboards' && kind === 'pages' && scopeId !== undefined) {
       serveBoardPageFile(req, res, scopeId, frame.restPath);
@@ -49,10 +53,11 @@ export function mountKeyedFrameRoutes(app: Express, { secret, serveBoardPageFile
   });
 }
 
-export function mountFrameOpenRoute(app: Express, secret: Buffer): void {
+export function mountFrameOpenRoute(app: Express, secret: Buffer, viewerAuth: FrameViewerAuth): void {
   app.get(`${FRAME_OPEN_ROUTE}/*innerPath`, (req, res) => {
     const innerPath = requestedFilePath(req.params.innerPath);
-    const keyedPath = innerPath === null ? null : keyedFramePath(secret, innerPath);
+    const viewer = openingViewerOf(viewerAuth, req);
+    const keyedPath = innerPath === null || viewer === null ? null : keyedFramePath(secret, innerPath, viewer);
     if (keyedPath === null) {
       res.status(404).end();
       return;

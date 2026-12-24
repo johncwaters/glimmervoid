@@ -1,11 +1,12 @@
+import crypto from 'node:crypto';
 import { LINKED_FRAME_KEY_SOURCE, LINKED_FRAME_SCOPE_SEGMENTS, MACHINE_FEED_ROUTE, MACHINE_INFO_ROUTE } from '../../../shared/contracts/machines.ts';
 import { FRAME_OPEN_ROUTE, FRAME_ROUTE } from '../../../shared/contracts/whiteboard.ts';
-import { frameKeyOf, isFrameKeyRight } from '../../core/frame-capability-core.ts';
+import { frameKeyOf, isFrameKeyRight, isViewerAllowed } from '../../core/frame-capability-core.ts';
+import type { FrameViewer } from '../../core/frame-capability-core.ts';
 import { UPSTREAM_HEADERS_DROPPED } from '../../core/preview-proxy-core.ts';
 import { PAIR_PATH_PREFIX } from '../../core/request-trust.ts';
 import type { RequestTrust } from '../../core/request-trust.ts';
 
-type MachineViewer = { kind: 'local' } | { kind: 'device'; deviceId: string };
 type HeaderRecord = Record<string, string | string[] | undefined>;
 type NestedScope = readonly string[];
 
@@ -25,7 +26,7 @@ interface MachineProxyDependencies {
 
 interface ViewedMachine {
   machineId: string;
-  viewer: MachineViewer;
+  viewer: FrameViewer;
 }
 
 interface MachineForwardPlan extends ViewedMachine {
@@ -72,8 +73,10 @@ const MACHINE_RESPONSE_HEADERS_DROPPED: ReadonlySet<string> = new Set([
 const BROWSER_HEADERS_WITHHELD: ReadonlySet<string> = new Set(['authorization', 'cookie', 'forwarded', 'proxy-authorization', 'referer', 'via', 'x-real-ip']);
 const PROXY_HEADER_PREFIXES = ['x-forwarded-', 'tailscale-'];
 const GLIMMERVOID_HEADER_PREFIX = 'x-glimmervoid-';
+const MACHINE_KEY_SEAL_NAME = 'machine-key-seal';
+const SAME_SEAL_EVERY_TIME_CIPHER = 'aes-256-ecb';
 
-function viewerSegmentOf(viewer: MachineViewer): string {
+function viewerSegmentOf(viewer: FrameViewer): string {
   return viewer.kind === 'local' ? LOCAL_VIEWER : viewer.deviceId;
 }
 
@@ -81,15 +84,22 @@ function dashboardScopeOf({ machineId, viewer }: ViewedMachine): string[] {
   return [DASHBOARD_SCOPE, machineId, viewerSegmentOf(viewer)];
 }
 
-function nestedPageScopeOf({ machineId, viewer }: ViewedMachine, nestedScope: NestedScope): string[] {
-  return [NESTED_SCOPE, machineId, viewerSegmentOf(viewer), ...nestedScope];
+function machineKeySealOf(secret: Buffer, direction: 'sealed' | 'unsealed', key: string): string {
+  const sealKey = crypto.createHmac('sha256', secret).update(MACHINE_KEY_SEAL_NAME).digest();
+  const cipher = direction === 'sealed' ? crypto.createCipheriv(SAME_SEAL_EVERY_TIME_CIPHER, sealKey, null) : crypto.createDecipheriv(SAME_SEAL_EVERY_TIME_CIPHER, sealKey, null);
+  cipher.setAutoPadding(false);
+  return Buffer.concat([cipher.update(Buffer.from(key, 'hex')), cipher.final()]).toString('hex');
+}
+
+function nestedPageScopeOf(secret: Buffer, { machineId, viewer }: ViewedMachine, [machineKey = '', ...frameScope]: NestedScope): string[] {
+  return [NESTED_SCOPE, machineId, viewerSegmentOf(viewer), machineKeySealOf(secret, 'sealed', machineKey), ...frameScope];
 }
 
 function keyedPathOf(secret: Buffer, scope: readonly string[], restPath: string): string {
   return `${FRAME_ROUTE}/${frameKeyOf(secret, scope)}/${scope.join('/')}${restPath}`;
 }
 
-function machineFramePath(secret: Buffer, machineId: string, viewer: MachineViewer): string {
+function machineFramePath(secret: Buffer, machineId: string, viewer: FrameViewer): string {
   return keyedPathOf(secret, dashboardScopeOf({ machineId, viewer }), '/');
 }
 
@@ -127,11 +137,6 @@ function isUpstreamPathForwardable(rawPath: string): boolean {
   return false;
 }
 
-function isViewerAllowed(viewer: MachineViewer, { listener, isOwner }: Pick<MachineRequest, 'listener' | 'isOwner'>, isDeviceTrusted: (deviceId: string) => boolean): boolean {
-  if (viewer.kind === 'local') return listener === 'local';
-  return listener === 'remote' && isOwner && isDeviceTrusted(viewer.deviceId);
-}
-
 function nestedFrameOf(upstreamPath: string): { scope: NestedScope; restPath: string } | null {
   if (!upstreamPath.startsWith(`${FRAME_ROUTE}/`) || !isUpstreamPathForwardable(upstreamPath)) return null;
   const [, scopePath, restPath] = NESTED_PATH_PATTERN.exec(upstreamPath.slice(FRAME_ROUTE.length)) ?? [];
@@ -140,14 +145,16 @@ function nestedFrameOf(upstreamPath: string): { scope: NestedScope; restPath: st
 
 function nestedPagePathOf(secret: Buffer, viewed: ViewedMachine, upstreamPath: string): string | null {
   const frame = nestedFrameOf(upstreamPath);
-  return frame === null ? null : keyedPathOf(secret, nestedPageScopeOf(viewed, frame.scope), frame.restPath);
+  return frame === null ? null : keyedPathOf(secret, nestedPageScopeOf(secret, viewed, frame.scope), frame.restPath);
 }
 
 function decideNestedRequest(secret: Buffer, offeredKey: string, viewed: ViewedMachine, innerPath: string, search: string): MachineProxyDecision {
-  const upstreamPath = `${FRAME_ROUTE}${innerPath}`;
-  const frame = nestedFrameOf(upstreamPath);
-  if (frame === null || !isFrameKeyRight(secret, offeredKey, nestedPageScopeOf(viewed, frame.scope))) return REFUSED;
-  return { action: 'forward', plan: { ...viewed, upstreamPath, search, nestedScope: frame.scope, mustRedirectToFrame: false } };
+  const shownFrame = nestedFrameOf(`${FRAME_ROUTE}${innerPath}`);
+  if (shownFrame === null) return REFUSED;
+  const [sealedKey = '', ...frameScope] = shownFrame.scope;
+  const nestedScope = [machineKeySealOf(secret, 'unsealed', sealedKey), ...frameScope];
+  if (!isFrameKeyRight(secret, offeredKey, nestedPageScopeOf(secret, viewed, nestedScope))) return REFUSED;
+  return { action: 'forward', plan: { ...viewed, upstreamPath: `${FRAME_ROUTE}/${nestedScope.join('/')}${shownFrame.restPath}`, search, nestedScope, mustRedirectToFrame: false } };
 }
 
 function isSubresourceRequest(fetchMode: string, fetchDest: string): boolean {
@@ -171,7 +178,7 @@ function decideMachineProxy(request: MachineRequest, { secretOf, isDeviceTrusted
   const [, offeredKey, scopeName, machineId, viewerSegment, innerPath, search = ''] = matched;
   if (offeredKey === undefined || machineId === undefined || viewerSegment === undefined || innerPath === undefined) return REFUSED;
   const secret = secretOf(machineId);
-  const viewer: MachineViewer = viewerSegment === LOCAL_VIEWER ? { kind: 'local' } : { kind: 'device', deviceId: viewerSegment };
+  const viewer: FrameViewer = viewerSegment === LOCAL_VIEWER ? { kind: 'local' } : { kind: 'device', deviceId: viewerSegment };
   if (secret === null || !isViewerAllowed(viewer, request, isDeviceTrusted)) return REFUSED;
   const viewed = { machineId, viewer };
   if (scopeName === NESTED_SCOPE) return decideNestedRequest(secret, offeredKey, viewed, innerPath, search);
@@ -199,7 +206,7 @@ function pagePathRewriteOf(secret: Buffer, plan: MachineForwardPlan, headers: He
   const { nestedScope } = plan;
   const isPlainText = REWRITTEN_CONTENT_TYPE.test(String(headers['content-type'] ?? '')) && /^(?:identity)?$/i.test(String(headers['content-encoding'] ?? ''));
   if (nestedScope === null || PARTIAL_OR_BODILESS_STATUSES.has(statusCode ?? 0) || !isPlainText) return null;
-  return { machinePath: `${FRAME_ROUTE}/${nestedScope.join('/')}/`, framedPath: keyedPathOf(secret, nestedPageScopeOf(plan, nestedScope), '/') };
+  return { machinePath: `${FRAME_ROUTE}/${nestedScope.join('/')}/`, framedPath: keyedPathOf(secret, nestedPageScopeOf(secret, plan, nestedScope), '/') };
 }
 
 function framablePolicyOf(policyHeader: string | string[] | undefined): string {
@@ -233,4 +240,4 @@ function preflightAnswerOf({ method, headers }: { method?: string; headers: Head
 }
 
 export { decideMachineProxy, forwardedLocation, isWithheldFromMachine, machineFramePath, machineResponseHeaders, pagePathRewriteOf, preflightAnswerOf };
-export type { HeaderRecord, MachineForwardPlan, MachineViewer, PagePathRewrite };
+export type { HeaderRecord, MachineForwardPlan, PagePathRewrite };

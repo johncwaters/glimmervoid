@@ -1,7 +1,6 @@
 import './helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { Server } from 'node:http';
@@ -40,7 +39,6 @@ function makeHarness({
   const startedRequests: StartedRequest[] = [];
   const packStore = createPackStore({
     homeDir,
-    frameSecret: crypto.randomBytes(32),
     statePath: path.join(homeDir, 'packs-state.json'),
     env: process.env,
     log: { warn: () => {} },

@@ -3,7 +3,8 @@ import type { IncomingMessage } from 'node:http';
 import { LINKED_HOME_HEADER } from '../../shared/contracts/machines.ts';
 import type { RequestTrust } from '../core/request-trust.ts';
 import { decideMachineProxy, forwardedLocation, isWithheldFromMachine, machineFramePath, machineResponseHeaders, pagePathRewriteOf, preflightAnswerOf } from './core/machine-proxy-core.ts';
-import type { HeaderRecord, MachineForwardPlan, MachineViewer, PagePathRewrite } from './core/machine-proxy-core.ts';
+import type { FrameViewer } from '../core/frame-capability-core.ts';
+import type { HeaderRecord, MachineForwardPlan, PagePathRewrite } from './core/machine-proxy-core.ts';
 import { cookieHeaderOf } from './machine-client.ts';
 import type { MachineFrameAccess } from './machine-link.ts';
 import type { MachineRegistry } from './machine-registry.ts';
@@ -20,6 +21,7 @@ interface MachineForward {
   origin: string;
   upstreamUrl: string;
   isStillAllowed: () => boolean;
+  isBodyWithheld: boolean;
   responseHeadersOf: (upstreamHeaders: HeaderRecord, statusCode: number | undefined) => HeaderRecord | null;
   pathRewriteOf: (upstreamHeaders: HeaderRecord, statusCode: number | undefined) => PagePathRewrite | null;
 }
@@ -87,7 +89,7 @@ function createOpenForwards(): Pick<MachineFrames, 'keepOpenWhileAllowed' | 'clo
 function createMachineFrames({ registry, trustOf, isOwner, isDeviceTrusted }: MachineFramesOptions): MachineFrames {
   const openForwards = createOpenForwards();
 
-  function viewerOf({ glimmervoidTrust, glimmervoidDeviceId }: FrameAsker): MachineViewer | null {
+  function viewerOf({ glimmervoidTrust, glimmervoidDeviceId }: FrameAsker): FrameViewer | null {
     if (glimmervoidTrust === 'local') return { kind: 'local' };
     if (glimmervoidTrust !== 'remote' || !glimmervoidDeviceId || !isDeviceTrusted(glimmervoidDeviceId)) return null;
     return { kind: 'device', deviceId: glimmervoidDeviceId };
@@ -109,10 +111,12 @@ function createMachineFrames({ registry, trustOf, isOwner, isDeviceTrusted }: Ma
       origin: access.origin,
       upstreamUrl: `${plan.upstreamPath}${plan.search}`,
       isStillAllowed: () => registry.frameAccess(machineId)?.secret === access.secret && (viewer.kind === 'local' || isDeviceTrusted(viewer.deviceId)),
+      isBodyWithheld: plan.mustRedirectToFrame,
       responseHeadersOf: (upstreamHeaders, statusCode) => {
         const location = forwardedLocation(access.secret, plan, access.origin, onlyValueOf(upstreamHeaders.location));
+        if (!plan.mustRedirectToFrame) return machineResponseHeaders(upstreamHeaders, requestOrigin, location);
         const isFollowed = location !== null && FOLLOWED_REDIRECT_STATUSES.has(statusCode ?? 0);
-        return plan.mustRedirectToFrame && !isFollowed ? null : machineResponseHeaders(upstreamHeaders, requestOrigin, location);
+        return isFollowed ? machineResponseHeaders({ 'cache-control': 'no-store' }, requestOrigin, location) : null;
       },
       pathRewriteOf: (upstreamHeaders, statusCode) => pagePathRewriteOf(access.secret, plan, upstreamHeaders, statusCode),
     };

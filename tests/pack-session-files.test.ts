@@ -1,7 +1,6 @@
 import './helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -112,7 +111,7 @@ test('a pack.json agent section shows its context and skills word for word, reac
   fs.writeFileSync(path.join(packDir, 'pack.json'), JSON.stringify({ name: 'acme-team', version: 1, agent: { context: 'CONTEXT.md', skills: ['skills/deploy'] } }));
   fs.writeFileSync(path.join(packDir, 'CONTEXT.md'), 'Approved context.\n');
   fs.writeFileSync(path.join(packDir, 'skills', 'deploy', 'SKILL.md'), SKILL_TEXT);
-  const packStore = createPackStore({ homeDir, frameSecret: crypto.randomBytes(32), statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
+  const packStore = createPackStore({ homeDir, statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
   const root = path.join(homeDir, 'pack-session-files');
   const packSessionFiles = createPackSessionFiles({ root });
   try {

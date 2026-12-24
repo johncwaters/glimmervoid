@@ -12,6 +12,7 @@ import type { PackCommandKind, PackHeader, PackHook, PackLauncher, PackMcpLaunch
 import { packSecretEnvName, rendersPackServers } from '../../../mcp/core/agent-config.ts';
 import type { PackAgentContribution, PackAgentSkill } from '../../../session/core/pack-session-core.ts';
 import { packApproval, prFlowsPacksOf } from '../../github/core/pr-flows-core.ts';
+import { openFramePath } from '../../core/frame-capability-core.ts';
 import type { PackRead } from '../pack-files.ts';
 
 function packNeeds(pack: PackOnDisk): string[] {
@@ -31,19 +32,17 @@ function packPanels(pack: PackOnDisk): PackUi['panels'] {
   return pack.ui?.ok ? pack.ui.value.panels : [];
 }
 
-export type FramePathOf = (innerPath: string) => string | null;
-
-function packFileUrl(pack: PackOnDisk, filePath: string, framePathOf: FramePathOf): string | null {
-  return framePathOf(`packs/${pack.header.name}/${pack.fingerprint}/${filePath}`);
+function packFileUrl(pack: PackOnDisk, filePath: string): string | null {
+  return openFramePath(`packs/${pack.header.name}/${pack.fingerprint}/${filePath}`);
 }
 
-export function approvedPackPanels(packs: readonly PackOnDisk[], framePathOf: FramePathOf, isAttentionRaised: (packName: string) => boolean): PacksStatus['panels'] {
+export function approvedPackPanels(packs: readonly PackOnDisk[], isAttentionRaised: (packName: string) => boolean): PacksStatus['panels'] {
   return packs.flatMap((pack) => packPanels(pack).flatMap((panel) => {
-    const entryUrl = packFileUrl(pack, panel.entry, framePathOf);
+    const entryUrl = packFileUrl(pack, panel.entry);
     if (entryUrl === null) return [];
     return [{
       viewId: `pack:${pack.header.name}/${panel.id}`, id: panel.id, pack: pack.header.name, label: panel.label, entryUrl,
-      iconUrl: panel.icon ? packFileUrl(pack, panel.icon, framePathOf) : null, reads: panel.reads, acts: panel.acts,
+      iconUrl: panel.icon ? packFileUrl(pack, panel.icon) : null, reads: panel.reads, acts: panel.acts,
       isAttentionRaised: panel.acts.includes('engine') && isAttentionRaised(pack.header.name),
     }];
   }));
@@ -341,7 +340,7 @@ function workerRows(pack: PackOnDisk): PackRow['workers'] {
   }));
 }
 
-function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string>, operatorNames: OperatorMcpServerNames, framePathOf: FramePathOf): Omit<PackRow, 'isPlacedByHand'> {
+function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string>, operatorNames: OperatorMcpServerNames): Omit<PackRow, 'isPlacedByHand'> {
   const { prFlowsPacks, warnings: prFlowsErrors } = prFlowsPacksOf([pack]);
   const sectionErrors = [...prFlowsErrors, ...packSectionErrors(pack)];
   const [prFlowsPack] = prFlowsPacks;
@@ -351,7 +350,7 @@ function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string
     files: [...pack.filesByPath.keys()].sort(), needs: packNeeds(pack), missingRequires: pack.missingRequires,
     prFlows: prFlowsPack ? packApproval(prFlowsPack) : null,
     themes: packThemes(pack).map((theme) => ({ id: theme.id, label: theme.label, mode: theme.mode, swatch: themeSwatchOf(theme) })),
-    previewUrl: packPreviewUrl(pack, framePathOf),
+    previewUrl: packPreviewUrl(pack),
     panels: packPanels(pack).map((panel) => ({ id: panel.id, label: panel.label, reads: panel.reads, acts: panel.acts })),
     launchers: packLaunchers(pack).map((launcher) => ({ id: launcher.id, label: launcher.label, project: launcher.project, agent: launcher.agent, model: launcher.model ?? null, effort: launcher.effort ?? null, prompt: launcher.prompt, schedule: launcher.schedule ?? null, startsOnJob: launcher.startsOnJob ?? null })),
     sessions: packSessionSettings(pack), statusUrls: packStatusUrls(pack), agent: packAgentRow(pack),
@@ -360,8 +359,8 @@ function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string
   };
 }
 
-export function packRow(packDir: string, read: PackRead, approvedFingerprints: ReadonlySet<string>, isPlacedByHand: boolean, operatorNames: OperatorMcpServerNames, framePathOf: FramePathOf): PackRow {
-  if (read.ok) return { ...validPackRow(read.pack, approvedFingerprints, operatorNames, framePathOf), isPlacedByHand };
+export function packRow(packDir: string, read: PackRead, approvedFingerprints: ReadonlySet<string>, isPlacedByHand: boolean, operatorNames: OperatorMcpServerNames): PackRow {
+  if (read.ok) return { ...validPackRow(read.pack, approvedFingerprints, operatorNames), isPlacedByHand };
   return {
     name: path.basename(packDir), version: null, description: null, dir: packDir, state: 'invalid', fingerprint: null,
     files: [], needs: [], missingRequires: [], prFlows: null, themes: [], previewUrl: null, panels: [], launchers: [], sessions: null, statusUrls: [], agent: null, mcpServers: [], hooks: [], agentClis: [], settings: [], jobs: [], engine: null, workers: [], errors: read.errors, isPlacedByHand,
@@ -394,9 +393,9 @@ export function packPreviewOf(pack: PackOnDisk): PackPreview | null {
   return { filePath, bytes };
 }
 
-export function packPreviewUrl(pack: PackOnDisk, framePathOf: FramePathOf): string | null {
+export function packPreviewUrl(pack: PackOnDisk): string | null {
   const preview = packPreviewOf(pack);
-  return preview === null ? null : packFileUrl(pack, preview.filePath, framePathOf);
+  return preview === null ? null : packFileUrl(pack, preview.filePath);
 }
 
 type SourcePackDetails = Pick<PackSourceRow['packs'][number], 'version' | 'description' | 'kinds' | 'themeSwatches'> & { iconPath: string | null };

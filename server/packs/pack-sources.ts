@@ -8,11 +8,10 @@ import type { StopWatching } from '../path-watch.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
 import { firstLine } from '../core/text-core.ts';
-import { keyedFramePath } from '../core/frame-capability-core.ts';
 import { runGit } from '../git/git-exec.ts';
 import { writeTextAtomic } from '../json-file.ts';
 import { NO_OPERATOR_MCP_SERVER_NAMES, PACK_ICON_MAX_BYTES, SOURCE_ICONS_MAX_BYTES, SOURCE_PREVIEWS_MAX_BYTES, packIconDataUrl, packMcpServers, packPreviewOf, packPreviewUrl, packRow, sourcePackDetails } from './core/pack-core.ts';
-import type { FramePathOf, OperatorMcpServerNames, PackPreview } from './core/pack-core.ts';
+import type { OperatorMcpServerNames, PackPreview } from './core/pack-core.ts';
 import { packSourceOf } from './core/pack-sources-core.ts';
 import { PACK_MAX_TOTAL_BYTES, PACKS_DIR_NAME, readPackDir } from './pack-files.ts';
 import { installPack, isInstalledCopy, readInstalledFingerprints, removeHandPlacedPack, removeInstalledPack } from './pack-install.ts';
@@ -44,7 +43,6 @@ type GitRunner = typeof runGit;
 
 type PackSourcesDeps = {
   homeDir: string;
-  frameSecret: Buffer;
   env: NodeJS.ProcessEnv;
   examplePacksDir: string;
   log: { warn: (text: string) => void };
@@ -94,7 +92,7 @@ async function containedFileBytes(packDir: string, relativePath: string | null, 
   return fs.promises.readFile(filePath).catch(() => null);
 }
 
-async function listedSourcePacks(packs: readonly SourcePack[], enabledPacks: readonly string[], env: NodeJS.ProcessEnv, framePathOf: FramePathOf): Promise<ListedSourcePack[]> {
+async function listedSourcePacks(packs: readonly SourcePack[], enabledPacks: readonly string[], env: NodeJS.ProcessEnv): Promise<ListedSourcePack[]> {
   const listedPacks: ListedSourcePack[] = [];
   let remainingIconBytes = SOURCE_ICONS_MAX_BYTES;
   let remainingPreviewBytes = SOURCE_PREVIEWS_MAX_BYTES;
@@ -106,7 +104,7 @@ async function listedSourcePacks(packs: readonly SourcePack[], enabledPacks: rea
     const preview = read.ok ? packPreviewOf(read.pack) : null;
     const isPreviewInBudget = preview !== null && preview.bytes.length <= remainingPreviewBytes;
     if (isPreviewInBudget) remainingPreviewBytes -= preview.bytes.length;
-    const row = { ...pack, fingerprint: read.ok ? read.pack.fingerprint : null, isEnabled: enabledPacks.includes(pack.name), iconDataUrl: isIconInBudget ? packIconDataUrl(iconBytes) : null, previewUrl: read.ok && isPreviewInBudget ? packPreviewUrl(read.pack, framePathOf) : null };
+    const row = { ...pack, fingerprint: read.ok ? read.pack.fingerprint : null, isEnabled: enabledPacks.includes(pack.name), iconDataUrl: isIconInBudget ? packIconDataUrl(iconBytes) : null, previewUrl: read.ok && isPreviewInBudget ? packPreviewUrl(read.pack) : null };
     listedPacks.push({ row, preview: isPreviewInBudget ? preview : null });
   }
   return listedPacks;
@@ -127,14 +125,13 @@ function gitFailureText(step: string, error: string): string {
   return `${step} failed: ${firstLine(error) || 'git gave no reason'}`;
 }
 
-export function createPackSources({ homeDir, frameSecret, env, examplePacksDir, log, packRows, isApproved, freshOperatorMcpServerNames, onChange, runGitFn = runGit }: PackSourcesDeps) {
+export function createPackSources({ homeDir, env, examplePacksDir, log, packRows, isApproved, freshOperatorMcpServerNames, onChange, runGitFn = runGit }: PackSourcesDeps) {
   const sourcesDir = path.join(homeDir, PACK_SOURCES_DIR_NAME);
   const ledgerPath = path.join(homeDir, PACK_SOURCES_FILE_NAME);
   const installDeps = { homeDir, env, packRows, isApproved };
   const envWithoutGit = Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('GIT_')));
   const gitEnv: NodeJS.ProcessEnv = { ...envWithoutGit, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: sourcesDir };
   const gitOptions = (cwd: string) => ({ cwd, replaceEnv: gitEnv, timeoutMs: GIT_TIMEOUT_MS, preferStderr: true });
-  const framePathOf = (innerPath: string) => keyedFramePath(frameSecret, innerPath);
   let rows: PackSourceRow[] = [];
   let previewsByFingerprint: ReadonlyMap<string, PackPreview> = new Map();
   let changes: Promise<unknown> = Promise.resolve();
@@ -180,7 +177,7 @@ export function createPackSources({ homeDir, frameSecret, env, examplePacksDir, 
       const { packs, refused } = await packFoldersIn(dir, 0);
       const missingFix = isBuiltIn(source) ? 'this install of Glimmervoid ships no example packs' : 'remove the source and add it again';
       const missingText = await fs.promises.stat(dir).then(() => null, () => `${dir} is missing; ${missingFix}`);
-      const listedPacks = await listedSourcePacks(packs, source.enabledPacks, env, framePathOf);
+      const listedPacks = await listedSourcePacks(packs, source.enabledPacks, env);
       const row = { url: source.url, slug: source.slug, dir, isBuiltIn: isBuiltIn(source), packs: listedPacks.map((listed) => listed.row), error: missingText ?? refusedText(refused) };
       return { row, listedPacks };
     }));
@@ -354,7 +351,7 @@ export function createPackSources({ homeDir, frameSecret, env, examplePacksDir, 
     const operatorServerNames = read.ok && packMcpServers(read.pack).length > 0 ? await freshOperatorMcpServerNames() : NO_OPERATOR_MCP_SERVER_NAMES;
     const readmePath = read.ok ? [...read.pack.filesByPath.keys()].find((filePath) => PACK_README_FILE_NAME.test(filePath)) : undefined;
     const readmeBytes = read.ok && readmePath !== undefined ? read.pack.filesByPath.get(readmePath) : undefined;
-    return { ok: true, row: packRow(packDir, read, approvedFingerprints, false, operatorServerNames, framePathOf), readme: readmeBytes === undefined ? null : shownReadme(readmeBytes) };
+    return { ok: true, row: packRow(packDir, read, approvedFingerprints, false, operatorServerNames), readme: readmeBytes === undefined ? null : shownReadme(readmeBytes) };
   }
 
   function removeNow(slug: string): Promise<SourceOutcome> {

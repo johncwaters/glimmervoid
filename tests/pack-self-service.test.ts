@@ -1,7 +1,6 @@
 import './helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -63,14 +62,13 @@ function selfServiceFixture() {
   fs.cpSync(EXAMPLE_THEME_PACK, path.join(projectDir, 'my-pack'), { recursive: true });
   const bundledExamplesDir = path.join(homeDir, 'bundled-examples');
   fs.cpSync(EXAMPLE_THEME_PACK, path.join(bundledExamplesDir, 'night-shift'), { recursive: true });
-  const frameSecret = crypto.randomBytes(32);
-  const packStore = createPackStore({ homeDir, frameSecret, statePath: packsStatePath(homeDir), env, log: { warn: () => {} }, reloadDebounceMs: 10 });
+  const packStore = createPackStore({ homeDir, statePath: packsStatePath(homeDir), env, log: { warn: () => {} }, reloadDebounceMs: 10 });
   const config: GlimmervoidConfig = { ...DEFAULT_CONFIG, agentApi: { enabled: true }, projects: [] };
   const session = idleSession(projectDir);
   const boardPackPreviews = createBoardPackPreviews({ env: process.env, homeDir, pagesDir: path.join(homeDir, 'pack-previews') });
   const shownOnBoard: Array<{ callerId: string; request: unknown }> = [];
   const newPackSources = () => createPackSources({
-    homeDir, frameSecret, env, examplePacksDir: bundledExamplesDir, log: { warn: () => {} },
+    homeDir, env, examplePacksDir: bundledExamplesDir, log: { warn: () => {} },
     packRows: () => packStore.statusFrame().packs, isApproved: (fingerprint) => packStore.isApproved(fingerprint), freshOperatorMcpServerNames: packStore.freshOperatorMcpServerNames,
     onChange: () => packStore.rescanHomePacks(), runGitFn: gitServedFrom(path.join(homeDir, 'remotes')),
   });
@@ -274,7 +272,7 @@ test('an approved pack launcher, or a panel listing sessions under acts, starts 
   fs.writeFileSync(path.join(unseenPackDir, 'board.html'), '<!doctype html><title>Board</title>');
   const panelProjectDir = path.join(homeDir, 'panel-project');
   fs.mkdirSync(panelProjectDir);
-  const packStore = createPackStore({ homeDir, frameSecret: crypto.randomBytes(32), statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
+  const packStore = createPackStore({ homeDir, statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
   const clonedDir = path.join(homeDir, 'cloned-later');
   const projectPaths = [projectDir];
   const packLaunchers = createPackLaunchers({
@@ -366,7 +364,7 @@ test('a scheduled pack launcher starts a session on its cron in the operator tim
   const endedSessionIds = new Set<string>();
   let operatorTimezone = 'UTC';
   let budgetHoldReason: string | null = null;
-  const packStore = createPackStore({ homeDir, frameSecret: crypto.randomBytes(32), statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
+  const packStore = createPackStore({ homeDir, statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
   const config: GlimmervoidConfig = { projects: [] };
   const launcherDeps = {
     budgetHoldReason: () => budgetHoldReason,
@@ -493,7 +491,7 @@ test('a scheduled pack job runs on its cron with its pack secret, saves the JSON
   const armedTimers: { fire: () => void; delayMs: number }[] = [];
   let onNextTimerArmed: (() => void) | null = null;
   const warnings: string[] = [];
-  const packStore = createPackStore({ homeDir, frameSecret: crypto.randomBytes(32), statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
+  const packStore = createPackStore({ homeDir, statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
   const vaultValues = new Map<string, string>();
   const packSettings = createPackSettings({
     homeDir, approvedPack: (packName) => packStore.approvedPack(packName),
@@ -585,7 +583,7 @@ test('a scheduled pack launcher with catchUp starts one run at once for the runs
   let nowMs = firstFireAt - hourMs;
   const armedTimers: { fire: () => unknown; delayMs: number }[] = [];
   const startedNames: string[] = [];
-  const packStore = createPackStore({ homeDir, frameSecret: crypto.randomBytes(32), statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
+  const packStore = createPackStore({ homeDir, statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
   const bootLaunchers = async () => {
     const launchers = createPackLaunchers({
       packStore, projectPaths: () => [projectDir], originUrl: async () => null,
@@ -653,7 +651,7 @@ test('an approved pack listing status pages gets their open incidents in the pac
     if (url === oversizeUrl) return new Response('x'.repeat(600 * 1024));
     return new Response('<html>down</html>');
   }) as typeof fetch;
-  const packStore = createPackStore({ homeDir, frameSecret: crypto.randomBytes(32), statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
+  const packStore = createPackStore({ homeDir, statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
   let changeCount = 0;
   const providerStatus = createProviderStatus({ fetchFn, log: { warn: () => {} }, onChange: () => { changeCount += 1; } });
   const githubStatus = createGithubStatus({ providerStatus });
@@ -753,7 +751,7 @@ test('an agent adds a git pack source whose packs stay off until the operator en
     assert.deepEqual(source?.packs.map((pack) => [pack.name, pack.isEnabled]), [['night-shift', false]]);
     assert.deepEqual(source?.packs.map(({ version, kinds, iconDataUrl, themeSwatches }) => ({ version, kinds, iconDataUrl, swatchCount: themeSwatches.length })), [{ version: 1, kinds: ['2 themes'], iconDataUrl: null, swatchCount: 2 }]);
     const sourcePack = source?.packs[0];
-    assert.match(sourcePack?.previewUrl ?? '', new RegExp(`^/frames/[0-9a-f]{64}/packs/night-shift/${sourcePack?.fingerprint}/preview\\.png$`), 'the list every connection receives carries the preview address, not the image');
+    assert.match(sourcePack?.previewUrl ?? '', new RegExp(`^/frames/open/packs/night-shift/${sourcePack?.fingerprint}/preview\\.png$`), 'the list every connection receives carries the preview address, not the image');
     assert.equal(fixture.packSources.servablePreview(sourcePack?.fingerprint ?? '', 'preview.png')?.toString('hex'), '89504e470d0a1a0a00');
     assert.equal(fixture.packSources.servablePreview(sourcePack?.fingerprint ?? '', 'pack.json'), null, 'no other file of a source pack is served');
     assert.match(source?.packs[0]?.description ?? '', /^Themes only/);

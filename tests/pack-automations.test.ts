@@ -2,7 +2,6 @@ import './helpers/isolate-home.ts';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -48,7 +47,7 @@ async function automationPack(context: TestContext, launchers: (projectDir: stri
   const warnings: string[] = [];
   const settingsEnv: Record<string, string> = {};
   const log = { warn: (...parts: unknown[]) => { warnings.push(parts.join(' ')); } };
-  const packStore = createPackStore({ homeDir, frameSecret: crypto.randomBytes(32), statePath: packsStatePath(homeDir), env: process.env, log, reloadDebounceMs: 10 });
+  const packStore = createPackStore({ homeDir, statePath: packsStatePath(homeDir), env: process.env, log, reloadDebounceMs: 10 });
   const packJobs = createPackJobRunner({
     homeDir, packInUse: (packName) => packStore.packInUse(packName), log, saveOutput: async () => ({ ok: true }),
     commandSettings: async () => ({ env: { ...settingsEnv }, missingKeys: [], secretValues: [], unreadable: null }),

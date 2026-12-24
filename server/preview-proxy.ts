@@ -186,6 +186,11 @@ function forwardMachineResponse(upstreamResponse: IncomingMessage, response: Ser
     upstreamResponse.destroy();
     return;
   }
+  if (forward.isBodyWithheld) {
+    if (safeWriteHead(response, statusCode, upstreamResponse.statusMessage, headers, upstreamResponse, logger)) response.end();
+    upstreamResponse.destroy();
+    return;
+  }
   attachPreviewStreamGuards(upstreamResponse, response, forward.isStillAllowed);
   const pathRewrite = forward.pathRewriteOf(upstreamResponse.headers, statusCode);
   if (pathRewrite !== null) {

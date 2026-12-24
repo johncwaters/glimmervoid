@@ -27,9 +27,9 @@ test('a pack panel file is served only from an approved pack at its current cont
   fs.writeFileSync(path.join(packDir, 'panel', 'panel.css'), 'p { color: red }');
   fs.writeFileSync(path.join(packDir, 'panel', 'panel.js'), 'document.title = "</script>";');
   const frameSecret = crypto.randomBytes(32);
-  const packStore = createPackStore({ homeDir, frameSecret, statePath: path.join(homeDir, 'packs-state.json'), env: process.env, log: { warn: () => {} } });
+  const packStore = createPackStore({ homeDir, statePath: path.join(homeDir, 'packs-state.json'), env: process.env, log: { warn: () => {} } });
   const server = http.createServer(createBackendHttpApp({
-    staticDir: null, remote: { allowedOrigins: [] }, remoteAuth: { httpMiddleware: (_req, res) => { res.status(401).end(); }, mountPairRoutes: () => {} }, allowedHosts: [], listenerPortsFor: () => [], pageToken: 'page',
+    staticDir: null, remote: { allowedOrigins: [] }, remoteAuth: { httpMiddleware: (req, res, next) => { if (String(req.url).startsWith('/frames/open/')) { next(); return; } res.status(401).end(); }, mountPairRoutes: () => {} }, allowedHosts: [], listenerPortsFor: () => [], pageToken: 'page',
     hookRouter: { handle: () => ({ status: 200, reason: 'ok' }) }, getSession: () => null, getUsage: () => ({ ingestStatusline: () => {} }),
     getPackFile: (packName, fingerprint, filePath) => packStore.servableFile(packName, fingerprint, filePath),
     frameSecret,
@@ -53,7 +53,9 @@ test('a pack panel file is served only from an approved pack at its current cont
     assert.deepEqual(await packStore.approve(pendingRow?.fingerprint ?? ''), { ok: true });
     const [panel] = packStore.statusFrame().panels;
     assert.equal(panel?.viewId, 'pack:ci/board');
-    const pendingUrl = panel?.entryUrl ?? '';
+    const openUrl = panel?.entryUrl ?? '';
+    assert.equal(openUrl, `/frames/open/packs/ci/${pendingRow?.fingerprint}/panel/index.html`, 'every connection receives the address that asks who is opening, never a key');
+    const pendingUrl = (await fetch(`http://127.0.0.1:${port}${openUrl}`, { redirect: 'manual' })).headers.get('location') ?? '';
     assert.equal(pendingUrl, `/frames/${pendingUrl.split('/')[2]}/packs/ci/${pendingRow?.fingerprint}/panel/index.html`);
     assert.equal((await fetchPath(`/packs/ci/${pendingUrl.split('/')[2]}/files/panel/index.html`)).status, 401, 'the old access key route is gone');
     const served = await fetchPath(pendingUrl);
@@ -93,7 +95,7 @@ function writePanelPack(packDir: string, packName: string): void {
 }
 
 async function startPackStorage(homeDir: string) {
-  const packStore = createPackStore({ homeDir, frameSecret: crypto.randomBytes(32), statePath: path.join(homeDir, 'packs-state.json'), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
+  const packStore = createPackStore({ homeDir, statePath: path.join(homeDir, 'packs-state.json'), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
   await packStore.start();
   const approvePending = async () => {
     for (const row of packStore.statusFrame().packs.filter((candidate) => candidate.state === 'pending')) assert.deepEqual(await packStore.approve(row.fingerprint ?? ''), { ok: true });

@@ -1,7 +1,6 @@
 import './helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,7 +69,7 @@ async function engineFixture() {
     jobs: [{ id: 'feed', label: 'Feed', command: [process.execPath, '{packDir}/job.mjs'] }],
     ui: { panels: [{ id: 'board', label: 'Board', entry: 'panel/board.html', acts: ['engine'] }, { id: 'viewer', label: 'Viewer', entry: 'panel/viewer.html' }] },
   }));
-  const packStore = createPackStore({ homeDir, frameSecret: crypto.randomBytes(32), statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
+  const packStore = createPackStore({ homeDir, statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
   const vaultValues = new Map<string, string>();
   const packSettings = createPackSettings({
     homeDir, approvedPack: (packName) => packStore.approvedPack(packName),
