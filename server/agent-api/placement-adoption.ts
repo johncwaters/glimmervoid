@@ -7,7 +7,7 @@ import type { PlacementChannels } from './placement-channel.ts';
 import type { PlacementNews } from './placement-news.ts';
 import type { Placement, PlacementStore } from './placement-store.ts';
 
-function createPlacementAdoption({ channelsByChildId, listAllSessions, logger }: AgentApiRuntime, { closeOnMachine, hold, record, saveRecord, viewOf }: PlacementStore, { openChannelOf }: PlacementChannels, { forgetMachine }: PlacementNews) {
+function createPlacementAdoption({ channelsByChildId, listAllSessions, logger }: AgentApiRuntime, { closeOnMachine, endPlacement, hold, record, saveRecord, viewOf }: PlacementStore, { openChannelOf }: PlacementChannels, { forgetMachine }: PlacementNews) {
   function closeWhenParentCannotResume(placement: Placement): void {
     const { parent } = placement;
     const stopWatching = () => {
@@ -34,7 +34,8 @@ function createPlacementAdoption({ channelsByChildId, listAllSessions, logger }:
       }
       const placement = hold(identity, parent, 'placed', { ...newsProgressAt(clock.nowMs()), lastSeq: readThroughSeq, machineDroppedCount });
       parent.finishAgentSpawn();
-      Object.assign(placement, { unreadDroppedCount, hasEnded });
+      Object.assign(placement, { unreadDroppedCount, isNewsPending: hasEnded });
+      if (hasEnded) endPlacement(placement);
       openChannelOf(placement);
       const channel = channelsByChildId.get(identity.childId);
       if (channel) channelsByChildId.set(identity.childId, { ...channel, toParent: { ...channel.toParent, droppedCount: unreadDroppedCount } });

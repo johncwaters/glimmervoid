@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { createBackend } from '../../server/backend/backend.ts';
-import { closeServer, listenOnLoopback } from './http-server.ts';
+import { closeServer, listenOnLoopback, reserveFreePort } from './http-server.ts';
 import { settleBackendShutdown } from './lanes.ts';
 import type { Backend } from './lanes.ts';
 import { createMachine, environmentRestorer, REPO_ROOT, startDesktopProcess, stopDesktopProcess } from './machine-pair.ts';
@@ -42,7 +42,7 @@ async function bootHomeBackend(home: Machine, remoteSockets: Set<Socket>, before
   return { homeBackend, homeServers: [localServer, remoteServer] };
 }
 
-async function stopHomeBackend({ homeBackend, homeServers }: LinkedPair): Promise<void> {
+async function stopHomeBackend({ homeBackend, homeServers }: Pick<LinkedPair, 'homeBackend' | 'homeServers'>): Promise<void> {
   await settleBackendShutdown(homeBackend);
   for (const server of homeServers) {
     server.closeAllConnections();
@@ -56,6 +56,21 @@ async function restartHomeBackend(pair: LinkedPair, { whileStopped, beforeLinksC
   Object.assign(pair, await bootHomeBackend(pair.home, pair.remoteSockets, beforeLinksConnect));
 }
 
+async function bootSecondHome({ home, remoteSockets }: LinkedPair, configFilename: string) {
+  const configPath = path.join(home.folder, configFilename);
+  const secondHome: Machine = { ...home, configPath, localPort: await reserveFreePort(), remotePort: await reserveFreePort() };
+  const { machines: _machines, ...config } = JSON.parse(fs.readFileSync(home.configPath, 'utf8'));
+  fs.writeFileSync(configPath, JSON.stringify({ ...config, port: secondHome.localPort, remote: { ...config.remote, port: secondHome.remotePort } }));
+  const restoreEnvironment = environmentRestorer('GLIMMERVOID_CONFIG');
+  process.env.GLIMMERVOID_CONFIG = configPath;
+  try {
+    const booted = await bootHomeBackend(secondHome, remoteSockets);
+    return { ...booted, home: secondHome, stop: () => stopHomeBackend(booted) };
+  } finally {
+    restoreEnvironment();
+  }
+}
+
 async function stopLinkedPair(pair: LinkedPair): Promise<void> {
   const { home, desktop, desktopProcess, restoreEnvironment } = pair;
   await stopDesktopProcess(desktopProcess);
@@ -64,4 +79,4 @@ async function stopLinkedPair(pair: LinkedPair): Promise<void> {
   for (const { folder } of [home, desktop]) fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
 }
 
-export { bootLinkedPair, restartHomeBackend, stopLinkedPair };
+export { bootLinkedPair, bootSecondHome, restartHomeBackend, stopLinkedPair };

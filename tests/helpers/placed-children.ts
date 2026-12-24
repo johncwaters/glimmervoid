@@ -12,8 +12,9 @@ import type { ChildNewsFrame } from '../../shared/contracts/machines.ts';
 import { STATES } from '../../shared/states.ts';
 import { capturingPty } from './fake-pty.ts';
 import { git } from './git-fixture.ts';
+import { restartHomeBackend } from './linked-pair.ts';
 import { LINK_DEADLINE_MS, openDashboard } from './machine-frames.ts';
-import { FAKE_ROW, linkFakeMachine, listMachines, startDesktopProcess, stopDesktopProcess } from './machine-pair.ts';
+import { editConfig, FAKE_ROW, linkFakeMachine, listMachines, startDesktopProcess, stopDesktopProcess } from './machine-pair.ts';
 import type { LinkedPair, Machine } from './machine-pair.ts';
 import { waitFor } from './wait-for.ts';
 
@@ -54,6 +55,7 @@ process.stdin.on('data', (typed) => log({ typed: typed.toString() }));
     const [verb, body] = isPhoned ? ['attention', { note: text }] : ['send', { words: [text] }];
     await call(process.env.GLIMMERVOID_AGENT_URL, verb, body);
     log({ said: text });
+    if (text === 'last words') process.exit(0);
   }, 100);
 })().catch((error) => log({ failed: String(error) }));
 `;
@@ -102,7 +104,25 @@ function runningParent({ homeBackend }: Pick<LinkedPair, 'homeBackend'>, testCon
   return { parent, typed };
 }
 
-function verbsOf(parent: Session, { homeBackend }: LinkedPair) {
+function setParentResume(home: Machine, resumeSessionId: string | null, autoResume: boolean): void {
+  editConfig(home, (config) => {
+    Object.assign(config, { autoResume });
+    Object.assign(config.projects[0], { resumeSessionId, wasActive: true });
+  });
+}
+
+async function restartWithParent(pair: LinkedPair, testContext: TestContext, whileStopped: () => void | Promise<void>): Promise<ReturnType<typeof verbsOf>> {
+  await restartHomeBackend(pair, {
+    whileStopped: async () => {
+      setParentResume(pair.home, randomUUID(), false);
+      await whileStopped();
+    },
+    beforeLinksConnect: (homeBackend) => { runningParent({ homeBackend }, testContext); },
+  });
+  return verbsOf(pair.homeBackend.getSession('home-laptop-notes') ?? assert.fail('the laptop has no session'), pair);
+}
+
+function verbsOf(parent: Session, { homeBackend }: Pick<LinkedPair, 'homeBackend'>) {
   return async (verb: string, body: object) => {
     const reply = await fetch(`http://127.0.0.1:${homeBackend.hookPort()}/agent/${parent.id}/${verb}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${parent.agentToken}` }, body: JSON.stringify(body) });
     return { status: reply.status, body: await reply.json() };
@@ -222,4 +242,4 @@ function registerPlacedChildTests(linkedPair: () => LinkedPair): void {
   });
 }
 
-export { installFakeClaude, QUESTION, readUntil, registerPlacedChildTests, runningParent, verbsOf, waitDescribing };
+export { installFakeClaude, QUESTION, readUntil, registerPlacedChildTests, restartWithParent, runningParent, setParentResume, verbsOf, waitDescribing };

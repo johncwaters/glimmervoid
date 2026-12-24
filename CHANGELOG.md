@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An app shown in the Display pane reloads after its dev server restarts.** A Vite app used to stop with an error in the pane when its server went away, and stayed stale until an agent showed it again.
 - **News from a spawned session reaches a parent that is waiting on a background workflow.** The message used to sit typed but unsent in the parent's input box, and the parent showed as running until you pressed Enter.
 - **A dashboard that loses its server waits longer between tries.** It used to ask again without a pause while it had no access token.
+- **A session on another machine keeps running when Glimmervoid cannot read its own record of it.** `placed-children.json` in the Glimmervoid folder lists the sessions started on other machines. If that file was damaged, or another release had written it, a restart closed all of them. Now none is closed and the file is left alone. Until it is repaired, an agent that tries to start a session on another machine is refused and told which file to repair. After the repair, restart Glimmervoid to hear from the earlier sessions again.
+- **Two configs that share one Glimmervoid folder keep each other's sessions on other machines.** Each used to overwrite the other's record, so a restart could close sessions that were still working.
+- **A session that ended on another machine stays ended after a restart.** It used to come back as running, and a message to it turned its machine on.
+- **A machine that could not be removed stays linked.** When the config could not be saved, the pairing was already gone, so you had to pair the machine again.
 
 ## [0.74.0] - 2026-12-22
 

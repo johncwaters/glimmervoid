@@ -88,14 +88,24 @@ async function refuseUnlessUp(machines: AgentApiRuntime['machines'], refuseByBud
   return found.ok ? null : { ok: false, status: 409, error: found.error };
 }
 
-function createPlacementSpawner({ config, listAllSessions, machines, repoClones }: AgentApiRuntime, { openChannelOf }: PlacementChannels, { refuseByBudget }: AgentSpawner, store: PlacementStore, { takeNews }: PlacementNews) {
-  const { forgetPlacement, owedCloses, record, saveRecord, viewOf } = store;
+async function refuseUnlessRecordable({ record, saveRecord }: PlacementStore): Promise<SpawnOutcome | null> {
+  saveRecord();
+  await record.idle();
+  const saveRefusal = record.saveRefusal();
+  return saveRefusal === null ? null : { ok: false, status: 503, error: `nothing was spawned, because a restart now would lose track of it: ${saveRefusal}` };
+}
 
-  async function confirmPlacement(placement: Placement): Promise<void> {
+function createPlacementSpawner({ config, listAllSessions, machines, repoClones }: AgentApiRuntime, { openChannelOf }: PlacementChannels, { refuseByBudget }: AgentSpawner, store: PlacementStore, { takeNews }: PlacementNews) {
+  const { closeOnMachine, endPlacement, forgetPlacement, owedCloses, viewOf } = store;
+
+  async function confirmPlacement(placement: Placement): Promise<SpawnOutcome | null> {
     openChannelOf(placement);
     for (const frame of placement.earlyFrames.splice(0)) takeNews(placement.machineId, frame);
-    saveRecord();
-    await record.idle();
+    const recordRefusal = await refuseUnlessRecordable(store);
+    if (recordRefusal === null) return null;
+    endPlacement(placement);
+    closeOnMachine(placement);
+    return recordRefusal;
   }
 
   async function askToSpawn(placement: Placement, body: MachineSpawnRequest): Promise<SpawnOutcome> {
@@ -120,7 +130,8 @@ function createPlacementSpawner({ config, listAllSessions, machines, repoClones 
       owedCloses.owe(machineId, childId);
       return { ok: false, status: 409, error: `this session or ${machineName}'s link ended before its child could start, so nothing was spawned` };
     }
-    await confirmPlacement(placement);
+    const recordRefusal = await confirmPlacement(placement);
+    if (recordRefusal) return recordRefusal;
     const unpushedNote = await readUnpushedNote(parent, childName);
     return { ok: true, sessionId: childId, name: childName, ...(unpushedNote === undefined ? {} : { unpushedNote }) };
   }
@@ -132,6 +143,8 @@ function createPlacementSpawner({ config, listAllSessions, machines, repoClones 
     if (!found.ok) return { ok: false, status: 409, error: found.error };
     const repositoryKey = repoClones === null ? null : await repositoryKeyOfFolder(parent.path, (projectPath) => repoClones.originUrl({ projectPath }));
     if (repositoryKey === null) return { ok: false, status: 409, error: `this session's folder is not a repository with a GitHub origin, so ${found.view.entry.name} cannot find its own copy; leave machine out to spawn here` };
+    const recordRefusal = await refuseUnlessRecordable(store);
+    if (recordRefusal) return recordRefusal;
     const awayRefusal = await refuseUnlessUp(machines, refuseByBudget, parent, found.view);
     if (awayRefusal) return awayRefusal;
     const budgetRefusal = await refuseByBudget(parent);

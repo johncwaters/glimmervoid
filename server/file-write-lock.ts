@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { errorLabel } from '../shared/text.ts';
 import { sleepSync } from './json-file.ts';
 import { loadFileLocks } from './session-temp/session-temp-locks.ts';
@@ -10,6 +11,10 @@ const LOCK_FILE_SUFFIX = '.flock';
 
 interface HeldFileWriteLock {
   release: () => void;
+}
+
+interface HeldBackgroundFileWriteLock {
+  release: () => void | Promise<void>;
 }
 
 interface FileWriteLockOptions {
@@ -56,6 +61,42 @@ function lockOnceFree(locks: FileLocks, descriptor: number, options: FileWriteLo
   return null;
 }
 
+async function lockInBackgroundOnceFree(locks: FileLocks, lockFile: fs.promises.FileHandle, { attempts }: FileWriteLockOptions): Promise<boolean> {
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    if (locks.tryLock(lockFile.fd)) return true;
+    if (attempt < attempts) await sleep(LOCK_RETRY_MS);
+  }
+  return false;
+}
+
+async function closeLockFile(lockFile: fs.promises.FileHandle, { label, warn }: FileWriteLockOptions): Promise<void> {
+  try {
+    await lockFile.close();
+  } catch (err) {
+    warn(`[${label}] Could not close the write lock file: ${errorLabel(err)}`);
+  }
+}
+
+async function takeFileWriteLockInBackground(filePath: string, options: FileWriteLockOptions): Promise<HeldBackgroundFileWriteLock | null> {
+  const locks = loadFileLocks();
+  if (locks === null) return writeWithoutLock(options, 'fs-native-extensions could not load');
+  let lockFile: fs.promises.FileHandle;
+  try {
+    lockFile = await fs.promises.open(lockPathFor(filePath), 'a+', 0o600);
+  } catch (err) {
+    options.warn(`[${options.label}] Could not take the write lock: ${errorLabel(err)}`);
+    return null;
+  }
+  try {
+    if (await lockInBackgroundOnceFree(locks, lockFile, options)) return { release: () => closeLockFile(lockFile, options) };
+    await closeLockFile(lockFile, options);
+    return null;
+  } catch (err) {
+    await closeLockFile(lockFile, options);
+    return writeWithoutLock(options, `the file system refused the lock (${errorLabel(err)})`);
+  }
+}
+
 function takeFileWriteLock(filePath: string, options: FileWriteLockOptions): HeldFileWriteLock | null {
   const locks = loadFileLocks();
   if (locks === null) return writeWithoutLock(options, 'fs-native-extensions could not load');
@@ -76,5 +117,5 @@ function takeFileWriteLock(filePath: string, options: FileWriteLockOptions): Hel
   }
 }
 
-export { LOCK_RETRY_MS as FILE_WRITE_LOCK_RETRY_MS, takeFileWriteLock };
+export { LOCK_RETRY_MS as FILE_WRITE_LOCK_RETRY_MS, takeFileWriteLock, takeFileWriteLockInBackground };
 export type { HeldFileWriteLock };

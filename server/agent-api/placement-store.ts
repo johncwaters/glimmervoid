@@ -21,14 +21,14 @@ interface Placement extends PlacementIdentity {
   machineSeqByHomeSeq: Map<number, number>;
   readThroughSeq: number;
   unreadDroppedCount: number;
-  hasEnded: boolean;
+  isNewsPending: boolean;
   holder: 'machine' | 'closing' | 'gone' | 'nobody';
   earlyFrames: ChildNewsFrame[];
   stopWatchingParent: () => void;
 }
 
-function storedPlacementOf({ childId, childName, agentId, machineId, machineName, parent, readThroughSeq, unreadDroppedCount, hasEnded, progress }: Placement): StoredPlacement {
-  return { childId, childName, agentId, machineId, machineName, parentId: parent.id, readThroughSeq, machineDroppedCount: progress.machineDroppedCount, unreadDroppedCount, hasEnded };
+function storedPlacementOf({ childId, childName, agentId, machineId, machineName, parent, phase, readThroughSeq, unreadDroppedCount, progress }: Placement): StoredPlacement {
+  return { childId, childName, agentId, machineId, machineName, parentId: parent.id, readThroughSeq, machineDroppedCount: progress.machineDroppedCount, unreadDroppedCount, hasEnded: phase === 'ended' };
 }
 
 function createMachineAsker({ machines }: AgentApiRuntime) {
@@ -48,6 +48,16 @@ function noteWhatParentRead(placement: Placement, { unread, droppedCount }: Agen
   for (const homeSeq of machineSeqByHomeSeq.keys()) if (!unreadSeqs.has(homeSeq)) machineSeqByHomeSeq.delete(homeSeq);
   placement.readThroughSeq = readThroughSeqOf(progress, machineSeqByHomeSeq.values());
   placement.unreadDroppedCount = droppedCount;
+}
+
+function markPlaced(placement: Placement): void {
+  if (placement.phase === 'asking') placement.phase = 'placed';
+}
+
+function endPlacement(placement: Placement): void {
+  if (placement.phase === 'ended') return;
+  placement.phase = 'ended';
+  placement.parent.noteAgentChildExit();
 }
 
 function createPlacementStore(runtime: AgentApiRuntime) {
@@ -70,7 +80,7 @@ function createPlacementStore(runtime: AgentApiRuntime) {
       machineSeqByHomeSeq: new Map(),
       readThroughSeq: progress.lastSeq,
       unreadDroppedCount: 0,
-      hasEnded: false,
+      isNewsPending: false,
       holder: 'machine',
       earlyFrames: [],
       stopWatchingParent: onParentStopped(parent, (cause) => {
@@ -90,12 +100,6 @@ function createPlacementStore(runtime: AgentApiRuntime) {
     saveRecord();
   }
 
-  function endPlacement(placement: Placement): void {
-    if (placement.phase === 'ended') return;
-    placement.phase = 'ended';
-    placement.parent.noteAgentChildExit();
-  }
-
   function forgetPlacement(placement: Placement): void {
     endPlacement(placement);
     placement.stopWatchingParent();
@@ -107,7 +111,7 @@ function createPlacementStore(runtime: AgentApiRuntime) {
     const mailbox = channelsByChildId.get(childId)?.toParent;
     if (mailbox === undefined) return;
     noteWhatParentRead(placement, mailbox);
-    const isSettled = placement.phase === 'ended' && placement.holder !== 'nobody' && (mailbox.unread.length === 0 || placement.holder === 'closing');
+    const isSettled = placement.phase === 'ended' && placement.holder !== 'nobody' && ((mailbox.unread.length === 0 && !placement.isNewsPending) || placement.holder === 'closing');
     if (isSettled) {
       if (placement.holder !== 'gone') owedCloses.owe(machineId, childId);
       placement.holder = 'nobody';
@@ -116,7 +120,7 @@ function createPlacementStore(runtime: AgentApiRuntime) {
     saveRecord();
   }
 
-  return { askAboutChild, closeOnMachine, endPlacement, forgetPlacement, hold, isConnected, noteProgress, owedCloses, placementByChildId, record, saveRecord, viewOf };
+  return { askAboutChild, closeOnMachine, endPlacement, forgetPlacement, hold, isConnected, markPlaced, noteProgress, owedCloses, placementByChildId, record, saveRecord, viewOf };
 }
 
 type PlacementStore = ReturnType<typeof createPlacementStore>;

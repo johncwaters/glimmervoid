@@ -20,9 +20,22 @@ function createDroppedNewsWarning(logger: AgentApiRuntime['logger']) {
   };
 }
 
-function restartNoteOf({ hasEnded, machineName }: Placement): string {
-  const outcome = hasEnded ? `had ended on ${machineName}, and Glimmervoid restarted there` : `is no longer running on ${machineName}: Glimmervoid restarted there`;
-  return `${outcome}. Anything it said that has not reached you is lost. Work it pushed is on origin.`;
+function isHeardFrom({ phase, isNewsPending }: Placement): boolean {
+  return phase === 'placed' || isNewsPending;
+}
+
+function restartNoteOf({ phase, machineName }: Placement): string {
+  const cause = phase === 'ended' ? 'it had ended, or was cut off when Glimmervoid restarted there' : 'Glimmervoid restarted there';
+  return `is no longer running on ${machineName}: ${cause}. Anything it said that has not reached you is lost. Work it pushed is on origin.`;
+}
+
+function removalNoteOf({ phase, machineName }: Placement): string {
+  const consequence = phase === 'ended' ? 'It had ended, or may still be running there. Anything it said that has not reached you stays there.' : 'The session keeps running there.';
+  return `can no longer be reached: ${machineName} was removed from this Glimmervoid. ${consequence}`;
+}
+
+function warnOfKeptWorktree({ childName, machineName, parent }: Placement): void {
+  parent.raiseAttention('child-kept', `${childName}, a session this one spawned on ${machineName}, ended holding unpushed work: its worktree is kept on that machine`);
 }
 
 function createPlacementNews({ channelsByChildId, machines, logger }: AgentApiRuntime, { post }: ChildChannels, { endPlacement, noteProgress, owedCloses, placementByChildId, record }: PlacementStore) {
@@ -32,6 +45,7 @@ function createPlacementNews({ channelsByChildId, machines, logger }: AgentApiRu
     post(placement.childId, 'toParent', { author: 'glimmervoid', text: `${placement.childName} ${reason}`, at: clock.nowMs(), wakes: true, stopReason: 'lost' });
     endPlacement(placement);
     placement.holder = 'gone';
+    placement.isNewsPending = false;
     noteProgress(placement);
   }
 
@@ -44,14 +58,12 @@ function createPlacementNews({ channelsByChildId, machines, logger }: AgentApiRu
       placement.machineSeqByHomeSeq.set(channel.toParent.nextSeq, news.progress.lastSeq);
       post(placement.childId, 'toParent', news.entry);
     }
-    if (frame.hasEnded) noteEnded(placement, frame);
+    if (frame.hasEnded) {
+      if (frame.isWorktreeKept) warnOfKeptWorktree(placement);
+      placement.isNewsPending = false;
+      endPlacement(placement);
+    }
     noteProgress(placement);
-  }
-
-  function noteEnded(placement: Placement, frame: ChildNewsFrame): void {
-    if (frame.isWorktreeKept) placement.parent.raiseAttention('child-kept', `${placement.childName}, a session this one spawned on ${placement.machineName}, ended holding unpushed work: its worktree is kept on that machine`);
-    placement.hasEnded = true;
-    endPlacement(placement);
   }
 
   function takeNews(machineId: string, frame: ChildNewsFrame): void {
@@ -61,7 +73,7 @@ function createPlacementNews({ channelsByChildId, machines, logger }: AgentApiRu
       if (placement === undefined && frame.hasEnded && record.isComplete()) owedCloses.owe(machineId, frame.childId);
       return;
     }
-    if (placement.phase === 'placed') {
+    if (isHeardFrom(placement)) {
       applyNews(placement, frame);
       return;
     }
@@ -71,7 +83,7 @@ function createPlacementNews({ channelsByChildId, machines, logger }: AgentApiRu
 
   function takeListing(machineId: string, listedChildIds: ReadonlySet<string>): void {
     for (const placement of placementByChildId.values()) {
-      if (placement.machineId !== machineId || placement.phase !== 'placed' || listedChildIds.has(placement.childId)) continue;
+      if (placement.machineId !== machineId || !isHeardFrom(placement) || listedChildIds.has(placement.childId)) continue;
       loseChild(placement, restartNoteOf(placement));
     }
     if (!record.isComplete()) return;
@@ -87,7 +99,7 @@ function createPlacementNews({ channelsByChildId, machines, logger }: AgentApiRu
     owedCloses.forget(machineId);
     droppedNews.forget(machineId);
     for (const placement of placementByChildId.values()) {
-      if (placement.machineId === machineId && placement.phase === 'placed') loseChild(placement, `can no longer be reached: ${placement.machineName} was removed from this Glimmervoid. The session keeps running there.`);
+      if (placement.machineId === machineId && isHeardFrom(placement)) loseChild(placement, removalNoteOf(placement));
     }
   }
 

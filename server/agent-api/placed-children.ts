@@ -90,7 +90,7 @@ function createPlacedChildren(runtime: AgentApiRuntime, channels: ChildChannels,
     return { status: 200, body: { ok: true, closed: channel.childId } };
   }
 
-  return { ...createPlacementListing(runtime, store), adoptStoredPlacements, savedPlacementsSettled: record.idle, answer, close, isPlaced: (childId: string): boolean => placementByChildId.has(childId), place, send };
+  return { ...createPlacementListing(runtime, store), adoptStoredPlacements, savedPlacementsSettled: record.settle, answer, close, isPlaced: (childId: string): boolean => placementByChildId.has(childId), place, send };
 }
 
 type PlacedChildren = ReturnType<typeof createPlacedChildren>;

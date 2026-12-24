@@ -119,9 +119,9 @@ function createMachineChanges({ configStore, credentials, links, sleepRecord }: 
     const removedView = link.view();
     const stored = await credentials.read(entry.id);
     if (!stored.ok) return { ok: false, error: `${name} was not removed: it ${stored.problem}` };
-    if (!credentials.forget(entry.id)) return { ok: false, error: `${name} was not removed: its credential could not be deleted. The server log says why.` };
     const saveProblem = await saveEntries((saved) => saved.filter((other) => other.id !== entry.id));
     if (saveProblem !== null) return { ok: false, error: `${name} was not removed: ${saveProblem}` };
+    if (!credentials.forget(entry.id)) console.warn(`[machines] ${name} was removed, but its credential could not be deleted yet; the next start deletes it`);
     links.reconcile(entries());
     return { ok: true, machine: removedView };
   }

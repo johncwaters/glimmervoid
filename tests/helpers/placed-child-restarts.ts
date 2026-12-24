@@ -8,19 +8,12 @@ import type { ChildNewsFrame, MachineChildFrame } from '../../shared/contracts/m
 import { AgentReadReply } from '../../shared/contracts/session.ts';
 import { restartHomeBackend } from './linked-pair.ts';
 import { LINK_DEADLINE_MS, openDashboard } from './machine-frames.ts';
-import { editConfig, linkFakeMachine, listMachines } from './machine-pair.ts';
-import type { LinkedPair, Machine } from './machine-pair.ts';
-import { registerMachinePowerTests } from './machine-power-cases.ts';
+import { linkFakeMachine, listMachines } from './machine-pair.ts';
+import type { LinkedPair } from './machine-pair.ts';
 import { registerPhoneReplyTests } from './phone-replies.ts';
-import { installFakeClaude, QUESTION, readUntil, registerPlacedChildTests, runningParent, verbsOf, waitDescribing } from './placed-children.ts';
+import { installFakeClaude, QUESTION, readUntil, registerPlacedChildTests, restartWithParent, runningParent, setParentResume, verbsOf, waitDescribing } from './placed-children.ts';
+import { registerPlacementRecordTests } from './placement-record-cases.ts';
 import { waitFor } from './wait-for.ts';
-
-function setParentResume(home: Machine, resumeSessionId: string | null, autoResume: boolean): void {
-  editConfig(home, (config) => {
-    Object.assign(config, { autoResume });
-    Object.assign(config.projects[0], { resumeSessionId, wasActive: true });
-  });
-}
 
 function newsFrame(childId: string, seq: number, text: string, overrides: Partial<ChildNewsFrame> = {}): ChildNewsFrame {
   return { type: 'child-news', childId, message: { seq, author: 'child', text, at: 1, wakes: true }, withdrawnSeqs: [], droppedCount: 0, hasEnded: false, isWorktreeKept: false, ...overrides };
@@ -29,7 +22,7 @@ function newsFrame(childId: string, seq: number, text: string, overrides: Partia
 function registerMachineChildTests(linkedPair: () => LinkedPair): void {
   registerPlacedChildTests(linkedPair);
   registerPhoneReplyTests(linkedPair);
-  registerMachinePowerTests(linkedPair);
+  registerPlacementRecordTests(linkedPair);
   test('a child on a machine outlives a restart of the home server, and is closed when its parent or the record of it does not come back', async (testContext) => {
     const pair = linkedPair();
     const { home, desktop } = pair;
@@ -54,16 +47,7 @@ function registerMachineChildTests(linkedPair: () => LinkedPair): void {
     const survivorId = await spawnAsking(verbsOf(beforeRestart.parent, pair), 'survivor');
     await say('left unread');
     await waitDescribing(() => beforeRestart.typed.join('').includes('survivor agent'), () => `the parent is told: ${JSON.stringify(beforeRestart.typed)}`);
-    await restartHomeBackend(pair, {
-      whileStopped: async () => {
-        setParentResume(home, randomUUID(), false);
-        await say('said while home was away');
-      },
-      beforeLinksConnect: (homeBackend) => { runningParent({ homeBackend }, testContext); },
-    });
-
-    const parent = pair.homeBackend.getSession('home-laptop-notes') ?? assert.fail('the laptop has no session');
-    const post = verbsOf(parent, pair);
+    const post = await restartWithParent(pair, testContext, () => say('said while home was away'));
     const news = await readUntil(post, 'survivor agent', agentLog, (text) => text.includes('said while home was away'));
     for (const text of ['left unread', 'said while home was away']) assert.equal(news.split(text).length, 2, `${text} arrives once: ${news}`);
     assert.ok(!news.includes('the index is built') && !news.includes(QUESTION), `what was read before the restart is not repeated: ${news}`);
@@ -73,9 +57,8 @@ function registerMachineChildTests(linkedPair: () => LinkedPair): void {
     assert.deepEqual((await post('close', { child: 'survivor agent' })).body, { ok: true, closed: survivorId });
     await waitFor(async () => !(await desktopRowIds()).includes(survivorId), 'the survivor is closed', LINK_DEADLINE_MS);
 
-    const recordPath = path.join(home.folder, 'placed-children.json');
     for (const [name, sabotage] of [
-      ['unrecorded', () => fs.writeFileSync(recordPath, fs.readFileSync(recordPath, 'utf8').slice(0, -20))],
+      ['unrecorded', () => fs.rmSync(path.join(home.folder, 'placed-children.json'))],
       ['orphan', () => setParentResume(home, null, false)],
       ['unresumed', () => setParentResume(home, randomUUID(), true)],
     ] as const) {
@@ -110,15 +93,9 @@ function registerMachineChildTests(linkedPair: () => LinkedPair): void {
     } });
     const waitForRelay = () => waitFor(async () => (await listMachines(testContext, home)).some(({ entry, state }) => entry.id === 'relay' && state === 'connected'), 'the relay is linked', LINK_DEADLINE_MS);
     const restart = async (whileStopped: () => void) => {
-      await restartHomeBackend(pair, {
-        whileStopped: () => {
-          setParentResume(home, randomUUID(), false);
-          whileStopped();
-        },
-        beforeLinksConnect: (homeBackend) => { runningParent({ homeBackend }, testContext); },
-      });
+      const post = await restartWithParent(pair, testContext, whileStopped);
       await waitForRelay();
-      return verbsOf(pair.homeBackend.getSession('home-laptop-notes') ?? assert.fail('the laptop has no session'), pair);
+      return post;
     };
     const readOf = async (post: ReturnType<typeof verbsOf>, child: string) => {
       const [channel] = AgentReadReply.parse((await post('read', { child })).body).channels;
@@ -149,7 +126,7 @@ function registerMachineChildTests(linkedPair: () => LinkedPair): void {
       fs.writeFileSync(recordPath, JSON.stringify({ version: 1, placements: { ...placements, [otherConfigKey]: placements[lostId] } }));
     });
     await waitFor(async () => (await readOf(secondPost, 'lost agent')).texts.includes('no longer running on relay'), 'the parent is told of the lost child', LINK_DEADLINE_MS);
-    assert.match((await readOf(secondPost, 'ended agent')).texts, /had ended on relay/);
+    assert.match((await readOf(secondPost, 'ended agent')).texts, /no longer running on relay: it had ended/);
     assert.deepEqual(await readOf(secondPost, 'gappy agent'), { dropped: 5, texts: 'sixth' });
 
     const setAsidePath = `${recordPath}.aside`;

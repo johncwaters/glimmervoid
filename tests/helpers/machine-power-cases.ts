@@ -5,6 +5,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import WebSocket from 'ws';
 
+import { POWER_CHECK_INTERVAL_MS } from '../../server/machines/core/machine-power-core.ts';
 import { clock } from '../../shared/clock.ts';
 import type { ServerMessageOf } from '../../shared/contracts/control-messages.ts';
 import { dashboardClient, openRecordingSocket, waitForMessage } from './dashboard-ws.ts';
@@ -17,7 +18,8 @@ import { installFakeClaude, runningParent, verbsOf } from './placed-children.ts'
 import { waitFor } from './wait-for.ts';
 
 const SECRET_ARGUMENT = 'token-that-stays-home';
-const ONE_CHECK_MS = 5_600;
+const QUICK_CHECK_INTERVAL_MS = 250;
+const CHECK_EFFECT_MS = 600;
 const HOUR_MS = 3_600_000;
 const NO_POWER = { wakeCommand: null, sleepCommand: null, wakeDeadlineSeconds: null, idleSleepMinutes: null };
 
@@ -32,6 +34,25 @@ function advanceableTime(testContext: TestContext): { advance: (ms: number) => v
   let skippedMs = 0;
   testContext.mock.method(performance, 'now', () => realNow() + skippedMs);
   return { advance: (ms) => { skippedMs += ms; } };
+}
+
+function quickPowerChecks(testContext: TestContext): { waitForCheck: () => Promise<void> } {
+  const realSetInterval = globalThis.setInterval;
+  let checkCount = 0;
+  testContext.mock.method(globalThis, 'setInterval', (callback: () => void, intervalMs: number) => {
+    if (intervalMs !== POWER_CHECK_INTERVAL_MS) return realSetInterval(callback, intervalMs);
+    return realSetInterval(() => {
+      callback();
+      checkCount += 1;
+    }, QUICK_CHECK_INTERVAL_MS);
+  });
+  return {
+    waitForCheck: async () => {
+      const countBefore = checkCount;
+      await waitFor(() => checkCount > countBefore, 'a power check ran', LINK_DEADLINE_MS);
+      await settle(CHECK_EFFECT_MS);
+    },
+  };
 }
 
 async function askToWake(testContext: TestContext, home: Machine): Promise<ServerMessageOf<'wake-machine-result'>> {
@@ -105,6 +126,7 @@ function registerMachinePowerTests(linkedPair: () => LinkedPair): void {
     const dueAt = Date.now() + 5 * HOUR_MS;
     fs.writeFileSync(path.join(pair.desktop.folder, 'wakes.json'), JSON.stringify({ version: 2, lastWakeNumber: 1, wakes: [{ id: 'w1', sessionId: 'desktop-renderer', schedule: { kind: 'at', fireAt: dueAt }, text: 'nightly check', setAt: Date.now(), nextFireAt: dueAt, status: 'pending', origin: 'agent' }] }));
     const time = advanceableTime(testContext);
+    const { waitForCheck } = quickPowerChecks(testContext);
     setPower(home, { wakeCommand: commandOf('wake'), wakeDeadlineSeconds: 120, sleepCommand: commandOf('sleep'), idleSleepMinutes: 1 });
     await waitFor(async () => (await viewOf(testContext)).entry.idleSleepMinutes === 1, 'the edited entry applies', LINK_DEADLINE_MS);
     const post = verbsOf(runningParent(pair, testContext).parent, pair);
@@ -113,9 +135,9 @@ function registerMachinePowerTests(linkedPair: () => LinkedPair): void {
     assert.equal((await viewOf(testContext)).info?.nextSessionWakeAt, dueAt);
 
     const assertStaysOn = async (label: string) => {
-      await settle(ONE_CHECK_MS);
+      await waitForCheck();
       time.advance(61_000);
-      await settle(ONE_CHECK_MS);
+      await waitForCheck();
       assert.deepEqual(ranCommands(), ['wake'], label);
     };
     await assertStaysOn('a machine with a live child stays on');
@@ -129,22 +151,22 @@ function registerMachinePowerTests(linkedPair: () => LinkedPair): void {
     await assertStaysOn('a machine with an open view stays on');
     view.terminate();
     const alertCount = dashboard.alerts().length;
-    await settle(ONE_CHECK_MS);
+    await waitForCheck();
     assert.deepEqual(ranCommands(), ['wake'], 'a machine is not slept before its idle time');
     time.advance(61_000);
     await waitForState(testContext, 'asleep');
     await waitFor(() => ranCommands().at(-1) === 'sleep-done', 'the machine is off', LINK_DEADLINE_MS);
     await dashboard.waitForHeader('asleep', null);
-    await settle(ONE_CHECK_MS);
+    await waitForCheck();
     const asleep = await viewOf(testContext);
     assert.deepEqual([asleep.state, asleep.problem, asleep.sessions.length > 0], ['asleep', null, true], 'it sleeps quietly and its rows stay');
     assert.equal(dashboard.alerts().length, alertCount);
 
     await restartHomeBackend(pair, { whileStopped: () => {} });
-    await settle(ONE_CHECK_MS);
+    await waitForCheck();
     assert.equal((await viewOf(testContext)).state, 'asleep', 'it still sleeps after a restart of the home server');
     const nowMs = testContext.mock.method(clock, 'nowMs', () => dueAt - 180_000);
-    await settle(ONE_CHECK_MS);
+    await waitForCheck();
     assert.equal((await viewOf(testContext)).state, 'asleep', 'it is not woken long before its session is due');
     nowMs.mock.mockImplementation(() => dueAt - 121_000);
     await waitForState(testContext, 'connected');
@@ -156,13 +178,14 @@ function registerMachinePowerTests(linkedPair: () => LinkedPair): void {
     installFakeClaude(linkedPair().desktop);
     testContext.mock.method(console, 'warn', () => {});
     const time = advanceableTime(testContext);
+    const { waitForCheck } = quickPowerChecks(testContext);
     const post = verbsOf(runningParent(linkedPair(), testContext).parent, linkedPair());
     const power = { wakeCommand: commandOf('wake'), wakeDeadlineSeconds: 120, sleepCommand: commandOf('sleep-when-repaired'), idleSleepMinutes: 1 };
     const headersSince = (frameCount: number) => dashboard.changes().slice(frameCount).map(({ machine }) => machine);
     const reasonShown = () => dashboard.changes().at(-1)?.machine.reason ?? null;
     const idleUntilRan = async (command: string) => {
       const ranCount = ranCommands().length;
-      await settle(ONE_CHECK_MS);
+      await waitForCheck();
       time.advance(61_000);
       await waitFor(() => ranCommands().slice(ranCount).includes(command), `${command} ran`, LINK_DEADLINE_MS);
     };
