@@ -1,5 +1,6 @@
 import type { SessionDoc } from '#shared/contracts/session.ts';
-import type { DisplayElement, DisplayTone, SessionDisplay } from '#shared/contracts/session-displays.ts';
+import type { DisplayElement, DisplayTone, SessionDisplay, TableCell } from '#shared/contracts/session-displays.ts';
+import type { MeterTone } from '../ui/meter-core.ts';
 import { flowRanksOf } from '#shared/contracts/session-displays.ts';
 import { normalizedHttpUrl } from '#shared/http-url.ts';
 import { findUrls } from '#shared/link-detect-core.ts';
@@ -15,6 +16,11 @@ export const LINE_CHART_WIDTH = 100;
 export const LINE_CHART_HEIGHT = 40;
 
 const TAG_TONE_BY_DISPLAY_TONE = { good: 'accent', warn: 'warning', bad: 'failed', neutral: 'neutral' } as const satisfies Record<DisplayTone, string>;
+
+const METER_TONE_BY_DISPLAY_TONE = { good: 'accent', warn: 'waiting', bad: 'failed', neutral: 'muted' } as const satisfies Record<DisplayTone, MeterTone>;
+
+export const PICTURE_MAX_HEIGHT = 560;
+export const GALLERY_PICTURE_MAX_HEIGHT = 240;
 
 export type TextRun = { kind: 'text'; text: string } | { kind: 'link'; text: string; href: string };
 
@@ -52,6 +58,19 @@ export function progressText(value: number, max: number | undefined): string {
 
 export function tagToneOf(tone: DisplayTone | undefined): (typeof TAG_TONE_BY_DISPLAY_TONE)[DisplayTone] {
   return TAG_TONE_BY_DISPLAY_TONE[tone ?? 'neutral'];
+}
+
+export function meterToneOf(tone: DisplayTone | undefined): MeterTone {
+  return tone === undefined ? 'accent' : METER_TONE_BY_DISPLAY_TONE[tone];
+}
+
+export function tableCellPartsOf(cell: TableCell | undefined): Exclude<TableCell, string | number> {
+  return typeof cell === 'object' ? cell : { value: cell ?? '' };
+}
+
+export function drawnPictureSizeOf(natural: { width: number; height: number }, maxHeight: number): { width: number; height: number } {
+  const scale = Math.min(1, maxHeight / natural.height);
+  return { width: Math.max(1, Math.round(natural.width * scale)), height: Math.max(1, Math.round(natural.height * scale)) };
 }
 
 export function linePointsOf(values: readonly number[]): string {

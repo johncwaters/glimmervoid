@@ -44,6 +44,18 @@ const IMAGE_ELEMENTS = {
   after: { type: 'image', path: 'display-after.png', alt: 'After picture' },
 };
 
+const STRUCTURED_ELEMENTS = {
+  main: { type: 'stack', children: ['options', 'agents', 'pair', 'screens', 'tall', 'row'] },
+  options: { type: 'choices', options: [{ label: 'Keep one store', detail: 'One writer, nothing to sync.', cost: '2 files', recommended: true }, { label: 'Split per project', cost: 'migration' }] },
+  agents: { type: 'table', columns: ['', 'State', 'Covered'], rows: [['Claude Code', { value: 'passed', tone: 'good' }, { value: 92, bar: 92 }], ['Codex', { value: 'failed', tone: 'bad' }, { value: 18, tone: 'bad', bar: 18 }]] },
+  pair: { type: 'qr', text: 'https://example.com/pair', label: 'Pair a phone' },
+  screens: { type: 'gallery', pictures: [{ path: 'display-tall.png', caption: 'Phone, a longer caption that wraps' }, { path: 'display-before.png', caption: 'Desktop' }] },
+  tall: { type: 'image', path: 'display-tall.png', alt: 'Tall picture' },
+  row: { type: 'stack', direction: 'row', children: ['small', 'wide'] },
+  small: { type: 'image', path: 'display-small.png', alt: 'Small picture' },
+  wide: { type: 'image', path: 'display-wide.png', alt: 'Wide picture' },
+};
+
 export const DISPLAY_REQUEST_BY_COMMAND: ReadonlyMap<string, unknown> = new Map([
   ['display-post', { command: 'show', title: 'Signups', root: 'main', elements: SIGNUPS_ELEMENTS }],
   ['display-replace', { command: 'show', title: 'Signups', root: 'total', elements: { total: { type: 'metric', label: 'signups', value: 5000 } } }],
@@ -51,6 +63,8 @@ export const DISPLAY_REQUEST_BY_COMMAND: ReadonlyMap<string, unknown> = new Map(
   ['display-diff-malformed', { command: 'show', title: 'Broken diff', root: 'fix', elements: { fix: { type: 'diff', patch: '-before\n+after' } } }],
   ['display-clear', { command: 'clear' }],
   ['display-explain', { command: 'show', title: 'Explain kit', root: 'main', elements: EXPLAIN_ELEMENTS }],
+  ['display-structured', { command: 'show', title: 'Structured kit', root: 'main', elements: STRUCTURED_ELEMENTS }],
+  ['display-qr-too-long', { command: 'show', title: 'Too long', root: 'code', elements: { code: { type: 'qr', text: String.fromCharCode(0xe9).repeat(200) } } }],
   ['display-image', { command: 'show', title: 'Pictures', root: 'change', elements: IMAGE_ELEMENTS }],
   ['display-page', { command: 'show', title: 'Live page', root: 'try', elements: { try: { type: 'page', path: 'display-page/index.html', alt: 'Counter to try' } } }],
   ['display-page-tabs', { command: 'show', title: 'Page variants', root: 'variants', elements: { variants: { type: 'tabs', labels: ['Counter', 'Full height', 'Side by side'], children: ['counter', 'full', 'both'] }, both: { type: 'stack', children: ['edited', 'sibling'] }, edited: { type: 'page', path: 'display-page/edited.html', alt: 'Page being edited' }, sibling: { type: 'page', path: 'display-page/sibling.html', alt: 'Page left alone' }, counter: { type: 'page', path: 'display-page/index.html', alt: 'Counter to try' }, full: { type: 'page', path: 'display-page/full.html', alt: 'Full height page' } } }],

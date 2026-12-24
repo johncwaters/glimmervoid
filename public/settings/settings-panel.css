@@ -535,13 +535,6 @@
   align-items: center;
 }
 
-.settings-pair-phone-qr {
-  inline-size: 176px;
-  block-size: 176px;
-  flex: none;
-  border-radius: var(--radius);
-}
-
 .settings-pair-phone-text {
   display: flex;
   flex: 1 1 24ch;

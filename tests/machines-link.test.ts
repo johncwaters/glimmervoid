@@ -16,7 +16,7 @@ import { createSessionServers, RECEIVER_BY_MESSAGE_TYPE } from '../public/state/
 import { isRemoteRow, joinedRosterRows } from '../public/machines/machines-core.ts';
 import { ClientMessage } from '../shared/contracts/control-messages.ts';
 import type { ServerMessage, ServerMessageOf } from '../shared/contracts/control-messages.ts';
-import { LINKED_HOME_HEADER } from '../shared/contracts/machines.ts';
+import { LINKED_HOME_HEADER, MACHINE_LINK_PROTOCOL_VERSION } from '../shared/contracts/machines.ts';
 import type { MachineFeedFrame, MachineView, SessionSummary } from '../shared/contracts/machines.ts';
 import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { bootLinkedPair, stopLinkedPair } from './helpers/linked-pair.ts';
@@ -63,7 +63,7 @@ test('two machines link through a pairing and list each other\'s sessions', asyn
   assert.deepEqual(sessionNames(desktopView), ['renderer', 'scratch']);
   assert.match(desktopView.info?.build ?? '', /^\d+\.\d+\.\d+\+/);
   const printedList = await runMachine(testContext, home, 'list');
-  for (const expected of ['connected', desktopView.info?.build ?? '', 'link protocol 1', 'renderer']) assert.ok(printedList.output.includes(expected), `the list names ${expected}`);
+  for (const expected of ['connected', desktopView.info?.build ?? '', `link protocol ${MACHINE_LINK_PROTOCOL_VERSION}`, 'renderer']) assert.ok(printedList.output.includes(expected), `the list names ${expected}`);
 
   const { deviceCookie } = storedCredentials(home)['desk-top'];
   if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(home.folder, 'machine-links.json')).mode & 0o777, 0o600);
@@ -254,7 +254,7 @@ test('a machine on another link protocol shows as needing an update with both ve
       response.writeHead(303, { 'set-cookie': 'glimmervoid_device=device.secret; Path=/', location: '/' }).end();
       return;
     }
-    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ protocol: 2, build: '9.9.9+newer' }));
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ protocol: MACHINE_LINK_PROTOCOL_VERSION + 1, build: '9.9.9+newer' }));
   });
   const port = await listenOnLoopback(newerMachine);
   testContext.after(() => closeServer(newerMachine));
@@ -263,7 +263,7 @@ test('a machine on another link protocol shows as needing an update with both ve
   assert.equal(added.exitCode, 0, added.output);
   const view = (await listMachines(testContext, home)).find((candidate) => candidate.entry.name === 'newer');
   assert.equal(view?.state, 'incompatible');
-  assert.match(view?.problem ?? '', /needs an update: it runs Glimmervoid 9\.9\.9\+newer \(link protocol 2\) and this machine runs \d+\.\d+\.\d+\+\w+ \(link protocol 1\)/);
+  assert.match(view?.problem ?? '', new RegExp(`needs an update: it runs Glimmervoid 9\\.9\\.9\\+newer \\(link protocol ${MACHINE_LINK_PROTOCOL_VERSION + 1}\\) and this machine runs \\d+\\.\\d+\\.\\d+\\+\\w+ \\(link protocol ${MACHINE_LINK_PROTOCOL_VERSION}\\)`));
   await dashboard.waitForHeader('needs-update', 'update-this-machine');
   assert.equal((await runMachine(testContext, home, 'remove', 'newer')).exitCode, 0);
   await dashboard.waitForFrame((frame) => frame.type === 'machine-removed' && frame.id === 'newer', 'the dashboard drops the removed machine');
@@ -308,12 +308,12 @@ test('a preview nested in a linked machine loads its own files, and a machine on
   const refused = await viewer.load(`${framePath}frames/open/whiteboards/pages/gone/`, NAVIGATION);
   assert.deepEqual([refused.status, refused.text], [404, 'This page of a linked machine cannot be opened here.']);
 
-  machineInfo.protocol = 2;
+  machineInfo.protocol = MACHINE_LINK_PROTOCOL_VERSION + 1;
   dropFeed();
   await waitForMachine(testContext, 'previewer', (view) => view.state === 'incompatible', 'the machine moved to another protocol');
   assert.equal((await viewer.askForPath('previewer')).ok, false);
   assert.equal((await viewer.load(`${framePath}${previewBase.slice(1)}`, NAVIGATION)).status, 404);
-  machineInfo.protocol = 1;
+  machineInfo.protocol = MACHINE_LINK_PROTOCOL_VERSION;
   await waitForMachine(testContext, 'previewer', (view) => view.state === 'connected', 'the machine is back on this protocol');
   assert.equal((await viewer.askForPath('previewer')).ok, true);
   assert.equal((await viewer.load(`${framePath}${previewBase.slice(1)}`, NAVIGATION)).status, 404, 'a path from before the refusal stays dead');

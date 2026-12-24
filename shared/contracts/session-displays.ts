@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { encodeQrCode } from '../qr-code-core.ts';
 import { UNKNOWN_DIFF_PATH, parseUnifiedDiff } from '../unified-diff.ts';
 import { BoxMedia, FRAME_ROUTE } from './whiteboard.ts';
 
@@ -24,7 +25,9 @@ const DISPLAY_LIMITS = Object.freeze({
   codeMarks: 6,
   diffChars: 8000,
   diffLines: 80,
-  images: 8,
+  images: 16,
+  qrChars: 213,
+  choices: 6,
   pages: 4,
   pageHeightMin: 40,
   pageHeightMax: 2000,
@@ -45,11 +48,17 @@ export const DISPLAY_REQUEST_MAX_BYTES = DISPLAY_LIMITS.requestBytes;
 
 const ElementId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, { error: 'an element id must be 1 to 40 lowercase letters, digits or dashes, starting with a letter or digit' });
 const DisplayLabel = z.string().min(1).max(DISPLAY_LIMITS.labelChars);
-const DisplayCell = z.union([z.string().max(DISPLAY_LIMITS.cellChars, `a table cell or metric value is a few words of at most ${DISPLAY_LIMITS.cellChars} characters; put the reasoning in a flow, compare, tree or callout`), z.number().finite()]);
-const VISIBLE_WORD = /[\p{L}\p{N}]/u;
-const ChartTitle = z.string({ error: 'a chart needs a title naming what it measures and its unit, such as Completion rate, % per day' }).max(DISPLAY_LIMITS.labelChars).regex(VISIBLE_WORD, 'a chart title names what it measures in words').describe('What it measures, with its unit');
 const DisplayTone = z.enum(['good', 'warn', 'bad', 'neutral']);
 export type DisplayTone = z.infer<typeof DisplayTone>;
+const DisplayCell = z.union([z.string().max(DISPLAY_LIMITS.cellChars, `a table cell or metric value is a few words of at most ${DISPLAY_LIMITS.cellChars} characters; put the reasoning in a flow, compare, tree or callout`), z.number().finite()]);
+const TableCell = z.union([DisplayCell, z.strictObject({
+  value: DisplayCell,
+  tone: DisplayTone.optional(),
+  bar: z.number().min(0).max(100).optional().describe('Percent, drawn as a bar under the value'),
+})]);
+export type TableCell = z.infer<typeof TableCell>;
+const VISIBLE_WORD = /[\p{L}\p{N}]/u;
+const ChartTitle = z.string({ error: 'a chart needs a title naming what it measures and its unit, such as Completion rate, % per day' }).max(DISPLAY_LIMITS.labelChars).regex(VISIBLE_WORD, 'a chart title names what it measures in words').describe('What it measures, with its unit');
 const Children = z.array(ElementId).max(DISPLAY_LIMITS.childrenPerElement).describe('Ids of the child elements, in order');
 const LabeledValue = z.strictObject({ label: DisplayLabel, value: z.number().finite() });
 const DisplayDetail = z.string().min(1).max(DISPLAY_LIMITS.detailChars);
@@ -84,8 +93,8 @@ const SHARED_ELEMENTS = [
   z.strictObject({ type: z.literal('progress'), label: DisplayLabel, value: z.number().finite().min(0), max: z.number().finite().positive().optional().describe('Defaults to 100') }),
   z.strictObject({
     type: z.literal('table'),
-    columns: z.array(DisplayLabel).min(1).max(DISPLAY_LIMITS.columns),
-    rows: z.array(z.array(DisplayCell).max(DISPLAY_LIMITS.columns)).max(DISPLAY_LIMITS.rows).describe('One cell per column; numbers align right'),
+    columns: z.array(z.string().max(DISPLAY_LIMITS.labelChars)).min(1).max(DISPLAY_LIMITS.columns),
+    rows: z.array(z.array(TableCell).max(DISPLAY_LIMITS.columns)).max(DISPLAY_LIMITS.rows).describe('One cell per column; numbers align right'),
   }),
   z.strictObject({ type: z.literal('bar-chart'), title: ChartTitle, bars: z.array(z.strictObject({ label: DisplayLabel, value: z.number().finite().min(0) })).min(1).max(DISPLAY_LIMITS.bars) }),
   z.strictObject({ type: z.literal('line-chart'), title: ChartTitle, points: z.array(LabeledValue).min(2).max(DISPLAY_LIMITS.points) }),
@@ -123,14 +132,26 @@ const SHARED_ELEMENTS = [
     edges: z.array(FlowEdge).min(1).max(DISPLAY_LIMITS.flowEdges).describe('No cycles'),
   }),
   z.strictObject({ type: z.literal('callout'), title: DisplayLabel, text: DisplayLabel.optional(), tone: DisplayTone }),
+  z.strictObject({ type: z.literal('qr'), text: z.string().min(1).max(DISPLAY_LIMITS.qrChars).describe('What the code holds, shown under it'), label: DisplayLabel.optional() }),
+  z.strictObject({
+    type: z.literal('choices'),
+    options: z.array(z.strictObject({
+      label: DisplayLabel,
+      detail: DisplayDetail.optional(),
+      cost: z.string().min(1).max(DISPLAY_LIMITS.changeChars).optional(),
+      recommended: z.boolean().optional(),
+    })).min(2).max(DISPLAY_LIMITS.choices),
+  }),
 ] as const;
 
 const DISPLAY_IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'] as const;
 
-const DisplayImageRequest = z.strictObject({
-  type: z.literal('image'),
-  path: z.string().min(1).max(DISPLAY_LIMITS.pathChars).describe('A PNG, JPEG, WebP, GIF or SVG'),
-  alt: DisplayLabel,
+const PicturePath = z.string().min(1).max(DISPLAY_LIMITS.pathChars).describe('A PNG, JPEG, WebP, GIF or SVG');
+const DisplayImageRequest = z.strictObject({ type: z.literal('image'), path: PicturePath, alt: DisplayLabel });
+
+const DisplayGalleryRequest = z.strictObject({
+  type: z.literal('gallery'),
+  pictures: z.array(z.strictObject({ path: PicturePath, caption: DisplayLabel })).min(1).max(DISPLAY_LIMITS.images),
 });
 
 const DisplayImage = z.strictObject({
@@ -140,6 +161,8 @@ const DisplayImage = z.strictObject({
   hasPreview: z.boolean(),
   alt: DisplayLabel,
 });
+
+const DisplayGallery = z.strictObject({ type: z.literal('gallery'), pictures: z.array(DisplayImage).min(1).max(DISPLAY_LIMITS.images) });
 
 const PREVIEW_PORT_PROBLEM = 'port must be a whole number from 1 to 65535';
 const PreviewPort = z.number({ error: PREVIEW_PORT_PROBLEM }).int({ error: PREVIEW_PORT_PROBLEM }).min(1, { error: PREVIEW_PORT_PROBLEM }).max(65535, { error: PREVIEW_PORT_PROBLEM });
@@ -163,10 +186,10 @@ const DisplayPage = z.strictObject({
   alt: DisplayLabel,
 });
 
-export const DisplayElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayImage, DisplayPage]);
+export const DisplayElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayImage, DisplayGallery, DisplayPage]);
 export type DisplayElement = z.infer<typeof DisplayElement>;
 
-export const DisplayRequestElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayImageRequest, DisplayPageRequest]);
+export const DisplayRequestElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayImageRequest, DisplayGalleryRequest, DisplayPageRequest]);
 export type DisplayRequestElement = z.infer<typeof DisplayRequestElement>;
 
 type DisplayImageMime = typeof DISPLAY_IMAGE_MIMES[number];
@@ -233,9 +256,16 @@ function diffProblems(elementId: string, patch: string): string[] {
   return [];
 }
 
+function pictureCountOf(element: AnyDisplayElement): number {
+  if (element.type === 'gallery') return element.pictures.length;
+  return element.type === 'image' ? 1 : 0;
+}
+
 function elementShapeProblems(elementId: string, element: AnyDisplayElement): string[] {
   if (element.type === 'flow') return flowProblems(elementId, element);
   if (element.type === 'diff') return diffProblems(elementId, element.patch);
+  if (element.type === 'qr') return encodeQrCode(element.text) === null ? [`qr ${elementId} text is too long for a QR code; use at most ${DISPLAY_LIMITS.qrChars} bytes`] : [];
+  if (element.type === 'choices') return element.options.filter((option) => option.recommended).length > 1 ? [`choices ${elementId} recommends more than one option; mark one`] : [];
   if (element.type === 'page' && !('source' in element) && element.path !== undefined && element.port !== undefined) return [`page ${elementId} cannot take both path and port`];
   if (element.type === 'code') {
     const lineCount = element.code.split('\n').length;
@@ -260,8 +290,8 @@ function elementShapeProblems(elementId: string, element: AnyDisplayElement): st
 function displayTreeProblems(root: string, elements: Readonly<Record<string, AnyDisplayElement>>): string[] {
   const elementIds = Object.keys(elements);
   if (elementIds.length > DISPLAY_LIMITS.elements) return [`a display holds at most ${DISPLAY_LIMITS.elements} elements, this one has ${elementIds.length}`];
-  const imageCount = Object.values(elements).filter((element) => element.type === 'image').length;
-  if (imageCount > DISPLAY_LIMITS.images) return [`a display holds at most ${DISPLAY_LIMITS.images} images, this one has ${imageCount}`];
+  const imageCount = Object.values(elements).reduce((total, element) => total + pictureCountOf(element), 0);
+  if (imageCount > DISPLAY_LIMITS.images) return [`a display holds at most ${DISPLAY_LIMITS.images} pictures, this one has ${imageCount}`];
   const pageCount = Object.values(elements).filter((element) => element.type === 'page').length;
   if (pageCount > DISPLAY_LIMITS.pages) return [`a display holds at most ${DISPLAY_LIMITS.pages} live pages, this one has ${pageCount}`];
   if (!Object.hasOwn(elements, root)) return [`root names ${root}, which is not in elements`];

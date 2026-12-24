@@ -8,6 +8,7 @@ import { HOME_SERVER } from '../server-url.ts';
 import type { ServerKey } from '../server-url.ts';
 import { transferOverSocket } from '../transfer-socket.ts';
 import { mediaDrawnUrlOf, mediaOriginalUrlOf } from '../whiteboard/board-media-url.ts';
+import { drawnPictureSizeOf } from './display-pane-core.ts';
 
 type PicturePhase = 'loading' | 'failed' | 'shown';
 
@@ -16,7 +17,7 @@ const PICTURE_STATUS_TEXT: Readonly<Record<PicturePhase, string>> = { loading: '
 const PICTURE_REQUEST_HEAD_START_MS = 1000;
 const PICTURE_SILENCE_LIMIT_MS = 5000;
 
-export function PictureFrame(props: { element: Extract<DisplayElement, { type: 'image' }>; server: ServerKey }): JSX.Element {
+export function PictureFrame(props: { element: Extract<DisplayElement, { type: 'image' }>; server: ServerKey; maxHeight: number }): JSX.Element {
   const [phase, setPhase] = createSignal<PicturePhase>('loading');
   const [transferredUrl, setTransferredUrl] = createSignal<string | null>(null);
   let runningTransfer = new AbortController();
@@ -76,7 +77,7 @@ export function PictureFrame(props: { element: Extract<DisplayElement, { type: '
   });
   return (
     <a class="display-image" data-phase={phase()} href={props.server === HOME_SERVER ? mediaOriginalUrlOf(media()) : undefined} target="_blank" rel="noopener">
-      <img class="display-image-picture" src={transferredUrl() ?? drawnUrl()} width={props.element.width} height={props.element.height} alt={props.element.alt} onLoad={noteShown} onError={retryAfterFailure} />
+      <img class="display-image-picture" src={transferredUrl() ?? drawnUrl()} {...drawnPictureSizeOf(props.element, props.maxHeight)} alt={props.element.alt} onLoad={noteShown} onError={retryAfterFailure} />
       <span class="display-image-status" hidden={phase() === 'shown'}>{PICTURE_STATUS_TEXT[phase()]}</span>
     </a>
   );

@@ -1,5 +1,5 @@
 {
-  "protocol": 1,
+  "protocol": 2,
   "digestByShape": {
     "to-machine restart": "82c48c2afe2292bf",
     "to-machine force-restart": "5d90b3ecc91ca31c",
@@ -83,11 +83,11 @@
     "from-machine session-doc-asset-response": "3229b6b72f354af9",
     "from-machine session-doc-open-result": "9f8d93d3e7764b8b",
     "from-machine session-doc-save-result": "e90434f5839baf1e",
-    "from-machine session-displays-changed": "d1bf19b82357da28",
+    "from-machine session-displays-changed": "f0e07ed0cb4f0cf8",
     "from-machine session-display-close-result": "51a070a17c57cf47",
     "from-machine session-display-reopen-result": "faec72ed10698b60",
     "from-machine session-display-pick-deliver-result": "36d2e29685cd8538",
-    "from-machine session-displays-snapshot": "70b2411aa41e84fd",
+    "from-machine session-displays-snapshot": "100ff07607d842ed",
     "from-machine start-remote-setup-result": "d9413126c31456b1",
     "from-machine delete-hook-result": "7277e01a9cb97304",
     "from-machine radar-open-session-result": "fbf1062a973aeb5f",

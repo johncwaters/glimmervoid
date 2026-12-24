@@ -75,12 +75,35 @@ async function storedImageElementOf(
   caller: DisplayCaller,
   element: Extract<DisplayRequestElement, { type: 'image' }>,
   ingestFile: SessionDisplaysDependencies['ingestFile'],
-): Promise<StoredElement> {
+): Promise<{ ok: true; element: Extract<DisplayElement, { type: 'image' }>; note: null } | DisplayRefusal> {
   const ingested = await ingestFile(path.resolve(caller.cwd, element.path), caller.id);
   if (!ingested.ok) return ingested;
   const { asset, mime, width, height, hasPreview } = ingested.media;
   if (!isDisplayImageMime(mime)) return { ok: false, status: 400, error: `${path.basename(element.path)} is not a PNG, JPEG, WebP, GIF or SVG picture; show an HTML file as a page element, or a screenshot or a frame of it here instead, and use show to put the file on a board only when the operator asks for it` };
   return { ok: true, element: { type: 'image', asset, mime, width, height, hasPreview, alt: element.alt }, note: null };
+}
+
+async function storedGalleryElementOf(
+  caller: DisplayCaller,
+  { pictures }: Extract<DisplayRequestElement, { type: 'gallery' }>,
+  ingestFile: SessionDisplaysDependencies['ingestFile'],
+): Promise<StoredElement> {
+  const storedPictures = await Promise.all(pictures.map(({ path: picturePath, caption }) => storedImageElementOf(caller, { type: 'image', path: picturePath, alt: caption }, ingestFile)));
+  const refused = storedPictures.find((stored) => !stored.ok);
+  if (refused) return refused;
+  return { ok: true, element: { type: 'gallery', pictures: storedPictures.flatMap((stored) => (stored.ok ? [stored.element] : [])) }, note: null };
+}
+
+function storedPictureElementOf(caller: DisplayCaller, element: Exclude<DisplayRequestElement, { type: 'page' }>, ingestFile: SessionDisplaysDependencies['ingestFile']): Promise<StoredElement> | StoredElement {
+  if (element.type === 'gallery') return storedGalleryElementOf(caller, element, ingestFile);
+  if (element.type !== 'image') return { ok: true, element, note: null };
+  return storedImageElementOf(caller, element, ingestFile);
+}
+
+function assetIdsOfElement(element: DisplayElement): string[] {
+  if (element.type === 'image') return [element.asset];
+  if (element.type === 'gallery') return element.pictures.map((picture) => picture.asset);
+  return element.type === 'page' && element.source.kind === 'file' ? [element.source.asset] : [];
 }
 
 function shownDisplayHasPort(state: SessionDisplayState, port: number): boolean {
@@ -164,8 +187,7 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
 
   async function storedElementOf(caller: DisplayCaller, element: DisplayRequestElement, discoverOnce: () => Promise<readonly number[]>): Promise<StoredElement> {
     if (element.type === 'page') return storedPageOf(caller, element, discoverOnce);
-    if (element.type !== 'image') return { ok: true, element, note: null };
-    return storedImageElementOf(caller, element, ingestFile);
+    return storedPictureElementOf(caller, element, ingestFile);
   }
 
   async function storedElementsOf(caller: DisplayCaller, elements: Readonly<Record<string, DisplayRequestElement>>): Promise<StoredElements> {
@@ -241,10 +263,7 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
 
   function assetIds(): Set<string> {
     const shownElements = [...stateBySessionId.values()].flatMap((state) => Object.values(state.display?.elements ?? {}));
-    return new Set(shownElements.flatMap((element) => {
-      if (element.type === 'image') return [element.asset];
-      return element.type === 'page' && element.source.kind === 'file' ? [element.source.asset] : [];
-    }));
+    return new Set(shownElements.flatMap(assetIdsOfElement));
   }
 
   return {

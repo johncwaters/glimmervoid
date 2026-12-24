@@ -1,32 +1,10 @@
 import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { encodeQrCode } from '#shared/qr-code-core.ts';
 import { createActionStatus, requestWithStatus } from '../action-status.ts';
 import { Button } from '../ui/Button.tsx';
 import { CopyButton } from '../ui/CopyButton.tsx';
+import { QrCode } from '../ui/QrCode.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-
-const QUIET_ZONE_MODULES = 4;
-
-function qrPathOf(text: string): { pathData: string; sideModules: number } | null {
-  const modules = encodeQrCode(text);
-  if (modules === null) return null;
-  const darkCells = modules.flatMap((rowCells, row) => rowCells.flatMap((isDark, column) => (isDark ? [`M${column + QUIET_ZONE_MODULES} ${row + QUIET_ZONE_MODULES}h1v1h-1z`] : [])));
-  return { pathData: darkCells.join(''), sideModules: modules.length + QUIET_ZONE_MODULES * 2 };
-}
-
-function PairingQrCode(props: { url: string }): JSX.Element {
-  return (
-    <Show when={qrPathOf(props.url)} fallback={<p class="text-meta">Too long for a QR code. Copy the link.</p>}>
-      {(qr) => (
-        <svg class="settings-pair-phone-qr" viewBox={`0 0 ${qr().sideModules} ${qr().sideModules}`} role="img" aria-label="QR code for the pairing link" shape-rendering="crispEdges">
-          <rect width={qr().sideModules} height={qr().sideModules} fill="#fff" />
-          <path d={qr().pathData} fill="#000" />
-        </svg>
-      )}
-    </Show>
-  );
-}
 
 export function SettingsPairPhone(): JSX.Element {
   const mintStatus = createActionStatus('settings-pair-phone-status');
@@ -53,7 +31,7 @@ export function SettingsPairPhone(): JSX.Element {
       <Show when={pairingUrl.read()}>
         {(url) => (
           <div class="settings-pair-phone-link">
-            <PairingQrCode url={url()} />
+            <QrCode text={url()} label="QR code for the pairing link" />
             <div class="settings-pair-phone-text">
               <p class="text-meta">Anyone with this link controls this machine.</p>
               <CopyButton text={url} label="Copy link" />

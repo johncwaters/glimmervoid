@@ -1,0 +1,13 @@
+@layer primitive-layout {
+  .ui-qr {
+    flex: none;
+    width: 176px;
+  }
+}
+
+@layer primitive-look {
+  .ui-qr {
+    height: 176px;
+    border-radius: var(--radius);
+  }
+}

@@ -11,7 +11,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { OWNED_COMMAND_SPECS, parseCommand } from '../../server/core/cli-spec-core.ts';
 import { runMachineCli } from '../../server/machines/machine-cli.ts';
 import { createPairingsStore } from '../../server/pairings-store.ts';
-import { MachineListReply } from '../../shared/contracts/machines.ts';
+import { MACHINE_LINK_PROTOCOL_VERSION, MachineListReply } from '../../shared/contracts/machines.ts';
 import type { MachineFeedFrame, MachineInfo, MachineView, SessionSummary } from '../../shared/contracts/machines.ts';
 import { closeServer, listenOnLoopback, reserveFreePort } from './http-server.ts';
 import type { Backend } from './lanes.ts';
@@ -140,7 +140,7 @@ interface FakeMachineOptions {
 }
 
 async function startFakeMachine(name: string, framesAfterSummary: MachineFeedFrame[], { answerPage, frameGapMs = 0, row = FAKE_ROW }: FakeMachineOptions) {
-  const machineInfo: MachineInfo = { protocol: 1, name, build: '1.0.0+fake', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
+  const machineInfo: MachineInfo = { protocol: MACHINE_LINK_PROTOCOL_VERSION, name, build: '1.0.0+fake', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
   const server = http.createServer((request, response) => {
     if (request.url?.startsWith('/pair/')) {
       response.writeHead(303, { 'set-cookie': 'glimmervoid_device=device.secret; Path=/', location: '/' }).end();

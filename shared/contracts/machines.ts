@@ -4,7 +4,7 @@ import { SessionState, UnseenOutcome } from './session.ts';
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 1;
+export const MACHINE_LINK_PROTOCOL_VERSION = 2;
 export const MACHINE_INFO_ROUTE = '/machine-link/info';
 export const MACHINE_FEED_ROUTE = '/machine-link/feed';
 export const LINKED_FRAME_KEY_SOURCE = '[0-9a-f]{64}';

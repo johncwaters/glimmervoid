@@ -11,6 +11,7 @@ import { controlReplyOf } from './boards.ts';
 import { readRefusedPreviewBasePath, verifyFilePageElementPicker, verifyPortPageElementPicker } from './display-element-picker.ts';
 import { CARD_REGISTRY_URL, readGrid } from './probe.ts';
 import { pollFor } from './review-changes.ts';
+import { verifyStructuredElements, writePictures } from './display-structured.ts';
 import { LINK_ROW_NUMBER } from './frame-core.ts';
 const PANE_TIMEOUT_MS = 5000;
 const REFUSAL_SETTLE_MS = 800;
@@ -133,12 +134,6 @@ async function verifyExplainElements(page: Page, shotPrefix: string): Promise<vo
   assert.deepEqual(await view.locator('.display-timeline-event').evaluateAll((events) => events.map((event) => event.getAttribute('data-tone'))), ['neutral', 'bad', 'good'], 'each event keeps its tone');
   assert.equal(await view.locator('.display-timeline .display-detail-text').isVisible(), false, 'an event detail stays hidden until opened');
   await page.screenshot({ path: `${shotPrefix}--explain-timeline.png` });
-}
-
-async function writePictures(projectDirectory: string): Promise<void> {
-  const sharp = (await import('sharp')).default;
-  await sharp({ create: { width: 320, height: 180, channels: 3, background: '#f84d4c' } }).png().toFile(path.join(projectDirectory, 'display-before.png'));
-  await sharp({ create: { width: 320, height: 180, channels: 3, background: '#3fb950' } }).png().toFile(path.join(projectDirectory, 'display-after.png'));
 }
 
 async function verifyImages(page: Page, projectDirectory: string, shotPrefix: string): Promise<void> {
@@ -635,7 +630,7 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
     await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
     await page.locator(PHONE_DISPLAY_NAV).click();
   };
-  await writePictures(projectDirectory);
+  await verifyStructuredElements({ page, displaySelector: PHONE_DISPLAY, projectDirectory, shotPrefix, showFromAgent });
   await verifyPictureRecovery({ page, displaySelector: PHONE_DISPLAY, shotPrefix, showPictures: () => showFromAgent('display-image') });
   await verifyLivePages({ page, sessionId, displaySelector: PHONE_DISPLAY, showFromAgent, projectDirectory, shotPrefix });
   await openPhoneTerminal();
@@ -737,6 +732,7 @@ export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<st
   await pollFor('the next show replaces the reopened view', PANE_TIMEOUT_MS, async () => ((await statValues(page)).join() === '4,812' ? true : null));
   await verifyExplainElements(page, shotPrefix);
   await verifyImages(page, projectDirectory, shotPrefix);
+  await verifyStructuredElements({ page, displaySelector: DISPLAY_PANE, projectDirectory, shotPrefix, showFromAgent: (command) => sendAgentCommand(page, command) });
   await verifyLivePages({ page, sessionId, displaySelector: DISPLAY_PANE, showFromAgent: (command) => sendAgentCommand(page, command), projectDirectory, shotPrefix });
   await verifySurfacedDoc(page, projectDirectory, shotPrefix);
   await sendAgentCommand(page, 'display-clear');
