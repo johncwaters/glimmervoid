@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-24
+
 ### Added
 
 - **Link your other machines from the shell.** Run `glimmervoid pair` on a desktop or a rented server, then `glimmervoid machine add <name> <address> <pairing link>` on the machine you work at. `glimmervoid machine list` shows each linked machine with its state, build and live sessions, and which of them need you. Machines on different Glimmervoid versions work together as long as their link protocol matches; otherwise the list says which one to update. A dropped link keeps the last known sessions and reconnects by itself, and `glimmervoid machine remove <name>` drops a machine without touching its sessions.
