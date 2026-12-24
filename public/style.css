@@ -332,19 +332,3 @@ html[data-layout="phone"] .add-session-actions .action-status-text,
   display: flex;
   flex-direction: column;
 }
-
-body[data-embed-view] :is(.focus-rail-host, .focus-rail-resizer, .phone-keys, .phone-screen[data-screen="board"], .phone-screen[data-screen="terminal"] [data-action="back-to-board"]) {
-  display: none;
-}
-
-body[data-embed-view="waiting"] :is(.app-main, .phone-shell) {
-  visibility: hidden;
-}
-
-html > body[data-embed-view="add-session"] :is(.app-shell > .app-body, .phone-shell) {
-  display: none;
-}
-
-body[data-embed-view] .notice-stack > :not(#header-error-notice, :has(#header-error-notice)) {
-  display: none;
-}

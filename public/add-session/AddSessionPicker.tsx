@@ -3,35 +3,22 @@ import type { JSX } from '@solidjs/web';
 import { clock } from '#shared/clock.ts';
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import type { ApprovedPackLauncher } from '#shared/contracts/control/pack-messages.ts';
-import { STATES } from '#shared/states.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from '../action-status.ts';
-import type { LiveSession } from '../add-session-core.ts';
-import { agentAccountSummary, agentAccountsOf, onAgentAccountsChanged, refreshAgentAccounts } from '../agent-logins.ts';
-import { needsAttention } from '../attention-core.ts';
+import { agentAccountSummary } from '../agent-logins.ts';
 import { markAsNotCredential } from '../dom-helpers.ts';
-import { cloneJobOf, cloneJobStatusText, isCloneJobUnsettled, onCloneJobsChanged, requestGithubRepos, requestRepositoryClones } from '../onboarding/clone-jobs.ts';
+import { cloneJobOf, cloneJobStatusText, isCloneJobUnsettled, onCloneJobsChanged, requestRepositoryClones } from '../onboarding/clone-jobs.ts';
 import { createRepoRootsAdder } from '../onboarding/RepoRootsAdder.tsx';
 import { addSessionRefusalText, revealAddedSession } from '../session-actions.ts';
-import { homeSessionCards } from '../session-card/card-registry.ts';
-import { suggestSessionName } from '../session-card/naming.ts';
-import addSessionAction, {
-  listAddSessionAgents,
-  listStartPicks,
-  requestAddSessionSettings,
-  scanRepoRoots,
-} from '../state/actions/add-session.ts';
-import openIssueSessionAction from '../state/actions/open-issue-session.ts';
-import packLaunchAction from '../state/actions/pack-launch.ts';
-import { packsSnapshot, watchPacksCollection } from '../state/collections/packs.ts';
+import { watchPacksCollection } from '../state/collections/packs.ts';
 import { hasPendingLaunch, watchPendingLaunches } from '../state/collections/sessions.ts';
 import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
-import { ActionStatusLine, ErrorLine } from '../ui/ActionStatusLine.tsx';
+import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Combobox } from '../ui/Combobox.tsx';
-import { Message } from '../ui/Message.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { Pressable } from '../ui/Pressable.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
+import { AddSessionNotes } from './AddSessionNotes.tsx';
 import { AddSessionSentence } from './AddSessionSentence.tsx';
 import { AddSessionSlotList } from './AddSessionSlotList.tsx';
 import {
@@ -84,48 +71,33 @@ import type { AddSessionRequestPayload, AddSessionSlot, AddSessionTransition, Gi
 import { MachineSlotPanel } from './MachineSlotPanel.tsx';
 import { displayBesideMachine, machineFocusTargetOf } from './machine-slot-core.ts';
 import type { MachineSlot } from './machine-slot.ts';
+import { createPickerSource } from './picker-source.ts';
+import type { PickerSource } from './picker-source.ts';
 
 interface AddSessionPickerOptions {
   onStarted: () => void;
   onCancel?: () => void;
   machineSlot: MachineSlot;
-  openingErrorText?: string;
 }
 
 interface AddSessionPickerHandle {
   refresh: () => void;
   applyLiveSettings: () => void;
   applyAgentsBroadcast: (message: ServerMessage) => void;
+  focus: () => void;
 }
 
 interface AddSessionPickerProps extends AddSessionPickerOptions {
   dialog: HTMLElement;
+  source: PickerSource;
+  onPickMachine: (machineId: string | null) => void;
   onHandle: (handle: AddSessionPickerHandle) => void;
 }
 
-function readLiveSessions(): LiveSession[] {
-  return homeSessionCards().map(([, ui]) => ({
-    path: ui.path,
-    isRunning: ui.currentState === STATES.RUNNING,
-    isWaiting: needsAttention({ state: ui.currentState, unseenOutcome: ui.unseenOutcome }),
-  }));
-}
-
-const ACTION_DISPATCH_BY_TYPE: Record<
-  AddSessionRequestPayload['requestType'],
-  (request: AddSessionRequestPayload) => ReturnType<typeof addSessionAction>
-> = {
-  'add-session': (request) => addSessionAction({ ...(request.message as { name: string; path: string }), timeoutMs: request.timeoutMs }),
-  'pack-launch': (request) => packLaunchAction({ ...(request.message as { pack: string; launcherId: string }), timeoutMs: request.timeoutMs }),
-  'open-issue-session': (request) => openIssueSessionAction({ ...(request.message as { path: string; issueNumber: number }), timeoutMs: request.timeoutMs }),
-};
+const HANDLE_OF_NO_PICKER: AddSessionPickerHandle = { refresh: () => {}, applyLiveSettings: () => {}, applyAgentsBroadcast: () => {}, focus: () => {} };
 
 function isClickOfEarlierPress(event: MouseEvent): boolean {
   return event.detail > 1;
-}
-
-function dispatchActionRequest(request: AddSessionRequestPayload) {
-  return ACTION_DISPATCH_BY_TYPE[request.requestType](request);
 }
 
 type PickerFocusTarget = ReturnType<typeof decideFocusTarget> | NonNullable<ReturnType<typeof machineFocusTargetOf>>;
@@ -159,8 +131,9 @@ function focusElementByTarget(
 }
 
 function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
-  const pickerState = createSyncedSignal({ ...createInitialAddSessionState(), errorText: untrack(() => props.openingErrorText) ?? '' });
+  const pickerState = createSyncedSignal(createInitialAddSessionState());
   const externalVersion = createSyncedSignal(0);
+  const source = untrack(() => props.source);
 
   let pickEl: HTMLDivElement | undefined;
   let findInputEl: HTMLInputElement | undefined;
@@ -174,6 +147,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   let confirmBtnEl: HTMLButtonElement | undefined;
   let repoRootsHostEl: HTMLDivElement | undefined;
   const wordElements = new Set<HTMLButtonElement>();
+  let isPickerOpen = true;
 
   const bumpExternal = () => externalVersion.update((count) => count + 1);
   const focusCurrent = () => {
@@ -212,7 +186,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
 
   const runRequest = (request: AddSessionRequestPayload): void => {
     pickerState.update((current) => applyWorkBusy(current, 'Starting the session'));
-    void dispatchActionRequest(request)
+    void source.start(request)
       .then((outcome) => {
         const startDecision = decideActionOutcome(outcome, addSessionRefusalText);
         if (startDecision.kind === 'refused') {
@@ -282,9 +256,9 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   const submitCurrent = (): void => {
     const state = pickerState.peek();
     executeSubmission(buildStartSubmission(state, {
-      accounts: agentAccountsOf(state.selectedAgentId),
+      accounts: source.accountsOf(state.selectedAgentId),
       readCloneJob: cloneJobOf,
-      suggestName: suggestSessionName,
+      suggestName: source.suggestName,
       defaultTimeoutMs: DEFAULT_REPLY_TIMEOUT_MS,
       hasPendingLaunch: hasPendingLaunch(),
     }));
@@ -293,9 +267,9 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   const fillProjectList = () => {
     const started = beginRepoScan(pickerState.peek());
     pickerState.update(started.state);
-    return scanRepoRoots()
+    return source.scanProjects()
       .then((message) => {
-        pickerState.update((current) => applyRepoScanReply(current, started.scanNumber, message, readLiveSessions()));
+        pickerState.update((current) => applyRepoScanReply(current, started.scanNumber, message, source.liveSessions()));
       })
       .catch((reason: unknown) => {
         pickerState.update((current) => applyRepoScanError(current, started.scanNumber, requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS)));
@@ -305,12 +279,14 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   const loadAgents = () => {
     const started = beginAgentsLoad(pickerState.peek());
     pickerState.update(started.state);
-    return listAddSessionAgents()
+    const applyListed = (message: ServerMessage) => {
+      applyTransition(applyAgentsListed(pickerState.peek(), started.loadNumber, message, source.liveSessions(), source.accountsOf, isFocusAdrift()), true);
+    };
+    const isWanted = () => isPickerOpen && pickerState.peek().agentsLoadCount === started.loadNumber;
+    return source.listAgents()
       .then((message) => {
-        applyTransition(
-          applyAgentsListed(pickerState.peek(), started.loadNumber, message, readLiveSessions(), agentAccountsOf, isFocusAdrift()),
-          true,
-        );
+        applyListed(message);
+        return source.followAgentScan(message, { isWanted, onListed: applyListed });
       })
       .catch((reason: unknown) => {
         applyTransition(
@@ -323,7 +299,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   const loadSettings = () => {
     const started = beginSettingsLoad(pickerState.peek());
     pickerState.update(started.state);
-    return requestAddSessionSettings()
+    return source.loadSettings()
       .then((message) => {
         pickerState.update((current) => applySettingsMessage(current, started.loadNumber, message));
       })
@@ -333,14 +309,14 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   };
 
   const refresh = () => {
-    void listStartPicks()
+    void source.listStartPicks()
       .then((message) => {
-        pickerState.update((current) => applyStartPicksReply(current, message, readLiveSessions()));
+        pickerState.update((current) => applyStartPicksReply(current, message, source.liveSessions()));
       })
       .catch(() => {});
     void fillProjectList();
-    void requestGithubRepos().then((listing) => {
-      if (listing.kind === 'listed') pickerState.update((current) => applyGithubReposReply(current, listing.repos));
+    void source.listGithubRepos().then((repos) => {
+      if (repos !== null) pickerState.update((current) => applyGithubReposReply(current, repos));
     });
     void loadAgents();
     void loadSettings();
@@ -351,22 +327,24 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   };
 
   const applyAgentsBroadcastMessage = (message: ServerMessage) => {
-    applyTransition(applyAgentsBroadcast(pickerState.peek(), message, readLiveSessions(), agentAccountsOf, isFocusAdrift()), true);
+    applyTransition(applyAgentsBroadcast(pickerState.peek(), message, source.liveSessions(), source.accountsOf, isFocusAdrift()), true);
   };
 
-  props.onHandle({ refresh, applyLiveSettings, applyAgentsBroadcast: applyAgentsBroadcastMessage });
+  props.onHandle(source.isHome
+    ? { refresh, applyLiveSettings, applyAgentsBroadcast: applyAgentsBroadcastMessage, focus: focusCurrent }
+    : { ...HANDLE_OF_NO_PICKER, focus: focusCurrent });
 
   const display = createMemo(() => {
     externalVersion.read();
     const state = pickerState.read();
-    return displayBesideMachine(addSessionDisplayOf(state, agentAccountsOf(state.selectedAgentId), agentAccountSummary, hasPendingLaunch()), props.machineSlot.read());
+    return displayBesideMachine(addSessionDisplayOf(state, source.accountsOf(state.selectedAgentId), agentAccountSummary, hasPendingLaunch()), props.machineSlot.read());
   });
-  const isHomePicked = () => props.machineSlot.read().isHomePicked;
+  const isMachineReady = createMemo(() => props.machineSlot.read().isReady);
   const agentListbox = createMemo(() => agentSlotListboxOf(pickerState.read()));
   const accountListbox = createMemo(() => {
     externalVersion.read();
     const state = pickerState.read();
-    return accountSlotListboxOf(state, agentAccountsOf(state.selectedAgentId));
+    return accountSlotListboxOf(state, source.accountsOf(state.selectedAgentId));
   });
   const modelCombobox = createMemo(() => modelSlotComboboxOf(pickerState.read()));
   const effortListbox = createMemo(() => effortSlotListboxOf(pickerState.read()));
@@ -377,17 +355,22 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   const workspaceCombobox = createMemo(() => workspaceComboboxOf(pickerState.read()));
   const launchers = createMemo<readonly ApprovedPackLauncher[]>(() => {
     externalVersion.read();
-    return packsSnapshot()?.launchers ?? [];
+    return source.launchers();
   });
 
-  const repoRootsAdder = createRepoRootsAdder({ onAdded: () => { void fillProjectList(); }, lifecycleHost: props.dialog });
+  const repoRootsAdder = source.isHome ? createRepoRootsAdder({ onAdded: () => { void fillProjectList(); }, lifecycleHost: props.dialog }) : null;
 
   createEffect(
     () => pickerState.read().scanState,
     (scanState) => {
-      if (scanState.kind === 'empty') repoRootsAdder.setSuggestions(scanState.suggestions);
+      if (scanState.kind === 'empty') repoRootsAdder?.setSuggestions(scanState.suggestions);
     },
   );
+  const loadEveryList = () => {
+    source.refreshAccounts();
+    refresh();
+  };
+  createEffect(isMachineReady, (isReady) => { if (isReady) loadEveryList(); });
   createEffect(
     () => display().isPickingLocked,
     (isLocked) => {
@@ -398,21 +381,22 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   );
 
   onSettled(() => {
-    if (repoRootsHostEl) repoRootsHostEl.append(repoRootsAdder.element);
-    const stopAccounts = onAgentAccountsChanged(() => {
-      pickerState.update((current) => applyAccountsChanged(current, agentAccountsOf(current.selectedAgentId)));
+    const releaseMachine = source.hold();
+    const stopRecovery = source.followRecovery(loadEveryList);
+    if (repoRootsAdder && repoRootsHostEl) repoRootsHostEl.append(repoRootsAdder.element);
+    const stopAccounts = source.followAccounts(() => {
+      pickerState.update((current) => applyAccountsChanged(current, source.accountsOf(current.selectedAgentId)));
       bumpExternal();
     });
-    const stopMachines = props.machineSlot.follow();
     const stopClones = onCloneJobsChanged(bumpExternal);
     const stopPacks = watchPacksCollection(bumpExternal);
     const stopLaunches = watchPendingLaunches(bumpExternal);
-    refreshAgentAccounts();
-    refresh();
     return () => {
+      isPickerOpen = false;
       stopAccounts();
       stopClones();
-      stopMachines();
+      stopRecovery();
+      releaseMachine();
       stopPacks();
       stopLaunches();
     };
@@ -426,10 +410,6 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
     props.machineSlot.press();
     focusCurrent();
   };
-  const pickMachine = (machineId: string | null) => {
-    props.machineSlot.pick(machineId);
-    if (props.dialog.isConnected) focusCurrent();
-  };
   const registerWord = (element: HTMLButtonElement) => { wordElements.add(element); };
 
   return (
@@ -441,7 +421,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
         class="add-session-launchers"
         id="add-session-launchers"
         aria-label="Pack launchers"
-        hidden={launchers().length === 0 || !isHomePicked()}
+        hidden={launchers().length === 0}
       >
         <For each={launchers()}>
           {(launcher) => (
@@ -460,7 +440,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           )}
         </For>
       </fieldset>
-      <MachineSlotPanel panel={props.machineSlot.read().panel} onPick={pickMachine} onEscape={props.onCancel} listRef={(element) => { machineListEl = element; }} />
+      <MachineSlotPanel panel={props.machineSlot.read().panel} onPick={props.onPickMachine} onEscape={props.onCancel} listRef={(element) => { machineListEl = element; }} />
       <div
         ref={(element) => { pickEl = element; }}
         class="add-session-pick"
@@ -487,8 +467,8 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
             event.preventDefault();
             applyTransition(transition, true);
           }}
-          onPickAgent={(option) => applyTransition(applyPickAgent(pickerState.peek(), option.id, agentAccountsOf(option.id)), true)}
-          onPickAccount={(option) => applyTransition(applyPickAccount(pickerState.peek(), option.value, agentAccountsOf(pickerState.peek().selectedAgentId)), true)}
+          onPickAgent={(option) => applyTransition(applyPickAgent(pickerState.peek(), option.id, source.accountsOf(option.id)), true)}
+          onPickAccount={(option) => applyTransition(applyPickAccount(pickerState.peek(), option.value, source.accountsOf(pickerState.peek().selectedAgentId)), true)}
           onPickModel={(option) => applyTransition(applyPickModelOption(pickerState.peek(), option), true)}
           onPickEffort={(option) => applyTransition(applyPickEffort(pickerState.peek(), option.effort), true)}
           onBackToModels={() => applyTransition(applyBackToModels(pickerState.peek()), true)}
@@ -511,11 +491,12 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
             onClick={() => { void fillProjectList(); }}
           />
         </div>
+        <p class="dialog-hint" id="add-session-no-projects" hidden={source.isHome || display().repoRootsHidden}>No projects found on this machine. Choose Any folder and give its full path there.</p>
         <div
           ref={(element) => { repoRootsHostEl = element; }}
           class="dialog-repo-roots"
           id="add-session-repo-roots"
-          hidden={display().repoRootsHidden}
+          hidden={!source.isHome || display().repoRootsHidden}
         >
           <p class="dialog-repo-roots-title" id="add-session-repo-roots-title">Add a repository</p>
           <p class="dialog-repo-roots-desc">Add the folder that holds your git checkouts. Its repos show up right here.</p>
@@ -600,21 +581,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           </Pressable>
         </div>
       </div>
-      <Show when={isHomePicked() && pickerState.read().agentWarning}>
-        {(warning) => <Message tone="warning" text={warning().text} id={warning().id ?? undefined} />}
-      </Show>
-      <Show when={isHomePicked() && pickerState.read().settingsWarning}>
-        {(warning) => <Message tone="warning" text={warning()} />}
-      </Show>
-      <div class="add-session-message">
-        <ErrorLine id="add-session-error" text={isHomePicked() ? pickerState.read().errorText : ''} />
-        <p class="dialog-hint" id="add-session-sign-in" role="status" hidden={display().signInHintHidden}>
-          {display().signInHintText}
-        </p>
-        <p class="dialog-hint" id="add-session-unprotected" hidden={display().unprotectedHintHidden}>
-          {display().unprotectedHintText}
-        </p>
-      </div>
+      <AddSessionNotes state={pickerState.read()} display={display()} isMachineReady={isMachineReady()} />
       <div class="dialog-actions add-session-actions" id="add-session-actions">
         <ActionStatusLine
           tone={display().startStatusTone}
@@ -637,17 +604,33 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   );
 }
 
-export function mountAddSessionPicker(dialog: HTMLElement, options: AddSessionPickerOptions): AddSessionPickerHandle {
-  const handleBox: { current: AddSessionPickerHandle } = { current: { refresh: () => {}, applyLiveSettings: () => {}, applyAgentsBroadcast: () => {} } };
+function AddSessionPickerPerMachine(props: AddSessionPickerOptions & { dialog: HTMLElement; onHandle: (handle: AddSessionPickerHandle) => void; onPickMachine: (machineId: string | null) => void }): JSX.Element {
+  onSettled(() => props.machineSlot.follow());
+  return (
+    <Show when={props.machineSlot.read().server} keyed>
+      {(server) => (
+        <AddSessionPicker
+          dialog={props.dialog}
+          source={createPickerSource(server)}
+          onStarted={props.onStarted}
+          onCancel={props.onCancel}
+          machineSlot={props.machineSlot}
+          onPickMachine={props.onPickMachine}
+          onHandle={props.onHandle}
+        />
+      )}
+    </Show>
+  );
+}
+
+export function mountAddSessionPicker(dialog: HTMLElement, options: AddSessionPickerOptions): Omit<AddSessionPickerHandle, 'focus'> {
+  const handleBox = { current: HANDLE_OF_NO_PICKER };
+  const pickMachine = (machineId: string | null) => {
+    options.machineSlot.pick(machineId);
+    if (dialog.isConnected) handleBox.current.focus();
+  };
   mountIsland(dialog, () => (
-    <AddSessionPicker
-      dialog={dialog}
-      onStarted={options.onStarted}
-      onCancel={options.onCancel}
-      machineSlot={options.machineSlot}
-      openingErrorText={options.openingErrorText}
-      onHandle={(nextHandle) => { handleBox.current = nextHandle; }}
-    />
+    <AddSessionPickerPerMachine {...options} dialog={dialog} onPickMachine={pickMachine} onHandle={(nextHandle) => { handleBox.current = nextHandle; }} />
   ));
   return {
     refresh: () => handleBox.current.refresh(),

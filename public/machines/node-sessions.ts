@@ -1,8 +1,8 @@
 import { clearHeaderError, reportHeaderError } from '../action-status.ts';
 import { getPhoneSessionId, getVisiblePhoneSessionId } from '../phone/phone-shell-gate.ts';
 import { HOME_SERVER } from '../server-url.ts';
-import { isSessionShown, onRemovalsChanged, requestSessionRemoval, sessionsUnderRemoval } from '../session-actions.ts';
-import { onSessionCardsChanged } from '../session-card/card-registry.ts';
+import { ADD_SESSION_ERROR_SOURCE, isSessionShown, onRemovalsChanged, quickAddSession, requestSessionRemoval, sessionsUnderRemoval } from '../session-actions.ts';
+import { onSessionCardsChanged, sessionUIs } from '../session-card/card-registry.ts';
 import { onUploadEnded, sessionsUploading } from '../session-upload.ts';
 import { linkedMachines } from '../state/collections/machines.ts';
 import { markStatusDirty } from '../status-paint.ts';
@@ -22,6 +22,17 @@ interface OpeningSession extends NodeSession {
   timer: ReturnType<typeof setTimeout>;
 }
 
+interface NodeStep extends NodeSession {
+  errorSource: string;
+  heldText: string;
+  overdueText: string;
+  run: () => void;
+}
+
+interface AwaitedStep extends NodeStep {
+  timer: ReturnType<typeof setTimeout>;
+}
+
 type SessionView = (sessionId: string, focus: { takesFocus: boolean }) => void;
 
 const OPEN_DEADLINE_MS = 15_000;
@@ -30,9 +41,10 @@ const REMOVE_ERROR_SOURCE = 'Remove session';
 const PHONE_DISPLAY_SCREEN = 'display';
 
 let showInSessionView: SessionView = () => {};
+const machineHolds = new Set<{ machineId: string }>();
 let opening: OpeningSession | null = null;
 let lastViewed: NodeSession | null = null;
-const awaitedRemovals = new Map<string, NodeSession & { timer: ReturnType<typeof setTimeout> }>();
+const awaitedSteps = new Map<string, AwaitedStep>();
 
 function rowIdOf({ machineId, sessionId }: NodeSession): string {
   return remoteRowIdOf(machineId, sessionId);
@@ -81,7 +93,7 @@ export function cancelNodeOpening(): void {
   markStatusDirty(sessionId);
 }
 
-export function forgetNodeSession(): void {
+function forgetNodeSession(): void {
   cancelNodeOpening();
   lastViewed = null;
 }
@@ -109,21 +121,37 @@ export function openNodeRow(rowId: string): boolean {
   return target !== null;
 }
 
-function failRemoval(rowId: string, { machineId }: NodeSession): void {
-  awaitedRemovals.delete(rowId);
+function failStep(stepKey: string, { machineId, errorSource, overdueText }: AwaitedStep): void {
+  awaitedSteps.delete(stepKey);
   settleNodeConnection(machineId);
   const machineName = connectedMachineOf(machineId)?.machine.name ?? 'Its machine';
-  reportHeaderError({ source: REMOVE_ERROR_SOURCE, message: `${machineName} did not answer in time, so the session was not removed. Press Remove on its row to try again.` });
+  reportHeaderError({ source: errorSource, message: `${machineName} did not answer in time, so ${overdueText}` });
 }
 
-function finishRemovals(): void {
-  for (const [rowId, awaited] of [...awaitedRemovals]) {
-    if (!isReady(awaited)) continue;
-    clearTimeout(awaited.timer);
-    awaitedRemovals.delete(rowId);
-    requestSessionRemoval(awaited.sessionId);
-    settleNodeConnection(awaited.machineId);
+function finishAwaitedSteps(): void {
+  for (const [stepKey, step] of [...awaitedSteps]) {
+    if (!isReady(step)) continue;
+    clearTimeout(step.timer);
+    awaitedSteps.delete(stepKey);
+    step.run();
+    settleNodeConnection(step.machineId);
   }
+}
+
+function runOnceReady(step: NodeStep): void {
+  const { machineId, sessionId, errorSource, heldText } = step;
+  const stepKey = `${errorSource} ${rowIdOf(step)}`;
+  if (awaitedSteps.has(stepKey)) return;
+  if (sessionServers.isHeldByAnother(machineId, sessionId)) {
+    reportHeaderError({ source: errorSource, message: `Another machine already has a session with this id, so ${heldText}` });
+    return;
+  }
+  clearHeaderError(errorSource);
+  const awaitedStep: AwaitedStep = { ...step, timer: setTimeout(() => failStep(stepKey, awaitedStep), OPEN_DEADLINE_MS) };
+  awaitedSteps.set(stepKey, awaitedStep);
+  connectNode(machineId);
+  settleNodeConnection(machineId);
+  finishAwaitedSteps();
 }
 
 export function removeRow(rowId: string): void {
@@ -132,16 +160,24 @@ export function removeRow(rowId: string): void {
     requestSessionRemoval(rowId);
     return;
   }
-  if (awaitedRemovals.has(rowId)) return;
-  if (sessionServers.isHeldByAnother(target.machineId, target.sessionId)) {
-    reportHeaderError({ source: REMOVE_ERROR_SOURCE, message: 'Another machine already has a session with this id, so this one was not removed.' });
-    return;
-  }
-  clearHeaderError(REMOVE_ERROR_SOURCE);
-  awaitedRemovals.set(rowId, { ...target, timer: setTimeout(() => failRemoval(rowId, target), OPEN_DEADLINE_MS) });
-  connectNode(target.machineId);
-  settleNodeConnection(target.machineId);
-  finishRemovals();
+  runOnceReady({
+    ...target,
+    errorSource: REMOVE_ERROR_SOURCE,
+    heldText: 'this one was not removed.',
+    overdueText: 'the session was not removed. Press Remove on its row to try again.',
+    run: () => { requestSessionRemoval(target.sessionId); },
+  });
+}
+
+export function startBesideNodeSession({ machineId, sessionId }: NodeSession, label: string): void {
+  runOnceReady({
+    machineId,
+    sessionId,
+    errorSource: ADD_SESSION_ERROR_SOURCE,
+    heldText: 'no session was started.',
+    overdueText: 'no session was started. Press the add button to try again.',
+    run: () => { quickAddSession(sessionUIs.get(sessionId)?.path, label, machineId); },
+  });
 }
 
 export function canOpenNodeRow(rowId: string): boolean {
@@ -180,8 +216,17 @@ export function rowIdOfSession(sessionId: string | null): string | null {
   return server === HOME_SERVER ? sessionId : remoteRowIdOf(server, sessionId);
 }
 
+export function holdMachine(machineId: string): () => void {
+  const hold = { machineId };
+  machineHolds.add(hold);
+  return () => {
+    if (machineHolds.delete(hold)) settleNodeConnection(machineId);
+  };
+}
+
 function isMachineInUse(machineId: string): boolean {
-  if (opening?.machineId === machineId || [...awaitedRemovals.values()].some((awaited) => awaited.machineId === machineId)) return true;
+  const heldMachineIds = [...awaitedSteps.values(), ...machineHolds].map((hold) => hold.machineId);
+  if (opening?.machineId === machineId || heldMachineIds.includes(machineId)) return true;
   const { focusedSessionId, phoneScreen } = uiState.snapshot();
   const phoneSessionId = phoneScreen === PHONE_DISPLAY_SCREEN ? getPhoneSessionId() : getVisiblePhoneSessionId();
   const sessionIdsInUse = [focusedSessionId, phoneSessionId, shownTraceSessionId(), ...sessionsUnderRemoval(), ...sessionsUploading()];
@@ -193,7 +238,7 @@ export function wireNodeSessions(show: SessionView): void {
   startNodeConnections(isMachineInUse);
   onSessionCardsChanged(() => {
     if (opening) queueMicrotask(finishOpening);
-    if (awaitedRemovals.size > 0) queueMicrotask(finishRemovals);
+    if (awaitedSteps.size > 0) queueMicrotask(finishAwaitedSteps);
   });
   uiState.subscribe(() => { setTimeout(settleEveryNodeConnection); });
   subscribeTrace(settleEveryNodeConnection);

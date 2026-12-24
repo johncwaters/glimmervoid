@@ -7,9 +7,7 @@ import type { InstallDetail, ServerMessage } from '#shared/contracts/control-mes
 import { agentAccountOf, agentAccountSummary, CONNECTABLE_AGENT_NAMES, onAgentAccountsChanged, refreshAgentAccounts } from './agent-logins.ts';
 import { applyDialogAria, createModalOverlay } from './session-card/modal.ts';
 import { mountAddSessionPicker } from './add-session/AddSessionPicker.tsx';
-import { createMachineChoice, createNamedMachineSlot } from './add-session/machine-slot.ts';
-import type { NamedMachine } from './add-session/machine-slot.ts';
-import { showRemotePicker } from './machines/machine-frame-host.ts';
+import { createMachineSlot } from './add-session/machine-slot.ts';
 import { mountAgentSignInDialog } from './dialogs/AgentSignInDialog.tsx';
 import { mountInstallDetailsDialog } from './dialogs/InstallDetailsDialog.tsx';
 import { mountInvestigationDialog } from './dialogs/InvestigationDialog.tsx';
@@ -179,31 +177,10 @@ onSettingsPayloadChanged(() => {
   openAddSessionSheet.applyLiveSettings();
 });
 
-interface AddSessionDialogOptions {
-  onCancel?: () => void;
-  machineId?: string | null;
-  isMachineListOpen?: boolean;
-  fillsFrame?: boolean;
-  namedMachine?: NamedMachine;
-  openingErrorText?: string;
-}
-
-export function createAddSessionDialog({ onCancel, machineId = null, isMachineListOpen = false, fillsFrame = false, namedMachine, openingErrorText }: AddSessionDialogOptions = {}) {
-  const cancel = () => {
-    close();
-    onCancel?.();
-  };
-  const { overlay, dialog, close } = createModalOverlay({ dialogClass: 'dialog add-session-dialog', closeOnBackdrop: false, onEscape: cancel });
+export function createAddSessionDialog() {
+  const { overlay, dialog, close } = createModalOverlay({ dialogClass: 'dialog add-session-dialog', closeOnBackdrop: false });
   overlay.classList.add('add-session-overlay');
-  overlay.toggleAttribute('data-fills-frame', fillsFrame);
-  overlay.toggleAttribute('data-continues', machineId !== null);
-  const handOver = (pickedMachineId: string) => {
-    const pickerBox = { widthPx: dialog.offsetWidth, heightPx: dialog.offsetHeight };
-    close();
-    showRemotePicker(pickedMachineId, pickerBox);
-  };
-  const machineSlot = namedMachine ? createNamedMachineSlot(namedMachine) : createMachineChoice({ machineId, isListOpen: isMachineListOpen, onHandOver: handOver });
-  const picker = mountAddSessionPicker(dialog, { onStarted: close, onCancel: cancel, machineSlot, openingErrorText });
+  const picker = mountAddSessionPicker(dialog, { onStarted: close, onCancel: close, machineSlot: createMachineSlot() });
   openAddSessionSheet = { dialog, refresh: picker.refresh, applyLiveSettings: picker.applyLiveSettings, applyAgentsBroadcast: picker.applyAgentsBroadcast };
   applyDialogAria(dialog, 'add-session-title');
   return { close };

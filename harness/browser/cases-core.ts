@@ -52,7 +52,7 @@ export type Step =
   | { kind: 'assert-rail-focus-kept'; viewer?: ViewerId }
   | { kind: 'assert-pane-layout'; viewer?: ViewerId }
   | { kind: 'assert-display-pane'; viewer?: ViewerId }
-  | { kind: 'assert-machine-frame' | 'assert-machine-session'; viewer?: ViewerId }
+  | { kind: 'assert-machine-picker' | 'assert-machine-session'; viewer?: ViewerId }
   | { kind: 'probe-second-enter'; viewer?: ViewerId }
   | { kind: 'probe-second-viewer'; dialog: CardDialogName; act: SecondViewerAct; viewer?: ViewerId }
   | { kind: 'assert-link-repaint'; viewer?: ViewerId }
@@ -410,7 +410,7 @@ export const SCENARIOS: readonly Scenario[] = [
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-display-pane' }],
   },
-  ...(['machine-frame', 'machine-session'] as const).map((name): Scenario => ({
+  ...(['machine-picker', 'machine-session'] as const).map((name): Scenario => ({
     name,
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: `assert-${name}` }],

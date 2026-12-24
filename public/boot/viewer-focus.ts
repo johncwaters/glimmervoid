@@ -1,5 +1,4 @@
 import { getBorrowedCardId } from '../card-host.ts';
-import { returnTakenFocus } from '../machines/frame-focus-guard.ts';
 import { getVisiblePhoneSessionId, isPhoneShellActive } from '../phone/phone-shell-gate.ts';
 import { getSelectedId } from '../review/selection.ts';
 import { requestSessionOpen } from '../session-actions.ts';
@@ -19,11 +18,6 @@ function markShownPhoneSessionSeen() {
 function noteViewerFocusEdge() {
   syncGridOnEngagementEdge(findSessionUi(getBorrowedCardId()));
   markShownPhoneSessionSeen();
-}
-
-function noteBlur(event: FocusEvent) {
-  if (event.target === window) noteViewerFocusEdge();
-  returnTakenFocus(event);
 }
 
 function shownSessionId() {
@@ -50,7 +44,7 @@ function onDocumentVisibilityChange(listener: () => void): () => void {
 
 function wireViewerFocus() {
   window.addEventListener('focus', noteViewerFocusEdge);
-  window.addEventListener('blur', noteBlur, true);
+  window.addEventListener('blur', noteViewerFocusEdge);
   document.addEventListener('visibilitychange', () => {
     noteViewerFocusEdge();
     for (const listener of [...visibilityListeners]) listener();

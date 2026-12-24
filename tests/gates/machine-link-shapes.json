@@ -107,5 +107,26 @@
     "transfer to-machine": "a8f9736bebb3e46d",
     "transfer from-machine": "41c4d3b8e15fd3df"
   },
-  "readCorrectlyByOlder": []
+  "readCorrectlyByOlder": [
+    {
+      "digestByShape": {
+        "frame to-machine": "none",
+        "frame from-machine": "none",
+        "to-machine list-start-picks": "c96c54a80936f30a",
+        "to-machine add-session": "f149f70068cc310b",
+        "to-machine get-settings": "24c1887bf01f26ea",
+        "to-machine get-agent-accounts": "37cc029e914c221e",
+        "to-machine scan-repo-roots": "c9ed1cfc20dccd6f",
+        "to-machine list-agents": "070631738686727f",
+        "to-machine open-issue-session": "2bb43f93611e22d0",
+        "from-machine start-picks": "d80da8cc6e0142d8",
+        "from-machine agent-accounts": "5a7e7e4d7206716b",
+        "from-machine settings": "79ddd2d684fd95c8",
+        "from-machine agents-listed": "f2f918fe797de5c8",
+        "from-machine repo-roots-scanned": "4abcce8fc79d9839",
+        "from-machine settings agentModels": "c4b6663e0cd6c0c2"
+      },
+      "reason": "No release carries machine links, so no older build reads any of these. The frame messages left with the framed dashboard, and the home picker now sends its own requests to a machine and reads the answers."
+    }
+  ]
 }

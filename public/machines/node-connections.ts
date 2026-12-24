@@ -12,6 +12,7 @@ import { forgetNodeSessions, ingestNodeMessage } from '../state/ingest.ts';
 import { requestMachineFramePath } from '../state/machine-frame-path-request.ts';
 import { nodeSeqTracker } from '../state/seq.ts';
 import { sessionServers } from '../state/session-servers.ts';
+import { TYPES_SENT_TO_NODE } from '../state/session-servers-core.ts';
 import { forgetServerToken, loadPageToken } from '../ws-token.ts';
 
 interface NodeConnection {
@@ -28,7 +29,12 @@ const UNREADABLE_ERROR_SOURCE = 'Linked machine';
 const NOT_LINKED_TEXT = 'This machine is no longer linked.';
 
 const connectionByMachineId = new Map<string, NodeConnection>();
+const nodeOpenedListeners = new Set<(machineId: string) => void>();
 let isMachineInUse: (machineId: string) => boolean = () => false;
+
+function connectedMachineIds(): Set<string> {
+  return new Set(linkedMachines().flatMap(({ machine }) => (machine.state === 'connected' ? [machine.id] : [])));
+}
 
 function isLinked(machineId: string): boolean {
   return linkedMachines().some(({ machine }) => machine.id === machineId);
@@ -117,10 +123,16 @@ function createConnection(machineId: string): NodeConnection {
     onOpened: () => {
       sender.flushHeld();
       settleNodeConnection(machineId);
+      for (const listener of [...nodeOpenedListeners]) listener(machineId);
     },
   });
   const sender = createMachineSender(machineId, client.send);
   return { client, sendOrHold: sender.sendOrHold, stopHolding: sender.stopHolding, closeTimer: null };
+}
+
+export function onNodeOpened(listener: (machineId: string) => void): () => void {
+  nodeOpenedListeners.add(listener);
+  return () => { nodeOpenedListeners.delete(listener); };
 }
 
 export function connectNode(machineId: string): NodeConnection {
@@ -183,11 +195,18 @@ export function startNodeConnections(isInUse: (machineId: string) => boolean): v
     followHomeSocket(step) { for (const { client } of connectionByMachineId.values()) client[step](); },
     request(machineId, type, payload, options: ControlRequestOptions) {
       if (!isLinked(machineId)) return Promise.reject(new Error(NOT_LINKED_TEXT));
+      if (!TYPES_SENT_TO_NODE.includes(type)) return Promise.reject(new Error(`${type} never goes to a linked machine.`));
       return connectNode(machineId).client.request(type, payload, options);
     },
   });
+  let previouslyConnectedIds = connectedMachineIds();
   onMachinesApplied((message) => {
     if (message.type === 'snapshot') return;
     for (const machineId of [...connectionByMachineId.keys()]) if (!isLinked(machineId)) closeNodeConnection(machineId);
+    const connectedIds = connectedMachineIds();
+    for (const [machineId, { client }] of connectionByMachineId) {
+      if (connectedIds.has(machineId) && !previouslyConnectedIds.has(machineId) && !client.isOpen()) client.reconnectNow();
+    }
+    previouslyConnectedIds = connectedIds;
   });
 }

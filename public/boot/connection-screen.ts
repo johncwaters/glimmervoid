@@ -56,10 +56,8 @@ function revealApp() {
   prefetchViewsWhenIdle(VIEW_TABS);
   keepChosenAlertSound();
   onSoundEnabledChange(keepChosenAlertSound);
-  if (!isEmbedded()) {
-    revealFlyingAnimals();
-    revealFirstRunChecklist();
-  }
+  revealFlyingAnimals();
+  revealFirstRunChecklist();
   playLoadingUnlock(loadingScreen).then(fadeOutLoadingScreen, fadeOutLoadingScreen);
 }
 

@@ -118,7 +118,10 @@ const UNASKED_NODE_MESSAGE = {
 
 const NODE_FULL_LISTS = ['snapshot', 'session-displays-snapshot', 'session-docs-snapshot'] as const satisfies readonly ServerMessage['type'][];
 const NODE_ANSWERS_NAMING_NO_SESSION = ['remove-session-result', 'review-result'] as const satisfies readonly ServerMessage['type'][];
-const NODE_MESSAGE_TYPES: readonly string[] = [...NODE_FULL_LISTS, ...Object.keys(UNASKED_NODE_MESSAGE), ...NODE_ANSWERS_NAMING_NO_SESSION];
+const PICKER_REQUESTS = ['add-session', 'get-agent-accounts', 'get-settings', 'list-agents', 'list-start-picks', 'open-issue-session', 'scan-repo-roots'] as const satisfies readonly ClientMessage['type'][];
+const PICKER_ANSWERS = ['agent-accounts', 'agents-listed', 'repo-roots-scanned', 'settings', 'start-picks'] as const satisfies readonly ServerMessage['type'][];
+const NODE_MESSAGE_TYPES: readonly string[] = [...NODE_FULL_LISTS, ...Object.keys(UNASKED_NODE_MESSAGE), ...NODE_ANSWERS_NAMING_NO_SESSION, ...PICKER_ANSWERS];
+const TYPES_SENT_TO_NODE: readonly string[] = [...Object.entries(RECEIVER_BY_MESSAGE_TYPE).flatMap(([type, receiver]) => (receiver === 'session-server' ? [type] : [])), ...PICKER_REQUESTS];
 
 const NODE_SESSION_ID = /^[a-z0-9][a-z0-9_-]*$/i;
 
@@ -277,4 +280,4 @@ function createSessionServers() {
   };
 }
 
-export { createSessionServers, NODE_MESSAGE_TYPES, RECEIVER_BY_MESSAGE_TYPE, sessionIdNamedBy };
+export { createSessionServers, NODE_MESSAGE_TYPES, RECEIVER_BY_MESSAGE_TYPE, sessionIdNamedBy, TYPES_SENT_TO_NODE };

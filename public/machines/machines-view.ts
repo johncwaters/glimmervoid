@@ -6,9 +6,9 @@ import { quickAddSession, readRemovalRow } from '../session-actions.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { homeRepositories, linkedMachines } from '../state/collections/machines.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-import { openRemoteView, shownRemoteView } from './machine-frame-host.ts';
-import { isRemoteRow, joinedRosterRows, machinesGroupOf, markOf } from './machines-core.ts';
-import type { MachineMarkModel, MachinesGroupModel, RemoteRosterRow } from './machines-core.ts';
+import { isRemoteRow, joinedRosterRows, machinesGroupOf } from './machines-core.ts';
+import type { MachinesGroupModel, RemoteRosterRow } from './machines-core.ts';
+import { startBesideNodeSession } from './node-sessions.ts';
 
 export type HomeRosterRow = SessionRow<SessionUi, string | null> & { nodePlace?: RemotePlace };
 export type RosterRow = HomeRosterRow | RemoteRosterRow;
@@ -45,10 +45,5 @@ export function addSessionToGroup({ projectPath, label, remoteStart }: RosterGro
     quickAddSession(projectPath, label);
     return;
   }
-  openRemoteView({ machineId: remoteStart.machineId, view: { kind: 'add-session', startBesideSessionId: remoteStart.sessionId } });
-}
-
-export function shownRemoteMark(): MachineMarkModel | null {
-  const machine = linkedMachines().find((linked) => linked.machine.id === shownRemoteView()?.machineId)?.machine;
-  return machine ? markOf(machine) : null;
+  startBesideNodeSession(remoteStart, label);
 }

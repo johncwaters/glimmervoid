@@ -24,8 +24,6 @@ import { flush } from 'solid-js';
 import { isLastKnown, remoteRowViewOf } from '../machines/machines-core.ts';
 import { canOpenNodeRow, cancelNodeOpening, noteSessionViewed, openNodeRow, openingRowId, removeRow, reopenNodeSession, rowIdOfSession } from '../machines/node-sessions.ts';
 import { isHomeSession } from '../state/session-servers.ts';
-import { hideRemoteView, hostRemoteView, onRemoteViewChanged, showRemoteView, shownRemoteView, takeRemoteViewOffScreen } from '../machines/machine-frame-host.ts';
-import type { RemoteView } from '../machines/machine-frame-core.ts';
 import { addSessionToGroup, createMachinesGroupView, isHomeRow, linkedGrouping, orderedRosterRows } from '../machines/machines-view.ts';
 import type { HomeRosterRow, RosterRow } from '../machines/machines-view.ts';
 import { onMachinesApplied } from '../state/collections/machines.ts';
@@ -57,7 +55,6 @@ import { boardIdOfGlobal, boardSummariesOf, boardsConnectedTo, connectSessionToB
 import { markAgentChangeShown, unshownAgentChangeOf } from '../whiteboard/board-agent-change-store.ts';
 import type { Pane } from '#shared/contracts/focus-layout.ts';
 import { createPaneLayout, type PaneLayout } from './PaneLayout.tsx';
-import { isShowingOneSession } from '../embed/embed-frame.ts';
 import { registerSessionPages } from '../session-pages/pages.ts';
 import type { SessionPageHost } from '../page-registry.ts';
 import { closeSessionPage, createSessionPageButtons, openSessionPage, releaseSessionPageHost, setSessionPageHost } from '../page-registry.ts';
@@ -304,11 +301,6 @@ function followBoardList() {
 }
 
 onMachinesApplied(() => refreshFocusRoster(new Set()));
-onRemoteViewChanged(() => {
-  if (!active) return;
-  restoreFocusedSession();
-  refreshFocusRoster();
-});
 onBoardListChanged(() => saveSplits(splitsOfBoards(splitBoardBySession, boardSummariesOf())));
 
 function isLiveSession(sessionId: string) {
@@ -969,7 +961,7 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
     closeSessionPage();
     uiState.dispatch('focusSession', null);
     railTabStop.update(null);
-    const neighborId = isShowingOneSession() ? null : pickNeighborOfRemoved(previousRailOrder, staleRowId, isSessionShown, lastRailOrder);
+    const neighborId = pickNeighborOfRemoved(previousRailOrder, staleRowId, isSessionShown, lastRailOrder);
     if (neighborId) {
       const wasTerminalFocusLost = !document.activeElement || document.activeElement === document.body;
       focusSession(neighborId);
@@ -1019,21 +1011,10 @@ export function boardRowOf(board: BoardSummary, isViewed: boolean): SessionRowVi
 function centerBoard(boardId: string) {
   if (!active) return;
   releaseCenter();
-  hideRemoteView();
   cancelNodeOpening();
   centeredBoardId = boardId;
   setRailTabStop(null);
   refreshFocusRoster();
-}
-
-export function centerRemoteView(view: RemoteView, { takesFocus } = { takesFocus: true }) {
-  inFocus(() => {
-    releaseCenter();
-    centeredBoardId = null;
-    showRemoteView(view, { takesFocus });
-    setRailTabStop(null);
-    refreshFocusRoster();
-  });
 }
 
 export function centerNodeSession(id: string, focus: { takesFocus: boolean }) {
@@ -1225,7 +1206,6 @@ function focusSession(requestedId: string) {
   const previousFocusedId = getFocusedSessionId();
   if (id === previousFocusedId) return;
   releaseCenter();
-  hideRemoteView();
   centeredBoardId = null;
   uiState.dispatch('focusSession', id);
   railTabStop.update(rowIdOfSession(id));
@@ -1235,11 +1215,10 @@ function focusSession(requestedId: string) {
 function updateCenter(hasSessions: boolean) {
   if (!emptyEl) return;
   const centeredId = getFocusedSessionId();
-  const isRemoteShown = shownRemoteView() !== null;
-  const nextFacts = { hasCenter: isRemoteShown || Boolean(centeredBoardId) || Boolean(centeredId && sessionUIs.has(centeredId)), hasSessions };
+  const nextFacts = { hasCenter: Boolean(centeredBoardId) || Boolean(centeredId && sessionUIs.has(centeredId)), hasSessions };
   centerFacts.update((previous) => (isSameCenterFacts(previous, nextFacts) ? previous : nextFacts));
   flush();
-  if (paneLayout) writeHiddenIfChanged(paneLayout.element, isRemoteShown || !nextFacts.hasCenter);
+  if (paneLayout) writeHiddenIfChanged(paneLayout.element, !nextFacts.hasCenter);
   showFirstRunChecklist(emptyEl, !nextFacts.hasSessions);
 }
 
@@ -1343,7 +1322,6 @@ export function activateFocusView() {
   if (!railEl) return;
   active = true;
   setSessionPageHost(focusPageHost);
-  if (centerEl) hostRemoteView(centerEl);
 
   releaseCenter();
   railTabStop.update(null);
@@ -1356,7 +1334,7 @@ export function activateFocusView() {
 }
 
 export function restoreFocusedSession() {
-  if (!active || getFocusedSessionId() || centeredBoardId || shownRemoteView() || reopenNodeSession()) return;
+  if (!active || getFocusedSessionId() || centeredBoardId || reopenNodeSession()) return;
   const id = getRestorableSessionId();
   if (!id) return;
   focusSession(id);
@@ -1366,7 +1344,6 @@ export function deactivateFocusView() {
   if (!active) return;
   releaseCenter();
   cancelNodeOpening();
-  takeRemoteViewOffScreen();
   releaseSessionPageHost(focusPageHost);
   railTabStop.update(null);
   active = false;

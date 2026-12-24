@@ -1,6 +1,5 @@
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import type { HomeRepository, LinkedMachine, SessionSummary } from '#shared/contracts/machines.ts';
-import { isEmbedded } from '../../embed/embed-frame.ts';
 import { defineCollection } from '../define-collection.ts';
 
 export interface LinkedMachineSessions {
@@ -27,7 +26,6 @@ const machinesCollection = defineCollection<MachinesCollectionState>({
   key: null,
   initial: { homeRepositories: [], linkedById: {} },
   apply(draft, message) {
-    if (isEmbedded()) return;
     if (message.type === 'snapshot') {
       draft.linkedById = {};
       return;

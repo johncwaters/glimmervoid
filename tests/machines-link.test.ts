@@ -100,7 +100,7 @@ test('the link routes answer paired devices on the remote listener only', async 
   assert.equal((await fetch(`http://127.0.0.1:${desktop.remotePort}/linked-machines`, { headers: { cookie } })).status, 403, 'a paired device cannot reach the registry');
 });
 
-test('a linked machine page opens only through the path of the viewer that asked, until that viewer or the machine is gone', async (testContext) => {
+test('a linked machine answers only through the path of the viewer that asked, until that viewer or the machine is gone', async (testContext) => {
   const { home, desktop } = linkedPair();
   const recorded = await startRecordingRelay(testContext, home.relayPort, home.remotePort);
   const added = await runMachine(testContext, desktop, 'add', 'relayed', `http://127.0.0.1:${home.relayPort}`, mintPairingLink(home));
@@ -119,18 +119,18 @@ test('a linked machine page opens only through the path of the viewer that asked
 
   const seenByBrowsers: string[] = [];
   for (const [viewer, ownPath, otherPath] of [[local, localPath, phonePath], [phone, phonePath, localPath]] as const) {
-    const page = await viewer.load(ownPath, { ...NAVIGATION, authorization: 'Bearer home-secret', referer: `http://home.test${ownPath}` });
-    assert.equal(page.status, 200, page.text);
-    assert.match(page.text, /<html/i);
-    assert.match(String(page.headers['content-security-policy']), /sandbox allow-scripts allow-forms allow-downloads$/);
-    assert.equal(page.headers['referrer-policy'], 'no-referrer');
-    assert.equal(page.headers['set-cookie'], undefined);
-    const tokenAnswer = await viewer.load(`${ownPath}control-token`, PAGE_FETCH);
+    const tokenPath = `${ownPath}control-token`;
+    const tokenAnswer = await viewer.load(tokenPath, { ...PAGE_FETCH, authorization: 'Bearer home-secret', referer: `http://home.test${ownPath}` });
+    assert.equal(tokenAnswer.status, 200, tokenAnswer.text);
+    assert.match(String(tokenAnswer.headers['content-security-policy']), /sandbox allow-scripts allow-forms allow-downloads$/);
+    assert.equal(tokenAnswer.headers['referrer-policy'], 'no-referrer');
+    assert.equal(tokenAnswer.headers['set-cookie'], undefined);
     assert.equal(tokenAnswer.headers['access-control-allow-origin'], 'null');
-    assert.equal((await viewer.load(ownPath, {})).status, 404, 'a request without fetch metadata is refused');
-    assert.equal((await viewer.load(otherPath, NAVIGATION)).status, 404, 'the path of another viewer is refused');
-    assert.equal((await viewer.load(ownPath.replace(/[0-9a-f]{64}/, '0'.repeat(64)), NAVIGATION)).status, 404);
-    seenByBrowsers.push(JSON.stringify(page), JSON.stringify(tokenAnswer), JSON.stringify(viewer.received));
+    assert.equal((await viewer.load(ownPath, NAVIGATION)).status, 404, 'no page shows the dashboard of a machine');
+    assert.equal((await viewer.load(tokenPath, {})).status, 404, 'a request without fetch metadata is refused');
+    assert.equal((await viewer.load(`${otherPath}control-token`, PAGE_FETCH)).status, 404, 'the path of another viewer is refused');
+    assert.equal((await viewer.load(tokenPath.replace(/[0-9a-f]{64}/, '0'.repeat(64)), PAGE_FETCH)).status, 404);
+    seenByBrowsers.push(JSON.stringify(tokenAnswer), JSON.stringify(viewer.received));
   }
 
   const machineToken = JSON.parse((await local.load(`${localPath}control-token`, PAGE_FETCH)).text).token;
@@ -145,11 +145,11 @@ test('a linked machine page opens only through the path of the viewer that asked
   const [phoneDevice] = pairingsOf(desktop).listDevices().filter(({ name }) => name === 'phone');
   assert.ok(pairingsOf(desktop).revokeDevice(phoneDevice.id).ok);
   await waitFor(() => phoneSocket.isClosed, 'the revoked phone lost its forwarded socket');
-  assert.equal((await phone.load(phonePath, NAVIGATION)).status, 404);
+  assert.equal((await phone.load(`${phonePath}control-token`, PAGE_FETCH)).status, 404);
   assert.equal(localSocket.isClosed, false, 'the other viewer keeps its socket');
   assert.equal((await runMachine(testContext, desktop, 'remove', 'relayed')).exitCode, 0);
   await waitFor(() => localSocket.isClosed, 'the removed machine closed its forwarded socket');
-  assert.equal((await local.load(localPath, NAVIGATION)).status, 404);
+  assert.equal((await local.load(`${localPath}control-token`, PAGE_FETCH)).status, 404);
   assert.ok(pairingsOf(home).revokeDevice(machineDeviceId).ok);
 });
 

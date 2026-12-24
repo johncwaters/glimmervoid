@@ -12,10 +12,8 @@ import {
 } from '../shared/contracts/control-messages.ts';
 import { SERVER_MESSAGE_CLASS } from '../shared/contracts/control/message-classes.ts';
 import { Session } from '../session/sessions.ts';
-import { parseToFrame } from '../shared/contracts/machine-frame.ts';
 import { MyPr, MyPrsStatus } from '../shared/contracts/my-prs.ts';
 import { STATES } from '../shared/states.ts';
-import { BUILT_IN_THEME_PALETTES } from '../shared/theme-palettes.ts';
 import { connectControl, controlDeps, createControlServer } from './helpers/control-harness.ts';
 
 interface ServerPayload {
@@ -450,15 +448,4 @@ test('nested open objects retain declared field types and passthrough fields', (
   const tokens: number = message.sessions[0]?.tokens ?? 0;
   assert.equal(tokens, 12);
   assert.deepEqual(message, expected);
-});
-
-test('a framed dashboard applies the prefs of a home dashboard on another release, whose theme has other colors', () => {
-  const { accent: _missingAccent, ...chromeWithoutAccent } = BUILT_IN_THEME_PALETTES.midnight.chrome;
-  const palette = { ...BUILT_IN_THEME_PALETTES.midnight, chrome: { ...chromeWithoutAccent, 'later-color': '#123456' } };
-  const message = parseToFrame({ type: 'gv-frame-prefs', theme: { id: 'midnight', palette }, prefs: { phoneArrowPad: true } });
-  assert.deepEqual(message, {
-    type: 'gv-frame-prefs',
-    theme: { id: 'midnight', palette: { ...palette, chrome: { ...chromeWithoutAccent, accent: BUILT_IN_THEME_PALETTES.glimmer.chrome.accent } } },
-    prefs: { phoneArrowPad: true },
-  });
 });

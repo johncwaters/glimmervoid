@@ -1,4 +1,3 @@
-import { handCopyToHome, isHomeListening } from './embed/embed-frame.ts';
 import type { SessionState } from '#shared/states.ts';
 import { MONITORING_ICON, STATE_ICONS } from '#shared/state-icons.ts';
 import { BADGE_LABELS, STATES } from '#shared/states.ts';
@@ -94,7 +93,6 @@ export function isPanelHidden(root: Element | null | undefined) {
 }
 
 export function writeClipboardText(text: string) {
-  if (isHomeListening()) return handCopyToHome(text);
   if (!navigator.clipboard?.writeText) return null;
   return navigator.clipboard.writeText(text);
 }

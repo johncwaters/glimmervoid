@@ -80,7 +80,7 @@ export function stateNoteOf(machine: LinkedMachine): string {
   return (STATE_TEXT[machine.state] ?? 'Connected').toLowerCase();
 }
 
-export function markOf(machine: LinkedMachine): MachineMarkModel {
+function markOf(machine: LinkedMachine): MachineMarkModel {
   return { name: machine.name, state: machine.state, stateText: STATE_TEXT[machine.state] };
 }
 

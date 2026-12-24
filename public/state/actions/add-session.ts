@@ -1,23 +1,29 @@
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS } from '../../action-status.ts';
 import { sendControlRequest } from '../../control-ws.ts';
+import { HOME_SERVER } from '../../server-url.ts';
+import type { ServerKey } from '../../server-url.ts';
 import { addSessionAgainFailureText, addSessionFailureText } from '../../session-actions-core.ts';
 import { defineAction } from '../define-action.ts';
 
-export function scanRepoRoots(): Promise<ServerMessage> {
-  return sendControlRequest('scan-repo-roots', { includeSuggestions: true, includeActivity: true }, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
+export function scanRepoRoots(server: ServerKey): Promise<ServerMessage> {
+  return sendControlRequest('scan-repo-roots', { includeSuggestions: true, includeActivity: true }, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS, server });
 }
 
-export function listAddSessionAgents(): Promise<ServerMessage> {
-  return sendControlRequest('list-agents', {}, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
+export function listAddSessionAgents(server: ServerKey = HOME_SERVER): Promise<ServerMessage> {
+  return sendControlRequest('list-agents', {}, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS, server });
 }
 
-export function requestAddSessionSettings(): Promise<ServerMessage> {
-  return sendControlRequest('get-settings', {}, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
+export function requestAddSessionSettings(server: ServerKey): Promise<ServerMessage> {
+  return sendControlRequest('get-settings', {}, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS, server });
 }
 
-export function listStartPicks(): Promise<ServerMessage> {
-  return sendControlRequest('list-start-picks', {}, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
+export function listStartPicks(server: ServerKey): Promise<ServerMessage> {
+  return sendControlRequest('list-start-picks', {}, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS, server });
+}
+
+export function listAgentAccounts(server: ServerKey): Promise<ServerMessage> {
+  return sendControlRequest('get-agent-accounts', {}, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS, server });
 }
 
 interface AddSessionInput {
@@ -33,13 +39,15 @@ interface AddSessionInput {
   prompt?: string;
   setup?: unknown;
   timeoutMs?: number;
+  server?: ServerKey;
   failureWords?: 'quick-add' | 'first-run';
 }
 
 const addSessionAction = defineAction<AddSessionInput>({
   type: 'add-session',
   timeoutMs: (input) => input.timeoutMs ?? DEFAULT_REPLY_TIMEOUT_MS,
-  payload: ({ timeoutMs: _timeoutMs, failureWords: _failureWords, ...wirePayload }) => wirePayload,
+  payload: ({ timeoutMs: _timeoutMs, server: _server, failureWords: _failureWords, ...wirePayload }) => wirePayload,
+  server: ({ server }) => server,
   isReplyOk: (reply) => reply.type === 'add-session-result' && reply.ok,
   noticeSource: 'Add session',
   rollbackNotice: (error, input, failure) => {

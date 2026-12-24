@@ -30,6 +30,10 @@ export interface ControlRequestOptions {
   carryWindowMs?: number;
 }
 
+interface RoutedRequestOptions extends ControlRequestOptions {
+  server?: ServerKey;
+}
+
 interface ControlClientOptions {
   server?: ServerKey;
   loadToken?(): Promise<string>;
@@ -355,6 +359,8 @@ interface NodeServers {
   request(server: ServerKey, type: string, payload: Record<string, unknown> | undefined, options: ControlRequestOptions): Promise<ServerMessage>;
 }
 
+const NO_NODE_CONNECTIONS_TEXT = 'This page cannot reach linked machines yet.';
+
 let nodeServers: NodeServers | null = null;
 
 export function setNodeServers(servers: NodeServers) {
@@ -411,9 +417,9 @@ export function reportNoticeShown(report: NoticeShownReport): void {
   noticeTelemetryReporter.report(report);
 }
 
-export function sendControlRequest(type: string, payload?: Record<string, unknown>, options: ControlRequestOptions = {}): Promise<ServerMessage> {
-  const server = serverOfMessage({ ...payload, type });
-  if (nodeServers === null || server === HOME_SERVER) return localClient.request(type, payload, options);
+export function sendControlRequest(type: string, payload?: Record<string, unknown>, { server = serverOfMessage({ ...payload, type }), ...options }: RoutedRequestOptions = {}): Promise<ServerMessage> {
+  if (server === HOME_SERVER) return localClient.request(type, payload, options);
+  if (nodeServers === null) return Promise.reject(new Error(NO_NODE_CONNECTIONS_TEXT));
   return nodeServers.request(server, type, payload, options);
 }
 

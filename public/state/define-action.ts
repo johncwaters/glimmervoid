@@ -23,12 +23,13 @@ export type OptimisticApplier = <State extends object>(
 export type ControlRequester = (
   type: string,
   payload?: Record<string, unknown>,
-  options?: { timeoutMs?: number; carryWindowMs?: number },
+  options?: { timeoutMs?: number; carryWindowMs?: number; server?: ServerKey },
 ) => Promise<ServerMessage>;
 
 export interface ActionOptions<Input = Record<string, unknown>> {
   type: MutatingClientMessageType;
   payload?: (input: Input) => Record<string, unknown>;
+  server?: (input: Input) => ServerKey | undefined;
   optimistic?: (input: Input, apply: OptimisticApplier) => void;
   rollbackNotice: string | ((error: unknown, input: Input, failure: ActionFailure) => string);
   noticeSource?: string;
@@ -103,9 +104,9 @@ export function defineAction<Input = Record<string, unknown>>(
     const startedAtMs = clock.nowMs();
     const timeoutMs = resolveTimeoutMs(input);
     const requestPayload = payloadForInput(input, options.payload);
-    const server = serverOfMessage({ ...requestPayload, type: options.type });
+    const server = options.server?.(input) ?? serverOfMessage({ ...requestPayload, type: options.type });
     const sendRequest = options.request ?? sendControlRequest;
-    const reply = await sendRequest(options.type, requestPayload, { timeoutMs, carryWindowMs: options.carryWindowMs });
+    const reply = await sendRequest(options.type, requestPayload, { timeoutMs, carryWindowMs: options.carryWindowMs, server });
     if (!checkReplyOk(reply)) {
       const refusal = new Error(replyErrorMessage(reply));
       refusedReplyByError.set(refusal, reply);

@@ -63,18 +63,23 @@ export async function stopServer(server: ChildProcess): Promise<void> {
   clearTimeout(forcedStop);
 }
 
-export async function startMachine(tempDirectory: string, folder: string, namesakeSessionId: string | null = null): Promise<RunningMachine> {
+interface MachineSessions {
+  namesakeSessionId?: string;
+  projectSettings?: { agent: string; dangerouslySkipPermissions?: boolean };
+}
+
+export async function startMachine(tempDirectory: string, folder: string, { namesakeSessionId, projectSettings = { agent: 'claude-code' } }: MachineSessions = {}): Promise<RunningMachine> {
   const projectPath = await createProject(folder, 'shop', path.join(REPO_ROOT, 'harness', 'site-capture', 'fixtures', 'demo', 'shop'));
   const [localPort, remotePort] = [await reserveFreePort(), await reserveFreePort()];
   const glimmervoidHome = path.join(folder, 'home');
   const configPath = path.join(glimmervoidHome, 'config.json');
   const userHome = path.join(folder, 'user-home');
   for (const directory of [glimmervoidHome, userHome]) fs.mkdirSync(directory, { recursive: true });
-  const projectIds = [{ id: crypto.randomUUID(), name: SESSION_NAME }, ...(namesakeSessionId === null ? [] : [{ id: namesakeSessionId, name: NAMESAKE_NAME }])];
+  const projectIds = [{ id: crypto.randomUUID(), name: SESSION_NAME }, ...(namesakeSessionId === undefined ? [] : [{ id: namesakeSessionId, name: NAMESAKE_NAME }])];
   fs.writeFileSync(configPath, JSON.stringify({
     port: localPort,
     remote: { port: remotePort },
-    projects: projectIds.map(({ id, name }) => ({ id, name, path: projectPath, agent: 'claude-code' })),
+    projects: projectIds.map(({ id, name }) => ({ id, name, path: projectPath, ...projectSettings })),
     repoRoots: [path.dirname(projectPath)],
     debugMode: true,
     autoResume: false,

@@ -221,7 +221,7 @@ export async function verifyMachineSession(options: MachineSessionOptions): Prom
   page.setDefaultTimeout(ACT_TIMEOUT_MS);
   page.on('websocket', (socket) => { if (KEYED_PATH.test(socket.url())) nodeSockets.push(socket); });
   await page.screenshot({ path: `${shotPrefix}--home-session.png` });
-  const machine = await startMachine(tempDirectory, path.join(tempDirectory, `node-${isPhone ? 'phone' : 'desktop'}`), sessionId);
+  const machine = await startMachine(tempDirectory, path.join(tempDirectory, `node-${isPhone ? 'phone' : 'desktop'}`), { namesakeSessionId: sessionId });
   try {
     await driveMachine({ ...options, machine, nodeSockets });
   } finally {

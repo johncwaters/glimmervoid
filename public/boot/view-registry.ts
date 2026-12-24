@@ -1,7 +1,6 @@
 import { describeFailure } from '../client-error-core.ts';
 import { reportToServerLog } from '../control-ws.ts';
 import { queryTag } from '../dom-helpers.ts';
-import { isEmbedded } from '../embed/embed-frame.ts';
 import { FEATURE_SURFACE_RULES } from '../feature-surfaces-core.ts';
 import { activateFocusView, deactivateFocusView, mountFocusView, reopenFocusBoard } from '../focus-view/focus-view.ts';
 import type { RailParts } from '../focus-view/FocusRail.tsx';
@@ -156,6 +155,5 @@ export function createDashboardViews(actions: ViewRegistryActions): DashboardVie
     { view: MORE_VIEW, label: 'More', iconPath: MORE_ICON_PATH, panelClass: 'more-view', placement: { desktop: 'key', phone: 'key' }, hasPanelChrome: false, module: { mount: actions.mountMoreScreen } },
   ];
 
-  const runnableDefinitions = definitions.filter(({ view }) => view !== 'boards' || !isEmbedded());
-  return runnableDefinitions.map((definition) => buildDashboardView(definition, actions.setViewAttention));
+  return definitions.map((definition) => buildDashboardView(definition, actions.setViewAttention));
 }

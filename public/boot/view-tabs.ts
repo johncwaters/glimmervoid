@@ -1,6 +1,5 @@
 import { sendControlMsg } from '../control-ws.ts';
 import { queryTag } from '../dom-helpers.ts';
-import { isEmbedded } from '../embed/embed-frame.ts';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { CassetteKeys } from '../cassette-keys/CassetteKeys.tsx';
@@ -43,7 +42,6 @@ function openView(view: string) {
 }
 
 function openBoardsSurface() {
-  if (isEmbedded()) return;
   if (showPhoneScreen('boards')) return;
   if (getActiveView() !== 'focus') activateView('focus');
   openRequestedBoardInFocus();

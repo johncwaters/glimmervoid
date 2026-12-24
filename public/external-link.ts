@@ -1,5 +1,4 @@
 import { LinkPreview } from '#shared/contracts/link-preview.ts';
-import { isEmbedded, isHomeListening, postToHome } from './embed/embed-frame.ts';
 import { isExternalHttpUrl, isNewTabActivation, shouldOpenLinksOnHost } from './external-link-core.ts';
 import { serverOfSession } from './control-ws.ts';
 import { getSelectedId } from './review/selection.ts';
@@ -79,10 +78,6 @@ export function fetchLinkPreview(url: string): Promise<LinkPreview> {
 }
 
 export function openExternalUrl(url: string): void {
-  if (isHomeListening() && isExternalHttpUrl(url)) {
-    postToHome({ type: 'gv-frame-open-link', url });
-    return;
-  }
   if (!opensLinksOnHost() || !isExternalHttpUrl(url) || serverOfOpenSession() !== HOME_SERVER) {
     openInThisBrowser(url);
     return;
@@ -92,24 +87,19 @@ export function openExternalUrl(url: string): void {
   });
 }
 
-function leavesThePage(anchor: HTMLAnchorElement): boolean {
-  if (anchor.target === '_blank') return true;
-  return isHomeListening() && !anchor.href.startsWith(serverUrl(''));
-}
-
 function redirectNewTabAnchor(event: MouseEvent): void {
   if (event.defaultPrevented) return;
-  if (!opensLinksOnHost() && !isHomeListening()) return;
+  if (!opensLinksOnHost()) return;
   const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null;
   if (!(anchor instanceof HTMLAnchorElement)) return;
-  if (!isNewTabActivation({ button: event.button, opensInNewTab: leavesThePage(anchor) })) return;
+  if (!isNewTabActivation({ button: event.button, opensInNewTab: anchor.target === '_blank' })) return;
   if (!isExternalHttpUrl(anchor.href)) return;
   event.preventDefault();
   openExternalUrl(anchor.href);
 }
 
 export function routeExternalAnchorsThroughHost(root: Document): void {
-  if (!opensLinksOnHost() && !isEmbedded()) return;
+  if (!opensLinksOnHost()) return;
   root.addEventListener('click', redirectNewTabAnchor, true);
   root.addEventListener('auxclick', redirectNewTabAnchor, true);
 }

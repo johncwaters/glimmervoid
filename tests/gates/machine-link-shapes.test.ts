@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { NODE_MESSAGE_TYPES, RECEIVER_BY_MESSAGE_TYPE } from '../../public/state/session-servers-core.ts';
+import { AgentModelCatalog } from '../../shared/contracts/agent-models.ts';
+import { NODE_MESSAGE_TYPES, TYPES_SENT_TO_NODE } from '../../public/state/session-servers-core.ts';
 import { ClientMessage, ServerMessage } from '../../shared/contracts/control-messages.ts';
 import { DataClientMessage, InputAckFrame, OutputBeatFrame, PtySizeFrame } from '../../shared/contracts/data-messages.ts';
 import { LinkPreview } from '../../shared/contracts/link-preview.ts';
-import { FromFrame, ToFrame } from '../../shared/contracts/machine-frame.ts';
 import { MACHINE_LINK_PROTOCOL_VERSION, MachineFeedFrame, MachineInfo, RemoteRefusal } from '../../shared/contracts/machines.ts';
 import { TransferReply, TransferRequest } from '../../shared/contracts/transfer-messages.ts';
 import { readTracked } from '../helpers/tracked-files.ts';
@@ -45,16 +45,14 @@ function messageDigests(prefix: string, contract: typeof ClientMessage | typeof 
 }
 
 function currentDigestByShape(): DigestByShape {
-  const receiverByType: Readonly<Record<string, string>> = RECEIVER_BY_MESSAGE_TYPE;
   return Object.fromEntries([
-    ...messageDigests('to-machine', ClientMessage, (type) => receiverByType[type] === 'session-server'),
+    ...messageDigests('to-machine', ClientMessage, (type) => TYPES_SENT_TO_NODE.includes(type)),
     ...messageDigests('from-machine', ServerMessage, (type) => NODE_MESSAGE_TYPES.includes(type)),
+    ['from-machine settings agentModels', digestOf(AgentModelCatalog)],
     ['link feed-frame', digestOf(MachineFeedFrame)],
     ['link info', digestOf(MachineInfo)],
     ['link refusal', digestOf(RemoteRefusal)],
     ['link-preview from-machine', digestOf(LinkPreview)],
-    ['frame to-machine', digestOf(ToFrame)],
-    ['frame from-machine', digestOf(FromFrame)],
     ['terminal to-machine', digestOf(DataClientMessage)],
     ['terminal from-machine', digestOf(z.union([PtySizeFrame, OutputBeatFrame, InputAckFrame]))],
     ['transfer to-machine', digestOf(TransferRequest)],

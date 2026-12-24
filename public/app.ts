@@ -3,8 +3,7 @@ import './tailwind.css';
 import { describeFailure } from './client-error-core.ts';
 import { superviseConnection } from './connection-supervisor.ts';
 import { connectControl, reportDashboardTelemetry, reportNoticeShown, reportToServerLog, sendControlMsg } from './control-ws.ts';
-import { isEmbedded } from './embed/embed-frame.ts';
-import { mountEmbedMode } from './embed/embed-mode.ts';
+import { isEmbedded, silenceEmbeddedPage } from './embed/embed-frame.ts';
 import { routeExternalAnchorsThroughHost } from './external-link.ts';
 import { applyFlyingAnimals } from './flying-animals.ts';
 import { trackVisibleViewport } from './visible-viewport.ts';
@@ -41,7 +40,7 @@ import { wireClientErrorReporting } from './boot/client-errors.ts';
 import { serviceWorkerUrl } from './server-url.ts';
 
 applyTheme(getThemeId());
-if (!isEmbedded()) onUnicornThemeEntered(() => {
+onUnicornThemeEntered(() => {
   void import('./alert-sound.ts').then(
     (alertSound) => alertSound.playNyanJingle(),
     (error: unknown) => reportToServerLog('alert-sound', `nyan jingle failed to load: ${describeFailure(error)}`),
@@ -51,7 +50,7 @@ applyFlyingAnimals(isFlyingAnimalsEnabled());
 
 initFormFactor();
 trackVisibleViewport();
-mountEmbedMode();
+silenceEmbeddedPage();
 routeExternalAnchorsThroughHost(document);
 
 mountConnectionScreen();
@@ -95,7 +94,6 @@ wireDashboardShortcuts();
 mountCameraLight();
 let hasRequestedGestureControl = false;
 function syncCameraGestures() {
-  if (isEmbedded()) return;
   if (!hasRequestedGestureControl && (!isCameraGesturesEnabled() || isPhoneLayout())) return;
   hasRequestedGestureControl = true;
   void import('./gestures/gesture-control.ts').then(

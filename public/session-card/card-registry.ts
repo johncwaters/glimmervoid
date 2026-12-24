@@ -75,8 +75,12 @@ export interface SessionUi {
 export const sessionUIs = new Map<string, SessionUi>();
 export const attentionTally = createAttentionTally();
 
+export function sessionCardsOf(server: ServerKey): [string, SessionUi][] {
+  return [...sessionUIs].filter(([, ui]) => ui.server === server);
+}
+
 export function homeSessionCards(): [string, SessionUi][] {
-  return [...sessionUIs].filter(([, ui]) => ui.server === HOME_SERVER);
+  return sessionCardsOf(HOME_SERVER);
 }
 
 const sessionCardsChangedListeners = new Set<() => void>();

@@ -59,7 +59,7 @@ const FIRST_PRINTABLE_CODE = 0x20;
 const PARTIAL_OR_BODILESS_STATUSES: ReadonlySet<number> = new Set([204, 206, 304]);
 const REWRITTEN_CONTENT_TYPE = /^(?:text\/[^;\s]+|image\/svg\+xml|application\/(?:(?:x-)?javascript|json|manifest\+json|xhtml\+xml))\s*(?:;|$)/i;
 const SUBRESOURCE_MODES: ReadonlySet<string> = new Set(['cors', 'no-cors', 'same-origin']);
-const SUBRESOURCE_DESTS: ReadonlySet<string> = new Set(['audio', 'audioworklet', 'empty', 'font', 'image', 'json', 'manifest', 'script', 'style', 'track', 'video']);
+const SUBRESOURCE_DESTS: ReadonlySet<string> = new Set(['audio', 'empty', 'image', 'track', 'video']);
 const REFUSED: MachineProxyDecision = { action: 'refuse' };
 
 const OPAQUE_ORIGIN = 'null';
@@ -159,7 +159,7 @@ function decideDashboardRequest(secret: Buffer, request: MachineRequest, viewed:
   const plan: MachineForwardPlan = { ...viewed, upstreamPath, search, nestedScope: null, mustRedirectToFrame: false };
   if (request.isUpgrade) return { action: 'forward', plan };
   if (request.fetchMode === undefined || request.fetchDest === undefined) return REFUSED;
-  if (upstreamPath === '/' || isSubresourceRequest(request.fetchMode, request.fetchDest)) return { action: 'forward', plan };
+  if (isSubresourceRequest(request.fetchMode, request.fetchDest)) return { action: 'forward', plan };
   if (upstreamPath.startsWith(`${FRAME_OPEN_ROUTE}/`)) return { action: 'forward', plan: { ...plan, mustRedirectToFrame: true } };
   const nestedPagePath = nestedPagePathOf(secret, viewed, upstreamPath);
   return nestedPagePath === null ? REFUSED : { action: 'redirect', location: `${nestedPagePath}${search}` };

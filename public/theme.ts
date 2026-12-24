@@ -101,12 +101,10 @@ let unicornThemeEnteredListener: (() => void) | null = null;
 let _currentThemeId: string | null = null;
 let requestedThemeId: string | null = null;
 let packThemesById: Record<string, ThemeDefinition> = {};
-let homeTheme: { id: string; definition: ThemeDefinition } | null = null;
 
 const themeShownListeners = new Set<() => void>();
 
 function themeById(themeId: string): ThemeDefinition | undefined {
-  if (homeTheme?.id === themeId) return homeTheme.definition;
   return Object.hasOwn(THEMES, themeId) ? THEMES[themeId] : packThemesById[themeId];
 }
 
@@ -123,11 +121,6 @@ export function applyTheme(themeId: string) {
   requestedThemeId = themeId;
   if (!themeById(themeId)) return;
   showTheme(themeId);
-}
-
-export function applyHomeTheme(themeId: string, palette: ThemePalette) {
-  homeTheme = { id: themeId, definition: defineTheme(palette) };
-  applyTheme(themeId);
 }
 
 function showTheme(themeId: string) {

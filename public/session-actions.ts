@@ -1,4 +1,3 @@
-import { isShowingOneSession } from './embed/embed-frame.ts';
 import { clearHeaderError, reportHeaderError } from './action-status.ts';
 import { serverOfSession } from './control-ws.ts';
 import { HOME_SERVER } from './server-url.ts';
@@ -6,7 +5,7 @@ import type { ServerKey } from './server-url.ts';
 import type { SessionRow } from './attention-core.ts';
 import { buildSessionRows } from './attention-core.ts';
 import type { SessionOpenStatePolicy } from './session-actions-core.ts';
-import { addSessionAgainFailureText, decideSessionOpenAction, pickRestorableSessionId } from './session-actions-core.ts';
+import { decideSessionOpenAction, pickRestorableSessionId } from './session-actions-core.ts';
 import { runSessionAction } from './session-card/card-actions.ts';
 import { removeActionLabel } from './session-card/agent-core.ts';
 import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
@@ -22,7 +21,6 @@ import startSessionAction from './state/actions/start-session.ts';
 import { hasSessionInCollection } from './state/collections/sessions.ts';
 import { markStatusDirty } from './status-paint.ts';
 import { getLastFocusedSessionId, setLastFocusedSessionId } from './ui-prefs.ts';
-import { unknownOutcomeText } from './updates-view-core.ts';
 
 const SESSION_OPEN_ACTIONS = { 'start-session': startSessionAction, 'dismiss': dismissAction } as const;
 
@@ -84,8 +82,8 @@ function openWithDialogs(openDialog: (dialogs: DialogsModule) => void) {
   });
 }
 
-export function openAddSessionDialog(options: { machineId?: string; isMachineListOpen?: boolean } = {}) {
-  openWithDialogs((dialogs) => dialogs.createAddSessionDialog(options));
+export function openAddSessionDialog() {
+  openWithDialogs((dialogs) => dialogs.createAddSessionDialog());
 }
 
 let revealSessionInView: (id: string) => void = selectSession;
@@ -105,18 +103,14 @@ export function revealAddedSession(sessionId: string | null | undefined) {
   if (sessionId) revealSessionInView(sessionId);
 }
 
-async function requestQuickAdd(path: string, label: string | null | undefined, onRefused?: (reasonText: string) => void) {
-  const result = await addSessionAction({ name: suggestSessionName(label), path, failureWords: 'quick-add' });
-  if (!result.ok) {
-    onRefused?.(unknownOutcomeText(result) ?? addSessionAgainFailureText(result.error.message, result.refusedReply));
-    return;
-  }
-  if (result.reply.type === 'add-session-result' && result.reply.ok) revealAddedSession(result.reply.sessionId);
+async function requestQuickAdd(path: string, label: string | null | undefined, server?: ServerKey) {
+  const result = await addSessionAction({ name: suggestSessionName(label, server), path, server, failureWords: 'quick-add' });
+  if (result.ok && result.reply.type === 'add-session-result' && result.reply.ok) revealAddedSession(result.reply.sessionId);
 }
 
-export function quickAddSession(path: string | null | undefined, label: string | null | undefined, { onRefused }: { onRefused?: (reasonText: string) => void } = {}) {
+export function quickAddSession(path: string | null | undefined, label: string | null | undefined, server?: ServerKey) {
   if (!path) return;
-  void requestQuickAdd(path, label, onRefused);
+  void requestQuickAdd(path, label, server);
 }
 
 async function requestQuickSession(sourceId: string) {
@@ -246,11 +240,7 @@ async function requestUndoableSessionRemoval(ui: SessionUi, id: string) {
 
 export function requestSessionRemoval(id: string) {
   const ui = sessionUIs.get(id);
-  if (!ui || pendingCloseById.has(id)) return;
-  if (armedRemovalById.has(id)) {
-    if (isShowingOneSession()) revealArmedSessionRow(id);
-    return;
-  }
+  if (!ui || pendingCloseById.has(id) || armedRemovalById.has(id)) return;
   void requestUndoableSessionRemoval(ui, id);
 }
 

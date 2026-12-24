@@ -1,14 +1,13 @@
-import type { LinkedMachine } from '#shared/contracts/machines.ts';
-import { remoteNoticeOf } from '../machines/machine-frame-core.ts';
-import type { FramePhase } from '../machines/machine-frame-core.ts';
+import type { LinkedMachine, LinkedMachineState } from '#shared/contracts/machines.ts';
 import { reasonTextOf, stateNoteOf } from '../machines/machines-core.ts';
+import { HOME_SERVER } from '../server-key-core.ts';
+import type { ServerKey } from '../server-key-core.ts';
 import type { ActionStatusTone } from '../ui/ActionStatusLine.tsx';
 import type { addSessionDisplayOf } from './add-session-picker-core.ts';
 
 export interface MachineChoiceState {
   machines: readonly LinkedMachine[];
   pickedMachineId: string | null;
-  pickedPhase: FramePhase;
   isListOpen: boolean;
 }
 
@@ -26,12 +25,20 @@ export type MachineSlotPanelView =
 export interface MachineSlotView {
   wordText: string | null;
   panel: MachineSlotPanelView | null;
-  isHomePicked: boolean;
+  server: ServerKey;
+  isReady: boolean;
 }
 
 type AddSessionDisplay = ReturnType<typeof addSessionDisplayOf>;
 
 const CONNECTING_TEXT = 'Its projects show here once it is connected.';
+const AWAY_TEXT_BY_STATE: Readonly<Record<Exclude<LinkedMachineState, 'connected'>, string>> = {
+  waking: 'is waking',
+  asleep: 'is asleep',
+  reconnecting: 'is reconnecting',
+  unreachable: 'is unreachable',
+  'needs-update': 'needs an update',
+};
 const HOME_WORD = 'this machine';
 const HOME_OPTION: MachineSlotOption = { key: 'home', machineId: null, label: 'This machine', noteText: null };
 const NOTHING_EXPANDED = { agent: 'false', account: 'false', model: 'false', project: 'false' } as const;
@@ -40,42 +47,41 @@ function optionOf(machine: LinkedMachine): MachineSlotOption {
   return { key: `machine:${machine.id}`, machineId: machine.id, label: machine.name, noteText: stateNoteOf(machine) };
 }
 
-export function pickedMachineOf({ machines, pickedMachineId }: MachineChoiceState): LinkedMachine | null {
-  return machines.find(({ id }) => id === pickedMachineId) ?? null;
-}
-
-function awayPanelOf(machine: LinkedMachine, phase: FramePhase): MachineSlotPanelView | null {
-  const notice = remoteNoticeOf(machine, phase);
-  if (notice === null) return null;
-  const isOnItsWay = machine.state === 'reconnecting' || machine.state === 'waking' || (machine.state === 'connected' && phase.kind === 'opening');
-  const failedText = machine.state === 'connected' && phase.kind === 'failed' ? phase.reasonText : null;
-  return { kind: 'away', tone: isOnItsWay ? 'busy' : 'error', stateText: notice.title, reasonText: failedText ?? reasonTextOf(machine) ?? CONNECTING_TEXT };
+function awayPanelOf(machine: LinkedMachine): MachineSlotPanelView | null {
+  if (machine.state === 'connected') return null;
+  const isOnItsWay = machine.state === 'reconnecting' || machine.state === 'waking';
+  return { kind: 'away', tone: isOnItsWay ? 'busy' : 'error', stateText: `${machine.name} ${AWAY_TEXT_BY_STATE[machine.state]}`, reasonText: reasonTextOf(machine) ?? CONNECTING_TEXT };
 }
 
 export function machineSlotViewOf(state: MachineChoiceState): MachineSlotView {
-  if (state.machines.length === 0) return { wordText: null, panel: null, isHomePicked: true };
-  const pickedMachine = pickedMachineOf(state);
+  if (state.machines.length === 0) return { wordText: null, panel: null, server: HOME_SERVER, isReady: true };
+  const pickedMachine = state.machines.find(({ id }) => id === state.pickedMachineId) ?? null;
   const options = [HOME_OPTION, ...state.machines.map(optionOf)];
   const listPanel: MachineSlotPanelView = { kind: 'list', options, pickedKey: pickedMachine ? optionOf(pickedMachine).key : HOME_OPTION.key };
-  const awayPanel = pickedMachine ? awayPanelOf(pickedMachine, state.pickedPhase) : null;
-  return { wordText: pickedMachine?.name ?? HOME_WORD, panel: state.isListOpen ? listPanel : awayPanel, isHomePicked: pickedMachine === null };
+  const awayPanel = pickedMachine ? awayPanelOf(pickedMachine) : null;
+  return {
+    wordText: pickedMachine?.name ?? HOME_WORD,
+    panel: state.isListOpen ? listPanel : awayPanel,
+    server: pickedMachine?.id ?? HOME_SERVER,
+    isReady: awayPanel === null,
+  };
 }
 
-export function displayBesideMachine(display: AddSessionDisplay, { panel, isHomePicked }: MachineSlotView): AddSessionDisplay {
-  if (panel === null && isHomePicked) return display;
+export function displayBesideMachine(display: AddSessionDisplay, { panel, isReady }: MachineSlotView): AddSessionDisplay {
+  if (panel === null) return display;
   return {
     ...display,
-    agentWordDisabled: display.agentWordDisabled || !isHomePicked,
-    accountWordDisabled: display.accountWordDisabled || !isHomePicked,
-    modelWordDisabled: display.modelWordDisabled || !isHomePicked,
-    repoWordDisabled: display.repoWordDisabled || !isHomePicked,
+    agentWordDisabled: display.agentWordDisabled || !isReady,
+    accountWordDisabled: display.accountWordDisabled || !isReady,
+    modelWordDisabled: display.modelWordDisabled || !isReady,
+    repoWordDisabled: display.repoWordDisabled || !isReady,
     expandedBySlot: NOTHING_EXPANDED,
     pickHidden: true,
     workspaceHidden: true,
     folderHidden: true,
-    confirmDisabled: display.confirmDisabled || !isHomePicked,
-    signInHintHidden: display.signInHintHidden || !isHomePicked,
-    unprotectedHintHidden: display.unprotectedHintHidden || !isHomePicked,
+    confirmDisabled: display.confirmDisabled || !isReady,
+    signInHintHidden: display.signInHintHidden || !isReady,
+    unprotectedHintHidden: display.unprotectedHintHidden || !isReady,
   };
 }
 
