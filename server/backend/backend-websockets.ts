@@ -76,6 +76,7 @@ interface BackendWebSockets {
   viewerControlClientCount(): number;
   isViewerConnected(): boolean;
   closeSessionDataClients(sessionId: string): void;
+  closeUntrustedSockets(isDeviceTrusted: (deviceId: string) => boolean): void;
   attachDataConnection(): void;
   handleUpgrade(request: IncomingMessage, socket: UpgradeSocket, head: Buffer): void;
   dashboardOrigin(): string | null;
@@ -138,6 +139,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
   const controlWss = new WebSocketServer({ noServer: true, maxPayload: CONTROL_FRAME_MAX_BYTES, perMessageDeflate: true });
   const dataWss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024, perMessageDeflate: true });
   const transferWss = new WebSocketServer({ noServer: true, maxPayload: TRANSFER_FRAME_MAX_BYTES, perMessageDeflate: false });
+  const webSocketServerByRoute = { control: controlWss, data: dataWss, transfer: transferWss };
   const controlConnectionHandlers: ControlConnectionHandler[] = [(socket) => {
     recordOutcome('controlWsOpened');
     const openedAtMs = clock.nowMs();
@@ -489,31 +491,27 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
       socket.destroy();
       return;
     }
+    const deviceId = trust === 'remote' ? remoteAuth.authenticate?.(request).device?.id ?? null : null;
     if (route === 'machine-feed') {
-      acceptMachineFeed(request, socket, head, remoteAuth.authenticate?.(request).device?.id ?? '');
+      acceptMachineFeed(request, socket, head, deviceId ?? '');
       return;
     }
-    if (route === 'control') {
-      if (trust === 'local') dashboardOrigin = webOriginOf(request.headers.origin) ?? dashboardOrigin;
-      controlWss.handleUpgrade(request, socket, head, (webSocket) => {
-        (webSocket as ControlSocket).glimmervoidTrust = trust;
-        if (trust === 'remote') (webSocket as ControlSocket).glimmervoidDeviceId = remoteAuth.authenticate?.(request).device?.id ?? null;
-        controlWss.emit('connection', webSocket, request);
-      });
-      return;
-    }
-    if (route === 'transfer') {
-      transferWss.handleUpgrade(request, socket, head, (webSocket) => {
-        transferWss.emit('connection', webSocket, request);
-      });
-      return;
-    }
-    if (isSameMachineViewer({ trust, peerAddress: socket.remoteAddress, hostHeader: request.headers.host })) {
-      delete request.headers['sec-websocket-extensions'];
-    }
-    dataWss.handleUpgrade(request, socket, head, (webSocket) => {
-      dataWss.emit('connection', webSocket, request);
+    if (route === 'control' && trust === 'local') dashboardOrigin = webOriginOf(request.headers.origin) ?? dashboardOrigin;
+    if (route === 'data' && isSameMachineViewer({ trust, peerAddress: socket.remoteAddress, hostHeader: request.headers.host })) delete request.headers['sec-websocket-extensions'];
+    const webSocketServer = webSocketServerByRoute[route];
+    webSocketServer.handleUpgrade(request, socket, head, (webSocket: ControlSocket) => {
+      webSocket.glimmervoidTrust = trust;
+      webSocket.glimmervoidDeviceId = deviceId;
+      webSocketServer.emit('connection', webSocket, request);
     });
+  }
+
+  function closeUntrustedSockets(isDeviceTrusted: (deviceId: string) => boolean): void {
+    for (const socket of Object.values(webSocketServerByRoute).flatMap(({ clients }): ControlSocket[] => [...clients])) {
+      if (socket.glimmervoidTrust === 'local' || (socket.glimmervoidDeviceId && isDeviceTrusted(socket.glimmervoidDeviceId))) continue;
+      socketsClosedByServer.add(socket);
+      socket.terminate();
+    }
   }
 
   return {
@@ -532,6 +530,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
     viewerControlClientCount,
     isViewerConnected,
     closeSessionDataClients,
+    closeUntrustedSockets,
     attachDataConnection,
     handleUpgrade,
     dashboardOrigin: () => dashboardOrigin,

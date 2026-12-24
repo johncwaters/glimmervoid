@@ -87,7 +87,8 @@ function runList(store: PairingsStore, seenStore: SeenStore): number {
 function runRevoke(store: PairingsStore, id: string): number {
   const outcome = store.revokeDevice(id);
   if (outcome.ok) {
-    console.log(`Revoked ${id}. A running Glimmervoid applies this within ${REVOCATION_PROPAGATION_SECONDS} seconds, no restart needed.`);
+    console.log(`Revoked ${id} and cancelled every pairing link not yet used. A running Glimmervoid applies this within ${REVOCATION_PROPAGATION_SECONDS} seconds, no restart needed.`);
+    console.log('A paired device can pair others. If someone else may have used that device, run "glimmervoid pair --list" and revoke any device you do not recognize.');
     return 0;
   }
   if (outcome.reason === 'unknown') {

@@ -126,6 +126,14 @@ function fileToWrite(asRead: PairingsFileAsRead, doc: PairingsDocument): Pairing
   };
 }
 
+function revokeInDocument(doc: PairingsDocument, deviceId: string, revokedAt: number): boolean {
+  const device = doc.devices.find((pairedDevice) => pairedDevice.id === deviceId);
+  if (!device) return false;
+  device.revokedAt = revokedAt;
+  doc.pending = [];
+  return true;
+}
+
 function pairingsSignature(doc: unknown): string {
   return JSON.stringify((readPairingsFile(doc) ?? emptyFileAsRead()).doc);
 }
@@ -274,11 +282,8 @@ function createPairingsStore({
   function revokeDevice(id: string): { ok: boolean; reason: string | null } {
     let found = false;
     const written = save((doc) => {
-      const device = doc.devices.find((d) => d.id === id);
-      if (!device) return false;
-      found = true;
-      device.revokedAt = now();
-      return true;
+      found = revokeInDocument(doc, id, now());
+      return found;
     });
     if (!written) return { ok: false, reason: 'write-failed' };
     if (!found) return { ok: false, reason: 'unknown' };

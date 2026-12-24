@@ -13,6 +13,7 @@ import { pairUrlOf } from './core/remote-config.ts';
 import type { RemoteConfig } from './core/remote-config.ts';
 import { PAIR_PATH_PREFIX, classifyRequestOrigin, decideOwnerAccess, decideRequestAccess, isPageNavigation, normalizePathname } from './core/request-trust.ts';
 import type { RequestTrust } from './core/request-trust.ts';
+import { createOpenDeviceRequests } from './open-device-requests.ts';
 import type { PairedDevice, PairingsStore, SeenStore } from './pairings-store.ts';
 import type { TailscaleServeWatch } from './tailscale-serve.ts';
 import { REMOTE_REFUSAL_HEADER } from '../shared/contracts/machines.ts';
@@ -51,6 +52,7 @@ interface RemoteAuth {
   mountPairRoutes(app: Express): void;
   authenticate(req: IncomingMessage): AuthOutcome;
   isDeviceTrusted(deviceId: string): boolean;
+  closeUntrustedRequests(): void;
   isOwner(req: IncomingMessage): boolean;
   mintPhonePairingLink(): PhonePairingOutcome;
   trustOf(req: IncomingMessage): RequestTrust;
@@ -110,17 +112,14 @@ function createRemoteAuth({
   const ownerLogin = remote.ownerLogin;
   log(describeOwnerCheck(ownerLogin));
   let isStopped = false;
+  const openDeviceRequests = createOpenDeviceRequests();
   const stopWatch = pairingsStore.watch(() => {
     log('[remote] pairings.json changed - device list reloaded');
     onPairingsChanged();
   });
 
   function authenticate(req: IncomingMessage): AuthOutcome {
-    return authenticateCookieHeader(req.headers?.cookie);
-  }
-
-  function authenticateCookieHeader(cookieHeader: string | undefined): AuthOutcome {
-    const parsed = readDeviceCookie(cookieHeader, COOKIE_NAME);
+    const parsed = readDeviceCookie(req.headers?.cookie, COOKIE_NAME);
     if (!parsed) return { ok: false, reason: 'no-cookie', device: null };
     const device = pairingsStore.findDevice(parsed.id);
     if (!device) return { ok: false, reason: 'no-device', device: null };
@@ -161,16 +160,17 @@ function createRemoteAuth({
     const trust = trustOf(req);
 
     const ownerOk = trust === 'remote' ? isOwner(req) : false;
-    const authenticated = trust === 'remote' && ownerOk ? authenticate(req).ok : false;
+    const device = trust === 'remote' && ownerOk ? authenticate(req).device : null;
 
     const decision = decideRequestAccess({
       trust,
       pathname: normalizePathname(req.url).pathname,
-      authenticated,
+      authenticated: device !== null,
       ownerOk,
       canAutoPair: ownerLogin !== '' && isPageNavigation(req.method, req.headers.accept) && tailscaleServeWatch?.isTrusted() === true,
     });
     if (decision.allow) {
+      if (device !== null) openDeviceRequests.track(req.socket, res, device.id);
       next();
       return;
     }
@@ -234,7 +234,7 @@ function createRemoteAuth({
     return seenStore?.pending ?? null;
   }
 
-  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, isOwner, mintPhonePairingLink, trustOf, stop };
+  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, closeUntrustedRequests: () => openDeviceRequests.closeUntrusted(isDeviceTrusted), isOwner, mintPhonePairingLink, trustOf, stop };
 }
 
 export { createRemoteAuth, sendRefusal };

@@ -1,25 +1,35 @@
 import './helpers/isolate-home.ts';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import WebSocket from 'ws';
 
 import { createBackend } from '../server/backend/backend.ts';
 import { createPairingsStore } from '../server/pairings-store.ts';
+import { TRANSFER_PATH } from '../shared/contracts/transfer-messages.ts';
+import { openDataRecordingSocket, openSocket, withToken } from './helpers/dashboard-ws.ts';
 import { boundPort, closeServer, listenOnLoopback, reserveFreePort } from './helpers/http-server.ts';
 import type { Backend } from './helpers/lanes.ts';
 import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
+import { LINK_DEADLINE_MS, pairPhone } from './helpers/machine-frames.ts';
+import { createMachine, editConfig, environmentRestorer, mintPairingLink, pairingsOf, remoteUrl, runMachine, startDesktopProcess, stopDesktopProcess, storedCredentials } from './helpers/machine-pair.ts';
+import type { Machine } from './helpers/machine-pair.ts';
+import { waitFor } from './helpers/wait-for.ts';
 import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
+
+const SHELL_PROJECT_ID = 'home-shell';
+const REVOKE_DEADLINE_MS = 10_000;
 
 interface RemoteOnContext {
   tmpDir: string;
-  prevEnv: string | undefined;
+  restoreEnvironment: () => void;
   localServer: Server;
   remoteServer: Server;
   backend: Backend;
@@ -98,11 +108,12 @@ test.before(async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-remote-on-'));
   const cfgPath = path.join(tmpDir, 'config.json');
   fs.writeFileSync(cfgPath, JSON.stringify({
-    projects: [], teams: [], repoRoots: [],
+    projects: [{ id: SHELL_PROJECT_ID, name: 'shell', path: tmpDir, agent: 'shell' }], teams: [], repoRoots: [],
     remote: { port: remotePort, publicHost: 'glimmervoid.test', allowedOrigins: ['https://glimmervoid.test', 'https://*.box.test'] },
   }, null, 2), 'utf8');
-  const prevEnv = process.env.GLIMMERVOID_CONFIG;
+  const restoreEnvironment = environmentRestorer('GLIMMERVOID_CONFIG', 'HOME');
   process.env.GLIMMERVOID_CONFIG = cfgPath;
+  process.env.HOME = tmpDir;
 
   const localServer = http.createServer();
   const remoteServer = http.createServer();
@@ -117,19 +128,18 @@ test.before(async () => {
   backend.remote.attach(remoteServer);
   await listenOnLoopback(remoteServer, remotePort);
 
-  booted.context = { tmpDir, prevEnv, localServer, remoteServer, backend, localPort, remotePort, remoteListeningWhenRestartRan };
+  booted.context = { tmpDir, restoreEnvironment, localServer, remoteServer, backend, localPort, remotePort, remoteListeningWhenRestartRan };
 });
 
 test.after(async () => {
   if (!booted.context) return;
-  const { backend, localServer, remoteServer, prevEnv, tmpDir } = booted.context;
+  const { backend, localServer, remoteServer, restoreEnvironment, tmpDir } = booted.context;
   await settleBackendShutdown(backend);
   for (const server of [localServer, remoteServer]) {
     server.closeAllConnections();
     await closeServer(server);
   }
-  if (prevEnv == null) delete process.env.GLIMMERVOID_CONFIG;
-  if (prevEnv != null) process.env.GLIMMERVOID_CONFIG = prevEnv;
+  restoreEnvironment();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
@@ -287,6 +297,124 @@ test('a board page frame opens only with the pairing cookie, then loads its file
   assert.equal((await fetch(`http://127.0.0.1:${remotePort}/frames/whiteboards/pages/${ingested.media.asset}/shot.png`)).status, 404);
   const otherScopePath = keyedShotPath.replace(ingested.media.asset, 'f'.repeat(64));
   assert.equal((await fetch(`http://127.0.0.1:${remotePort}${otherScopePath}`)).status, 404, 'a key opens only the frame it was minted for');
+});
+
+async function holdSockets(testContext: TestContext, port: number, sessionId: string, cookie: string | null) {
+  const headers: Record<string, string> = cookie === null ? {} : { cookie };
+  const origin = `http://127.0.0.1:${port}`;
+  const { token } = await (await fetch(`${origin}/control-token`, { headers })).json();
+  const client = { origin, token, url: (route: string) => `ws://127.0.0.1:${port}${withToken(route, token)}`, options: { origin, headers } };
+  const [control, terminal, transfer] = await Promise.all([openSocket(client, '/control'), openDataRecordingSocket(client, `/terminals/${sessionId}`), openSocket(client, TRANSFER_PATH)]);
+  const sockets = [control, terminal.ws, transfer];
+  for (const socket of sockets) testContext.after(() => socket.terminate());
+  const isEvery = (readyState: number) => sockets.every((socket) => socket.readyState === readyState);
+  return {
+    control,
+    terminalText: () => terminal.frames.map(({ text }) => text).join(''),
+    areAllOpen: () => isEvery(WebSocket.OPEN),
+    areAllClosed: () => isEvery(WebSocket.CLOSED),
+    openRoutes: () => ['control', 'terminal', 'transfer'].filter((_route, index) => sockets[index].readyState === WebSocket.OPEN),
+    async typeSum(sum: string, expected: string): Promise<void> {
+      await waitFor(async () => {
+        terminal.ws.send(JSON.stringify({ type: 'input', data: `\u0015echo sum-$((${sum}))\r` }));
+        await delay(200);
+        return terminal.frames.some(({ text }) => text.includes(`sum-${expected}`));
+      }, 'the shell of the session answers', LINK_DEADLINE_MS);
+    },
+  };
+}
+
+function beginUpload(testContext: TestContext, { port, sessionId, cookie, fileName, agent }: { port: number; sessionId: string; cookie: string | null; fileName: string; agent?: http.Agent }) {
+  const upload = http.request({
+    host: '127.0.0.1', port, path: `/upload/${sessionId}`, method: 'POST', agent,
+    headers: { 'x-glimmervoid-upload-name': fileName, 'content-length': 2, ...(cookie === null ? {} : { cookie }) },
+  });
+  testContext.after(() => upload.destroy());
+  const ending = new Promise<string>((resolve) => {
+    upload.once('response', (answer) => { answer.resume(); resolve(`answered ${answer.statusCode}`); });
+    upload.once('error', () => resolve('cut off'));
+  });
+  upload.write('a');
+  return { upload, finish: () => { upload.end('b'); return ending; } };
+}
+
+async function beginUploadOnConnectionOf(testContext: TestContext, earlierCookie: string, options: Parameters<typeof beginUpload>[1]) {
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+  testContext.after(() => agent.destroy());
+  await new Promise<void>((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port: options.port, path: '/control-token', agent, headers: { cookie: earlierCookie } }, (answer) => { answer.resume().once('end', resolve); }).once('error', reject);
+  });
+  const begun = beginUpload(testContext, { ...options, agent });
+  await waitFor(() => begun.upload.reusedSocket, 'the upload took over the connection an earlier request left open', LINK_DEADLINE_MS);
+  return begun;
+}
+
+async function startShellSession(testContext: TestContext, localPort: number, sessionId: string): Promise<void> {
+  const beforeStart = await holdSockets(testContext, localPort, sessionId, null);
+  beforeStart.control.send(JSON.stringify({ type: 'start-session', id: sessionId }));
+  await waitFor(() => !beforeStart.openRoutes().includes('terminal'), 'the starting session made its terminals attach again', LINK_DEADLINE_MS);
+}
+
+async function revokeClosesOnlyItsOwnSockets(testContext: TestContext, { machine, sessionId, revokedCookie, otherCookie }: { machine: Pick<Machine, 'folder' | 'localPort' | 'remotePort'>; sessionId: string; revokedCookie: string; otherCookie: string }) {
+  await startShellSession(testContext, machine.localPort, sessionId);
+  const revoked = await holdSockets(testContext, machine.remotePort, sessionId, revokedCookie);
+  const other = await holdSockets(testContext, machine.remotePort, sessionId, otherCookie);
+  const local = await holdSockets(testContext, machine.localPort, sessionId, null);
+  await local.typeSum('40+1', '41');
+  const uploadsDirectory = path.join(machine.folder, 'uploads', sessionId);
+  const storedExtensions = () => fs.readdirSync(uploadsDirectory).map((name) => path.extname(name)).sort();
+  const revokedUpload = beginUpload(testContext, { port: machine.remotePort, sessionId, cookie: revokedCookie, fileName: 'a.revoked' });
+  const otherUpload = await beginUploadOnConnectionOf(testContext, revokedCookie, { port: machine.remotePort, sessionId, cookie: otherCookie, fileName: 'a.other' });
+  const localUpload = beginUpload(testContext, { port: machine.localPort, sessionId, cookie: null, fileName: 'a.local' });
+  await waitFor(() => fs.existsSync(uploadsDirectory) && storedExtensions().length === 3, 'all three uploads began', LINK_DEADLINE_MS);
+  const deviceId = revokedCookie.split('=')[1].split('.')[0];
+  const pairings = createPairingsStore({ filePath: path.join(machine.folder, 'pairings.json') });
+  const linkMadeBeforeRevoke = pairings.mintPending({ name: 'made before the revoke' });
+  assert.ok(linkMadeBeforeRevoke, 'the store minted a pending pairing');
+  assert.deepEqual(pairings.revokeDevice(deviceId), { ok: true, reason: null });
+  const lateRedeem = await fetch(`http://127.0.0.1:${machine.remotePort}/pair/${linkMadeBeforeRevoke.token}`, { redirect: 'manual' });
+  assert.equal(lateRedeem.status, 403, 'a pairing link made before the revoke pairs no device after it');
+  await waitFor(revoked.areAllClosed, 'the revoked device lost every socket', REVOKE_DEADLINE_MS).catch(() => assert.fail(`the revoked device still holds: ${revoked.openRoutes().join(', ')}`));
+  assert.ok(other.areAllOpen() && local.areAllOpen(), 'another device and the local listener keep their sockets');
+  assert.equal(await revokedUpload.finish(), 'cut off', 'an upload begun before the revoke does not finish after it');
+  assert.deepEqual([await otherUpload.finish(), await localUpload.finish()], ['answered 200', 'answered 200']);
+  await waitFor(() => local.terminalText().includes('.other') && local.terminalText().includes('.local'), 'the finished uploads are typed into the terminal', LINK_DEADLINE_MS);
+  assert.deepEqual(storedExtensions(), ['.local', '.other'], 'the cut upload leaves no file');
+  assert.equal(local.terminalText().includes('.revoked'), false, 'the cut upload types nothing');
+  await local.typeSum('40+2', '42');
+  const { body } = await rawUpgrade(machine.remotePort, '/control', [`Cookie: ${revokedCookie}`, `Origin: http://127.0.0.1:${machine.remotePort}`]);
+  assert.match(body, /^HTTP\/1\.1 401/, 'the revoked device cannot reconnect');
+  return { other, local };
+}
+
+test('revoking a device closes its control, terminal and transfer sockets only, and an unreadable pairings file closes those of every device', async (testContext) => {
+  const { backend, localPort, remotePort } = ctx();
+  const pairingsPath = glimmervoidStatePath('pairings.json');
+  const machine = { folder: path.dirname(pairingsPath), localPort, remotePort };
+  const { other, local } = await revokeClosesOnlyItsOwnSockets(testContext, { machine, sessionId: SHELL_PROJECT_ID, revokedCookie: await pairDevice(), otherCookie: await pairDevice() });
+  const pairedAgain = await holdSockets(testContext, remotePort, SHELL_PROJECT_ID, await pairDevice());
+
+  const readablePairings = fs.readFileSync(pairingsPath);
+  testContext.after(() => fs.writeFileSync(pairingsPath, readablePairings));
+  fs.writeFileSync(pairingsPath, '{');
+  await waitFor(() => other.areAllClosed() && pairedAgain.areAllClosed(), 'no device is trusted while the pairings cannot be read', REVOKE_DEADLINE_MS);
+  assert.ok(local.areAllOpen());
+  assert.equal(backend.getSession(SHELL_PROJECT_ID)?.hasLivePty, true);
+});
+
+test('revoking the pairing of a home on its linked machine closes the sockets that pairing holds there, and the session there keeps running', async (testContext) => {
+  const { tmpDir, localPort, remotePort } = ctx();
+  const home = { folder: path.dirname(glimmervoidStatePath('pairings.json')), configPath: path.join(tmpDir, 'config.json'), localPort, remotePort, relayPort: 0 };
+  const node = await createMachine(fs.mkdtempSync(path.join(tmpDir, 'node-')), 'node', ['shell']);
+  editConfig(node, (config) => { Object.assign(config.projects[0], { agent: 'shell' }); });
+  const nodeProcess = await startDesktopProcess(node);
+  testContext.after(() => stopDesktopProcess(nodeProcess));
+  const added = await runMachine(testContext, home, 'add', 'node', remoteUrl(node), mintPairingLink(node));
+  assert.equal(added.exitCode, 0, added.output);
+  testContext.after(() => runMachine(testContext, home, 'remove', 'node'));
+  const phone = await pairPhone(remoteUrl(node), pairingsOf(node).mintPending({ name: 'phone' })?.token ?? '');
+  const homeCookie = `glimmervoid_device=${storedCredentials(home).node.deviceCookie}`;
+  await revokeClosesOnlyItsOwnSockets(testContext, { machine: node, sessionId: 'node-shell', revokedCookie: homeCookie, otherCookie: phone.cookie });
 });
 
 test('a Restart frees the remote listener port before the replacement server starts', async () => {

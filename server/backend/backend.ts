@@ -177,7 +177,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     localPort: port,
     remoteConfig: config.remote,
     env: process.env,
-    onPairingsChanged: () => { broadcastSettings?.(); machines.closeUntrusted(); },
+    onPairingsChanged: () => { broadcastSettings?.(); machines.closeUntrusted(); webSockets.closeUntrustedSockets(remoteAuth.isDeviceTrusted); remoteAuth.closeUntrustedRequests(); },
   });
   const {
     remote,

@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A session that ended on another machine stays ended after a restart.** It used to come back as running, and a message to it turned its machine on.
 - **A machine that could not be removed stays linked.** When the config could not be saved, the pairing was already gone, so you had to pair the machine again.
 
+### Security
+
+- **Revoking a paired device cuts it off at once.** `glimmervoid pair --revoke` used to refuse only new connections, so a lost phone with the dashboard open could keep typing into your sessions. Revoking now also closes every dashboard, terminal and file transfer connection that device has open and cuts off a file upload or download of its own still under way, within a second or so, or within about 30 seconds where the pairings file cannot be watched. It also cancels every pairing link not yet used, so a link made on that device pairs nothing afterwards. The same happens on a linked machine when you revoke the machine that links to it. Your sessions keep running, and your other devices stay connected. A paired device can pair others, so after losing one run `glimmervoid pair --list` and revoke any device you do not recognize.
+
 ## [0.74.0] - 2026-12-22
 
 ### Added
