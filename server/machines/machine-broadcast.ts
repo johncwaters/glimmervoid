@@ -77,6 +77,11 @@ function createMachineBroadcast({ registry, readHomeRepositories, broadcast, ale
 
   const raiseAlerts = (machine: MachineEntry): boolean => alerts.raiseWaiting(machine, (sessionId) => sessionOwners.isOwnedBy(machine.id, sessionId));
 
+  const relayFrame = (frame: MachineFrame): void => {
+    broadcast(frame);
+    alerts.recheckHeldAlerts();
+  };
+
   let homeRepositories: HomeRepository[] = [];
   let repositoryReadCount = 0;
 
@@ -97,7 +102,7 @@ function createMachineBroadcast({ registry, readHomeRepositories, broadcast, ale
 
   registry.events.on('change', (view, frame) => {
     if (!relayByMachineId.has(view.entry.id)) noteHomeProjectsChanged();
-    const machineRelay = relayByMachineId.get(view.entry.id) ?? createMachineRelay({ broadcast, raiseAlerts });
+    const machineRelay = relayByMachineId.get(view.entry.id) ?? createMachineRelay({ broadcast: relayFrame, raiseAlerts });
     relayByMachineId.set(view.entry.id, machineRelay);
     alerts.noteFrame(view, frame);
     machineRelay.relay(withOwnRows(view));

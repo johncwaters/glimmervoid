@@ -1,5 +1,6 @@
 import type { ClientMessage, ServerMessage } from '#shared/contracts/control-messages.ts';
 import { MACHINE_ROW_LIMITS } from '#shared/contracts/machines.ts';
+import { isPlainSessionId } from '#shared/session-link.ts';
 import { HOME_SERVER } from '../server-key-core.ts';
 import type { ServerKey } from '../server-key-core.ts';
 
@@ -123,8 +124,6 @@ const PICKER_ANSWERS = ['agent-accounts', 'agents-listed', 'repo-roots-scanned',
 const NODE_MESSAGE_TYPES: readonly string[] = [...NODE_FULL_LISTS, ...Object.keys(UNASKED_NODE_MESSAGE), ...NODE_ANSWERS_NAMING_NO_SESSION, ...PICKER_ANSWERS];
 const TYPES_SENT_TO_NODE: readonly string[] = [...Object.entries(RECEIVER_BY_MESSAGE_TYPE).flatMap(([type, receiver]) => (receiver === 'session-server' ? [type] : [])), ...PICKER_REQUESTS];
 
-const NODE_SESSION_ID = /^[a-z0-9][a-z0-9_-]*$/i;
-
 function sessionIdNamedBy(message: Record<string, unknown>): string | null {
   const receiver = (RECEIVER_BY_MESSAGE_TYPE as Record<string, 'home' | 'session-server' | undefined>)[String(message.type)];
   if (receiver !== 'session-server') return null;
@@ -209,7 +208,7 @@ function createMachineListing() {
 
 function createNodeClaims({ heldBy, hold, holderOf, release }: SessionHolders, { machineListing }: MachineListing) {
   function canHold(machineId: string, sessionId: string): boolean {
-    if (!NODE_SESSION_ID.test(sessionId)) return false;
+    if (!isPlainSessionId(sessionId)) return false;
     const holder = holderOf(sessionId);
     if (holder !== null) return holder === machineId;
     const listedMachine = machineListing(sessionId);

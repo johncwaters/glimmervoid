@@ -48,7 +48,7 @@ interface NotificationManagerOptions {
 }
 
 interface NotificationManagerDependencies extends NotificationManagerOptions {
-  phoneAlerts?: Pick<PhoneAlerts, 'raise' | 'clear' | 'noteOperatorActivity' | 'savedSessionIds'> | null;
+  phoneAlerts?: Pick<PhoneAlerts, 'raise' | 'clear' | 'noteOperatorActivity' | 'savedSessionIds' | 'recheck'> | null;
   recordOutcome?: OutcomeRecorder;
   now?: () => number;
 }
@@ -67,7 +67,7 @@ class NotificationManager extends EventEmitter {
   _channels: RegisteredChannel[];
   _escalationIntervalMs: number;
   _alertGroupWindowMs: number;
-  _phoneAlerts: Pick<PhoneAlerts, 'raise' | 'clear' | 'noteOperatorActivity' | 'savedSessionIds'> | null;
+  _phoneAlerts: Pick<PhoneAlerts, 'raise' | 'clear' | 'noteOperatorActivity' | 'savedSessionIds' | 'recheck'> | null;
   _alertGroup: AlertGroup | null;
   _recordOutcome: OutcomeRecorder;
   _now: () => number;
@@ -102,6 +102,10 @@ class NotificationManager extends EventEmitter {
 
   savedAlertIds(): string[] {
     return this._phoneAlerts?.savedSessionIds() ?? [];
+  }
+
+  recheckPhoneAlerts(): void {
+    this._phoneAlerts?.recheck();
   }
 
   trigger(sessionName: string, category: string, message: string): boolean {

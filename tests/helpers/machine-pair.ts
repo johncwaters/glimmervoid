@@ -131,7 +131,7 @@ function storedCredentials(machine: Machine): Record<string, { deviceCookie: str
   return JSON.parse(fs.readFileSync(path.join(machine.folder, 'machine-links.json'), 'utf8'));
 }
 
-const FAKE_ROW: SessionSummary = { id: 'kept', name: 'kept', projectKey: 'key', repositoryKey: null, projectName: 'project', agent: 'codex', state: 'IDLE', needsOperator: false, unseenOutcome: null, taskTitle: null, lastWorkedAt: null, parentSessionId: null };
+const FAKE_ROW: SessionSummary = { id: 'kept', name: 'kept', projectKey: 'key', repositoryKey: null, projectName: 'project', agent: 'codex', state: 'IDLE', needsOperator: false, unseenOutcome: null, alert: null, hasActiveAgents: false, taskTitle: null, lastWorkedAt: null, parentSessionId: null };
 
 interface FakeMachineOptions {
   answerPage?: (request: http.IncomingMessage, response: http.ServerResponse) => void;
@@ -152,7 +152,7 @@ async function startFakeMachine(name: string, framesAfterSummary: MachineFeedFra
   });
   const feedServer = new WebSocketServer({ server, path: '/machine-link/feed' });
   feedServer.on('connection', (feed) => {
-    const waitingFrames = [{ type: 'summary', info: machineInfo, sessions: [row], isPartial: false }, ...framesAfterSummary];
+    const waitingFrames = [{ type: 'summary', info: machineInfo, sessions: [row], isPartial: false, latestAlertSequence: 0 }, ...framesAfterSummary];
     const sendNext = (): void => {
       if (waitingFrames.length === 0 || feed.readyState !== WebSocket.OPEN) return;
       feed.send(JSON.stringify(waitingFrames.shift()));

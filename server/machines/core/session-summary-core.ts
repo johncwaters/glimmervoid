@@ -2,9 +2,10 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 
 import { LinkedSessionId, MACHINE_ROW_LIMITS } from '../../../shared/contracts/machines.ts';
-import type { MachineFeedFrame, MachineInfo, SessionSummary } from '../../../shared/contracts/machines.ts';
+import type { MachineFeedFrame, MachineInfo, SessionAlert, SessionSummary } from '../../../shared/contracts/machines.ts';
 import type { ParentLink } from '../../../shared/contracts/session.ts';
 import { ownerIdOf } from '../../../shared/parent-link.ts';
+import { isPlainSessionId } from '../../../shared/session-link.ts';
 import { STATES } from '../../../shared/states.ts';
 import { withoutControlCharacters } from './machine-link-core.ts';
 
@@ -19,16 +20,19 @@ interface SummarizedSession {
   unseenOutcome: SessionSummary['unseenOutcome'];
   taskTitle: string | null;
   parent: ParentLink | null;
+  backgroundTracking: { activeAgentCount: () => number };
 }
 
 interface KnownSessionFacts {
   lastWorkedAtOf: (sessionId: string) => number | null;
   repositoryKeyOf: (projectPath: string) => string | null;
+  alertOf: (sessionId: string) => SessionAlert | null;
 }
 
 interface SessionListing {
   sessions: SessionSummary[];
   isPartial: boolean;
+  latestAlertSequence: number;
 }
 
 function clippedLine(text: string, maxChars: number): string {
@@ -36,10 +40,10 @@ function clippedLine(text: string, maxChars: number): string {
 }
 
 function isLinkableId(sessionId: string): boolean {
-  return LinkedSessionId.safeParse(sessionId).success;
+  return isPlainSessionId(sessionId) && LinkedSessionId.safeParse(sessionId).success;
 }
 
-function summaryOfSession(session: SummarizedSession, { lastWorkedAtOf, repositoryKeyOf }: KnownSessionFacts): SessionSummary {
+function summaryOfSession(session: SummarizedSession, { lastWorkedAtOf, repositoryKeyOf, alertOf }: KnownSessionFacts): SessionSummary {
   const ownerId = ownerIdOf(session.parent);
   return {
     id: session.id,
@@ -51,6 +55,8 @@ function summaryOfSession(session: SummarizedSession, { lastWorkedAtOf, reposito
     state: session.state,
     needsOperator: session.attentionOwner === 'operator' && session.state === STATES.WAITING,
     unseenOutcome: session.unseenOutcome,
+    alert: alertOf(session.id),
+    hasActiveAgents: session.backgroundTracking.activeAgentCount() > 0,
     taskTitle: session.taskTitle === null ? null : clippedLine(session.taskTitle, MACHINE_ROW_LIMITS.taskTitleChars),
     lastWorkedAt: lastWorkedAtOf(session.id),
     parentSessionId: ownerId !== null && isLinkableId(ownerId) ? ownerId : null,
@@ -61,7 +67,8 @@ function listingOf<Listed extends SummarizedSession>(sessions: readonly Listed[]
   const linkable = sessions.filter(({ id }) => isLinkableId(id));
   const byUrgency = linkable.length > MACHINE_ROW_LIMITS.sessions ? linkable.toSorted((left, right) => Number(left.state === STATES.DORMANT) - Number(right.state === STATES.DORMANT)) : linkable;
   const listed = byUrgency.slice(0, MACHINE_ROW_LIMITS.sessions).map((session) => summaryOfSession(session, facts));
-  return { sessions: listed, isPartial: listed.length < sessions.length };
+  const latestAlertSequence = linkable.reduce((latest, { id }) => Math.max(latest, facts.alertOf(id)?.sequence ?? 0), 0);
+  return { sessions: listed, isPartial: listed.length < sessions.length, latestAlertSequence };
 }
 
 interface ChangedRows {
@@ -98,19 +105,20 @@ function createFeedFrames() {
     noteChanged: (sessionId: string): void => {
       if (isLinkableId(sessionId)) sentRows.noteChanged(sessionId);
     },
-    firstFrame: (machineInfo: MachineInfo, { sessions, isPartial }: SessionListing): MachineFeedFrame => {
+    firstFrame: (machineInfo: MachineInfo, listing: SessionListing): MachineFeedFrame => {
       sentRows.forgetSent();
-      wasPartial ||= isPartial;
+      wasPartial ||= listing.isPartial;
       latestInfo = machineInfo;
-      return { type: 'summary', info: machineInfo, sessions, isPartial };
+      return { type: 'summary', info: machineInfo, ...listing };
     },
-    nextFrame: (changedInfo: MachineInfo | undefined, { sessions, isPartial }: SessionListing): MachineFeedFrame | null => {
+    nextFrame: (changedInfo: MachineInfo | undefined, listing: SessionListing): MachineFeedFrame | null => {
+      const { sessions, isPartial } = listing;
       const { changed, removedIds } = sentRows.takeChanged(sessions);
       latestInfo = changedInfo ?? latestInfo;
       if (changedInfo === undefined && changed.length === 0 && removedIds.length === 0 && isPartial === wasPartial) return null;
       const isWholeListNeeded = isPartial || wasPartial || removedIds.length > MACHINE_ROW_LIMITS.sessions;
       wasPartial = isPartial;
-      if (isWholeListNeeded && latestInfo !== null) return { type: 'summary', info: latestInfo, sessions, isPartial };
+      if (isWholeListNeeded && latestInfo !== null) return { type: 'summary', info: latestInfo, ...listing };
       return { type: 'rows', info: changedInfo, changed, removedIds };
     },
   };

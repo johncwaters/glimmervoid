@@ -422,7 +422,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   const notifications = createBackendNotifications({
     config,
-    sessions,
+    sessions, linkedMachines: machines,
     controlWss,
     onControlConnection,
     dataWss,

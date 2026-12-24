@@ -19,7 +19,7 @@ import { LINKED_HOME_HEADER, MACHINE_LINK_PROTOCOL_VERSION } from '../shared/con
 import type { MachineFeedFrame, MachineView, SessionSummary } from '../shared/contracts/machines.ts';
 import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { bootLinkedPair, stopLinkedPair } from './helpers/linked-pair.ts';
-import { LINK_DEADLINE_MS, NAVIGATION, openDashboard, openForwardedSocket, openViewer, PAGE_FETCH, pairPhone, startRecordingRelay } from './helpers/machine-frames.ts';
+import { LINK_DEADLINE_MS, NAVIGATION, openDashboard, openForwardedSocket, openViewer, PAGE_FETCH, pairPhone, runTurn, startRecordingRelay } from './helpers/machine-frames.ts';
 import { createMachine, editConfig, FAKE_ROW, linkFakeMachine, listMachines, mintPairingLink, pairingsOf, remoteUrl, runMachine, sessionNames, startDesktopProcess, stopDesktopProcess, storedCredentials } from './helpers/machine-pair.ts';
 import type { LinkedPair } from './helpers/machine-pair.ts';
 import { waitFor } from './helpers/wait-for.ts';
@@ -259,26 +259,26 @@ test('a session that returns to its state from before a dropped link still reach
   await waitForName('before-drop');
 });
 
-test('a session of a linked machine that turns to needing the operator alerts once under the name of its machine, and a reconnect alerts nothing', async (testContext) => {
+test('a session of a linked machine alerts when that machine decides to, under its name, and neither a reconnect nor a self-woken finish alerts again', async (testContext) => {
   const { homeBackend, desktop } = linkedPair();
   const dashboard = await openDashboard(testContext, desktop.localPort);
   await dashboard.waitForFrame((frame) => frame.type === 'machines-snapshot', 'the desktop lists the laptop');
   const session = homeBackend.getSession('home-laptop-notes') ?? assert.fail('the laptop has no session');
-  const alertsAfter = async (count: number) => {
-    await waitFor(() => dashboard.alerts().length >= count, `alert ${count} arrived`, LINK_DEADLINE_MS);
+  const alertsOnceRaised = async (lastCategory: string) => {
+    await waitFor(() => dashboard.alerts().at(-1)?.category === lastCategory, `the ${lastCategory} alert arrived`, LINK_DEADLINE_MS);
     return dashboard.alerts().map(({ session: alertedId, category, message }) => [alertedId, category, message]);
   };
   for (const event of ['user_start', 'spawn_success', 'first_output', 'new_output', 'prompt_detected']) session.transition(event, { spawnCwdExists: true });
   const waitingAlert = ['remote:laptop:home-laptop-notes', 'waiting', 'laptop: before-drop is waiting for your reply'];
-  assert.deepEqual(await alertsAfter(1), [waitingAlert]);
+  assert.deepEqual(await alertsOnceRaised('waiting'), [waitingAlert]);
 
   for (const socket of remoteSockets) socket.destroy();
   await dashboard.waitForHeader('reconnecting', null);
   await waitFor(() => dashboard.changes().at(-1)?.machine.state === 'connected', 'the desktop is linked again', LINK_DEADLINE_MS);
-  session.transition('user_input');
-  await waitFor(() => dashboard.changes().at(-1)?.changed[0]?.state === 'RUNNING', 'the desktop shows the session working', LINK_DEADLINE_MS);
+  for (const prompt of ['go on', '<task-notification>done</task-notification>', 'once more']) await runTurn(session, prompt, dashboard);
   session.transition('process_exit_fail');
-  assert.deepEqual(await alertsAfter(2), [waitingAlert, [waitingAlert[0], 'failed', 'laptop: before-drop failed']], 'the replayed wait raised no alert of its own');
+  const finishedAlert = [waitingAlert[0], 'complete', 'laptop: before-drop finished working'];
+  assert.deepEqual(await alertsOnceRaised('failed'), [waitingAlert, finishedAlert, finishedAlert, [waitingAlert[0], 'failed', 'laptop: before-drop failed']]);
 });
 
 test('a machine on another link protocol shows as needing an update with both versions', async (testContext) => {
@@ -364,7 +364,7 @@ test('a machine that sends more than an honest one does is refused, and an hones
 
 test('a row sits with its parent on the other machine, else with its repository, else alone, and an id a machine picks hides no other row', async (testContext) => {
   const row: SessionSummary = { ...FAKE_ROW, id: 'child', name: 'child', parentSessionId: 'home-laptop-notes' };
-  await linkFakeMachine(testContext, linkedPair().home, 'helper', [{ type: 'rows', changed: [{ ...row, id: 'alone', parentSessionId: null }, { ...row, id: 'home-laptop-notes' }, { ...row, id: 'desktop-renderer' }, { ...row, id: 'closed-parent', parentSessionId: 'home-orphan' }], removedIds: [] }], { row });
+  await linkFakeMachine(testContext, linkedPair().home, 'helper', [{ type: 'rows', changed: [{ ...row, id: 'alone', parentSessionId: null }, { ...row, id: 'home-laptop-notes' }, { ...row, id: 'desktop-renderer' }, { ...row, id: 'remote:desk-top:desktop-scratch' }, { ...row, id: 'closed-parent', parentSessionId: 'home-orphan' }], removedIds: [] }], { row });
   let listed: ServerMessageOf<'machines-snapshot'> | null = null;
   await waitFor(async () => {
     const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
@@ -389,6 +389,7 @@ test('a row sits with its parent on the other machine, else with its repository,
   assert.equal(roster.groupKeyBySessionId.get('remote:helper:alone'), 'helper:key');
   const sentRowIds = machines.flatMap(({ machine, sessions }) => sessions.map(({ id }) => `remote:${machine.id}:${id}`));
   assert.deepEqual(roster.order.map(({ id }) => id).sort(), [...homeRows.map(({ id }) => id), ...sentRowIds].sort(), 'every row is listed once');
+  assert.ok(!sentRowIds.some((rowId) => rowId.includes('desktop-scratch')), 'a machine lists no row of another machine');
   const listersOfRenderer = machines.filter(({ sessions }) => sessions.some(({ id }) => id === 'desktop-renderer'));
   assert.deepEqual(listersOfRenderer.map(({ machine }) => machine.id), ['desk-top'], 'a session id stays with the machine that listed it first');
 });

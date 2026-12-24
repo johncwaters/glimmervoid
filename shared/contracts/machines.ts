@@ -4,7 +4,7 @@ import { SessionState, UnseenOutcome } from './session.ts';
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 2;
+export const MACHINE_LINK_PROTOCOL_VERSION = 3;
 export const MACHINE_INFO_ROUTE = '/machine-link/info';
 export const MACHINE_FEED_ROUTE = '/machine-link/feed';
 export const LINKED_FRAME_KEY_SOURCE = '[0-9a-f]{64}';
@@ -87,6 +87,11 @@ export const LinkedSessionId = printableLine(MACHINE_ROW_LIMITS.idChars).min(1);
 
 export const GithubRepositoryKey = z.string().max(MACHINE_ROW_LIMITS.repositoryKeyChars).refine((key) => repoParts(key) !== null && key === githubRepoKey(key));
 
+export const SessionAlertCategory = z.enum(['waiting', 'complete', 'failed']);
+export type SessionAlertCategory = z.infer<typeof SessionAlertCategory>;
+const SessionAlert = z.object({ category: SessionAlertCategory, sequence: z.number().int().positive() });
+export type SessionAlert = z.infer<typeof SessionAlert>;
+
 export const SessionSummary = z.object({
   id: LinkedSessionId,
   name: printableLine(MACHINE_ROW_LIMITS.nameChars),
@@ -97,6 +102,8 @@ export const SessionSummary = z.object({
   state: LinkedSessionState,
   needsOperator: z.boolean(),
   unseenOutcome: UnseenOutcome.nullable().catch(null),
+  alert: SessionAlert.nullable(),
+  hasActiveAgents: z.boolean(),
   taskTitle: printableLine(MACHINE_ROW_LIMITS.taskTitleChars).nullable(),
   lastWorkedAt: z.number().nullable(),
   parentSessionId: LinkedSessionId.nullable(),
@@ -107,7 +114,7 @@ export const HomeRepository = z.object({ path: z.string(), repositoryKey: Github
 export type HomeRepository = z.infer<typeof HomeRepository>;
 
 export const MachineFeedFrame = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('summary'), info: MachineInfo, sessions: z.array(SessionSummary).max(MACHINE_ROW_LIMITS.sessions), isPartial: z.boolean() }),
+  z.object({ type: z.literal('summary'), info: MachineInfo, sessions: z.array(SessionSummary).max(MACHINE_ROW_LIMITS.sessions), isPartial: z.boolean(), latestAlertSequence: z.number().int().nonnegative() }),
   z.object({ type: z.literal('rows'), info: MachineInfo.optional(), changed: z.array(SessionSummary).max(MACHINE_ROW_LIMITS.sessions), removedIds: z.array(LinkedSessionId).max(MACHINE_ROW_LIMITS.sessions) }),
 ]);
 export type MachineFeedFrame = z.infer<typeof MachineFeedFrame>;

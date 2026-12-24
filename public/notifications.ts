@@ -1,5 +1,4 @@
 import type { NotifyAlertGroup, ServerMessageOf } from '#shared/contracts/control-messages.ts';
-import { remoteRowOf, sessionHash } from '#shared/session-link.ts';
 import { QUIET_NOTIFY_CATEGORIES } from '#shared/contracts/session.ts';
 import { ALERT_NEWS_URGENCY, alertNewsToSound } from './alert-sound-core.ts';
 import type { AlertNews } from './alert-sound-core.ts';
@@ -115,14 +114,6 @@ onMachinesApplied((message) => {
   for (const rowId of settledRowIdsOf(message)) closeSessionNotifications(rowId);
 });
 
-function openFromBanner(notification: Notification, sessionId: string | null) {
-  notification.onclick = () => {
-    window.focus();
-    if (sessionId !== null && remoteRowOf(sessionId) !== null) location.hash = sessionHash(sessionId);
-    notification.close();
-  };
-}
-
 function isDesktopNotificationWanted(ignoreFocus: boolean) {
   if (!notificationsSupported() || !isNotificationsEnabled()) return false;
   return ignoreFocus || !document.hasFocus();
@@ -144,7 +135,10 @@ function showAlertGroupBanner(msg: ServerMessageOf<'notify'>, group: NotifyAlert
   const title = isOnlySession ? alertedSessionName(msg.session) || 'Glimmervoid' : `${group.sessionIds.length} sessions`;
   try {
     const notification = new notificationApi(title, alertGroupBannerOptions(group, alertGroupLines.lines));
-    openFromBanner(notification, isOnlySession ? msg.session : null);
+    notification.onclick = () => {
+      window.focus();
+      notification.close();
+    };
     for (const sessionId of group.sessionIds) {
       if (alertedSessionName(sessionId) !== null) rememberShownNotification(sessionId, notification);
     }
@@ -235,7 +229,10 @@ function showDesktopNotification({
   const shownSessionName = alertedSessionName(sessionId);
   try {
     const notification = new notificationApi(shownSessionName || 'Glimmervoid', desktopNotificationOptions(session, category, message));
-    openFromBanner(notification, sessionId);
+    notification.onclick = () => {
+      window.focus();
+      notification.close();
+    };
     if (shownSessionName !== null) rememberShownNotification(sessionId, notification);
   } catch {
   }

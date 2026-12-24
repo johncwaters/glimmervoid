@@ -6,6 +6,7 @@ import type { TestContext } from 'node:test';
 import WebSocket from 'ws';
 
 import { redeemPairing } from '../../server/machines/machine-client.ts';
+import type { Session } from '../../session/sessions.ts';
 import type { ServerMessageOf } from '../../shared/contracts/control-messages.ts';
 import { dashboardClient, openRecordingSocket, waitForMessage } from './dashboard-ws.ts';
 import { listenOnLoopback } from './http-server.ts';
@@ -105,4 +106,11 @@ async function openDashboard(testContext: TestContext, localPort: number) {
   return { received, alerts, machineFrames, changes, waitForFrame, waitForHeader };
 }
 
-export { LINK_DEADLINE_MS, NAVIGATION, openDashboard, openForwardedSocket, openViewer, PAGE_FETCH, pairPhone, startRecordingRelay };
+async function runTurn(session: Session, prompt: string, { changes }: Pick<Awaited<ReturnType<typeof openDashboard>>, 'changes'>): Promise<void> {
+  for (const [signal, event, state] of [['resume', 'UserPromptSubmit', 'RUNNING'], ['ready', 'Stop', 'COMPLETE']] as const) {
+    session._ingestHookSignal({ signal, source: 'hook', ts: Date.now(), event, payload: { prompt } });
+    await waitFor(() => changes().at(-1)?.changed[0]?.state === state, `the dashboard shows ${state}`, LINK_DEADLINE_MS);
+  }
+}
+
+export { LINK_DEADLINE_MS, NAVIGATION, openDashboard, openForwardedSocket, openViewer, PAGE_FETCH, pairPhone, runTurn, startRecordingRelay };

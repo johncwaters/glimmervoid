@@ -4,6 +4,12 @@ export function sessionHash(sessionId: string): string {
   return `${SESSION_HASH_PREFIX}${encodeURIComponent(sessionId)}`;
 }
 
+const PLAIN_SESSION_ID = /^[a-z0-9][a-z0-9_-]*$/i;
+
+export function isPlainSessionId(sessionId: string): boolean {
+  return PLAIN_SESSION_ID.test(sessionId);
+}
+
 const REMOTE_ROW_ID = /^remote:([^:]+):(.+)$/su;
 
 export function remoteRowIdOf(machineId: string, sessionId: string): string {

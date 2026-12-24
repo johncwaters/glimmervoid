@@ -17,6 +17,7 @@ import { createMachineRegistry } from './machine-registry.ts';
 import { mountLinkedMachineRoutes } from './machine-routes.ts';
 import type { RefuseNonLocalCaller } from './machine-routes.ts';
 import { createRepositoryKeys } from './repository-keys.ts';
+import { createSessionAlerts } from './session-alerts.ts';
 
 interface MachineWiringOptions {
   configStore: ConfigStore;
@@ -35,6 +36,10 @@ function createMachineWiring({ configStore, build, remoteListenerPort, remoteAut
     for (const session of listSessions()) if (session.path === projectPath) endpoint.noteSessionChanged(session.id);
   });
   const readHomeRepositories = () => repositoryKeys.repositoriesOf(configStore.config.projects.flatMap((project) => (project.repos === undefined && project.path ? [project.path] : [])));
+  const sessionAlerts = createSessionAlerts({
+    isListedSession: (sessionId) => listSessions().some(({ id }) => id === sessionId),
+    onChanged: (sessionId) => endpoint.noteSessionChanged(sessionId),
+  });
   const alerts = createMachineAlerts({ notifications, isHomeSession: (sessionId) => listSessions().some(({ id }) => id === sessionId) });
   const machineBroadcast = createMachineBroadcast({ registry, readHomeRepositories, broadcast, alerts });
   const frames = createMachineFrames({ registry, ...remoteAuth });
@@ -45,6 +50,7 @@ function createMachineWiring({ configStore, build, remoteListenerPort, remoteAut
       return typeof lastWorkedAt === 'number' ? lastWorkedAt : null;
     },
     repositoryKeyOf: repositoryKeys.keyOf,
+    alertOf: sessionAlerts.alertOf,
     savedConfigSettled: () => configStore.idle(),
     nextSessionWakeAt: () => {
       const fireTimes = pendingWakesBySession().flatMap(({ wakes }) => wakes.map((wake) => wake.nextFireAt));
@@ -62,6 +68,8 @@ function createMachineWiring({ configStore, build, remoteListenerPort, remoteAut
     },
     entryOf: (machineId: string): MachineEntry | null => registry.list().find(({ entry }) => entry.id === machineId)?.entry ?? null,
     snapshotMessage: machineBroadcast.snapshotMessage,
+    noteNotificationChange: sessionAlerts.noteNotificationChange,
+    hasActiveAgents: alerts.hasActiveAgents,
     frames,
     framePathFor: frames.pathFor,
     acceptFeed: endpoint.acceptFeed,

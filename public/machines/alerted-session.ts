@@ -29,6 +29,6 @@ export function alertedSessionName(rowId: string): string | null {
 
 export function settledRowIdsOf(message: ServerMessage): string[] {
   if (message.type !== 'machine-changed') return [];
-  const settledRows = message.changed.filter(({ needsOperator, unseenOutcome }) => !needsOperator && unseenOutcome === null);
+  const settledRows = message.changed.filter(({ alert }) => alert === null);
   return [...settledRows.map(({ id }) => id), ...message.removedIds].map((sessionId) => remoteRowIdOf(message.machine.id, sessionId));
 }

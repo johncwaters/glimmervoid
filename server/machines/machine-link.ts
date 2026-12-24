@@ -4,7 +4,8 @@ import type WebSocket from 'ws';
 
 import { nextBackoffMs } from '../../shared/backoff.ts';
 import { MachineFeedFrame } from '../../shared/contracts/machines.ts';
-import type { MachineEntry, MachineReasonCode, MachineView } from '../../shared/contracts/machines.ts';
+import type { MachineEntry, MachineReasonCode, MachineView, SessionSummary } from '../../shared/contracts/machines.ts';
+import { isPlainSessionId } from '../../shared/session-link.ts';
 import { unrefTimer } from '../../shared/timer-deps.ts';
 import { parseJsonRecord } from '../core/json-core.ts';
 import { LAUNCH_PROBE_TIMEOUT_MS } from '../core/open-launch-core.ts';
@@ -51,11 +52,16 @@ type LinkAttempt = { kind: 'linked'; deviceCookie: string } | { kind: 'not-paire
 
 const KNOWN_FRAME_TYPES: ReadonlySet<unknown> = new Set(MachineFeedFrame.options.map((option) => option.shape.type.value));
 
+function withoutForeignRows(frame: MachineFeedFrame): MachineFeedFrame {
+  const isOwnRow = ({ id }: SessionSummary): boolean => isPlainSessionId(id);
+  return frame.type === 'summary' ? { ...frame, sessions: frame.sessions.filter(isOwnRow) } : { ...frame, changed: frame.changed.filter(isOwnRow) };
+}
+
 function readFeedFrame(frameText: string): ReadFrame {
   const record = parseJsonRecord(frameText);
   if (record !== null && !KNOWN_FRAME_TYPES.has(record.type)) return { kind: 'unknown-type' };
   const parsed = MachineFeedFrame.safeParse(record);
-  return parsed.success ? { kind: 'frame', frame: parsed.data } : { kind: 'unreadable' };
+  return parsed.success ? { kind: 'frame', frame: withoutForeignRows(parsed.data) } : { kind: 'unreadable' };
 }
 
 async function tryToLink({ url, readCredential, ownBuild }: { url: string; readCredential: () => Promise<StoredCredential>; ownBuild: string }): Promise<LinkAttempt> {

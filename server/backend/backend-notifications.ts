@@ -10,6 +10,7 @@ import { createWebNotificationChannel } from '../../notifications/channels/web-n
 import { createPhoneAlerts } from '../../notifications/phone-alerts.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
 import type { Session } from '../../session/sessions.ts';
+import type { MachineWiring } from '../machines/machine-wiring.ts';
 import type { ControlBroadcast, ControlConnectionHandler } from './backend-websockets.ts';
 import type { OutcomeRecorder } from '../../shared/outcome-names.ts';
 import { glimmervoidStatePath } from '../glimmervoid-state.ts';
@@ -40,6 +41,7 @@ interface DataWsServer extends NotificationWsServer {
 interface BackendNotificationDependencies {
   config: NotificationConfig;
   sessions: Map<string, Session>;
+  linkedMachines: Pick<MachineWiring, 'hasActiveAgents' | 'noteNotificationChange'>;
   controlWss: NotificationWsServer;
   onControlConnection: (handleConnection: ControlConnectionHandler) => void;
   dataWss: DataWsServer;
@@ -53,7 +55,7 @@ interface BackendNotificationDependencies {
 
 function createBackendNotifications(dependencies: BackendNotificationDependencies) {
   const {
-    config, sessions, controlWss, onControlConnection,
+    config, sessions, linkedMachines, controlWss, onControlConnection,
     dataWss, transferWss, broadcastControl, recordOutcome = () => {}, isDeviceTrusted, onPushFailureChanged, logger,
   } = dependencies;
   let lastTelegramFailure: TelegramDeliveryStatus['lastFailure'] = null;
@@ -99,7 +101,7 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
   const phoneAlerts = createPhoneAlerts({
     filePath: glimmervoidStatePath('phone-alerts.json'),
     targets: () => [...telegramTargets(), ...slackTargets(), ...webPushTargets()],
-    isHeld: ({ sessionId, category }) => category === 'complete' && (sessions.get(sessionId)?.toSnapshot().activeAgents ?? 0) > 0,
+    isHeld: ({ sessionId, category }) => category === 'complete' && ((sessions.get(sessionId)?.toSnapshot().activeAgents ?? 0) > 0 || linkedMachines.hasActiveAgents(sessionId)),
   });
   const notificationManager = new NotificationManager({
     escalationIntervalMs: ESCALATION_INTERVAL_MS,
@@ -135,9 +137,8 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
   const reviewSessions = new Map<string, Session>();
   const investigationSessions = new Map<string, Session>();
   notificationManager.on('notification-state-change', ({ session, from, to, event, category }) => {
-    const liveSession = sessions.get(session);
-    if (!liveSession) return;
-    liveSession.recordNotifyDecision({ ts: clock.nowMs(), kind: 'notify-state', from, to, event, category });
+    linkedMachines.noteNotificationChange({ session, event, category });
+    sessions.get(session)?.recordNotifyDecision({ ts: clock.nowMs(), kind: 'notify-state', from, to, event, category });
   });
 
   function applySettings(): void {

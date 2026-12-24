@@ -97,7 +97,7 @@ function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, sav
   return { join, noteSessionChanged, closeUntrustedFeeds };
 }
 
-function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKeyOf, savedConfigSettled, nextSessionWakeAt, build, isRemoteRequest, isDeviceTrusted }: MachineLinkEndpointOptions) {
+function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKeyOf, alertOf, savedConfigSettled, nextSessionWakeAt, build, isRemoteRequest, isDeviceTrusted }: MachineLinkEndpointOptions) {
   const feedServer = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   const heartbeat = createHeartbeat({ servers: [feedServer] });
   const machineFacts = (): MachineFacts => ({
@@ -112,7 +112,7 @@ function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKey
   }
 
   const broadcast = createFeedBroadcast({
-    listSummaries: () => listingOf(listSessions(), { lastWorkedAtOf, repositoryKeyOf }),
+    listSummaries: () => listingOf(listSessions(), { lastWorkedAtOf, repositoryKeyOf, alertOf }),
     machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted,
   });
 

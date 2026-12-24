@@ -170,7 +170,7 @@ test('every spelling of one origin is one repository to the machine feed, the ch
 
   const repositoryKeys = createRepositoryKeys(() => {});
   await repositoryKeys.repositoriesOf(sessions.map((session) => session.path));
-  const { sessions: rows } = listingOf(sessions, { lastWorkedAtOf: () => null, repositoryKeyOf: repositoryKeys.keyOf });
+  const { sessions: rows } = listingOf(sessions, { lastWorkedAtOf: () => null, repositoryKeyOf: repositoryKeys.keyOf, alertOf: () => null });
   assert.deepEqual(rows.map((row) => row.repositoryKey), spellings.map(() => 'acme/widgets'));
   for (const { repoDir } of clones) {
     const matchedPath = await projectPathOfRepository([repoDir], (folder) => repositoryKeyOfFolder(folder, (projectPath) => gitWorkspace.originUrl({ projectPath })), githubRepoKey('ACME/Widgets'));

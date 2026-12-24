@@ -19,24 +19,26 @@ import type { MachineFeedFrame, SessionSummary } from '../shared/contracts/machi
 import { FAKE_ROW } from './helpers/machine-pair.ts';
 import { waitFor } from './helpers/wait-for.ts';
 
+const RELAY_DEADLINE_MS = 5_000;
 const INFO = { protocol: MACHINE_LINK_PROTOCOL_VERSION, name: 'node', build: '1.0.0+fake', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
-const waiting = (id: string): SessionSummary => ({ ...FAKE_ROW, id, name: id, state: 'WAITING', needsOperator: true });
+const waiting = (id: string, sequence: number): SessionSummary => ({ ...FAKE_ROW, id, name: id, state: 'WAITING', needsOperator: true, alert: { category: 'waiting', sequence } });
 const running = (id: string): SessionSummary => ({ ...FAKE_ROW, id, name: id, state: 'RUNNING', needsOperator: false });
 const rowsFrame = (...changed: SessionSummary[]): MachineLinkEvent => ({ type: 'frame-received', frame: { type: 'rows', changed, removedIds: [] } });
-const summaryFrame = (...sessions: SessionSummary[]): MachineLinkEvent => ({ type: 'frame-received', frame: { type: 'summary', info: INFO, sessions, isPartial: false } });
+const summaryFrame = (...sessions: SessionSummary[]): MachineLinkEvent => ({ type: 'frame-received', frame: { type: 'summary', info: INFO, sessions, isPartial: false, latestAlertSequence: 0 } });
 
-function startHome(testContext: TestContext, filePath: string) {
+function startHome(testContext: TestContext, filePath: string, nowMs?: () => number) {
   const phoneAlerts = createPhoneAlerts({ filePath, targets: () => [] });
   const manager = new NotificationManager({ phoneAlerts });
   const alerted: string[] = [];
   const broadcastTexts: string[] = [];
   manager.registerChannel('web', (session) => { alerted.push(session); });
   const events: MachineRegistry['events'] = new EventEmitter();
+  const alerts = createMachineAlerts({ notifications: () => manager, isHomeSession: () => false, nowMs });
   const machineBroadcast = createMachineBroadcast({
     registry: { events, list: () => [] },
     readHomeRepositories: async () => [],
     broadcast: (frame) => { broadcastTexts.push(JSON.stringify(frame)); },
-    alerts: createMachineAlerts({ notifications: () => manager, isHomeSession: () => false }),
+    alerts,
   });
   const openLink = (machineId: string) => {
     let status = INITIAL_MACHINE_LINK_STATUS;
@@ -53,7 +55,7 @@ function startHome(testContext: TestContext, filePath: string) {
     await phoneAlerts.idle();
   };
   testContext.after(stop);
-  return { alerted, broadcastTexts, events, manager, phoneAlerts, openLink, stop };
+  return { alerted, alerts, broadcastTexts, events, manager, phoneAlerts, openLink, stop };
 }
 
 const newAlertsPath = (): string => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'machine-alerts-')), 'phone-alerts.json');
@@ -62,16 +64,16 @@ test('a second prompt right after the first was answered alerts although a busy 
   const { alerted, manager, openLink } = startHome(testContext, newAlertsPath());
   const send = openLink('node');
   send(summaryFrame(running('lead'), running('neighbour')));
-  send(rowsFrame(waiting('lead')));
+  send(rowsFrame(waiting('lead', 1)));
   await waitFor(() => alerted.length === 1, 'the first prompt alerted');
   manager.acknowledge('remote:node:lead');
   send(rowsFrame({ ...running('neighbour'), taskTitle: 'busy' }));
   for (let turn = 0; turn < 50; turn += 1) {
     send(rowsFrame(running('lead')));
-    send(rowsFrame(waiting('lead')));
+    send(rowsFrame(waiting('lead', turn + 2)));
   }
   assert.equal(alerted.length, 1, 'prompts inside the gap wait for it');
-  await waitFor(() => alerted.length > 1, 'the second prompt alerted');
+  await waitFor(() => alerted.length > 1, 'the second prompt alerted', RELAY_DEADLINE_MS);
   assert.deepEqual(alerted, ['remote:node:lead', 'remote:node:lead']);
 });
 
@@ -80,18 +82,38 @@ test('a saved phone alert outlives a new link while its session still waits, goe
   const before = startHome(testContext, filePath);
   const sendBefore = before.openLink('node');
   sendBefore(summaryFrame(running('kept'), running('closed')));
-  await waitFor(() => { sendBefore(rowsFrame(waiting('kept'), waiting('closed'))); return before.alerted.length === 2; }, 'both alerted');
+  await waitFor(() => { sendBefore(rowsFrame(waiting('kept', 1), waiting('closed', 2))); return before.alerted.length === 2; }, 'both alerted', RELAY_DEADLINE_MS);
   before.openLink('node')({ type: 'attempt-started' });
   assert.deepEqual(before.phoneAlerts.savedSessionIds(), ['remote:node:kept', 'remote:node:closed'], 'a link that starts over clears nothing');
   await before.stop();
 
   const after = startHome(testContext, filePath);
-  after.openLink('node')(summaryFrame(waiting('kept')));
+  after.openLink('node')(summaryFrame(waiting('kept', 1)));
   assert.deepEqual(after.phoneAlerts.savedSessionIds(), ['remote:node:kept']);
   const sendRenamed = after.openLink('renamed');
-  sendRenamed(summaryFrame(waiting('kept')));
+  sendRenamed(summaryFrame(waiting('kept', 1)));
   after.events.emit('removed', 'node');
-  sendRenamed(rowsFrame({ ...waiting('kept'), taskTitle: 'still the same prompt' }));
-  await waitFor(() => after.broadcastTexts.some((text) => text.includes('still the same prompt')), 'the row reached the dashboard under its other name');
+  sendRenamed(rowsFrame({ ...waiting('kept', 1), taskTitle: 'still the same prompt' }));
+  await waitFor(() => after.broadcastTexts.some((text) => text.includes('still the same prompt')), 'the row reached the dashboard under its other name', RELAY_DEADLINE_MS);
   assert.deepEqual(after.alerted, []);
+});
+
+test('background agents hold the phone through a short link drop and not a lasting one, and a decision from before the link stays quiet when its row is listed late', async (testContext) => {
+  let nowMs = 0;
+  const { alerted, alerts, openLink } = startHome(testContext, newAlertsPath(), () => nowMs);
+  const send = openLink('node');
+  const busyRow: SessionSummary = { ...running('lead'), hasActiveAgents: true };
+  send({ type: 'frame-received', frame: { type: 'summary', info: INFO, sessions: [busyRow], isPartial: true, latestAlertSequence: 7 } });
+  send({ type: 'feed-closed', problem: 'dropped', reasonCode: null });
+  assert.ok(alerts.hasActiveAgents('remote:node:lead'), 'a short drop keeps the hold');
+  nowMs = 60_000;
+  assert.ok(!alerts.hasActiveAgents('remote:node:lead'), 'a lasting drop releases it');
+  send({ type: 'frame-received', frame: { type: 'summary', info: INFO, sessions: [busyRow], isPartial: true, latestAlertSequence: 7 } });
+  assert.ok(alerts.hasActiveAgents('remote:node:lead'));
+  send({ type: 'feed-closed', problem: 'refused', reasonCode: 'pairing-lost' });
+  assert.ok(!alerts.hasActiveAgents('remote:node:lead'), 'a refused link holds nothing');
+  send({ type: 'frame-received', frame: { type: 'summary', info: INFO, sessions: [busyRow], isPartial: true, latestAlertSequence: 7 } });
+  send(rowsFrame(waiting('hidden', 7), waiting('lead', 8)));
+  await waitFor(() => alerted.length > 0, 'the new decision alerted', RELAY_DEADLINE_MS);
+  assert.deepEqual(alerted, ['remote:node:lead']);
 });
