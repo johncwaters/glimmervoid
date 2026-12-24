@@ -67,14 +67,14 @@ function environmentRestorer(...names: string[]): () => void {
 }
 
 async function startDesktopProcess(desktop: Machine): Promise<ChildProcess> {
-  const env: NodeJS.ProcessEnv = { ...process.env, GLIMMERVOID_HOME: desktop.folder, GLIMMERVOID_CONFIG: desktop.configPath, GLIMMERVOID_TELEMETRY: '0' };
+  const env: NodeJS.ProcessEnv = { ...process.env, GLIMMERVOID_HOME: desktop.folder, GLIMMERVOID_CONFIG: desktop.configPath, GLIMMERVOID_TELEMETRY: '0', GLIMMERVOID_HEADLESS: '1' };
   delete env.NODE_TEST_CONTEXT;
   const child = spawn(process.execPath, [path.join(REPO_ROOT, 'server', 'index.ts'), '--no-open'], { cwd: REPO_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   for (const stream of [child.stdout, child.stderr]) stream?.on('data', (chunk: Buffer) => { output += chunk.toString('utf8'); });
   await waitFor(() => {
     assert.equal(child.exitCode, null, `the desktop server exited early: ${output}`);
-    return output.includes('Glimmervoid remote listener on') && output.includes('Open http://');
+    return output.includes('Glimmervoid remote listener on') && output.includes('Headless on http://');
   }, 'the desktop server is listening', BOOT_DEADLINE_MS);
   return child;
 }

@@ -24,6 +24,9 @@ if (!bind.allowed) {
   process.exit(1);
 }
 
+const isHeadless = process.env.GLIMMERVOID_HEADLESS === '1';
+const HEADLESS_ANSWER = 'This Glimmervoid runs headless and serves no dashboard. Open its sessions from the Glimmervoid it is linked to.';
+
 const server = http.createServer();
 
 const isFirstStart = decideConfigPath({ env: process.env, homeDir: glimmervoidHomeDir() }, (candidate) => fs.existsSync(candidate)).path === null;
@@ -36,7 +39,7 @@ function isBootRefusal(error: unknown): error is Error {
 
 function createBackendOrExit(): ReturnType<typeof createBackend> {
   try {
-    return createBackend(server, { staticDir: 'auto', downloadUpdatesInBackground: true, exit: exitWithClearedTerminalTitle });
+    return createBackend(server, { staticDir: isHeadless ? null : 'auto', downloadUpdatesInBackground: true, exit: exitWithClearedTerminalTitle });
   } catch (err) {
     if (!isBootRefusal(err)) throw err;
     console.error(err.message);
@@ -47,6 +50,7 @@ function createBackendOrExit(): ReturnType<typeof createBackend> {
 const backend = createBackendOrExit();
 
 const { requestShutdown, port, app, telemetry, version } = backend;
+if (isHeadless) app.use((_request, response) => { response.status(404).type('text').send(HEADLESS_ANSWER); });
 server.on('request', app);
 
 function writeTerminalTitle(sequence: string): void {
@@ -71,7 +75,7 @@ function isBrowserOpenSkipped(): boolean {
 }
 
 async function openDashboardOnFirstStart(dashboardUrl: string): Promise<boolean> {
-  if (!isFirstStart || !process.stdout.isTTY || isBrowserOpenSkipped()) return false;
+  if (isHeadless || !isFirstStart || !process.stdout.isTTY || isBrowserOpenSkipped()) return false;
   return (await createHostUrlOpener()(dashboardUrl)) === 'opened';
 }
 
@@ -90,7 +94,7 @@ async function printStartupBanner(boundPort: number): Promise<void> {
   const dashboardUrl = `http://${dashboardHost}:${boundPort}`;
   const isDashboardOpened = await openDashboardOnFirstStart(dashboardUrl);
   console.log(`\n  GLIMMERVOID ${version}\n`);
-  console.log(`  Open ${dashboardUrl}${isDashboardOpened ? '  opened in your browser' : ''}`);
+  console.log(isHeadless ? `  Headless on ${dashboardUrl}: no dashboard, linked machines only` : `  Open ${dashboardUrl}${isDashboardOpened ? '  opened in your browser' : ''}`);
   if (await telemetry.consumeFirstRunNotice()) console.log(`\n${indentLines(FIRST_RUN_NOTICE)}`);
   console.log('\n  Ctrl+C stops the server.\n');
 }
@@ -105,7 +109,7 @@ server.on('error', (err) => {
 
 server.listen(port, bind.host, () => {
   const boundPort = listeningPort(server, port);
-  void printStartupBanner(boundPort).then(placeDesktopIconOnFirstStart).catch((error: unknown) => {
+  void printStartupBanner(boundPort).then(() => (isHeadless ? undefined : placeDesktopIconOnFirstStart())).catch((error: unknown) => {
     console.warn(`Desktop icon placement failed: ${error instanceof Error ? error.message : String(error)}`);
   });
   sweepOrphanedHostScratch().catch((error: unknown) => {

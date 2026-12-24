@@ -10,6 +10,7 @@
 .machine-line { padding: 6px 8px; }
 .machine-line-head { display: flex; align-items: center; gap: 8px; }
 .machine-line-head > [role="status"] { flex: 1 1 auto; min-width: 0; }
+.machine-line-head > button { flex: none; }
 .machine-line .machine-mark-name { color: var(--text-head); }
 .machine-line-note { margin: 4px 0 0 16px; font-size: var(--type-meta); color: var(--text-muted); overflow-wrap: anywhere; }
 

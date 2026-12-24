@@ -83,7 +83,8 @@ async function pairPhone(address: string, pairingToken: string): Promise<{ cooki
 
 function openForwardedSocket(testContext: TestContext, port: number, rawPath: string, cookie?: string) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}${rawPath}`, { origin: 'null', headers: cookie === undefined ? {} : { cookie } });
-  const socketState = { isClosed: false, isRefused: false, received: '' };
+  const socketState = { isOpened: false, isClosed: false, isRefused: false, received: '' };
+  ws.on('open', () => { socketState.isOpened = true; });
   ws.on('message', (raw: Buffer) => { socketState.received += raw.toString('utf8'); });
   ws.on('error', () => { socketState.isRefused = true; });
   ws.on('close', () => { socketState.isClosed = true; });

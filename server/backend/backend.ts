@@ -583,9 +583,9 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     logger: console,
   });
   const remoteSetup = createRemoteSetupWiring({
-    config,
-    agentSessions,
-    makeSession,
+    main: { version: packageJson.version, port },
+    linkedMachineOf: machines.entryOf,
+    config, agentSessions, makeSession,
     wireSessionEvents: (session: Session) => wireSessionEvents(session),
     closeSessionDataClients,
     broadcastControl,

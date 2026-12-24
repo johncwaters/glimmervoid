@@ -8,6 +8,7 @@ Slice=app-glimmervoid.slice
 ExecStart=__GLIMMERVOID__
 EnvironmentFile=-%h/.glimmervoid/secrets.env
 Environment=PATH=__PATH__
+Environment=GLIMMERVOID_HEADLESS=__HEADLESS__
 KillMode=control-group
 TimeoutStopSec=10
 LimitNOFILE=65536

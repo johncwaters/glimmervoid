@@ -228,7 +228,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     if (!remoteSetup) { reply({ error: 'Remote host setup is not available on this server.' }); return; }
     const { label, resolvable } = describeAgentResolvability(msg.agent);
     if (!resolvable) { reply({ error: `Install ${label} on this machine before starting the remote setup session.` }); return; }
-    const outcome = await remoteSetup.start(msg.agent);
+    const outcome = await remoteSetup.start(msg.agent, msg.machineId);
     if (!outcome.ok) { reply({ error: outcome.error }); return; }
     reply({ ok: true, sessionId: outcome.sessionId, sessionName: outcome.sessionName });
   }

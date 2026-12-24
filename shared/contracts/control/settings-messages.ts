@@ -18,7 +18,7 @@ export const RepositoryCloneJobs = z.array(RepositoryCloneJob);
 
 export const settingsClientVariants = [
   loose('get-settings', { requestId }),
-  loose('start-remote-setup', { agent: ConnectableAgent, requestId }),
+  loose('start-remote-setup', { agent: ConnectableAgent, machineId: z.string().max(64).optional(), requestId }),
   loose('get-agent-accounts', { requestId }),
   loose('agent-account-add', { agent: ConnectableAgent, requestId }),
   loose('agent-account-sign-in', { accountId: AgentAccountId, requestId }),

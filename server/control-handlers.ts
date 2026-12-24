@@ -162,7 +162,7 @@ interface ControlHandlerDeps {
   reviews?: Pick<ReviewPort, 'read' | 'markViewed' | 'sendComment' | 'resolve'> | null;
   telemetry?: (Pick<Telemetry, 'captureException' | 'captureClientError'> & Partial<Pick<Telemetry, 'capture' | 'requestDataDeletion'>>) | null;
   agentAccounts?: Pick<AgentAccounts, 'add' | 'cancel' | 'list' | 'refresh' | 'remove' | 'rename' | 'setDefault' | 'setLaneAccount' | 'signIn' | 'signInRefusal' | 'submitCode'> | null;
-  remoteSetup?: { start: (agent: RemoteSetupAgent) => Promise<RemoteSetupOutcome> } | null;
+  remoteSetup?: { start: (agent: RemoteSetupAgent, machineId?: string) => Promise<RemoteSetupOutcome> } | null;
   mintPhonePairingLink?: (() => PhonePairingOutcome) | null;
   starHint?: Pick<StarHintWiring, 'settleStar' | 'pendingHintMessages'> | null;
   machines?: Pick<MachineWiring, 'snapshotMessage' | 'framePathFor'> | null;

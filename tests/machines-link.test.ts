@@ -79,6 +79,19 @@ test('two machines link through a pairing and list each other\'s sessions', asyn
   assert.match(reused.output, /already used, has expired/);
 });
 
+test('a headless machine opens the sockets of its sessions through the link and serves no dashboard file', async (testContext) => {
+  const { home, desktop } = linkedPair();
+  const viewer = await openViewer(testContext, home.localPort, null);
+  const framePath = (await viewer.askForPath('desk-top')).path ?? '';
+  const { token } = JSON.parse((await viewer.load(`${framePath}control-token`, PAGE_FETCH)).text);
+  const [control, ...sessionSockets] = ['control', 'terminals/desktop-renderer', 'transfer'].map((route) => openForwardedSocket(testContext, home.localPort, `${framePath}${route}?token=${encodeURIComponent(token)}`));
+  await waitFor(() => control.received.includes('desktop-renderer') && sessionSockets.every(({ isOpened }) => isOpened), 'the headless machine answers on every session socket');
+  for (const dashboardPath of ['/', '/index.html', '/assets/app.js']) {
+    const answer = await fetch(`http://127.0.0.1:${desktop.localPort}${dashboardPath}`);
+    assert.deepEqual([answer.status, answer.headers.get('content-type'), (await answer.text()).startsWith('This Glimmervoid runs headless')], [404, 'text/plain; charset=utf-8', true], dashboardPath);
+  }
+});
+
 test('the link routes answer paired devices on the remote listener only', async () => {
   const { home, desktop } = linkedPair();
   const cookie = `glimmervoid_device=${storedCredentials(home)['desk-top'].deviceCookie}`;

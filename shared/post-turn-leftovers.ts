@@ -34,5 +34,5 @@ function trackedReportNoticeText(repositoryCount: number): string {
   return `Git tracks an old Glimmervoid post-turn report in ${repositories}. Nothing reads it, so run this to stop git tracking it and commit the deletion git then shows. Glimmervoid deletes the file itself on its next start:`;
 }
 
-export { REPORT_FOLDER_GIT_PATH, isReportGitPath, trackedReportCleanupCommands, trackedReportNoticeText, untrackedReportFileNames };
+export { REPORT_FOLDER_GIT_PATH, isReportGitPath, quoteShellArgument, trackedReportCleanupCommands, trackedReportNoticeText, untrackedReportFileNames };
 export type { RepositoryTrackingReports };

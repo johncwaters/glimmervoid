@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http';
 
 import type { Express } from 'express';
 
+import type { MachineEntry } from '../../shared/contracts/machines.ts';
 import type { Session } from '../../session/sessions.ts';
 import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
 import type { RequestTrust } from '../core/request-trust.ts';
@@ -55,6 +56,7 @@ function createMachineWiring({ configStore, build, remoteListenerPort, remoteAut
       endpoint.mountRoutes(app);
       mountLinkedMachineRoutes(app, registry, refusalOfCaller);
     },
+    entryOf: (machineId: string): MachineEntry | null => registry.list().find(({ entry }) => entry.id === machineId)?.entry ?? null,
     snapshotMessage: machineBroadcast.snapshotMessage,
     frames,
     framePathFor: frames.pathFor,

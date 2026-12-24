@@ -50,7 +50,7 @@ function signInFailureText(failure: ActionFailure): string {
   return reply.type === 'agent-accounts-result' && reply.error ? reply.error : SIGN_IN_FAILED_TEXT;
 }
 
-function remoteSetupFailureText(failure: ActionFailure): string {
+export function remoteSetupFailureText(failure: ActionFailure): string {
   const reply = failure.refusedReply;
   if (reply === null) return serverDidNotAnswerText(failure);
   return reply.type === 'start-remote-setup-result' && reply.error ? reply.error : 'The setup session did not start.';
@@ -138,7 +138,7 @@ export function openAgentAccountDialog(agent: ConnectableAgent, existingAccountI
 
 const REMOTE_SETUP_TITLE_ID = 'remote-setup-title';
 
-async function loadInstalledAgents(): Promise<InstalledAgentList> {
+export async function loadInstalledAgents(): Promise<InstalledAgentList> {
   try {
     const reply = await sendControlRequest('list-agents', {}, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
     if (reply.type !== 'agents-listed') return { kind: 'failed', text: 'The agent list did not load.' };

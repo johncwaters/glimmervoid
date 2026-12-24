@@ -7,16 +7,17 @@ import { applyOptimisticPendingRequest, sessionPendingRequestKey } from '../sess
 
 interface StartRemoteSetupInput {
   agent: ConnectableAgent;
+  machineId?: string;
   describeFailure: (failure: ActionFailure) => string;
 }
 
 const startRemoteSetupAction = defineAction<StartRemoteSetupInput>({
   type: 'start-remote-setup',
   timeoutMs: DEFAULT_REPLY_TIMEOUT_MS,
-  payload: ({ agent }) => ({ agent }),
-  optimistic: ({ agent }, apply) => {
+  payload: ({ agent, machineId }) => ({ agent, machineId }),
+  optimistic: ({ agent, machineId }, apply) => {
     apply(sessionsCollection, (draft) => {
-      applyOptimisticPendingRequest(draft, sessionPendingRequestKey('start-remote-setup', agent));
+      applyOptimisticPendingRequest(draft, sessionPendingRequestKey('start-remote-setup', agent, machineId));
     });
   },
   isReplyOk: (reply) => reply.type === 'start-remote-setup-result' && reply.ok,

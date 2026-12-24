@@ -14,6 +14,7 @@ export interface MachineMarkModel {
 export interface MachineLineModel extends MachineMarkModel {
   id: string;
   reasonText: string | null;
+  canUpdate: boolean;
   partialText: string | null;
 }
 
@@ -93,6 +94,7 @@ function lineOf(machine: LinkedMachine): MachineLineModel {
     ...markOf(machine),
     id: machine.id,
     reasonText: reasonTextOf(machine),
+    canUpdate: machine.reason?.code === 'update-that-machine',
     partialText: machine.isPartial ? PARTIAL_TEXT : null,
   };
 }
