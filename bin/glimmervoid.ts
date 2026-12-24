@@ -13,6 +13,7 @@ import { parseCommandLine } from '../server/core/command-line-core.ts';
 import { OWNED_COMMAND_SPECS, isOwnedCommandName, parseCommand } from '../server/core/cli-spec-core.ts';
 import type { OwnedCommandName, ParsedCommand } from '../server/core/cli-spec-core.ts';
 import { nodePtyRebuildHint } from '../server/core/node-pty-preflight-core.ts';
+import { withoutPairingTokens } from '../server/core/pairing-token.ts';
 import { firstLine } from '../server/core/text-core.ts';
 import { errorText } from '../shared/text.ts';
 import { probeNodePty } from '../server/node-pty-preflight.ts';
@@ -56,6 +57,15 @@ Options:
   --help, -h          Print this help`;
 
 const commandLine = parseCommandLine(args);
+
+function hidePairingTokensIn(stream: NodeJS.WriteStream): void {
+  const writeToStream = stream.write.bind(stream) as (chunk: string | Uint8Array, ...rest: unknown[]) => boolean;
+  stream.write = (chunk: string | Uint8Array, ...rest: unknown[]) => writeToStream(typeof chunk === 'string' ? withoutPairingTokens(chunk) : Buffer.from(withoutPairingTokens(Buffer.from(chunk).toString('latin1')), 'latin1'), ...rest);
+}
+
+const isMintingPairingLink = commandLine.kind === 'subcommand' && commandLine.name === 'pair';
+if (commandLine.kind !== 'server') hidePairingTokensIn(process.stderr);
+if (commandLine.kind !== 'server' && !isMintingPairingLink) hidePairingTokensIn(process.stdout);
 
 if (commandLine.kind === 'help') {
   console.log(USAGE);

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from '../server/child-process-safe.ts';
+import { execFileAsync, execFileSync } from '../server/child-process-safe.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 
@@ -69,6 +69,27 @@ test('removed pack command exits with usage before server startup', () => {
       return true;
     });
     assert.equal(fs.existsSync(configPath), false);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test('no command prints a pairing link it was given, and pair still prints the one it makes', async () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-pairing-link-'));
+  const environment = { ...process.env, HOME: scratch, USERPROFILE: scratch, GLIMMERVOID_HOME: scratch, GLIMMERVOID_CONFIG: '' };
+  const run = (...words: string[]) => execFileAsync(process.execPath, ['bin/glimmervoid.ts', ...words], { cwd: ROOT, encoding: 'utf8', env: environment });
+  try {
+    fs.writeFileSync(path.join(scratch, 'config.json'), JSON.stringify({ projects: [], remote: { port: 3456, publicHost: 'box.example.ts.net' } }));
+    const minted = await run('pair', '--name', 'main');
+    const [pairingLink, token] = /https:\/\/box\.example\.ts\.net\/pair\/([\w-]+)/.exec(minted.stdout) ?? [];
+    assert.ok(pairingLink && token, minted.stdout);
+    const misplacedLinks = [['machine', 'add', 'my', 'box', 'https://box.example.ts.net', pairingLink], ['pair', '--revoke', pairingLink], ['packs', 'check', pairingLink], ['settings', 'get', pairingLink], ['doorman', '--tenants', pairingLink], [pairingLink]];
+    await Promise.all(misplacedLinks.map((words) => assert.rejects(run(...words), (refusal: { stdout: string; stderr: string }) => {
+      const printed = refusal.stdout + refusal.stderr;
+      assert.ok(!printed.includes(token), printed);
+      assert.match(printed, /pair\/<hidden>/);
+      return true;
+    })));
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }

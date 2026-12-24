@@ -1,5 +1,9 @@
 import crypto from 'node:crypto';
 
+import { PAIR_PATH_PREFIX } from './request-trust.ts';
+
+const PAIRING_TOKEN_IN_LINK = new RegExp(`(?<=${PAIR_PATH_PREFIX})[\\w-]{43}(?![\\w-])`, 'g');
+
 const DEFAULT_TOKEN_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_DEVICE_MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000;
 
@@ -34,6 +38,10 @@ interface DeviceCredential {
 interface AuthDecision {
   ok: boolean;
   reason: string | null;
+}
+
+function withoutPairingTokens(text: string): string {
+  return text.replace(PAIRING_TOKEN_IN_LINK, '<hidden>');
 }
 
 function hashSecret(value: unknown): string {
@@ -103,4 +111,4 @@ function deviceNameFromUserAgent(ua: unknown): string {
   return 'unnamed device';
 }
 
-export { DEFAULT_DEVICE_MAX_AGE_MS, hashSecret, mintPairingToken, decideRedemption, mintDeviceCredential, decideDeviceAuth, deviceNameFromUserAgent };
+export { DEFAULT_DEVICE_MAX_AGE_MS, hashSecret, mintPairingToken, decideRedemption, mintDeviceCredential, decideDeviceAuth, deviceNameFromUserAgent, withoutPairingTokens };
