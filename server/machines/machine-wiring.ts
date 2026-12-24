@@ -8,6 +8,8 @@ import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
 import type { RequestTrust } from '../core/request-trust.ts';
 import type { WakeWiring } from '../wakes/wake-wiring.ts';
 import { createMachineLinkEndpoint } from './link-endpoint.ts';
+import { createMachineAlerts } from './machine-alerts.ts';
+import type { AlertLifecycle } from './machine-alerts.ts';
 import { createMachineBroadcast } from './machine-broadcast.ts';
 import type { MachineFrame } from './machine-broadcast.ts';
 import { createMachineFrames } from './machine-frames.ts';
@@ -24,15 +26,17 @@ interface MachineWiringOptions {
   listSessions: () => Session[];
   pendingWakesBySession: () => ReturnType<WakeWiring['pendingWakesBySession']>;
   broadcast: (frame: MachineFrame) => void;
+  notifications: () => AlertLifecycle;
 }
 
-function createMachineWiring({ configStore, build, remoteListenerPort, remoteAuth, listSessions, pendingWakesBySession, broadcast }: MachineWiringOptions) {
+function createMachineWiring({ configStore, build, remoteListenerPort, remoteAuth, listSessions, pendingWakesBySession, broadcast, notifications }: MachineWiringOptions) {
   const registry = createMachineRegistry({ configStore, ownBuild: build });
   const repositoryKeys = createRepositoryKeys((projectPath) => {
     for (const session of listSessions()) if (session.path === projectPath) endpoint.noteSessionChanged(session.id);
   });
   const readHomeRepositories = () => repositoryKeys.repositoriesOf(configStore.config.projects.flatMap((project) => (project.repos === undefined && project.path ? [project.path] : [])));
-  const machineBroadcast = createMachineBroadcast({ registry, readHomeRepositories, broadcast });
+  const alerts = createMachineAlerts({ notifications, isHomeSession: (sessionId) => listSessions().some(({ id }) => id === sessionId) });
+  const machineBroadcast = createMachineBroadcast({ registry, readHomeRepositories, broadcast, alerts });
   const frames = createMachineFrames({ registry, ...remoteAuth });
   const endpoint = createMachineLinkEndpoint({
     listSessions,

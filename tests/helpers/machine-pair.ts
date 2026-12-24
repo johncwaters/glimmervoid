@@ -136,10 +136,11 @@ const FAKE_ROW: SessionSummary = { id: 'kept', name: 'kept', projectKey: 'key', 
 interface FakeMachineOptions {
   answerPage?: (request: http.IncomingMessage, response: http.ServerResponse) => void;
   frameGapMs?: number;
+  infoAnswer?: Record<string, unknown>;
   row?: SessionSummary;
 }
 
-async function startFakeMachine(name: string, framesAfterSummary: MachineFeedFrame[], { answerPage, frameGapMs = 0, row = FAKE_ROW }: FakeMachineOptions) {
+async function startFakeMachine(name: string, framesAfterSummary: MachineFeedFrame[], { answerPage, frameGapMs = 0, infoAnswer, row = FAKE_ROW }: FakeMachineOptions) {
   const machineInfo: MachineInfo = { protocol: MACHINE_LINK_PROTOCOL_VERSION, name, build: '1.0.0+fake', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
   const server = http.createServer((request, response) => {
     if (request.url?.startsWith('/pair/')) {
@@ -147,7 +148,7 @@ async function startFakeMachine(name: string, framesAfterSummary: MachineFeedFra
       return;
     }
     if (request.url !== '/machine-link/info' && answerPage !== undefined) return answerPage(request, response);
-    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(machineInfo));
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(infoAnswer ?? machineInfo));
   });
   const feedServer = new WebSocketServer({ server, path: '/machine-link/feed' });
   feedServer.on('connection', (feed) => {
@@ -168,5 +169,16 @@ async function startFakeMachine(name: string, framesAfterSummary: MachineFeedFra
   return { url, machineInfo, dropFeed, close };
 }
 
-export { createMachine, editConfig, environmentRestorer, FAKE_ROW, listMachines, mintPairingLink, pairingsOf, remoteUrl, REPO_ROOT, runMachine, sessionNames, startDesktopProcess, startFakeMachine, stopDesktopProcess, storedCredentials };
-export type { FakeMachineOptions, LinkedPair, Machine };
+async function linkFakeMachine(testContext: TestContext, home: Machine, name: string, framesAfterSummary: MachineFeedFrame[], options: FakeMachineOptions = {}) {
+  const fakeMachine = await startFakeMachine(name, framesAfterSummary, options);
+  testContext.after(async () => {
+    await runMachine(testContext, home, 'remove', name);
+    await fakeMachine.close();
+  });
+  const added = await runMachine(testContext, home, 'add', name, fakeMachine.url, `${fakeMachine.url}/pair/token`);
+  assert.equal(added.exitCode, 0, added.output);
+  return fakeMachine;
+}
+
+export { createMachine, editConfig, environmentRestorer, FAKE_ROW, linkFakeMachine, listMachines, mintPairingLink, pairingsOf, remoteUrl, REPO_ROOT, runMachine, sessionNames, startDesktopProcess, stopDesktopProcess, storedCredentials };
+export type { LinkedPair, Machine };

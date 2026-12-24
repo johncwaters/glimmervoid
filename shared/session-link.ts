@@ -4,6 +4,17 @@ export function sessionHash(sessionId: string): string {
   return `${SESSION_HASH_PREFIX}${encodeURIComponent(sessionId)}`;
 }
 
+const REMOTE_ROW_ID = /^remote:([^:]+):(.+)$/su;
+
+export function remoteRowIdOf(machineId: string, sessionId: string): string {
+  return `remote:${machineId}:${sessionId}`;
+}
+
+export function remoteRowOf(rowId: string): { machineId: string; sessionId: string } | null {
+  const [, machineId, sessionId] = REMOTE_ROW_ID.exec(rowId) ?? [];
+  return machineId === undefined || sessionId === undefined ? null : { machineId, sessionId };
+}
+
 export function sessionIdOfHash(hash: string): string | null {
   if (!hash.startsWith(SESSION_HASH_PREFIX)) return null;
   try {

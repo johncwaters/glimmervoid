@@ -1,3 +1,4 @@
+import { hasNotifyMessage, notifyMessageOf } from '../../notifications/core/notify-copy-core.ts';
 import { GLIMMERVOID_CYCLE_SILENT_REASON, createNotifyGate, decideAcknowledge, explainNotification, nextGlimmervoidCyclePhase } from '../../session/core/notify-gate.ts';
 import type { GlimmervoidCycleEvent, GlimmervoidCyclePhase } from '../../session/core/notify-gate.ts';
 import { QUIET_FINISH_EVENT } from '../../session/core/state-machine.ts';
@@ -40,7 +41,6 @@ interface WiringConfig {
   planGate?: unknown;
 }
 
-
 interface SessionEventDependencies {
   configStore: SessionPersistenceStore;
   config: WiringConfig;
@@ -68,21 +68,6 @@ interface SessionEventDependencies {
   registerStatusFlusher?: (flush: () => void) => void;
   logger: Pick<Console, 'error' | 'log' | 'warn'>;
 }
-
-interface NotifyCopyContext {
-  agentNote: string | null;
-}
-
-function waitingCopy(name: string, context: NotifyCopyContext): string {
-  if (context.agentNote) return `${name}: ${context.agentNote}`;
-  return `${name} is waiting for your reply`;
-}
-
-const NOTIFY_MESSAGES: Record<string, (name: string, context: NotifyCopyContext) => string> = {
-  waiting: waitingCopy,
-  complete: (name) => `${name} finished working`,
-  failed: (name) => `${name} failed`,
-};
 
 interface SessionPersistenceStore {
   save: (mutator: (config: WiringConfig) => void) => unknown;
@@ -351,14 +336,12 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
         session.transition(QUIET_FINISH_EVENT);
         return;
       }
-      if (!category) return;
-      const message = NOTIFY_MESSAGES[category];
-      if (!message) return;
+      if (!category || !hasNotifyMessage(category)) return;
       const agentNoteForCopy = pendingPromptKind === 'agent' ? pendingAgentNote : null;
       dependencies.notificationManager.trigger(
         session.id,
         category,
-        message(session.name, { agentNote: agentNoteForCopy }),
+        notifyMessageOf(category, session.name, agentNoteForCopy),
       );
       if (agentNoteForCopy !== null) pendingAgentNote = null;
     });

@@ -17,7 +17,9 @@ function createSessionOwners() {
     });
   }
 
-  return { ownRowsOf, release };
+  const isOwnedBy = (machineId: string, sessionId: string): boolean => ownerBySessionId.get(sessionId) === machineId;
+
+  return { isOwnedBy, ownRowsOf, release };
 }
 
 export { createSessionOwners };

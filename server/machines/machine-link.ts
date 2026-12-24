@@ -19,7 +19,7 @@ const FEED_LOST_PROBLEM = 'dropped the link. Trying again.';
 const FEED_UNREADABLE_PROBLEM = 'sent a session list this Glimmervoid cannot read. Update Glimmervoid on both machines.';
 
 interface MachineLinkEvents {
-  change: [view: MachineView];
+  change: [view: MachineView, frame: MachineFeedFrame | null];
   stopped: [];
 }
 
@@ -140,7 +140,7 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
     const next = nextMachineLinkStatus(status, event);
     if (next === status) return;
     status = next;
-    events.emit('change', view());
+    events.emit('change', view(), event.type === 'frame-received' ? event.frame : null);
   }
 
   function retryAfter(event: MachineLinkEvent): void {
@@ -186,7 +186,7 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
     frameAccess: () => (isStopped || frameGrant === null ? null : { ...frameGrant, origin: new URL(entry.url).origin }),
     setEntry: (changedEntry) => {
       entry = changedEntry;
-      events.emit('change', view());
+      events.emit('change', view(), null);
     },
     start: connect,
     stop: () => {

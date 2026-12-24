@@ -1,5 +1,6 @@
 import type { LinkedMachine, LinkedMachineState, MachineReasonCode, SessionSummary } from '#shared/contracts/machines.ts';
 import type { AttentionOwner, UnseenOutcome } from '#shared/contracts/session.ts';
+import { remoteRowIdOf } from '#shared/session-link.ts';
 import { STATES } from '#shared/states.ts';
 import type { RemoteStart, RosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
 import type { RemotePlace } from '../focus-view/roster-groups-core.ts';
@@ -102,10 +103,6 @@ function lineOf(machine: LinkedMachine): MachineLineModel {
 function attentionOwnerOf(session: SessionSummary): AttentionOwner {
   const isParentOwned = session.state === STATES.WAITING ? !session.needsOperator : session.parentSessionId !== null;
   return isParentOwned ? 'parent' : 'operator';
-}
-
-export function remoteRowIdOf(machineId: string, sessionId: string): string {
-  return `remote:${machineId}:${sessionId}`;
 }
 
 function rosterRowOf(machine: LinkedMachine, session: SessionSummary): RemoteRosterRow {

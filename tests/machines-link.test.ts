@@ -3,7 +3,6 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import type { Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,8 +20,8 @@ import type { MachineFeedFrame, MachineView, SessionSummary } from '../shared/co
 import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { bootLinkedPair, stopLinkedPair } from './helpers/linked-pair.ts';
 import { LINK_DEADLINE_MS, NAVIGATION, openDashboard, openForwardedSocket, openViewer, PAGE_FETCH, pairPhone, startRecordingRelay } from './helpers/machine-frames.ts';
-import { createMachine, editConfig, FAKE_ROW, listMachines, mintPairingLink, pairingsOf, remoteUrl, runMachine, sessionNames, startDesktopProcess, startFakeMachine, stopDesktopProcess, storedCredentials } from './helpers/machine-pair.ts';
-import type { FakeMachineOptions, LinkedPair } from './helpers/machine-pair.ts';
+import { createMachine, editConfig, FAKE_ROW, linkFakeMachine, listMachines, mintPairingLink, pairingsOf, remoteUrl, runMachine, sessionNames, startDesktopProcess, stopDesktopProcess, storedCredentials } from './helpers/machine-pair.ts';
+import type { LinkedPair } from './helpers/machine-pair.ts';
 import { waitFor } from './helpers/wait-for.ts';
 
 const remoteSockets = new Set<Socket>();
@@ -260,20 +259,32 @@ test('a session that returns to its state from before a dropped link still reach
   await waitForName('before-drop');
 });
 
+test('a session of a linked machine that turns to needing the operator alerts once under the name of its machine, and a reconnect alerts nothing', async (testContext) => {
+  const { homeBackend, desktop } = linkedPair();
+  const dashboard = await openDashboard(testContext, desktop.localPort);
+  await dashboard.waitForFrame((frame) => frame.type === 'machines-snapshot', 'the desktop lists the laptop');
+  const session = homeBackend.getSession('home-laptop-notes') ?? assert.fail('the laptop has no session');
+  const alertsAfter = async (count: number) => {
+    await waitFor(() => dashboard.alerts().length >= count, `alert ${count} arrived`, LINK_DEADLINE_MS);
+    return dashboard.alerts().map(({ session: alertedId, category, message }) => [alertedId, category, message]);
+  };
+  for (const event of ['user_start', 'spawn_success', 'first_output', 'new_output', 'prompt_detected']) session.transition(event, { spawnCwdExists: true });
+  const waitingAlert = ['remote:laptop:home-laptop-notes', 'waiting', 'laptop: before-drop is waiting for your reply'];
+  assert.deepEqual(await alertsAfter(1), [waitingAlert]);
+
+  for (const socket of remoteSockets) socket.destroy();
+  await dashboard.waitForHeader('reconnecting', null);
+  await waitFor(() => dashboard.changes().at(-1)?.machine.state === 'connected', 'the desktop is linked again', LINK_DEADLINE_MS);
+  session.transition('user_input');
+  await waitFor(() => dashboard.changes().at(-1)?.changed[0]?.state === 'RUNNING', 'the desktop shows the session working', LINK_DEADLINE_MS);
+  session.transition('process_exit_fail');
+  assert.deepEqual(await alertsAfter(2), [waitingAlert, [waitingAlert[0], 'failed', 'laptop: before-drop failed']], 'the replayed wait raised no alert of its own');
+});
+
 test('a machine on another link protocol shows as needing an update with both versions', async (testContext) => {
   const { home } = linkedPair();
-  const newerMachine = http.createServer((request, response) => {
-    if (request.url?.startsWith('/pair/')) {
-      response.writeHead(303, { 'set-cookie': 'glimmervoid_device=device.secret; Path=/', location: '/' }).end();
-      return;
-    }
-    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ protocol: MACHINE_LINK_PROTOCOL_VERSION + 1, build: '9.9.9+newer' }));
-  });
-  const port = await listenOnLoopback(newerMachine);
-  testContext.after(() => closeServer(newerMachine));
   const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
-  const added = await runMachine(testContext, home, 'add', 'newer', `http://127.0.0.1:${port}`, `http://127.0.0.1:${port}/pair/token`);
-  assert.equal(added.exitCode, 0, added.output);
+  await linkFakeMachine(testContext, home, 'newer', [], { infoAnswer: { protocol: MACHINE_LINK_PROTOCOL_VERSION + 1, build: '9.9.9+newer' } });
   const view = (await listMachines(testContext, home)).find((candidate) => candidate.entry.name === 'newer');
   assert.equal(view?.state, 'incompatible');
   assert.match(view?.problem ?? '', new RegExp(`needs an update: it runs Glimmervoid 9\\.9\\.9\\+newer \\(link protocol ${MACHINE_LINK_PROTOCOL_VERSION + 1}\\) and this machine runs \\d+\\.\\d+\\.\\d+\\+\\w+ \\(link protocol ${MACHINE_LINK_PROTOCOL_VERSION}\\)`));
@@ -282,23 +293,11 @@ test('a machine on another link protocol shows as needing an update with both ve
   await dashboard.waitForFrame((frame) => frame.type === 'machine-removed' && frame.id === 'newer', 'the dashboard drops the removed machine');
 });
 
-async function linkFakeMachine(testContext: TestContext, name: string, framesAfterSummary: MachineFeedFrame[], options: FakeMachineOptions = {}) {
-  const { home } = linkedPair();
-  const fakeMachine = await startFakeMachine(name, framesAfterSummary, options);
-  testContext.after(async () => {
-    await runMachine(testContext, home, 'remove', name);
-    await fakeMachine.close();
-  });
-  const added = await runMachine(testContext, home, 'add', name, fakeMachine.url, `${fakeMachine.url}/pair/token`);
-  assert.equal(added.exitCode, 0, added.output);
-  return fakeMachine;
-}
-
 test('a preview nested in a linked machine loads its own files, and a machine on another protocol gets no page', async (testContext) => {
   const { home } = linkedPair();
   const previewBase = `/frames/${'a'.repeat(64)}/previews/session/4000/`;
   const pageHalves = [`<script src="${previewBase.slice(0, 30)}`, `${previewBase.slice(30)}main.js"></script>`];
-  const { machineInfo, dropFeed } = await linkFakeMachine(testContext, 'previewer', [], { answerPage: (request, response) => {
+  const { machineInfo, dropFeed } = await linkFakeMachine(testContext, linkedPair().home, 'previewer', [], { answerPage: (request, response) => {
     if (request.url === `${previewBase}events`) return void response.writeHead(200, { 'content-type': 'text/event-stream' }).write('data: reload\n\n');
     if (request.url !== previewBase) {
       response.writeHead(request.url === `${previewBase}main.js` ? 200 : 404, { 'content-type': 'text/javascript' }).end('started');
@@ -343,7 +342,7 @@ test('a machine that sends more than an honest one does is refused, and an hones
     'many-rows': [batchOfRows(1), batchOfRows(2)],
   };
   for (const [name, frames] of Object.entries(framesByMachineName)) {
-    await linkFakeMachine(testContext, name, frames);
+    await linkFakeMachine(testContext, linkedPair().home, name, frames);
     await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.machine.id === name && frame.machine.reason?.code === 'not-understood', `${name} is refused`);
     const view = (await listMachines(testContext, home)).find((candidate) => candidate.entry.name === name);
     assert.ok(view?.sessions.some(({ id }) => id === 'kept') && view.sessions.length <= 200, 'the last known rows stay, within the cap');
@@ -365,7 +364,7 @@ test('a machine that sends more than an honest one does is refused, and an hones
 
 test('a row sits with its parent on the other machine, else with its repository, else alone, and an id a machine picks hides no other row', async (testContext) => {
   const row: SessionSummary = { ...FAKE_ROW, id: 'child', name: 'child', parentSessionId: 'home-laptop-notes' };
-  await linkFakeMachine(testContext, 'helper', [{ type: 'rows', changed: [{ ...row, id: 'alone', parentSessionId: null }, { ...row, id: 'home-laptop-notes' }, { ...row, id: 'desktop-renderer' }, { ...row, id: 'closed-parent', parentSessionId: 'home-orphan' }], removedIds: [] }], { row });
+  await linkFakeMachine(testContext, linkedPair().home, 'helper', [{ type: 'rows', changed: [{ ...row, id: 'alone', parentSessionId: null }, { ...row, id: 'home-laptop-notes' }, { ...row, id: 'desktop-renderer' }, { ...row, id: 'closed-parent', parentSessionId: 'home-orphan' }], removedIds: [] }], { row });
   let listed: ServerMessageOf<'machines-snapshot'> | null = null;
   await waitFor(async () => {
     const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
@@ -398,7 +397,7 @@ test('changes a machine sends fast reach the dashboard at a bounded rate, the la
   const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
   const renames = Array.from({ length: 200 }, (_, index): MachineFeedFrame => ({ type: 'rows', changed: [{ ...FAKE_ROW, name: `busy-${index + 1}` }], removedIds: [] }));
   const startedAtMs = performance.now();
-  await linkFakeMachine(testContext, 'fast-sender', renames, { frameGapMs: 5 });
+  await linkFakeMachine(testContext, linkedPair().home, 'fast-sender', renames, { frameGapMs: 5 });
   await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.changed.some(({ name }) => name === 'busy-200'), 'the last change arrived');
   const elapsedSeconds = Math.ceil((performance.now() - startedAtMs) / 1000);
   const relayedCount = dashboard.changes().filter(({ machine }) => machine.id === 'fast-sender').length;

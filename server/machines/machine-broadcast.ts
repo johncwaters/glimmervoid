@@ -1,10 +1,11 @@
 import type { UnsentServerMessageOf } from '../../shared/contracts/control-messages.ts';
-import type { HomeRepository, LinkedMachine, MachineView } from '../../shared/contracts/machines.ts';
+import type { HomeRepository, LinkedMachine, MachineEntry, MachineView } from '../../shared/contracts/machines.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { unrefTimer } from '../../shared/timer-deps.ts';
 import { linkedMachineStateOf } from './core/machine-link-core.ts';
 import { createSessionOwners } from './core/session-owner-core.ts';
 import { createSentRows } from './core/session-summary-core.ts';
+import type { MachineAlerts } from './machine-alerts.ts';
 import type { MachineRegistry } from './machine-registry.ts';
 
 type MachinesSnapshot = UnsentServerMessageOf<'machines-snapshot'>;
@@ -16,7 +17,7 @@ function linkedMachineOf(view: MachineView): LinkedMachine {
   return { id: view.entry.id, name: view.entry.name, state: linkedMachineStateOf(view), reason: view.reason, isPartial: view.isPartial };
 }
 
-function createMachineRelay(broadcast: (frame: MachineFrame) => void) {
+function createMachineRelay({ broadcast, raiseAlerts }: { broadcast: (frame: MachineFrame) => void; raiseAlerts: (machine: MachineEntry) => boolean }) {
   const sentRows = createSentRows();
   let sentHeaderText = '';
   let sentSessionIds: readonly string[] = [];
@@ -42,8 +43,9 @@ function createMachineRelay(broadcast: (frame: MachineFrame) => void) {
     const frame = frameOf(view);
     relayedView = view;
     waitingView = null;
-    if (frame === null) return;
-    broadcast(frame);
+    if (frame !== null) broadcast(frame);
+    const hasRaisedAlerts = raiseAlerts(view.entry);
+    if (frame === null && !hasRaisedAlerts) return;
     gapTimer = unrefTimer(setTimeout(() => {
       gapTimer = null;
       if (waitingView !== null) relay(waitingView);
@@ -64,13 +66,16 @@ interface MachineBroadcastOptions {
   registry: Pick<MachineRegistry, 'events' | 'list'>;
   readHomeRepositories: () => Promise<HomeRepository[]>;
   broadcast: (frame: MachineFrame) => void;
+  alerts: MachineAlerts;
 }
 
-function createMachineBroadcast({ registry, readHomeRepositories, broadcast }: MachineBroadcastOptions) {
+function createMachineBroadcast({ registry, readHomeRepositories, broadcast, alerts }: MachineBroadcastOptions) {
   const relayByMachineId = new Map<string, ReturnType<typeof createMachineRelay>>();
 
   const sessionOwners = createSessionOwners();
   const withOwnRows = (view: MachineView): MachineView => ({ ...view, sessions: sessionOwners.ownRowsOf(view.entry.id, view.sessions) });
+
+  const raiseAlerts = (machine: MachineEntry): boolean => alerts.raiseWaiting(machine, (sessionId) => sessionOwners.isOwnedBy(machine.id, sessionId));
 
   let homeRepositories: HomeRepository[] = [];
   let repositoryReadCount = 0;
@@ -90,10 +95,11 @@ function createMachineBroadcast({ registry, readHomeRepositories, broadcast }: M
     relayHomeRepositories().catch((error: unknown) => console.warn(`[machines] this machine's repositories could not be read: ${errorMessage(error)}`));
   }
 
-  registry.events.on('change', (view) => {
+  registry.events.on('change', (view, frame) => {
     if (!relayByMachineId.has(view.entry.id)) noteHomeProjectsChanged();
-    const machineRelay = relayByMachineId.get(view.entry.id) ?? createMachineRelay(broadcast);
+    const machineRelay = relayByMachineId.get(view.entry.id) ?? createMachineRelay({ broadcast, raiseAlerts });
     relayByMachineId.set(view.entry.id, machineRelay);
+    alerts.noteFrame(view, frame);
     machineRelay.relay(withOwnRows(view));
   });
 
@@ -102,6 +108,7 @@ function createMachineBroadcast({ registry, readHomeRepositories, broadcast }: M
     relayByMachineId.delete(machineId);
     sessionOwners.release(machineId);
     broadcast({ type: 'machine-removed', id: machineId });
+    alerts.forgetMachine(machineId);
     if (registry.list().length === 0) homeRepositories = [];
   });
 

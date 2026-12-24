@@ -288,7 +288,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const dictationModel = () => configStore.config.dictationWhisperModel ?? DEFAULT_WHISPER_MODEL;
   const speechInstaller = createSpeechInstaller({ speechDir: glimmervoidStatePath('speech') });
   const speechEngine = createSpeechEngine({ installer: speechInstaller, readModel: dictationModel });
-  const machines = createMachineWiring({ configStore, build: serverBuild, remoteListenerPort, remoteAuth, listSessions: () => [...sessions.values(), ...agentSessions.values()], pendingWakesBySession: () => agentApi?.sessionWakes.pendingWakesBySession() ?? [], broadcast: (frame) => broadcastControl?.(frame) });
+  const machines = createMachineWiring({ configStore, build: serverBuild, remoteListenerPort, remoteAuth, listSessions: () => [...sessions.values(), ...agentSessions.values()], pendingWakesBySession: () => agentApi?.sessionWakes.pendingWakesBySession() ?? [], broadcast: (frame) => broadcastControl?.(frame), notifications: () => notificationManager });
   const app = createBackendHttpApp({
     ...agentIngressDependencies,
     staticDir,

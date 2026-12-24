@@ -1,3 +1,4 @@
+import { remoteRowIdOf } from '#shared/session-link.ts';
 import { clearHeaderError, reportHeaderError } from '../action-status.ts';
 import { getPhoneSessionId, getVisiblePhoneSessionId } from '../phone/phone-shell-gate.ts';
 import { HOME_SERVER } from '../server-url.ts';
@@ -9,7 +10,6 @@ import { markStatusDirty } from '../status-paint.ts';
 import { sessionServers } from '../state/session-servers.ts';
 import { shownTraceSessionId, subscribeTrace } from '../trace-store.ts';
 import { uiState } from '../ui-state-core.ts';
-import { remoteRowIdOf } from './machines-core.ts';
 import { connectNode, settleEveryNodeConnection, settleNodeConnection, startNodeConnections } from './node-connections.ts';
 
 interface NodeSession {
@@ -208,12 +208,6 @@ export function openingRowId(): string | null {
 
 export function lastViewedNodeRowId(): string | null {
   return lastViewed && rowIdOf(lastViewed);
-}
-
-export function rowIdOfSession(sessionId: string | null): string | null {
-  if (sessionId === null) return null;
-  const server = sessionServers.serverOf(sessionId);
-  return server === HOME_SERVER ? sessionId : remoteRowIdOf(server, sessionId);
 }
 
 export function holdMachine(machineId: string): () => void {

@@ -214,6 +214,9 @@ async function driveMachine(scene: Scene): Promise<void> {
   await verifyMachineAway(scene);
 }
 
+export { ACT_TIMEOUT_MS, cardOf, openHomeSession, openNodeSession, showList, typeCommand, VIEW_TIMEOUT_MS };
+export type { MachineSessionOptions, Scene };
+
 export async function verifyMachineSession(options: MachineSessionOptions): Promise<string> {
   const { page, sessionId, isPhone, projectDirectory, shotPrefix } = options;
   const tempDirectory = path.resolve(projectDirectory, '..', '..');

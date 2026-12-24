@@ -15,7 +15,7 @@ import type { SessionUi } from './card-registry.ts';
 import { syncLiveSession } from './session-tick.ts';
 import { attentionTally, container, findSessionUi, noteSessionCardsChanged, sessionIdOf, sessionName, sessionUIs } from './card-registry.ts';
 import { needsAttention, sessionAttentionTier, tallyAdd, tallyRemove, titleAlertCount } from '../attention-core.ts';
-import { closeSessionNotifications } from '../notifications.ts';
+import { closeSessionNotifications, reportAlertSeen } from '../notifications.ts';
 import { ensureTerminalReady, ensureTerminalSetup } from './terminal.ts';
 import { closeDataWs } from './terminal-data-socket.ts';
 import { setLinkPreviewsEnabled } from './terminal-link-popup.ts';
@@ -25,6 +25,7 @@ import { applyTerminalFontFamily } from '../mono-font-core.ts';
 import { closeCardLines } from './card-problems.ts';
 import { cancelWatchedCompletionDismiss, holdThenDismissWatchedCompletion, isCompletionWatchedAt } from './watched-completion.ts';
 import { clock } from '#shared/clock.ts';
+import { remoteRowIdOf } from '#shared/session-link.ts';
 import { serverOfSession } from '../control-ws.ts';
 import { HOME_SERVER } from '../server-url.ts';
 
@@ -263,6 +264,8 @@ export function markSessionSeen(sessionId: string) {
   if (document.visibilityState !== 'visible') return;
   if (!isPhoneLayout() && !document.hasFocus()) return;
   if (!needsAttention({ state: ui.currentState, unseenOutcome: ui.unseenOutcome })) return;
+  const server = serverOfSession(sessionId);
+  if (server !== HOME_SERVER) reportAlertSeen(remoteRowIdOf(server, sessionId));
   void showSessionActionFailure(sessionId, dismissAction({ id: sessionId, expectedState: ui.currentState }));
 }
 

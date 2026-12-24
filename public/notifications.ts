@@ -1,4 +1,5 @@
 import type { NotifyAlertGroup, ServerMessageOf } from '#shared/contracts/control-messages.ts';
+import { remoteRowOf, sessionHash } from '#shared/session-link.ts';
 import { QUIET_NOTIFY_CATEGORIES } from '#shared/contracts/session.ts';
 import { ALERT_NEWS_URGENCY, alertNewsToSound } from './alert-sound-core.ts';
 import type { AlertNews } from './alert-sound-core.ts';
@@ -10,7 +11,9 @@ import { isPhoneLayout } from './form-factor.ts';
 import { localStorageBackend } from './local-store.ts';
 import { claimKey, claimNotification } from './notify-dedupe-core.ts';
 import { getVisiblePhoneSessionId } from './phone/phone-shell-gate.ts';
-import { sessionName, sessionUIs } from './session-card/card-registry.ts';
+import { alertedSessionName, sessionIdOfRow, settledRowIdsOf } from './machines/alerted-session.ts';
+import { sessionUIs } from './session-card/card-registry.ts';
+import { onMachinesApplied } from './state/collections/machines.ts';
 import { getSoundId, isNotificationsEnabled, isSoundEnabled } from './ui-prefs.ts';
 import { clock } from '#shared/clock.ts';
 
@@ -108,6 +111,18 @@ export function closeSessionNotifications(sessionId: string) {
   for (const notification of shownForSession) notification.close();
 }
 
+onMachinesApplied((message) => {
+  for (const rowId of settledRowIdsOf(message)) closeSessionNotifications(rowId);
+});
+
+function openFromBanner(notification: Notification, sessionId: string | null) {
+  notification.onclick = () => {
+    window.focus();
+    if (sessionId !== null && remoteRowOf(sessionId) !== null) location.hash = sessionHash(sessionId);
+    notification.close();
+  };
+}
+
 function isDesktopNotificationWanted(ignoreFocus: boolean) {
   if (!notificationsSupported() || !isNotificationsEnabled()) return false;
   return ignoreFocus || !document.hasFocus();
@@ -125,16 +140,13 @@ function showAlertGroupBanner(msg: ServerMessageOf<'notify'>, group: NotifyAlert
   alertGroupLines = foldAlertGroupLines(alertGroupLines, group, msg.message);
   clearHeaderError(NOTIFICATIONS_ERROR_SOURCE);
   if (!claimNotification(localStorageBackend, claimKey(`group-${group.id}`, `${msg.session}-${msg.category}`), clock.nowMs())) return;
-  const onlySessionUi = group.sessionIds.length === 1 ? sessionUIs.get(msg.session) : undefined;
-  const title = group.sessionIds.length > 1 ? `${group.sessionIds.length} sessions` : (onlySessionUi ? sessionName(onlySessionUi) : 'Glimmervoid');
+  const isOnlySession = group.sessionIds.length === 1;
+  const title = isOnlySession ? alertedSessionName(msg.session) || 'Glimmervoid' : `${group.sessionIds.length} sessions`;
   try {
     const notification = new notificationApi(title, alertGroupBannerOptions(group, alertGroupLines.lines));
-    notification.onclick = () => {
-      window.focus();
-      notification.close();
-    };
+    openFromBanner(notification, isOnlySession ? msg.session : null);
     for (const sessionId of group.sessionIds) {
-      if (sessionUIs.has(sessionId)) rememberShownNotification(sessionId, notification);
+      if (alertedSessionName(sessionId) !== null) rememberShownNotification(sessionId, notification);
     }
   } catch {
   }
@@ -150,12 +162,17 @@ function claimGroupSound(group: NotifyAlertGroup | undefined, news: AlertNews): 
   return true;
 }
 
+export function reportAlertSeen(alertedId: string) {
+  sendControlMsg({ type: 'alert-seen', id: alertedId });
+}
+
 function alertWhileFocused(msg: ServerMessageOf<'notify'>) {
+  const sessionId = sessionIdOfRow(msg.session);
   const isViewingSession = isPhoneLayout()
-    ? getVisiblePhoneSessionId() === msg.session
-    : sessionUIs.get(msg.session)?._isActiveViewer?.() === true;
+    ? getVisiblePhoneSessionId() === sessionId
+    : sessionUIs.get(sessionId)?._isActiveViewer?.() === true;
   if (isViewingSession) {
-    sendControlMsg({ type: 'alert-seen', id: msg.session });
+    reportAlertSeen(msg.session);
     return;
   }
   soundAlert(msg);
@@ -215,15 +232,11 @@ function showDesktopNotification({
 
   if (!claimNotification(localStorageBackend, claimKey(session, category), clock.nowMs())) return;
   const sessionId = typeof session === 'string' ? session : '';
-  const sessionUi = sessionUIs.get(sessionId);
-  const shownSessionName = sessionUi ? sessionName(sessionUi) : '';
+  const shownSessionName = alertedSessionName(sessionId);
   try {
     const notification = new notificationApi(shownSessionName || 'Glimmervoid', desktopNotificationOptions(session, category, message));
-    notification.onclick = () => {
-      window.focus();
-      notification.close();
-    };
-    if (sessionUi) rememberShownNotification(sessionId, notification);
+    openFromBanner(notification, sessionId);
+    if (shownSessionName !== null) rememberShownNotification(sessionId, notification);
   } catch {
   }
 }

@@ -398,6 +398,9 @@ function pasteAsOneLine(chunk: string): string {
   }).join('');
 }
 
+const LATER_PREFIX = 'later ';
+const LATER_DELAY_MS = 5_000;
+
 function onInput(chunk: string): void {
   if (chunk === ESC) {
     dispatch('stop');
@@ -422,6 +425,10 @@ function onInput(chunk: string): void {
   for (const line of lines) {
     const command = line.replaceAll(PASTED_LINE_MARK, '').trim();
     if (command.length === 0) continue;
+    if (command.startsWith(LATER_PREFIX)) {
+      setTimeout(() => dispatch(command.slice(LATER_PREFIX.length)), LATER_DELAY_MS);
+      continue;
+    }
     dispatch(command, line.includes(PASTED_LINE_MARK));
   }
 }

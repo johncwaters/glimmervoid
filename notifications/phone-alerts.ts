@@ -88,13 +88,9 @@ function createPhoneAlerts({
     savedText = JSON.stringify(savedAlerts);
   }
 
-  function serializedAlerts(): string {
-    return JSON.stringify([...alertsBySessionId.values()]);
-  }
-
   function save(): void {
     if (savedText === null) return;
-    const alertsText = serializedAlerts();
+    const alertsText = JSON.stringify([...alertsBySessionId.values()]);
     if (alertsText === savedText) return;
     savedText = alertsText;
     void writeQueue
@@ -248,6 +244,7 @@ function createPhoneAlerts({
       if (!alertsBySessionId.delete(sessionId)) return;
       save();
     },
+    savedSessionIds: (): string[] => [...alertsBySessionId.keys()],
     noteOperatorActivity(): void {
       operatorActivity = continueOperatorActivity(operatorActivity, clock.nowMs(), phoneEscalationMs);
     },
