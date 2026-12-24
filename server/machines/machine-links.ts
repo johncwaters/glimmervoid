@@ -3,6 +3,7 @@ import type WebSocket from 'ws';
 
 import type { MachineChildFrame, MachineEntry, MachineFeedFrame, MachineView } from '../../shared/contracts/machines.ts';
 import { createHeartbeat } from '../ws-heartbeat.ts';
+import { hasSameSleepFields } from './core/machine-power-core.ts';
 import type { MachineCredentials } from './machine-credentials.ts';
 import { createMachineLink } from './machine-link.ts';
 import type { MachineLink } from './machine-link.ts';
@@ -39,8 +40,9 @@ function createMachineLinks({ credentials, isAsleep, ownBuild }: { credentials: 
     feed.once('close', () => { feeds.delete(feed); });
   }
 
-  function startLink(entry: MachineEntry): void {
-    const link = createMachineLink({ entry, isAsleep: isAsleep(entry.id), readCredential: () => credentials.read(entry.id), ownBuild, trackFeed });
+  function startLink(entry: MachineEntry, previousView: MachineView | undefined): void {
+    const failedSleep = previousView !== undefined && hasSameSleepFields(previousView.entry, entry) ? previousView.failedSleep : null;
+    const link = createMachineLink({ entry, isAsleep: isAsleep(entry.id), failedSleep, readCredential: () => credentials.read(entry.id), ownBuild, trackFeed });
     logOutcomes(entry.id, link);
     link.events.on('change', (view, frame) => { events.emit('change', view, frame); });
     link.events.on('childFrame', (frame) => { events.emit('childFrame', entry.id, frame); });
@@ -57,6 +59,7 @@ function createMachineLinks({ credentials, isAsleep, ownBuild }: { credentials: 
   function reconcile(entries: readonly MachineEntry[]): void {
     if (isStopped) return;
     const entryById = new Map(entries.map((entry) => [entry.id, entry]));
+    const previousViewById = new Map([...linkById].map(([machineId, link]) => [machineId, link.view()]));
     for (const [machineId, link] of [...linkById]) {
       const entry = entryById.get(machineId);
       if (entry === undefined || entry.url !== link.view().entry.url) stopLink(machineId);
@@ -65,7 +68,7 @@ function createMachineLinks({ credentials, isAsleep, ownBuild }: { credentials: 
       if (entry === undefined && !credentials.forget(machineId)) console.warn(`[machines] ${machineId} was removed, but its credential could not be deleted`);
     }
     for (const entry of entries) {
-      if (!linkById.has(entry.id)) startLink(entry);
+      if (!linkById.has(entry.id)) startLink(entry, previousViewById.get(entry.id));
     }
   }
 

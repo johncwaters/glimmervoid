@@ -150,6 +150,58 @@ function registerMachinePowerTests(linkedPair: () => LinkedPair): void {
     await waitForState(testContext, 'connected');
     assert.deepEqual(ranCommands(), ['wake', 'sleep', 'sleep-done', 'wake']);
   });
+
+  test('a sleep that fails says why on the line of a machine that stays usable, until a later sleep works or its fields change', async (testContext) => {
+    const { home, dashboard, ranCommands, commandOf, repairSleep } = await withPowerSwitch(testContext);
+    installFakeClaude(linkedPair().desktop);
+    testContext.mock.method(console, 'warn', () => {});
+    const time = advanceableTime(testContext);
+    const post = verbsOf(runningParent(linkedPair(), testContext).parent, linkedPair());
+    const power = { wakeCommand: commandOf('wake'), wakeDeadlineSeconds: 120, sleepCommand: commandOf('sleep-when-repaired'), idleSleepMinutes: 1 };
+    const headersSince = (frameCount: number) => dashboard.changes().slice(frameCount).map(({ machine }) => machine);
+    const reasonShown = () => dashboard.changes().at(-1)?.machine.reason ?? null;
+    const idleUntilRan = async (command: string) => {
+      const ranCount = ranCommands().length;
+      await settle(ONE_CHECK_MS);
+      time.advance(61_000);
+      await waitFor(() => ranCommands().slice(ranCount).includes(command), `${command} ran`, LINK_DEADLINE_MS);
+    };
+    const exitReason = { code: 'sleep-failed', detail: 'its sleep command exited with code 3' };
+
+    setPower(home, power);
+    await waitFor(async () => (await viewOf(testContext)).entry.idleSleepMinutes === 1, 'the edited entry applies', LINK_DEADLINE_MS);
+    assert.equal((await askToWake(testContext, home)).ok, true);
+    const alertCount = dashboard.alerts().length;
+    await idleUntilRan('sleep-when-repaired');
+    await waitFor(() => reasonShown()?.code === 'sleep-failed', 'the line says that the sleep failed', LINK_DEADLINE_MS);
+    assert.deepEqual(dashboard.changes().at(-1)?.machine, { id: 'desk-top', name: 'Desk Top', state: 'connected', reason: exitReason, isPartial: false, canWake: false });
+    const spawned = await post('spawn', { prompt: 'Build the index', name: 'after', machine: 'Desk Top' });
+    assert.equal(spawned.status, 200, JSON.stringify(spawned.body));
+    assert.equal((await post('close', { child: 'after agent', discard: true })).status, 200);
+
+    const frameCount = dashboard.changes().length;
+    await idleUntilRan('sleep-when-repaired');
+    await settle(12_000);
+    assert.ok(headersSince(frameCount).every(({ state, reason }) => state === 'connected' && reason?.detail === exitReason.detail), 'a retry that fails the same way changes nothing on the line');
+
+    repairSleep();
+    await idleUntilRan('sleep-done');
+    await waitForState(testContext, 'asleep');
+    await waitFor(() => dashboard.changes().at(-1)?.machine.state === 'asleep', 'the line reads asleep', LINK_DEADLINE_MS);
+    assert.ok(headersSince(frameCount).every(({ state }) => state === 'connected' || state === 'asleep'), 'a retry that works reads asleep at once');
+    assert.equal(reasonShown(), null);
+    assert.equal((await askToWake(testContext, home)).ok, true);
+
+    setPower(home, { ...power, sleepCommand: commandOf('idles') });
+    await idleUntilRan('idles');
+    time.advance(60_000);
+    await waitFor(() => reasonShown()?.detail === 'its sleep command ended, but the machine stayed on', 'a sleep that did nothing says so', LINK_DEADLINE_MS);
+    assert.equal((await viewOf(testContext)).state, 'connected');
+    setPower(home, { ...power, sleepCommand: commandOf('idles'), idleSleepMinutes: 2 });
+    await waitFor(() => reasonShown() === null, 'an edit of the sleep fields clears the note', LINK_DEADLINE_MS);
+    assert.equal(dashboard.alerts().length, alertCount);
+    assert.ok(!JSON.stringify(dashboard.received).includes(SECRET_ARGUMENT));
+  });
 }
 
 export { registerMachinePowerTests };

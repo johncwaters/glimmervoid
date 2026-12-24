@@ -11,6 +11,7 @@ import { parseJsonRecord } from '../core/json-core.ts';
 import { LAUNCH_PROBE_TIMEOUT_MS } from '../core/open-launch-core.ts';
 import { INITIAL_MACHINE_LINK_STATUS, isOverSessionLimit, nextMachineLinkStatus } from './core/machine-link-core.ts';
 import type { MachineLinkEvent, MachineLinkStatus, MachinePowerEvent } from './core/machine-link-core.ts';
+import { hasSameSleepFields } from './core/machine-power-core.ts';
 import { checkMachineInfo, openMachineFeed } from './machine-client.ts';
 import type { StoredCredential } from './machine-credentials.ts';
 
@@ -48,6 +49,7 @@ interface MachineLink {
 interface MachineLinkOptions {
   entry: MachineEntry;
   isAsleep: boolean;
+  failedSleep: string | null;
   readCredential: () => Promise<StoredCredential>;
   ownBuild: string;
   trackFeed: (feed: WebSocket) => void;
@@ -155,10 +157,10 @@ function createRetries() {
   };
 }
 
-function createLinkView({ entry: initialEntry, isAsleep }: Pick<MachineLinkOptions, 'entry' | 'isAsleep'>) {
+function createLinkView({ entry: initialEntry, isAsleep, failedSleep }: Pick<MachineLinkOptions, 'entry' | 'isAsleep' | 'failedSleep'>) {
   const events = new EventEmitter<MachineLinkEvents>();
   let entry = initialEntry;
-  let status: MachineLinkStatus = isAsleep ? { ...INITIAL_MACHINE_LINK_STATUS, state: 'asleep' } : INITIAL_MACHINE_LINK_STATUS;
+  let status: MachineLinkStatus = { ...INITIAL_MACHINE_LINK_STATUS, state: isAsleep ? 'asleep' : 'connecting', failedSleep };
   let isStopped = false;
   const view = (): MachineView => ({ entry, ...status });
 
@@ -175,6 +177,7 @@ function createLinkView({ entry: initialEntry, isAsleep }: Pick<MachineLinkOptio
       events.emit('change', view(), event.type === 'frame-received' ? event.frame : null);
     },
     setEntry: (changedEntry: MachineEntry): void => {
+      if (!hasSameSleepFields(entry, changedEntry)) status = nextMachineLinkStatus(status, { type: 'sleep-fields-changed' });
       entry = changedEntry;
       events.emit('change', view(), null);
     },
@@ -182,8 +185,8 @@ function createLinkView({ entry: initialEntry, isAsleep }: Pick<MachineLinkOptio
   };
 }
 
-function createMachineLink({ entry, isAsleep, readCredential, ownBuild, trackFeed }: MachineLinkOptions): MachineLink {
-  const linkView = createLinkView({ entry, isAsleep });
+function createMachineLink({ entry, isAsleep, failedSleep, readCredential, ownBuild, trackFeed }: MachineLinkOptions): MachineLink {
+  const linkView = createLinkView({ entry, isAsleep, failedSleep });
   const { events, view, isStopped, apply } = linkView;
   const retries = createRetries();
   let frameGrant: FrameGrant | null = null;

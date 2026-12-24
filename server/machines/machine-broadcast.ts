@@ -2,7 +2,7 @@ import type { UnsentServerMessageOf } from '../../shared/contracts/control-messa
 import type { HomeRepository, LinkedMachine, MachineEntry, MachineView } from '../../shared/contracts/machines.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { unrefTimer } from '../../shared/timer-deps.ts';
-import { linkedMachineStateOf } from './core/machine-link-core.ts';
+import { linkedMachineStateOf, shownReasonOf } from './core/machine-link-core.ts';
 import { canWake } from './core/machine-power-core.ts';
 import { createSessionOwners } from './core/session-owner-core.ts';
 import { createSentRows } from './core/session-summary-core.ts';
@@ -15,7 +15,7 @@ type MachineFrame = UnsentServerMessageOf<'home-repositories'> | UnsentServerMes
 const RELAY_GAP_MS = 1000;
 
 function linkedMachineOf(view: MachineView): LinkedMachine {
-  return { id: view.entry.id, name: view.entry.name, state: linkedMachineStateOf(view), reason: view.reason, isPartial: view.isPartial, canWake: canWake(view) };
+  return { id: view.entry.id, name: view.entry.name, state: linkedMachineStateOf(view), reason: shownReasonOf(view), isPartial: view.isPartial, canWake: canWake(view) };
 }
 
 function createMachineRelay({ broadcast, raiseAlerts }: { broadcast: (frame: MachineFrame) => void; raiseAlerts: (machine: MachineEntry) => boolean }) {

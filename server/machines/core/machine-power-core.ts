@@ -21,6 +21,10 @@ function hasPowerCommand({ wakeCommand, sleepCommand }: MachineEntry): boolean {
   return wakeCommand !== null || sleepCommand !== null;
 }
 
+function hasSameSleepFields(left: MachineEntry, right: MachineEntry): boolean {
+  return left.idleSleepMinutes === right.idleSleepMinutes && JSON.stringify(left.sleepCommand) === JSON.stringify(right.sleepCommand);
+}
+
 function needsMachineOn({ state, hasActiveAgents, parentSessionId }: SessionSummary): boolean {
   const isLiveChild = parentSessionId !== null && !ENDED_STATES.has(state);
   return hasActiveAgents || isLiveChild || !RESTING_STATES.has(state);
@@ -57,5 +61,5 @@ function failureTextOf(end: PowerCommandEnd, commandName: 'wake' | 'sleep'): str
   }
 }
 
-export { AUTOMATIC_WAKE_LIMIT, canWake, failureTextOf, hasPowerCommand, hasWork, isReadyToSleep, POWER_CHECK_INTERVAL_MS, wakeDeadlineMsOf, wakeStartFor };
+export { AUTOMATIC_WAKE_LIMIT, canWake, failureTextOf, hasPowerCommand, hasSameSleepFields, hasWork, isReadyToSleep, POWER_CHECK_INTERVAL_MS, wakeDeadlineMsOf, wakeStartFor };
 export type { PowerCommandEnd };

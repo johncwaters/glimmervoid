@@ -40,7 +40,7 @@ async function connectToServer(): Promise<Reply<Asker>> {
   return { ok: true, value: ask };
 }
 
-function describeMachine({ entry, state, info, sessions, isPartial, problem }: ListedMachine): string {
+function describeMachine({ entry, state, info, sessions, isPartial, problem, failedSleep }: ListedMachine): string {
   const version = info === null ? 'unknown' : `${info.build}, link protocol ${info.protocol}`;
   const sessionRows = sessions.map((session) => [
     session.name,
@@ -51,6 +51,7 @@ function describeMachine({ entry, state, info, sessions, isPartial, problem }: L
   return [
     renderTable({ title: entry.name, rows: [['Address', entry.url], ['State', state], ['Build', version], ['Sessions', String(sessions.length)]].map((row) => row.map(withoutControlCharacters)) }),
     ...(problem === null ? [] : [withoutControlCharacters(`${entry.name} ${problem}`)]),
+    ...(failedSleep === null ? [] : [`${withoutControlCharacters(entry.name)} was not put to sleep: ${failedSleep}.`]),
     ...(isPartial ? [`Only some of the sessions on ${withoutControlCharacters(entry.name)} are listed here.`] : []),
     ...(sessionRows.length === 0 ? [] : [renderTable({ title: `${entry.name} sessions`, rows: sessionRows })]),
   ].join('\n');

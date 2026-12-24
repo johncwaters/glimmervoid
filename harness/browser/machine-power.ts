@@ -13,6 +13,7 @@ import type { RunningMachine } from './second-machine.ts';
 const SLEEP_WAIT_MS = 120_000;
 const WAKE_WAIT_MS = 60_000;
 const FAILED_WAKE_TEXT = /It did not wake: its wake command exited with code 3\./;
+const FAILED_SLEEP_TEXT = 'It was not put to sleep: its sleep command exited with code 3.';
 const POWER_SWITCH = `
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -101,6 +102,21 @@ async function pressWake(within: Locator): Promise<void> {
   assert.equal((await wake.textContent())?.trim(), 'Wake', 'the label never changes');
 }
 
+async function verifyFailedSleep(scene: Scene): Promise<void> {
+  await lineReads(scene, FAILED_SLEEP_TEXT, SLEEP_WAIT_MS);
+  await machineIsOn(scene);
+  await shootSettled(scene, 'power-sleep-failed');
+  const dialog = await openPicker(scene);
+  await machineWordOf(dialog).click();
+  const option = dialog.getByRole('option', { name: MACHINE_NAME });
+  await option.getByText('did not sleep').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await shootSettled(scene, 'power-picker-sleep-failed');
+  await option.click();
+  await (await openProjects(dialog)).getByRole('option', { name: 'shop' }).first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS });
+}
+
 async function verifySleepingMachine(scene: Scene): Promise<void> {
   await lineReads(scene, 'Asleep', SLEEP_WAIT_MS);
   assert.ok((await remoteRowIds(scene.page)).length > 0, 'its rows stay');
@@ -157,8 +173,9 @@ export async function verifyMachinePower(options: MachinePickerOptions): Promise
   const scene: Scene = { ...options, machine, powerSwitch };
   try {
     await linkMachine(machine);
-    setPower({ wakeCommand: powerSwitch.commandOf('fail'), wakeDeadlineSeconds: 60, sleepCommand: powerSwitch.commandOf('sleep'), idleSleepMinutes: 1 });
-    await machineIsOn(scene);
+    setPower({ wakeCommand: powerSwitch.commandOf('fail'), wakeDeadlineSeconds: 60, sleepCommand: powerSwitch.commandOf('fail'), idleSleepMinutes: 1 });
+    await verifyFailedSleep(scene);
+    setPower({ sleepCommand: powerSwitch.commandOf('sleep') });
     await verifySleepingMachine(scene);
     await verifyWakeOnLine(scene);
     await verifyStartOnStoppedMachine(scene);
@@ -168,5 +185,5 @@ export async function verifyMachinePower(options: MachinePickerOptions): Promise
     powerSwitch.turnOff();
     await stopServer(machine.server);
   }
-  return 'an idle machine slept, a failed wake said why on its line and in the picker, and the Wake control, a start from the picker and a press on a session row each turned it on again';
+  return 'a failed sleep said why on the line of a machine that stayed on, an idle machine slept, a failed wake said why on its line and in the picker, and the Wake control, a start from the picker and a press on a session row each turned it on again';
 }

@@ -14,6 +14,8 @@ const pidPath = path.join(__dirname, 'started.pid');
 const note = (text) => fs.appendFileSync(path.join(__dirname, 'power.log'), text + '\\n');
 const isRunning = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const steps = {
+  idles: () => setTimeout(() => {}, 2000),
+  'sleep-when-repaired': () => (fs.existsSync(path.join(__dirname, 'repaired')) ? steps.sleep() : process.exit(3)),
   exits: () => process.exit(3),
   hangs: () => { fs.writeFileSync(path.join(__dirname, 'hanging.pid'), String(process.pid)); setInterval(() => {}, 1000); },
   wake: () => {
@@ -56,6 +58,7 @@ function installPowerSwitch(home: Machine, desktop: Machine, secretArgument: str
 
   return {
     commandOf,
+    repairSleep: (): void => { fs.writeFileSync(path.join(folder, 'repaired'), ''); },
     brokenCommands: {
       exits: commandOf('exits'),
       hangs: commandOf('hangs'),

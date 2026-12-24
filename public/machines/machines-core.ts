@@ -83,6 +83,7 @@ const REASON_TEXT: Readonly<Record<MachineReasonCode, string>> = {
   'update-that-machine': 'Update Glimmervoid on that machine.',
   'update-this-machine': 'Update Glimmervoid on this machine.',
   'wake-failed': 'It did not wake.',
+  'sleep-failed': 'It was not put to sleep.',
 };
 const WAKING_TEXT = 'Turning it on.';
 
@@ -97,6 +98,7 @@ export function isRowPressable(mark: MachineMarkModel): boolean {
 }
 
 export function stateNoteOf(machine: LinkedMachine): string {
+  if (machine.reason?.code === 'sleep-failed') return 'connected, did not sleep';
   return (STATE_TEXT[machine.state] ?? 'Connected').toLowerCase();
 }
 
@@ -106,6 +108,7 @@ function markOf(machine: LinkedMachine): MachineMarkModel {
 
 export function reasonTextOf({ reason }: LinkedMachine): string | null {
   if (reason?.code === 'wake-failed' && reason.detail) return wakeFailureText(reason.detail);
+  if (reason?.code === 'sleep-failed' && reason.detail) return `It was not put to sleep: ${reason.detail}.`;
   return reason === null ? null : REASON_TEXT[reason.code];
 }
 

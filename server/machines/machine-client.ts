@@ -75,6 +75,11 @@ function cookieHeaderOf(deviceCookie: string): string {
   return `${COOKIE_NAME}=${deviceCookie}`;
 }
 
+async function isMachineAnswering(machineUrl: string, deviceCookie: string): Promise<boolean> {
+  const page = await requestPage(machineUrl, MACHINE_INFO_ROUTE, { cookie: cookieHeaderOf(deviceCookie) });
+  return page.ok && page.response.ok;
+}
+
 async function checkMachineInfo(machineUrl: string, deviceCookie: string, ownBuild: string): Promise<InfoOutcome> {
   const page = await requestPage(machineUrl, MACHINE_INFO_ROUTE, { cookie: cookieHeaderOf(deviceCookie) });
   if (!page.ok) return { kind: 'failed', problem: page.problem, reasonCode: null };
@@ -108,5 +113,5 @@ function openMachineFeed(machineUrl: string, deviceCookie: string): WebSocket {
   });
 }
 
-export { askMachine, checkMachineInfo, cookieHeaderOf, openMachineFeed, redeemPairing };
+export { askMachine, checkMachineInfo, isMachineAnswering, cookieHeaderOf, openMachineFeed, redeemPairing };
 export type { MachineAnswer };

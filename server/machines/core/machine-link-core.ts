@@ -12,6 +12,7 @@ interface MachineLinkStatus {
   isPartial: boolean;
   problem: string | null;
   reason: MachineReason | null;
+  failedSleep: string | null;
 }
 
 interface MachineRefusal {
@@ -26,14 +27,17 @@ type MachineLinkEvent =
   | ({ type: 'version-refused'; info: MachineInfo | null } & MachineRefusal)
   | { type: 'feed-closed'; problem: string; reasonCode: MachineReasonCode | null }
   | { type: 'sleep-command-ran' }
+  | { type: 'sleep-failed'; detail: string }
+  | { type: 'sleep-worked' }
+  | { type: 'sleep-fields-changed' }
   | { type: 'wake-requested' }
   | { type: 'wake-failed'; detail: string };
 
-type MachinePowerEvent = Extract<MachineLinkEvent, { type: 'sleep-command-ran' | 'wake-requested' | 'wake-failed' }>;
+type MachinePowerEvent = Extract<MachineLinkEvent, { type: 'sleep-command-ran' | 'sleep-failed' | 'sleep-worked' | 'wake-requested' | 'wake-failed' }>;
 
 const REFUSALS_OF_A_RUNNING_MACHINE: ReadonlySet<MachineReasonCode | null> = new Set(['pairing-lost', 'not-owner', 'host-not-allowed', 'credentials-unreadable']);
 
-const INITIAL_MACHINE_LINK_STATUS: MachineLinkStatus = Object.freeze({ state: 'connecting', info: null, sessions: [], isPartial: false, problem: null, reason: null });
+const INITIAL_MACHINE_LINK_STATUS: MachineLinkStatus = Object.freeze({ state: 'connecting', info: null, sessions: [], isPartial: false, problem: null, reason: null, failedSleep: null });
 
 function unlessPoweredDown(status: MachineLinkStatus, change: Partial<MachineLinkStatus>): MachineLinkStatus {
   return status.state === 'asleep' || status.state === 'waking' ? status : { ...status, ...change };
@@ -47,6 +51,14 @@ function reasonAfterFailure(status: MachineLinkStatus, reasonCode: MachineReason
 function statusAfterFailure(status: MachineLinkStatus, { problem, reasonCode }: { problem: string; reasonCode: MachineReasonCode | null }): MachineLinkStatus {
   const failed: MachineLinkStatus = { ...status, state: 'unreachable', problem, reason: reasonAfterFailure(status, reasonCode) };
   return REFUSALS_OF_A_RUNNING_MACHINE.has(reasonCode) ? failed : unlessPoweredDown(status, failed);
+}
+
+function withFailedSleep(status: MachineLinkStatus, failedSleep: string | null): MachineLinkStatus {
+  return status.failedSleep === failedSleep ? status : { ...status, failedSleep };
+}
+
+function shownReasonOf({ state, reason, failedSleep }: Pick<MachineLinkStatus, 'state' | 'reason' | 'failedSleep'>): MachineReason | null {
+  return state === 'connected' && failedSleep !== null ? { code: 'sleep-failed', detail: failedSleep } : reason;
 }
 
 function linkedMachineStateOf({ state, reason }: Pick<MachineLinkStatus, 'state' | 'reason'>): LinkedMachineState {
@@ -63,13 +75,24 @@ function sessionsAfterRows(sessions: readonly SessionSummary[], changed: readonl
 }
 
 function statusAfterFrame(status: MachineLinkStatus, frame: MachineFeedFrame): MachineLinkStatus {
-  if (frame.type === 'summary') return { state: 'connected', info: frame.info, sessions: frame.sessions, isPartial: frame.isPartial, problem: null, reason: null };
+  if (frame.type === 'summary') return { state: 'connected', info: frame.info, sessions: frame.sessions, isPartial: frame.isPartial, problem: null, reason: null, failedSleep: status.failedSleep };
   if (status.state !== 'connected') return status;
   return { ...status, info: frame.info ?? status.info, sessions: sessionsAfterRows(status.sessions, frame.changed, frame.removedIds) };
 }
 
 function isOverSessionLimit({ sessions }: MachineLinkStatus): boolean {
   return sessions.length > MACHINE_ROW_LIMITS.sessions;
+}
+
+function statusAfterPower(status: MachineLinkStatus, event: MachinePowerEvent | { type: 'sleep-fields-changed' }): MachineLinkStatus {
+  switch (event.type) {
+    case 'sleep-command-ran': return status.state === 'connected' ? { ...status, state: 'asleep', problem: null, reason: null } : status;
+    case 'sleep-failed': return status.state === 'connected' ? withFailedSleep(status, event.detail) : status;
+    case 'sleep-worked':
+    case 'sleep-fields-changed': return withFailedSleep(status, null);
+    case 'wake-requested': return status.state === 'asleep' || status.state === 'unreachable' || status.state === 'connecting' ? { ...status, state: 'waking', problem: null, reason: null } : status;
+    case 'wake-failed': return status.state === 'waking' ? { ...status, state: 'unreachable', problem: `did not wake: ${event.detail}`, reason: { code: 'wake-failed', detail: event.detail } } : status;
+  }
 }
 
 function nextMachineLinkStatus(status: MachineLinkStatus, event: MachineLinkEvent): MachineLinkStatus {
@@ -79,9 +102,7 @@ function nextMachineLinkStatus(status: MachineLinkStatus, event: MachineLinkEven
     case 'attempt-started': return unlessPoweredDown(status, { state: 'connecting' });
     case 'attempt-failed':
     case 'feed-closed': return statusAfterFailure(status, event);
-    case 'sleep-command-ran': return status.state === 'connected' ? { ...status, state: 'asleep', problem: null, reason: null } : status;
-    case 'wake-requested': return status.state === 'asleep' || status.state === 'unreachable' || status.state === 'connecting' ? { ...status, state: 'waking', problem: null, reason: null } : status;
-    case 'wake-failed': return status.state === 'waking' ? { ...status, state: 'unreachable', problem: `did not wake: ${event.detail}`, reason: { code: 'wake-failed', detail: event.detail } } : status;
+    default: return statusAfterPower(status, event);
   }
 }
 
@@ -105,5 +126,5 @@ function withoutControlCharacters(text: string): string {
   return text.replace(CONTROL_CHARACTERS, ' ');
 }
 
-export { INITIAL_MACHINE_LINK_STATUS, isOverSessionLimit, linkedMachineStateOf, machineIdFromName, missingLinkRefusal, nextMachineLinkStatus, versionRefusalOf, withoutControlCharacters };
+export { INITIAL_MACHINE_LINK_STATUS, isOverSessionLimit, linkedMachineStateOf, machineIdFromName, missingLinkRefusal, nextMachineLinkStatus, shownReasonOf, versionRefusalOf, withoutControlCharacters };
 export type { MachineLinkEvent, MachineLinkStatus, MachinePowerEvent, MachineRefusal };

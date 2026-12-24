@@ -1,14 +1,17 @@
-import type { MachineView } from '../../shared/contracts/machines.ts';
+import type { MachineEntry, MachineView } from '../../shared/contracts/machines.ts';
 import { LAUNCH_PROBE_TIMEOUT_MS } from '../core/open-launch-core.ts';
-import { failureTextOf, wakeDeadlineMsOf } from './core/machine-power-core.ts';
+import { failureTextOf, hasSameSleepFields, wakeDeadlineMsOf } from './core/machine-power-core.ts';
 import type { PowerCommandEnd } from './core/machine-power-core.ts';
 import { waitForFeedClosed, waitForView } from './link-waits.ts';
+import { isMachineAnswering } from './machine-client.ts';
 import type { MachineLink } from './machine-link.ts';
 import type { MachineSleepRecord } from './machine-sleep-record.ts';
 import { startPowerCommand } from './power-command.ts';
 import type { PowerCommand } from './power-command.ts';
 
 const SLEEP_TIME_LIMIT_MS = 60_000;
+const FAILED_SLEEP_GRACE_MS = 10_000;
+const STILL_ON_PROBE_MS = 2 * LAUNCH_PROBE_TIMEOUT_MS;
 
 const REFUSED_COMMAND: PowerCommand = {
   ended: Promise.resolve({ kind: 'not-started', errorCode: 'an earlier one is still running and could not be stopped' }),
@@ -36,6 +39,30 @@ async function wakeProblemOf(link: MachineLink, command: PowerCommand, deadlineM
   return failedEnd === null ? `it did not link within ${deadlineMs / 1000} s` : failureTextOf(failedEnd, 'wake');
 }
 
+function commandProblemOf(end: PowerCommandEnd): string | null {
+  return end.kind === 'killed' ? `its sleep command did not end within ${SLEEP_TIME_LIMIT_MS / 1000} s` : failureTextOf(end, 'sleep');
+}
+
+async function sleepProblemOf(link: MachineLink, command: PowerCommand, { isRetry, noteAsleep }: { isRetry: boolean; noteAsleep: () => void }): Promise<string | null> {
+  const limitAtMs = performance.now() + SLEEP_TIME_LIMIT_MS;
+  const commandProblem = commandProblemOf(await command.ended);
+  const leftMs = Math.max(0, limitAtMs - performance.now());
+  await waitForFeedClosed(link, commandProblem === null ? leftMs : Math.min(leftMs, FAILED_SLEEP_GRACE_MS));
+  const problem = commandProblem ?? 'its sleep command ended, but the machine stayed on';
+  const access = link.frameAccess();
+  if (isRetry && link.hasOpenFeed() && access !== null && await isMachineAnswering(access.origin, access.deviceCookie)) return problem;
+  if (link.hasOpenFeed()) {
+    noteAsleep();
+    link.reconnect();
+  }
+  await waitForView(link, ({ state }) => state !== 'asleep', STILL_ON_PROBE_MS);
+  if (link.isStopped()) return null;
+  const { entry, state } = link.view();
+  if (state === 'connected') return problem;
+  if (commandProblem !== null) console.warn(`[machines] ${entry.id} no longer answers, although ${commandProblem}`);
+  return null;
+}
+
 function createPowerRuns(link: MachineLink, sleepRecord: MachineSleepRecord): PowerRuns {
   let latestCommand: PowerCommand | null = null;
 
@@ -59,19 +86,26 @@ function createPowerRuns(link: MachineLink, sleepRecord: MachineSleepRecord): Po
     return problem;
   }
 
+  function noteFailedSleep(attemptedEntry: MachineEntry, detail: string): void {
+    console.warn(`[machines] ${attemptedEntry.id} was not put to sleep: ${detail}`);
+    if (hasSameSleepFields(attemptedEntry, link.view().entry)) link.notePower({ type: 'sleep-failed', detail });
+  }
+
   async function sleep(): Promise<void> {
-    const { entry, info } = link.view();
+    const { entry, info, failedSleep } = link.view();
     if (entry.sleepCommand === null) return;
-    if (!sleepRecord.noteAsleep(entry.id, info?.nextSessionWakeAt ?? null)) return;
-    link.notePower({ type: 'sleep-command-ran' });
-    const startedAtMs = performance.now();
-    const end = await startCommand(entry.sleepCommand, SLEEP_TIME_LIMIT_MS).ended;
-    const problem = end.kind === 'killed' ? 'its sleep command was stopped before it ended' : failureTextOf(end, 'sleep');
-    if (problem !== null) console.warn(`[machines] ${entry.id}: ${problem}`);
-    await waitForFeedClosed(link, Math.max(0, startedAtMs + SLEEP_TIME_LIMIT_MS - performance.now()));
-    if (!link.hasOpenFeed()) return;
-    link.reconnect();
-    await waitForView(link, ({ state }) => state !== 'asleep', LAUNCH_PROBE_TIMEOUT_MS);
+    if (!sleepRecord.noteAsleep(entry.id, info?.nextSessionWakeAt ?? null)) {
+      noteFailedSleep(entry, 'the record that it sleeps could not be saved');
+      return;
+    }
+    const isRetry = failedSleep !== null;
+    const noteAsleep = (): void => link.notePower({ type: 'sleep-command-ran' });
+    if (isRetry) link.events.once('feedClosed', noteAsleep);
+    if (!isRetry) noteAsleep();
+    const problem = await sleepProblemOf(link, startCommand(entry.sleepCommand, SLEEP_TIME_LIMIT_MS), { isRetry, noteAsleep });
+    link.events.off('feedClosed', noteAsleep);
+    if (problem === null) link.notePower({ type: 'sleep-worked' });
+    if (problem !== null) noteFailedSleep(entry, problem);
   }
 
   return {

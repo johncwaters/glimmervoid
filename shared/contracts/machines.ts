@@ -219,7 +219,7 @@ export type SessionReplyOutcome = z.infer<typeof SessionReplyOutcome>;
 const MachineLinkState = z.enum(['connecting', 'connected', 'unreachable', 'waking', 'asleep', 'incompatible']);
 export type MachineLinkState = z.infer<typeof MachineLinkState>;
 
-const MachineReasonCode = z.enum(['pairing-lost', 'not-owner', 'host-not-allowed', 'credentials-unreadable', 'not-understood', 'update-that-machine', 'update-this-machine', 'wake-failed']);
+const MachineReasonCode = z.enum(['pairing-lost', 'not-owner', 'host-not-allowed', 'credentials-unreadable', 'not-understood', 'update-that-machine', 'update-this-machine', 'wake-failed', 'sleep-failed']);
 export type MachineReasonCode = z.infer<typeof MachineReasonCode>;
 const MachineReason = z.object({ code: MachineReasonCode, detail: z.string().optional() });
 export type MachineReason = z.infer<typeof MachineReason>;
@@ -235,6 +235,7 @@ export const MachineView = z.object({
   sessions: z.array(SessionSummary),
   isPartial: z.boolean(),
   problem: z.string().nullable(),
+  failedSleep: z.string().nullable(),
 });
 export type MachineView = z.infer<typeof MachineView>;
 

@@ -24,7 +24,7 @@ function linkedTo(sessions: SessionSummary[], answerReply: (sessionId: string, r
     snapshotMessage: () => ({ type: 'machines-snapshot', homeRepositories: [], machines: [{ machine, sessions }] }),
     childMachines: {
       events: undefined as never,
-      views: () => [{ entry: MachineEntry.parse({ id: machine.id, name: machine.name, url: 'http://127.0.0.1:1' }), state: machine.state === 'connected' ? 'connected' : 'unreachable', reason: null, info: null, sessions, isPartial: false, problem: null }],
+      views: () => [{ entry: MachineEntry.parse({ id: machine.id, name: machine.name, url: 'http://127.0.0.1:1' }), state: machine.state === 'connected' ? 'connected' : 'unreachable', reason: null, info: null, sessions, isPartial: false, problem: null, failedSleep: null }],
       ensureUp: async () => (machine.canWake ? 'its wake command exited with code 3' : null),
       ask: () => Promise.reject(new Error('not asked here')),
       replyToSession: async (_machineId, sessionId, reply) => {
