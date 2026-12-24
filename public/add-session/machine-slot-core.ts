@@ -2,6 +2,7 @@ import type { LinkedMachineState } from '#shared/contracts/agent-machines.ts';
 import type { LinkedMachine } from '#shared/contracts/machines.ts';
 import { reasonTextOf, stateNoteOf } from '../machines/machines-core.ts';
 import { HOME_SERVER } from '../server-key-core.ts';
+import type { WakeableMachine } from '../machines/machines-core.ts';
 import type { ServerKey } from '../server-key-core.ts';
 import type { ActionStatusTone } from '../ui/ActionStatusLine.tsx';
 import type { addSessionDisplayOf } from './add-session-picker-core.ts';
@@ -21,7 +22,7 @@ export interface MachineSlotOption {
 
 export type MachineSlotPanelView =
   | { kind: 'list'; options: readonly MachineSlotOption[]; pickedKey: string }
-  | { kind: 'away'; tone: ActionStatusTone; stateText: string; reasonText: string };
+  | { kind: 'away'; tone: ActionStatusTone | null; stateText: string; reasonText: string | null; wakeable: WakeableMachine | null };
 
 export interface MachineSlotView {
   wordText: string | null;
@@ -32,13 +33,20 @@ export interface MachineSlotView {
 
 type AddSessionDisplay = ReturnType<typeof addSessionDisplayOf>;
 
-const CONNECTING_TEXT = 'Its projects show here once it is connected.';
+export const CONNECTING_TEXT = 'Its projects show here once it is connected.';
 const AWAY_TEXT_BY_STATE: Readonly<Record<Exclude<LinkedMachineState, 'connected'>, string>> = {
   waking: 'is waking',
   asleep: 'is asleep',
   reconnecting: 'is reconnecting',
   unreachable: 'is unreachable',
   'needs-update': 'needs an update',
+};
+const AWAY_TONE_BY_STATE: Readonly<Record<Exclude<LinkedMachineState, 'connected'>, ActionStatusTone | null>> = {
+  waking: 'busy',
+  asleep: null,
+  reconnecting: 'busy',
+  unreachable: 'error',
+  'needs-update': 'error',
 };
 const HOME_WORD = 'this machine';
 const HOME_OPTION: MachineSlotOption = { key: 'home', machineId: null, label: 'This machine', noteText: null };
@@ -50,8 +58,15 @@ function optionOf(machine: LinkedMachine): MachineSlotOption {
 
 function awayPanelOf(machine: LinkedMachine): MachineSlotPanelView | null {
   if (machine.state === 'connected') return null;
-  const isOnItsWay = machine.state === 'reconnecting' || machine.state === 'waking';
-  return { kind: 'away', tone: isOnItsWay ? 'busy' : 'error', stateText: `${machine.name} ${AWAY_TEXT_BY_STATE[machine.state]}`, reasonText: reasonTextOf(machine) ?? CONNECTING_TEXT };
+  const { id, name, state, canWake } = machine;
+  const reasonText = reasonTextOf(machine);
+  return {
+    kind: 'away',
+    tone: AWAY_TONE_BY_STATE[state],
+    stateText: `${name} ${AWAY_TEXT_BY_STATE[state]}`,
+    reasonText: canWake ? null : reasonText ?? CONNECTING_TEXT,
+    wakeable: canWake ? { id, name, state, reasonText } : null,
+  };
 }
 
 export function machineSlotViewOf(state: MachineChoiceState): MachineSlotView {

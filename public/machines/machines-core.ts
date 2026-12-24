@@ -11,6 +11,18 @@ export interface MachineMarkModel {
   name: string;
   state: LinkedMachineState;
   stateText: string | null;
+  canWake: boolean;
+}
+
+export interface WakeableMachine {
+  id: string;
+  name: string;
+  state: LinkedMachineState;
+  reasonText: string | null;
+}
+
+export interface WakeAsk {
+  problem: string | null;
 }
 
 export interface MachineLineModel extends MachineMarkModel {
@@ -72,6 +84,7 @@ const REASON_TEXT: Readonly<Record<MachineReasonCode, string>> = {
   'update-this-machine': 'Update Glimmervoid on this machine.',
   'wake-failed': 'It did not wake.',
 };
+const WAKING_TEXT = 'Turning it on.';
 
 const byText = (left: string, right: string) => left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
 
@@ -79,16 +92,31 @@ export function isLastKnown(mark: MachineMarkModel): boolean {
   return mark.state !== 'connected';
 }
 
+export function isRowPressable(mark: MachineMarkModel): boolean {
+  return !isLastKnown(mark) || mark.canWake;
+}
+
 export function stateNoteOf(machine: LinkedMachine): string {
   return (STATE_TEXT[machine.state] ?? 'Connected').toLowerCase();
 }
 
 function markOf(machine: LinkedMachine): MachineMarkModel {
-  return { name: machine.name, state: machine.state, stateText: STATE_TEXT[machine.state] };
+  return { name: machine.name, state: machine.state, stateText: STATE_TEXT[machine.state], canWake: machine.canWake };
 }
 
 export function reasonTextOf({ reason }: LinkedMachine): string | null {
+  if (reason?.code === 'wake-failed' && reason.detail) return wakeFailureText(reason.detail);
   return reason === null ? null : REASON_TEXT[reason.code];
+}
+
+function wakeFailureText(problem: string): string {
+  return `It did not wake: ${problem}.`;
+}
+
+export function wakeStatusOf({ state, reasonText }: WakeableMachine, ask: WakeAsk | null): { tone: 'busy' | 'error'; text: string } | null {
+  if (state === 'waking' || ask?.problem === null) return { tone: 'busy', text: WAKING_TEXT };
+  if (reasonText !== null) return { tone: 'error', text: reasonText };
+  return ask ? { tone: 'error', text: wakeFailureText(ask.problem) } : null;
 }
 
 function lineOf(machine: LinkedMachine): MachineLineModel {

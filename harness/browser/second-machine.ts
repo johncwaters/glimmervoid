@@ -30,6 +30,7 @@ export interface RunningMachine {
   pairingLink: string;
   isLinked: boolean;
   start: () => Promise<ChildProcess>;
+  launch: { args: string[]; env: NodeJS.ProcessEnv };
 }
 
 let builtClient: Promise<string> | null = null;
@@ -43,8 +44,8 @@ function builtClientDirectory(tempDirectory: string): Promise<string> {
   return builtClient;
 }
 
-async function startServer(clientDirectory: string, port: number, env: NodeJS.ProcessEnv): Promise<ChildProcess> {
-  const server = spawn(process.execPath, [path.join(import.meta.dirname, 'machine-server.ts'), clientDirectory, String(port)], { cwd: REPO_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+async function startServer({ args, env }: RunningMachine['launch']): Promise<ChildProcess> {
+  const server = spawn(process.execPath, args, { cwd: REPO_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   for (const stream of [server.stdout, server.stderr]) stream?.on('data', (chunk: Buffer) => { output = (output + chunk.toString('utf8')).slice(-4000); });
   await pollFor('the second machine is listening', BOOT_TIMEOUT_MS, async () => {
@@ -92,11 +93,12 @@ export async function startMachine(tempDirectory: string, folder: string, { name
     telemetry: { enabled: false },
   }));
   const env = { ...process.env, HOME: userHome, GLIMMERVOID_HOME: glimmervoidHome, GLIMMERVOID_CONFIG: configPath, GLIMMERVOID_PORT: String(localPort), CLAUDE_CONFIG_DIR: path.join(folder, 'claude') };
-  const start = async () => startServer(await builtClientDirectory(tempDirectory), localPort, env);
+  const launch = { args: [path.join(import.meta.dirname, 'machine-server.ts'), await builtClientDirectory(tempDirectory), String(localPort)], env };
+  const start = () => startServer(launch);
   const server = await start();
   const minted = createPairingsStore({ filePath: path.join(glimmervoidHome, 'pairings.json') }).mintPending({ name: 'home dashboard' });
   assert.ok(minted, 'the second machine mints a pairing link');
-  return { server, projectPath, configPath, sessionId: projectIds[0].id, pairingLink: `http://127.0.0.1:${remotePort}/pair/${minted.token}`, isLinked: false, start };
+  return { server, projectPath, configPath, sessionId: projectIds[0].id, pairingLink: `http://127.0.0.1:${remotePort}/pair/${minted.token}`, isLinked: false, start, launch };
 }
 
 async function runMachineCommand(...commandWords: string[]): Promise<void> {

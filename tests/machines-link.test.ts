@@ -14,7 +14,7 @@ import { createSessionServers, RECEIVER_BY_MESSAGE_TYPE } from '../public/state/
 import { isRemoteRow, joinedRosterRows } from '../public/machines/machines-core.ts';
 import { ClientMessage, type ServerMessage, type ServerMessageOf } from '../shared/contracts/control-messages.ts';
 import { LINKED_HOME_HEADER, MACHINE_LINK_PROTOCOL_VERSION } from '../shared/contracts/machines.ts';
-import type { MachineFeedFrame, MachineView, SessionSummary } from '../shared/contracts/machines.ts';
+import type { ListedMachine, MachineFeedFrame, SessionSummary } from '../shared/contracts/machines.ts';
 import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { bootLinkedPair, stopLinkedPair } from './helpers/linked-pair.ts';
 import { LINK_DEADLINE_MS, NAVIGATION, openDashboard, openForwardedSocket, openViewer, PAGE_FETCH, pairPhone, runTurn, startRecordingRelay } from './helpers/machine-frames.ts';
@@ -31,8 +31,8 @@ function linkedPair(): LinkedPair {
   return booted.pair;
 }
 
-async function waitForMachine(testContext: TestContext, name: string, isExpected: (view: MachineView) => boolean, label: string, viewer = linkedPair().home): Promise<MachineView> {
-  let latest: MachineView | undefined;
+async function waitForMachine(testContext: TestContext, name: string, isExpected: (view: ListedMachine) => boolean, label: string, viewer = linkedPair().home): Promise<ListedMachine> {
+  let latest: ListedMachine | undefined;
   await waitFor(async () => {
     latest = (await listMachines(testContext, viewer)).find((view) => view.entry.name === name);
     return latest !== undefined && isExpected(latest);
@@ -213,7 +213,7 @@ test('a renamed and a removed session reach the other machine over the open feed
 
   const [listed] = dashboard.machineFrames();
   assert.ok(listed.type === 'machines-snapshot');
-  assert.deepEqual(listed.machines.map(({ machine }) => machine), [{ id: 'desk-top', name: 'Desk Top', state: 'connected', reason: null, isPartial: false }]);
+  assert.deepEqual(listed.machines.map(({ machine }) => machine), [{ id: 'desk-top', name: 'Desk Top', state: 'connected', reason: null, isPartial: false, canWake: false }]);
   assert.deepEqual(listed.machines[0].sessions.map(({ name }) => name).sort(), ['renderer', 'scratch']);
   const changes = dashboard.changes();
   assert.deepEqual(changes.flatMap(({ changed }) => changed.map(({ name }) => name)), ['renderer-two'], 'only the renamed row crossed');
@@ -411,7 +411,7 @@ test('a hand edit of a machine entry or of the projects applies without a restar
   editConfig(home, (config) => { Object.assign(config.machines?.[0] ?? {}, { name: 'studio', wakeCommand: ['true'], wakeDeadlineSeconds: 30 }); });
   const view = await waitForMachine(testContext, 'studio', () => true, 'the renamed entry is listed');
   await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.machine.name === 'studio', 'the dashboard shows the new name');
-  assert.deepEqual(view.entry.wakeCommand, ['true']);
+  assert.equal(view.entry.wakeDeadlineSeconds, 30);
   assert.equal(view.state, 'connected', 'the open link is kept');
 
   const added = await createMachine(fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-machine-added-')), 'added', ['later'], { later: 'https://github.com/example/later.git' });

@@ -12,6 +12,7 @@ import { runGit } from '../git/git-exec.ts';
 import { repositoryKeyOfFolder } from '../git/repository-projects.ts';
 import type { ChildAnswer as MachineAnswer } from '../machines/child-machines.ts';
 import { linkedMachineStateOf } from '../machines/core/machine-link-core.ts';
+import { canWake } from '../machines/core/machine-power-core.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import type { AgentSpawner, SpawnOutcome } from './agent-spawn.ts';
@@ -29,13 +30,13 @@ const REFUSED_OPTIONS = {
   chrome: 'chrome cannot be used with machine: the browser it drives is the one on this machine',
 } as const;
 
-function findMachine(views: readonly MachineView[], machineName: string): { ok: true; view: MachineView } | { ok: false; error: string } {
+function findMachine(views: readonly MachineView[], machineName: string, mayBeWoken: (view: MachineView) => boolean): { ok: true; view: MachineView } | { ok: false; error: string } {
   if (views.length === 0) return { ok: false, error: 'no machine is linked to this Glimmervoid, so leave machine out to spawn here' };
   const wantedName = machineName.toLowerCase();
   const view = views.find(({ entry }) => entry.name.toLowerCase() === wantedName) ?? views.find(({ entry }) => entry.id === wantedName);
   if (view === undefined) return { ok: false, error: `no machine named ${machineName} is linked; linked machines are ${views.map(({ entry }) => entry.name).join(', ')}` };
   const state = linkedMachineStateOf(view);
-  if (state === 'connected') return { ok: true, view };
+  if (state === 'connected' || mayBeWoken(view)) return { ok: true, view };
   if (state === 'needs-update') return { ok: false, error: `${view.entry.name} cannot take a session: it and this machine run Glimmervoid versions that do not match, so the older one needs an update` };
   return { ok: false, error: `${view.entry.name} is away (${state}), so nothing was spawned; pick a connected one from machines, or spawn here` };
 }
@@ -75,6 +76,16 @@ function spawnRequestOf(integrationBranch: string | null, { childId, childName, 
 function describeUnsendable(body: MachineSpawnRequest): string | null {
   const [problem] = MachineSpawnRequest.safeParse(body).error?.issues ?? [];
   return problem === undefined ? null : `${problem.path.join('.')} ${problem.message}`;
+}
+
+async function refuseUnlessUp(machines: AgentApiRuntime['machines'], refuseByBudget: AgentSpawner['refuseByBudget'], parent: Session, { entry, state }: MachineView): Promise<SpawnOutcome | null> {
+  if (state === 'connected') return null;
+  const budgetRefusal = await refuseByBudget(parent);
+  if (budgetRefusal) return budgetRefusal;
+  const wakeProblem = await machines?.ensureUp(entry.id) ?? null;
+  if (wakeProblem !== null) return { ok: false, status: 503, error: `${entry.name} did not wake: ${wakeProblem}, so nothing was spawned` };
+  const found = findMachine(machines?.views() ?? [], entry.id, () => false);
+  return found.ok ? null : { ok: false, status: 409, error: found.error };
 }
 
 function createPlacementSpawner({ config, listAllSessions, machines, repoClones }: AgentApiRuntime, { openChannelOf }: PlacementChannels, { refuseByBudget }: AgentSpawner, store: PlacementStore, { takeNews }: PlacementNews) {
@@ -117,10 +128,12 @@ function createPlacementSpawner({ config, listAllSessions, machines, repoClones 
   async function place(parent: Session, request: AgentSpawnRequest, machineName: string): Promise<SpawnOutcome> {
     if (request.resume !== undefined) return { ok: false, status: 400, error: REFUSED_OPTIONS.resume };
     if (request.chrome === true) return { ok: false, status: 400, error: REFUSED_OPTIONS.chrome };
-    const found = findMachine(machines?.views() ?? [], machineName);
+    const found = findMachine(machines?.views() ?? [], machineName, canWake);
     if (!found.ok) return { ok: false, status: 409, error: found.error };
     const repositoryKey = repoClones === null ? null : await repositoryKeyOfFolder(parent.path, (projectPath) => repoClones.originUrl({ projectPath }));
     if (repositoryKey === null) return { ok: false, status: 409, error: `this session's folder is not a repository with a GitHub origin, so ${found.view.entry.name} cannot find its own copy; leave machine out to spawn here` };
+    const awayRefusal = await refuseUnlessUp(machines, refuseByBudget, parent, found.view);
+    if (awayRefusal) return awayRefusal;
     const budgetRefusal = await refuseByBudget(parent);
     if (budgetRefusal) return budgetRefusal;
     if (parent._destroyed) return { ok: false, status: 409, error: 'this session ended before its child could start, so nothing was spawned' };

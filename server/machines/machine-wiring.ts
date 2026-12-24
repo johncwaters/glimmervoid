@@ -18,7 +18,9 @@ import type { AlertLifecycle } from './machine-alerts.ts';
 import { createMachineBroadcast } from './machine-broadcast.ts';
 import type { MachineFrame } from './machine-broadcast.ts';
 import { createMachineFrames } from './machine-frames.ts';
+import type { MachineFrames } from './machine-frames.ts';
 import { createMachineRegistry } from './machine-registry.ts';
+import type { MachineRegistry } from './machine-registry.ts';
 import { mountLinkedMachineRoutes } from './machine-routes.ts';
 import type { RefuseNonLocalCaller } from './machine-routes.ts';
 import { createRepositoryKeys } from './repository-keys.ts';
@@ -43,8 +45,23 @@ function mountLinkedHomeRoutes(app: Express, { homeChildren, listSessions, ...li
   mountSessionReplyRoute(app, { listSessions, answerHome });
 }
 
+function createMachineRequests(registry: MachineRegistry, frames: MachineFrames) {
+  return {
+    framePathFor: (asker: Parameters<MachineFrames['pathFor']>[0], machineId: string): ReturnType<MachineFrames['pathFor']> => {
+      registry.noteUse(machineId);
+      return frames.pathFor(asker, machineId);
+    },
+    wakeMachine: async (machineId: string): Promise<{ ok: boolean; error?: string }> => {
+      const problem = await registry.ensureUp(machineId);
+      if (problem !== null) return { ok: false, error: problem };
+      const isConnected = registry.list().some(({ entry, state }) => entry.id === machineId && state === 'connected');
+      return isConnected ? { ok: true } : { ok: false, error: 'it is away and has no wake command that can help' };
+    },
+  };
+}
+
 function createMachineWiring({ configStore, build, remoteListenerPort, remoteAuth, listSessions, homeChildren, pendingWakesBySession, broadcast, notifications }: MachineWiringOptions) {
-  const registry = createMachineRegistry({ configStore, ownBuild: build });
+  const registry = createMachineRegistry({ configStore, ownBuild: build, hasOpenView: (machineId) => frames.hasOpenForward(machineId) });
   const repositoryKeys = createRepositoryKeys((projectPath) => {
     for (const session of listSessions()) if (session.path === projectPath) endpoint.noteSessionChanged(session.id);
   });
@@ -89,7 +106,7 @@ function createMachineWiring({ configStore, build, remoteListenerPort, remoteAut
     noteNotificationChange: sessionAlerts.noteNotificationChange,
     hasActiveAgents: alerts.hasActiveAgents,
     frames,
-    framePathFor: frames.pathFor,
+    ...createMachineRequests(registry, frames),
     acceptFeed: endpoint.acceptFeed,
     closeUntrusted: (): void => {
       endpoint.closeUntrustedFeeds();

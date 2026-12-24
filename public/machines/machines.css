@@ -15,8 +15,8 @@
 .machine-line-note { margin: 4px 0 0 16px; font-size: var(--type-meta); color: var(--text-muted); overflow-wrap: anywhere; }
 
 .remote-session { --row-anchor-align: flex-start; }
-.remote-session[data-last-known] > .session-row { cursor: default; }
-.remote-session[data-last-known]:is(:hover, :has(> .session-row:active)) { background: none; }
+.remote-session[data-last-known]:not([data-pressable]) > .session-row { cursor: default; }
+.remote-session[data-last-known]:not([data-pressable]):is(:hover, :has(> .session-row:active)) { background: none; }
 .remote-session[data-last-known] :is(.session-row-glyph, .session-row-title) { opacity: 0.5; }
 
 .app-body[data-rail-collapsed] .machines-group { display: none; }

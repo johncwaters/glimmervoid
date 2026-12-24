@@ -34,6 +34,23 @@ function answerMachineFramePath(machines: ControlHandlerDeps['machines'], msg: C
   ws.send(JSON.stringify({ type: 'machine-frame-path-result', requestId: msg.requestId || null, machineId: msg.machineId, ...outcome }));
 }
 
+async function answerWakeMachine(machines: ControlHandlerDeps['machines'], msg: ClientMessageOf<'wake-machine'>, ws: ControlSocket): Promise<void> {
+  const outcome = await machines?.wakeMachine(msg.machineId) ?? { ok: false, error: 'Linked machines are not available on this server.' };
+  ws.send(JSON.stringify({ type: 'wake-machine-result', requestId: msg.requestId || null, machineId: msg.machineId, ...outcome }));
+}
+
+function machineHandlersOf(machines: ControlHandlerDeps['machines']) {
+  return {
+    'machine-frame-path': (msg: ClientMessageOf<'machine-frame-path'>, ws: ControlSocket) => { answerMachineFramePath(machines, msg, ws); },
+    'wake-machine': (msg: ClientMessageOf<'wake-machine'>, ws: ControlSocket) => answerWakeMachine(machines, msg, ws),
+  };
+}
+
+const MACHINE_INVALID_REPLIES = {
+  'machine-frame-path': (_msg, requestId, message) => ({ type: 'machine-frame-path-result', requestId, ok: false, error: message }),
+  'wake-machine': (_msg, requestId, message) => ({ type: 'wake-machine-result', requestId, ok: false, error: message }),
+} satisfies InvalidReplyTable;
+
 function createServerHandlers(context: ControlContext, deps: ControlHandlerDeps): ControlHandlerGroup {
   const { replyApplied } = context;
   const {
@@ -111,7 +128,7 @@ function createServerHandlers(context: ControlContext, deps: ControlHandlerDeps)
     'update-check': handleUpdateCheck,
     'update-apply': handleUpdateApply,
     'alert-seen': (msg: ClientMessageOf<'alert-seen'>) => { if (acknowledgeSeenAlert) acknowledgeSeenAlert(msg.id); },
-    'machine-frame-path': (msg: ClientMessageOf<'machine-frame-path'>, ws: ControlSocket) => { answerMachineFramePath(deps.machines, msg, ws); },
+    ...machineHandlersOf(deps.machines),
     'terminal-colors': (msg: ClientMessageOf<'terminal-colors'>) => { setTerminalColors?.({ background: msg.background, foreground: msg.foreground }); },
     'client-error': (msg: ClientMessageOf<'client-error'>) => {
       if (typeof msg.name !== 'string' || typeof msg.stack !== 'string') return;
@@ -129,7 +146,7 @@ function createServerHandlers(context: ControlContext, deps: ControlHandlerDeps)
 
   const invalidReplies = {
     'ping': (_msg, requestId, message) => ({ type: 'pong', requestId, error: message }),
-    'machine-frame-path': (_msg, requestId, message) => ({ type: 'machine-frame-path-result', requestId, ok: false, error: message }),
+    ...MACHINE_INVALID_REPLIES,
     'update-check': (_msg, requestId, message) => ({ type: 'update-action-result', requestId, ok: false, error: message }),
     'update-apply': (_msg, requestId, message) => ({ type: 'update-action-result', requestId, ok: false, error: message }),
   } satisfies InvalidReplyTable;

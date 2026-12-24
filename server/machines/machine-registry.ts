@@ -6,9 +6,14 @@ import { machineIdFromName } from './core/machine-link-core.ts';
 import { redeemPairing } from './machine-client.ts';
 import { createMachineCredentials } from './machine-credentials.ts';
 import type { MachineCredentials } from './machine-credentials.ts';
-import type { MachineFrameAccess, MachineLink } from './machine-link.ts';
+import { waitForView } from './link-waits.ts';
+import type { MachineFrameAccess } from './machine-link.ts';
 import { createMachineLinks } from './machine-links.ts';
 import type { MachineLinks } from './machine-links.ts';
+import { createMachinePower } from './machine-power.ts';
+import type { MachinePower } from './machine-power.ts';
+import { createMachineSleepRecord } from './machine-sleep-record.ts';
+import type { MachineSleepRecord } from './machine-sleep-record.ts';
 
 const PAIRING_LINK_PATH = /^\/pair\/([^/]+)\/?$/;
 
@@ -19,6 +24,8 @@ interface MachineRegistry {
   remove(name: string): Promise<MachineOutcome>;
   readonly events: MachineLinks['events'];
   list(): MachineView[];
+  ensureUp: MachinePower['ensureUp'];
+  noteUse: MachinePower['noteUse'];
   frameAccess(machineId: string): MachineFrameAccess | null;
   applyConfig(config: Pick<GlimmervoidConfig, 'machines'>): void;
   stop(): void;
@@ -29,6 +36,7 @@ type MachineConfigStore = Pick<ConfigStore, 'config' | 'configPath' | 'saveAsync
 interface MachineRegistryOptions {
   configStore: MachineConfigStore;
   ownBuild: string;
+  hasOpenView: (machineId: string) => boolean;
 }
 
 function machineAddressOf(address: string): string | null {
@@ -41,17 +49,6 @@ function machineAddressOf(address: string): string | null {
 function pairingTokenOf(pairingLink: string): string | null {
   const parsed = URL.parse(pairingLink);
   return parsed === null ? null : PAIRING_LINK_PATH.exec(parsed.pathname)?.[1] ?? null;
-}
-
-function firstSettledView(link: MachineLink): Promise<MachineView> {
-  return new Promise((resolve) => {
-    const settle = (view: MachineView): void => {
-      if (view.state !== 'connecting') resolve(view);
-    };
-    link.events.on('change', settle);
-    link.events.once('stopped', () => resolve(link.view()));
-    settle(link.view());
-  });
 }
 
 function isNameTaken(saved: readonly MachineEntry[], entry: MachineEntry): boolean {
@@ -68,7 +65,7 @@ function readAddRequest({ name, address, pairingLink }: MachineAddRequest): { ok
   return { ok: true, entry: entry.data, pairingToken };
 }
 
-function createMachineChanges({ configStore, credentials, links }: { configStore: MachineConfigStore; credentials: MachineCredentials; links: MachineLinks }) {
+function createMachineChanges({ configStore, credentials, links, sleepRecord }: { configStore: MachineConfigStore; credentials: MachineCredentials; links: MachineLinks; sleepRecord: MachineSleepRecord }) {
   const entries = (): MachineEntry[] => configStore.config.machines ?? [];
 
   async function saveEntries(changeEntries: (saved: MachineEntry[]) => MachineEntry[] | null): Promise<string | null> {
@@ -107,10 +104,12 @@ function createMachineChanges({ configStore, credentials, links }: { configStore
     const storeProblem = await storePairedMachine(entry, redeemed.deviceCookie);
     if (storeProblem !== null) return { ok: false, error: `${entry.name} was not added: ${storeProblem}. The pairing link is used up, so run glimmervoid pair there for a new one.` };
     links.stopLink(entry.id);
+    sleepRecord.forget(entry.id);
     links.reconcile(entries());
     const link = links.linkOf(entry.id);
     if (link === undefined) return { ok: false, error: `${entry.name} was removed while it was being added` };
-    return { ok: true, machine: await firstSettledView(link) };
+    await waitForView(link, ({ state }) => state !== 'connecting');
+    return { ok: true, machine: link.view() };
   }
 
   async function removeMachine(name: string): Promise<MachineOutcome> {
@@ -130,10 +129,14 @@ function createMachineChanges({ configStore, credentials, links }: { configStore
   return { addMachine, removeMachine };
 }
 
-function createMachineRegistry({ configStore, ownBuild }: MachineRegistryOptions): MachineRegistry {
+function createMachineRegistry({ configStore, ownBuild, hasOpenView }: MachineRegistryOptions): MachineRegistry {
+  const configuredEntries = configStore.config.machines ?? [];
+  const configuredIds = configuredEntries.map((entry) => entry.id);
   const credentials = createMachineCredentials({ configPath: configStore.configPath });
-  const links = createMachineLinks({ credentials, ownBuild });
-  const { addMachine, removeMachine } = createMachineChanges({ configStore, credentials, links });
+  const sleepRecord = createMachineSleepRecord({ configPath: configStore.configPath, machineIds: configuredIds });
+  const links = createMachineLinks({ credentials, isAsleep: sleepRecord.isAsleep, ownBuild });
+  const power = createMachinePower({ links, sleepRecord, hasOpenView });
+  const { addMachine, removeMachine } = createMachineChanges({ configStore, credentials, links, sleepRecord });
   let lastChange: Promise<unknown> = Promise.resolve();
 
   function afterLastChange(change: () => Promise<MachineOutcome>): Promise<MachineOutcome> {
@@ -142,20 +145,24 @@ function createMachineRegistry({ configStore, ownBuild }: MachineRegistryOptions
     return nextChange;
   }
 
-  const configuredEntries = configStore.config.machines ?? [];
-  if (!credentials.forgetAllExcept(configuredEntries.map((entry) => entry.id))) console.warn('[machines] credentials of machines no longer in config.json could not be deleted at this start');
+  if (!credentials.forgetAllExcept(configuredIds)) console.warn('[machines] credentials of machines no longer in config.json could not be deleted at this start');
   links.reconcile(configuredEntries);
   return {
     add: (request) => afterLastChange(() => addMachine(request)),
     remove: (name) => afterLastChange(() => removeMachine(name)),
     events: links.events,
     list: links.views,
+    ensureUp: power.ensureUp,
+    noteUse: power.noteUse,
     frameAccess: (machineId) => links.linkOf(machineId)?.frameAccess() ?? null,
     applyConfig: ({ machines }) => {
       configStore.config.machines = machines;
       links.reconcile(machines ?? []);
     },
-    stop: links.stop,
+    stop: () => {
+      power.stop();
+      links.stop();
+    },
   };
 }
 

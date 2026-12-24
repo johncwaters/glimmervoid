@@ -10,7 +10,7 @@ import { unrefTimer } from '../../shared/timer-deps.ts';
 import { parseJsonRecord } from '../core/json-core.ts';
 import { LAUNCH_PROBE_TIMEOUT_MS } from '../core/open-launch-core.ts';
 import { INITIAL_MACHINE_LINK_STATUS, isOverSessionLimit, nextMachineLinkStatus } from './core/machine-link-core.ts';
-import type { MachineLinkEvent } from './core/machine-link-core.ts';
+import type { MachineLinkEvent, MachineLinkStatus, MachinePowerEvent } from './core/machine-link-core.ts';
 import { checkMachineInfo, openMachineFeed } from './machine-client.ts';
 import type { StoredCredential } from './machine-credentials.ts';
 
@@ -22,6 +22,7 @@ const FEED_UNREADABLE_PROBLEM = 'sent a session list this Glimmervoid cannot rea
 interface MachineLinkEvents {
   change: [view: MachineView, frame: MachineFeedFrame | null];
   childFrame: [frame: MachineChildFrame];
+  feedClosed: [];
   stopped: [];
 }
 
@@ -36,12 +37,17 @@ interface MachineLink {
   view(): MachineView;
   frameAccess(): MachineFrameAccess | null;
   setEntry(entry: MachineEntry): void;
+  hasOpenFeed(): boolean;
+  isStopped(): boolean;
+  notePower(event: MachinePowerEvent): void;
+  reconnect(): void;
   start(): void;
   stop(): void;
 }
 
 interface MachineLinkOptions {
   entry: MachineEntry;
+  isAsleep: boolean;
   readCredential: () => Promise<StoredCredential>;
   ownBuild: string;
   trackFeed: (feed: WebSocket) => void;
@@ -122,6 +128,7 @@ function readFeed(feed: WebSocket, { canApply, onFrame, onChildFrame, onClosed }
   });
 }
 
+const WAKING_RETRY_MAX_MS = 2000;
 const RECOVERED_AFTER_MS = DASHBOARD_RECONNECT_BACKOFF.maxMs;
 
 function createRetries() {
@@ -130,56 +137,80 @@ function createRetries() {
   let linkedAtMs: number | null = null;
   return {
     noteLinked: (): void => { linkedAtMs ??= performance.now(); },
-    cancel: (): void => { if (retryTimer !== null) clearTimeout(retryTimer); },
-    schedule: (connect: () => void): void => {
+    isWaiting: (): boolean => retryTimer !== null,
+    cancel: (): void => {
+      if (retryTimer !== null) clearTimeout(retryTimer);
+      retryTimer = null;
+    },
+    schedule: (connect: () => void, maxMs: number): void => {
       const hasRecovered = linkedAtMs !== null && performance.now() - linkedAtMs >= RECOVERED_AFTER_MS;
       linkedAtMs = null;
       failedAttempts = hasRecovered ? 1 : failedAttempts + 1;
-      retryTimer = setTimeout(connect, nextBackoffMs({ attempt: failedAttempts, ...DASHBOARD_RECONNECT_BACKOFF }));
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        connect();
+      }, nextBackoffMs({ attempt: failedAttempts, ...DASHBOARD_RECONNECT_BACKOFF, maxMs }));
       unrefTimer(retryTimer);
     },
   };
 }
 
-function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trackFeed }: MachineLinkOptions): MachineLink {
+function createLinkView({ entry: initialEntry, isAsleep }: Pick<MachineLinkOptions, 'entry' | 'isAsleep'>) {
   const events = new EventEmitter<MachineLinkEvents>();
   let entry = initialEntry;
-  let status = INITIAL_MACHINE_LINK_STATUS;
+  let status: MachineLinkStatus = isAsleep ? { ...INITIAL_MACHINE_LINK_STATUS, state: 'asleep' } : INITIAL_MACHINE_LINK_STATUS;
+  let isStopped = false;
+  const view = (): MachineView => ({ entry, ...status });
+
+  return {
+    events,
+    view,
+    isStopped: (): boolean => isStopped,
+    canHold: (frame: MachineFeedFrame): boolean => !isOverSessionLimit(nextMachineLinkStatus(status, { type: 'frame-received', frame })),
+    apply: (event: MachineLinkEvent): void => {
+      if (isStopped) return;
+      const next = nextMachineLinkStatus(status, event);
+      if (next === status) return;
+      status = next;
+      events.emit('change', view(), event.type === 'frame-received' ? event.frame : null);
+    },
+    setEntry: (changedEntry: MachineEntry): void => {
+      entry = changedEntry;
+      events.emit('change', view(), null);
+    },
+    stop: (): void => { isStopped = true; },
+  };
+}
+
+function createMachineLink({ entry, isAsleep, readCredential, ownBuild, trackFeed }: MachineLinkOptions): MachineLink {
+  const linkView = createLinkView({ entry, isAsleep });
+  const { events, view, isStopped, apply } = linkView;
   const retries = createRetries();
   let frameGrant: FrameGrant | null = null;
   let feed: WebSocket | null = null;
-  let isStopped = false;
-
-  const view = (): MachineView => ({ entry, ...status });
-
-  function apply(event: MachineLinkEvent): void {
-    const next = nextMachineLinkStatus(status, event);
-    if (next === status) return;
-    status = next;
-    events.emit('change', view(), event.type === 'frame-received' ? event.frame : null);
-  }
 
   function retryAfter(event: MachineLinkEvent): void {
-    if (isStopped) return;
+    if (isStopped()) return;
     apply(event);
-    retries.schedule(connect);
+    retries.schedule(connect, view().state === 'waking' ? WAKING_RETRY_MAX_MS : DASHBOARD_RECONNECT_BACKOFF.maxMs);
   }
 
   function followFeed(openedFeed: WebSocket): void {
     feed = openedFeed;
     trackFeed(openedFeed);
     readFeed(openedFeed, {
-      canApply: (frame) => !isOverSessionLimit(nextMachineLinkStatus(status, { type: 'frame-received', frame })),
+      canApply: linkView.canHold,
       onFrame: (frame) => {
-        if (isStopped) return;
+        if (isStopped()) return;
         if (frame.type === 'summary') retries.noteLinked();
         apply({ type: 'frame-received', frame });
       },
       onChildFrame: (frame) => {
-        if (!isStopped) events.emit('childFrame', frame);
+        if (!isStopped()) events.emit('childFrame', frame);
       },
       onClosed: (problem, reasonCode) => {
         feed = null;
+        events.emit('feedClosed');
         retryAfter({ type: 'feed-closed', problem, reasonCode });
       },
     });
@@ -187,29 +218,37 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
 
   async function attemptLink(): Promise<void> {
     apply({ type: 'attempt-started' });
-    const attempt = await tryToLink({ url: entry.url, readCredential, ownBuild });
-    if (isStopped) return;
+    const attempt = await tryToLink({ url: view().entry.url, readCredential, ownBuild });
+    if (isStopped()) return;
     frameGrant = frameGrantAfter(attempt, frameGrant);
     if (attempt.kind === 'refused') return retryAfter(attempt.event);
     if (attempt.kind === 'not-paired') return apply(attempt.event);
-    followFeed(openMachineFeed(entry.url, attempt.deviceCookie));
+    followFeed(openMachineFeed(view().entry.url, attempt.deviceCookie));
   }
 
   function connect(): void {
     attemptLink().catch(() => retryAfter({ type: 'attempt-failed', problem: FEED_LOST_PROBLEM, reasonCode: null }));
   }
 
+  function reconnect(): void {
+    feed?.terminate();
+    if (isStopped() || !retries.isWaiting()) return;
+    retries.cancel();
+    connect();
+  }
+
   return {
     events,
     view,
-    frameAccess: () => (isStopped || frameGrant === null ? null : { ...frameGrant, origin: new URL(entry.url).origin }),
-    setEntry: (changedEntry) => {
-      entry = changedEntry;
-      events.emit('change', view(), null);
-    },
+    hasOpenFeed: () => feed !== null,
+    isStopped,
+    notePower: apply,
+    reconnect,
+    frameAccess: () => (isStopped() || frameGrant === null ? null : { ...frameGrant, origin: new URL(view().entry.url).origin }),
+    setEntry: linkView.setEntry,
     start: connect,
     stop: () => {
-      isStopped = true;
+      linkView.stop();
       retries.cancel();
       feed?.terminate();
       events.emit('stopped');

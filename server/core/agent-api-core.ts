@@ -338,7 +338,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
       { name: 'account', type: 'string', valueName: 'label', summary: "The agent account the new session runs under, by its label in Settings > Accounts, or machine for this machine's own login; defaults to this session's account" },
       { name: 'resume', type: 'string', valueName: 'id', summary: 'An earlier conversation the new session resumes, by its id; the prompt becomes its next message' },
       { name: 'chrome', type: 'boolean', summary: "Start the new session with the agent's browser extension (claude --chrome)" },
-      { name: 'machine', type: 'string', valueName: 'name', summary: "Start it on a linked machine, by its name in glimmervoid machines, in that machine's own copy of this session's GitHub repository; takes no --resume or --chrome" },
+      { name: 'machine', type: 'string', valueName: 'name', summary: "Start it on a linked machine, by its name in glimmervoid machines, in that machine's own copy of this session's GitHub repository; one that is off and has a wake command is turned on first, which can take minutes; takes no --resume or --chrome" },
     ],
     summary: 'Start a session on that prompt, with its own dashboard card, that this session owns until its task is done',
     missingArgumentHint: 'this command needs text, for example "glimmervoid spawn check the failing test"',
@@ -383,7 +383,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
   },
   sessions: { usage: 'sessions', whenToUse: 'Use it to see what other sessions are working on before touching shared code', summary: 'List the live sessions', missingArgumentHint: null },
   accounts: { usage: 'accounts', whenToUse: 'Use it when a usage limit stops work, or before spawning large work, to pick an account with room', summary: 'List agent accounts with usage, reset times and which have room', missingArgumentHint: null },
-  machines: { usage: 'machines', whenToUse: 'Use it before spawning on another machine, to pick one that is connected and has memory to spare', summary: 'List the machines linked to this Glimmervoid with their state, live session count and available memory', missingArgumentHint: null },
+  machines: { usage: 'machines', whenToUse: 'Use it before spawning on another machine, to pick one that is connected, or can be turned on, and has memory to spare', summary: 'List the machines linked to this Glimmervoid with their state, live session count and available memory', missingArgumentHint: null },
   push: { usage: 'push', whenToUse: "Use it when this session's commits are ready to land", summary: "Land this session's commits on the integration branch and push it", missingArgumentHint: null },
   edit: {
     whenToUse: 'Use it when the operator should write or correct text, such as a plan or a prompt',

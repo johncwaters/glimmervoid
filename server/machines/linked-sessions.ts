@@ -1,10 +1,11 @@
-import type { SessionReplyRequest } from '../../shared/contracts/machines.ts';
+import type { MachineView, SessionReplyRequest } from '../../shared/contracts/machines.ts';
 import { remoteRowIdOf, remoteRowOf } from '../../shared/session-link.ts';
 import { outcomeTextOf } from '../core/session-reply-core.ts';
 import { withoutSessionTags } from '../core/telegram-inbound-core.ts';
 import type { RoutableSession } from '../core/telegram-inbound-core.ts';
 import { createKeyedSerialQueue, isQueueAdmissionTimeout } from '../spawn-gate.ts';
 import { alertedNameOf } from './core/machine-alert-core.ts';
+import { linkedMachineStateOf } from './core/machine-link-core.ts';
 import { shownOutcomeOf } from './core/reply-crossing-core.ts';
 import type { MachineWiring } from './machine-wiring.ts';
 
@@ -21,24 +22,29 @@ function createLinkedSessions({ childMachines, snapshotMessage }: Pick<MachineWi
   const machines = () => snapshotMessage()?.machines ?? [];
   const repliesBySession = createKeyedSerialQueue();
 
-  const machineOf = (machineId: string) => machines().find(({ machine }) => machine.id === machineId)?.machine;
+  const viewOf = (machineId: string): MachineView | undefined => childMachines.views().find(({ entry }) => entry.id === machineId);
 
   function refusalOf(name: string, machineId: string): string | null {
-    const machine = machineOf(machineId);
-    if (machine === undefined) return `The machine of ${name} is no longer linked, so nothing was sent.`;
-    if (machine.state === 'needs-update') return `Nothing was sent to ${name}: ${machine.name} and this machine run Glimmervoid versions that do not match, so the older one needs an update.`;
-    if (machine.state !== 'connected') return `Nothing was sent to ${name}: ${machine.name} is away (${machine.state}). Reply again once it is connected.`;
+    const view = viewOf(machineId);
+    if (view === undefined) return `The machine of ${name} is no longer linked, so nothing was sent.`;
+    const state = linkedMachineStateOf(view);
+    if (state === 'needs-update') return `Nothing was sent to ${name}: ${view.entry.name} and this machine run Glimmervoid versions that do not match, so the older one needs an update.`;
+    if (state !== 'connected') return `Nothing was sent to ${name}: ${view.entry.name} is away (${state}). Reply again once it is connected.`;
     return null;
   }
 
   async function replyOnMachine(session: RoutableSession, machineId: string, sessionId: string, reply: SessionReplyRequest): Promise<string> {
     const name = withoutSessionTags(session.name);
+    if (refusalOf(name, machineId) !== null) {
+      const wakeProblem = await childMachines.ensureUp(machineId);
+      if (wakeProblem !== null) return `Nothing was sent to ${name}: its machine did not wake, because ${wakeProblem}.`;
+    }
     const deadlineAtMs = performance.now() + REPLY_DEADLINE_MS;
     const ask = async (): Promise<string> => {
       const refusal = refusalOf(name, machineId);
       if (refusal !== null) return refusal;
       const answer = await childMachines.replyToSession(machineId, sessionId, reply, Math.max(1, Math.ceil(deadlineAtMs - performance.now())));
-      if (answer.kind === 'unanswered') return `${machineOf(machineId)?.name ?? 'Its machine'} did not answer, so the reply may not have reached ${name}.`;
+      if (answer.kind === 'unanswered') return `${viewOf(machineId)?.entry.name ?? 'Its machine'} did not answer, so the reply may not have reached ${name}.`;
       return outcomeTextOf(session, shownOutcomeOf(answer.reply));
     };
     return refusalOf(name, machineId) ?? repliesBySession.run(session.id, ask, { admissionTimeoutMs: REPLY_DEADLINE_MS }).catch((error: unknown) => {

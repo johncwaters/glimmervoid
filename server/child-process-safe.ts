@@ -225,6 +225,19 @@ function spawn(file: string, ...rest: unknown[]): ChildProcess {
 
 const execFileAsync = promisify(execFile);
 
+function killProcessTree(pid: number | undefined): void {
+  if (pid === undefined) return;
+  if (process.platform === "win32") {
+    execFile("taskkill", ["/PID", String(pid), "/T", "/F"], () => undefined);
+    return;
+  }
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+  }
+}
+
 function startProcessLauncher(launchArgv: readonly string[]): void {
   if (process.platform !== "linux") return;
   const [launcherFile, ...launcherArguments] = launchArgv;
@@ -269,5 +282,5 @@ async function runCommandSafely(command: string, args: string[], { cwd, env, tim
   }
 }
 
-export { assertLaunchable, execFile, execFileAsync, execFileSync, execSync, refuseLaunchesOf, runCommandSafely, setSyncExecObserver, spawn, startProcessLauncher, hide };
+export { assertLaunchable, execFile, execFileAsync, execFileSync, execSync, killProcessTree, refuseLaunchesOf, runCommandSafely, setSyncExecObserver, spawn, startProcessLauncher, hide };
 export type { CommandRunOptions, CommandRunResult };

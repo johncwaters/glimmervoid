@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 
 import { LINKED_MACHINES_ROUTE, MachineListReply, MachineReply } from '../../shared/contracts/machines.ts';
-import type { MachineView } from '../../shared/contracts/machines.ts';
+import type { ListedMachine } from '../../shared/contracts/machines.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { renderTable } from '../core/ascii-figure-core.ts';
@@ -40,7 +40,7 @@ async function connectToServer(): Promise<Reply<Asker>> {
   return { ok: true, value: ask };
 }
 
-function describeMachine({ entry, state, info, sessions, isPartial, problem }: MachineView): string {
+function describeMachine({ entry, state, info, sessions, isPartial, problem }: ListedMachine): string {
   const version = info === null ? 'unknown' : `${info.build}, link protocol ${info.protocol}`;
   const sessionRows = sessions.map((session) => [
     session.name,

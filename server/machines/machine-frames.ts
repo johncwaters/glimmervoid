@@ -41,6 +41,7 @@ interface MachineFrames {
   answerOf(request: IncomingMessage, isUpgrade: boolean): MachineAnswer | null;
   keepOpenWhileAllowed(stream: OpenStream, forward: MachineForward): void;
   closeRefused(): void;
+  hasOpenForward(machineId: string): boolean;
 }
 
 interface OpenStream {
@@ -67,7 +68,7 @@ function presentAsMachineRequest(request: IncomingMessage, plan: MachineForwardP
   if (plan.nestedScope === null) request.headers.cookie = cookieHeaderOf(access.deviceCookie);
 }
 
-function createOpenForwards(): Pick<MachineFrames, 'keepOpenWhileAllowed' | 'closeRefused'> {
+function createOpenForwards(): Pick<MachineFrames, 'keepOpenWhileAllowed' | 'closeRefused' | 'hasOpenForward'> {
   const forwardByOpenStream = new Map<OpenStream, MachineForward>();
   return {
     keepOpenWhileAllowed: (stream, forward) => {
@@ -79,6 +80,7 @@ function createOpenForwards(): Pick<MachineFrames, 'keepOpenWhileAllowed' | 'clo
         if (!forward.isStillAllowed()) stream.destroy();
       }
     },
+    hasOpenForward: (machineId) => [...forwardByOpenStream.values()].some((forward) => forward.machineId === machineId),
   };
 }
 

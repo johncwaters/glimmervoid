@@ -1,7 +1,7 @@
 import { flush } from 'solid-js';
 import type { SessionRowView } from '../SessionRow.tsx';
 import { countAttentionByKind, orderAttentionLine } from '../attention-core.ts';
-import { isLastKnown, remoteRowViewOf } from '../machines/machines-core.ts';
+import { isRowPressable, remoteRowViewOf } from '../machines/machines-core.ts';
 import { addSessionToGroup, createMachinesGroupView, isHomeRow } from '../machines/machines-view.ts';
 import { lastViewedNodeRowId, openNodeRow, removeRow } from '../machines/node-sessions.ts';
 import { rowIdOfSession } from '../machines/alerted-session.ts';
@@ -152,7 +152,7 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
       boards: roster.boardsOfProject.get(group.key)?.active.map((board) => boardRowOf(board, false)) ?? [],
       archivedBoards: roster.boardsOfProject.get(group.key)?.archived.map((board) => boardRowOf(board, false)) ?? [],
     }));
-    const shownIds = new Set(boardGroups.groups.flatMap((group) => group.rows.filter((row) => isHomeRow(row) || !isLastKnown(row.mark)).map(({ id }) => id)));
+    const shownIds = new Set(boardGroups.groups.flatMap((group) => group.rows.filter((row) => isHomeRow(row) || isRowPressable(row.mark)).map(({ id }) => id)));
     for (const id of [...boardRowById.keys()]) {
       if (!shownIds.has(id)) boardRowById.delete(id);
     }

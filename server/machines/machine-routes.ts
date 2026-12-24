@@ -1,6 +1,6 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 
-import { LINKED_MACHINES_ROUTE, MachineAddRequest, MachineRemoveRequest } from '../../shared/contracts/machines.ts';
+import { LINKED_MACHINES_ROUTE, MachineAddRequest, MachineListReply, MachineRemoveRequest, MachineReply } from '../../shared/contracts/machines.ts';
 import { parseJsonBody, readCappedBody } from '../http-body.ts';
 import type { MachineOutcome, MachineRegistry } from './machine-registry.ts';
 
@@ -29,7 +29,7 @@ function mountLinkedMachineRoutes(app: Express, registry: MachineRegistry, refus
       response.status(400).json({ error: outcome.error });
       return;
     }
-    response.json({ machine: outcome.machine });
+    response.json(MachineReply.parse({ machine: outcome.machine }));
   }
 
   async function addMachine(request: Request, response: Response): Promise<void> {
@@ -47,7 +47,7 @@ function mountLinkedMachineRoutes(app: Express, registry: MachineRegistry, refus
   }
 
   app.use(LINKED_MACHINES_ROUTE, refuseCaller);
-  app.get(LINKED_MACHINES_ROUTE, (_request, response) => { response.json({ machines: registry.list() }); });
+  app.get(LINKED_MACHINES_ROUTE, (_request, response) => { response.json(MachineListReply.parse({ machines: registry.list() })); });
   app.post(`${LINKED_MACHINES_ROUTE}/add`, (request, response, next) => { addMachine(request, response).catch(next); });
   app.post(`${LINKED_MACHINES_ROUTE}/remove`, (request, response, next) => { removeMachine(request, response).catch(next); });
 }

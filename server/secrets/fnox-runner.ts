@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { execFile, spawn } from '../child-process-safe.ts';
+import { killProcessTree, spawn } from '../child-process-safe.ts';
 import { createSerialQueue } from '../spawn-gate.ts';
 import { fnoxAgeEnvironment, fnoxConfigText, fnoxEnvironment, ageFileChangeFailureOf, fnoxReadArguments, fnoxRemoveArguments, fnoxSaveArguments, fnoxTestArguments, missingFromAgeFile, readOutcomeOf, testOutcomeOf } from './core/fnox-core.ts';
 import type { FnoxRunResult, ReadOutcome, SaveFailure } from './core/fnox-core.ts';
@@ -46,19 +46,6 @@ interface FnoxLaunch {
 
 const isWindows = process.platform === 'win32';
 const canReopenStdinAsConfig = process.platform === 'darwin';
-
-function killProcessTree(pid: number | undefined): void {
-  if (pid === undefined) return;
-  if (isWindows) {
-    execFile('taskkill', ['/PID', String(pid), '/T', '/F'], () => undefined);
-    return;
-  }
-  try {
-    process.kill(-pid, 'SIGKILL');
-  } catch (error) {
-    if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error;
-  }
-}
 
 function createFnoxRunner({ fnoxPath, runsRoot, ageFile, environment, readTimeoutMs = FNOX_READ_TIMEOUT_MS }: FnoxRunnerOptions): FnoxRunner {
   const queue = createSerialQueue();

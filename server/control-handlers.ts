@@ -165,7 +165,7 @@ interface ControlHandlerDeps {
   remoteSetup?: { start: (agent: RemoteSetupAgent, machineId?: string) => Promise<RemoteSetupOutcome> } | null;
   mintPhonePairingLink?: (() => PhonePairingOutcome) | null;
   starHint?: Pick<StarHintWiring, 'settleStar' | 'pendingHintMessages'> | null;
-  machines?: Pick<MachineWiring, 'snapshotMessage' | 'framePathFor'> | null;
+  machines?: Pick<MachineWiring, 'snapshotMessage' | 'framePathFor' | 'wakeMachine'> | null;
 }
 
 function describeDroppedClientMessage(msg: Record<string, unknown> | null, error: z.ZodError): string {

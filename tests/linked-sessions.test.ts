@@ -9,6 +9,7 @@ import { listingOf } from '../server/machines/core/session-summary-core.ts';
 import { createLinkedSessions } from '../server/machines/linked-sessions.ts';
 import { replyToSession } from '../server/session-reply.ts';
 import { Session } from '../session/sessions.ts';
+import { MachineEntry } from '../shared/contracts/machines.ts';
 import type { LinkedMachine, SessionReplyOutcome, SessionReplyRequest, SessionSummary } from '../shared/contracts/machines.ts';
 import { remoteRowIdOf } from '../shared/session-link.ts';
 import { fakePty } from './helpers/fake-pty.ts';
@@ -17,13 +18,14 @@ import { FAKE_ROW } from './helpers/machine-pair.ts';
 const TELEGRAM_MAX_CHARS = 4096;
 
 function linkedTo(sessions: SessionSummary[], answerReply: (sessionId: string, reply: SessionReplyRequest) => Promise<SessionReplyOutcome>) {
-  const machine: LinkedMachine = { id: 'desk-top', name: 'Desk Top', state: 'connected', reason: null, isPartial: false };
+  const machine: LinkedMachine = { id: 'desk-top', name: 'Desk Top', state: 'connected', reason: null, isPartial: false, canWake: false };
   const askedSessionIds: string[] = [];
   const linked = createLinkedSessions({
     snapshotMessage: () => ({ type: 'machines-snapshot', homeRepositories: [], machines: [{ machine, sessions }] }),
     childMachines: {
       events: undefined as never,
-      views: () => [],
+      views: () => [{ entry: MachineEntry.parse({ id: machine.id, name: machine.name, url: 'http://127.0.0.1:1' }), state: machine.state === 'connected' ? 'connected' : 'unreachable', reason: null, info: null, sessions, isPartial: false, problem: null }],
+      ensureUp: async () => (machine.canWake ? 'its wake command exited with code 3' : null),
       ask: () => Promise.reject(new Error('not asked here')),
       replyToSession: async (_machineId, sessionId, reply) => {
         askedSessionIds.push(sessionId);
@@ -68,6 +70,8 @@ test('a reply a machine never answers holds up no other session, and what queues
   assert.match(await queued, /so this one was not sent/);
   Object.assign(machine, { state: 'unreachable' });
   assert.match(await replyTo('stuck', 'third'), /^Nothing was sent to Desk Top: stuck: Desk Top is away/);
+  Object.assign(machine, { canWake: true });
+  assert.match(await replyTo('stuck', 'fourth'), /^Nothing was sent to Desk Top: stuck: .*did not wake, because its wake command exited with code 3/);
   assert.deepEqual(askedSessionIds, ['stuck', 'other']);
 });
 

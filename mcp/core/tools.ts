@@ -125,7 +125,7 @@ const SESSION_TOOL: GroupedTool = {
     account: AgentSpawnRequest.shape.account.describe("spawn: the agent account the new session runs under, by its label in Settings > Accounts, or machine for this machine's own login; defaults to this session's account"),
     resume: AgentSpawnRequest.shape.resume.describe('spawn: an earlier conversation id the new session resumes, so it starts with that history and takes prompt as its next message'),
     chrome: AgentSpawnRequest.shape.chrome.describe("spawn: true starts the new session with the agent's browser extension (claude --chrome), for work in the operator's own browser"),
-    machine: AgentSpawnRequest.shape.machine.describe("spawn: a linked machine to run it on, by its name in machines, in that machine's own copy of this session's GitHub repository; takes no resume or chrome"),
+    machine: AgentSpawnRequest.shape.machine.describe("spawn: a linked machine to run it on, by its name in machines, in that machine's own copy of this session's GitHub repository; one that is off and has a wake command is turned on first, which can take minutes; takes no resume or chrome"),
     child: ChildField.optional(),
     cursor: AgentReadRequest.shape.cursor.describe('read: nextCursor from a cut message page'),
     text: z.string().min(1).max(20000).optional().describe('send: the message'),

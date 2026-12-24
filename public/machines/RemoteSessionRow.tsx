@@ -1,4 +1,4 @@
-import { Match, Switch, createEffect, createMemo } from 'solid-js';
+import { Match, Show, Switch, createEffect, createMemo } from 'solid-js';
 import { Dynamic } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 import { stateChip } from '../dom-helpers.ts';
@@ -9,6 +9,7 @@ import { paintStatusIcon } from '../status-icon.ts';
 import { CLOSE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { Pressable } from '../ui/Pressable.tsx';
 import { MachineMark } from './MachineMark.tsx';
+import { isRowPressable } from './machines-core.ts';
 import type { RemoteRowView } from './machines-core.ts';
 import { remoteRowDisplay } from './remote-row-core.ts';
 
@@ -46,24 +47,26 @@ export function RemoteSessionRow(props: RemoteSessionRowProps): JSX.Element {
   const display = createMemo(() => remoteRowDisplay(props.view, stateChip(props.view.session.state)));
   const isInRail = () => props.itemTag === 'div';
   const isLastKnown = () => display().lastKnown !== undefined;
+  const isPressable = () => isRowPressable(props.view.mark);
   return (
     <Dynamic
       component={props.itemTag}
       ref={(item: HTMLElement) => props.itemRef(item)}
       class="session-row-item remote-session"
-      role={isInRail() && isLastKnown() ? 'option' : undefined}
-      aria-disabled={isInRail() && isLastKnown() ? 'true' : undefined}
-      aria-label={isLastKnown() ? display().accessibleLabel : undefined}
+      role={isInRail() && !isPressable() ? 'option' : undefined}
+      aria-disabled={isInRail() && !isPressable() ? 'true' : undefined}
+      aria-label={!isPressable() ? display().accessibleLabel : undefined}
       data-owned={display().owned}
       data-viewed={String(props.view.isViewed)}
       data-last-known={display().lastKnown}
+      data-pressable={isPressable() ? '' : undefined}
       data-needs-operator={display().needsOperator}
     >
       <Switch>
-        <Match when={isLastKnown()}>
+        <Match when={!isPressable()}>
           <div class="session-row" data-state={display().state} aria-hidden="true"><RemoteRowParts view={props.view} display={display()} /></div>
         </Match>
-        <Match when={!isLastKnown()}>
+        <Match when={isPressable()}>
           <Pressable
             ref={(row) => props.rowRef(row)}
             class={sessionRowClassName(false, props.view.isViewed)}
@@ -77,20 +80,22 @@ export function RemoteSessionRow(props: RemoteSessionRowProps): JSX.Element {
           >
             <RemoteRowParts view={props.view} display={display()} />
           </Pressable>
-          <Pressable
-            class="ui-button"
-            data-variant="icon"
-            data-size="small"
-            data-action="remove-session"
-            aria-label={removeActionLabel(props.view.session.agent)}
-            tabindex={isInRail() ? '-1' : undefined}
-            onClick={(event) => {
-              event.stopPropagation();
-              props.onRemove();
-            }}
-          >
-            {createLineIcon(CLOSE_ICON_PATH)}
-          </Pressable>
+          <Show when={!isLastKnown()}>
+            <Pressable
+              class="ui-button"
+              data-variant="icon"
+              data-size="small"
+              data-action="remove-session"
+              aria-label={removeActionLabel(props.view.session.agent)}
+              tabindex={isInRail() ? '-1' : undefined}
+              onClick={(event) => {
+                event.stopPropagation();
+                props.onRemove();
+              }}
+            >
+              {createLineIcon(CLOSE_ICON_PATH)}
+            </Pressable>
+          </Show>
         </Match>
       </Switch>
     </Dynamic>

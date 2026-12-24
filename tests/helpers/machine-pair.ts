@@ -13,7 +13,7 @@ import { OWNED_COMMAND_SPECS, parseCommand } from '../../server/core/cli-spec-co
 import { runMachineCli } from '../../server/machines/machine-cli.ts';
 import { createPairingsStore } from '../../server/pairings-store.ts';
 import { MACHINE_LINK_PROTOCOL_VERSION, MachineListReply } from '../../shared/contracts/machines.ts';
-import type { MachineChildFrame, MachineFeedFrame, MachineInfo, MachineView, SessionSummary } from '../../shared/contracts/machines.ts';
+import type { MachineChildFrame, MachineFeedFrame, ListedMachine, MachineInfo, SessionSummary } from '../../shared/contracts/machines.ts';
 import { closeServer, listenOnLoopback, reserveFreePort } from './http-server.ts';
 import type { Backend } from './lanes.ts';
 import { waitFor } from './wait-for.ts';
@@ -119,13 +119,13 @@ async function runMachine(testContext: TestContext, machine: Machine, ...command
   }
 }
 
-async function listMachines(testContext: TestContext, machine: Machine): Promise<MachineView[]> {
+async function listMachines(testContext: TestContext, machine: Machine): Promise<ListedMachine[]> {
   const listed = await runMachine(testContext, machine, 'list', '--json');
   assert.equal(listed.exitCode, 0, listed.output);
   return MachineListReply.parse(JSON.parse(listed.output)).machines;
 }
 
-function sessionNames(view: MachineView): string[] {
+function sessionNames(view: ListedMachine): string[] {
   return view.sessions.map((session) => session.name).sort();
 }
 

@@ -21,10 +21,11 @@ interface MachineLinksEvents {
   change: [view: MachineView, frame: MachineFeedFrame | null];
   childFrame: [machineId: string, frame: MachineChildFrame];
   removed: [machineId: string];
+  started: [link: MachineLink];
   stopped: [machineId: string];
 }
 
-function createMachineLinks({ credentials, ownBuild }: { credentials: MachineCredentials; ownBuild: string }) {
+function createMachineLinks({ credentials, isAsleep, ownBuild }: { credentials: MachineCredentials; isAsleep: (machineId: string) => boolean; ownBuild: string }) {
   const events = new EventEmitter<MachineLinksEvents>();
   const linkById = new Map<string, MachineLink>();
   const feeds = new Set<WebSocket>();
@@ -39,11 +40,12 @@ function createMachineLinks({ credentials, ownBuild }: { credentials: MachineCre
   }
 
   function startLink(entry: MachineEntry): void {
-    const link = createMachineLink({ entry, readCredential: () => credentials.read(entry.id), ownBuild, trackFeed });
+    const link = createMachineLink({ entry, isAsleep: isAsleep(entry.id), readCredential: () => credentials.read(entry.id), ownBuild, trackFeed });
     logOutcomes(entry.id, link);
     link.events.on('change', (view, frame) => { events.emit('change', view, frame); });
     link.events.on('childFrame', (frame) => { events.emit('childFrame', entry.id, frame); });
     linkById.set(entry.id, link);
+    events.emit('started', link);
     link.start();
   }
 

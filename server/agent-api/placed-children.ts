@@ -4,6 +4,7 @@ import type { ChildVerbRequestOf } from '../../shared/contracts/machines.ts';
 import type { AgentRefusalReply, AgentReplyOf } from '../core/agent-api-core.ts';
 import type { AgentChannel } from '../core/child-channel-core.ts';
 import { linkedMachineStateOf } from '../machines/core/machine-link-core.ts';
+import { canWake } from '../machines/core/machine-power-core.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import type { AgentSpawner } from './agent-spawn.ts';
 import type { ChildChannels } from './child-channels.ts';
@@ -28,12 +29,14 @@ function createPlacementListing({ machines }: AgentApiRuntime, { placementByChil
   }
 
   function machinesReply(): AgentReplyOf<'machines'> {
-    const rows = (machines?.views() ?? []).map((view) => {
+    const views = machines?.views() ?? [];
+    const wakeableNames = views.filter(canWake).map(({ entry }) => entry.name);
+    const rows = views.map((view) => {
       const state = linkedMachineStateOf(view);
       const connectedInfo = state === 'connected' ? view.info : null;
       return { name: view.entry.name, state, liveSessionCount: connectedInfo?.liveSessionCount ?? null, memoryAvailableMb: connectedInfo?.memoryAvailableMb ?? null };
     });
-    const note = rows.length === 0 ? 'no machine is linked to this Glimmervoid' : 'spawn takes one of these names as machine while its state is connected';
+    const note = rows.length === 0 ? 'no machine is linked to this Glimmervoid' : `spawn takes one of these names as machine while its state is connected${wakeableNames.length === 0 ? '' : `; it first turns on ${wakeableNames.join(', ')}, which can take minutes`}`;
     return { status: 200, body: { ok: true, machines: rows, note } };
   }
 
@@ -52,6 +55,8 @@ function createPlacedChildren(runtime: AgentApiRuntime, channels: ChildChannels,
     const placement = placementByChildId.get(childId);
     if (placement === undefined || placement.phase !== 'placed') return { ok: false, refusal: refusal(409, `${childName} ${endedText}`) };
     const { machineId, machineName } = placement;
+    const wakeProblem = isConnected(machineId) ? null : await runtime.machines?.ensureUp(machineId) ?? null;
+    if (wakeProblem !== null) return { ok: false, refusal: refusal(503, `${machineName}, which runs ${childName}, did not wake: ${wakeProblem}. Nothing was sent.`) };
     if (!isConnected(machineId)) return { ok: false, refusal: refusal(503, `${machineName}, which runs ${childName}, is away; try again once machines shows it connected`) };
     const answer = await askAboutChild(machineId, childId, verb, body);
     if (answer.kind === 'unanswered') return { ok: false, refusal: refusal(503, `${machineName} did not answer, so the ${verb} may not have reached ${childName}`) };

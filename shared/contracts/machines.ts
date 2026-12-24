@@ -39,11 +39,12 @@ function commandLineSchema(fieldName: string) {
   return z.array(z.string({ error }).min(1, { error }).max(400, { error }), { error }).min(1, { error }).max(32, { error }).nullable().default(null);
 }
 
-function positiveWholeNumberSchema(fieldName: string) {
-  const error = `machines[].${fieldName} must be null or a whole number above 0`;
-  return z.number({ error }).int({ error }).positive({ error }).nullable().default(null);
+function positiveWholeNumberSchema(fieldName: string, max = Number.MAX_SAFE_INTEGER) {
+  const error = `machines[].${fieldName} must be null or a whole number ${max === Number.MAX_SAFE_INTEGER ? 'above 0' : `from 1 to ${max}`}`;
+  return z.number({ error }).int({ error }).positive({ error }).max(max, { error }).nullable().default(null);
 }
 
+const WAKE_DEADLINE_MAX_SECONDS = 240;
 const MACHINE_NAME_SHAPE_MESSAGE = 'machines[].name must be 1 to 40 characters';
 const MACHINE_URL_SHAPE_MESSAGE = 'machines[].url must be an http or https address, such as https://desktop.example.ts.net';
 
@@ -53,7 +54,7 @@ export const MachineEntry = z.strictObject({
   url: z.url({ protocol: /^https?$/, error: MACHINE_URL_SHAPE_MESSAGE }),
   wakeCommand: commandLineSchema('wakeCommand'),
   sleepCommand: commandLineSchema('sleepCommand'),
-  wakeDeadlineSeconds: positiveWholeNumberSchema('wakeDeadlineSeconds'),
+  wakeDeadlineSeconds: positiveWholeNumberSchema('wakeDeadlineSeconds', WAKE_DEADLINE_MAX_SECONDS),
   idleSleepMinutes: positiveWholeNumberSchema('idleSleepMinutes'),
 })
   .refine((entry) => entry.wakeCommand === null || entry.wakeDeadlineSeconds !== null, { error: 'machines[].wakeCommand needs wakeDeadlineSeconds beside it' })
@@ -220,10 +221,10 @@ export type MachineLinkState = z.infer<typeof MachineLinkState>;
 
 const MachineReasonCode = z.enum(['pairing-lost', 'not-owner', 'host-not-allowed', 'credentials-unreadable', 'not-understood', 'update-that-machine', 'update-this-machine', 'wake-failed']);
 export type MachineReasonCode = z.infer<typeof MachineReasonCode>;
-const MachineReason = z.object({ code: MachineReasonCode });
+const MachineReason = z.object({ code: MachineReasonCode, detail: z.string().optional() });
 export type MachineReason = z.infer<typeof MachineReason>;
 
-export const LinkedMachine = z.object({ id: MachineId, name: z.string(), state: LinkedMachineState, reason: MachineReason.nullable(), isPartial: z.boolean() });
+export const LinkedMachine = z.object({ id: MachineId, name: z.string(), state: LinkedMachineState, reason: MachineReason.nullable(), isPartial: z.boolean(), canWake: z.boolean() });
 export type LinkedMachine = z.infer<typeof LinkedMachine>;
 
 export const MachineView = z.object({
@@ -240,5 +241,11 @@ export type MachineView = z.infer<typeof MachineView>;
 export const MachineAddRequest = z.strictObject({ name: z.string(), address: z.string(), pairingLink: z.string() });
 export type MachineAddRequest = z.infer<typeof MachineAddRequest>;
 export const MachineRemoveRequest = z.strictObject({ name: z.string() });
-export const MachineListReply = z.object({ machines: z.array(MachineView) });
-export const MachineReply = z.object({ machine: MachineView });
+
+const ListedMachine = MachineView.extend({ entry: z.object(MachineEntry.shape).omit({ wakeCommand: true, sleepCommand: true }) });
+export type ListedMachine = z.infer<typeof ListedMachine>;
+export const MachineListReply = z.object({ machines: z.array(ListedMachine) });
+export const MachineReply = z.object({ machine: ListedMachine });
+
+export const MachineSleep = z.strictObject({ dueWakeAt: z.number().nullable() });
+export type MachineSleep = z.infer<typeof MachineSleep>;

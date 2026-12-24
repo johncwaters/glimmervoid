@@ -17,6 +17,7 @@ const TIMER_CLASS_BY_FILE: Record<string, TimerClass> = {
   'server/usage/usage-wiring.ts': { awakeOnly: 'scans local transcripts and pricing for a view read on an open dashboard' },
   'server/backend/backend-update.ts': { awakeOnly: 'update recheck runs only while a dashboard is connected' },
   'server/backend/backend-health.ts': { awakeOnly: 'snoozes idle sessions when this host runs low on memory; asleep, nothing runs to free' },
+  'server/machines/machine-power.ts': { awakeOnly: 'turns linked machines off and on by command; a wake that came due while this host slept runs at the first check' },
   'server/awake-timer.ts': { awakeOnly: 'counts awake time; reads nothing outside' },
   'server/idle-restart-wiring.ts': { awakeOnly: 'decides when nobody is here, so the server may restart onto a ready update' },
   'server/disk-headroom.ts': { awakeOnly: 'reads free disk space for session worktrees; asleep, no session writes, and the check runs again on wake' },

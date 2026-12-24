@@ -1,7 +1,9 @@
-import { Match, Switch } from 'solid-js';
+import { Match, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { WakeButton, WakeStatusLine } from '../machines/WakeControl.tsx';
 import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
 import { Listbox } from '../ui/Listbox.tsx';
+import { CONNECTING_TEXT } from './machine-slot-core.ts';
 import type { MachineSlotOption, MachineSlotPanelView } from './machine-slot-core.ts';
 
 interface MachineSlotPanelProps {
@@ -49,7 +51,16 @@ export function MachineSlotPanel(props: MachineSlotPanelProps): JSX.Element {
           <div class="add-session-pick" data-slot="machine">
             <div class="add-session-list gap-2 p-3">
               <ActionStatusLine tone={panel().tone} text={panel().stateText} class="dialog-hint text-meta text-text-muted" />
-              <p class="dialog-hint">{panel().reasonText}</p>
+              <Show when={panel().reasonText}>{(reasonText) => <p class="dialog-hint">{reasonText()}</p>}</Show>
+              <Show when={panel().wakeable}>
+                {(machine) => (
+                  <>
+                    <WakeStatusLine machine={machine()} class="dialog-hint" />
+                    <p class="dialog-hint">{CONNECTING_TEXT}</p>
+                    <div><WakeButton machine={machine()} /></div>
+                  </>
+                )}
+              </Show>
             </div>
           </div>
         )}

@@ -1,3 +1,4 @@
+import type { LinkedMachine } from '#shared/contracts/machines.ts';
 import { remoteRowIdOf } from '#shared/session-link.ts';
 import { clearHeaderError, reportHeaderError } from '../action-status.ts';
 import { getPhoneSessionId, getVisiblePhoneSessionId } from '../phone/phone-shell-gate.ts';
@@ -10,6 +11,7 @@ import { markStatusDirty } from '../status-paint.ts';
 import { sessionServers } from '../state/session-servers.ts';
 import { shownTraceSessionId, subscribeTrace } from '../trace-store.ts';
 import { uiState } from '../ui-state-core.ts';
+import { wakeMachine } from './machine-wake.ts';
 import { connectNode, settleEveryNodeConnection, settleNodeConnection, startNodeConnections } from './node-connections.ts';
 
 interface NodeSession {
@@ -19,7 +21,7 @@ interface NodeSession {
 
 interface OpeningSession extends NodeSession {
   takesFocus: boolean;
-  timer: ReturnType<typeof setTimeout>;
+  timer: ReturnType<typeof setTimeout> | null;
 }
 
 interface NodeStep extends NodeSession {
@@ -54,9 +56,9 @@ function connectedMachineOf(machineId: string) {
   return linkedMachines().find(({ machine }) => machine.id === machineId && machine.state === 'connected');
 }
 
-function nodeSessionOfRow(rowId: string): NodeSession | null {
+function nodeSessionOfRow(rowId: string, isReachable = ({ state }: LinkedMachine): boolean => state === 'connected'): NodeSession | null {
   for (const { machine, sessions } of linkedMachines()) {
-    if (machine.state !== 'connected') continue;
+    if (!isReachable(machine)) continue;
     const session = sessions.find(({ id }) => remoteRowIdOf(machine.id, id) === rowId);
     if (session) return { machineId: machine.id, sessionId: session.id };
   }
@@ -76,8 +78,8 @@ function failOpening(target: OpeningSession): void {
 
 function finishOpening(): void {
   if (!opening || !isReady(opening)) return;
-  const { sessionId, takesFocus } = opening;
-  clearTimeout(opening.timer);
+  const { sessionId, takesFocus, timer } = opening;
+  if (timer !== null) clearTimeout(timer);
   showInSessionView(sessionId, { takesFocus });
   opening = null;
   settleEveryNodeConnection();
@@ -86,8 +88,8 @@ function finishOpening(): void {
 
 export function cancelNodeOpening(): void {
   if (!opening) return;
-  clearTimeout(opening.timer);
-  const { machineId, sessionId } = opening;
+  const { machineId, sessionId, timer } = opening;
+  if (timer !== null) clearTimeout(timer);
   opening = null;
   settleNodeConnection(machineId);
   markStatusDirty(sessionId);
@@ -115,10 +117,33 @@ export function openNodeSession(target: NodeSession, { takesFocus } = { takesFoc
   finishOpening();
 }
 
+async function wakeThenOpen(target: NodeSession): Promise<void> {
+  cancelNodeOpening();
+  clearHeaderError(OPEN_ERROR_SOURCE);
+  const wakingSession: OpeningSession = { ...target, takesFocus: true, timer: null };
+  opening = wakingSession;
+  markStatusDirty(target.sessionId);
+  const machineName = linkedMachines().find(({ machine }) => machine.id === target.machineId)?.machine.name ?? 'Its machine';
+  const problem = await wakeMachine(target.machineId);
+  if (opening !== wakingSession) return;
+  if (problem === null) {
+    openNodeSession(target);
+    return;
+  }
+  cancelNodeOpening();
+  reportHeaderError({ source: OPEN_ERROR_SOURCE, message: `${machineName} did not wake: ${problem}. The session was not opened.` });
+}
+
 export function openNodeRow(rowId: string): boolean {
   const target = nodeSessionOfRow(rowId);
-  if (target) openNodeSession(target);
-  return target !== null;
+  if (target) {
+    openNodeSession(target);
+    return true;
+  }
+  const targetOfStoppedMachine = nodeSessionOfRow(rowId, ({ canWake }) => canWake);
+  if (targetOfStoppedMachine === null) return false;
+  wakeThenOpen(targetOfStoppedMachine).catch((error: unknown) => { console.warn('[machines] a session of a stopped machine did not open', error); });
+  return true;
 }
 
 function failStep(stepKey: string, { machineId, errorSource, overdueText }: AwaitedStep): void {

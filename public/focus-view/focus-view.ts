@@ -21,7 +21,7 @@ import { closeSplit, liveShellSplits, liveSplits, openBoardSplit, openSplit, pic
 import type { FocusRailGroup } from './focus-rail-core.ts';
 import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAfterToggle, memberPaneNamed, railItemsOf, rosterGroupHeaderModel } from './focus-rail-core.ts';
 import { flush } from 'solid-js';
-import { isLastKnown, remoteRowViewOf } from '../machines/machines-core.ts';
+import { isRowPressable, remoteRowViewOf } from '../machines/machines-core.ts';
 import { canOpenNodeRow, cancelNodeOpening, noteSessionViewed, openNodeRow, openingRowId, removeRow, reopenNodeSession } from '../machines/node-sessions.ts';
 import { rowIdOfSession } from '../machines/alerted-session.ts';
 import { isHomeSession } from '../state/session-servers.ts';
@@ -919,7 +919,7 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   const viewedId = viewedRowId();
   const paintRows = (rows: RosterRow[]) => rows.map((row): RailRowView => {
     if (!isHomeRow(row)) {
-      if (!isLastKnown(row.mark)) seen.add(row.id);
+      if (isRowPressable(row.mark)) seen.add(row.id);
       return remoteRowViewOf(row, roster.isOwnedRow(row), row.id === viewedId);
     }
     const { id } = row;

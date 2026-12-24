@@ -240,6 +240,9 @@ async function verifyMachineAway(scene: Scene): Promise<void> {
   await cancelPicker(scene);
 }
 
+export { cancelPicker, DIALOG_TIMEOUT_MS, machineWordOf, openPicker, openProjects, remoteRowIds, sentenceStartsOn, shootSettled, shownCard };
+export type { MachinePickerOptions };
+
 export async function verifyMachinePicker(options: MachinePickerOptions): Promise<string> {
   const { page, isPhone, projectDirectory, shotPrefix } = options;
   const tempDirectory = path.resolve(projectDirectory, '..', '..');
