@@ -18,6 +18,7 @@ type BoardGroupView = { header: RosterGroupHeaderModel; items: (SessionRowView |
 type BoardRowEvents = {
   onPress: (view: SessionRowView, event: MouseEvent) => void;
   onRemove: (view: SessionRowView) => void;
+  onRemoveRemote: (rowId: string) => void;
   onUndoRemove: (view: SessionRowView) => void;
   onRowMounted: (sessionId: string, row: HTMLButtonElement) => void;
   onItemMounted: (sessionId: string, item: HTMLElement) => void;
@@ -63,6 +64,7 @@ function BoardItem(props: { view: SessionRowView | RemoteRowView; rows: BoardRow
           view={view()}
           itemTag="li"
           onPress={() => props.rows.onPressRemote(view().key)}
+          onRemove={() => props.rows.onRemoveRemote(view().key)}
           rowRef={(row) => props.rows.onRowMounted(view().key, row)}
           itemRef={(item) => props.rows.onItemMounted(view().key, item)}
         />

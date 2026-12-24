@@ -116,6 +116,10 @@ const UNASKED_NODE_MESSAGE = {
   'workspace-repos': 'dropped',
 } as const satisfies Record<MessageNaming<'id' | 'sessionId', ServerMessage>, 'admitted' | 'dropped'>;
 
+const NODE_FULL_LISTS = ['snapshot', 'session-displays-snapshot', 'session-docs-snapshot'] as const satisfies readonly ServerMessage['type'][];
+const NODE_ANSWERS_NAMING_NO_SESSION = ['remove-session-result', 'review-result'] as const satisfies readonly ServerMessage['type'][];
+const NODE_MESSAGE_TYPES: readonly string[] = [...NODE_FULL_LISTS, ...Object.keys(UNASKED_NODE_MESSAGE), ...NODE_ANSWERS_NAMING_NO_SESSION];
+
 const NODE_SESSION_ID = /^[a-z0-9][a-z0-9_-]*$/i;
 
 function sessionIdNamedBy(message: Record<string, unknown>): string | null {
@@ -247,6 +251,7 @@ function createNodeAdmission({ holderOf, letGo }: SessionHolders, { admitFullLis
   }
 
   function mayAnswer(machineId: string, reply: ServerMessage, askedId: unknown): boolean {
+    if (!NODE_MESSAGE_TYPES.includes(reply.type)) return false;
     const answeredId = ownFieldOf(reply, 'id');
     if (answeredId !== null && answeredId !== askedId && holderOf(answeredId) !== machineId) return false;
     const startedId = ownFieldOf(reply, 'sessionId');
@@ -272,4 +277,4 @@ function createSessionServers() {
   };
 }
 
-export { createSessionServers, RECEIVER_BY_MESSAGE_TYPE, sessionIdNamedBy };
+export { createSessionServers, NODE_MESSAGE_TYPES, RECEIVER_BY_MESSAGE_TYPE, sessionIdNamedBy };

@@ -2,7 +2,8 @@ import { CHANGES_POLL_INTERVAL_MS } from '#shared/contracts/control-messages.ts'
 import { ReviewState } from '#shared/contracts/review-state.ts';
 import type { VerificationRun } from '#shared/contracts/verification.ts';
 import type { SessionReviewResult } from '#shared/contracts/session-review.ts';
-import { sendControlMsg, sendControlRequest } from '../control-ws.ts';
+import { sendControlMsg, sendControlRequest, sendToOpenServer, serverOfSession } from '../control-ws.ts';
+import type { ServerKey } from '../server-url.ts';
 import { definePersisted } from '../state/persist.ts';
 import runSessionReviewAction from '../state/actions/run-session-review.ts';
 import { onSessionReviewResult, sessionReviewResultOf } from '../state/collections/session-review.ts';
@@ -35,6 +36,7 @@ const filesByPayload = new WeakMap<SessionDiffPayload, ReaderFile[]>();
 const listeners = new Set<(sessionId: string) => void>();
 const onScreenSurfaces = new Set<Element>();
 let watchedSessionId: string | null = null;
+let watchedServer: ServerKey | null = null;
 let watchRenewTimer: ReturnType<typeof setInterval> | null = null;
 let surfaceObserver: IntersectionObserver | null = null;
 
@@ -210,9 +212,12 @@ export function syncWatch() {
   if (wantedSessionId === watchedSessionId) return;
   if (watchRenewTimer) clearInterval(watchRenewTimer);
   watchRenewTimer = null;
+  const wantedServer = wantedSessionId === null ? null : serverOfSession(wantedSessionId);
+  if (watchedServer !== null && watchedServer !== wantedServer) sendToOpenServer(watchedServer, { type: 'watch-session-changes', id: null });
   watchedSessionId = wantedSessionId;
-  sendControlMsg({ type: 'watch-session-changes', id: wantedSessionId });
+  watchedServer = wantedServer;
   if (!wantedSessionId) return;
+  sendControlMsg({ type: 'watch-session-changes', id: wantedSessionId });
   watchRenewTimer = setInterval(() => sendControlMsg({ type: 'watch-session-changes', id: wantedSessionId }), CHANGES_POLL_INTERVAL_MS);
 }
 

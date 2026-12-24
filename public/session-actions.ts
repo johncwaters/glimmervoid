@@ -134,13 +134,17 @@ function reportRemovalRefusal(ui: SessionUi, id: string, reply: ServerMessageOf<
     return;
   }
   settlePendingClose(id);
-  armedRemovalById.set(id, {
+  const armedRemoval = {
     reason: reply.error ?? `${removeActionLabel(ui.agent)} "${sessionName(ui)}"? Its unsaved work is deleted.`,
     confirmedKeptPaths: (reply.keptPaths ?? []).map((kept) => kept.path),
-  });
+  };
+  armedRemovalById.set(id, armedRemoval);
+  if (ui.server !== HOME_SERVER) window.setTimeout(() => { if (armedRemovalById.get(id) === armedRemoval) keepArmedSession(id); }, NODE_REMOVAL_ANSWER_DEADLINE_MS);
   noteRemovalChanged(id);
   revealArmedSessionRow(id);
 }
+
+const NODE_REMOVAL_ANSWER_DEADLINE_MS = 2 * 60_000;
 
 const removalListeners = new Set<() => void>();
 

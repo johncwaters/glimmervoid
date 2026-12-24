@@ -48,13 +48,13 @@ const FrameTheme = z.object({
   ]),
 });
 
-const ToFrame = z.discriminatedUnion('type', [
+export const ToFrame = z.discriminatedUnion('type', [
   z.object({ type: z.literal('gv-frame-show'), view: FrameView }),
   z.object({ type: z.literal('gv-frame-visible'), isVisible: z.boolean(), visibleHeightPx: z.number().positive().nullable().catch(null) }),
   z.object({ type: z.literal('gv-frame-prefs'), theme: FrameTheme.nullable().catch(null), prefs: FramePrefs.catch({}) }),
 ]);
 
-const FromFrame = z.discriminatedUnion('type', [
+export const FromFrame = z.discriminatedUnion('type', [
   z.object({ type: z.literal('gv-frame-ready'), protocol: z.number().int().positive() }),
   z.object({ type: z.literal('gv-frame-shortcut'), code: z.string().min(1), altKey: z.boolean(), metaKey: z.boolean(), shiftKey: z.boolean() }),
   z.object({ type: z.literal('gv-frame-session-started'), sessionId: z.string().min(1) }),

@@ -1,7 +1,7 @@
 import { clearHeaderError, reportHeaderError } from '../action-status.ts';
 import { getPhoneSessionId, getVisiblePhoneSessionId } from '../phone/phone-shell-gate.ts';
 import { HOME_SERVER } from '../server-url.ts';
-import { isSessionShown, onRemovalsChanged, sessionsUnderRemoval } from '../session-actions.ts';
+import { isSessionShown, onRemovalsChanged, requestSessionRemoval, sessionsUnderRemoval } from '../session-actions.ts';
 import { onSessionCardsChanged } from '../session-card/card-registry.ts';
 import { onUploadEnded, sessionsUploading } from '../session-upload.ts';
 import { linkedMachines } from '../state/collections/machines.ts';
@@ -26,11 +26,13 @@ type SessionView = (sessionId: string, focus: { takesFocus: boolean }) => void;
 
 const OPEN_DEADLINE_MS = 15_000;
 const OPEN_ERROR_SOURCE = 'Open session';
+const REMOVE_ERROR_SOURCE = 'Remove session';
 const PHONE_DISPLAY_SCREEN = 'display';
 
 let showInSessionView: SessionView = () => {};
 let opening: OpeningSession | null = null;
 let lastViewed: NodeSession | null = null;
+const awaitedRemovals = new Map<string, NodeSession & { timer: ReturnType<typeof setTimeout> }>();
 
 function rowIdOf({ machineId, sessionId }: NodeSession): string {
   return remoteRowIdOf(machineId, sessionId);
@@ -107,6 +109,41 @@ export function openNodeRow(rowId: string): boolean {
   return target !== null;
 }
 
+function failRemoval(rowId: string, { machineId }: NodeSession): void {
+  awaitedRemovals.delete(rowId);
+  settleNodeConnection(machineId);
+  const machineName = connectedMachineOf(machineId)?.machine.name ?? 'Its machine';
+  reportHeaderError({ source: REMOVE_ERROR_SOURCE, message: `${machineName} did not answer in time, so the session was not removed. Press Remove on its row to try again.` });
+}
+
+function finishRemovals(): void {
+  for (const [rowId, awaited] of [...awaitedRemovals]) {
+    if (!isReady(awaited)) continue;
+    clearTimeout(awaited.timer);
+    awaitedRemovals.delete(rowId);
+    requestSessionRemoval(awaited.sessionId);
+    settleNodeConnection(awaited.machineId);
+  }
+}
+
+export function removeRow(rowId: string): void {
+  const target = nodeSessionOfRow(rowId);
+  if (target === null) {
+    requestSessionRemoval(rowId);
+    return;
+  }
+  if (awaitedRemovals.has(rowId)) return;
+  if (sessionServers.isHeldByAnother(target.machineId, target.sessionId)) {
+    reportHeaderError({ source: REMOVE_ERROR_SOURCE, message: 'Another machine already has a session with this id, so this one was not removed.' });
+    return;
+  }
+  clearHeaderError(REMOVE_ERROR_SOURCE);
+  awaitedRemovals.set(rowId, { ...target, timer: setTimeout(() => failRemoval(rowId, target), OPEN_DEADLINE_MS) });
+  connectNode(target.machineId);
+  settleNodeConnection(target.machineId);
+  finishRemovals();
+}
+
 export function canOpenNodeRow(rowId: string): boolean {
   return nodeSessionOfRow(rowId) !== null;
 }
@@ -144,7 +181,7 @@ export function rowIdOfSession(sessionId: string | null): string | null {
 }
 
 function isMachineInUse(machineId: string): boolean {
-  if (opening?.machineId === machineId) return true;
+  if (opening?.machineId === machineId || [...awaitedRemovals.values()].some((awaited) => awaited.machineId === machineId)) return true;
   const { focusedSessionId, phoneScreen } = uiState.snapshot();
   const phoneSessionId = phoneScreen === PHONE_DISPLAY_SCREEN ? getPhoneSessionId() : getVisiblePhoneSessionId();
   const sessionIdsInUse = [focusedSessionId, phoneSessionId, shownTraceSessionId(), ...sessionsUnderRemoval(), ...sessionsUploading()];
@@ -154,7 +191,10 @@ function isMachineInUse(machineId: string): boolean {
 export function wireNodeSessions(show: SessionView): void {
   showInSessionView = show;
   startNodeConnections(isMachineInUse);
-  onSessionCardsChanged(() => { if (opening) queueMicrotask(finishOpening); });
+  onSessionCardsChanged(() => {
+    if (opening) queueMicrotask(finishOpening);
+    if (awaitedRemovals.size > 0) queueMicrotask(finishRemovals);
+  });
   uiState.subscribe(() => { setTimeout(settleEveryNodeConnection); });
   subscribeTrace(settleEveryNodeConnection);
   onRemovalsChanged(settleEveryNodeConnection);

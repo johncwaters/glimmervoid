@@ -11,6 +11,8 @@ import { ServerMessage } from '#shared/contracts/control-messages.ts';
 import { NOT_CONNECTED_TEXT, REQUEST_TIMED_OUT_TEXT, UNREADABLE_SERVER_MESSAGE_TEXT } from './updates-view-core.ts';
 import { createClientLogReporter, createHoldingSender, createNoticeTelemetryReporter, describeSchemaIssues, frameTypeOf } from './client-error-core.ts';
 import type { NoticeShownReport } from './client-error-core.ts';
+import { carryTimeLeftMs, clearRequestTimer, madeAgoMsOf, noteRequestSent, unsentWaitMsOf } from './pending-request.ts';
+import type { PendingRequest } from './pending-request.ts';
 import type { AdoptedHandshake } from './reconnect-report-core.ts';
 import type { DASHBOARD_TELEMETRY_EVENTS } from '#shared/contracts/control/control-fields.ts';
 
@@ -23,22 +25,6 @@ type UnreadableServerMessageListener = () => void;
 export const ANSWER_UNKNOWN_TEXT = 'The connection dropped before the server answered, so this may or may not have gone through. Check before you try again.';
 const UNKNOWN_OUTCOME_CAUSES: readonly string[] = [ANSWER_UNKNOWN_TEXT, REQUEST_TIMED_OUT_TEXT];
 
-interface PendingRequest {
-  type: string;
-  requestId: string;
-  payload: Record<string, unknown> | undefined;
-  timeoutMs: number;
-  socketWaitLeftMs: number;
-  socketWaitStartedAtMs: number | null;
-  madeAtMonotonicMs: number;
-  madeAtWallMs: number;
-  carryWindowMs: number;
-  delivery: 'unsent' | 'sent';
-  resolve: (message: ServerMessage) => void;
-  reject: (reason: Error) => void;
-  timer: ReturnType<typeof setTimeout> | null;
-}
-
 export interface ControlRequestOptions {
   timeoutMs?: number;
   carryWindowMs?: number;
@@ -48,6 +34,7 @@ interface ControlClientOptions {
   server?: ServerKey;
   loadToken?(): Promise<string>;
   mayAnswer?(reply: ServerMessage, askedId: unknown): boolean;
+  maxUnsentWaitMs?: number;
   onRequestsSettled?(): void;
   onMessage(message: ServerMessage): void;
   onStateChange?(state: string, label: string): void;
@@ -81,24 +68,6 @@ const pageRequestTag = Array.from(crypto.getRandomValues(new Uint8Array(6)), (ra
 export function nextRequestId(prefix: string): string {
   requestSequence += 1;
   return `${prefix}-${pageRequestTag}-${requestSequence}`;
-}
-
-function clearRequestTimer(pending: PendingRequest) {
-  if (pending.timer !== null) clearTimeout(pending.timer);
-  pending.timer = null;
-  if (pending.socketWaitStartedAtMs === null) return;
-  pending.socketWaitLeftMs = Math.max(0, pending.socketWaitLeftMs - (performance.now() - pending.socketWaitStartedAtMs));
-  pending.socketWaitStartedAtMs = null;
-}
-
-function madeAgoMsOf(pending: PendingRequest): number {
-  const awakeMs = performance.now() - pending.madeAtMonotonicMs;
-  const wallMsWithSleep = clock.nowMs() - pending.madeAtWallMs;
-  return Math.max(awakeMs, wallMsWithSleep);
-}
-
-function carryTimeLeftMs(pending: PendingRequest): number {
-  return pending.carryWindowMs - madeAgoMsOf(pending);
 }
 
 export function createControlClient(options: ControlClientOptions): ControlClient {
@@ -156,7 +125,7 @@ export function createControlClient(options: ControlClientOptions): ControlClien
     clearRequestTimer(pending);
     const resentMarker = pending.delivery === 'sent' ? { resent: true, madeAgoMs: madeAgoMsOf(pending) } : {};
     socket.send(JSON.stringify({ ...pending.payload, ...resentMarker, type: pending.type, requestId: pending.requestId }));
-    pending.delivery = 'sent';
+    noteRequestSent(pending, options.maxUnsentWaitMs);
     pending.timer = setTimeout(() => failRequest(pending.requestId, REQUEST_TIMED_OUT_TEXT), pending.timeoutMs);
   }
 
@@ -178,7 +147,7 @@ export function createControlClient(options: ControlClientOptions): ControlClien
   function request(type: string, payload?: Record<string, unknown>, { timeoutMs = 5000, carryWindowMs = Number.POSITIVE_INFINITY }: ControlRequestOptions = {}): Promise<ServerMessage> {
     const requestId = nextRequestId(type);
     return new Promise<ServerMessage>((resolve, reject) => {
-      const pending: PendingRequest = { type, requestId, payload, timeoutMs, socketWaitLeftMs: timeoutMs, socketWaitStartedAtMs: null, madeAtMonotonicMs: performance.now(), madeAtWallMs: clock.nowMs(), carryWindowMs, delivery: 'unsent', resolve, reject, timer: null };
+      const pending: PendingRequest = { type, requestId, payload, timeoutMs, socketWaitLeftMs: unsentWaitMsOf(timeoutMs, options.maxUnsentWaitMs), socketWaitStartedAtMs: null, madeAtMonotonicMs: performance.now(), madeAtWallMs: clock.nowMs(), carryWindowMs, delivery: 'unsent', resolve, reject, timer: null };
       pendingRequests.set(requestId, pending);
       if (controlWs?.readyState === WebSocket.OPEN) {
         sendRequest(pending, controlWs);
@@ -380,6 +349,7 @@ type SocketStep = 'abandon' | 'reconnectNow' | 'raceLiveSocket' | 'dropLiveSocke
 interface NodeServers {
   serverOf(sessionId: string): ServerKey;
   send(server: ServerKey, message: Record<string, unknown>): boolean;
+  sendIfOpen(server: ServerKey, message: Record<string, unknown>): void;
   reconnect(server: ServerKey): void;
   followHomeSocket(step: SocketStep): void;
   request(server: ServerKey, type: string, payload: Record<string, unknown> | undefined, options: ControlRequestOptions): Promise<ServerMessage>;
@@ -404,6 +374,11 @@ export function sendControlMsg(msg: Record<string, unknown>): boolean {
   const server = serverOfMessage(msg);
   if (nodeServers === null || server === HOME_SERVER) return localClient.send(msg);
   return nodeServers.send(server, msg);
+}
+
+export function sendToOpenServer(server: ServerKey, message: Record<string, unknown>): void {
+  if (server === HOME_SERVER) localClient.send(message);
+  if (server !== HOME_SERVER) nodeServers?.sendIfOpen(server, message);
 }
 
 const clientLogReporter = createClientLogReporter(localClient.send);

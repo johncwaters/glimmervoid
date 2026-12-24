@@ -33,6 +33,7 @@ interface FocusRailEvents {
 interface FocusRailRowEvents {
   onPress: (view: SessionRowView, event: MouseEvent) => void;
   onRemove: (view: SessionRowView) => void;
+  onRemoveRemote: (rowId: string) => void;
   onUndoRemove: (view: SessionRowView) => void;
   onRowMounted: (sessionId: string, row: HTMLButtonElement) => void;
   onItemMounted: (sessionId: string, item: HTMLElement) => void;
@@ -108,6 +109,7 @@ function RailRemoteRow(props: { view: RemoteRowView } & Pick<FocusRailProps, 'ta
       itemTag="div"
       isTabStop={props.view.key === props.tabStopSessionId}
       onPress={() => props.rows.onPressRemote(props.view.key)}
+      onRemove={() => props.rows.onRemoveRemote(props.view.key)}
       rowRef={(row) => props.rows.onRowMounted(props.view.key, row)}
       itemRef={(item) => props.rows.onItemMounted(props.view.key, item)}
     />

@@ -3,8 +3,10 @@ import { Dynamic } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 import { stateChip } from '../dom-helpers.ts';
 import { AgentMark } from '../session-card/AgentMark.tsx';
+import { removeActionLabel } from '../session-card/agent-core.ts';
 import { sessionRowClassName } from '../session-row/core/session-row-core.ts';
 import { paintStatusIcon } from '../status-icon.ts';
+import { CLOSE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { Pressable } from '../ui/Pressable.tsx';
 import { MachineMark } from './MachineMark.tsx';
 import type { RemoteRowView } from './machines-core.ts';
@@ -15,6 +17,7 @@ interface RemoteSessionRowProps {
   itemTag: 'li' | 'div';
   isTabStop?: boolean;
   onPress: () => void;
+  onRemove: () => void;
   rowRef: (row: HTMLButtonElement) => void;
   itemRef: (item: HTMLElement) => void;
 }
@@ -73,6 +76,20 @@ export function RemoteSessionRow(props: RemoteSessionRowProps): JSX.Element {
             onClick={() => props.onPress()}
           >
             <RemoteRowParts view={props.view} display={display()} />
+          </Pressable>
+          <Pressable
+            class="ui-button"
+            data-variant="icon"
+            data-size="small"
+            data-action="remove-session"
+            aria-label={removeActionLabel(props.view.session.agent)}
+            tabindex={isInRail() ? '-1' : undefined}
+            onClick={(event) => {
+              event.stopPropagation();
+              props.onRemove();
+            }}
+          >
+            {createLineIcon(CLOSE_ICON_PATH)}
           </Pressable>
         </Match>
       </Switch>

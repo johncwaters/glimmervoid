@@ -1,7 +1,7 @@
 import { borrowCard, getBorrowedCardId, releaseCard } from '../card-host.ts';
 import { adoptElement, releaseElement } from '../dom-helpers.ts';
 import { showFirstRunChecklist } from '../onboarding/first-run-loader.ts';
-import { getRestorableSessionId, isSessionShown, readSessionRows, requestSessionOpen, requestSessionRemoval, selectSession, undoPendingClose } from '../session-actions.ts';
+import { getRestorableSessionId, isSessionShown, readSessionRows, requestSessionOpen, selectSession, undoPendingClose } from '../session-actions.ts';
 import { markSessionSeen } from '../session-card/lifecycle.ts';
 import { addActivityRenderer, pulseActivityGlyph, type ActivityRenderKind } from '../session-card/activity.ts';
 import { buildNextAttentionKeys, setKeyClaimTest, SHORTCUT_PLATFORM } from '../shortcuts.ts';
@@ -22,7 +22,7 @@ import type { FocusRailGroup } from './focus-rail-core.ts';
 import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAfterToggle, memberPaneNamed, railItemsOf, rosterGroupHeaderModel } from './focus-rail-core.ts';
 import { flush } from 'solid-js';
 import { isLastKnown, remoteRowViewOf } from '../machines/machines-core.ts';
-import { canOpenNodeRow, cancelNodeOpening, noteSessionViewed, openNodeRow, openingRowId, reopenNodeSession, rowIdOfSession } from '../machines/node-sessions.ts';
+import { canOpenNodeRow, cancelNodeOpening, noteSessionViewed, openNodeRow, openingRowId, removeRow, reopenNodeSession, rowIdOfSession } from '../machines/node-sessions.ts';
 import { isHomeSession } from '../state/session-servers.ts';
 import { hideRemoteView, hostRemoteView, onRemoteViewChanged, showRemoteView, shownRemoteView, takeRemoteViewOffScreen } from '../machines/machine-frame-host.ts';
 import type { RemoteView } from '../machines/machine-frame-core.ts';
@@ -206,10 +206,6 @@ function pressRailRow(view: SessionRowView, event: MouseEvent) {
   if (view.variant === 'session') onPillPick(view.source.sessionId, memberPaneOf(event.target));
 }
 
-function removeRailRow(view: SessionRowView) {
-  if (view.variant === 'session') requestSessionRemoval(view.source.sessionId);
-}
-
 function undoRailRowRemoval(view: SessionRowView) {
   if (view.variant === 'session') undoPendingClose(view.source.sessionId);
 }
@@ -275,7 +271,8 @@ export function mountFocusView({ railHost, center, resizer, railParts, showFocus
     },
     rows: {
       onPress: pressRailRow,
-      onRemove: removeRailRow,
+      onRemove: (view) => { if (view.variant === 'session') removeRow(view.source.sessionId); },
+      onRemoveRemote: removeRow,
       onUndoRemove: undoRailRowRemoval,
       onPressRemote: (rowId) => onPillPick(rowId),
       onRowMounted: (sessionId, row) => { pillById.set(sessionId, row); },
@@ -638,7 +635,7 @@ function onRailKeyDown(e: KeyboardEvent) {
     const id = target?.dataset.id;
     if (!id || pillById.get(id) !== target) return;
     e.preventDefault();
-    requestSessionRemoval(id);
+    removeRow(id);
     return;
   }
   const step = arrowStep(e);

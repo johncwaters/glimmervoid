@@ -164,6 +164,21 @@ async function verifyConnectionCloses(scene: Scene): Promise<void> {
   assert.equal(scene.nodeSockets.length, openedBefore, 'no connection to the machine opens while no session of it is shown');
 }
 
+async function verifyRowRemovalAsks(scene: Scene): Promise<void> {
+  const { page, shotPrefix } = scene;
+  await showList(scene);
+  const item = page.locator('.remote-session:visible', { has: page.locator(`[data-id="remote:${MACHINE_NAME}:${scene.machine.sessionId}"]`) });
+  await item.hover();
+  await page.screenshot({ path: `${shotPrefix}--node-row-actions.png` });
+  await item.locator('[data-action="remove-session"]').click();
+  const keep = page.locator('[data-action="keep-session"]:visible');
+  await keep.waitFor({ timeout: VIEW_TIMEOUT_MS });
+  await page.screenshot({ path: `${shotPrefix}--node-row-confirm.png` });
+  await keep.click();
+  await item.waitFor({ timeout: ACT_TIMEOUT_MS });
+  await verifyConnectionCloses(scene);
+}
+
 async function verifyMachineAway(scene: Scene): Promise<void> {
   const { page, isPhone, machine, shotPrefix } = scene;
   await openNodeSession(scene);
@@ -195,6 +210,7 @@ async function driveMachine(scene: Scene): Promise<void> {
   await verifyHomeRowKept(scene, homeFacts);
   await verifyChangesAndTrace(scene);
   await verifyConnectionCloses(scene);
+  await verifyRowRemovalAsks(scene);
   await verifyMachineAway(scene);
 }
 
@@ -212,5 +228,5 @@ export async function verifyMachineSession(options: MachineSessionOptions): Prom
     await unlinkMachine(machine);
     await stopServer(machine.server);
   }
-  return 'a session of a second backend opened in the home session view, took typing and paste, showed its Display page, Changes and Trace, was renamed on its own machine, left the home session with the same id alone, let its connection close, and followed the machine going away, coming back and being removed';
+  return 'a session of a second backend opened in the home session view, took typing and paste, showed its Display page, Changes and Trace, was renamed on its own machine, left the home session with the same id alone, let its connection close, asked before the Remove control of its row dropped its work, and followed the machine going away, coming back and being removed';
 }

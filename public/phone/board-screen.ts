@@ -3,7 +3,7 @@ import type { SessionRowView } from '../SessionRow.tsx';
 import { countAttentionByKind, orderAttentionLine } from '../attention-core.ts';
 import { isLastKnown, remoteRowViewOf } from '../machines/machines-core.ts';
 import { addSessionToGroup, createMachinesGroupView, isHomeRow } from '../machines/machines-view.ts';
-import { lastViewedNodeRowId, openNodeRow } from '../machines/node-sessions.ts';
+import { lastViewedNodeRowId, openNodeRow, removeRow, rowIdOfSession } from '../machines/node-sessions.ts';
 import type { HomeRosterRow } from '../machines/machines-view.ts';
 import { onMachinesApplied } from '../state/collections/machines.ts';
 import { onSettingsPayloadChanged } from '../state/collections/settings.ts';
@@ -16,7 +16,7 @@ import type { RosterSplits } from '../focus-view/focus-view.ts';
 import { beginPendingBoardDelete, boardSummariesOf, onBoardListChanged, undoPendingBoardDelete } from '../whiteboard/board-store.ts';
 import { openBoardForSession } from '../whiteboard/board-chips.ts';
 import { showFirstRunChecklist } from '../onboarding/first-run-loader.ts';
-import { requestSessionRemoval, undoPendingClose } from '../session-actions.ts';
+import { undoPendingClose } from '../session-actions.ts';
 import type { ActivityRenderKind } from '../session-card/activity.ts';
 import { pulseActivityGlyph } from '../session-card/activity.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
@@ -46,6 +46,15 @@ function rowViewOf(entry: HomeRosterRow, isOwned: boolean, isFocused: boolean, a
     rail: null,
     split: isSplit ? { ...members, activePane: null } : null,
   };
+}
+
+function removeBoardScreenRow(rowView: SessionRowView): void {
+  if (rowView.variant === 'board') beginPendingBoardDelete(rowView.boardId);
+  if (rowView.variant === 'session') removeRow(rowView.source.sessionId);
+}
+
+function isRowListed(shownIds: ReadonlySet<string>, rowId: string): boolean {
+  return [...shownIds].some((id) => rowIdOfSession(id) === rowIdOfSession(rowId));
 }
 
 export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelectSession?: (id: string) => void; shownSessionId?: () => string | null }) {
@@ -83,10 +92,8 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     onAdd: addSessionToGroup,
     rows: {
       onPress: pressRow,
-      onRemove: (rowView) => {
-        if (rowView.variant === 'board') beginPendingBoardDelete(rowView.boardId);
-        if (rowView.variant === 'session') requestSessionRemoval(rowView.source.sessionId);
-      },
+      onRemove: removeBoardScreenRow,
+      onRemoveRemote: removeRow,
       onUndoRemove: (rowView) => {
         if (rowView.variant === 'board') undoPendingBoardDelete(rowView.boardId);
         if (rowView.variant === 'session') undoPendingClose(rowView.source.sessionId);
@@ -153,7 +160,7 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     view.update(() => ({ groups, isFirstRun }));
     showFirstRunChecklist(emptyEl, isFirstRun);
     attentionEl.hidden = isFirstRun;
-    if (!focusedRowId || shownIds.has(focusedRowId)) return;
+    if (!focusedRowId || isRowListed(shownIds, focusedRowId)) return;
     flush();
     const neighborId = pickNeighborOfRemoved(previousBoardOrder, focusedRowId, (id) => shownIds.has(id), boardRowsInOrder.map(({ id }) => id));
     if (neighborId) boardRowById.get(neighborId)?.row?.focus();
