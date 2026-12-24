@@ -20,7 +20,7 @@ import { bootLinkedPair, stopLinkedPair } from './helpers/linked-pair.ts';
 import { LINK_DEADLINE_MS, NAVIGATION, openDashboard, openForwardedSocket, openViewer, PAGE_FETCH, pairPhone, runTurn, startRecordingRelay } from './helpers/machine-frames.ts';
 import { createMachine, editConfig, FAKE_ROW, linkFakeMachine, listMachines, mintPairingLink, pairingsOf, remoteUrl, runMachine, sessionNames, startDesktopProcess, stopDesktopProcess, storedCredentials } from './helpers/machine-pair.ts';
 import type { LinkedPair } from './helpers/machine-pair.ts';
-import { registerPlacedChildTests } from './helpers/placed-children.ts';
+import { registerMachineChildTests } from './helpers/placed-child-restarts.ts';
 import { waitFor } from './helpers/wait-for.ts';
 
 const remoteSockets = new Set<Socket>();
@@ -403,7 +403,7 @@ test('changes a machine sends fast reach the dashboard at a bounded rate, the la
   assert.ok(relayedCount <= elapsedSeconds + 1, `${relayedCount} frames reached the dashboard in ${elapsedSeconds} s`);
 });
 
-registerPlacedChildTests(linkedPair);
+registerMachineChildTests(linkedPair);
 
 test('a hand edit of a machine entry or of the projects applies without a restart', async (testContext) => {
   const { home } = linkedPair();

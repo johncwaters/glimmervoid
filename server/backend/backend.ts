@@ -577,8 +577,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     machines: machines.childMachines,
     sendToHome: machines.sendToDevice,
     secrets: secretsBroker,
-    wakesFilePath: glimmervoidStatePath('wakes.json'),
-    memoryFilePath: glimmervoidStatePath('memory.json'),
+    wakesFilePath: glimmervoidStatePath('wakes.json'), memoryFilePath: glimmervoidStatePath('memory.json'), placementRecord: { filePath: glimmervoidStatePath('placed-children.json'), configPath: configStore.configPath },
     fileClaims,
     sessionDisplays,
     verification,
@@ -660,6 +659,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     logger: console,
   });
   sessionRegistry.initialize();
+  agentApi.placedChildren.adoptStoredPlacements();
   const reconcileProjectsOnReload = sessionRegistry.applyConfigReload;
 
   const bootWork: Promise<unknown>[] = [
@@ -855,7 +855,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   let shouldReleaseHomeLockOnShutdown = true;
   const remoteListenerPortFile = createRemoteListenerPortFile(port);
   const stopBackend = createBackendShutdown({
-    configStore,
+    configStore, savedPlacementsSettled: agentApi.placedChildren.savedPlacementsSettled,
     bootWork,
     ownedPaths: laneAssembly.ownedPaths,
     cancelAutoResume: sessionRegistry.cancelAutoResume,

@@ -61,6 +61,7 @@ interface AgentApiWiringOptions {
   repoClones?: Pick<GitWorkspaceInstance, 'originUrl' | 'cloneRepository'> | null;
   wakesFilePath?: string | null;
   memoryFilePath?: string | null;
+  placementRecord?: { filePath: string; configPath: string } | null;
   fileClaims?: Pick<FileClaims, 'handle'> | null;
   sessionDisplays?: Pick<SessionDisplays, 'handle'> | null;
   verification?: Pick<VerificationWiring, 'checkNow' | 'latestRun' | 'isSessionSandboxOn'> | null;
@@ -82,6 +83,10 @@ interface WakeLink {
   stopWatchingChild: () => void;
 }
 
+interface PlacedLink extends WakeLink {
+  onRead: () => void;
+}
+
 interface ChannelLink extends WakeLink {
   child: Session;
   lastChildMessage: string | null;
@@ -99,7 +104,7 @@ type AgentVerbHandlers = { readonly [V in AgentApiVerb]: (session: Session, requ
 interface AgentApiCollections {
   channelsByChildId: Map<string, AgentChannel>;
   linksByChildId: Map<string, ChannelLink>;
-  placedLinksByChildId: Map<string, WakeLink>;
+  placedLinksByChildId: Map<string, PlacedLink>;
   parentsWithChannelCleanup: WeakSet<ChildParent>;
   sessionsWithOperatorWatch: WeakSet<Session>;
   lastOperatorInputAtBySession: WeakMap<Session, number>;
@@ -110,4 +115,4 @@ interface AgentApiCollections {
 type AgentApiRuntime = Required<AgentApiWiringOptions> & AgentApiCollections;
 
 export { AGENT_LANE_TAG };
-export type { AgentApiRuntime, AgentApiWiringOptions, AgentVerbHandlers, ChannelLink, WakeLink };
+export type { AgentApiRuntime, AgentApiWiringOptions, AgentVerbHandlers, ChannelLink, PlacedLink, WakeLink };

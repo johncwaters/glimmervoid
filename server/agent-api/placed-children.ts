@@ -10,6 +10,8 @@ import type { ChildChannels } from './child-channels.ts';
 import { refusal } from './child-requests.ts';
 import type { ChildAnswer } from './child-requests.ts';
 import { machineError, relayedStatusOf } from './machine-refusals.ts';
+import { createPlacementAdoption } from './placement-adoption.ts';
+import { createPlacementChannels } from './placement-channel.ts';
 import { createPlacementNews } from './placement-news.ts';
 import { createPlacementSpawner } from './placement-spawn.ts';
 import { createPlacementStore } from './placement-store.ts';
@@ -40,8 +42,11 @@ function createPlacementListing({ machines }: AgentApiRuntime, { placementByChil
 
 function createPlacedChildren(runtime: AgentApiRuntime, channels: ChildChannels, spawner: AgentSpawner) {
   const store = createPlacementStore(runtime);
-  const { askAboutChild, isConnected, placementByChildId } = store;
-  const { place } = createPlacementSpawner(runtime, channels, spawner, store, createPlacementNews(runtime, channels, store));
+  const { askAboutChild, isConnected, noteProgress, placementByChildId, record } = store;
+  const news = createPlacementNews(runtime, channels, store);
+  const placementChannels = createPlacementChannels(channels, store);
+  const { place } = createPlacementSpawner(runtime, placementChannels, spawner, store, news);
+  const { adoptStoredPlacements } = createPlacementAdoption(runtime, store, placementChannels, news);
 
   async function forward<Verb extends 'send' | 'answer' | 'close'>({ childId, childName }: AgentChannel, verb: Verb, body: ChildVerbRequestOf<Verb>, endedText: string): Promise<{ ok: true } | { ok: false; refusal: AgentRefusalReply }> {
     const placement = placementByChildId.get(childId);
@@ -65,14 +70,22 @@ function createPlacedChildren(runtime: AgentApiRuntime, channels: ChildChannels,
     return answered.ok ? { status: 200, body: { ok: true } } : answered.refusal;
   }
 
+  function noteClosedByParent(childId: string): void {
+    const placement = placementByChildId.get(childId);
+    if (placement === undefined || placement.holder === 'nobody') return;
+    placement.holder = 'closing';
+    noteProgress(placement);
+  }
+
   async function close(channel: AgentChannel, discard: boolean): PlacedOutcome<'close'> {
     const closed = await forward(channel, 'close', { discard, cause: 'parent-closed' }, 'has already ended');
     if (!closed.ok) return closed.refusal;
     channels.quietNewsOf(channel.childId);
+    noteClosedByParent(channel.childId);
     return { status: 200, body: { ok: true, closed: channel.childId } };
   }
 
-  return { ...createPlacementListing(runtime, store), answer, close, isPlaced: (childId: string): boolean => placementByChildId.has(childId), place, send };
+  return { ...createPlacementListing(runtime, store), adoptStoredPlacements, savedPlacementsSettled: record.idle, answer, close, isPlaced: (childId: string): boolean => placementByChildId.has(childId), place, send };
 }
 
 type PlacedChildren = ReturnType<typeof createPlacedChildren>;

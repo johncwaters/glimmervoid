@@ -5,7 +5,7 @@ import type { Express } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 
 import type { Session } from '../../session/sessions.ts';
-import { HOME_RUN_HEADER, HomeRunId, MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
+import { LINKED_HOME_HEADER, MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
 import type { MachineChildFrame, MachineFeedFrame, MachineInfo } from '../../shared/contracts/machines.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { decideControlSend } from '../core/control-send-core.ts';
@@ -20,7 +20,7 @@ interface ChildNewsReplay {
 }
 
 interface ChildNewsSource {
-  startReplay(deviceId: string, homeRunId: string): ChildNewsReplay | null;
+  startReplay(deviceId: string): ChildNewsReplay | null;
 }
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -97,9 +97,9 @@ function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, sav
     setImmediate(() => { flushRows().catch((error: unknown) => console.warn(`[machines] the session feed failed: ${errorMessage(error)}`)); });
   }
 
-  async function join(feed: WebSocket, deviceId: string, homeRunId: string | null): Promise<void> {
+  async function join(feed: WebSocket, deviceId: string, isLinkedHome: boolean): Promise<void> {
     feed.once('close', () => { deviceIdByFeed.delete(feed); });
-    const replay = homeRunId === null ? null : childNews.startReplay(deviceId, homeRunId);
+    const replay = isLinkedHome ? childNews.startReplay(deviceId) : null;
     const machineInfo = await readMachineInfo();
     if (feed.readyState !== WebSocket.OPEN) return;
     if (!isDeviceTrusted(deviceId)) {
@@ -167,7 +167,7 @@ function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKey
         heartbeat.track(feed);
         heartbeat.start();
         feed.on('error', () => feed.terminate());
-        broadcast.join(feed, deviceId, HomeRunId.safeParse(request.headers[HOME_RUN_HEADER]).data ?? null).catch((error: unknown) => {
+        broadcast.join(feed, deviceId, request.headers[LINKED_HOME_HEADER] !== undefined).catch((error: unknown) => {
           console.warn(`[machines] a session feed could not start: ${errorMessage(error)}`);
           feed.terminate();
         });

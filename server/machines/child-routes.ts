@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Express, Request, Response } from 'express';
 import type { z } from 'zod';
 
-import { ChildVerbRequest, HOME_RUN_HEADER, HomeRunId, MACHINE_CHILDREN_ROUTE, MachineSpawnRequest, PlacedChildId } from '../../shared/contracts/machines.ts';
+import { ChildVerbRequest, LINKED_HOME_HEADER, MACHINE_CHILDREN_ROUTE, MachineSpawnRequest, PlacedChildId } from '../../shared/contracts/machines.ts';
 import type { ChildVerb, MachineChildReply } from '../../shared/contracts/machines.ts';
 import type { ChildCaller, HomeChildren } from '../agent-api/home-children.ts';
 import { parseJsonBody, readCappedBody } from '../http-body.ts';
@@ -26,9 +26,8 @@ function mountChildRoutes(app: Express, { homeChildren, isRemoteRequest, deviceI
   function callerOf(request: Request): (ChildCaller & { children: HomeChildren }) | null {
     const children = homeChildren();
     const deviceId = deviceIdOf(request);
-    const homeRunId = HomeRunId.safeParse(request.headers[HOME_RUN_HEADER]);
-    if (!isRemoteRequest(request) || children === null || deviceId === null || !homeRunId.success) return null;
-    return { children, deviceId, homeRunId: homeRunId.data };
+    if (!isRemoteRequest(request) || children === null || deviceId === null || request.headers[LINKED_HOME_HEADER] === undefined) return null;
+    return { children, deviceId };
   }
 
   async function answerWith<Body>(request: Request, response: Response, schema: z.ZodType<Body>, act: (caller: ChildCaller & { children: HomeChildren }, body: Body) => Promise<ChildRouteReply> | ChildRouteReply): Promise<void> {

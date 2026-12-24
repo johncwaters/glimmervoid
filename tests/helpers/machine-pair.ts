@@ -4,6 +4,7 @@ import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { Server } from 'node:http';
+import type { Socket } from 'node:net';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -32,6 +33,7 @@ interface LinkedPair {
   home: Machine;
   homeBackend: Backend;
   homeServers: Server[];
+  remoteSockets: Set<Socket>;
   desktop: Machine;
   desktopProcess: ChildProcess;
   restoreEnvironment: () => void;

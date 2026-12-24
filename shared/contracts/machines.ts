@@ -6,11 +6,10 @@ import { ChildStopReason, HeldAskId, SessionState, UnseenOutcome } from './sessi
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 4;
+export const MACHINE_LINK_PROTOCOL_VERSION = 5;
 export const MACHINE_INFO_ROUTE = '/machine-link/info';
 export const MACHINE_FEED_ROUTE = '/machine-link/feed';
 export const MACHINE_CHILDREN_ROUTE = '/machine-link/children';
-export const HOME_RUN_HEADER = 'x-glimmervoid-home-run';
 export const LINKED_FRAME_KEY_SOURCE = '[0-9a-f]{64}';
 export const LINKED_FRAME_SCOPE_SEGMENTS = 3;
 export const LINKED_HOME_HEADER = 'x-glimmervoid-linked-home';
@@ -123,8 +122,6 @@ export const MachineFeedFrame = z.discriminatedUnion('type', [
 ]);
 export type MachineFeedFrame = z.infer<typeof MachineFeedFrame>;
 
-export const HomeRunId = z.uuid();
-
 export const PlacedChildId = z.string().regex(/^agent-spawn-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 export const CHILD_MESSAGE_LIMITS = { textChars: 64 * 1024, withdrawnSeqs: 50, nameChars: 200, branchChars: 200, answerErrorChars: 4000, listedChildren: 4096 } as const;
 
@@ -152,6 +149,22 @@ export const MachineChildFrame = z.discriminatedUnion('type', [
 ]);
 export type MachineChildFrame = z.infer<typeof MachineChildFrame>;
 export type ChildNewsFrame = Extract<MachineChildFrame, { type: 'child-news' }>;
+
+const StoredPlacement = z.strictObject({
+  childId: PlacedChildId,
+  childName: printableLine(CHILD_MESSAGE_LIMITS.nameChars).min(1),
+  agentId: z.string().min(1),
+  machineId: MachineId,
+  machineName: z.string().min(1),
+  parentId: z.string().min(1),
+  readThroughSeq: z.number().int().nonnegative(),
+  machineDroppedCount: z.number().int().nonnegative(),
+  unreadDroppedCount: z.number().int().nonnegative(),
+  hasEnded: z.boolean(),
+});
+export type StoredPlacement = z.infer<typeof StoredPlacement>;
+export const PlacementRecordFile = z.strictObject({ version: z.literal(1), placements: z.record(z.string(), StoredPlacement) });
+export type PlacementRecordFile = z.infer<typeof PlacementRecordFile>;
 
 const GIT_BRANCH_NAME = /^(?![-./]|@$|HEAD$)(?!.*(?:\.\.|@\{|\/\/|\/\.|\.lock(?:\/|$)))[^\x00-\x20\x7f~^:?*[\\]*[^\x00-\x20\x7f~^:?*[\\/.]$/;
 const BranchName = z.string().max(CHILD_MESSAGE_LIMITS.branchChars).regex(GIT_BRANCH_NAME, { error: 'must be a git branch name' });

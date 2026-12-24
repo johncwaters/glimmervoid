@@ -10,7 +10,6 @@ import type { HomeParent } from './home-parent.ts';
 
 interface ChildCaller {
   deviceId: string;
-  homeRunId: string;
 }
 
 interface HeldChild extends ChildCaller {
@@ -103,13 +102,8 @@ function createHeldChildren({ channelsByChildId, listAllSessions, sendToHome }: 
     child.destroy();
   }
 
-  function startReplay(deviceId: string, homeRunId: string): ChildNewsReplay {
-    const ownHeld = () => [...heldByChildId.values()].filter((held) => held.deviceId === deviceId);
-    for (const held of ownHeld().filter((held) => held.homeRunId !== homeRunId)) {
-      if (held.phase === 'held') held.phase = 'disowned';
-      endForHome(held);
-    }
-    return createReplay(() => ownHeld().filter((held) => held.homeRunId === homeRunId), mailboxOf);
+  function startReplay(deviceId: string): ChildNewsReplay {
+    return createReplay(() => [...heldByChildId.values()].filter((held) => held.deviceId === deviceId && held.phase !== 'disowned'), mailboxOf);
   }
 
   return { endForHome, forget, heldByChildId, noteSettled, relayNews, startReplay };

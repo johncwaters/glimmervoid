@@ -1,7 +1,6 @@
-import crypto from 'node:crypto';
 import WebSocket from 'ws';
 
-import { HOME_RUN_HEADER, MACHINE_FEED_ROUTE, MACHINE_FRAME_MAX_BYTES, MACHINE_FRAME_MAX_FRAGMENTS, MACHINE_INFO_ROUTE, MachineChildReply, MachineInfo, MachineVersion, REMOTE_REFUSAL_HEADER, RemoteRefusal } from '../../shared/contracts/machines.ts';
+import { LINKED_HOME_HEADER, MACHINE_FEED_ROUTE, MACHINE_FRAME_MAX_BYTES, MACHINE_FRAME_MAX_FRAGMENTS, MACHINE_INFO_ROUTE, MachineChildReply, MachineInfo, MachineVersion, REMOTE_REFUSAL_HEADER, RemoteRefusal } from '../../shared/contracts/machines.ts';
 import type { MachineReasonCode } from '../../shared/contracts/machines.ts';
 import { COOKIE_NAME, readDeviceCookie } from '../core/cookie.ts';
 import { LAUNCH_PROBE_TIMEOUT_MS } from '../core/open-launch-core.ts';
@@ -18,7 +17,6 @@ type InfoOutcome =
   | { kind: 'failed'; problem: string; reasonCode: MachineReasonCode | null }
   | ({ kind: 'version-refused'; info: MachineInfo | null } & MachineRefusal);
 
-const HOME_RUN_ID = crypto.randomUUID();
 
 const REFUSAL_BY_HEADER: Readonly<Record<RemoteRefusal, MachineRefusal>> = {
   'not-owner': { reasonCode: 'not-owner', problem: 'only answers its owner\'s Tailscale login, and this machine reached it as someone else. Sign this machine in to Tailscale with the login in remote.ownerLogin there, or clear that setting.' },
@@ -92,7 +90,7 @@ async function checkMachineInfo(machineUrl: string, deviceCookie: string, ownBui
 }
 
 async function askMachineAboutChild({ machineUrl, deviceCookie, route, body, timeoutMs }: { machineUrl: string; deviceCookie: string; route: string; body: object; timeoutMs: number }): Promise<ChildAnswer> {
-  const headers = { cookie: cookieHeaderOf(deviceCookie), 'content-type': 'application/json', [HOME_RUN_HEADER]: HOME_RUN_ID };
+  const headers = { cookie: cookieHeaderOf(deviceCookie), 'content-type': 'application/json', [LINKED_HOME_HEADER]: '1' };
   const page = await requestPage(machineUrl, route, headers, { method: 'POST', body: JSON.stringify(body), timeoutMs });
   if (!page.ok) return { kind: 'unanswered' };
   const reply = MachineChildReply.safeParse(parseJsonOrNull(page.pageText));
@@ -103,7 +101,7 @@ function openMachineFeed(machineUrl: string, deviceCookie: string): WebSocket {
   const feedUrl = new URL(MACHINE_FEED_ROUTE, machineUrl);
   feedUrl.protocol = feedUrl.protocol === 'https:' ? 'wss:' : 'ws:';
   return new WebSocket(feedUrl.href, {
-    headers: { cookie: cookieHeaderOf(deviceCookie), [HOME_RUN_HEADER]: HOME_RUN_ID },
+    headers: { cookie: cookieHeaderOf(deviceCookie), [LINKED_HOME_HEADER]: '1' },
     maxPayload: MACHINE_FRAME_MAX_BYTES,
     maxFragments: MACHINE_FRAME_MAX_FRAGMENTS,
   });

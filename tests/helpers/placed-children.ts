@@ -45,6 +45,14 @@ process.stdin.on('data', (typed) => log({ typed: typed.toString() }));
   log({ sent: await call(process.env.GLIMMERVOID_AGENT_URL, 'send', { words: ['the index is built'] }) });
   log({ answered: await hook('permissionrequest-conversation', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: ${JSON.stringify(QUESTION)}, header: 'Store', multiSelect: false, options: [{ label: 'sqlite', description: '' }, { label: 'postgres', description: '' }] }] } }) });
   await hook('Stop', {});
+  const sayPath = path.join(__dirname, 'say.txt');
+  setInterval(async () => {
+    if (!fs.existsSync(sayPath)) return;
+    const text = fs.readFileSync(sayPath, 'utf8');
+    fs.rmSync(sayPath);
+    await call(process.env.GLIMMERVOID_AGENT_URL, 'send', { words: [text] });
+    log({ said: text });
+  }, 100);
 })().catch((error) => log({ failed: String(error) }));
 `;
 
@@ -78,7 +86,7 @@ function installFakeClaude(machine: Machine): string {
   return path.join(binFolder, 'claude.log');
 }
 
-function runningParent({ homeBackend }: LinkedPair, testContext: TestContext): { parent: Session; typed: string[] } {
+function runningParent({ homeBackend }: Pick<LinkedPair, 'homeBackend'>, testContext: TestContext): { parent: Session; typed: string[] } {
   const parent = homeBackend.getSession('home-laptop-notes') ?? assert.fail('the laptop has no session');
   const typed: string[] = [];
   for (const event of [parent.state === STATES.FAILED ? 'user_restart' : 'user_start', 'spawn_success', 'first_output']) parent.transition(event, { spawnCwdExists: true });
@@ -193,24 +201,6 @@ function registerPlacedChildTests(linkedPair: () => LinkedPair): void {
     assert.ok(JSON.stringify(channel).match(/2[45]\d/), JSON.stringify(channel).slice(-400));
   });
 
-  test('a parent killed while a machine is starting its child leaves no session there', async (testContext) => {
-    const pair = linkedPair();
-    const { parent } = runningParent(pair, testContext);
-    const post = verbsOf(parent, pair);
-    const dashboard = await openDashboard(testContext, pair.home.localPort);
-    const askedPaths: string[] = [];
-    await linkFakeMachine(testContext, pair.home, 'slowpoke', [], { answerPage: (request, response) => {
-      askedPaths.push(request.url ?? '');
-      if (askedPaths.length === 1) parent.killSession();
-      response.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
-    } });
-    await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.machine.id === 'slowpoke' && frame.machine.state === 'connected', 'the slow machine is linked');
-    const spawned = await post('spawn', { prompt: 'Build it', name: `late\t${'x'.repeat(195)}`, machine: 'slowpoke' });
-    assert.equal(spawned.status, 409, JSON.stringify(spawned.body));
-    await waitFor(() => askedPaths.some((askedPath) => askedPath.endsWith('/close')), 'the machine is told to close it', LINK_DEADLINE_MS);
-    assert.equal(parent.agentSpawnBudget().liveChildren, 0);
-  });
-
   test('a spawn onto a machine names what stands in its way: no copy of the repository, or a machine that is away', async (testContext) => {
     const pair = linkedPair();
     const { parent } = runningParent(pair, testContext);
@@ -230,4 +220,4 @@ function registerPlacedChildTests(linkedPair: () => LinkedPair): void {
   });
 }
 
-export { registerPlacedChildTests };
+export { installFakeClaude, QUESTION, readUntil, registerPlacedChildTests, runningParent, verbsOf, waitDescribing };

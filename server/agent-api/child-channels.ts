@@ -61,12 +61,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     const channel = channelsByChildId.get(childId);
     unlink(childId);
     channelsByChildId.delete(childId);
-    if (!channel) {
-      clearFlagErrorAfterSync(childId);
-      return;
-    }
-    syncUnreadFlag(channel.parentId);
-    syncUnreadFlag(channel.childId);
+    if (channel) for (const sessionId of [channel.parentId, channel.childId]) syncUnreadFlag(sessionId);
     clearFlagErrorAfterSync(childId);
   }
 
@@ -444,9 +439,9 @@ function createChildChannels(runtime: AgentApiRuntime) {
     });
   }
 
-  function openPlacedChannel(parent: Session, childId: string, childName: string, placedChild: Parameters<Session['noteChildLinked']>[0]): void {
+  function openPlacedChannel(parent: Session, childId: string, childName: string, placedChild: Parameters<Session['noteChildLinked']>[0], onRead: () => void): void {
     channelsByChildId.set(childId, openChannel({ parentId: parent.id, childId, childName }));
-    placedLinksByChildId.set(childId, { parent, child: null, pendingWakeSides: new Set(), retryTimersBySide: new Map(), stopWatchingChild: linkToParent(childId, parent, placedChild) });
+    placedLinksByChildId.set(childId, { parent, child: null, onRead, pendingWakeSides: new Set(), retryTimersBySide: new Map(), stopWatchingChild: linkToParent(childId, parent, placedChild) });
   }
 
   function liveSessionOf(sessionId: string): Session | null {
@@ -515,6 +510,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     if (!channel) return null;
     const { channel: drainedChannel, drained } = drainChannelPage(channel, side);
     channelsByChildId.set(childId, drainedChannel);
+    if (side === 'toParent') placedLinksByChildId.get(childId)?.onRead();
     syncUnreadFlag(recipientIdOf(drainedChannel, side));
     const peerId = side === 'toParent' ? channel.childId : channel.parentId;
     const peerName = side === 'toParent' ? channel.childName : (wakeLinkOf(childId)?.parent.name ?? channel.parentId);

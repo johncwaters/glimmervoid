@@ -5,7 +5,6 @@ import { clock } from '../../shared/clock.ts';
 import { CHILD_MESSAGE_LIMITS, MACHINE_CHILDREN_ROUTE, MachineSpawnRequest } from '../../shared/contracts/machines.ts';
 import type { MachineView } from '../../shared/contracts/machines.ts';
 import type { AgentSpawnRequest } from '../../shared/contracts/session.ts';
-import { STATES } from '../../shared/states.ts';
 import { deriveChildSessionName } from '../core/agent-api-core.ts';
 import { configuredIntegrationBranch } from '../core/integration-branch-core.ts';
 import { lineForMachine, newsProgressAt } from '../core/placed-child-core.ts';
@@ -16,9 +15,8 @@ import { linkedMachineStateOf } from '../machines/core/machine-link-core.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import type { AgentSpawner, SpawnOutcome } from './agent-spawn.ts';
-import type { ChildChannels } from './child-channels.ts';
 import { machineError, relayedStatusOf } from './machine-refusals.ts';
-import { onParentStopped } from './parent-stop.ts';
+import type { PlacementChannels } from './placement-channel.ts';
 import type { PlacementNews } from './placement-news.ts';
 import type { Placement, PlacementStore } from './placement-store.ts';
 
@@ -50,30 +48,14 @@ async function readUnpushedNote(parent: Session, childName: string): Promise<str
 }
 
 function openPlacement(store: PlacementStore, parent: Session, view: MachineView, request: AgentSpawnRequest, sessionNames: readonly string[]): Placement {
-  const { endPlacement, owedCloses, placementByChildId } = store;
-  const existingNames = [...sessionNames, ...[...placementByChildId.values()].map(({ childName }) => childName)];
-  const placement: Placement = {
+  const existingNames = [...sessionNames, ...[...store.placementByChildId.values()].map(({ childName }) => childName)];
+  return store.hold({
     childId: `${AGENT_LANE_TAG}-${crypto.randomUUID()}`,
     childName: lineForMachine(deriveChildSessionName({ requestedName: request.name === undefined ? undefined : lineForMachine(request.name, NAME_BASE_CHARS), brief: request.prompt, parentName: lineForMachine(parent.name, NAME_BASE_CHARS) }, existingNames), CHILD_MESSAGE_LIMITS.nameChars),
     agentId: request.agent ?? parent.agentId,
     machineId: view.entry.id,
     machineName: view.entry.name,
-    parent,
-    phase: 'asking',
-    progress: newsProgressAt(clock.nowMs()),
-    earlyFrames: [],
-    release: () => {
-      stopWatchingParent();
-      parent.noteAgentChildExit();
-    },
-  };
-  const stopWatchingParent = onParentStopped(parent, () => {
-    if (placement.phase === 'asking') endPlacement(placement);
-    owedCloses.owe(placement.machineId, placement.childId);
-  });
-  placementByChildId.set(placement.childId, placement);
-  parent.beginAgentSpawn();
-  return placement;
+  }, parent, 'asking', newsProgressAt(clock.nowMs()));
 }
 
 function hasStopped({ phase, parent }: Placement): boolean {
@@ -95,27 +77,14 @@ function describeUnsendable(body: MachineSpawnRequest): string | null {
   return problem === undefined ? null : `${problem.path.join('.')} ${problem.message}`;
 }
 
-function createPlacementSpawner({ config, listAllSessions, machines, repoClones }: AgentApiRuntime, { openPlacedChannel }: ChildChannels, { refuseByBudget }: AgentSpawner, store: PlacementStore, { takeNews }: PlacementNews) {
-  const { forgetPlacement, owedCloses, placementByChildId, viewOf } = store;
-  const parentsWatchedForTeardown = new WeakSet<Session>();
+function createPlacementSpawner({ config, listAllSessions, machines, repoClones }: AgentApiRuntime, { openChannelOf }: PlacementChannels, { refuseByBudget }: AgentSpawner, store: PlacementStore, { takeNews }: PlacementNews) {
+  const { forgetPlacement, owedCloses, record, saveRecord, viewOf } = store;
 
-  function forgetPlacementsAtTeardownOf(parent: Session): void {
-    if (parentsWatchedForTeardown.has(parent)) return;
-    parentsWatchedForTeardown.add(parent);
-    parent.once('teardown', () => {
-      for (const placement of placementByChildId.values()) if (placement.parent === parent) forgetPlacement(placement);
-    });
-  }
-
-  function confirmPlacement(placement: Placement): void {
-    const { childId, childName, machineId, parent } = placement;
-    openPlacedChannel(parent, childId, childName, {
-      get state() { return placement.phase === 'ended' ? STATES.DONE : STATES.RUNNING; },
-      get _destroyed() { return placement.phase === 'ended'; },
-    });
-    placement.phase = 'placed';
-    forgetPlacementsAtTeardownOf(parent);
-    for (const frame of placement.earlyFrames.splice(0)) takeNews(machineId, frame);
+  async function confirmPlacement(placement: Placement): Promise<void> {
+    openChannelOf(placement);
+    for (const frame of placement.earlyFrames.splice(0)) takeNews(placement.machineId, frame);
+    saveRecord();
+    await record.idle();
   }
 
   async function askToSpawn(placement: Placement, body: MachineSpawnRequest): Promise<SpawnOutcome> {
@@ -140,7 +109,7 @@ function createPlacementSpawner({ config, listAllSessions, machines, repoClones 
       owedCloses.owe(machineId, childId);
       return { ok: false, status: 409, error: `this session or ${machineName}'s link ended before its child could start, so nothing was spawned` };
     }
-    confirmPlacement(placement);
+    await confirmPlacement(placement);
     const unpushedNote = await readUnpushedNote(parent, childName);
     return { ok: true, sessionId: childId, name: childName, ...(unpushedNote === undefined ? {} : { unpushedNote }) };
   }

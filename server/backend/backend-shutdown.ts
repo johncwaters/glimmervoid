@@ -47,6 +47,7 @@ interface BackendShutdownDependencies {
   whiteboards?: { stopFollowingLinkedFolders: () => void; close: () => Promise<void> } | null;
   traceChangeBroadcast?: Stoppable | null;
   configStore?: { idle: () => unknown };
+  savedPlacementsSettled?: () => Promise<void>;
   bootWork: Promise<unknown>[];
   ownedPaths: { idle: () => unknown };
   heartbeat: { stop: () => void };
@@ -89,6 +90,11 @@ function destroySessions(sessionMaps: Map<string, ShutdownSession>[], pendingRea
 
 function addOptionalStopper(stoppers: ReturnType<typeof createStopperCollector>, name: string, target: Stoppable | null | undefined): void {
   if (target) stoppers.add(name, () => target.stop());
+}
+
+function addSavedStateStoppers(stoppers: ReturnType<typeof createStopperCollector>, { savedPlacementsSettled, configStore }: BackendShutdownDependencies): void {
+  if (savedPlacementsSettled) stoppers.add('placed-children', savedPlacementsSettled);
+  if (configStore) stoppers.add('config-store', () => configStore.idle());
 }
 
 function createBackendShutdown(dependencies: BackendShutdownDependencies): () => ShutdownOutcome {
@@ -164,7 +170,7 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
       await Promise.allSettled(dependencies.bootWork);
       return dependencies.ownedPaths.idle();
     });
-    if (dependencies.configStore) stoppers.add('config-store', () => dependencies.configStore?.idle());
+    addSavedStateStoppers(stoppers, dependencies);
     return { reaps: pendingReaps, stoppers: stoppers.entries() };
   };
 }

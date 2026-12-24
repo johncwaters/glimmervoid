@@ -7,9 +7,9 @@ import { MACHINE_LINKS_FILENAME } from '../core/glimmervoid-state-core.ts';
 import { takeFileWriteLock } from '../file-write-lock.ts';
 import { glimmervoidStatePath } from '../glimmervoid-state.ts';
 import { loadJsonStateFile, loadJsonStateFileSync, writeJsonAtomicSync } from '../json-file.ts';
+import { configOwnedKeys } from './core/config-owned-keys.ts';
 
 const LOCK_MAX_ATTEMPTS = 10;
-const HOME_CONFIG_FILENAME = 'config.json';
 const MachineLinksFile = z.record(z.string(), z.strictObject({ deviceCookie: z.string().min(1) }));
 type MachineLinksFile = z.infer<typeof MachineLinksFile>;
 
@@ -23,10 +23,7 @@ interface MachineCredentials {
 }
 
 function createMachineCredentials({ configPath }: { configPath: string }): MachineCredentials {
-  const configFilename = path.basename(configPath);
-  const ownKeyPrefix = configFilename === HOME_CONFIG_FILENAME ? '' : `${configFilename}/`;
-  const keyOf = (machineId: string): string => `${ownKeyPrefix}${machineId}`;
-  const isOwnKey = (key: string): boolean => key.slice(0, key.lastIndexOf('/') + 1) === ownKeyPrefix;
+  const { keyOf, isOwnKey } = configOwnedKeys(configPath);
   const filePath = glimmervoidStatePath(MACHINE_LINKS_FILENAME);
 
   const loadPolicy = { filePath, parse: (raw: unknown) => MachineLinksFile.safeParse(raw).data ?? null, quarantine: false, includeNotDir: false };

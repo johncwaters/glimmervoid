@@ -64,7 +64,7 @@ function createMachineWiring({ configStore, build, remoteListenerPort, remoteAut
     build,
     isRemoteRequest,
     isDeviceTrusted: remoteAuth.isDeviceTrusted,
-    childNews: { startReplay: (deviceId, homeRunId) => homeChildren()?.startReplay(deviceId, homeRunId) ?? null },
+    childNews: { startReplay: (deviceId) => homeChildren()?.startReplay(deviceId) ?? null },
   });
 
   return {

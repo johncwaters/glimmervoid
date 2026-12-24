@@ -7,8 +7,9 @@ import path from 'node:path';
 import { createBackend } from '../../server/backend/backend.ts';
 import { closeServer, listenOnLoopback } from './http-server.ts';
 import { settleBackendShutdown } from './lanes.ts';
+import type { Backend } from './lanes.ts';
 import { createMachine, environmentRestorer, REPO_ROOT, startDesktopProcess, stopDesktopProcess } from './machine-pair.ts';
-import type { LinkedPair } from './machine-pair.ts';
+import type { LinkedPair, Machine } from './machine-pair.ts';
 import { waitForFsWatchToArm } from './wait-for.ts';
 
 const SHARED_ORIGIN = 'https://github.com/example/shared.git';
@@ -21,8 +22,13 @@ async function bootLinkedPair(remoteSockets: Set<Socket>): Promise<LinkedPair> {
   const restoreEnvironment = environmentRestorer('GLIMMERVOID_CONFIG', 'GLIMMERVOID_HOME');
   process.env.GLIMMERVOID_CONFIG = home.configPath;
   process.env.GLIMMERVOID_HOME = home.folder;
+  return { home, ...await bootHomeBackend(home, remoteSockets), remoteSockets, desktop, desktopProcess, restoreEnvironment };
+}
+
+async function bootHomeBackend(home: Machine, remoteSockets: Set<Socket>, beforeLinksConnect: (homeBackend: Backend) => void = () => {}): Promise<Pick<LinkedPair, 'homeBackend' | 'homeServers'>> {
   const [localServer, remoteServer] = [http.createServer(), http.createServer()];
   const homeBackend = createBackend(localServer, { staticDir: path.join(REPO_ROOT, 'public') });
+  beforeLinksConnect(homeBackend);
   localServer.on('request', homeBackend.app);
   await listenOnLoopback(localServer, home.localPort);
   homeBackend.remote.attach(remoteServer);
@@ -33,18 +39,29 @@ async function bootLinkedPair(remoteSockets: Set<Socket>): Promise<LinkedPair> {
   await listenOnLoopback(remoteServer, home.remotePort);
   homeBackend.remote.markBound(home.remotePort);
   await waitForFsWatchToArm();
-  return { home, homeBackend, homeServers: [localServer, remoteServer], desktop, desktopProcess, restoreEnvironment };
+  return { homeBackend, homeServers: [localServer, remoteServer] };
 }
 
-async function stopLinkedPair({ home, homeBackend, homeServers, desktop, desktopProcess, restoreEnvironment }: LinkedPair): Promise<void> {
-  await stopDesktopProcess(desktopProcess);
+async function stopHomeBackend({ homeBackend, homeServers }: LinkedPair): Promise<void> {
   await settleBackendShutdown(homeBackend);
   for (const server of homeServers) {
     server.closeAllConnections();
     await closeServer(server);
   }
+}
+
+async function restartHomeBackend(pair: LinkedPair, { whileStopped, beforeLinksConnect }: { whileStopped: () => void | Promise<void>; beforeLinksConnect?: (homeBackend: Backend) => void }): Promise<void> {
+  await stopHomeBackend(pair);
+  await whileStopped();
+  Object.assign(pair, await bootHomeBackend(pair.home, pair.remoteSockets, beforeLinksConnect));
+}
+
+async function stopLinkedPair(pair: LinkedPair): Promise<void> {
+  const { home, desktop, desktopProcess, restoreEnvironment } = pair;
+  await stopDesktopProcess(desktopProcess);
+  await stopHomeBackend(pair);
   restoreEnvironment();
   for (const { folder } of [home, desktop]) fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
 }
 
-export { bootLinkedPair, stopLinkedPair };
+export { bootLinkedPair, restartHomeBackend, stopLinkedPair };

@@ -1,5 +1,5 @@
 {
-  "protocol": 4,
+  "protocol": 5,
   "digestByShape": {
     "to-machine list-start-picks": "c96c54a80936f30a",
     "to-machine restart": "82c48c2afe2292bf",
@@ -109,9 +109,9 @@
     "from-machine review-state": "da0cb2434f337648",
     "from-machine review-result": "c43f5d9ce6202483",
     "from-machine settings agentModels": "c4b6663e0cd6c0c2",
+    "child routes": "a958912bbbf35632",
     "child from-machine": "7e0e8fc8a75aab4e",
     "child reply": "4b39debb893eb472",
-    "child routes": "e06b9fedda7580ec",
     "child spawn": "ed8296477573464e",
     "child send": "2947130ff87eaaac",
     "child answer": "98d2f6cd273eec7b",

@@ -87,6 +87,10 @@ function acceptNews(progress: NewsProgress, { message, withdrawnSeqs, droppedCou
   };
 }
 
+function readThroughSeqOf({ lastSeq }: NewsProgress, unreadMachineSeqs: Iterable<number>): number {
+  return Math.min(lastSeq, ...[...unreadMachineSeqs].map((seq) => seq - 1));
+}
+
 function withNewsApplied(channel: AgentChannel, { missedCount, withdrawnTexts }: AcceptedNews): AgentChannel {
   const withdrawn = withdrawnTexts.reduce((current, noteText) => withdrawUnreadNote(current, 'toParent', noteText), channel);
   return { ...withdrawn, toParent: { ...withdrawn.toParent, droppedCount: withdrawn.toParent.droppedCount + missedCount } };
@@ -113,5 +117,5 @@ function messageOf({ seq, author, text, at, wakes, stopReason }: AgentChannel['t
   };
 }
 
-export { NOTHING_RELAYED, acceptNews, lineForMachine, mailboxNewsSince, messageOf, newsProgressAt, withNewsApplied };
+export { NOTHING_RELAYED, acceptNews, lineForMachine, mailboxNewsSince, messageOf, newsProgressAt, readThroughSeqOf, withNewsApplied };
 export type { NewsProgress, RelayedNews };
