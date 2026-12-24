@@ -6,7 +6,7 @@ import type { SessionRoleFacts } from '../../session/core/session-routes.ts';
 import type { Session } from '../../session/sessions.ts';
 import type { AgentAnswerRequest, AgentCheckoutRequest, AgentAttentionReply, AgentAttentionRequest, AgentBoardRow, AgentCloseRequest, AgentCommentsRequest, AgentDoneRequest, AgentEditRequest, AgentLimitsReply, AgentPacksRequest, AgentPushRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest } from '../../shared/contracts/session.ts';
 import { manualPrLink } from '../../session/core/session-pr-links-core.ts';
-import { REMOTE_URL_PATTERN, crowdedSpawnNote, describePushLanding, describeUnpushedCloseRefusal, projectMyPrs } from '../core/agent-api-core.ts';
+import { crowdedSpawnNote, describePushLanding, projectMyPrs } from '../core/agent-api-core.ts';
 import { parseChannelReadCursor } from '../core/child-channel-core.ts';
 import { accountsReply } from './account-limits.ts';
 import { openComments } from '../review/review-state-core.ts';
@@ -14,6 +14,10 @@ import type { AgentRefusalReply, AgentReplyOf } from '../core/agent-api-core.ts'
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime, AgentVerbHandlers } from './agent-api-context.ts';
 import type { ChildChannels } from './child-channels.ts';
+import { refusal } from './child-requests.ts';
+import type { ChildRequests } from './child-requests.ts';
+import type { CheckoutResolver } from './checkout-resolution.ts';
+import type { PlacedChildren } from './placed-children.ts';
 import type { AgentSpawner } from './agent-spawn.ts';
 import type { WakeWiring } from '../wakes/wake-wiring.ts';
 import type { MemoryStore } from '../memory-store.ts';
@@ -21,10 +25,6 @@ import { configuredWorktreeRoot } from '../core/integration-branch-core.ts';
 import { clock } from '../../shared/clock.ts';
 import { AGENT_MESSAGE_SENT_EVENT } from '../../shared/contracts/trace.ts';
 import type { AgentMessageSignal } from '../../shared/contracts/trace.ts';
-import { githubRepoKey, githubRepoSlugFromRemote, remoteMatchesGithubRepo } from '../../shared/git-text.ts';
-import { isGitRepositoryFolder, pathExists, projectPathOfRepository, repositoryKeyOfFolder } from '../git/repository-projects.ts';
-import { repoParts } from '../../shared/contracts/github-ids.ts';
-import { createKeyedSerialQueue } from '../spawn-gate.ts';
 import { createPlanRuns } from '../plan-run-wiring.ts';
 import type { PlanRunPorts } from '../plan-run-wiring.ts';
 import type { WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
@@ -35,28 +35,6 @@ const UNUSABLE_DIRECTORY_RULE_ID = 'cwd.requested-unusable';
 const AGENT_REPLY_WAIT_LIMIT_MS = 45_000;
 const STILL_RUNNING_TICKET_KEEP_MS = 10 * 60_000;
 const UNKNOWN_TICKET_ERROR = 'that ticket is unknown here: it belongs to another call, or its work finished over 10 minutes ago; call again without a ticket to start anew';
-const CHECKOUT_DEADLINE_MS = 240_000;
-const CLONE_BY_HAND_HINT = 'clone it by hand, then run glimmervoid checkout <absolute path>';
-
-type CheckoutTarget =
-  | { kind: 'local'; repo: string }
-  | { kind: 'github'; slug: string; name: string; cloneUrl: string }
-  | { kind: 'unsupported' };
-
-type CheckoutResolution = { ok: true; repoPath: string } | { ok: false; error: string };
-
-function githubCheckoutTarget(slug: string, cloneUrl: string): CheckoutTarget {
-  return { kind: 'github', slug, name: slug.split('/')[1] ?? slug, cloneUrl };
-}
-
-function parseCheckoutTarget(repo: string): CheckoutTarget {
-  if (path.isAbsolute(repo)) return { kind: 'local', repo };
-  const slugFromUrl = githubRepoSlugFromRemote(repo);
-  if (slugFromUrl) return githubCheckoutTarget(slugFromUrl, repo.trim());
-  if (REMOTE_URL_PATTERN.test(repo)) return { kind: 'unsupported' };
-  if (repoParts(repo)) return githubCheckoutTarget(repo, `https://github.com/${repo}.git`);
-  return { kind: 'local', repo };
-}
 
 function whiteboardCallerOf(session: Session) {
   return { id: session.id, name: session.name, project: session.path, cwd: session.effectiveCwd() };
@@ -123,12 +101,11 @@ function createWaitedCalls(waitLimitMs: number, ticketKeepMs: number) {
   return { run };
 }
 
-function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn }: AgentSpawner, wakes: WakeWiring, memory: MemoryStore) {
-  const { config, agentSessions, listBoardSessions, sessionDocs, operatorState, whiteboards, lookupWhy, channelsByChildId, childIdsToDiscard, secrets, reviewComments, repoClones, fileClaims, sessionDisplays, verification } = runtime;
-  const clonesByFolder = createKeyedSerialQueue();
+function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn }: AgentSpawner, { answerChild, closeChild, sendToLiveChild }: ChildRequests, placedChildren: PlacedChildren, { resolveCheckoutRepo }: CheckoutResolver, wakes: WakeWiring, memory: MemoryStore) {
+  const { config, agentSessions, listBoardSessions, sessionDocs, operatorState, whiteboards, lookupWhy, channelsByChildId, secrets, reviewComments, fileClaims, sessionDisplays, verification } = runtime;
   const waitedCalls = createWaitedCalls(AGENT_REPLY_WAIT_LIMIT_MS, STILL_RUNNING_TICKET_KEEP_MS);
   const planRuns = createPlanRuns({ warn: (message) => runtime.logger?.warn(message) });
-  const { noteEndCause, noteDoneChecked, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, liveSessionOf, tellParent } = channels;
+  const { noteDoneChecked, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, tellParent } = channels;
 
   function roleFactsOf(session: Session): SessionRoleFacts {
     return {
@@ -144,13 +121,8 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
   }
 
   function liveSessionRows(): AgentBoardRow[] {
-    return listBoardSessions().map((session) => ({
-      id: session.id,
-      name: session.name,
-      agent: session.agentId,
-      state: session.state,
-      ephemeral: session.ephemeral,
-    }));
+    const homeRows = listBoardSessions().map((session) => ({ id: session.id, name: session.name, agent: session.agentId, state: session.state, ephemeral: session.ephemeral }));
+    return [...homeRows, ...placedChildren.liveRows()];
   }
 
   function limits(session: Session): AgentLimitsReply {
@@ -162,10 +134,6 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     if (landing.kind === 'unknown-ticket') return refusal(410, UNKNOWN_TICKET_ERROR);
     if (landing.kind === 'still-running') return { status: 200, body: { ok: true, finished: false, ticket: landing.ticket, note: 'the push is still landing; call push again with this ticket to get its outcome' } };
     return describePushLanding(landing.value);
-  }
-
-  function refusal(status: number, error: string): AgentRefusalReply {
-    return { status, body: { ok: false, error } };
   }
 
   function linkPr(session: Session, pullRequestKey: string): AgentReplyOf<'link-pr'> {
@@ -309,10 +277,11 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
   }
 
   async function spawnReply(session: Session, request: AgentSpawnRequest): Promise<AgentReplyOf<'spawn'>> {
-    const outcome = await spawn(session, request);
+    const outcome = request.machine === undefined ? await spawn(session, request) : await placedChildren.place(session, request, request.machine);
     if (!outcome.ok) return { status: outcome.status, body: { ok: false, error: outcome.error } };
     const note = `this session owns ${outcome.name} until the task is done: glimmervoid read ${outcome.sessionId} reads its messages, glimmervoid send ${outcome.sessionId} <text> steers it, and glimmervoid close ${outcome.sessionId} ends it and discards its worktree, refusing while it holds work that is not on the integration branch unless you add --discard`;
-    const advice = crowdedSpawnNote(session.agentSpawnBudget().liveChildren, config.spawnedSessionsMax ?? SPAWNED_SESSIONS_DEFAULT, 'spawned sessions');
+    const crowdedNote = crowdedSpawnNote(session.agentSpawnBudget().liveChildren, config.spawnedSessionsMax ?? SPAWNED_SESSIONS_DEFAULT, 'spawned sessions');
+    const advice = [outcome.unpushedNote, crowdedNote].filter(Boolean).join('. ');
     return { status: 200, body: { ok: true, sessionId: outcome.sessionId, name: outcome.name, note, ...(advice ? { advice } : {}) } };
   }
 
@@ -320,13 +289,14 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     if (!text) return refusal(400, 'send needs text, for example glimmervoid send --to <sibling> I am editing server/api.ts');
     const sibling = findSiblingOf(session, target);
     if (!sibling.ok) return refusal(404, sibling.error);
+    if (placedChildren.isPlaced(sibling.channel.childId)) return refusal(409, `${sibling.channel.childName} runs on another machine, where only your parent can message it; ask your parent to pass this on`);
     if (!agentSessions.has(sibling.channel.childId)) return refusal(409, `${sibling.channel.childName} has ended, so nothing was sent`);
     post(sibling.channel.childId, 'toChild', { author: 'sibling', text: `${session.name} (${session.id}): ${text}`, at: clock.nowMs(), wakes: true });
     noteAgentMessage(session, sibling.channel.childId, 'toSibling');
     return { status: 200, body: { ok: true } };
   }
 
-  function send(session: Session, { words, to }: AgentSendRequest): AgentReplyOf<'send'> {
+  function send(session: Session, { words, to }: AgentSendRequest): AgentReplyOf<'send'> | Promise<AgentReplyOf<'send'>> {
     if (to !== undefined) return sendToSibling(session, to, words.join(' ').trim());
     const [target = ''] = words;
     if (!channelsByChildId.has(session.id) || findChildOf(session, target).ok) return sendToChild(session, words);
@@ -336,17 +306,15 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     return { status: 200, body: { ok: true } };
   }
 
-  function sendToChild(session: Session, words: readonly string[]): AgentReplyOf<'send'> {
-    const at = clock.nowMs();
+  async function sendToChild(session: Session, words: readonly string[]): Promise<AgentReplyOf<'send'>> {
     const [target = '', ...textWords] = words;
     const text = textWords.join(' ').trim();
     if (!text) return refusal(400, 'send needs the spawned session and the text, for example glimmervoid send <child> fix the failing test');
     const owned = findChildOf(session, target);
     if (!owned.ok) return refusal(404, owned.error);
-    if (!liveSessionOf(owned.channel.childId)) return refusal(409, `${owned.channel.childName} has ended, so nothing was sent`);
-    post(owned.channel.childId, 'toChild', { author: 'parent', text, at, wakes: true });
-    noteAgentMessage(session, owned.channel.childId, 'toChild');
-    return { status: 200, body: { ok: true } };
+    const reply = placedChildren.isPlaced(owned.channel.childId) ? await placedChildren.send(owned.channel, text) : sendToLiveChild(owned.channel, text);
+    if (reply.body.ok) noteAgentMessage(session, owned.channel.childId, 'toChild');
+    return reply;
   }
 
   function noteAgentMessage(sender: Session, toSessionId: string, direction: AgentMessageSignal['direction']): void {
@@ -389,90 +357,16 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     return { status: 200, body: { ok: true, channels: fromChild ? [fromChild] : [] } };
   }
 
-  function answer(session: Session, request: AgentAnswerRequest): AgentReplyOf<'answer'> {
+  function answer(session: Session, request: AgentAnswerRequest): AgentReplyOf<'answer'> | Promise<AgentReplyOf<'answer'>> {
     const owned = findChildOf(session, request.child);
     if (!owned.ok) return refusal(404, owned.error);
-    const child = liveSessionOf(owned.channel.childId);
-    if (!child) return refusal(409, `${owned.channel.childName} has already ended`);
-    const approval = child._conversationApproval;
-    if (approval?.kind !== 'question') return refusal(409, `${owned.channel.childName} has no held question`);
-    if (approval.requestId !== request.ask) return refusal(409, `${owned.channel.childName} no longer holds ask ${request.ask}; read again for the question it holds now`);
-    if ('toOperator' in request) {
-      if (typeof approval.requestId !== 'string' || !child.releaseQuestionHold(approval.requestId)) return refusal(409, 'the question is no longer held');
-      return { status: 200, body: { ok: true } };
-    }
-    if (approval.isSummaryTruncated) return refusal(409, `${owned.channel.childName}'s question cannot be answered here, being too large or having two options with the same label; pass it to the operator with session answer, child ${request.child}, ask ${request.ask} and toOperator set`);
-    if (!child.answerConversationApproval(approval.requestId, request.answers)) {
-      const expectedQuestions = (approval.questions ?? []).map((question) => question.question);
-      return refusal(409, `answers must match the expected question texts: ${JSON.stringify(expectedQuestions)}`);
-    }
-    return { status: 200, body: { ok: true } };
+    return placedChildren.isPlaced(owned.channel.childId) ? placedChildren.answer(owned.channel, request) : answerChild(owned.channel, request);
   }
 
   async function close(session: Session, { child, discard = false }: AgentCloseRequest): Promise<AgentReplyOf<'close'>> {
     const owned = findChildOf(session, child);
     if (!owned.ok) return refusal(404, owned.error);
-    const childSession = agentSessions.get(owned.channel.childId);
-    const alreadyEnded = refusal(409, `${owned.channel.childName} has already ended`);
-    if (!childSession) return alreadyEnded;
-    const worktree = childSession.getWorktreeCarry();
-    if (!discard && worktree && await childSession.hasUnmergedWork()) {
-      return refusal(409, describeUnpushedCloseRefusal(owned.channel.childName, owned.channel.childId, worktree));
-    }
-    if (agentSessions.get(owned.channel.childId) !== childSession) return alreadyEnded;
-    if (discard) childIdsToDiscard.add(childSession.id);
-    noteEndCause(childSession.id, 'parent-closed');
-    childSession.destroy();
-    return { status: 200, body: { ok: true, closed: owned.channel.childId } };
-  }
-
-  async function resolveLocalCheckoutRepo(repo: string): Promise<CheckoutResolution> {
-    const configuredPaths = path.isAbsolute(repo)
-      ? [repo]
-      : config.projects.filter((project) => project.name === repo || path.basename(project.path || '') === repo).map((project) => project.path || '');
-    for (const candidatePath of configuredPaths) {
-      if (await isGitRepositoryFolder(candidatePath)) return { ok: true, repoPath: path.resolve(candidatePath) };
-    }
-    if (path.isAbsolute(repo)) return { ok: false, error: `${repo} is not a git repository` };
-    return { ok: false, error: `no configured project is named ${repo}; pass a project name, an absolute path to a git repository, or a GitHub owner/repo` };
-  }
-
-  async function claimRepoRootFolder(folder: string, slug: string, clones: NonNullable<typeof repoClones>): Promise<CheckoutResolution> {
-    if (!(await isGitRepositoryFolder(folder))) return { ok: false, error: `${folder} exists but is not a git repository, so ${slug} cannot be cloned there; move it, or ${CLONE_BY_HAND_HINT}` };
-    const originUrl = await clones.originUrl({ projectPath: folder });
-    if (originUrl !== null && remoteMatchesGithubRepo(originUrl, slug)) return { ok: true, repoPath: folder };
-    return { ok: false, error: `${folder} holds ${originUrl ?? 'a repository with no origin'}, not ${slug}; move it, or ${CLONE_BY_HAND_HINT}` };
-  }
-
-  async function findOrCloneInRepoRoots(target: Extract<CheckoutTarget, { kind: 'github' }>, repoRoots: string[], cloneFolder: string, deadlineMs: number, clones: NonNullable<typeof repoClones>): Promise<CheckoutResolution> {
-    for (const root of repoRoots) {
-      const folder = path.join(root, target.name);
-      if (await pathExists(folder)) return claimRepoRootFolder(folder, target.slug, clones);
-    }
-    const remainingMs = deadlineMs - clock.nowMs();
-    if (remainingMs <= 0) return { ok: false, error: `another checkout of ${target.slug} used up this request's time and its clone failed; try again, or ${CLONE_BY_HAND_HINT}` };
-    const cloned = await clones.cloneRepository({ url: target.cloneUrl, targetPath: cloneFolder, timeoutMs: remainingMs });
-    if (!cloned.ok) return { ok: false, error: `cloning ${target.cloneUrl} into ${cloneFolder} failed: ${cloned.error}; ${CLONE_BY_HAND_HINT}` };
-    return { ok: true, repoPath: cloneFolder };
-  }
-
-  async function resolveGithubCheckoutRepo(target: Extract<CheckoutTarget, { kind: 'github' }>): Promise<CheckoutResolution> {
-    if (!repoClones) return { ok: false, error: `this Glimmervoid cannot clone repositories; ${CLONE_BY_HAND_HINT}` };
-    const deadlineMs = clock.nowMs() + CHECKOUT_DEADLINE_MS;
-    const projectPaths = config.projects.map((project) => project.path || '').filter((projectPath) => projectPath !== '');
-    const configuredPath = await projectPathOfRepository(projectPaths, (folder) => repositoryKeyOfFolder(folder, (projectPath) => repoClones.originUrl({ projectPath })), githubRepoKey(target.slug));
-    if (configuredPath !== null) return { ok: true, repoPath: path.resolve(configuredPath) };
-    const repoRoots = (config.repoRoots ?? []).map((root) => path.resolve(root));
-    if (repoRoots.length === 0) return { ok: false, error: `${target.slug} is not on this machine and no repo root is set to clone it into; add a folder to repoRoots in Settings, or ${CLONE_BY_HAND_HINT}` };
-    const cloneFolder = path.join(repoRoots[0] ?? '', target.name);
-    return clonesByFolder.run(cloneFolder.toLowerCase(), () => findOrCloneInRepoRoots(target, repoRoots, cloneFolder, deadlineMs, repoClones));
-  }
-
-  function resolveCheckoutRepo(repo: string): Promise<CheckoutResolution> {
-    const target = parseCheckoutTarget(repo);
-    if (target.kind === 'unsupported') return Promise.resolve({ ok: false, error: `checkout clones GitHub repositories only; ${CLONE_BY_HAND_HINT}` });
-    if (target.kind === 'github') return resolveGithubCheckoutRepo(target);
-    return resolveLocalCheckoutRepo(target.repo);
+    return placedChildren.isPlaced(owned.channel.childId) ? placedChildren.close(owned.channel, discard) : closeChild(owned.channel, discard);
   }
 
   async function checkout(session: Session, { repo, ticket }: AgentCheckoutRequest): Promise<AgentReplyOf<'checkout'>> {
@@ -532,7 +426,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
       const outcome = await memory.handle({ projectPath: session.path, name: session.name }, request);
       return outcome.ok ? { status: 200, body: outcome.reply } : refusal(outcome.status, outcome.error);
     },
-    whiteboard, accounts: (session) => accountsReply(session, runtime),
+    whiteboard, accounts: (session) => accountsReply(session, runtime), machines: () => placedChildren.machinesReply(),
   };
 
   return { handlers, roleFactsOf };

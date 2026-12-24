@@ -20,6 +20,9 @@ import type { VerificationRun } from '../../shared/contracts/verification.ts';
 import type { VerificationWiring } from '../verification/verification-wiring.ts';
 import type { SessionDisplays } from '../session/session-displays.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../../shared/timer-deps.ts';
+import type { MachineChildFrame } from '../../shared/contracts/machines.ts';
+import type { ChildMachines } from '../machines/child-machines.ts';
+import type { ChildParent } from './home-parent.ts';
 
 const AGENT_LANE_TAG = 'agent-spawn';
 
@@ -61,6 +64,8 @@ interface AgentApiWiringOptions {
   fileClaims?: Pick<FileClaims, 'handle'> | null;
   sessionDisplays?: Pick<SessionDisplays, 'handle'> | null;
   verification?: Pick<VerificationWiring, 'checkNow' | 'latestRun' | 'isSessionSandboxOn'> | null;
+  machines?: ChildMachines | null;
+  sendToHome?: (deviceId: string, frame: MachineChildFrame) => void;
   budgetHoldReason?: () => string | null;
   readBudgetHoldReason?: () => Promise<string | null>;
   logger?: Pick<Console, 'warn'>;
@@ -69,8 +74,15 @@ interface AgentApiWiringOptions {
   now?: () => number;
 }
 
-interface ChannelLink {
-  parent: Session;
+interface WakeLink {
+  parent: ChildParent;
+  child: Session | null;
+  pendingWakeSides: Set<ChannelSide>;
+  retryTimersBySide: Map<ChannelSide, TimerHandle>;
+  stopWatchingChild: () => void;
+}
+
+interface ChannelLink extends WakeLink {
   child: Session;
   lastChildMessage: string | null;
   waitingStopNoteText: string | null;
@@ -80,9 +92,6 @@ interface ChannelLink {
   reportPhase: ChildReportPhase;
   staleDoneRun: VerificationRun | null;
   endedDoneStatus: ChildDoneStatus | null;
-  pendingWakeSides: Set<ChannelSide>;
-  retryTimersBySide: Map<ChannelSide, TimerHandle>;
-  stopWatchingChild: () => void;
 }
 
 type AgentVerbHandlers = { readonly [V in AgentApiVerb]: (session: Session, request: AgentRequestOf<V>) => AgentReplyOf<V> | Promise<AgentReplyOf<V>> };
@@ -90,7 +99,8 @@ type AgentVerbHandlers = { readonly [V in AgentApiVerb]: (session: Session, requ
 interface AgentApiCollections {
   channelsByChildId: Map<string, AgentChannel>;
   linksByChildId: Map<string, ChannelLink>;
-  parentsWithChannelCleanup: WeakSet<Session>;
+  placedLinksByChildId: Map<string, WakeLink>;
+  parentsWithChannelCleanup: WeakSet<ChildParent>;
   sessionsWithOperatorWatch: WeakSet<Session>;
   lastOperatorInputAtBySession: WeakMap<Session, number>;
   childIdsToDiscard: Set<string>;
@@ -100,4 +110,4 @@ interface AgentApiCollections {
 type AgentApiRuntime = Required<AgentApiWiringOptions> & AgentApiCollections;
 
 export { AGENT_LANE_TAG };
-export type { AgentApiRuntime, AgentApiWiringOptions, AgentVerbHandlers, ChannelLink };
+export type { AgentApiRuntime, AgentApiWiringOptions, AgentVerbHandlers, ChannelLink, WakeLink };

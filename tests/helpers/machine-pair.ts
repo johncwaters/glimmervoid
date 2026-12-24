@@ -12,7 +12,7 @@ import { OWNED_COMMAND_SPECS, parseCommand } from '../../server/core/cli-spec-co
 import { runMachineCli } from '../../server/machines/machine-cli.ts';
 import { createPairingsStore } from '../../server/pairings-store.ts';
 import { MACHINE_LINK_PROTOCOL_VERSION, MachineListReply } from '../../shared/contracts/machines.ts';
-import type { MachineFeedFrame, MachineInfo, MachineView, SessionSummary } from '../../shared/contracts/machines.ts';
+import type { MachineChildFrame, MachineFeedFrame, MachineInfo, MachineView, SessionSummary } from '../../shared/contracts/machines.ts';
 import { closeServer, listenOnLoopback, reserveFreePort } from './http-server.ts';
 import type { Backend } from './lanes.ts';
 import { waitFor } from './wait-for.ts';
@@ -67,7 +67,7 @@ function environmentRestorer(...names: string[]): () => void {
 }
 
 async function startDesktopProcess(desktop: Machine): Promise<ChildProcess> {
-  const env: NodeJS.ProcessEnv = { ...process.env, GLIMMERVOID_HOME: desktop.folder, GLIMMERVOID_CONFIG: desktop.configPath, GLIMMERVOID_TELEMETRY: '0', GLIMMERVOID_HEADLESS: '1' };
+  const env: NodeJS.ProcessEnv = { ...process.env, GLIMMERVOID_HOME: desktop.folder, GLIMMERVOID_CONFIG: desktop.configPath, GLIMMERVOID_TELEMETRY: '0', GLIMMERVOID_HEADLESS: '1', PATH: [path.join(desktop.folder, 'bin'), process.env.PATH].join(path.delimiter) };
   delete env.NODE_TEST_CONTEXT;
   const child = spawn(process.execPath, [path.join(REPO_ROOT, 'server', 'index.ts'), '--no-open'], { cwd: REPO_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
@@ -140,7 +140,7 @@ interface FakeMachineOptions {
   row?: SessionSummary;
 }
 
-async function startFakeMachine(name: string, framesAfterSummary: MachineFeedFrame[], { answerPage, frameGapMs = 0, infoAnswer, row = FAKE_ROW }: FakeMachineOptions) {
+async function startFakeMachine(name: string, framesAfterSummary: (MachineChildFrame | MachineFeedFrame)[], { answerPage, frameGapMs = 0, infoAnswer, row = FAKE_ROW }: FakeMachineOptions) {
   const machineInfo: MachineInfo = { protocol: MACHINE_LINK_PROTOCOL_VERSION, name, build: '1.0.0+fake', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
   const server = http.createServer((request, response) => {
     if (request.url?.startsWith('/pair/')) {
@@ -161,15 +161,16 @@ async function startFakeMachine(name: string, framesAfterSummary: MachineFeedFra
     sendNext();
   });
   const dropFeed = () => { for (const feed of feedServer.clients) feed.terminate(); };
+  const sendFrame = (frame: MachineChildFrame) => { for (const feed of feedServer.clients) feed.send(JSON.stringify(frame)); };
   const url = `http://127.0.0.1:${await listenOnLoopback(server)}`;
   const close = async () => {
     dropFeed();
     await closeServer(server);
   };
-  return { url, machineInfo, dropFeed, close };
+  return { url, machineInfo, dropFeed, sendFrame, close };
 }
 
-async function linkFakeMachine(testContext: TestContext, home: Machine, name: string, framesAfterSummary: MachineFeedFrame[], options: FakeMachineOptions = {}) {
+async function linkFakeMachine(testContext: TestContext, home: Machine, name: string, framesAfterSummary: (MachineChildFrame | MachineFeedFrame)[], options: FakeMachineOptions = {}) {
   const fakeMachine = await startFakeMachine(name, framesAfterSummary, options);
   testContext.after(async () => {
     await runMachine(testContext, home, 'remove', name);

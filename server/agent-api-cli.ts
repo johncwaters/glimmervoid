@@ -150,6 +150,7 @@ const BODY_BUILDERS: Record<AgentApiVerb, BodyBuilder> = {
       ...(typeof values.account === 'string' ? { account: values.account } : {}),
       ...(typeof values.resume === 'string' ? { resume: values.resume } : {}),
       ...(values.chrome === true ? { chrome: true } : {}),
+      ...(typeof values.machine === 'string' ? { machine: values.machine } : {}),
     };
   },
   send: ({ positionals, values }) => {
@@ -172,6 +173,7 @@ const BODY_BUILDERS: Record<AgentApiVerb, BodyBuilder> = {
   },
   sessions: () => ({}),
   accounts: () => ({}),
+  machines: () => ({}),
   check: () => ({}),
   push: () => ({}),
   edit: ({ positionals }) => {

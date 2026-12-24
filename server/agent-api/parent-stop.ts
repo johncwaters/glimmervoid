@@ -1,8 +1,8 @@
-import type { Session } from '../../session/sessions.ts';
+import type { ChildParent } from './home-parent.ts';
 
 const PARENT_STOP_EVENTS: ReadonlySet<string> = new Set(['user_kill', 'user_reset']);
 
-function onParentStopped(parent: Session, closeChild: () => void): () => void {
+function onParentStopped(parent: ChildParent, closeChild: () => void): () => void {
   const closeChildOnStop = ({ event }: { event?: string }) => {
     if (!PARENT_STOP_EVENTS.has(event ?? '') || parent.pendingRestart) return;
     closeChild();

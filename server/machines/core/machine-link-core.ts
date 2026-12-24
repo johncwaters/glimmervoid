@@ -1,5 +1,6 @@
 import { MACHINE_LINK_PROTOCOL_VERSION, MACHINE_ROW_LIMITS } from '../../../shared/contracts/machines.ts';
-import type { LinkedMachineState, MachineFeedFrame, MachineInfo, MachineLinkState, MachineReason, MachineReasonCode, MachineVersion, SessionSummary } from '../../../shared/contracts/machines.ts';
+import type { LinkedMachineState } from '../../../shared/contracts/agent-machines.ts';
+import type { MachineFeedFrame, MachineInfo, MachineLinkState, MachineReason, MachineReasonCode, MachineVersion, SessionSummary } from '../../../shared/contracts/machines.ts';
 import { TASK_TITLE_CONTROL_CHARACTERS } from '../../../shared/contracts/session.ts';
 
 const CONTROL_CHARACTERS = new RegExp(TASK_TITLE_CONTROL_CHARACTERS.source, 'g');

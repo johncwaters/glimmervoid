@@ -294,5 +294,13 @@ function renderOverviewLine(usage: string, summary: string): string {
   return `${padColumn(usage)}${summary}`;
 }
 
-export { OWNED_COMMAND_SPECS, isOwnedCommandName, parseCommand, renderOverviewLine };
+function requiredText(usage: string): PositionalSpec {
+  return { usage, min: 1, max: null };
+}
+
+function optionalText(usage: string): PositionalSpec {
+  return { usage, min: 0, max: null };
+}
+
+export { OWNED_COMMAND_SPECS, isOwnedCommandName, optionalText, parseCommand, renderOverviewLine, requiredText };
 export type { CommandSpec, OptionSpec, OwnedCommandName, ParsedCommand, PositionalSpec };

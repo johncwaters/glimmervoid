@@ -8,7 +8,7 @@ import { NODE_MESSAGE_TYPES, TYPES_SENT_TO_NODE } from '../../public/state/sessi
 import { ClientMessage, ServerMessage } from '../../shared/contracts/control-messages.ts';
 import { DataClientMessage, InputAckFrame, OutputBeatFrame, PtySizeFrame } from '../../shared/contracts/data-messages.ts';
 import { LinkPreview } from '../../shared/contracts/link-preview.ts';
-import { MACHINE_LINK_PROTOCOL_VERSION, MachineFeedFrame, MachineInfo, RemoteRefusal } from '../../shared/contracts/machines.ts';
+import { ChildVerbRequest, HOME_RUN_HEADER, MACHINE_CHILDREN_ROUTE, MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION, MachineChildFrame, MachineChildReply, MachineFeedFrame, MachineInfo, MachineSpawnRequest, RemoteRefusal } from '../../shared/contracts/machines.ts';
 import { TransferReply, TransferRequest } from '../../shared/contracts/transfer-messages.ts';
 import { readTracked } from '../helpers/tracked-files.ts';
 
@@ -49,6 +49,11 @@ function currentDigestByShape(): DigestByShape {
     ...messageDigests('to-machine', ClientMessage, (type) => TYPES_SENT_TO_NODE.includes(type)),
     ...messageDigests('from-machine', ServerMessage, (type) => NODE_MESSAGE_TYPES.includes(type)),
     ['from-machine settings agentModels', digestOf(AgentModelCatalog)],
+    ['child routes', digestOf(z.literal([MACHINE_CHILDREN_ROUTE, MACHINE_INFO_ROUTE, HOME_RUN_HEADER]))],
+    ['child from-machine', digestOf(MachineChildFrame)],
+    ['child reply', digestOf(MachineChildReply)],
+    ['child spawn', digestOf(MachineSpawnRequest)],
+    ...Object.entries(ChildVerbRequest).map(([verb, request]): [string, string] => [`child ${verb}`, digestOf(request)]),
     ['link feed-frame', digestOf(MachineFeedFrame)],
     ['link info', digestOf(MachineInfo)],
     ['link refusal', digestOf(RemoteRefusal)],

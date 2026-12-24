@@ -19,8 +19,16 @@ import { clock } from '../../shared/clock.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import type { ChildChannels } from './child-channels.ts';
+import { isHomeParent } from './home-parent.ts';
+import type { ChildParent } from './home-parent.ts';
 
 const SPAWN_FAILED_MESSAGE = 'could not spawn the session';
+
+interface ChosenByHome {
+  id: string;
+  name: string;
+  integrationBranch: string | null;
+}
 
 const PARENT_ENDED_MESSAGE = 'this session ended before its child could start, so nothing was spawned';
 
@@ -29,7 +37,7 @@ const BYTES_PER_MEGABYTE = 1024 * 1024;
 const SPAWN_START_WAIT_LIMIT_MS = 30_000;
 
 type SpawnOutcome =
-  | { ok: true; sessionId: string; name: string }
+  | { ok: true; sessionId: string; name: string; unpushedNote?: string }
   | { ok: false; status: number; error: string };
 
 function spawnAgentSetup(agentId: string, request: AgentSpawnRequest): AgentSetup | undefined {
@@ -61,7 +69,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
     return `memory is low: ${toMegabytes(shortfall.headroomBytes)} MB free${heldClause}, and a new session needs ${toMegabytes(shortfall.reserveBytes)} MB. Try again once other work finishes`;
   }
 
-  async function refuseByBudget(parent: Session): Promise<SpawnOutcome | null> {
+  async function refuseByBudget(parent: ChildParent): Promise<SpawnOutcome | null> {
     const holdReason = await readBudgetHoldReason();
     if (holdReason !== null) return { ok: false, status: 429, error: `no new sessions: ${holdReason}` };
     const allowance = decideSpawnAllowance(parent.agentSpawnBudget());
@@ -69,7 +77,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
     return { ok: false, status: allowance.status, error: allowance.reason };
   }
 
-  async function describeMemoryShortfallWhileParentLives(parent: Session): Promise<{ hasParentEnded: boolean; memoryShortfall: string | null }> {
+  async function describeMemoryShortfallWhileParentLives(parent: ChildParent): Promise<{ hasParentEnded: boolean; memoryShortfall: string | null }> {
     let hasParentEnded = parent._destroyed;
     const noteParentEnded = () => { hasParentEnded = true; };
     parent.on('exit', noteParentEnded);
@@ -83,7 +91,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
     }
   }
 
-  async function spawn(parent: Session, request: AgentSpawnRequest, startDeadlineMs = clock.nowMs() + SPAWN_START_WAIT_LIMIT_MS): Promise<SpawnOutcome> {
+  async function spawn(parent: ChildParent, request: AgentSpawnRequest, startDeadlineMs = clock.nowMs() + SPAWN_START_WAIT_LIMIT_MS, chosenByHome: ChosenByHome | null = null): Promise<SpawnOutcome> {
     const budgetRefusal = await refuseByBudget(parent);
     if (budgetRefusal) return budgetRefusal;
     if (request.agent && !isKnownAgentId(request.agent)) {
@@ -117,8 +125,8 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
     const budget = parent.agentSpawnBudget();
 
     const existingNames = listAllSessions().map((session) => session.name);
-    const name = deriveChildSessionName({ requestedName: request.name, brief: request.prompt, parentName: parent.name }, existingNames);
-    const id = `${AGENT_LANE_TAG}-${crypto.randomUUID()}`;
+    const name = chosenByHome?.name ?? deriveChildSessionName({ requestedName: request.name, brief: request.prompt, parentName: parent.name }, existingNames);
+    const id = chosenByHome?.id ?? `${AGENT_LANE_TAG}-${crypto.randomUUID()}`;
     const project: ProjectEntry = {
       id,
       name,
@@ -128,6 +136,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
       agentSetup: spawnAgentSetup(agentId, request),
       ...(childAccount.accountId ? { accountId: childAccount.accountId } : {}),
       ...(request.resume ? { resumeSessionId: request.resume } : {}),
+      ...(chosenByHome?.integrationBranch ? { baseBranch: chosenByHome.integrationBranch } : {}),
     };
 
     let child: Session | null = null;
@@ -141,7 +150,10 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
       detachFromParent();
       parent.noteAgentChildExit();
       broadcastControl({ type: 'session-removed', id, session: name });
-      if (child) void settleChildWorktree(parent.id, child, name, startAttempt, worktreeAtStart);
+      if (!child) return;
+      void settleChildWorktree(parent, child, name, startAttempt, worktreeAtStart).then(() => {
+        if (isHomeParent(parent)) parent.onChildSettled();
+      });
     };
     const abandonChild = (reason: string, outcome: SpawnOutcome = { ok: false, status: 500, error: SPAWN_FAILED_MESSAGE }): SpawnOutcome => {
       logger.warn(`[${AGENT_LANE_TAG} ${name}] ${reason}`);
@@ -201,10 +213,10 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
   }
 
 
-  return { spawn, describeMemoryShortfall };
+  return { spawn, refuseByBudget };
 }
 
 type AgentSpawner = ReturnType<typeof createAgentSpawner>;
 
 export { createAgentSpawner, SPAWN_START_WAIT_LIMIT_MS };
-export type { AgentSpawner };
+export type { AgentSpawner, SpawnOutcome };

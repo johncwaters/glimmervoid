@@ -5,14 +5,23 @@ import type { Express } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 
 import type { Session } from '../../session/sessions.ts';
-import { MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
-import type { MachineFeedFrame, MachineInfo } from '../../shared/contracts/machines.ts';
+import { HOME_RUN_HEADER, HomeRunId, MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
+import type { MachineChildFrame, MachineFeedFrame, MachineInfo } from '../../shared/contracts/machines.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { decideControlSend } from '../core/control-send-core.ts';
 import { readMemoryHeadroom } from '../memory-probe.ts';
 import { createHeartbeat } from '../ws-heartbeat.ts';
 import { createFeedFrames, listingOf } from './core/session-summary-core.ts';
 import type { KnownSessionFacts, SessionListing } from './core/session-summary-core.ts';
+
+interface ChildNewsReplay {
+  nextFrame(): MachineChildFrame | null;
+  listedFrame(): MachineChildFrame;
+}
+
+interface ChildNewsSource {
+  startReplay(deviceId: string, homeRunId: string): ChildNewsReplay | null;
+}
 
 const BYTES_PER_MB = 1024 * 1024;
 
@@ -23,6 +32,7 @@ interface MachineLinkEndpointOptions extends KnownSessionFacts {
   build: string;
   isRemoteRequest: (request: IncomingMessage) => boolean;
   isDeviceTrusted: (deviceId: string) => boolean;
+  childNews: ChildNewsSource;
 }
 
 type MachineFacts = Pick<MachineInfo, 'liveSessionCount' | 'nextSessionWakeAt'>;
@@ -33,9 +43,10 @@ interface FeedBroadcastOptions {
   readMachineInfo: () => Promise<MachineInfo>;
   savedConfigSettled: () => Promise<unknown>;
   isDeviceTrusted: (deviceId: string) => boolean;
+  childNews: ChildNewsSource;
 }
 
-function sendFrame(feed: WebSocket, frame: MachineFeedFrame): void {
+function sendFrame(feed: WebSocket, frame: MachineFeedFrame | MachineChildFrame): void {
   if (feed.readyState !== WebSocket.OPEN) return;
   if (decideControlSend({ bufferedAmount: feed.bufferedAmount, type: frame.type }).action === 'close') {
     feed.terminate();
@@ -44,8 +55,13 @@ function sendFrame(feed: WebSocket, frame: MachineFeedFrame): void {
   feed.send(JSON.stringify(frame));
 }
 
-function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted }: FeedBroadcastOptions) {
+function sendAndWait(feed: WebSocket, frame: MachineChildFrame): Promise<void> {
+  return new Promise((resolve) => { feed.send(JSON.stringify(frame), () => resolve()); });
+}
+
+function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted, childNews }: FeedBroadcastOptions) {
   const deviceIdByFeed = new Map<WebSocket, string>();
+  const feedsWithReplayedNews = new WeakSet<WebSocket>();
   const feedFrames = createFeedFrames();
   let sentMachineFacts = '';
   let isFlushScheduled = false;
@@ -81,8 +97,9 @@ function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, sav
     setImmediate(() => { flushRows().catch((error: unknown) => console.warn(`[machines] the session feed failed: ${errorMessage(error)}`)); });
   }
 
-  async function join(feed: WebSocket, deviceId: string): Promise<void> {
+  async function join(feed: WebSocket, deviceId: string, homeRunId: string | null): Promise<void> {
     feed.once('close', () => { deviceIdByFeed.delete(feed); });
+    const replay = homeRunId === null ? null : childNews.startReplay(deviceId, homeRunId);
     const machineInfo = await readMachineInfo();
     if (feed.readyState !== WebSocket.OPEN) return;
     if (!isDeviceTrusted(deviceId)) {
@@ -92,12 +109,27 @@ function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, sav
     sentMachineFacts = '';
     sendFrame(feed, feedFrames.firstFrame(machineInfo, listSummaries()));
     deviceIdByFeed.set(feed, deviceId);
+    if (replay !== null) await replayChildNews(feed, replay);
   }
 
-  return { join, noteSessionChanged, closeUntrustedFeeds };
+  async function replayChildNews(feed: WebSocket, replay: ChildNewsReplay): Promise<void> {
+    for (let frame = replay.nextFrame(); frame !== null; frame = replay.nextFrame()) {
+      await sendAndWait(feed, frame);
+      if (feed.readyState !== WebSocket.OPEN) return;
+    }
+    sendFrame(feed, replay.listedFrame());
+    feedsWithReplayedNews.add(feed);
+  }
+
+  function sendToDevice(deviceId: string, frame: MachineChildFrame): void {
+    closeUntrustedFeeds();
+    for (const [feed, feedDeviceId] of deviceIdByFeed) if (feedDeviceId === deviceId && feedsWithReplayedNews.has(feed)) sendFrame(feed, frame);
+  }
+
+  return { join, noteSessionChanged, closeUntrustedFeeds, sendToDevice };
 }
 
-function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKeyOf, alertOf, savedConfigSettled, nextSessionWakeAt, build, isRemoteRequest, isDeviceTrusted }: MachineLinkEndpointOptions) {
+function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKeyOf, alertOf, savedConfigSettled, nextSessionWakeAt, build, isRemoteRequest, isDeviceTrusted, childNews }: MachineLinkEndpointOptions) {
   const feedServer = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   const heartbeat = createHeartbeat({ servers: [feedServer] });
   const machineFacts = (): MachineFacts => ({
@@ -113,12 +145,13 @@ function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKey
 
   const broadcast = createFeedBroadcast({
     listSummaries: () => listingOf(listSessions(), { lastWorkedAtOf, repositoryKeyOf, alertOf }),
-    machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted,
+    machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted, childNews,
   });
 
   return {
     noteSessionChanged: broadcast.noteSessionChanged,
     closeUntrustedFeeds: broadcast.closeUntrustedFeeds,
+    sendToDevice: broadcast.sendToDevice,
     mountRoutes: (app: Express): void => {
       app.get(MACHINE_INFO_ROUTE, (request, response, next) => {
         if (!isRemoteRequest(request)) {
@@ -134,7 +167,7 @@ function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKey
         heartbeat.track(feed);
         heartbeat.start();
         feed.on('error', () => feed.terminate());
-        broadcast.join(feed, deviceId).catch((error: unknown) => {
+        broadcast.join(feed, deviceId, HomeRunId.safeParse(request.headers[HOME_RUN_HEADER]).data ?? null).catch((error: unknown) => {
           console.warn(`[machines] a session feed could not start: ${errorMessage(error)}`);
           feed.terminate();
         });
@@ -149,3 +182,4 @@ function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKey
 }
 
 export { createMachineLinkEndpoint };
+export type { ChildNewsReplay };

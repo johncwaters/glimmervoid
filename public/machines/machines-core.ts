@@ -1,4 +1,5 @@
-import type { LinkedMachine, LinkedMachineState, MachineReasonCode, SessionSummary } from '#shared/contracts/machines.ts';
+import type { LinkedMachineState } from '#shared/contracts/agent-machines.ts';
+import type { LinkedMachine, MachineReasonCode, SessionSummary } from '#shared/contracts/machines.ts';
 import type { AttentionOwner, UnseenOutcome } from '#shared/contracts/session.ts';
 import { remoteRowIdOf } from '#shared/session-link.ts';
 import { STATES } from '#shared/states.ts';

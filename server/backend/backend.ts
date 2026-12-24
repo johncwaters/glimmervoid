@@ -33,7 +33,7 @@ import { createReviewWiring, REVIEWS_FOLDER_NAME } from '../review/review-wiring
 import type { ProvisionalBoardNaming } from '../whiteboard/whiteboard-wiring.ts';
 import { createPageDrawer } from '../whiteboard/page-drawing.ts';
 import { createRemoteSetupWiring } from '../remote-setup-wiring.ts';
-import type { AgentApiPort } from '../agent-api-wiring.ts';
+import type { AgentApi } from '../agent-api-wiring.ts';
 import { configFileViewOf, readSettingsForAgent } from '../core/settings-readout-core.ts';
 import { readPacksForAgent } from '../packs/pack-agent.ts';
 import { createPreviewUpgrades, probePreview } from '../preview-proxy.ts';
@@ -226,7 +226,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   let broadcastControl: ControlBroadcast | null = null;
   let removeExitedSession: ((id: string) => void) | null = null;
-  let agentApi: AgentApiPort | null = null;
+  let agentApi: AgentApi | null = null;
   let gitWorkspace: ReturnType<typeof createBackendLanes>['gitWorkspace'] | null = null;
   const sessionRuntime = createBackendSessionRuntime({
     config,
@@ -288,7 +288,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const dictationModel = () => configStore.config.dictationWhisperModel ?? DEFAULT_WHISPER_MODEL;
   const speechInstaller = createSpeechInstaller({ speechDir: glimmervoidStatePath('speech') });
   const speechEngine = createSpeechEngine({ installer: speechInstaller, readModel: dictationModel });
-  const machines = createMachineWiring({ configStore, build: serverBuild, remoteListenerPort, remoteAuth, listSessions: () => [...sessions.values(), ...agentSessions.values()], pendingWakesBySession: () => agentApi?.sessionWakes.pendingWakesBySession() ?? [], broadcast: (frame) => broadcastControl?.(frame), notifications: () => notificationManager });
+  const machines = createMachineWiring({ configStore, build: serverBuild, remoteListenerPort, remoteAuth, listSessions: () => [...sessions.values(), ...agentSessions.values()], homeChildren: () => agentApi?.homeChildren ?? null, pendingWakesBySession: () => agentApi?.sessionWakes.pendingWakesBySession() ?? [], broadcast: (frame) => broadcastControl?.(frame), notifications: () => notificationManager });
   const app = createBackendHttpApp({
     ...agentIngressDependencies,
     staticDir,
@@ -574,6 +574,8 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     lookupWhy: (request) => lookupWhy(request),
     reviewComments: reviews,
     repoClones: assembledGitWorkspace,
+    machines: machines.childMachines,
+    sendToHome: machines.sendToDevice,
     secrets: secretsBroker,
     wakesFilePath: glimmervoidStatePath('wakes.json'),
     memoryFilePath: glimmervoidStatePath('memory.json'),

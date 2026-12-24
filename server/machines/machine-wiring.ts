@@ -7,6 +7,9 @@ import type { Session } from '../../session/sessions.ts';
 import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
 import type { RequestTrust } from '../core/request-trust.ts';
 import type { WakeWiring } from '../wakes/wake-wiring.ts';
+import type { HomeChildren } from '../agent-api/home-children.ts';
+import { createChildMachines } from './child-machines.ts';
+import { mountChildRoutes } from './child-routes.ts';
 import { createMachineLinkEndpoint } from './link-endpoint.ts';
 import { createMachineAlerts } from './machine-alerts.ts';
 import type { AlertLifecycle } from './machine-alerts.ts';
@@ -23,14 +26,15 @@ interface MachineWiringOptions {
   configStore: ConfigStore;
   build: string;
   remoteListenerPort: () => number | null;
-  remoteAuth: { isDeviceTrusted: (deviceId: string) => boolean; isOwner: (request: IncomingMessage) => boolean; trustOf: (request: IncomingMessage) => RequestTrust };
+  remoteAuth: { isDeviceTrusted: (deviceId: string) => boolean; isOwner: (request: IncomingMessage) => boolean; trustOf: (request: IncomingMessage) => RequestTrust; authenticate: (request: IncomingMessage) => { device: { id: string } | null } };
   listSessions: () => Session[];
+  homeChildren: () => HomeChildren | null;
   pendingWakesBySession: () => ReturnType<WakeWiring['pendingWakesBySession']>;
   broadcast: (frame: MachineFrame) => void;
   notifications: () => AlertLifecycle;
 }
 
-function createMachineWiring({ configStore, build, remoteListenerPort, remoteAuth, listSessions, pendingWakesBySession, broadcast, notifications }: MachineWiringOptions) {
+function createMachineWiring({ configStore, build, remoteListenerPort, remoteAuth, listSessions, homeChildren, pendingWakesBySession, broadcast, notifications }: MachineWiringOptions) {
   const registry = createMachineRegistry({ configStore, ownBuild: build });
   const repositoryKeys = createRepositoryKeys((projectPath) => {
     for (const session of listSessions()) if (session.path === projectPath) endpoint.noteSessionChanged(session.id);
@@ -43,6 +47,7 @@ function createMachineWiring({ configStore, build, remoteListenerPort, remoteAut
   const alerts = createMachineAlerts({ notifications, isHomeSession: (sessionId) => listSessions().some(({ id }) => id === sessionId) });
   const machineBroadcast = createMachineBroadcast({ registry, readHomeRepositories, broadcast, alerts });
   const frames = createMachineFrames({ registry, ...remoteAuth });
+  const isRemoteRequest = (request: IncomingMessage): boolean => request.socket.localPort === remoteListenerPort();
   const endpoint = createMachineLinkEndpoint({
     listSessions,
     lastWorkedAtOf: (sessionId) => {
@@ -57,13 +62,17 @@ function createMachineWiring({ configStore, build, remoteListenerPort, remoteAut
       return fireTimes.length === 0 ? null : Math.min(...fireTimes);
     },
     build,
-    isRemoteRequest: (request) => request.socket.localPort === remoteListenerPort(),
+    isRemoteRequest,
     isDeviceTrusted: remoteAuth.isDeviceTrusted,
+    childNews: { startReplay: (deviceId, homeRunId) => homeChildren()?.startReplay(deviceId, homeRunId) ?? null },
   });
 
   return {
+    childMachines: createChildMachines(registry),
+    sendToDevice: endpoint.sendToDevice,
     mountRoutes: (app: Express, refusalOfCaller: RefuseNonLocalCaller): void => {
       endpoint.mountRoutes(app);
+      mountChildRoutes(app, { homeChildren, isRemoteRequest, deviceIdOf: (request) => remoteAuth.authenticate(request).device?.id ?? null });
       mountLinkedMachineRoutes(app, registry, refusalOfCaller);
     },
     entryOf: (machineId: string): MachineEntry | null => registry.list().find(({ entry }) => entry.id === machineId)?.entry ?? null,

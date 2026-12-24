@@ -1,6 +1,5 @@
 import './helpers/isolate-home.ts';
-import test from 'node:test';
-import type { TestContext } from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { Socket } from 'node:net';
@@ -13,8 +12,7 @@ import { orderRoster } from '../public/attention-core.ts';
 import { HOME_SERVER } from '../public/server-key-core.ts';
 import { createSessionServers, RECEIVER_BY_MESSAGE_TYPE } from '../public/state/session-servers-core.ts';
 import { isRemoteRow, joinedRosterRows } from '../public/machines/machines-core.ts';
-import { ClientMessage } from '../shared/contracts/control-messages.ts';
-import type { ServerMessage, ServerMessageOf } from '../shared/contracts/control-messages.ts';
+import { ClientMessage, type ServerMessage, type ServerMessageOf } from '../shared/contracts/control-messages.ts';
 import { LINKED_HOME_HEADER, MACHINE_LINK_PROTOCOL_VERSION } from '../shared/contracts/machines.ts';
 import type { MachineFeedFrame, MachineView, SessionSummary } from '../shared/contracts/machines.ts';
 import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
@@ -22,6 +20,7 @@ import { bootLinkedPair, stopLinkedPair } from './helpers/linked-pair.ts';
 import { LINK_DEADLINE_MS, NAVIGATION, openDashboard, openForwardedSocket, openViewer, PAGE_FETCH, pairPhone, runTurn, startRecordingRelay } from './helpers/machine-frames.ts';
 import { createMachine, editConfig, FAKE_ROW, linkFakeMachine, listMachines, mintPairingLink, pairingsOf, remoteUrl, runMachine, sessionNames, startDesktopProcess, stopDesktopProcess, storedCredentials } from './helpers/machine-pair.ts';
 import type { LinkedPair } from './helpers/machine-pair.ts';
+import { registerPlacedChildTests } from './helpers/placed-children.ts';
 import { waitFor } from './helpers/wait-for.ts';
 
 const remoteSockets = new Set<Socket>();
@@ -43,7 +42,6 @@ async function waitForMachine(testContext: TestContext, name: string, isExpected
 }
 
 test.before(async () => { booted.pair = await bootLinkedPair(remoteSockets); });
-
 test.after(async () => { if (booted.pair !== null) await stopLinkedPair(booted.pair); });
 
 test('two machines link through a pairing and list each other\'s sessions', async (testContext) => {
@@ -404,6 +402,8 @@ test('changes a machine sends fast reach the dashboard at a bounded rate, the la
   const relayedCount = dashboard.changes().filter(({ machine }) => machine.id === 'fast-sender').length;
   assert.ok(relayedCount <= elapsedSeconds + 1, `${relayedCount} frames reached the dashboard in ${elapsedSeconds} s`);
 });
+
+registerPlacedChildTests(linkedPair);
 
 test('a hand edit of a machine entry or of the projects applies without a restart', async (testContext) => {
   const { home } = linkedPair();

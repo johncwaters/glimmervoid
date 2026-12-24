@@ -13,7 +13,7 @@ test('SessionSnapshot shape matches a real Session.toSnapshot output', () => {
 });
 
 test('a board row is a strict subset of the snapshot that carries no path', () => {
-  for (const field of Object.keys(AgentBoardRow.shape)) {
+  for (const field of Object.keys(AgentBoardRow.shape).filter((name) => name !== 'machine')) {
     assert.ok(field in SessionSnapshot.shape, `${field} comes from the session snapshot`);
   }
   assert.equal('path' in AgentBoardRow.shape, false);

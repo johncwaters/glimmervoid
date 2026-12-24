@@ -1,12 +1,16 @@
 import { z } from 'zod';
 
-import { SessionState, UnseenOutcome } from './session.ts';
+import { LinkedMachineState } from './agent-machines.ts';
+import { AgentSpawnRequest } from './agent-spawn.ts';
+import { ChildStopReason, HeldAskId, SessionState, UnseenOutcome } from './session.ts';
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 3;
+export const MACHINE_LINK_PROTOCOL_VERSION = 4;
 export const MACHINE_INFO_ROUTE = '/machine-link/info';
 export const MACHINE_FEED_ROUTE = '/machine-link/feed';
+export const MACHINE_CHILDREN_ROUTE = '/machine-link/children';
+export const HOME_RUN_HEADER = 'x-glimmervoid-home-run';
 export const LINKED_FRAME_KEY_SOURCE = '[0-9a-f]{64}';
 export const LINKED_FRAME_SCOPE_SEGMENTS = 3;
 export const LINKED_HOME_HEADER = 'x-glimmervoid-linked-home';
@@ -119,6 +123,64 @@ export const MachineFeedFrame = z.discriminatedUnion('type', [
 ]);
 export type MachineFeedFrame = z.infer<typeof MachineFeedFrame>;
 
+export const HomeRunId = z.uuid();
+
+export const PlacedChildId = z.string().regex(/^agent-spawn-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+export const CHILD_MESSAGE_LIMITS = { textChars: 64 * 1024, withdrawnSeqs: 50, nameChars: 200, branchChars: 200, answerErrorChars: 4000, listedChildren: 4096 } as const;
+
+const ChildMessage = z.object({
+  seq: z.number().int().positive(),
+  author: z.enum(['child', 'glimmervoid']),
+  text: z.string().max(CHILD_MESSAGE_LIMITS.textChars),
+  at: z.number(),
+  wakes: z.boolean(),
+  stopReason: ChildStopReason.optional(),
+});
+export type ChildMessage = z.infer<typeof ChildMessage>;
+
+export const MachineChildFrame = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('child-news'),
+    childId: PlacedChildId,
+    message: ChildMessage.nullable(),
+    withdrawnSeqs: z.array(z.number().int().positive()).max(CHILD_MESSAGE_LIMITS.withdrawnSeqs),
+    droppedCount: z.number().int().nonnegative(),
+    hasEnded: z.boolean(),
+    isWorktreeKept: z.boolean(),
+  }),
+  z.object({ type: z.literal('children-listed'), childIds: z.array(PlacedChildId).max(CHILD_MESSAGE_LIMITS.listedChildren) }),
+]);
+export type MachineChildFrame = z.infer<typeof MachineChildFrame>;
+export type ChildNewsFrame = Extract<MachineChildFrame, { type: 'child-news' }>;
+
+const GIT_BRANCH_NAME = /^(?![-./]|@$|HEAD$)(?!.*(?:\.\.|@\{|\/\/|\/\.|\.lock(?:\/|$)))[^\x00-\x20\x7f~^:?*[\\]*[^\x00-\x20\x7f~^:?*[\\/.]$/;
+const BranchName = z.string().max(CHILD_MESSAGE_LIMITS.branchChars).regex(GIT_BRANCH_NAME, { error: 'must be a git branch name' });
+
+export const MachineSpawnRequest = z.strictObject({
+  childId: PlacedChildId,
+  childName: printableLine(CHILD_MESSAGE_LIMITS.nameChars).min(1),
+  parent: z.strictObject({ id: LinkedSessionId, name: printableLine(CHILD_MESSAGE_LIMITS.nameChars), skipsPermissions: z.boolean(), saneYolo: z.boolean() }),
+  repositoryKey: GithubRepositoryKey,
+  integrationBranch: BranchName.nullable(),
+  work: AgentSpawnRequest.omit({ name: true, resume: true, chrome: true, machine: true }).required({ agent: true }),
+});
+export type MachineSpawnRequest = z.infer<typeof MachineSpawnRequest>;
+
+export const ChildVerb = z.enum(['send', 'answer', 'close']);
+export type ChildVerb = z.infer<typeof ChildVerb>;
+export const ChildVerbRequest = {
+  send: z.strictObject({ text: z.string().min(1).max(CHILD_MESSAGE_LIMITS.textChars) }),
+  answer: z.union([
+    z.strictObject({ ask: HeldAskId, answers: z.record(z.string(), z.string().min(1)) }),
+    z.strictObject({ ask: HeldAskId, toOperator: z.literal(true) }),
+  ]),
+  close: z.strictObject({ discard: z.boolean(), cause: z.enum(['parent-closed', 'parent-ended']) }),
+} as const satisfies Record<ChildVerb, z.ZodType>;
+export type ChildVerbRequestOf<Verb extends ChildVerb> = z.infer<(typeof ChildVerbRequest)[Verb]>;
+
+export const MachineChildReply = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), error: z.string().max(CHILD_MESSAGE_LIMITS.answerErrorChars) })]);
+export type MachineChildReply = z.infer<typeof MachineChildReply>;
+
 const MachineLinkState = z.enum(['connecting', 'connected', 'unreachable', 'waking', 'asleep', 'incompatible']);
 export type MachineLinkState = z.infer<typeof MachineLinkState>;
 
@@ -126,9 +188,6 @@ const MachineReasonCode = z.enum(['pairing-lost', 'not-owner', 'host-not-allowed
 export type MachineReasonCode = z.infer<typeof MachineReasonCode>;
 const MachineReason = z.object({ code: MachineReasonCode });
 export type MachineReason = z.infer<typeof MachineReason>;
-
-const LinkedMachineState = z.enum(['connected', 'waking', 'asleep', 'reconnecting', 'unreachable', 'needs-update']);
-export type LinkedMachineState = z.infer<typeof LinkedMachineState>;
 
 export const LinkedMachine = z.object({ id: MachineId, name: z.string(), state: LinkedMachineState, reason: MachineReason.nullable(), isPartial: z.boolean() });
 export type LinkedMachine = z.infer<typeof LinkedMachine>;

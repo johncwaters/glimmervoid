@@ -113,7 +113,7 @@ function boardRenderRoute(): ActionRoute {
 const SESSION_TOOL: GroupedTool = {
   name: 'session',
   title: 'Glimmervoid sessions',
-  description: 'Spawn, message and manage Glimmervoid sessions. spawn starts a new supervised session with its own dashboard card and worktree, an option beside an in-process subagent. send and read talk with a spawned child (or, from a child, its parent, or with to a sibling the same parent spawned); answer replies to a question a child asked; close ends a child; sessions lists every live session; accounts lists the agent accounts with usage, reset times and which have room; edit opens a file for the operator to write or correct, such as a plan or a prompt; done says what finished means for the request, and in a session with its own worktree the command of each line runs as a check, listed under Checks on the Changes page; check runs the repo checks and the done commands now and returns each result; limits reports what this session may do.',
+  description: 'Spawn, message and manage Glimmervoid sessions. spawn starts a new supervised session with its own dashboard card and worktree, an option beside an in-process subagent. send and read talk with a spawned child (or, from a child, its parent, or with to a sibling the same parent spawned); answer replies to a question a child asked; close ends a child; sessions lists every live session; accounts lists the agent accounts with usage, reset times and which have room; machines lists the linked machines a spawn may name, with state, live session count and available memory; edit opens a file for the operator to write or correct, such as a plan or a prompt; done says what finished means for the request, and in a session with its own worktree the command of each line runs as a check, listed under Checks on the Changes page; check runs the repo checks and the done commands now and returns each result; limits reports what this session may do.',
   loadsUpfront: true,
   fields: {
     prompt: AgentSpawnRequest.shape.prompt.optional().describe('spawn: the task for the new session'),
@@ -125,6 +125,7 @@ const SESSION_TOOL: GroupedTool = {
     account: AgentSpawnRequest.shape.account.describe("spawn: the agent account the new session runs under, by its label in Settings > Accounts, or machine for this machine's own login; defaults to this session's account"),
     resume: AgentSpawnRequest.shape.resume.describe('spawn: an earlier conversation id the new session resumes, so it starts with that history and takes prompt as its next message'),
     chrome: AgentSpawnRequest.shape.chrome.describe("spawn: true starts the new session with the agent's browser extension (claude --chrome), for work in the operator's own browser"),
+    machine: AgentSpawnRequest.shape.machine.describe("spawn: a linked machine to run it on, by its name in machines, in that machine's own copy of this session's GitHub repository; takes no resume or chrome"),
     child: ChildField.optional(),
     cursor: AgentReadRequest.shape.cursor.describe('read: nextCursor from a cut message page'),
     text: z.string().min(1).max(20000).optional().describe('send: the message'),
@@ -137,13 +138,14 @@ const SESSION_TOOL: GroupedTool = {
     lines: AgentDoneRequest.shape.lines.optional().describe("done: what finished means for the operator's request, one line each, every line with the command that proves it (a plain program and arguments, no shell syntax, exiting 0 when the line holds); session check runs them in the worktree and returns each result, and a later done call replaces these lines"),
   },
   actions: {
-    spawn: routeTo('spawn', ['prompt', 'name', 'agent', 'model', 'effort', 'done', 'account', 'resume', 'chrome'], { required: ['prompt'], hints: WRITES, presenter: 'spawn-reply' }),
+    spawn: routeTo('spawn', ['prompt', 'name', 'agent', 'model', 'effort', 'done', 'account', 'resume', 'chrome', 'machine'], { required: ['prompt'], hints: WRITES, presenter: 'spawn-reply' }),
     send: { verb: 'send', required: ['text'], accepts: ['child', 'text', 'to'], hints: WRITES, toPayload: sendPayload },
     read: routeTo('read', ['child', 'cursor'], { hints: WRITES }),
     close: routeTo('close', ['child', 'discard'], { required: ['child'], hints: DESTROYS }),
     answer: { verb: 'answer', required: ['child', 'ask'], accepts: ['child', 'ask', 'answers', 'toOperator'], hints: WRITES, toPayload: answerPayload },
     sessions: routeTo('sessions', [], { hints: READS }),
     accounts: routeTo('accounts', [], { hints: READS }),
+    machines: routeTo('machines', [], { hints: READS }),
     edit: { verb: 'edit', required: ['path'], accepts: ['path'], hints: WRITES, toPayload: editPayload },
     done: routeTo('done', ['lines'], { required: ['lines'], hints: WRITES }),
     check: routeTo('check', [], { hints: WRITES }),

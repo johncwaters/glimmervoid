@@ -1,5 +1,5 @@
 {
-  "protocol": 3,
+  "protocol": 4,
   "digestByShape": {
     "to-machine list-start-picks": "c96c54a80936f30a",
     "to-machine restart": "82c48c2afe2292bf",
@@ -109,6 +109,13 @@
     "from-machine review-state": "da0cb2434f337648",
     "from-machine review-result": "c43f5d9ce6202483",
     "from-machine settings agentModels": "c4b6663e0cd6c0c2",
+    "child from-machine": "7e0e8fc8a75aab4e",
+    "child reply": "4b39debb893eb472",
+    "child routes": "e06b9fedda7580ec",
+    "child spawn": "ed8296477573464e",
+    "child send": "2947130ff87eaaac",
+    "child answer": "98d2f6cd273eec7b",
+    "child close": "3ac918068c07ce2c",
     "link feed-frame": "0ca30e62f0c8f6ac",
     "link info": "20d1a4c0e94b153c",
     "link refusal": "9faef84f18da31b6",

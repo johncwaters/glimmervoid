@@ -1,4 +1,5 @@
-import type { LinkedMachine, LinkedMachineState } from '#shared/contracts/machines.ts';
+import type { LinkedMachineState } from '#shared/contracts/agent-machines.ts';
+import type { LinkedMachine } from '#shared/contracts/machines.ts';
 import { reasonTextOf, stateNoteOf } from '../machines/machines-core.ts';
 import { HOME_SERVER } from '../server-key-core.ts';
 import type { ServerKey } from '../server-key-core.ts';

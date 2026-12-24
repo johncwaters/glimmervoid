@@ -2,7 +2,9 @@ import { z } from 'zod';
 import { TerminalPrompt } from './terminal-prompt.ts';
 import { PlanGate } from './plan-gate.ts';
 import { STATES } from '../states.ts';
-import { ModelSelection, SAFE_LAUNCH_ARGUMENT_PATTERN } from './agent-models.ts';
+import { ModelSelection } from './agent-models.ts';
+import { AgentMachinesReply } from './agent-machines.ts';
+import { DONE_MEANS_MAX_LINES, DoneMeansLine } from './agent-spawn.ts';
 import { LinkedPr, MyPr } from './my-prs.ts';
 import { AgentAccountId } from './agent-accounts.ts';
 import { AgentAccountsReply } from './agent-account-limits.ts';
@@ -13,6 +15,8 @@ import { AgentClaimReply } from './file-claims.ts';
 import { AgentDisplayReply } from './session-displays.ts';
 import { REVIEW_TEXT_MAX_CHARS, ReviewCommentId } from './review-state.ts';
 import { WhiteboardAgentReply } from './whiteboard.ts';
+
+export { AgentSpawnRequest, DONE_MEANS_MAX_LINES, RESUME_ID_RE } from './agent-spawn.ts';
 
 export const ParentLink = z.object({
   sessionId: z.string().min(1),
@@ -119,16 +123,6 @@ export type AttentionNote = z.infer<typeof AttentionNote>;
 
 export const AttentionOwner = z.enum(['operator', 'parent']);
 export type AttentionOwner = z.infer<typeof AttentionOwner>;
-
-export const DONE_MEANS_MAX_LINES = 12;
-
-const DoneMeansLine = z.string({ error: 'each done line must be a string' })
-  .trim()
-  .min(1, { error: 'a done line must not be empty' })
-  .max(200, { error: 'a done line must be at most 200 characters' })
-  .regex(/^[^\r\n]*$/, { error: 'a done line must be one line' });
-
-const DoneMeansLines = z.array(DoneMeansLine, { error: 'done must be a list of lines' }).min(1, { error: 'done needs at least one line' }).max(DONE_MEANS_MAX_LINES, { error: `done takes at most ${DONE_MEANS_MAX_LINES} lines` });
 
 const DONE_LINE_COMMAND_MISSING = 'each done line needs a command: a plain program and arguments that exits 0 when the line holds';
 
@@ -243,7 +237,7 @@ export const GitCredentialReply = z.union([
 
 export type GitCredentialRequest = z.infer<typeof GitCredentialRequest>;
 export type GitCredentialReply = z.infer<typeof GitCredentialReply>;
-const CLI_SESSION_COMMANDS = ['push', 'spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check', 'accounts'] as const;
+const CLI_SESSION_COMMANDS = ['push', 'spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check', 'accounts', 'machines'] as const;
 export const SESSION_COMMANDS = [...CLI_SESSION_COMMANDS, 'show'] as const;
 export const AGENT_API_VERBS = [...CLI_SESSION_COMMANDS, 'limits', 'answer'] as const;
 export const AGENT_COMMANDS = [...AGENT_API_VERBS, 'show'] as const;
@@ -251,23 +245,6 @@ export type AgentCommand = (typeof AGENT_COMMANDS)[number];
 export type AgentApiVerb = (typeof AGENT_API_VERBS)[number];
 
 export const STILL_RUNNING_VERBS: readonly AgentApiVerb[] = ['push', 'checkout', 'packs'];
-
-export const RESUME_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
-
-export const AgentSpawnRequest = z.object({
-  prompt: z.string({ error: 'prompt must be a string' })
-    .min(1, { error: 'prompt must not be empty' })
-    .max(20000, { error: 'prompt must be at most 20000 characters' })
-    .refine((prompt) => !prompt.trimStart().startsWith('-'), { message: 'prompt must not start with a dash, which the agent CLI would read as an option' }),
-  name: z.string({ error: 'name must be a string' }).min(1, { error: 'name must not be empty' }).max(200, { error: 'name must be at most 200 characters' }).optional(),
-  agent: z.string({ error: 'agent must be a string' }).min(1, { error: 'agent must not be empty' }).max(40, { error: 'agent must be at most 40 characters' }).optional(),
-  model: z.string({ error: 'model must be a string' }).max(200, { error: 'model must be at most 200 characters' }).regex(SAFE_LAUNCH_ARGUMENT_PATTERN, { error: 'model uses only letters, digits and . _ : / [ ] -, because it reaches the agent command line' }).optional(),
-  effort: z.string({ error: 'effort must be a string' }).max(40, { error: 'effort must be at most 40 characters' }).regex(SAFE_LAUNCH_ARGUMENT_PATTERN, { error: 'effort uses only letters, digits and . _ : / [ ] -, because it reaches the agent command line' }).optional(),
-  done: DoneMeansLines.optional(),
-  account: z.string({ error: 'account must be a string' }).trim().min(1, { error: 'account must not be empty' }).max(60, { error: 'account must be at most 60 characters' }).optional(),
-  resume: z.string({ error: 'resume must be a string' }).regex(RESUME_ID_RE, { error: 'resume must be a conversation id: letters, digits, _ and -, starting with a letter or digit' }).optional(),
-  chrome: z.boolean({ error: 'chrome must be true or false' }).optional(),
-}).strict();
 
 const SessionTarget = z.string({ error: 'the session must be a string' }).min(1, { error: 'the session must not be empty' }).max(300, { error: 'the session must be at most 300 characters' });
 
@@ -338,8 +315,9 @@ export const AgentBoardRow = z.object({
   id: SessionSnapshot.shape.id,
   name: SessionSnapshot.shape.name,
   agent: SessionSnapshot.shape.agent,
-  state: SessionSnapshot.shape.state,
+  state: SessionSnapshot.shape.state.or(z.literal('UNKNOWN')),
   ephemeral: SessionSnapshot.shape.ephemeral,
+  machine: z.string().optional(),
 }).strict();
 
 export const AgentPullRequestRequest = z.object({
@@ -483,12 +461,12 @@ export const AGENT_REPLY_SCHEMAS = Object.freeze({
   claim: z.union([AgentClaimReply, AgentRefusal]),
   display: z.union([AgentDisplayReply, AgentRefusal]),
   accounts: z.union([AgentAccountsReply, AgentRefusal]),
+  machines: z.union([AgentMachinesReply, AgentRefusal]),
 }) satisfies { readonly [V in AgentApiVerb]: z.ZodType };
 
 export type AgentRefusal = z.infer<typeof AgentRefusal>;
 export type AgentReplyBodyOf<V extends AgentApiVerb> = z.infer<(typeof AGENT_REPLY_SCHEMAS)[V]>;
 
-export type AgentSpawnRequest = z.infer<typeof AgentSpawnRequest>;
 export type AgentSendRequest = z.infer<typeof AgentSendRequest>;
 export type AgentReadRequest = z.infer<typeof AgentReadRequest>;
 export type AgentCloseRequest = z.infer<typeof AgentCloseRequest>;

@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import type WebSocket from 'ws';
 
 import { nextBackoffMs } from '../../shared/backoff.ts';
-import { MachineFeedFrame } from '../../shared/contracts/machines.ts';
+import { MachineChildFrame, MachineFeedFrame } from '../../shared/contracts/machines.ts';
 import type { MachineEntry, MachineReasonCode, MachineView, SessionSummary } from '../../shared/contracts/machines.ts';
 import { isPlainSessionId } from '../../shared/session-link.ts';
 import { unrefTimer } from '../../shared/timer-deps.ts';
@@ -21,6 +21,7 @@ const FEED_UNREADABLE_PROBLEM = 'sent a session list this Glimmervoid cannot rea
 
 interface MachineLinkEvents {
   change: [view: MachineView, frame: MachineFeedFrame | null];
+  childFrame: [frame: MachineChildFrame];
   stopped: [];
 }
 
@@ -46,11 +47,12 @@ interface MachineLinkOptions {
   trackFeed: (feed: WebSocket) => void;
 }
 
-type ReadFrame = { kind: 'frame'; frame: MachineFeedFrame } | { kind: 'unknown-type' } | { kind: 'unreadable' };
+type ReadFrame = { kind: 'frame'; frame: MachineFeedFrame } | { kind: 'child-frame'; frame: MachineChildFrame } | { kind: 'unknown-type' } | { kind: 'unreadable' };
 
 type LinkAttempt = { kind: 'linked'; deviceCookie: string } | { kind: 'not-paired'; event: MachineLinkEvent } | { kind: 'refused'; event: MachineLinkEvent };
 
-const KNOWN_FRAME_TYPES: ReadonlySet<unknown> = new Set(MachineFeedFrame.options.map((option) => option.shape.type.value));
+const LISTING_FRAME_TYPES: ReadonlySet<unknown> = new Set(MachineFeedFrame.options.map((option) => option.shape.type.value));
+const CHILD_FRAME_TYPES: ReadonlySet<unknown> = new Set(MachineChildFrame.options.map((option) => option.shape.type.value));
 
 function withoutForeignRows(frame: MachineFeedFrame): MachineFeedFrame {
   const isOwnRow = ({ id }: SessionSummary): boolean => isPlainSessionId(id);
@@ -59,7 +61,11 @@ function withoutForeignRows(frame: MachineFeedFrame): MachineFeedFrame {
 
 function readFeedFrame(frameText: string): ReadFrame {
   const record = parseJsonRecord(frameText);
-  if (record !== null && !KNOWN_FRAME_TYPES.has(record.type)) return { kind: 'unknown-type' };
+  if (record !== null && CHILD_FRAME_TYPES.has(record.type)) {
+    const childFrame = MachineChildFrame.safeParse(record);
+    return childFrame.success ? { kind: 'child-frame', frame: childFrame.data } : { kind: 'unreadable' };
+  }
+  if (record !== null && !LISTING_FRAME_TYPES.has(record.type)) return { kind: 'unknown-type' };
   const parsed = MachineFeedFrame.safeParse(record);
   return parsed.success ? { kind: 'frame', frame: withoutForeignRows(parsed.data) } : { kind: 'unreadable' };
 }
@@ -84,12 +90,16 @@ function frameGrantAfter(attempt: LinkAttempt, grant: FrameGrant | null): FrameG
 
 const REFUSED_FRAME_ERROR_PREFIX = 'WS_ERR_';
 
-function readFeed(feed: WebSocket, { canApply, onFrame, onClosed }: { canApply: (frame: MachineFeedFrame) => boolean; onFrame: (frame: MachineFeedFrame) => void; onClosed: (problem: string, reasonCode: MachineReasonCode | null) => void }): void {
+function readFeed(feed: WebSocket, { canApply, onFrame, onChildFrame, onClosed }: { canApply: (frame: MachineFeedFrame) => boolean; onFrame: (frame: MachineFeedFrame) => void; onChildFrame: (frame: MachineChildFrame) => void; onClosed: (problem: string, reasonCode: MachineReasonCode | null) => void }): void {
   let isUnreadable = false;
   const firstFrameDeadline = setTimeout(() => feed.terminate(), LAUNCH_PROBE_TIMEOUT_MS);
   feed.on('message', (frameBytes) => {
     const read = readFeedFrame(String(frameBytes));
     if (read.kind === 'unknown-type') return;
+    if (read.kind === 'child-frame') {
+      onChildFrame(read.frame);
+      return;
+    }
     if (read.kind === 'unreadable' || !canApply(read.frame)) {
       isUnreadable = true;
       feed.terminate();
@@ -164,6 +174,9 @@ function createMachineLink({ entry: initialEntry, readCredential, ownBuild, trac
         if (isStopped) return;
         if (frame.type === 'summary') retries.noteLinked();
         apply({ type: 'frame-received', frame });
+      },
+      onChildFrame: (frame) => {
+        if (!isStopped) events.emit('childFrame', frame);
       },
       onClosed: (problem, reasonCode) => {
         feed = null;

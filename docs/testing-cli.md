@@ -60,7 +60,7 @@ Commands:
   doorman             Run the doorman, which hosts this server's watcher; the server starts it by itself
 
 Inside a Glimmervoid session:
-  spawn <prompt>      Start a session on that prompt, with its own dashboard card, that this session owns until its task is done. An option beside an in-process subagent when the work should run in its own supervised session and worktree
+  spawn <prompt>      Start a session on that prompt, with its own dashboard card, that this session owns until its task is done. An option beside an in-process subagent when the work should run in its own supervised session and worktree, here or, with --machine <name>, on a linked machine
   send [child] <text> Message a session this one spawned; a spawned session messages its parent with send <text>, or a sibling with send --to <sibling> <text>. Use it to steer a spawned session, or to report back to the parent
   read [child]        Read what this session's spawned sessions sent; a spawned session reads its parent's messages. Use it when a spawned session or the parent has messaged this session
   close <child>       End a session this one spawned and discard its worktree; refused while it holds unpushed work unless --discard. Use it once a spawned session's work has landed or is no longer wanted
@@ -68,6 +68,7 @@ Inside a Glimmervoid session:
   attention <note>    Flag this session as needing the operator. Use it when the task is blocked on the operator, such as a refused call a retry will not change
   sessions            List the live sessions. Use it to see what other sessions are working on before touching shared code
   accounts            List agent accounts with usage, reset times and which have room. Use it when a usage limit stops work, or before spawning large work, to pick an account with room
+  machines            List the machines linked to this Glimmervoid with their state, live session count and available memory. Use it before spawning on another machine, to pick one that is connected and has memory to spare
   push                Land this session's commits on the integration branch and push it. Use it when this session's commits are ready to land
   edit <path>         Open a text file for the operator to edit in the dashboard. Use it when the operator should write or correct text, such as a plan or a prompt
   done <lines>        Say what finished means for this request, as lines split by ';', each ending in ' :: <command>', a plain program that exits 0 when the line holds, which glimmervoid check runs; in a session with its own worktree each runs as a check, listed under Checks on the Changes page, and they replace the lines you gave before. Use it once you understand the operator's request, and again when your plan changes
