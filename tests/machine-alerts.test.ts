@@ -68,7 +68,7 @@ test('a second prompt right after the first was answered alerts although a busy 
   const send = openLink('node');
   send(summaryFrame(running('lead'), running('neighbour')));
   send(rowsFrame(waiting('lead', 1)));
-  await waitFor(() => alerted.length === 1, 'the first prompt alerted');
+  await waitFor(() => alerted.length === 1, 'the first prompt alerted', RELAY_DEADLINE_MS);
   manager.acknowledge('remote:node:lead');
   send(rowsFrame({ ...running('neighbour'), taskTitle: 'busy' }));
   for (let turn = 0; turn < 50; turn += 1) {

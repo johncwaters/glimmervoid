@@ -2,6 +2,7 @@ import { LINKED_MACHINES_MAX, MachineEntry } from '../../shared/contracts/machin
 import type { MachineAddRequest, MachineView } from '../../shared/contracts/machines.ts';
 import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
 import { ABORT_CONFIG_SAVE } from '../config-store.ts';
+import { PAIR_PATH_PREFIX } from '../core/request-trust.ts';
 import { machineIdFromName } from './core/machine-link-core.ts';
 import { redeemPairing } from './machine-client.ts';
 import { createMachineCredentials } from './machine-credentials.ts';
@@ -15,7 +16,7 @@ import type { MachinePower } from './machine-power.ts';
 import { createMachineSleepRecord } from './machine-sleep-record.ts';
 import type { MachineSleepRecord } from './machine-sleep-record.ts';
 
-const PAIRING_LINK_PATH = /^\/pair\/([^/]+)\/?$/;
+const PAIRING_LINK_PATH = new RegExp(`^${PAIR_PATH_PREFIX}([^/]+)/?$`);
 
 type MachineOutcome = { ok: true; machine: MachineView } | { ok: false; error: string };
 
