@@ -98,7 +98,7 @@ function createSentRows() {
   };
 }
 
-function createFeedFrames() {
+function createFeedFrames(alertRunId: string) {
   const sentRows = createSentRows();
   let wasPartial = false;
   let latestInfo: MachineInfo | null = null;
@@ -111,7 +111,7 @@ function createFeedFrames() {
       sentRows.forgetSent();
       wasPartial ||= listing.isPartial;
       latestInfo = machineInfo;
-      return { type: 'summary', info: machineInfo, ...listing };
+      return { type: 'summary', info: machineInfo, ...listing, alertRunId };
     },
     nextFrame: (changedInfo: MachineInfo | undefined, listing: SessionListing): MachineFeedFrame | null => {
       const { sessions, isPartial } = listing;
@@ -120,7 +120,7 @@ function createFeedFrames() {
       if (changedInfo === undefined && changed.length === 0 && removedIds.length === 0 && isPartial === wasPartial) return null;
       const isWholeListNeeded = isPartial || wasPartial || removedIds.length > MACHINE_ROW_LIMITS.sessions;
       wasPartial = isPartial;
-      if (isWholeListNeeded && latestInfo !== null) return { type: 'summary', info: latestInfo, ...listing };
+      if (isWholeListNeeded && latestInfo !== null) return { type: 'summary', info: latestInfo, ...listing, alertRunId };
       return { type: 'rows', info: changedInfo, changed, removedIds };
     },
   };

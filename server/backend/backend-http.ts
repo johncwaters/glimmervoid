@@ -14,6 +14,7 @@ import type { Express, Request, RequestHandler, Response } from 'express';
 import { HOOK_EVENTS } from '../../detection/settings-injector.ts';
 import { sendRefusal } from '../remote-auth.ts';
 import { CONVERSATION_TOOL_RESULT_HOOK_EVENT } from '../../shared/contracts/session.ts';
+import { CONTROL_TOKEN_ROUTE, LINK_PREVIEW_ROUTE, PAGE_TOKEN_HEADER } from '../../shared/contracts/machines.ts';
 import { HELD_HOOK_ROUTES } from '../../shared/contracts/held-hook-routes.ts';
 import { holdOpenerFor } from '../core/held-hook-dispatch-core.ts';
 import { sparseBoardReply, WHITEBOARD_LIMITS } from '../../shared/contracts/whiteboard.ts';
@@ -221,7 +222,7 @@ function localCliRefusal(request: Request, { remoteListenerPort, listenerPortsFo
   const trust = classifyRequestOrigin({ localPort: request.socket.localPort, remoteListenerPort: remoteListenerPort() });
   if (!isLoopbackRequest(request) || trust !== 'local') return 'loopback only';
   if (!decideOriginAllowed(request.headers.origin, [], { listenerPorts: listenerPortsFor(request.socket), requireOrigin: false })) return 'origin not allowed';
-  return tokenMatches(request.headers['x-glimmervoid-page-token']) ? null : 'page token required';
+  return tokenMatches(request.headers[PAGE_TOKEN_HEADER]) ? null : 'page token required';
 }
 
 function answerStartSession({ request, response, callerGuard, startCliSession, logger }: {
@@ -284,7 +285,7 @@ function answerOpenExternal({ req, res, remoteListenerPort, listenerPortsFor, to
       trust: classifyRequestOrigin({ localPort: req.socket.localPort, remoteListenerPort: remoteListenerPort() }),
       origin: req.headers.origin,
       listenerPorts: listenerPortsFor(req.socket),
-      tokenOk: tokenMatches(req.headers['x-glimmervoid-page-token']),
+      tokenOk: tokenMatches(req.headers[PAGE_TOKEN_HEADER]),
       requestedUrl: parseJsonBody(body).url,
     });
     if (!verdict.ok) {
@@ -301,12 +302,9 @@ function answerOpenExternal({ req, res, remoteListenerPort, listenerPortsFor, to
   });
 }
 
-function answerLinkPreview({ req, res, remoteListenerPort, listenerPortsFor, tokenMatches, isLinkPreviewEnabled, fetchLinkPreview }: {
+function answerLinkPreview({ req, res, remoteListenerPort, listenerPortsFor, tokenMatches, isLinkPreviewEnabled, fetchLinkPreview }: LocalCallerGuard & {
   req: Request;
   res: Response;
-  remoteListenerPort: () => number | null;
-  listenerPortsFor: BackendHttpDependencies['listenerPortsFor'];
-  tokenMatches: (presented: unknown) => boolean;
   isLinkPreviewEnabled: () => boolean;
   fetchLinkPreview: LinkPreviewFetcher;
 }): void {
@@ -317,7 +315,7 @@ function answerLinkPreview({ req, res, remoteListenerPort, listenerPortsFor, tok
       trust: classifyRequestOrigin({ localPort: req.socket.localPort, remoteListenerPort: remoteListenerPort() }),
       origin: req.headers.origin,
       listenerPorts: listenerPortsFor(req.socket),
-      tokenOk: tokenMatches(req.headers['x-glimmervoid-page-token']),
+      tokenOk: tokenMatches(req.headers[PAGE_TOKEN_HEADER]),
       requestedUrl: parseJsonBody(body).url,
       isEnabled: isLinkPreviewEnabled(),
     });
@@ -357,7 +355,7 @@ function isSpeechRequestRefused(request: Request, response: Response, { allowedO
     origin: request.headers.origin,
     allowedOrigins,
     listenerPorts: listenerPortsFor(request.socket),
-    isTokenOk: tokenMatches(request.headers['x-glimmervoid-page-token']),
+    isTokenOk: tokenMatches(request.headers[PAGE_TOKEN_HEADER]),
   });
   if (verdict.ok) return false;
   response.status(verdict.status).json({ ok: false, error: verdict.error });
@@ -1077,7 +1075,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
   dependencies.machines?.mountRoutes(app, (request) => localCliRefusal(request, callerGuard));
   mountFrameOpenRoute(app, frameSecret);
 
-  app.get('/control-token', (req, res) => {
+  app.get(CONTROL_TOKEN_ROUTE, (req, res) => {
     const origin = req.headers.origin;
     if (origin && !decideOriginAllowed(origin, remote.allowedOrigins, { listenerPorts: listenerPortsFor(req.socket) })) {
       res.status(403).json({ error: 'origin not allowed' });
@@ -1095,7 +1093,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
     answerStartSession({ request, response, callerGuard, startCliSession, logger });
   });
 
-  app.post('/link-preview', (req, res) => {
+  app.post(LINK_PREVIEW_ROUTE, (req, res) => {
     answerLinkPreview({ req, res, remoteListenerPort, listenerPortsFor, tokenMatches, isLinkPreviewEnabled, fetchLinkPreview });
   });
 

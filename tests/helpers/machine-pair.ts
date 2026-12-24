@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { Server } from 'node:http';
@@ -144,6 +145,7 @@ interface FakeMachineOptions {
 
 async function startFakeMachine(name: string, framesAfterSummary: (MachineChildFrame | MachineFeedFrame)[], { answerPage, frameGapMs = 0, infoAnswer, row = FAKE_ROW }: FakeMachineOptions) {
   const machineInfo: MachineInfo = { protocol: MACHINE_LINK_PROTOCOL_VERSION, name, build: '1.0.0+fake', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
+  const alertRunId = randomUUID();
   const server = http.createServer((request, response) => {
     if (request.url?.startsWith('/pair/')) {
       response.writeHead(303, { 'set-cookie': 'glimmervoid_device=device.secret; Path=/', location: '/' }).end();
@@ -154,7 +156,7 @@ async function startFakeMachine(name: string, framesAfterSummary: (MachineChildF
   });
   const feedServer = new WebSocketServer({ server, path: '/machine-link/feed' });
   feedServer.on('connection', (feed) => {
-    const waitingFrames = [{ type: 'summary', info: machineInfo, sessions: [row], isPartial: false, latestAlertSequence: 0 }, ...framesAfterSummary];
+    const waitingFrames = [{ type: 'summary', info: machineInfo, sessions: [row], isPartial: false, latestAlertSequence: 0, alertRunId }, ...framesAfterSummary];
     const sendNext = (): void => {
       if (waitingFrames.length === 0 || feed.readyState !== WebSocket.OPEN) return;
       feed.send(JSON.stringify(waitingFrames.shift()));

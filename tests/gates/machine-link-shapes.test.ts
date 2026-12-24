@@ -6,14 +6,23 @@ import { z } from 'zod';
 import { AgentModelCatalog } from '../../shared/contracts/agent-models.ts';
 import { NODE_MESSAGE_TYPES, TYPES_SENT_TO_NODE } from '../../public/state/session-servers-core.ts';
 import { ClientMessage, ServerMessage } from '../../shared/contracts/control-messages.ts';
-import { DataClientMessage, InputAckFrame, OutputBeatFrame, PtySizeFrame } from '../../shared/contracts/data-messages.ts';
+import { DATA_ATTACH_HISTORY_PARAM, DATA_ATTACH_OUTPUT_PARAM, DATA_ATTACH_PAUSED_OUTPUT, DataClientMessage, InputAckFrame, OutputBeatFrame, PtySizeFrame } from '../../shared/contracts/data-messages.ts';
 import { LinkPreview } from '../../shared/contracts/link-preview.ts';
-import { ChildVerbRequest, LINKED_HOME_HEADER, MACHINE_CHILDREN_ROUTE, MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_SESSIONS_ROUTE, MachineChildFrame, MachineChildReply, MachineFeedFrame, MachineInfo, MachineSpawnRequest, RemoteRefusal, SessionReplyOutcome, SessionReplyRequest } from '../../shared/contracts/machines.ts';
-import { TransferReply, TransferRequest } from '../../shared/contracts/transfer-messages.ts';
+import { ChildVerbRequest, CONTROL_ROUTE, CONTROL_TOKEN_ROUTE, LINK_PREVIEW_ROUTE, LINKED_HOME_HEADER, MACHINE_CHILDREN_ROUTE, MACHINE_FEED_ROUTE, MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_SESSIONS_ROUTE, MachineChildFrame, MachineChildReply, MachineFeedFrame, MachineInfo, MachineSpawnRequest, PAGE_TOKEN_HEADER, PAGE_TOKEN_QUERY_NAME, REMOTE_REFUSAL_HEADER, RemoteRefusal, SESSION_REPLY_PATH_SUFFIX, SessionReplyOutcome, SessionReplyRequest, TERMINAL_ROUTE_PREFIX } from '../../shared/contracts/machines.ts';
+import { TRANSFER_PATH, TransferReply, TransferRequest } from '../../shared/contracts/transfer-messages.ts';
+import { FRAME_OPEN_ROUTE, FRAME_ROUTE, WHITEBOARD_ASSET_ROUTE } from '../../shared/contracts/whiteboard.ts';
+import { COOKIE_NAME } from '../../server/core/cookie.ts';
+import { PAIR_PATH_PREFIX } from '../../server/core/request-trust.ts';
 import { readTracked } from '../helpers/tracked-files.ts';
 
 const SHAPES_FILE = 'tests/gates/machine-link-shapes.json';
 const NOT_CROSSING = 'none';
+const SETUP_SKILL_FILE = 'session/remote-setup/SKILL.md';
+const LINK_ADDRESSES = [
+  MACHINE_FEED_ROUTE, REMOTE_REFUSAL_HEADER, TRANSFER_PATH, CONTROL_ROUTE, CONTROL_TOKEN_ROUTE, LINK_PREVIEW_ROUTE, TERMINAL_ROUTE_PREFIX, PAGE_TOKEN_QUERY_NAME, PAGE_TOKEN_HEADER,
+  DATA_ATTACH_HISTORY_PARAM, DATA_ATTACH_OUTPUT_PARAM, DATA_ATTACH_PAUSED_OUTPUT, FRAME_ROUTE, FRAME_OPEN_ROUTE, WHITEBOARD_ASSET_ROUTE,
+  PAIR_PATH_PREFIX, COOKIE_NAME, SESSION_REPLY_PATH_SUFFIX,
+] as const;
 
 type DigestByShape = Readonly<Record<string, string>>;
 
@@ -54,6 +63,7 @@ function currentDigestByShape(): DigestByShape {
     ['child reply', digestOf(MachineChildReply)],
     ['child spawn', digestOf(MachineSpawnRequest)],
     ...Object.entries(ChildVerbRequest).map(([verb, request]): [string, string] => [`child ${verb}`, digestOf(request)]),
+    ['link addresses', digestOf(z.literal(LINK_ADDRESSES))],
     ['link feed-frame', digestOf(MachineFeedFrame)],
     ['link info', digestOf(MachineInfo)],
     ['link refusal', digestOf(RemoteRefusal)],
@@ -98,6 +108,12 @@ test('a changed shape that crosses to or from a linked machine raises the link p
   const recorded: RecordedShapes = JSON.parse(readTracked(SHAPES_FILE));
   const problems = shapeProblems(recorded, currentDigestByShape(), MACHINE_LINK_PROTOCOL_VERSION);
   assert.ok(problems.length === 0, problems.join('\n'));
+});
+
+test('the link protocol check the setup skill runs on a release yields the running number', () => {
+  const [, contractPath, declarationText] = readTracked(SETUP_SKILL_FILE).match(/\/v<version>\/(\S+) \| grep '([^']+)'/) ?? assert.fail(`${SETUP_SKILL_FILE} checks no release source`);
+  const printedLines = readTracked(contractPath).split('\n').filter((line) => line.includes(declarationText));
+  assert.deepEqual(printedLines.map((line) => line.match(/= (\d+);$/)?.[1]), [String(MACHINE_LINK_PROTOCOL_VERSION)], `${SETUP_SKILL_FILE} greps '${declarationText}' in ${contractPath} at a release tag, and a shipped skill cannot follow a change to either`);
 });
 
 test('machine-link-shapes gate fails on a planted change, addition and removal until one of the two decisions is recorded', () => {

@@ -1,3 +1,4 @@
+import { PAGE_TOKEN_HEADER } from '../../shared/contracts/machines.ts';
 import { FRAME_ROUTE } from '../../shared/contracts/whiteboard.ts';
 import { frameKeyOf, isFrameKeyRight } from './frame-capability-core.ts';
 import { offsetAfterPagePrelude } from './shown-files-core.ts';
@@ -13,7 +14,7 @@ export const PREVIEW_SHARED_WORKER_SHIM: Buffer = Buffer.from("<script>try{Objec
 const OPAQUE_ORIGIN = 'null';
 export const UPSTREAM_HEADERS_DROPPED: readonly string[] = ['access-control-allow-origin', 'access-control-allow-credentials', 'content-security-policy', 'content-security-policy-report-only', 'x-frame-options', 'set-cookie', 'clear-site-data', 'strict-transport-security'];
 export const PREVIEW_PREFIX_HEADER = 'x-forwarded-prefix';
-export const OPERATOR_HEADERS_DROPPED: readonly string[] = ['cookie', 'authorization', 'x-glimmervoid-page-token'];
+export const OPERATOR_HEADERS_DROPPED: readonly string[] = ['cookie', 'authorization', PAGE_TOKEN_HEADER];
 
 function previewScopeOf({ sessionId, port }: PreviewTarget): string[] {
   return [PREVIEW_SCOPE_NAME, sessionId, String(port)];

@@ -24,7 +24,10 @@ const INFO = { protocol: MACHINE_LINK_PROTOCOL_VERSION, name: 'node', build: '1.
 const waiting = (id: string, sequence: number): SessionSummary => ({ ...FAKE_ROW, id, name: id, state: 'WAITING', needsOperator: true, alert: { category: 'waiting', sequence, agentNote: null } });
 const running = (id: string): SessionSummary => ({ ...FAKE_ROW, id, name: id, state: 'RUNNING', needsOperator: false });
 const rowsFrame = (...changed: SessionSummary[]): MachineLinkEvent => ({ type: 'frame-received', frame: { type: 'rows', changed, removedIds: [] } });
-const summaryFrame = (...sessions: SessionSummary[]): MachineLinkEvent => ({ type: 'frame-received', frame: { type: 'summary', info: INFO, sessions, isPartial: false, latestAlertSequence: 0 } });
+const FIRST_RUN_ID = '11111111-1111-4111-8111-111111111111';
+const SECOND_RUN_ID = '22222222-2222-4222-8222-222222222222';
+const summaryOfRun = (alertRunId: string, ...sessions: SessionSummary[]): MachineLinkEvent => ({ type: 'frame-received', frame: { type: 'summary', info: INFO, sessions, isPartial: false, latestAlertSequence: Math.max(0, ...sessions.map(({ alert }) => alert?.sequence ?? 0)), alertRunId } });
+const summaryFrame = (...sessions: SessionSummary[]): MachineLinkEvent => summaryOfRun(FIRST_RUN_ID, ...sessions);
 
 function startHome(testContext: TestContext, filePath: string, nowMs?: () => number) {
   const phoneAlerts = createPhoneAlerts({ filePath, targets: () => [] });
@@ -103,17 +106,39 @@ test('background agents hold the phone through a short link drop and not a lasti
   const { alerted, alerts, openLink } = startHome(testContext, newAlertsPath(), () => nowMs);
   const send = openLink('node');
   const busyRow: SessionSummary = { ...running('lead'), hasActiveAgents: true };
-  send({ type: 'frame-received', frame: { type: 'summary', info: INFO, sessions: [busyRow], isPartial: true, latestAlertSequence: 7 } });
+  send({ type: 'frame-received', frame: { type: 'summary', info: INFO, sessions: [busyRow], isPartial: true, latestAlertSequence: 7, alertRunId: FIRST_RUN_ID } });
   send({ type: 'feed-closed', problem: 'dropped', reasonCode: null });
   assert.ok(alerts.hasActiveAgents('remote:node:lead'), 'a short drop keeps the hold');
   nowMs = 60_000;
   assert.ok(!alerts.hasActiveAgents('remote:node:lead'), 'a lasting drop releases it');
-  send({ type: 'frame-received', frame: { type: 'summary', info: INFO, sessions: [busyRow], isPartial: true, latestAlertSequence: 7 } });
+  send({ type: 'frame-received', frame: { type: 'summary', info: INFO, sessions: [busyRow], isPartial: true, latestAlertSequence: 7, alertRunId: FIRST_RUN_ID } });
   assert.ok(alerts.hasActiveAgents('remote:node:lead'));
   send({ type: 'feed-closed', problem: 'refused', reasonCode: 'pairing-lost' });
   assert.ok(!alerts.hasActiveAgents('remote:node:lead'), 'a refused link holds nothing');
-  send({ type: 'frame-received', frame: { type: 'summary', info: INFO, sessions: [busyRow], isPartial: true, latestAlertSequence: 7 } });
+  send({ type: 'frame-received', frame: { type: 'summary', info: INFO, sessions: [busyRow], isPartial: true, latestAlertSequence: 7, alertRunId: FIRST_RUN_ID } });
   send(rowsFrame(waiting('hidden', 7), waiting('lead', 8)));
   await waitFor(() => alerted.length > 0, 'the new decision alerted', RELAY_DEADLINE_MS);
   assert.deepEqual(alerted, ['remote:node:lead']);
+});
+
+test('a session that starts waiting while the link is down alerts once when the same server run returns, and a first link or a restarted machine stays quiet', async (testContext) => {
+  const { alerted, openLink } = startHome(testContext, newAlertsPath());
+  const send = openLink('node');
+  const dropLink = (): void => send({ type: 'feed-closed', problem: 'dropped', reasonCode: null });
+  send(summaryOfRun(FIRST_RUN_ID, waiting('from-before-the-link', 1), running('early'), running('late')));
+  send(rowsFrame(waiting('early', 2)));
+  await waitFor(() => alerted.length === 1, 'the decision before the drop alerted', RELAY_DEADLINE_MS);
+
+  const rowsAfterDrop = [waiting('from-before-the-link', 1), waiting('early', 2), waiting('late', 3)];
+  dropLink();
+  send(summaryOfRun(FIRST_RUN_ID, ...rowsAfterDrop));
+  await waitFor(() => alerted.length === 2, 'the decision made during the drop alerted', RELAY_DEADLINE_MS);
+  dropLink();
+  send(summaryOfRun(FIRST_RUN_ID, ...rowsAfterDrop));
+
+  dropLink();
+  send(summaryOfRun(SECOND_RUN_ID, waiting('early', 1), waiting('late', 9)));
+  send(rowsFrame(waiting('early', 10)));
+  await waitFor(() => alerted.length > 2, 'the restarted machine alerts for a new decision', RELAY_DEADLINE_MS);
+  assert.deepEqual(alerted, ['remote:node:early', 'remote:node:late', 'remote:node:early']);
 });

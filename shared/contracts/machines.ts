@@ -6,16 +6,23 @@ import { ATTENTION_NOTE_MAX_CHARS, ChildStopReason, HeldAskId, SessionState, Uns
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 6;
+export const MACHINE_LINK_PROTOCOL_VERSION = 7;
 export const MACHINE_INFO_ROUTE = '/machine-link/info';
 export const MACHINE_FEED_ROUTE = '/machine-link/feed';
 export const MACHINE_CHILDREN_ROUTE = '/machine-link/children';
 export const MACHINE_SESSIONS_ROUTE = '/machine-link/sessions';
+export const SESSION_REPLY_PATH_SUFFIX = '/reply';
 export const LINKED_FRAME_KEY_SOURCE = '[0-9a-f]{64}';
 export const LINKED_FRAME_SCOPE_SEGMENTS = 3;
 export const LINKED_HOME_HEADER = 'x-glimmervoid-linked-home';
 export const LINKED_MACHINES_ROUTE = '/linked-machines';
 export const REMOTE_REFUSAL_HEADER = 'x-glimmervoid-refusal';
+export const CONTROL_ROUTE = '/control';
+export const CONTROL_TOKEN_ROUTE = '/control-token';
+export const LINK_PREVIEW_ROUTE = '/link-preview';
+export const TERMINAL_ROUTE_PREFIX = '/terminals/';
+export const PAGE_TOKEN_QUERY_NAME = 'token';
+export const PAGE_TOKEN_HEADER = 'x-glimmervoid-page-token';
 export const MACHINE_FRAME_MAX_BYTES = 1024 * 1024;
 export const MACHINE_FRAME_MAX_FRAGMENTS = 16;
 export const LINKED_MACHINES_MAX = 8;
@@ -120,7 +127,7 @@ export const HomeRepository = z.object({ path: z.string(), repositoryKey: Github
 export type HomeRepository = z.infer<typeof HomeRepository>;
 
 export const MachineFeedFrame = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('summary'), info: MachineInfo, sessions: z.array(SessionSummary).max(MACHINE_ROW_LIMITS.sessions), isPartial: z.boolean(), latestAlertSequence: z.number().int().nonnegative() }),
+  z.object({ type: z.literal('summary'), info: MachineInfo, sessions: z.array(SessionSummary).max(MACHINE_ROW_LIMITS.sessions), isPartial: z.boolean(), latestAlertSequence: z.number().int().nonnegative(), alertRunId: z.uuid() }),
   z.object({ type: z.literal('rows'), info: MachineInfo.optional(), changed: z.array(SessionSummary).max(MACHINE_ROW_LIMITS.sessions), removedIds: z.array(LinkedSessionId).max(MACHINE_ROW_LIMITS.sessions) }),
 ]);
 export type MachineFeedFrame = z.infer<typeof MachineFeedFrame>;

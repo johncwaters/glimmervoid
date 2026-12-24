@@ -1,6 +1,7 @@
 import './helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { LinkedPr } from '../shared/contracts/my-prs.ts';
 import { AgentBoardRow, SessionSnapshot } from '../shared/contracts/session.ts';
 import { Session } from '../session/sessions.ts';
 test('SessionSnapshot shape matches a real Session.toSnapshot output', () => {
@@ -22,4 +23,11 @@ test('a board row is a strict subset of the snapshot that carries no path', () =
   assert.deepEqual(AgentBoardRow.parse(row), row);
   assert.equal(AgentBoardRow.safeParse({ ...row, path: '/repo' }).success, false);
   assert.equal(AgentBoardRow.safeParse({ ...row, state: 'NOT-A-STATE' }).success, false);
+});
+
+test('a pull request link is an http or https address', () => {
+  const link = { repo: 'acme/app', number: 7, source: 'hook', linkedAt: 1 };
+  const isAccepted = (url: string): boolean => LinkedPr.safeParse({ ...link, url }).success;
+  assert.deepEqual(['https://github.com/acme/app/pull/7', 'http://github.test/acme/app/pull/7'].map(isAccepted), [true, true]);
+  assert.deepEqual(['javascript:alert(1)', 'data:text/html,hi', 'file:///etc/passwd', 'vscode://file/etc'].map(isAccepted), [false, false, false, false]);
 });

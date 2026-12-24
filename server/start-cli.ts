@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { CONTROL_TOKEN_ROUTE, PAGE_TOKEN_HEADER } from '../shared/contracts/machines.ts';
 import { errorMessage } from '../shared/text.ts';
 import { LAUNCH_PROBE_TIMEOUT_MS } from './core/open-launch-core.ts';
 import { ensureServerRunning, resolveConfiguredLocalPort } from './open-cli.ts';
@@ -24,14 +25,14 @@ function resolveCliProject(rawProject: string | undefined): string {
 
 async function readControlToken(dashboardUrl: string): Promise<{ ok: true; token: string } | { ok: false; error: string }> {
   try {
-    const response = await fetch(`${dashboardUrl}/control-token`, { signal: AbortSignal.timeout(LAUNCH_PROBE_TIMEOUT_MS) });
+    const response = await fetch(`${dashboardUrl}${CONTROL_TOKEN_ROUTE}`, { signal: AbortSignal.timeout(LAUNCH_PROBE_TIMEOUT_MS) });
     const body = await response.json().catch(() => null) as { token?: unknown; error?: unknown } | null;
     if (response.ok && typeof body?.token === 'string' && body.token.length > 0) {
       return { ok: true, token: body.token };
     }
     const reason = typeof body?.error === 'string' && body.error.length > 0
       ? body.error
-      : `Glimmervoid refused /control-token (HTTP ${response.status})`;
+      : `Glimmervoid refused ${CONTROL_TOKEN_ROUTE} (HTTP ${response.status})`;
     return { ok: false, error: reason };
   } catch (error: unknown) {
     return { ok: false, error: `Could not reach Glimmervoid at ${dashboardUrl}: ${errorMessage(error)}` };
@@ -48,7 +49,7 @@ async function postStartSession(dashboardUrl: string, token: string, options: St
   try {
     const response = await fetch(`${dashboardUrl}/start-session`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-glimmervoid-page-token': token },
+      headers: { 'content-type': 'application/json', [PAGE_TOKEN_HEADER]: token },
       body: JSON.stringify(payload),
     });
     const body = await response.json().catch(() => null) as { ok?: unknown; sessionId?: unknown; error?: unknown } | null;

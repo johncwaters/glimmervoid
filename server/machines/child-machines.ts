@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 
-import { MACHINE_SESSIONS_ROUTE, MachineChildReply, SessionReplyOutcome } from '../../shared/contracts/machines.ts';
+import { MACHINE_SESSIONS_ROUTE, MachineChildReply, SESSION_REPLY_PATH_SUFFIX, SessionReplyOutcome } from '../../shared/contracts/machines.ts';
 import type { MachineView, SessionReplyRequest } from '../../shared/contracts/machines.ts';
 import { askMachine } from './machine-client.ts';
 import type { MachineAnswer } from './machine-client.ts';
@@ -29,7 +29,7 @@ function createChildMachines(registry: MachineRegistry): ChildMachines {
     views: () => registry.list(),
     ensureUp: registry.ensureUp,
     ask: (...request) => askFor(MachineChildReply, ...request),
-    replyToSession: (machineId, sessionId, reply, timeoutMs) => askFor(SessionReplyOutcome, machineId, `${MACHINE_SESSIONS_ROUTE}/${encodeURIComponent(sessionId)}/reply`, reply, timeoutMs),
+    replyToSession: (machineId, sessionId, reply, timeoutMs) => askFor(SessionReplyOutcome, machineId, `${MACHINE_SESSIONS_ROUTE}/${encodeURIComponent(sessionId)}${SESSION_REPLY_PATH_SUFFIX}`, reply, timeoutMs),
   };
 }
 

@@ -1,5 +1,5 @@
 {
-  "protocol": 6,
+  "protocol": 7,
   "digestByShape": {
     "to-machine list-start-picks": "c96c54a80936f30a",
     "to-machine restart": "82c48c2afe2292bf",
@@ -116,7 +116,8 @@
     "child send": "2947130ff87eaaac",
     "child answer": "98d2f6cd273eec7b",
     "child close": "3ac918068c07ce2c",
-    "link feed-frame": "3814f1b2158ade4e",
+    "link addresses": "cae07d859463b6d3",
+    "link feed-frame": "1f5345c09c5be8a6",
     "link info": "20d1a4c0e94b153c",
     "link refusal": "9faef84f18da31b6",
     "link-preview from-machine": "2b4d56a5c6ac179f",

@@ -6,6 +6,7 @@ import type { MachineReasonCode } from '../../shared/contracts/machines.ts';
 import { COOKIE_NAME, readDeviceCookie } from '../core/cookie.ts';
 import { LAUNCH_PROBE_TIMEOUT_MS } from '../core/open-launch-core.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
+import { PAIR_PATH_PREFIX } from '../core/request-trust.ts';
 import { cappedResponseText } from '../http-body.ts';
 import { missingLinkRefusal, versionRefusalOf } from './core/machine-link-core.ts';
 import type { MachineRefusal } from './core/machine-link-core.ts';
@@ -62,7 +63,7 @@ function deviceCookieFrom(response: Response): string | null {
 }
 
 async function redeemPairing(machineUrl: string, pairingToken: string): Promise<RedeemOutcome> {
-  const page = await requestPage(machineUrl, `/pair/${encodeURIComponent(pairingToken)}`, {});
+  const page = await requestPage(machineUrl, `${PAIR_PATH_PREFIX}${encodeURIComponent(pairingToken)}`, {});
   if (!page.ok) return page;
   const { response } = page;
   if (response.status === 403) return { ok: false, problem: forbiddenRefusal(response).problem };

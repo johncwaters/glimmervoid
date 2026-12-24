@@ -97,10 +97,11 @@ function createMachineDecisions({ acknowledge, savedSessionIds }: MachineDecisio
 function createKnownMachine(options: MachineDecisionsOptions, nowMs: () => number) {
   const agentsHold = createAgentsHold(nowMs);
   const decisions = createMachineDecisions(options);
-  let isConnected = false;
+  let heardAlertRunId: string | null = null;
 
-  function noteSummary({ sessions, isPartial, latestAlertSequence }: Extract<MachineFeedFrame, { type: 'summary' }>, isFirstFrame: boolean): void {
-    if (isFirstFrame) decisions.startSilentlyFrom(Math.max(latestAlertSequence, latestSequenceOf(sessions)));
+  function noteSummary({ sessions, isPartial, latestAlertSequence, alertRunId }: Extract<MachineFeedFrame, { type: 'summary' }>): void {
+    if (alertRunId !== heardAlertRunId) decisions.startSilentlyFrom(Math.max(latestAlertSequence, latestSequenceOf(sessions)));
+    heardAlertRunId = alertRunId;
     const listedIds = new Set(sessions.map(({ id }) => id));
     decisions.noteRows(sessions);
     decisions.clearUnlisted(listedIds, isPartial);
@@ -112,17 +113,12 @@ function createKnownMachine(options: MachineDecisionsOptions, nowMs: () => numbe
     hasActiveAgents: agentsHold.isHeld,
     takeWaiting: decisions.takeWaiting,
     clearEveryAlert: (): void => decisions.clearUnlisted(new Set(), false),
-    noteNotConnected: (view: MachineView): void => {
-      isConnected = false;
-      agentsHold.noteNotConnected(view);
-    },
+    noteNotConnected: agentsHold.noteNotConnected,
     noteConnected: (frame: MachineFeedFrame | null): void => {
-      const isFirstFrame = !isConnected;
-      isConnected = true;
       agentsHold.noteConnected();
       if (frame === null) return;
       if (frame.type === 'summary') {
-        noteSummary(frame, isFirstFrame);
+        noteSummary(frame);
         return;
       }
       decisions.noteRows(frame.changed);

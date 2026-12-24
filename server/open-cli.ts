@@ -3,6 +3,7 @@ import os from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { clock } from '../shared/clock.ts';
+import { CONTROL_TOKEN_ROUTE } from '../shared/contracts/machines.ts';
 import { spawn } from './child-process-safe.ts';
 import { DEFAULT_CONFIG } from './config-store.ts';
 import { decideConfigPath, glimmervoidHomeDir } from './core/config-path-core.ts';
@@ -54,7 +55,7 @@ function probeFailureCode(error: unknown): string | null {
 }
 
 async function probeDashboard(dashboardUrl: string): Promise<ProbeOutcome> {
-  const reply = await fetch(`${dashboardUrl}/control-token`, { signal: AbortSignal.timeout(LAUNCH_PROBE_TIMEOUT_MS) })
+  const reply = await fetch(`${dashboardUrl}${CONTROL_TOKEN_ROUTE}`, { signal: AbortSignal.timeout(LAUNCH_PROBE_TIMEOUT_MS) })
     .then(async (response): Promise<ProbeReply> => ({ kind: 'answered', status: response.status, body: await response.json().catch(() => null) }))
     .catch((error: unknown): ProbeReply => ({ kind: 'failed', failureCode: probeFailureCode(error) }));
   return classifyProbe(reply);

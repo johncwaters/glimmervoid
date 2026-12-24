@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import os from 'node:os';
 import type { Duplex } from 'node:stream';
@@ -62,7 +63,7 @@ function sendAndWait(feed: WebSocket, frame: MachineChildFrame): Promise<void> {
 function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted, childNews }: FeedBroadcastOptions) {
   const deviceIdByFeed = new Map<WebSocket, string>();
   const feedsWithReplayedNews = new WeakSet<WebSocket>();
-  const feedFrames = createFeedFrames();
+  const feedFrames = createFeedFrames(randomUUID());
   let sentMachineFacts = '';
   let isFlushScheduled = false;
 

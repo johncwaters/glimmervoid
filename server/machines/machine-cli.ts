@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 
-import { LINKED_MACHINES_ROUTE, MachineListReply, MachineReply } from '../../shared/contracts/machines.ts';
+import { LINKED_MACHINES_ROUTE, MachineListReply, MachineReply, PAGE_TOKEN_HEADER } from '../../shared/contracts/machines.ts';
 import type { ListedMachine } from '../../shared/contracts/machines.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { errorMessage } from '../../shared/text.ts';
@@ -24,7 +24,7 @@ async function connectToServer(): Promise<Reply<Asker>> {
   const { dashboardUrl } = ensured;
   const tokenReply = await readControlToken(dashboardUrl);
   if (!tokenReply.ok) return { ok: false, error: tokenReply.error };
-  const headers = { 'content-type': 'application/json', 'x-glimmervoid-page-token': tokenReply.token };
+  const headers = { 'content-type': 'application/json', [PAGE_TOKEN_HEADER]: tokenReply.token };
   const ask: Asker = async (path, body, replySchema) => {
     try {
       const response = await fetch(`${dashboardUrl}${LINKED_MACHINES_ROUTE}${path}`, body === null ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) });

@@ -1,3 +1,4 @@
+import { CONTROL_TOKEN_ROUTE, PAGE_TOKEN_QUERY_NAME } from '#shared/contracts/machines.ts';
 import { HANDSHAKE_DEADLINE_MS } from './connection-supervisor-core.ts';
 import { HOME_SERVER, serverUrl } from './server-url.ts';
 import type { ServerKey } from './server-url.ts';
@@ -11,7 +12,7 @@ export function pageToken(server: ServerKey = HOME_SERVER): string {
 
 async function fetchPageToken(server: ServerKey): Promise<string> {
   try {
-    const response = await fetch(serverUrl('control-token', server), { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(HANDSHAKE_DEADLINE_MS) });
+    const response = await fetch(serverUrl(CONTROL_TOKEN_ROUTE, server), { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(HANDSHAKE_DEADLINE_MS) });
     const body = (response.ok ? await response.json() : null) as { token?: unknown } | null;
     return typeof body?.token === 'string' ? body.token : '';
   } catch {
@@ -47,5 +48,5 @@ export function withPageToken(pathAndSearch: string, server: ServerKey = HOME_SE
   const token = pageToken(server);
   if (!token) return pathAndSearch;
   const separator = pathAndSearch.includes('?') ? '&' : '?';
-  return `${pathAndSearch}${separator}token=${encodeURIComponent(token)}`;
+  return `${pathAndSearch}${separator}${PAGE_TOKEN_QUERY_NAME}=${encodeURIComponent(token)}`;
 }

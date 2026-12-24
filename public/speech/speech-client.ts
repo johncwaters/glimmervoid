@@ -1,3 +1,4 @@
+import { PAGE_TOKEN_HEADER } from '#shared/contracts/machines.ts';
 import { SPEECH_INSTALL_ROUTE, SPEECH_LANGUAGE_HEADER, SPEECH_STATUS_ROUTE, SPEECH_TRANSCRIBE_ROUTE, SpeechEngineStatus, SpeechTranscribeReply } from '#shared/contracts/speech.ts';
 import { serverUrl } from '../server-url.ts';
 import { loadPageToken } from '../ws-token.ts';
@@ -9,7 +10,7 @@ async function postToSpeech(route: string, body?: Blob, headers: Record<string, 
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { 'x-glimmervoid-page-token': token, ...headers },
+      headers: { [PAGE_TOKEN_HEADER]: token, ...headers },
       body,
     });
     return response.ok ? await response.json() : null;

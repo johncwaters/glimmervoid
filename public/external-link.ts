@@ -1,4 +1,5 @@
 import { LinkPreview } from '#shared/contracts/link-preview.ts';
+import { LINK_PREVIEW_ROUTE, PAGE_TOKEN_HEADER } from '#shared/contracts/machines.ts';
 import { isExternalHttpUrl, isNewTabActivation, shouldOpenLinksOnHost } from './external-link-core.ts';
 import { serverOfSession } from './control-ws.ts';
 import { getSelectedId } from './review/selection.ts';
@@ -26,7 +27,7 @@ async function askHostToOpen(url: string): Promise<boolean> {
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { 'content-type': 'application/json', 'x-glimmervoid-page-token': token },
+      headers: { 'content-type': 'application/json', [PAGE_TOKEN_HEADER]: token },
       body: JSON.stringify({ url }),
     });
     return response.ok;
@@ -41,11 +42,11 @@ const linkPreviewsByUrl = new Map<string, Promise<LinkPreview>>();
 async function requestLinkPreview(url: string, server: ServerKey): Promise<LinkPreview> {
   try {
     const token = await loadPageToken(server);
-    const response = await fetch(serverUrl('link-preview', server), {
+    const response = await fetch(serverUrl(LINK_PREVIEW_ROUTE, server), {
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { 'content-type': 'application/json', 'x-glimmervoid-page-token': token },
+      headers: { 'content-type': 'application/json', [PAGE_TOKEN_HEADER]: token },
       body: JSON.stringify({ url }),
     });
     if (!response.ok) return {};

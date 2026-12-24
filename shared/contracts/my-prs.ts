@@ -42,7 +42,7 @@ export type MyPrsState = z.infer<typeof MyPrsState>;
 export const SESSION_PR_LINKS_MAX = 20;
 
 export const LinkedPr = z.strictObject({
-  repo: repositoryName, number: z.number().int().positive(), url: z.url(), source: z.enum(['hook', 'sha', 'manual']), linkedAt: z.number().finite(),
+  repo: repositoryName, number: z.number().int().positive(), url: z.url({ protocol: /^https?$/ }), source: z.enum(['hook', 'sha', 'manual']), linkedAt: z.number().finite(),
 });
 export type LinkedPr = z.infer<typeof LinkedPr>;
 

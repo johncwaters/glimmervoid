@@ -8,6 +8,7 @@ import { sessionIdNamedBy } from './state/session-servers-core.ts';
 import { advanceSeq } from './state/seq.ts';
 import { clearPageToken, loadPageToken, pageToken, withPageToken } from './ws-token.ts';
 import { ServerMessage } from '#shared/contracts/control-messages.ts';
+import { CONTROL_ROUTE } from '#shared/contracts/machines.ts';
 import { NOT_CONNECTED_TEXT, REQUEST_TIMED_OUT_TEXT, UNREADABLE_SERVER_MESSAGE_TEXT } from './updates-view-core.ts';
 import { createClientLogReporter, createHoldingSender, createNoticeTelemetryReporter, describeSchemaIssues, frameTypeOf } from './client-error-core.ts';
 import type { NoticeShownReport } from './client-error-core.ts';
@@ -268,7 +269,7 @@ export function createControlClient(options: ControlClientOptions): ControlClien
     }
 
     const since = lastSeq > 0 ? `?since=${lastSeq}` : '';
-    const url = serverSocketUrl(withPageToken(`control${since}`, server), server);
+    const url = serverSocketUrl(withPageToken(`${CONTROL_ROUTE}${since}`, server), server);
     const ws = new WebSocket(url);
     const startedAtMs = performance.now();
     handshakeRace.start(ws);

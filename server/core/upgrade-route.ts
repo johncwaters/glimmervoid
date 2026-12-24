@@ -1,8 +1,7 @@
-import { MACHINE_FEED_ROUTE } from '../../shared/contracts/machines.ts';
+import { CONTROL_ROUTE, MACHINE_FEED_ROUTE, PAGE_TOKEN_QUERY_NAME, TERMINAL_ROUTE_PREFIX } from '../../shared/contracts/machines.ts';
 import { TRANSFER_PATH } from '../../shared/contracts/transfer-messages.ts';
 import { isLoopbackHost } from './remote-config.ts';
 
-const DATA_PATH_PREFIX = '/terminals/';
 const IPV4_MAPPED_PREFIX = '::ffff:';
 
 interface TerminalViewerFacts {
@@ -27,16 +26,16 @@ function refusedUpgradeStatus({ route, trust, isAllowed, isRetiredHub }: { route
 
 function classifyUpgradePath(rawUrl: unknown): UpgradeRoute {
   const pathname = upgradePathname(rawUrl);
-  if (pathname === '/control') return 'control';
+  if (pathname === CONTROL_ROUTE) return 'control';
   if (pathname === TRANSFER_PATH) return 'transfer';
   if (pathname === MACHINE_FEED_ROUTE) return 'machine-feed';
-  if (pathname.startsWith(DATA_PATH_PREFIX)) return 'data';
+  if (pathname.startsWith(TERMINAL_ROUTE_PREFIX)) return 'data';
   return 'unknown';
 }
 
 function dataSessionIdFromUrl(rawUrl: unknown): string | null {
   const pathname = upgradePathname(rawUrl);
-  if (!pathname.startsWith(DATA_PATH_PREFIX)) return null;
+  if (!pathname.startsWith(TERMINAL_ROUTE_PREFIX)) return null;
   const encodedId = pathname.slice(pathname.lastIndexOf('/') + 1);
   if (!encodedId) return null;
   try {
@@ -54,7 +53,7 @@ function upgradeTokenFromUrl(rawUrl: unknown): string | null {
   for (const pair of query.split('&')) {
     const eq = pair.indexOf('=');
     if (eq === -1) continue;
-    if (pair.slice(0, eq) !== 'token') continue;
+    if (pair.slice(0, eq) !== PAGE_TOKEN_QUERY_NAME) continue;
     try {
       return decodeURIComponent(pair.slice(eq + 1));
     } catch {

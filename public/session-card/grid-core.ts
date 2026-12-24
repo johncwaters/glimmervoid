@@ -9,6 +9,7 @@ import {
   VIEWER_MIN_COLS,
   VIEWER_MIN_ROWS,
 } from '#shared/contracts/data-messages.ts';
+import { TERMINAL_ROUTE_PREFIX } from '#shared/contracts/machines.ts';
 
 export interface TerminalGrid {
   cols: number;
@@ -122,7 +123,7 @@ export function dataAttachPath(sessionId: string, isDeepHistory: boolean, isOutp
   const query = new URLSearchParams();
   if (isDeepHistory) query.set(DATA_ATTACH_HISTORY_PARAM, 'deep');
   if (isOutputPaused) query.set(DATA_ATTACH_OUTPUT_PARAM, DATA_ATTACH_PAUSED_OUTPUT);
-  const sessionPath = `terminals/${encodeURIComponent(sessionId)}`;
+  const sessionPath = `${TERMINAL_ROUTE_PREFIX}${encodeURIComponent(sessionId)}`;
   const queryText = query.toString();
   return queryText ? `${sessionPath}?${queryText}` : sessionPath;
 }
