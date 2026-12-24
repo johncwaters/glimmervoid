@@ -1,6 +1,6 @@
 {
   "name": "glimmervoid",
-  "version": "0.75.0",
+  "version": "0.75.1",
   "description": "Your coding agents show what they mean, right beside the terminal.",
   "main": "dist/server/index.js",
   "type": "module",
