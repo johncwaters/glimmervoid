@@ -177,7 +177,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     localPort: port,
     remoteConfig: config.remote,
     env: process.env,
-    onPairingsChanged: () => { broadcastSettings?.(); machines.closeUntrusted(); webSockets.closeUntrustedSockets(remoteAuth.isDeviceTrusted); remoteAuth.closeUntrustedRequests(); },
+    onPairingsChanged: () => { broadcastSettings?.(); machines.closeUntrusted(); webSockets.closeUntrustedSockets(remoteAuth.isDeviceTrusted); remoteAuth.closeUntrustedRequests(); previewUpgrades.closeRefused(); },
   });
   const {
     remote,
@@ -321,7 +321,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     agentAccounts.stop();
   });
 
-  const previewUpgrades = createPreviewUpgrades({ secret: frameSecret, isPreviewShown: (sessionId, port) => sessionDisplays.isPortShown(sessionId, port), glimmervoidPortsFor: (request) => listenerPortsFor(request.socket), machineFrames: machines.frames, logger: console });
+  const previewUpgrades = createPreviewUpgrades({ secret: frameSecret, isPreviewShown: (sessionId, port) => sessionDisplays.isPortShown(sessionId, port), glimmervoidPortsFor: (request) => listenerPortsFor(request.socket), viewerAuth: { remoteListenerPort, devices: remoteAuth }, machineFrames: machines.frames, logger: console });
   const webSockets = createBackendWebSockets({
     remote,
     remoteAuth,
@@ -374,7 +374,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   };
   const sessionDocs = createSessionDocsWiring({ broadcastControl: broadcastControlFromWebSockets });
   const dashboardOrigin = () => webSockets.dashboardOrigin() ?? `http://localhost:${boundDashboardPort()}`;
-  const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null, findSession: getSessionAny, glimmervoidPorts: () => [boundDashboardPort(), remoteListenerPort(), getHookPort()].filter((portNumber): portNumber is number => typeof portNumber === 'number' && portNumber > 0), ingestFile: (sourcePath, sessionId) => whiteboards.assets.ingestFile(sourcePath, sessionId), memberPathsOf: (assetId) => whiteboards.assets.memberPathsOf(assetId), onShownPortsChanged: previewUpgrades.closeUnshown, logger: console, previewBasePathOf: (sessionId, port) => previewBasePath(frameSecret, { sessionId, port }), probePreview, dashboardOrigin });
+  const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null, findSession: getSessionAny, glimmervoidPorts: () => [boundDashboardPort(), remoteListenerPort(), getHookPort()].filter((portNumber): portNumber is number => typeof portNumber === 'number' && portNumber > 0), ingestFile: (sourcePath, sessionId) => whiteboards.assets.ingestFile(sourcePath, sessionId), memberPathsOf: (assetId) => whiteboards.assets.memberPathsOf(assetId), onShownPortsChanged: previewUpgrades.closeRefused, logger: console, previewBasePathOf: (sessionId, port) => previewBasePath(frameSecret, { sessionId, port }), probePreview, dashboardOrigin });
   const whiteboards = createWhiteboardWiring({
     boardsRoot: glimmervoidStatePath(WHITEBOARDS_FOLDER_NAME),
     displayAssetIds: () => sessionDisplays.assetIds(),

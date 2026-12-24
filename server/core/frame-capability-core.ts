@@ -83,5 +83,5 @@ function verifiedFrameRequest(secret: Buffer, offeredKey: string, innerPath: str
   return viewer === null ? null : { scope, restPath: segments.slice(FRAME_SCOPE_SEGMENTS).join('/'), viewer };
 }
 
-export { LOCAL_VIEWER, frameKeyOf, isFrameKeyRight, isViewerAllowed, keyedFramePath, openFramePath, verifiedFrameRequest };
+export { LOCAL_VIEWER, frameKeyOf, isFrameKeyRight, isViewerAllowed, keyedFramePath, openFramePath, verifiedFrameRequest, viewerFrameKeyOf, viewerOfFrameKey };
 export type { FrameViewer };

@@ -1,5 +1,7 @@
 import type { Express, Request, Response } from 'express';
 import { keyedFramePath, verifiedFrameRequest } from '../../core/frame-capability-core.ts';
+import type { FrameViewer } from '../../core/frame-capability-core.ts';
+import { openedPreviewUrl } from '../../core/preview-proxy-core.ts';
 import { frameListenerOf, isFrameViewerAllowed, openingViewerOf, trackFrameResponse } from '../../frame-viewer-auth.ts';
 import type { FrameViewerAuth } from '../../frame-viewer-auth.ts';
 import { packFileHeaders } from '../../packs/core/pack-core.ts';
@@ -53,18 +55,25 @@ export function mountKeyedFrameRoutes(app: Express, { secret, viewerAuth, serveB
   });
 }
 
+function openedFrameUrl(secret: Buffer, req: Request, viewer: FrameViewer): string | null {
+  const requestUrl = req.url ?? '';
+  const previewUrl = openedPreviewUrl(secret, requestUrl, viewer);
+  if (previewUrl !== null) return previewUrl;
+  const innerPath = requestedFilePath(req.params.innerPath);
+  const keyedPath = innerPath === null ? null : keyedFramePath(secret, innerPath, viewer);
+  const queryStart = requestUrl.indexOf('?');
+  return keyedPath === null || queryStart === -1 ? keyedPath : `${keyedPath}${requestUrl.slice(queryStart)}`;
+}
+
 export function mountFrameOpenRoute(app: Express, secret: Buffer, viewerAuth: FrameViewerAuth): void {
   app.get(`${FRAME_OPEN_ROUTE}/*innerPath`, (req, res) => {
-    const innerPath = requestedFilePath(req.params.innerPath);
     const viewer = openingViewerOf(viewerAuth, req);
-    const keyedPath = innerPath === null || viewer === null ? null : keyedFramePath(secret, innerPath, viewer);
-    if (keyedPath === null) {
+    const openedUrl = viewer === null ? null : openedFrameUrl(secret, req, viewer);
+    if (openedUrl === null) {
       res.status(404).end();
       return;
     }
-    const requestUrl = req.url ?? '';
-    const queryStart = requestUrl.indexOf('?');
     res.setHeader('Cache-Control', 'no-store');
-    res.redirect(302, queryStart === -1 ? keyedPath : `${keyedPath}${requestUrl.slice(queryStart)}`);
+    res.redirect(302, openedUrl);
   });
 }

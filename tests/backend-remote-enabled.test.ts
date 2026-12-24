@@ -1,15 +1,17 @@
 import './helpers/isolate-home.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
+import { gzipSync } from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
-import WebSocket from 'ws';
+import WebSocket, { WebSocketServer } from 'ws';
 
 import { createBackend } from '../server/backend/backend.ts';
 import { createPairingsStore } from '../server/pairings-store.ts';
@@ -25,6 +27,7 @@ import { waitFor } from './helpers/wait-for.ts';
 import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
 
 const SHELL_PROJECT_ID = 'home-shell';
+const PREVIEW_PROJECT_ID = 'home-preview';
 const REVOKE_DEADLINE_MS = 10_000;
 
 interface RemoteOnContext {
@@ -108,7 +111,7 @@ test.before(async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-remote-on-'));
   const cfgPath = path.join(tmpDir, 'config.json');
   fs.writeFileSync(cfgPath, JSON.stringify({
-    projects: [{ id: SHELL_PROJECT_ID, name: 'shell', path: tmpDir, agent: 'shell' }], teams: [], repoRoots: [],
+    projects: [{ id: SHELL_PROJECT_ID, name: 'shell', path: tmpDir, agent: 'shell' }, { id: PREVIEW_PROJECT_ID, name: 'preview', path: tmpDir, agent: 'shell' }], teams: [], repoRoots: [],
     remote: { port: remotePort, publicHost: 'glimmervoid.test', allowedOrigins: ['https://glimmervoid.test', 'https://*.box.test'] },
   }, null, 2), 'utf8');
   const restoreEnvironment = environmentRestorer('GLIMMERVOID_CONFIG', 'HOME');
@@ -409,6 +412,105 @@ async function revokeClosesOnlyItsOwnSockets(testContext: TestContext, { machine
   assert.match(body, /^HTTP\/1\.1 401/, 'the revoked device cannot reconnect');
   return { other, local };
 }
+
+async function startPreviewApp(testContext: TestContext) {
+  const receivedPaths: string[] = [];
+  const app = http.createServer((request, response) => {
+    const requestPath = request.url ?? '';
+    const basePath = /^\/frames\/[0-9a-f]{64}\/previews\/[^/]+\/\d+\//.exec(requestPath)?.[0] ?? '/';
+    receivedPaths.push(requestPath);
+    if (requestPath === `${basePath}slow`) {
+      response.writeHead(200, { 'content-type': 'application/octet-stream' });
+      const drip = setInterval(() => response.write('drip'), 50);
+      response.once('close', () => clearInterval(drip));
+      return;
+    }
+    if (requestPath.split('?')[0] === `${basePath}main.js`) {
+      response.writeHead(200, { 'content-type': 'text/javascript', 'content-encoding': 'gzip' }).end(gzipSync(`import('${basePath}chunk.js')`));
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><script src="${basePath}main.js"></script>`);
+  });
+  const sockets = new WebSocketServer({ server: app });
+  const port = await listenOnLoopback(app);
+  testContext.after(() => {
+    sockets.close();
+    app.closeAllConnections();
+    app.close();
+  });
+  return { port, receivedPaths };
+}
+
+async function showPortPage(backend: Backend, sessionId: string, port: number): Promise<string> {
+  const agentToken = backend.getSession(sessionId)?.agentToken ?? '';
+  const shown = await fetch(`${await agentIngressBase(backend)}/agent/${sessionId}/display`, {
+    method: 'POST',
+    headers: { 'x-glimmervoid-token': agentToken, authorization: `Bearer ${agentToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ command: 'show', title: 'app', root: 'page', elements: { page: { type: 'page', port, alt: 'app' } } }),
+  });
+  const reply = await shown.text();
+  assert.equal(shown.status, 200, reply);
+  return /shown under (\/frames\/[0-9a-f]{64}\/previews\/[^/]+\/\d+\/)/.exec(reply)?.[1] ?? assert.fail(reply);
+}
+
+async function holdPreview(testContext: TestContext, port: number, basePath: string) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}${basePath}socket`, { origin: `http://127.0.0.1:${port}` });
+  testContext.after(() => socket.terminate());
+  await once(socket, 'open');
+  const download = { isEnded: false, byteCount: 0 };
+  const request = http.get({ host: '127.0.0.1', port, path: `${basePath}slow`, agent: false }, (answer) => {
+    answer.on('data', (chunk: Buffer) => { download.byteCount += chunk.length; });
+    answer.once('close', () => { download.isEnded = true; });
+    answer.on('error', () => { download.isEnded = true; });
+  });
+  request.on('error', () => { download.isEnded = true; });
+  testContext.after(() => request.destroy());
+  await waitFor(() => download.byteCount > 0, 'the download began', LINK_DEADLINE_MS);
+  return {
+    isCut: () => download.isEnded && socket.readyState === WebSocket.CLOSED,
+    isOpen: () => !download.isEnded && socket.readyState === WebSocket.OPEN,
+  };
+}
+
+test('a port preview opens for a paired device at an address of that device alone with its page pointing back at that address, and a revoke ends the saved address, the open download and the open socket of that device only', async (testContext) => {
+  const { backend, localPort, remotePort } = ctx();
+  const app = await startPreviewApp(testContext);
+  await startShellSession(testContext, localPort, PREVIEW_PROJECT_ID);
+  const revokedCookie = await pairDevice();
+  const otherCookie = await pairDevice();
+  const shownPaths: string[] = [];
+  const { control } = await holdSockets(testContext, remotePort, PREVIEW_PROJECT_ID, otherCookie);
+  control.on('message', (frame) => shownPaths.push(.../"basePath":"([^"]+)"/.exec(String(frame))?.slice(1) ?? []));
+  const appBasePath = await showPortPage(backend, PREVIEW_PROJECT_ID, app.port);
+  await waitFor(() => shownPaths.length > 0, 'the dashboard of a paired device learned the shown page', LINK_DEADLINE_MS);
+  const openPath = `/frames/open/previews/${PREVIEW_PROJECT_ID}/${app.port}/`;
+  assert.equal(shownPaths[0], openPath, 'every connection receives the address that asks who is opening, never a key');
+  const statusOf = async (port: number, framePath: string) => (await fetch(`http://127.0.0.1:${port}${framePath}`)).status;
+
+  assert.equal((await fetch(`http://127.0.0.1:${remotePort}${openPath}`, { redirect: 'manual' })).status, 401);
+  const revokedBasePath = await openedFramePath(remotePort, openPath, revokedCookie);
+  const otherBasePath = await openedFramePath(remotePort, openPath, otherCookie);
+  assert.equal(await openedFramePath(localPort, openPath, null), appBasePath, 'this machine opens the address the app serves');
+  assert.equal(new Set([revokedBasePath, otherBasePath, appBasePath]).size, 3, 'each paired device gets an address of its own, and neither is the one the app knows');
+  const page = await (await fetch(`http://127.0.0.1:${remotePort}${revokedBasePath}`)).text();
+  assert.ok(page.includes(`<script src="${revokedBasePath}main.js"></script>`), page);
+  const scriptAddress = `${revokedBasePath}main.js?from=${revokedBasePath}&encoded=${encodeURIComponent(revokedBasePath)}`;
+  assert.equal(await (await fetch(`http://127.0.0.1:${remotePort}${scriptAddress}`)).text(), `import('${revokedBasePath}chunk.js')`, 'a file of the page points at the address of the device that opened it, even when the app compresses it');
+  assert.ok(app.receivedPaths.includes(`${appBasePath}main.js?from=${appBasePath}&encoded=${encodeURIComponent(appBasePath)}`), 'an address the page passes back reaches the app as the one it serves');
+  assert.ok(app.receivedPaths.every((receivedPath) => receivedPath.startsWith(appBasePath)), 'the app is asked under the one base path it serves');
+  assert.equal(await statusOf(remotePort, appBasePath), 404, 'the address the app knows opens nothing for a remote device');
+  assert.equal(await statusOf(localPort, revokedBasePath), 404, 'the address of a device opens nothing on this machine');
+  assert.equal(await statusOf(localPort, appBasePath), 200);
+
+  const revokedViewer = await holdPreview(testContext, remotePort, revokedBasePath);
+  const otherViewer = await holdPreview(testContext, remotePort, otherBasePath);
+  revokeDeviceOf(revokedCookie);
+  await waitFor(revokedViewer.isCut, 'the revoked device lost its open download and its open socket', REVOKE_DEADLINE_MS);
+  assert.equal(await statusOf(remotePort, revokedBasePath), 404, 'the address a revoked device saved stops answering');
+  assert.match((await rawUpgrade(remotePort, `${revokedBasePath}socket`)).body, /^HTTP\/1\.1 404/, 'and opens no new socket');
+  assert.ok(otherViewer.isOpen(), 'another paired device keeps its download and its socket');
+  assert.equal(await statusOf(remotePort, otherBasePath), 200);
+});
 
 test('revoking a device closes its control, terminal and transfer sockets only, and an unreadable pairings file closes those of every device', async (testContext) => {
   const { backend, localPort, remotePort } = ctx();

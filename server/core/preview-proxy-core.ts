@@ -1,12 +1,19 @@
 import { PAGE_TOKEN_HEADER } from '../../shared/contracts/machines.ts';
-import { FRAME_ROUTE } from '../../shared/contracts/whiteboard.ts';
-import { frameKeyOf, isFrameKeyRight } from './frame-capability-core.ts';
+import { FRAME_OPEN_ROUTE, FRAME_ROUTE } from '../../shared/contracts/whiteboard.ts';
+import { frameKeyOf, viewerFrameKeyOf, viewerOfFrameKey } from './frame-capability-core.ts';
+import type { FrameViewer } from './frame-capability-core.ts';
+import type { RequestTrust } from './request-trust.ts';
 import { offsetAfterPagePrelude } from './shown-files-core.ts';
 
 const PREVIEW_SCOPE_NAME = 'previews';
-const PREVIEW_PATH_PATTERN = new RegExp(`^${FRAME_ROUTE}/([^/?]+)/${PREVIEW_SCOPE_NAME}/([A-Za-z0-9-]{1,64})/([1-9][0-9]{0,4})(?:[/?]|$)`);
+const PREVIEW_TARGET_SOURCE = `${PREVIEW_SCOPE_NAME}/([A-Za-z0-9-]{1,64})/([1-9][0-9]{0,4})`;
+const PREVIEW_PATH_PATTERN = new RegExp(`^${FRAME_ROUTE}/([^/?]+)/${PREVIEW_TARGET_SOURCE}(?:[/?]|$)`);
+const PREVIEW_OPEN_PATTERN = new RegExp(`^${FRAME_OPEN_ROUTE}/${PREVIEW_TARGET_SOURCE}((?:[/?].*)?)$`);
 
 type PreviewTarget = { sessionId: string; port: number };
+export type ViewedPreview = PreviewTarget & { viewer: FrameViewer };
+export type PreviewPathRewrite = { appPath: string; viewerPath: string };
+type HeaderRecord = Record<string, string | string[] | undefined>;
 
 const PREVIEW_CONTENT_POLICY = 'sandbox allow-scripts allow-forms';
 export const PREVIEW_SHARED_WORKER_SHIM: Buffer = Buffer.from("<script>try{Object.defineProperty(window,'SharedWorker',{value:undefined,configurable:true,writable:true})}catch(e){}</script>");
@@ -25,11 +32,47 @@ export function previewBasePath(secret: Buffer, target: PreviewTarget): string {
   return `${FRAME_ROUTE}/${frameKeyOf(secret, scope)}/${scope.join('/')}/`;
 }
 
-export function verifiedPreviewOf(secret: Buffer, requestPath: string): PreviewTarget | null {
+function viewerPreviewPath(secret: Buffer, target: PreviewTarget, viewer: FrameViewer): string | null {
+  const scope = previewScopeOf(target);
+  const key = viewerFrameKeyOf(secret, scope, viewer);
+  return key === null ? null : `${FRAME_ROUTE}/${key}/${scope.join('/')}`;
+}
+
+export function previewOpenPath(target: PreviewTarget): string {
+  return `${FRAME_OPEN_ROUTE}/${previewScopeOf(target).join('/')}/`;
+}
+
+export function openedPreviewUrl(secret: Buffer, requestUrl: string, viewer: FrameViewer): string | null {
+  const [, sessionId, portText, restUrl] = PREVIEW_OPEN_PATTERN.exec(requestUrl) ?? [];
+  if (sessionId === undefined || portText === undefined || restUrl === undefined) return null;
+  const viewerPath = viewerPreviewPath(secret, { sessionId, port: Number(portText) }, viewer);
+  return viewerPath === null ? null : `${viewerPath}${restUrl === '' ? '/' : restUrl}`;
+}
+
+export function verifiedPreviewOf(secret: Buffer, requestPath: string, listener: RequestTrust): ViewedPreview | null {
   const [, offeredKey, sessionId, portText] = PREVIEW_PATH_PATTERN.exec(requestPath) ?? [];
   if (offeredKey === undefined || sessionId === undefined || portText === undefined) return null;
   const target = { sessionId, port: Number(portText) };
-  return isFrameKeyRight(secret, offeredKey, previewScopeOf(target)) ? target : null;
+  const viewer = viewerOfFrameKey(secret, offeredKey, previewScopeOf(target), listener);
+  return viewer === null ? null : { ...target, viewer };
+}
+
+export function previewPathRewriteOf(secret: Buffer, preview: ViewedPreview): PreviewPathRewrite | null {
+  const viewerPath = preview.viewer.kind === 'local' ? null : viewerPreviewPath(secret, preview, preview.viewer);
+  return viewerPath === null ? null : { appPath: previewBasePath(secret, preview).slice(0, -1), viewerPath };
+}
+
+export function appUrlOf(viewerUrl: string, { appPath, viewerPath }: PreviewPathRewrite): string {
+  return viewerUrl.replaceAll(viewerPath, appPath).replaceAll(encodeURIComponent(viewerPath), encodeURIComponent(appPath));
+}
+
+export function headersWithPath(headers: HeaderRecord, shownPath: string, replacementPath: string): HeaderRecord {
+  return Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, typeof value === 'string' ? value.replaceAll(shownPath, replacementPath) : value?.map((each) => each.replaceAll(shownPath, replacementPath))]));
+}
+
+export function previewViewerHeaders(headers: HeaderRecord, { appPath, viewerPath }: PreviewPathRewrite, isBodyRewritten: boolean): HeaderRecord {
+  const shown = Object.fromEntries(Object.entries(headers).filter(([name]) => !isBodyRewritten || name.toLowerCase() !== 'accept-ranges'));
+  return headersWithPath(shown, appPath, viewerPath);
 }
 
 export function previewRefusal({ port, isShown }: { port: number; isShown: boolean }, glimmervoidPorts: readonly number[]): string | null {

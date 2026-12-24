@@ -1060,8 +1060,8 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
     next();
   });
 
-  mountPreviewProxy(app, { secret: frameSecret, isPreviewShown: dependencies.isPreviewShown ?? (() => false), glimmervoidPortsFor: (request) => listenerPortsFor(request.socket), machineFrames: dependencies.machines?.frames, logger });
   const frameViewerAuth = { remoteListenerPort, devices: remoteAuth };
+  mountPreviewProxy(app, { secret: frameSecret, isPreviewShown: dependencies.isPreviewShown ?? (() => false), glimmervoidPortsFor: (request) => listenerPortsFor(request.socket), viewerAuth: frameViewerAuth, machineFrames: dependencies.machines?.frames, logger });
   mountKeyedFrameRoutes(app, {
     secret: frameSecret, viewerAuth: frameViewerAuth, packFileSource: dependencies.getPackFile ?? null,
     serveBoardPageFile: (req, res, assetId, memberPath) => serveBoardPageFile(req, res, dependencies.getWhiteboardAssets?.() ?? null, assetId, memberPath),

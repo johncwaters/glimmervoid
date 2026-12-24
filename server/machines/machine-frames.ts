@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 
 import { LINKED_HOME_HEADER } from '../../shared/contracts/machines.ts';
 import type { RequestTrust } from '../core/request-trust.ts';
-import { decideMachineProxy, forwardedLocation, isWithheldFromMachine, machineFramePath, machineResponseHeaders, pagePathRewriteOf, preflightAnswerOf } from './core/machine-proxy-core.ts';
+import { decideMachineProxy, forwardedLocation, isWithheldFromMachine, machineFramePath, machineResponseHeaders, nestedPathRewriteOf, pagePathRewriteOf, preflightAnswerOf } from './core/machine-proxy-core.ts';
 import type { FrameViewer } from '../core/frame-capability-core.ts';
 import type { HeaderRecord, MachineForwardPlan, PagePathRewrite } from './core/machine-proxy-core.ts';
 import { cookieHeaderOf } from './machine-client.ts';
@@ -114,7 +114,7 @@ function createMachineFrames({ registry, trustOf, isOwner, isDeviceTrusted }: Ma
       isBodyWithheld: plan.mustRedirectToFrame,
       responseHeadersOf: (upstreamHeaders, statusCode) => {
         const location = forwardedLocation(access.secret, plan, access.origin, onlyValueOf(upstreamHeaders.location));
-        if (!plan.mustRedirectToFrame) return machineResponseHeaders(upstreamHeaders, requestOrigin, location);
+        if (!plan.mustRedirectToFrame) return machineResponseHeaders(upstreamHeaders, requestOrigin, location, nestedPathRewriteOf(access.secret, plan));
         const isFollowed = location !== null && FOLLOWED_REDIRECT_STATUSES.has(statusCode ?? 0);
         return isFollowed ? machineResponseHeaders({ 'cache-control': 'no-store' }, requestOrigin, location) : null;
       },

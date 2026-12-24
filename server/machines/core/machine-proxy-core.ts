@@ -3,7 +3,7 @@ import { LINKED_FRAME_KEY_SOURCE, LINKED_FRAME_SCOPE_SEGMENTS, MACHINE_FEED_ROUT
 import { FRAME_OPEN_ROUTE, FRAME_ROUTE } from '../../../shared/contracts/whiteboard.ts';
 import { frameKeyOf, isFrameKeyRight, isViewerAllowed } from '../../core/frame-capability-core.ts';
 import type { FrameViewer } from '../../core/frame-capability-core.ts';
-import { UPSTREAM_HEADERS_DROPPED } from '../../core/preview-proxy-core.ts';
+import { headersWithPath, UPSTREAM_HEADERS_DROPPED } from '../../core/preview-proxy-core.ts';
 import { PAIR_PATH_PREFIX } from '../../core/request-trust.ts';
 import type { RequestTrust } from '../../core/request-trust.ts';
 
@@ -164,10 +164,11 @@ function isSubresourceRequest(fetchMode: string, fetchDest: string): boolean {
 function decideDashboardRequest(secret: Buffer, request: MachineRequest, viewed: ViewedMachine, upstreamPath: string, search: string): MachineProxyDecision {
   if (!isUpstreamPathForwardable(upstreamPath)) return REFUSED;
   const plan: MachineForwardPlan = { ...viewed, upstreamPath, search, nestedScope: null, mustRedirectToFrame: false };
-  if (request.isUpgrade) return { action: 'forward', plan };
+  const isOpenRoute = upstreamPath.startsWith(`${FRAME_OPEN_ROUTE}/`);
+  if (request.isUpgrade) return isOpenRoute ? REFUSED : { action: 'forward', plan };
   if (request.fetchMode === undefined || request.fetchDest === undefined) return REFUSED;
+  if (isOpenRoute) return { action: 'forward', plan: { ...plan, mustRedirectToFrame: true } };
   if (isSubresourceRequest(request.fetchMode, request.fetchDest)) return { action: 'forward', plan };
-  if (upstreamPath.startsWith(`${FRAME_OPEN_ROUTE}/`)) return { action: 'forward', plan: { ...plan, mustRedirectToFrame: true } };
   const nestedPagePath = nestedPagePathOf(secret, viewed, upstreamPath);
   return nestedPagePath === null ? REFUSED : { action: 'redirect', location: `${nestedPagePath}${search}` };
 }
@@ -192,21 +193,32 @@ function isWithheldFromMachine(headerName: string, { nestedScope }: Pick<Machine
   return nestedScope !== null && (name === 'accept-encoding' || name.startsWith(GLIMMERVOID_HEADER_PREFIX));
 }
 
+function nestedPathRewriteOf(secret: Buffer, plan: MachineForwardPlan): PagePathRewrite | null {
+  const { nestedScope } = plan;
+  if (nestedScope === null) return null;
+  return { machinePath: `${FRAME_ROUTE}/${nestedScope.join('/')}`, framedPath: keyedPathOf(secret, nestedPageScopeOf(secret, plan, nestedScope), '') };
+}
+
 function forwardedLocation(secret: Buffer, plan: MachineForwardPlan, machineOrigin: string, location: string | undefined): string | null {
   const target = location === undefined ? null : URL.parse(location, `${machineOrigin}${plan.upstreamPath}`);
   if (target === null || target.origin !== machineOrigin) return null;
-  const suffix = `${target.search}${target.hash}`;
-  if (plan.nestedScope === null && !plan.mustRedirectToFrame) return `${machineFramePath(secret, plan.machineId, plan.viewer).slice(0, -1)}${target.pathname}${suffix}`;
+  const pathRewrite = nestedPathRewriteOf(secret, plan);
+  const machineSuffix = `${target.search}${target.hash}`;
+  const suffix = pathRewrite === null ? machineSuffix : machineSuffix.replaceAll(pathRewrite.machinePath, pathRewrite.framedPath);
   const isScopeLeft = plan.nestedScope !== null && nestedFrameOf(target.pathname)?.scope.join('/') !== plan.nestedScope.join('/');
   const nestedPagePath = isScopeLeft ? null : nestedPagePathOf(secret, plan, target.pathname);
-  return nestedPagePath === null ? null : `${nestedPagePath}${suffix}`;
+  if (nestedPagePath !== null) return `${nestedPagePath}${suffix}`;
+  const staysOnDashboard = plan.nestedScope === null && !plan.mustRedirectToFrame && !target.pathname.startsWith(`${FRAME_ROUTE}/`);
+  return staysOnDashboard ? `${machineFramePath(secret, plan.machineId, plan.viewer).slice(0, -1)}${target.pathname}${suffix}` : null;
+}
+
+function isWholePlainTextPage(headers: HeaderRecord, statusCode: number | undefined): boolean {
+  const isPlainText = REWRITTEN_CONTENT_TYPE.test(String(headers['content-type'] ?? '')) && /^(?:identity)?$/i.test(String(headers['content-encoding'] ?? ''));
+  return isPlainText && !PARTIAL_OR_BODILESS_STATUSES.has(statusCode ?? 0);
 }
 
 function pagePathRewriteOf(secret: Buffer, plan: MachineForwardPlan, headers: HeaderRecord, statusCode: number | undefined): PagePathRewrite | null {
-  const { nestedScope } = plan;
-  const isPlainText = REWRITTEN_CONTENT_TYPE.test(String(headers['content-type'] ?? '')) && /^(?:identity)?$/i.test(String(headers['content-encoding'] ?? ''));
-  if (nestedScope === null || PARTIAL_OR_BODILESS_STATUSES.has(statusCode ?? 0) || !isPlainText) return null;
-  return { machinePath: `${FRAME_ROUTE}/${nestedScope.join('/')}/`, framedPath: keyedPathOf(secret, nestedPageScopeOf(secret, plan, nestedScope), '/') };
+  return isWholePlainTextPage(headers, statusCode) ? nestedPathRewriteOf(secret, plan) : null;
 }
 
 function framablePolicyOf(policyHeader: string | string[] | undefined): string {
@@ -220,8 +232,9 @@ function opaqueOriginHeaders(requestOrigin: string | undefined): HeaderRecord {
   return requestOrigin === OPAQUE_ORIGIN ? { 'access-control-allow-origin': OPAQUE_ORIGIN, vary: 'Origin' } : { vary: 'Origin' };
 }
 
-function machineResponseHeaders(headers: HeaderRecord, requestOrigin: string | undefined, location: string | null): HeaderRecord {
-  const kept = Object.fromEntries(Object.entries(headers).filter(([name]) => !MACHINE_RESPONSE_HEADERS_DROPPED.has(name.toLowerCase())));
+function machineResponseHeaders(headers: HeaderRecord, requestOrigin: string | undefined, location: string | null, pathRewrite: PagePathRewrite | null = null): HeaderRecord {
+  const relayed = Object.fromEntries(Object.entries(headers).filter(([name]) => !MACHINE_RESPONSE_HEADERS_DROPPED.has(name.toLowerCase())));
+  const kept = pathRewrite === null ? relayed : headersWithPath(relayed, pathRewrite.machinePath, pathRewrite.framedPath);
   const machinePolicy = framablePolicyOf(headers['content-security-policy']);
   return {
     ...kept,
@@ -239,5 +252,5 @@ function preflightAnswerOf({ method, headers }: { method?: string; headers: Head
   return { ...opaqueOriginHeaders(OPAQUE_ORIGIN), 'access-control-allow-methods': requestedMethod, 'access-control-allow-headers': headers['access-control-request-headers'] ?? '' };
 }
 
-export { decideMachineProxy, forwardedLocation, isWithheldFromMachine, machineFramePath, machineResponseHeaders, pagePathRewriteOf, preflightAnswerOf };
+export { decideMachineProxy, forwardedLocation, isWholePlainTextPage, isWithheldFromMachine, machineFramePath, machineResponseHeaders, nestedPathRewriteOf, pagePathRewriteOf, preflightAnswerOf };
 export type { HeaderRecord, MachineForwardPlan, PagePathRewrite };

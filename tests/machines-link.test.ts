@@ -192,7 +192,11 @@ test('a linked machine path never reaches its pairing or link routes, and a nest
   const openedByHome = await fetch(`${remoteUrl(desktop)}/frames/open/whiteboards/pages/${'b'.repeat(64)}/index.html`, { redirect: 'manual', headers: { cookie: `glimmervoid_device=${storedCredentials(home)['desk-top'].deviceCookie}` } });
   const machineKey = openedByHome.headers.get('location')?.split('/')[2] ?? '';
   assert.match(machineKey, /^[0-9a-f]{64}$/);
-  assert.ok(!JSON.stringify(opened).includes(machineKey), 'a viewer never learns the key the linked machine gave its home');
+  const fetched = await laptop.load(`${framePath}frames/open/whiteboards/pages/${'b'.repeat(64)}/index.html?theme=dark`, PAGE_FETCH);
+  assert.deepEqual([fetched.status, fetched.headers.location, fetched.text], [302, narrowPath, ''], 'a page fetch of the same address gets the narrower path too, and no body');
+  assert.ok(!JSON.stringify([opened, fetched]).includes(machineKey), 'a viewer never learns the key the linked machine gave its home');
+  const openSocket = openForwardedSocket(testContext, home.localPort, `${framePath}frames/open/whiteboards/pages/${'b'.repeat(64)}/index.html`);
+  await waitFor(() => openSocket.isRefused, 'a socket to the same address is refused');
   assert.match((await laptop.load(narrowPath, NAVIGATION)).headers['content-security-policy']?.toString() ?? '', /sandbox/);
   const narrowScope = narrowPath.slice(0, narrowPath.indexOf('index.html'));
   const redirected = await laptop.load(`${framePath}frames/${machineKey}/whiteboards/pages/${'b'.repeat(64)}/index.html`, NAVIGATION);
@@ -302,7 +306,8 @@ test('a preview nested in a linked machine loads its own files, and a machine on
   const { machineInfo, dropFeed } = await linkFakeMachine(testContext, linkedPair().home, 'previewer', [], { answerPage: (request, response) => {
     if (request.url === `${previewBase}events`) return void response.writeHead(200, { 'content-type': 'text/event-stream' }).write('data: reload\n\n');
     if (request.url !== previewBase) {
-      response.writeHead(request.url === `${previewBase}main.js` ? 200 : 404, { 'content-type': 'text/javascript' }).end('started');
+      const namingItsPath = { link: `<${previewBase}main.js>; rel=preload`, location: `${previewBase}login?next=${previewBase}page` };
+      response.writeHead(request.url === `${previewBase}main.js` ? 200 : 404, { 'content-type': 'text/javascript', ...namingItsPath }).end('started');
       return;
     }
     response.writeHead(500, { 'content-type': 'text/html' });
@@ -315,7 +320,10 @@ test('a preview nested in a linked machine loads its own files, and a machine on
   const page = await viewer.load(moved.headers.location ?? '', NAVIGATION);
   const scriptPath = /src="([^"]+)"/.exec(page.text)?.[1] ?? '';
   assert.equal(moved.status, 302);
-  assert.equal((await viewer.load(scriptPath, PAGE_FETCH)).text, 'started', page.text);
+  const script = await viewer.load(scriptPath, PAGE_FETCH);
+  const nestedBase = scriptPath.slice(0, -'main.js'.length);
+  assert.equal(script.text, 'started', page.text);
+  assert.deepEqual([script.headers.link, script.headers.location], [`<${nestedBase}main.js>; rel=preload`, `${nestedBase}login?next=${nestedBase}page`], 'a header of a nested page names the nested path throughout, never the one the machine answers');
   const events = await fetch(`http://127.0.0.1:${home.localPort}${scriptPath.replace('main.js', 'events')}`, { signal: AbortSignal.timeout(5000) });
   const { value: firstEvent } = await events.body?.getReader().read() ?? {};
   assert.equal(Buffer.from(firstEvent ?? []).toString(), 'data: reload\n\n', 'an open stream passes each event on at once');

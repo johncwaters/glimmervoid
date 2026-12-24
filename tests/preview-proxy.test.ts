@@ -73,12 +73,12 @@ test('a preview forwards the full path to the session port on an IPv6-only dev s
     previewBasePathOf: (sessionId, port) => previewBasePath(frameSecret, { sessionId, port }),
     probePreview,
     memberPathsOf: () => [],
-    onShownPortsChanged: () => previewUpgrades.closeUnshown(),
+    onShownPortsChanged: () => previewUpgrades.closeRefused(),
     dashboardOrigin: () => 'http://localhost',
     logger: { warn: () => {} },
   });
   const listenerPortsFor = (socket: { localPort?: number | null } | null) => (typeof socket?.localPort === 'number' ? [socket.localPort] : []);
-  const previewUpgrades = createPreviewUpgrades({ secret: frameSecret, isPreviewShown: displays.isPortShown, glimmervoidPortsFor: (request) => listenerPortsFor(request.socket), logger: { warn: () => {} } });
+  const previewUpgrades = createPreviewUpgrades({ secret: frameSecret, isPreviewShown: displays.isPortShown, glimmervoidPortsFor: (request) => listenerPortsFor(request.socket), viewerAuth: { remoteListenerPort: () => null, devices: null }, logger: { warn: () => {} } });
   const dashboard = http.createServer(createBackendHttpApp({
     staticDir: null,
     remote: { allowedOrigins: [] },

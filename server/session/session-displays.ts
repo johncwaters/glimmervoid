@@ -6,6 +6,7 @@ import { clock } from '../../shared/clock.ts';
 import { SessionDisplay, displayHasPickablePage, isDisplayImageMime } from '../../shared/contracts/session-displays.ts';
 import type { AgentDisplayReply, AgentDisplayRequest, DisplayElement, DisplayRequestElement, SessionDisplayState } from '../../shared/contracts/session-displays.ts';
 import type { BoxMedia } from '../../shared/contracts/whiteboard.ts';
+import { previewOpenPath } from '../core/preview-proxy-core.ts';
 import { loadableLaterFilePathsOf, unloadedNote } from '../whiteboard/page-bundle.ts';
 import type { UnloadedReference } from '../whiteboard/page-bundle.ts';
 import { createDisplayPageFollow } from './display-page-follow.ts';
@@ -68,7 +69,7 @@ async function storedPortPageOf(
   const basePath = previewBasePathOf(caller.id, port);
   const probed = await probePreview(port, basePath);
   if (probed !== null) return { ok: false, status: 409, error: probed.isBaseProblem ? `${probed.problem}, so nothing was shown; ${serveHintOf(basePath, port)}, then show it again` : `${probed.problem}; nothing was shown` };
-  return { ok: true, element: { ...shape, source: { kind: 'port', port, basePath } }, note: `port ${port} is shown under ${basePath}; WebSockets are forwarded too, so the hot reload of a dev server updates the open page by itself, and only a restart of the server needs another show` };
+  return { ok: true, element: { ...shape, source: { kind: 'port', port, basePath: previewOpenPath({ sessionId: caller.id, port }) } }, note: `port ${port} is shown under ${basePath}; WebSockets are forwarded too, so the hot reload of a dev server updates the open page by itself, and only a restart of the server needs another show. A paired device opens it at an address of its own: Glimmervoid points the base path there in pages, scripts, styles and headers, but not inside WebSocket messages, so send paths without the base path over a socket` };
 }
 
 async function storedImageElementOf(
