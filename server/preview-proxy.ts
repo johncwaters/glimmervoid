@@ -8,9 +8,10 @@ import { DISPLAY_ELEMENT_PICKER_SCRIPT } from './core/display-element-picker-cor
 import {
   OPERATOR_HEADERS_DROPPED,
   PREVIEW_PREFIX_HEADER,
-  isInjectablePreviewHtml,
   previewBasePath,
+  previewHtmlInjectionOf,
   previewInjectedHeaders,
+  PREVIEW_SHARED_WORKER_SHIM,
   previewPassthroughHeaders,
   previewPreludeOffset,
   previewProbeProblem,
@@ -19,7 +20,7 @@ import {
   shouldStripAcceptEncoding,
   verifiedPreviewOf,
 } from './core/preview-proxy-core.ts';
-import type { PreviewProbeAnswer, PreviewProbeProblem } from './core/preview-proxy-core.ts';
+import type { PreviewHtmlInjection, PreviewProbeAnswer, PreviewProbeProblem } from './core/preview-proxy-core.ts';
 import type { MachineForward, MachineFrames } from './machines/machine-frames.ts';
 import { createPagePathRewriter } from './machines/machine-page-rewrite.ts';
 import { errorMessage } from '../shared/text.ts';
@@ -75,18 +76,15 @@ function attachPreviewStreamGuards(upstreamResponse: IncomingMessage, response: 
   });
 }
 
-function emitInjectedPrelude(
-  upstreamResponse: IncomingMessage,
-  response: ServerResponse,
-  statusCode: number,
-  headers: Record<string, string | string[] | undefined>,
-  combined: Buffer,
-  preludeOffset: number,
-  logger: Pick<Console, 'warn'>,
-): boolean {
+const INJECTED_SCRIPTS_BY_INJECTION = {
+  'shared-worker-shim': PREVIEW_SHARED_WORKER_SHIM,
+  'shared-worker-shim-and-picker': Buffer.concat([PREVIEW_SHARED_WORKER_SHIM, DISPLAY_ELEMENT_PICKER_SCRIPT]),
+} as const satisfies Record<Exclude<PreviewHtmlInjection, 'none'>, Buffer>;
+
+function emitInjectedPrelude({ upstreamResponse, response, statusCode, headers, injectedScripts, logger }: PreviewResponseStream, combined: Buffer, preludeOffset: number): boolean {
   if (!safeWriteHead(response, statusCode, upstreamResponse.statusMessage, previewInjectedHeaders(headers), upstreamResponse, logger)) return false;
   if (preludeOffset > 0) response.write(combined.subarray(0, preludeOffset));
-  response.write(DISPLAY_ELEMENT_PICKER_SCRIPT);
+  response.write(injectedScripts);
   if (preludeOffset < combined.byteLength) response.write(combined.subarray(preludeOffset));
   return true;
 }
@@ -98,11 +96,13 @@ interface PreviewResponseStream {
   response: ServerResponse;
   statusCode: number;
   headers: Record<string, string | string[] | undefined>;
+  injectedScripts: Buffer;
   isStillShown: () => boolean;
   logger: Pick<Console, 'warn'>;
 }
 
-function streamInjectedHtmlResponse({ upstreamResponse, response, statusCode, headers, isStillShown, logger }: PreviewResponseStream): void {
+function streamInjectedHtmlResponse(stream: PreviewResponseStream): void {
+  const { upstreamResponse, response, isStillShown, logger } = stream;
   const bufferedChunks: Buffer[] = [];
   let phase: PreludePhase = 'buffering';
 
@@ -125,7 +125,7 @@ function streamInjectedHtmlResponse({ upstreamResponse, response, statusCode, he
     phase = 'streaming';
     upstreamResponse.off('data', onPreludeChunk);
     upstreamResponse.off('end', onPreludeEnd);
-    if (!emitInjectedPrelude(upstreamResponse, response, statusCode, headers, combined, offset, logger)) return;
+    if (!emitInjectedPrelude(stream, combined, offset)) return;
     bufferedChunks.length = 0;
     if (isEnded) {
       response.end();
@@ -169,12 +169,13 @@ function forwardPreviewResponse(
   const statusCode = upstreamResponse.statusCode ?? 200;
   const headers = previewUpstreamHeaders(upstreamResponse.headers, request.headers.origin);
   attachPreviewStreamGuards(upstreamResponse, response, isStillShown);
-  if (!isInjectablePreviewHtml({ method: request.method, statusCode, headers, fetchDest: [request.headers['sec-fetch-dest']].flat()[0] })) {
+  const injection = previewHtmlInjectionOf({ method: request.method, statusCode, headers, fetchDest: [request.headers['sec-fetch-dest']].flat()[0] });
+  if (injection === 'none') {
     if (!safeWriteHead(response, statusCode, upstreamResponse.statusMessage, previewPassthroughHeaders(headers), upstreamResponse, logger)) return;
     upstreamResponse.pipe(response);
     return;
   }
-  streamInjectedHtmlResponse({ upstreamResponse, response, statusCode, headers, isStillShown, logger });
+  streamInjectedHtmlResponse({ upstreamResponse, response, statusCode, headers, injectedScripts: INJECTED_SCRIPTS_BY_INJECTION[injection], isStillShown, logger });
 }
 
 function forwardMachineResponse(upstreamResponse: IncomingMessage, response: ServerResponse, forward: MachineForward, logger: Pick<Console, 'warn'>): void {

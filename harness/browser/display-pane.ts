@@ -6,9 +6,10 @@ import net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
-import { createServer } from 'vite';
 import { controlReplyOf } from './boards.ts';
-import { readRefusedPreviewBasePath, verifyFilePageElementPicker, verifyPortPageElementPicker } from './display-element-picker.ts';
+import { verifyFilePageElementPicker } from './display-element-picker.ts';
+import { freePort, verifyRunningApp } from './display-live-app.ts';
+import type { LivePageOptions } from './display-live-app.ts';
 import { CARD_REGISTRY_URL, readGrid } from './probe.ts';
 import { pollFor } from './review-changes.ts';
 import { verifyStructuredElements, writePictures } from './display-structured.ts';
@@ -280,56 +281,6 @@ async function verifyPhoneUpload(page: Page): Promise<void> {
   assert.equal(JSON.parse(body ?? '').ok, true);
   await transfers.release();
   await page.unroute(UPLOAD_REQUESTS);
-}
-
-interface LivePageOptions extends DisplayPaneOptions {
-  displaySelector: string;
-  showFromAgent: (command: string) => Promise<void>;
-}
-
-async function freePort(): Promise<number> {
-  const listener = net.createServer();
-  await new Promise<void>((resolve) => { listener.listen(0, '127.0.0.1', resolve); });
-  const { port } = listener.address() as AddressInfo;
-  await new Promise((resolve) => { listener.close(resolve); });
-  return port;
-}
-
-async function verifyRunningApp({ page, sessionId, displaySelector, showFromAgent, projectDirectory, shotPrefix }: LivePageOptions): Promise<void> {
-  const appDirectory = path.join(projectDirectory, 'display-app');
-  const labelPath = path.join(appDirectory, 'label.js');
-  fs.mkdirSync(appDirectory, { recursive: true });
-  fs.writeFileSync(path.join(appDirectory, 'index.html'), '<!doctype html><body><input aria-label="Draft"><p id="label"></p><script type="module" src="./main.js"></script>');
-  fs.writeFileSync(path.join(appDirectory, 'main.js'), "import { label } from './label.js';\nconst show = (text) => { document.getElementById('label').textContent = text; };\nshow(label);\nimport.meta.hot.accept('./label.js', (updated) => show(updated.label));\n");
-  fs.writeFileSync(labelPath, "export const label = 'app running';\n");
-  const port = await freePort();
-  const updateAddresses: string[] = [];
-  page.on('websocket', (socket) => {
-    socket.on('framereceived', ({ payload }) => { if (String(payload).includes('"type":"update"')) updateAddresses.push(socket.url()); });
-  });
-  await showFromAgent(`display-port-${port}`);
-  const appFrame = page.locator(`${displaySelector} .display-view[aria-label="Live app"] .display-page-frame`);
-  const basePath = await readRefusedPreviewBasePath(page, sessionId, port);
-  const app = await createServer({ configFile: false, root: appDirectory, base: basePath, cacheDir: path.join(appDirectory, '.vite'), logLevel: 'error', server: { host: '127.0.0.1', port, strictPort: true } });
-  await app.listen();
-  try {
-    await showFromAgent(`display-port-${port}`);
-    const runningApp = page.locator(`${displaySelector} .display-view[aria-label="Live app"]`).frameLocator('.display-page-frame');
-    await runningApp.getByText('app running').waitFor({ timeout: PANE_TIMEOUT_MS });
-    await runningApp.getByRole('textbox', { name: 'Draft' }).fill('kept while editing');
-    await pollFor('the app opens its hot reload socket', PANE_TIMEOUT_MS, async () => (app.ws.clients.size > 0 ? true : null));
-    fs.writeFileSync(labelPath, "export const label = 'app edited';\n");
-    await runningApp.getByText('app edited').waitFor({ timeout: PANE_TIMEOUT_MS });
-    assert.equal(await runningApp.getByRole('textbox', { name: 'Draft' }).inputValue(), 'kept while editing', 'a hot update keeps what the operator typed');
-    assert.deepEqual(updateAddresses.map((address) => new URL(address).host), [new URL(page.url()).host], "the update arrives through the dashboard's own address");
-    await verifyPortPageElementPicker(page, sessionId, displaySelector, runningApp, `${shotPrefix}--element-picker-bar.png`);
-    await page.screenshot({ path: `${shotPrefix}--live-app.png` });
-    await showFromAgent('display-page');
-    await appFrame.waitFor({ state: 'detached', timeout: PANE_TIMEOUT_MS });
-    await pollFor('the hot reload socket ends with its display', PANE_TIMEOUT_MS, async () => (app.ws.clients.size === 0 ? true : null));
-  } finally {
-    await app.close();
-  }
 }
 
 async function verifySavedPageReloads(page: Page, variants: Locator, pageDirectory: string): Promise<void> {

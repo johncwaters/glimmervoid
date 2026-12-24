@@ -8,6 +8,7 @@ const PREVIEW_PATH_PATTERN = new RegExp(`^${FRAME_ROUTE}/([^/?]+)/${PREVIEW_SCOP
 type PreviewTarget = { sessionId: string; port: number };
 
 const PREVIEW_CONTENT_POLICY = 'sandbox allow-scripts allow-forms';
+export const PREVIEW_SHARED_WORKER_SHIM: Buffer = Buffer.from("<script>try{Object.defineProperty(window,'SharedWorker',{value:undefined,configurable:true,writable:true})}catch(e){}</script>");
 
 const OPAQUE_ORIGIN = 'null';
 export const UPSTREAM_HEADERS_DROPPED: readonly string[] = ['access-control-allow-origin', 'access-control-allow-credentials', 'content-security-policy', 'content-security-policy-report-only', 'x-frame-options', 'set-cookie', 'clear-site-data', 'strict-transport-security'];
@@ -108,15 +109,26 @@ export function shouldStripAcceptEncoding(method: string | undefined, acceptHead
 
 const NAVIGATION_FETCH_DESTS = new Set(['document', 'frame', 'iframe']);
 
-export function isInjectablePreviewHtml({ method, statusCode, headers, fetchDest }: {
+const STATUSES_WITHOUT_A_WHOLE_BODY = new Set([204, 205, 206, 304]);
+
+export type PreviewHtmlInjection = 'none' | 'shared-worker-shim' | 'shared-worker-shim-and-picker';
+
+interface PreviewReplyFacts {
   method: string | undefined;
   statusCode: number | undefined;
   headers: Record<string, string | string[] | undefined>;
   fetchDest: string | undefined;
-}): boolean {
+}
+
+export function previewHtmlInjectionOf(reply: PreviewReplyFacts): PreviewHtmlInjection {
+  const statusCode = reply.statusCode ?? 200;
+  if (statusCode < 200 || STATUSES_WITHOUT_A_WHOLE_BODY.has(statusCode) || !isWholeHtmlNavigation(reply)) return 'none';
+  return statusCode === 200 ? 'shared-worker-shim-and-picker' : 'shared-worker-shim';
+}
+
+function isWholeHtmlNavigation({ method, headers, fetchDest }: PreviewReplyFacts): boolean {
   if ((method ?? 'GET').toUpperCase() === 'HEAD') return false;
   if (fetchDest !== undefined && !NAVIGATION_FETCH_DESTS.has(fetchDest.trim().toLowerCase())) return false;
-  if ((statusCode ?? 200) !== 200) return false;
   if (firstHeaderValue(headers, 'content-range').trim() !== '') return false;
   const contentType = firstHeaderValue(headers, 'content-type').toLowerCase();
   if (!/^text\/html(?:\s*;|$)/.test(contentType)) return false;

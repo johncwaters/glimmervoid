@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An app shown in the Display pane reloads after its dev server restarts.** A Vite app used to stop with an error in the pane when its server went away, and stayed stale until an agent showed it again.
 - **News from a spawned session reaches a parent that is waiting on a background workflow.** The message used to sit typed but unsent in the parent's input box, and the parent showed as running until you pressed Enter.
 - **A dashboard that loses its server waits longer between tries.** It used to ask again without a pause while it had no access token.
 

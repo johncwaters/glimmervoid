@@ -40,7 +40,7 @@ async function verifyPictureSizes(view: Locator): Promise<void> {
   await pollFor('every picture loads', VIEW_TIMEOUT_MS, async () => ((await pictures.evaluateAll((images) => images.every((image) => (image as HTMLImageElement).naturalWidth > 0))) ? true : null));
   const loadedSizes = await pictureSizes();
   assert.equal(loadedSizes.length, 5, 'the view draws its five pictures');
-  assert.ok(loadedSizes.every((size, pictureIndex) => isWithinOnePixel(size, reservedSizes[pictureIndex] as PictureSize)), 'each picture reserves its size before it loads');
+  assert.ok(loadedSizes.every((size, pictureIndex) => isWithinOnePixel(size, reservedSizes[pictureIndex] as PictureSize)), `each picture reserves its size before it loads: reserved ${JSON.stringify(reservedSizes)}, loaded ${JSON.stringify(loadedSizes)}`);
   const [galleryTall, galleryWide, tall, small, wide] = loadedSizes as [PictureSize, PictureSize, PictureSize, PictureSize, PictureSize];
   assert.ok(isWithinOnePixel(galleryTall, [111, 240]), 'a tall gallery picture is drawn at the gallery height');
   assert.ok(galleryWide[0] <= 320 && Math.abs(aspectOf(galleryWide) - 16 / 9) < 0.05, 'a gallery picture under the gallery height is never drawn larger than its own size');

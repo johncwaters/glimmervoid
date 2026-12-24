@@ -556,6 +556,7 @@ const FIXED_UPSTREAM_REPLIES: { suffix: string; status: number; headers: http.Ou
   { suffix: '/reset', status: 205, headers: { 'content-type': 'text/html; charset=utf-8' } },
   { suffix: '/partial', status: 206, headers: { 'content-type': 'text/html; charset=utf-8', 'content-range': 'bytes 0-5/10' }, body: '<html>' },
   { suffix: '/gzip', status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-encoding': 'gzip' }, body: 'raw-compressed-bytes' },
+  { suffix: '/missing', status: 404, headers: { 'content-type': 'text/html; charset=utf-8' }, body: '<!doctype html><p>not found</p>' },
   { suffix: '/fragment', status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body: '<p class="frag-p">fragment body</p>' },
 ];
 
@@ -645,6 +646,13 @@ test('preview-proxy strips accept-encoding on GET and POST HTML requests, stream
   assert.ok(htmlBody.includes(DISPLAY_PICKER_MODE_MESSAGE), 'proxied HTML receives picker mode listener');
   assert.ok(htmlBody.includes(DISPLAY_PICKER_PICKED_MESSAGE), 'proxied HTML receives picker picked event');
   assert.equal(seenAcceptEncodings.at(-1), undefined, 'accept-encoding stripped on HTML-accepting GET');
+  assert.ok(htmlBody.includes("'SharedWorker'"), 'a previewed page loses the SharedWorker its sandbox refuses, so a dev client polls on the main thread');
+
+  const missingResponse = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}missing`, { headers: { accept: 'text/html' } });
+  assert.equal(missingResponse.status, 404);
+  const missingBody = await missingResponse.text();
+  assert.ok(missingBody.startsWith("<!doctype html><script>") && missingBody.includes("'SharedWorker'") && missingBody.endsWith('<p>not found</p>'), 'an HTML error page of the app loses SharedWorker too');
+  assert.equal(missingBody.includes(DISPLAY_PICKER_MODE_MESSAGE), false, 'only a 200 page takes the element picker');
 
   const postResponse = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}submit`, { method: 'POST', headers: { accept: 'text/html', 'accept-encoding': 'gzip, br' }, body: 'ok=1' });
   assert.equal(postResponse.status, 200);
