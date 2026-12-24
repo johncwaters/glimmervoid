@@ -1,5 +1,6 @@
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import type { SessionDoc } from '#shared/contracts/session.ts';
+import { rowsAfterFullList } from '../full-list-core.ts';
 import { defineCollection } from '../define-collection.ts';
 
 interface SessionDocsCollectionState {
@@ -22,7 +23,7 @@ const sessionDocsCollection = defineCollection<SessionDocsCollectionState>({
   name: 'session-docs',
   key: null,
   initial: INITIAL_STATE,
-  apply(draft, message) {
+  apply(draft, message, { origin }) {
     if (message.type === 'session-docs-changed') {
       if (message.docs.length === 0) {
         delete draft.docsBySessionId[message.id];
@@ -32,7 +33,8 @@ const sessionDocsCollection = defineCollection<SessionDocsCollectionState>({
       return;
     }
     if (message.type !== 'session-docs-snapshot') return;
-    draft.docsBySessionId = Object.fromEntries(Object.entries(message.sessions).filter(([, docs]) => docs.length > 0));
+    const listedDocs = Object.fromEntries(Object.entries(message.sessions).filter(([, docs]) => docs.length > 0));
+    draft.docsBySessionId = rowsAfterFullList(draft.docsBySessionId, listedDocs, origin);
   },
   onApplied(message) {
     for (const listener of [...appliedListeners]) listener(message);

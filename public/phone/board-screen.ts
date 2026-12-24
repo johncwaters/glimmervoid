@@ -1,9 +1,9 @@
 import { flush } from 'solid-js';
 import type { SessionRowView } from '../SessionRow.tsx';
 import { countAttentionByKind, orderAttentionLine } from '../attention-core.ts';
-import type { RemoteView } from '../machines/machine-frame-core.ts';
 import { isLastKnown, remoteRowViewOf } from '../machines/machines-core.ts';
-import { addSessionToGroup, createMachinesGroupView, isHomeRow, remoteSessionViewOf, shownRemoteRowId } from '../machines/machines-view.ts';
+import { addSessionToGroup, createMachinesGroupView, isHomeRow } from '../machines/machines-view.ts';
+import { lastViewedNodeRowId, openNodeRow } from '../machines/node-sessions.ts';
 import type { HomeRosterRow } from '../machines/machines-view.ts';
 import { onMachinesApplied } from '../state/collections/machines.ts';
 import { onSettingsPayloadChanged } from '../state/collections/settings.ts';
@@ -48,7 +48,7 @@ function rowViewOf(entry: HomeRosterRow, isOwned: boolean, isFocused: boolean, a
   };
 }
 
-export function createBoardScreen({ onSelectSession, onSelectRemote, shownSessionId }: { onSelectSession?: (id: string) => void; onSelectRemote: (view: RemoteView) => void; shownSessionId?: () => string | null }) {
+export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelectSession?: (id: string) => void; shownSessionId?: () => string | null }) {
   const attentionEl = buildAttentionBanner({
     onJump: () => {
       pressAttentionBanner(attentionEl);
@@ -71,9 +71,7 @@ export function createBoardScreen({ onSelectSession, onSelectRemote, shownSessio
 
   function selectSession(id: string) {
     pendingLandingId = null;
-    const remoteView = remoteSessionViewOf(id);
-    if (remoteView) return onSelectRemote(remoteView);
-    onSelectSession?.(id);
+    if (!openNodeRow(id)) onSelectSession?.(id);
   }
 
   const machinesView = createMachinesGroupView();
@@ -141,8 +139,8 @@ export function createBoardScreen({ onSelectSession, onSelectRemote, shownSessio
     const groups = boardGroups.groups.map((group) => ({
       header: rosterGroupHeaderModel(group),
       items: group.rows.map((entry) => (isHomeRow(entry)
-        ? rowViewOf(entry, roster.isOwnedRow(entry), entry.id === shownSessionId?.(), attentionPositionById.get(entry.id) ?? null, roster, boardTitleById)
-        : remoteRowViewOf(entry, roster.isOwnedRow(entry), entry.id === shownRemoteRowId()))),
+        ? rowViewOf(entry, roster.isOwnedRow(entry), entry.id === shownSessionId?.() && lastViewedNodeRowId() === null, attentionPositionById.get(entry.id) ?? null, roster, boardTitleById)
+        : remoteRowViewOf(entry, roster.isOwnedRow(entry), entry.id === lastViewedNodeRowId()))),
       boards: roster.boardsOfProject.get(group.key)?.active.map((board) => boardRowOf(board, false)) ?? [],
       archivedBoards: roster.boardsOfProject.get(group.key)?.archived.map((board) => boardRowOf(board, false)) ?? [],
     }));

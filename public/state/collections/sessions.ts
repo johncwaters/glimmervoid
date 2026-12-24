@@ -1,20 +1,21 @@
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import { sendControlRequest } from '../../control-ws.ts';
 import { applyCollectionServerMessage, defineCollection, watchCollection } from '../define-collection.ts';
+import type { MessageOrigin } from '../define-collection.ts';
 import {
   INITIAL_SESSIONS_STATE,
   applySessionsServerMessage,
 } from '../sessions-core.ts';
 import type { SessionsApplyContext, SessionsCollectionState } from '../sessions-core.ts';
 
-type SessionsServerMessageListener = (message: ServerMessage) => void;
+type SessionsServerMessageListener = (message: ServerMessage, origin: MessageOrigin) => void;
 
 const serverMessageListeners = new Set<SessionsServerMessageListener>();
 let activeApplyContext: SessionsApplyContext = {};
 
-function notifyServerMessageListeners(message: ServerMessage): void {
+function notifyServerMessageListeners(message: ServerMessage, origin: MessageOrigin): void {
   for (const listener of [...serverMessageListeners]) {
-    listener(message);
+    listener(message, origin);
   }
 }
 

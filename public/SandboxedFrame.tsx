@@ -1,7 +1,8 @@
 import { isEmbedded } from './embed/embed-frame.ts';
 import { serverUrl } from './server-url.ts';
+import type { ServerKey } from './server-url.ts';
 
-type SandboxedFrameSource = { kind: 'url'; url: string } | { kind: 'srcdoc'; html: string };
+type SandboxedFrameSource = { kind: 'url'; url: string; server?: ServerKey } | { kind: 'srcdoc'; html: string };
 
 interface SandboxedFrameOptions {
   source: SandboxedFrameSource;
@@ -28,6 +29,6 @@ export function createSandboxedFrame({ source, className, title, allowsScripts }
   frame.setAttribute('sandbox', allowsScripts ? 'allow-scripts allow-forms' : '');
   frame.title = title;
   if (source.kind === 'srcdoc') writeSandboxedFrameDocument(frame, source.html);
-  if (source.kind === 'url') frame.src = serverUrl(source.url);
+  if (source.kind === 'url') frame.src = serverUrl(source.url, source.server);
   return frame;
 }

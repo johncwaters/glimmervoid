@@ -1,11 +1,19 @@
 import { LinkPreview } from '#shared/contracts/link-preview.ts';
 import { isEmbedded, isHomeListening, postToHome } from './embed/embed-frame.ts';
 import { isExternalHttpUrl, isNewTabActivation, shouldOpenLinksOnHost } from './external-link-core.ts';
-import { serverUrl } from './server-url.ts';
+import { serverOfSession } from './control-ws.ts';
+import { getSelectedId } from './review/selection.ts';
+import { HOME_SERVER, serverUrl } from './server-url.ts';
+import type { ServerKey } from './server-url.ts';
 import { loadPageToken } from './ws-token.ts';
 
 function opensLinksOnHost(): boolean {
   return shouldOpenLinksOnHost({ userAgent: navigator.userAgent, pageHostname: location.hostname });
+}
+
+function serverOfOpenSession(): ServerKey {
+  const sessionId = getSelectedId();
+  return sessionId === null ? HOME_SERVER : serverOfSession(sessionId);
 }
 
 function openInThisBrowser(url: string): void {
@@ -31,10 +39,10 @@ async function askHostToOpen(url: string): Promise<boolean> {
 const MAX_CACHED_LINK_PREVIEWS = 500;
 const linkPreviewsByUrl = new Map<string, Promise<LinkPreview>>();
 
-async function requestLinkPreview(url: string): Promise<LinkPreview> {
+async function requestLinkPreview(url: string, server: ServerKey): Promise<LinkPreview> {
   try {
-    const token = await loadPageToken();
-    const response = await fetch(serverUrl('link-preview'), {
+    const token = await loadPageToken(server);
+    const response = await fetch(serverUrl('link-preview', server), {
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
@@ -54,13 +62,15 @@ function hasPreviewContent(preview: LinkPreview) {
 }
 
 export function fetchLinkPreview(url: string): Promise<LinkPreview> {
-  const cached = linkPreviewsByUrl.get(url);
+  const server = serverOfOpenSession();
+  const previewKey = `${server} ${url}`;
+  const cached = linkPreviewsByUrl.get(previewKey);
   if (cached) return cached;
-  const preview = requestLinkPreview(url).then((answer) => {
-    if (!hasPreviewContent(answer) && linkPreviewsByUrl.get(url) === preview) linkPreviewsByUrl.delete(url);
+  const preview = requestLinkPreview(url, server).then((answer) => {
+    if (!hasPreviewContent(answer) && linkPreviewsByUrl.get(previewKey) === preview) linkPreviewsByUrl.delete(previewKey);
     return answer;
   });
-  linkPreviewsByUrl.set(url, preview);
+  linkPreviewsByUrl.set(previewKey, preview);
   if (linkPreviewsByUrl.size > MAX_CACHED_LINK_PREVIEWS) {
     const oldestUrl = linkPreviewsByUrl.keys().next().value;
     if (oldestUrl !== undefined) linkPreviewsByUrl.delete(oldestUrl);
@@ -73,7 +83,7 @@ export function openExternalUrl(url: string): void {
     postToHome({ type: 'gv-frame-open-link', url });
     return;
   }
-  if (!opensLinksOnHost() || !isExternalHttpUrl(url)) {
+  if (!opensLinksOnHost() || !isExternalHttpUrl(url) || serverOfOpenSession() !== HOME_SERVER) {
     openInThisBrowser(url);
     return;
   }

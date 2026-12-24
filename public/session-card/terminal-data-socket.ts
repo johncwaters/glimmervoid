@@ -8,7 +8,7 @@ import { noteWakeMark } from '../wake-timeline.ts';
 import { createHandshakeRace } from '../handshake-race-core.ts';
 import type { HandshakeRace } from '../handshake-race-core.ts';
 import { renderScheduler } from '../render-scheduler.ts';
-import { serverSocketUrl } from '../server-url.ts';
+import { HOME_SERVER, serverSocketUrl } from '../server-url.ts';
 import { clearPageToken, loadPageToken, pageToken, withPageToken } from '../ws-token.ts';
 import { noteSessionOutput } from './activity.ts';
 import { findSessionUi, sessionUIs } from './card-registry.ts';
@@ -16,7 +16,7 @@ import type { DataFrameState } from './grid-core.ts';
 import { dataAttachPath, readDataFrame, shouldRequestDeepHistory } from './grid-core.ts';
 import { isCardBorrowed, uiState } from '../ui-state-core.ts';
 import { decideTerminalLinkState } from './terminal-link-core.ts';
-import { replaceControlSocket, reportEveryLineToServerLog } from '../control-ws.ts';
+import { replaceControlSocketOf, reportEveryLineToServerLog, serverOfSession } from '../control-ws.ts';
 import { button } from '../ui/button.ts';
 import { describeDataAttach, SCREEN_RESET } from '#shared/contracts/data-messages.ts';
 import { BRAND_MARK_BRACKETS, BRAND_MARK_VIEWBOX } from '#shared/brand-mark.ts';
@@ -201,7 +201,7 @@ function ensureConnectingOverlay(termWrap: HTMLElement) {
 }
 
 function reconnectNow(termWrap: HTMLElement) {
-  replaceControlSocket();
+  replaceControlSocketOf(serverOfSession(termWrap.closest<HTMLElement>('[data-id]')?.dataset.id ?? ''));
   reconnectShownTerminals();
   if (!isPhoneLayout()) termWrap.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus();
 }
@@ -313,17 +313,23 @@ onSessionTick(() => {
   }
 });
 
+function takeRetryDelayMs(ui: SessionUi): number {
+  ui._dataWsRetryAttempt = (ui._dataWsRetryAttempt || 0) + 1;
+  return nextReconnectDelayMs(ui._dataWsRetryAttempt - 1);
+}
+
 function detachThenReconnect(sessionId: string, ui: SessionUi, term: Terminal, delayMs: number) {
   detachDataWs(sessionId, ui, term);
   cancelPendingRetry(ui);
-  if (delayMs === 0 && pageToken()) {
+  if (delayMs === 0 && pageToken(ui.server)) {
     connectDataWs(sessionId, ui, term);
     return;
   }
   scheduleRetry(ui, delayMs, () => {
     if (!isStillCurrentAndDetached(sessionId, ui)) return;
-    void loadPageToken().catch(() => {}).then(() => {
+    void loadPageToken(ui.server).catch(() => {}).then(() => {
       if (!isStillCurrentAndDetached(sessionId, ui)) return;
+      if (ui.server !== HOME_SERVER && !pageToken(ui.server)) return detachThenReconnect(sessionId, ui, term, takeRetryDelayMs(ui));
       connectDataWs(sessionId, ui, term);
     });
   });
@@ -464,8 +470,8 @@ function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
   let isAwaitingSnapshotScroll = false;
   const isAttachedFlowing = isTerminalOutputWanted(sessionId);
   const attachPath = dataAttachPath(sessionId, isDeepAttach, !isAttachedFlowing);
-  const prewarmed = claimPrewarmedDataSocket(sessionId, attachPath);
-  const ws = prewarmed?.socket ?? new WebSocket(serverSocketUrl(withPageToken(attachPath)));
+  const prewarmed = ui.server === HOME_SERVER ? claimPrewarmedDataSocket(sessionId, attachPath) : null;
+  const ws = prewarmed?.socket ?? new WebSocket(serverSocketUrl(withPageToken(attachPath, ui.server), ui.server));
   outputFlowBySocket.set(ws, isAttachedFlowing ? 'flowing' : 'paused');
   ws.binaryType = 'arraybuffer';
   const handshakeRace = handshakeRaceOf(ui);
@@ -482,11 +488,7 @@ function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
     connectDataWs(sessionId, ui, term);
   };
   const raceAgainAfterBackoff = () => {
-    const retryDelayMs = nextReconnectDelayMs(ui._dataWsRetryAttempt || 0);
-    ui._dataWsRetryAttempt = (ui._dataWsRetryAttempt || 0) + 1;
-    scheduleRetry(ui, retryDelayMs, () => {
-      if (ui.dataWs === ws) raceAnotherAttempt();
-    });
+    scheduleRetry(ui, takeRetryDelayMs(ui), () => { if (ui.dataWs === ws) raceAnotherAttempt(); });
   };
   const handshakeTimer = setTimeout(() => {
     if (ws.readyState !== WebSocket.CONNECTING || ui.dataWs !== ws) return;
@@ -572,15 +574,13 @@ function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
     if (!wasRacing && ui.dataWs !== ws) return;
     if (isAttachedFlowing) noteWakeMark('terminal-closed');
     sessionUisReattachingQuietly.delete(ui);
-    if (!hasEverOpened) clearPageToken();
+    if (!hasEverOpened) clearPageToken(ui.server);
     if (!isTerminalOutputWanted(sessionId)) {
       detachUntilShown(sessionId, ui, term);
       return;
     }
     beginTerminalOutage(ui, socketLife, event);
-    const retryDelayMs = nextReconnectDelayMs(ui._dataWsRetryAttempt || 0);
-    ui._dataWsRetryAttempt = (ui._dataWsRetryAttempt || 0) + 1;
-    detachThenReconnect(sessionId, ui, term, retryDelayMs);
+    detachThenReconnect(sessionId, ui, term, takeRetryDelayMs(ui));
   });
 
   const handleOpen = () => {

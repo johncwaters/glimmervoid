@@ -14,7 +14,7 @@ import { setSessionSaneYolo } from '../session-card/SessionCard.tsx';
 import { handleDebugStateRefresh } from '../session-card/card-debug.ts';
 import { resetSessionModelSelections, setSessionModelSelection } from '../session-card/card-model.ts';
 import { buildSessionCardOptions } from '../session-card/card-options-core.ts';
-import { attentionTally, sessionName, sessionUIs } from '../session-card/card-registry.ts';
+import { attentionTally, homeSessionCards, sessionName, sessionUIs } from '../session-card/card-registry.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { applyState, createSessionCard, hasSession, removeSessionCard, renameSessionCard, seedSessionMergeStatus, setSessionAgent, setSessionAgents, setSessionMergeStatus, setSessionPrompt, setSessionTaskTitle, setSessionUnseenOutcome, setSessionUsageLimit, setSessionWorktree, updateAttentionTitle } from '../session-card/lifecycle.ts';
 import { setSessionAccount } from '../session-card/card-account.ts';
@@ -25,9 +25,11 @@ import { forgetReview, refreshReview } from '../review/review-store.ts';
 import { getSelectedId, setSelectedId } from '../review/selection.ts';
 import { markStatusDirty, setStatusPainter } from '../status-paint.ts';
 import { setTraceSessions } from '../trace-store.ts';
-import { pruneTerminalDrafts, setTerminalDraft } from '../ui-prefs.ts';
+import { pruneHomeTerminalDrafts, setTerminalDraft } from '../ui-prefs.ts';
 import { notifyBoardSessionFeedChanged, setBoardSessionFeedReader } from '../whiteboard/board-session-feed.ts';
+import { HOME_SERVER } from '../server-url.ts';
 import { watchCollection } from '../state/define-collection.ts';
+import type { MessageOrigin } from '../state/define-collection.ts';
 import sessionsCollection, { onSessionsServerMessage } from '../state/collections/sessions.ts';
 import { openLinkedSessionAfterSnapshot } from './hash-routes.ts';
 import { noteSnapshotReceived } from './connection-screen.ts';
@@ -40,7 +42,7 @@ function isSessionState(value: string): value is SessionState {
   return VALID_SESSION_STATES.has(value);
 }
 
-setBoardSessionFeedReader(() => [...sessionUIs.entries()].flatMap(([sessionId, sessionUi]) => (
+setBoardSessionFeedReader(() => homeSessionCards().flatMap(([sessionId, sessionUi]) => (
   isSessionState(sessionUi.currentState)
     ? [{ id: sessionId, name: sessionName(sessionUi), agent: sessionUi.agent ?? '', state: sessionUi.currentState }]
     : []
@@ -82,16 +84,15 @@ function forgetSession(sessionId: string) {
   forgetFrameSession(sessionId);
 }
 
-function forgetSessionsMissingFromSnapshot(rows: ServerMessageOf<'snapshot'>['sessions']) {
+function forgetSessionsMissingFromSnapshot(rows: ServerMessageOf<'snapshot'>['sessions'], origin: MessageOrigin) {
   const liveSessionIds = new Set(rows.map((row) => row.id));
   for (const cachedSessionId of [...sessionUIs.keys()]) {
-    if (!liveSessionIds.has(cachedSessionId)) forgetSession(cachedSessionId);
+    if (!liveSessionIds.has(cachedSessionId) && !origin.isHeldByAnother(cachedSessionId)) forgetSession(cachedSessionId);
   }
 }
 
-function handleSnapshot(rows: ServerMessageOf<'snapshot'>['sessions']) {
-  forgetSessionsMissingFromSnapshot(rows);
-  refreshSettingsStatus();
+function paintSnapshotCards(rows: ServerMessageOf<'snapshot'>['sessions'], origin: MessageOrigin) {
+  forgetSessionsMissingFromSnapshot(rows, origin);
   for (const s of rows) {
     if (hasSession(s.id)) catchUpExistingCard(s);
     if (!hasSession(s.id)) createSessionCard(s.id, s.name, s.state, buildSessionCardOptions(s));
@@ -112,6 +113,21 @@ function handleSnapshot(rows: ServerMessageOf<'snapshot'>['sessions']) {
     setSessionUnseenOutcome(s.id, s.unseenOutcome);
 
   }
+}
+
+function handleNodeSnapshot(rows: ServerMessageOf<'snapshot'>['sessions'], origin: MessageOrigin) {
+  paintSnapshotCards(rows, origin);
+  for (const row of rows) setSessionModelSelection(row.id, row.modelSelection ?? null);
+  updateAttentionTitle();
+  refreshFavicon(attentionTally.counts);
+  refreshRosterAndAttentionSurfaces();
+  syncTraceSessionsFromCards();
+}
+
+function handleHomeSnapshot({ serverBuild, sessions: rows }: ServerMessageOf<'snapshot'>, origin: MessageOrigin) {
+  noteServerBuild(serverBuild);
+  refreshSettingsStatus();
+  paintSnapshotCards(rows, origin);
   updateAttentionTitle();
   refreshFavicon(attentionTally.counts);
 
@@ -123,6 +139,16 @@ function handleSnapshot(rows: ServerMessageOf<'snapshot'>['sessions']) {
   openLinkedSessionAfterSnapshot();
   settleFrameAfterSnapshot();
   noteSnapshotReceived();
+  pruneHomeTerminalDrafts(new Set(rows.map((row) => row.id)));
+  resetSessionModelSelections(rows);
+}
+
+function handleSnapshot(message: ServerMessageOf<'snapshot'>, origin: MessageOrigin) {
+  if (origin.server === HOME_SERVER) {
+    handleHomeSnapshot(message, origin);
+    return;
+  }
+  handleNodeSnapshot(message.sessions, origin);
 }
 
 type SnapshotSessionRow = ServerMessageOf<'snapshot'>['sessions'][number];
@@ -232,12 +258,9 @@ function handleSessionStatus(msg: SessionStatusMessage) {
 const WORKTREE_ERROR_SOURCE = 'Worktree';
 const WORKTREE_WARNING_SOURCE = 'Worktree warning';
 
-function handleSessionsCollectionMessage(msg: ServerMessage) {
+function handleSessionsCollectionMessage(msg: ServerMessage, origin: MessageOrigin) {
   if (msg.type === 'snapshot') {
-    noteServerBuild(msg.serverBuild);
-    handleSnapshot(msg.sessions);
-    pruneTerminalDrafts(new Set(msg.sessions.map((row) => row.id)));
-    resetSessionModelSelections(msg.sessions);
+    handleSnapshot(msg, origin);
     return;
   }
   if (msg.type === 'session-status') {
@@ -261,7 +284,7 @@ function handleSessionsCollectionMessage(msg: ServerMessage) {
     forgetSessionInSavedOrder(msg.id);
     refreshFavicon(attentionTally.counts);
     refreshRosterAndAttentionSurfaces();
-    setTerminalDraft(msg.id, '');
+    setTerminalDraft(msg.id, origin.server, '');
     syncTraceSessionsFromCards();
     return;
   }

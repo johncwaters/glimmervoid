@@ -3,6 +3,7 @@ import { verifyCardChrome } from './card-chrome.ts';
 import type { ControlFaultController } from './continuity.ts';
 import { verifyDisplayPane } from './display-pane.ts';
 import { verifyMachineFrame } from './machine-frame.ts';
+import { verifyMachineSession } from './machine-session.ts';
 import { verifyPaneLayout } from './pane-layout.ts';
 import { assertRailFocusKept } from './rail-parity.ts';
 
@@ -21,6 +22,7 @@ const VERIFY_BY_STEP_KIND = {
   'assert-pane-layout': verifyPaneLayout,
   'assert-display-pane': verifyDisplayPane,
   'assert-machine-frame': verifyMachineFrame,
+  'assert-machine-session': verifyMachineSession,
 } satisfies Record<string, (options: PaneStepOptions) => Promise<string>>;
 
 type PaneStepKind = keyof typeof VERIFY_BY_STEP_KIND;

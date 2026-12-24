@@ -25,6 +25,8 @@ import { applyTerminalFontFamily } from '../mono-font-core.ts';
 import { closeCardLines } from './card-problems.ts';
 import { cancelWatchedCompletionDismiss, holdThenDismissWatchedCompletion, isCompletionWatchedAt } from './watched-completion.ts';
 import { clock } from '#shared/clock.ts';
+import { serverOfSession } from '../control-ws.ts';
+import { HOME_SERVER } from '../server-url.ts';
 
 const asText = (value: unknown) => (value == null ? '' : String(value));
 
@@ -60,6 +62,14 @@ function tallyRowOf(ui: SessionUi) {
   return { state: ui.currentState, unseenOutcome: ui.unseenOutcome, ownerId: ownerIdOf(ui.parent), attentionOwner: ui.attentionOwner };
 }
 
+function tallyCard(ui: SessionUi) {
+  if (ui.server === HOME_SERVER) tallyAdd(attentionTally, tallyRowOf(ui));
+}
+
+function untallyCard(ui: SessionUi) {
+  if (ui.server === HOME_SERVER) tallyRemove(attentionTally, tallyRowOf(ui));
+}
+
 export function updateAttentionTitle() {
   const alertCount = titleAlertCount(attentionTally.counts);
   const title = alertCount > 0 ? `(${alertCount}) Glimmervoid` : 'Glimmervoid';
@@ -78,6 +88,7 @@ export function createSessionCard(sessionId: unknown, cardName: unknown, initial
   const abortController = new AbortController();
   abortController.signal.onabort = dom.closeHeaderIslands;
   sessionUi = {
+    server: serverOfSession(id),
     term: null,
     fitAddon: null,
     webglAddon: null,
@@ -115,9 +126,9 @@ export function createSessionCard(sessionId: unknown, cardName: unknown, initial
     sessionUi.menu.refresh();
   };
   const replacedUi = sessionUIs.get(id);
-  if (replacedUi) tallyRemove(attentionTally, tallyRowOf(replacedUi));
+  if (replacedUi) untallyCard(replacedUi);
   sessionUIs.set(id, sessionUi);
-  tallyAdd(attentionTally, tallyRowOf(sessionUi));
+  tallyCard(sessionUi);
   syncLiveSession(id, sessionUi);
 
   sessionUi.menu.refresh();
@@ -172,9 +183,9 @@ export function setSessionUsageLimit(sessionId: unknown, usageLimit: UsageLimit 
 export function setSessionUnseenOutcome(sessionId: unknown, unseenOutcome: UnseenOutcome | null | undefined) {
   const ui = findSessionUi(sessionId);
   if (!ui) return;
-  tallyRemove(attentionTally, tallyRowOf(ui));
+  untallyCard(ui);
   ui.unseenOutcome = unseenOutcome ?? null;
-  tallyAdd(attentionTally, tallyRowOf(ui));
+  tallyCard(ui);
   noteSessionCardsChanged();
 }
 
@@ -214,7 +225,7 @@ export function removeSessionCard(sessionId: unknown) {
   closeDebugOverlay(ui);
   closeCardLines(sessionIdOf(sessionId));
   closeSecretRequestUnlessRebuilt(sessionIdOf(sessionId));
-  tallyRemove(attentionTally, tallyRowOf(ui));
+  untallyCard(ui);
   sessionUIs.delete(sessionIdOf(sessionId));
   syncLiveSession(sessionIdOf(sessionId), undefined);
 
@@ -284,9 +295,9 @@ export function applyState(
   const state = asText(nextState);
   const prevState = ui.currentState;
   const resolvedStateSince = typeof stateSince === 'number' && Number.isFinite(stateSince) ? stateSince : clock.nowMs();
-  tallyRemove(attentionTally, tallyRowOf(ui));
+  untallyCard(ui);
   ui.currentState = state;
-  tallyAdd(attentionTally, tallyRowOf(ui));
+  tallyCard(ui);
   const hasWorkElapsed = workClock !== undefined && typeof workClock.workElapsedMs === 'number' && Number.isFinite(workClock.workElapsedMs) && workClock.workElapsedMs >= 0;
   const hasWorkSince = workClock !== undefined && (workClock.workSince === null || (typeof workClock.workSince === 'number' && Number.isFinite(workClock.workSince)));
   if (state !== prevState && (!hasWorkElapsed || !hasWorkSince)) {

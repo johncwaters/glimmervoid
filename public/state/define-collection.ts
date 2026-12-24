@@ -1,12 +1,22 @@
 import { createOptimisticStore, createRoot, createSignal, flush, runWithOwner, untrack } from 'solid-js';
 import type { Store } from 'solid-js';
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
+import { HOME_SERVER } from '../server-url.ts';
+import type { ServerKey } from '../server-url.ts';
 import type { CollectionName } from '#shared/contracts/control/message-classes.ts';
 
 export type CollectionKey = string | ((item: unknown) => unknown) | null;
 
+export interface MessageOrigin {
+  server: ServerKey;
+  isHeldByAnother(sessionId: string): boolean;
+}
+
+const HOME_ORIGIN: MessageOrigin = { server: HOME_SERVER, isHeldByAnother: () => false };
+
 export interface CollectionHelpers<State extends object = object> {
   replace(nextState: State): void;
+  origin: MessageOrigin;
 }
 
 export interface CollectionOptions<State extends object> {
@@ -14,7 +24,7 @@ export interface CollectionOptions<State extends object> {
   key?: CollectionKey;
   initial: State;
   apply?: (draft: State, message: ServerMessage, helpers: CollectionHelpers<State>) => void;
-  onApplied?: (message: ServerMessage) => void;
+  onApplied?: (message: ServerMessage, origin: MessageOrigin) => void;
 }
 
 export type OptimisticDraftUpdater<State extends object> = (draft: State) => void;
@@ -30,8 +40,8 @@ export interface CollectionHandle<State extends object> {
 }
 
 interface RegisteredCollection {
-  applyServerMessageWithoutNotify(message: ServerMessage): void;
-  notifyApplied(message: ServerMessage): void;
+  applyServerMessageWithoutNotify(message: ServerMessage, origin: MessageOrigin): void;
+  notifyApplied(message: ServerMessage, origin: MessageOrigin): void;
   notifyChanged(): void;
   addChangeListener(listener: () => void): () => void;
   dispose(): void;
@@ -150,18 +160,19 @@ export function defineCollection<State extends object>({
   });
 
   collectionsByName.set(name, {
-    applyServerMessageWithoutNotify(message: ServerMessage) {
+    applyServerMessageWithoutNotify(message: ServerMessage, origin: MessageOrigin) {
       if (!apply) return;
       const helpers: CollectionHelpers<State> = {
         replace(nextState: State) {
           serverState = structuredClone(nextState);
         },
+        origin,
       };
       apply(serverState, message, helpers);
       bumpVersion();
     },
-    notifyApplied(message: ServerMessage) {
-      onApplied?.(message);
+    notifyApplied(message: ServerMessage, origin: MessageOrigin) {
+      onApplied?.(message, origin);
     },
     notifyChanged: notifyAfterFlush,
     addChangeListener(listener: () => void) {
@@ -183,9 +194,9 @@ export function defineCollection<State extends object>({
 export function applyCollectionServerMessage(name: CollectionName, message: ServerMessage): boolean {
   const registered = collectionsByName.get(name);
   if (!registered) return false;
-  registered.applyServerMessageWithoutNotify(message);
+  registered.applyServerMessageWithoutNotify(message, HOME_ORIGIN);
   flush();
-  registered.notifyApplied(message);
+  registered.notifyApplied(message, HOME_ORIGIN);
   registered.notifyChanged();
   return true;
 }
@@ -193,17 +204,18 @@ export function applyCollectionServerMessage(name: CollectionName, message: Serv
 export function applyCollectionServerMessages(
   names: readonly CollectionName[],
   message: ServerMessage,
+  origin: MessageOrigin = HOME_ORIGIN,
 ): { appliedCount: number; totalCount: number } {
   const applied: RegisteredCollection[] = [];
   for (const name of names) {
     const registered = collectionsByName.get(name);
     if (!registered) continue;
-    registered.applyServerMessageWithoutNotify(message);
+    registered.applyServerMessageWithoutNotify(message, origin);
     applied.push(registered);
   }
   if (applied.length > 0) flush();
   for (const registered of applied) {
-    registered.notifyApplied(message);
+    registered.notifyApplied(message, origin);
     registered.notifyChanged();
   }
   return { appliedCount: applied.length, totalCount: names.length };

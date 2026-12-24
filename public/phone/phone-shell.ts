@@ -9,7 +9,8 @@ import { addActivityRenderer } from '../session-card/activity.ts';
 import { attentionTally, sessionUIs } from '../session-card/card-registry.ts';
 import { markSessionSeen } from '../session-card/lifecycle.ts';
 import type { RemoteView } from '../machines/machine-frame-core.ts';
-import { hideRemoteView, hostRemoteView, onRemoteViewChanged, showRemoteView, shownRemoteView } from '../machines/machine-frame-host.ts';
+import { canOpenNodeRow, isOpeningNodeSession, lastViewedNodeRowId, noteSessionViewed, reopenNodeSession } from '../machines/node-sessions.ts';
+import { hideRemoteView, onRemoteViewChanged, showRemoteView, shownRemoteView } from '../machines/machine-frame-host.ts';
 import { registerSessionPages } from '../session-pages/pages.ts';
 import type { SessionPageHost } from '../page-registry.ts';
 import { canStepBackInSessionPage, closeSessionPage, isSessionPageOpen, onSessionPageChange, openSessionPage, releaseSessionPageHost, sessionPages, setSessionPageHost, stepBackInSessionPage } from '../page-registry.ts';
@@ -24,7 +25,6 @@ import type { PhoneShellScreen, PhoneShellView } from './PhoneShell.tsx';
 const BOARD = 'board';
 const TERMINAL = 'terminal';
 const MORE = 'more';
-const DISPLAY = 'display';
 
 interface PhoneScreenSpec {
   id: string;
@@ -103,7 +103,7 @@ function isScreenUnavailable(screenId: string) {
 function build() {
   if (shellEl) return;
 
-  boardScreen = createBoardScreen({ onSelectSession: openSession, onSelectRemote: openRemote, shownSessionId: () => terminalScreen?.getSessionId() ?? null });
+  boardScreen = createBoardScreen({ onSelectSession: openSession, shownSessionId: () => terminalScreen?.getSessionId() ?? null });
   addActivityRenderer((ui, kind) => { if (active) boardScreen?.renderActivity(ui, kind); });
   registerSessionPages();
   terminalScreen = createTerminalScreen({ onBack: goBackFromSession });
@@ -184,6 +184,7 @@ function openSession(sessionId: string) {
   if (!sessionUIs.has(sessionId)) return;
   if (!boardScreen || !terminalScreen) throw new Error('Phone shell is not built');
   hideRemoteView();
+  noteSessionViewed(sessionId);
   requestSessionOpen(sessionId, 'dormant-fallback');
   selectSession(sessionId);
   terminalScreen.show(sessionId);
@@ -191,11 +192,8 @@ function openSession(sessionId: string) {
   showScreen(TERMINAL);
 }
 
-function openRemote(view: RemoteView) {
-  terminalScreen?.clear();
-  showRemoteView(view, { takesFocus: false });
-  isBoardStale = true;
-  showScreen(TERMINAL);
+function reopensNodeSession() {
+  return !terminalScreen?.getSessionId() && !shownRemoteView() && reopenNodeSession();
 }
 
 function followRemoteView() {
@@ -330,11 +328,10 @@ function applyScreen(requestedScreenId: string) {
   hooks.onScreenShown?.(screenId);
   if (screenId === TERMINAL) {
     terminalScreen.reveal();
+    reopensNodeSession();
     return;
   }
   terminalScreen.unview();
-  const displaySlot = screenId === DISPLAY && shownRemoteView() ? mountElById.get(DISPLAY) : undefined;
-  if (displaySlot) hostRemoteView(displaySlot, DISPLAY);
   if (isPageScreen(screenId)) {
     const shownSessionId = terminalScreen.getSessionId();
     if (shownSessionId) markSessionSeen(shownSessionId);
@@ -347,6 +344,7 @@ function canShowScreen(screenId: string) {
 
 function showScreen(screenId: string) {
   if (!shellEl || !canShowScreen(screenId)) return;
+  if (rootScreenOf(screenId) === TERMINAL && reopensNodeSession()) return;
   applyScreen(screenId);
   syncPhoneHistory();
 }
@@ -448,7 +446,7 @@ export function refreshPhoneBoard() {
   if (!isBoardStale) boardScreen.refresh();
   terminalScreen.refresh();
   const terminalSessionId = terminalScreen.getSessionId();
-  const isTerminalSessionGone = !shownRemoteView() && (!terminalSessionId || !isSessionShown(terminalSessionId));
+  const isTerminalSessionGone = !shownRemoteView() && !isOpeningNodeSession() && (!terminalSessionId || !isSessionShown(terminalSessionId));
   if (visibleRootScreen === TERMINAL && isTerminalSessionGone) showScreen(BOARD);
   const isFocusDotShown = jumpTargetCount(attentionTally.counts) > 0;
   shellView.update((view) => (view.isFocusDotShown === isFocusDotShown ? view : { ...view, isFocusDotShown }));
@@ -462,7 +460,10 @@ export function showPhoneSession(sessionId: string) {
 
 export function showPhoneRemoteView(view: RemoteView) {
   if (!active) return false;
-  openRemote(view);
+  terminalScreen?.clear();
+  showRemoteView(view, { takesFocus: false });
+  isBoardStale = true;
+  showScreen(TERMINAL);
   return true;
 }
 
@@ -485,7 +486,7 @@ export function setPhoneScreenAttention(screenId: string, attention: string | bo
 
 function restoreShownSession() {
   if (!terminalScreen) throw new Error('Phone shell is not built');
-  if (terminalScreen.getSessionId() || shownRemoteView()) return;
+  if (terminalScreen.getSessionId() || shownRemoteView() || canOpenNodeRow(lastViewedNodeRowId() ?? '')) return;
   const id = getRestorableSessionId();
   if (!id) {
     pendingRestoreScreenId = null;

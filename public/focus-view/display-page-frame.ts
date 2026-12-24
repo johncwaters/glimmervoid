@@ -7,6 +7,9 @@ import {
 } from '#shared/contracts/session-displays.ts';
 import type { DisplayElement } from '#shared/contracts/session-displays.ts';
 import { themePageOnLoad } from '../page-frame-theme.ts';
+import { serverOfSession } from '../control-ws.ts';
+import { HOME_SERVER } from '../server-url.ts';
+import type { ServerKey } from '../server-url.ts';
 import { createSandboxedFrame } from '../SandboxedFrame.tsx';
 import sessionDisplayPickDeliverAction from '../state/actions/session-display-pick-deliver.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
@@ -29,6 +32,7 @@ export interface FittedHeight {
 }
 
 export interface DisplayPagePickerBridge {
+  server: () => ServerKey;
   state: () => PickerState;
   toggle: () => void;
   cancel: () => void;
@@ -63,6 +67,10 @@ function createArmedTimer(onTimeout: () => void): { start: () => void; stop: () 
     }, PICKER_ARMED_TIMEOUT_MS);
   };
   return { start, stop };
+}
+
+function serverOfShownSession(sessionId: string | null): ServerKey {
+  return sessionId === null ? HOME_SERVER : serverOfSession(sessionId);
 }
 
 export function createDisplayPickerBridge(readSessionId: () => string | null): DisplayPagePickerBridge {
@@ -112,6 +120,7 @@ export function createDisplayPickerBridge(readSessionId: () => string | null): D
   }
 
   return {
+    server: () => serverOfShownSession(readSessionId()),
     state: pickerState.read,
     toggle: () => applyEvent({ type: 'toggle' }),
     cancel: () => applyEvent({ type: 'cancel' }),
@@ -137,10 +146,11 @@ function postPickerMode(frame: HTMLIFrameElement, active: boolean): void {
 export function mountDisplayPage(
   host: HTMLElement,
   page: DisplayPage,
+  server: ServerKey,
   lastFittedHeight: FittedHeight,
   picker?: DisplayPagePickerBridge | null,
 ): () => void {
-  const frame = createSandboxedFrame({ source: { kind: 'url', url: displayPageUrlOf(page.source) }, className: 'display-page-frame', title: page.alt, allowsScripts: true });
+  const frame = createSandboxedFrame({ source: { kind: 'url', url: displayPageUrlOf(page.source), server }, className: 'display-page-frame', title: page.alt, allowsScripts: true });
   frame.style.height = page.height === undefined ? lastFittedHeight.css : `${page.height}px`;
   const onMessage = (event: MessageEvent<unknown>): void => {
     if (event.source !== frame.contentWindow) return;

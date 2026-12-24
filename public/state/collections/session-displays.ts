@@ -1,5 +1,6 @@
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import type { SessionDisplay, SessionDisplayState } from '#shared/contracts/session-displays.ts';
+import { rowsAfterFullList } from '../full-list-core.ts';
 import { defineCollection } from '../define-collection.ts';
 
 interface SessionDisplaysCollectionState {
@@ -18,9 +19,9 @@ const sessionDisplaysCollection = defineCollection<SessionDisplaysCollectionStat
   name: 'session-displays',
   key: null,
   initial: INITIAL_STATE,
-  apply(draft, message) {
+  apply(draft, message, { origin }) {
     if (message.type === 'session-displays-snapshot') {
-      draft.stateBySessionId = message.sessions;
+      draft.stateBySessionId = rowsAfterFullList(draft.stateBySessionId, message.sessions, origin);
       return;
     }
     if (message.type !== 'session-displays-changed') return;

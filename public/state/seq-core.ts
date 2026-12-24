@@ -8,7 +8,7 @@ export interface WhenReachedOptions {
   signal?: AbortSignal;
 }
 
-interface SeqTracker {
+export interface SeqTracker {
   current(): number;
   advance(nextSeq: number): boolean;
   reset(nextSeq?: number): void;

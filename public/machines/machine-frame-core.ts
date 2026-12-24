@@ -2,12 +2,12 @@ import type { FrameView } from '#shared/contracts/machine-frame.ts';
 import type { LinkedMachine, LinkedMachineState } from '#shared/contracts/machines.ts';
 import { reasonTextOf } from './machines-core.ts';
 
+export type StartView = Extract<FrameView, { kind: 'add-session' }>;
+
 export interface RemoteView {
   machineId: string;
-  view: FrameView;
+  view: StartView;
 }
-
-export type PhoneFrameScreen = Extract<FrameView, { kind: 'session' }>['phoneScreen'];
 
 export type FramePhase = { kind: 'opening' } | { kind: 'ready' } | { kind: 'failed'; reasonText: string };
 
@@ -27,10 +27,6 @@ const TITLE_ENDING_BY_STATE: Readonly<Record<Exclude<LinkedMachineState, 'connec
 
 export function namedView(view: FrameView, machineName: string | undefined): FrameView {
   return { ...view, machineName };
-}
-
-export function onPhoneScreen(view: FrameView, phoneScreen: PhoneFrameScreen): FrameView {
-  return view.kind === 'session' ? { ...view, phoneScreen } : view;
 }
 
 export function remoteNoticeOf(machine: LinkedMachine | null, phase: FramePhase): RemoteNotice | null {

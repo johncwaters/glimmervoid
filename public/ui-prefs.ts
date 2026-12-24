@@ -7,6 +7,8 @@ import { parseFocusLayout, withDisplayGrownUnderMovedRight } from './focus-view/
 import type { SplitBoardBySession } from './focus-view/roster-groups-core.ts';
 import { parseSplitBoardBySession, parseSplitShellBySession } from './focus-view/roster-groups-core.ts';
 import { DEFAULT_NEXT_ATTENTION_KEY_CODE, isNextAttentionKeyCode } from './shortcuts-core.ts';
+import { HOME_SERVER } from './server-key-core.ts';
+import type { ServerKey } from './server-key-core.ts';
 
 const STORAGE_KEY = 'glimmervoid-ui-prefs';
 
@@ -237,12 +239,14 @@ export const getFlyingAnimalsOptions = () => normalizeFlyingAnimalsOptions({ fly
 
 const TERMINAL_DRAFT_KEY_PREFIX = 'glimmervoid-terminal-draft:';
 
-export const getTerminalDraft = (sessionId: string): string => (sessionId ? getSessionString(`${TERMINAL_DRAFT_KEY_PREFIX}${sessionId}`) : '');
-export const setTerminalDraft = (sessionId: string, text: string): void => {
+const terminalDraftKeyOf = (sessionId: string, server: ServerKey): string => (server === HOME_SERVER ? `${TERMINAL_DRAFT_KEY_PREFIX}${sessionId}` : `glimmervoid-machine-terminal-draft:${server}:${sessionId}`);
+
+export const getTerminalDraft = (sessionId: string, server: ServerKey): string => (sessionId ? getSessionString(terminalDraftKeyOf(sessionId, server)) : '');
+export const setTerminalDraft = (sessionId: string, server: ServerKey, text: string): void => {
   if (!sessionId) return;
-  setSessionString(`${TERMINAL_DRAFT_KEY_PREFIX}${sessionId}`, text);
+  setSessionString(terminalDraftKeyOf(sessionId, server), text);
 };
-export const pruneTerminalDrafts = (liveSessionIds: ReadonlySet<string>): void => {
+export const pruneHomeTerminalDrafts = (liveSessionIds: ReadonlySet<string>): void => {
   removeSessionKeysWithPrefix(TERMINAL_DRAFT_KEY_PREFIX, (key) => liveSessionIds.has(key.slice(TERMINAL_DRAFT_KEY_PREFIX.length)));
 };
 

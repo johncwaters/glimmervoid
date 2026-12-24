@@ -3,6 +3,7 @@ import { BETWEEN_TURN_STATES } from '#shared/states.ts';
 import type { SessionState } from '#shared/states.ts';
 import switchSessionAccountAction from '../state/actions/switch-session-account.ts';
 import { agentAccountsOf, onAgentAccountsChanged } from '../agent-logins.ts';
+import { HOME_SERVER } from '../server-url.ts';
 import { findSessionUi, sessionUIs } from './card-registry.ts';
 import type { SessionUi } from './card-registry.ts';
 import { openConfirmDialog } from './modal.ts';
@@ -20,7 +21,7 @@ function sessionAccountIdOf(ui: SessionUi): string | null {
 }
 
 function switchableAccountsOf(ui: SessionUi): AgentAccountStatus[] {
-  if (!ui.agent || ui.card.dataset.ephemeral !== undefined) return [];
+  if (!ui.agent || ui.server !== HOME_SERVER || ui.card.dataset.ephemeral !== undefined) return [];
   return agentAccountsOf(ui.agent).filter((account) => !account.isPending);
 }
 

@@ -1,6 +1,7 @@
 import type { SessionState } from '#shared/states.ts';
 import { ownerIdOf } from '#shared/parent-link.ts';
 import { KILLABLE_STATES, RESTARTABLE_STATES, STATES } from '#shared/states.ts';
+import { HOME_SERVER } from '../server-url.ts';
 import { requestSessionRemoval } from '../session-actions.ts';
 import snoozeSessionAction from '../state/actions/snooze-session.ts';
 import startSessionAction from '../state/actions/start-session.ts';
@@ -76,7 +77,7 @@ export function sessionMenuEntriesOf(sessionId: string): SessionMenuEntry[] {
   return sessionMenuEntries({
     removeLabel: removeActionLabel(ui.agent),
     isShell,
-    isWorkspace: ui.card.dataset.workspace !== undefined,
+    isWorkspace: ui.card.dataset.workspace !== undefined && ui.server === HOME_SERVER,
     hasWakes: hasPendingWakes(sessionId),
     accountChoices: sessionAccountChoices(ui),
     canSwitchModel: canSwitchSessionModel(sessionId),

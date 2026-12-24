@@ -1,35 +1,50 @@
 import { HANDSHAKE_DEADLINE_MS } from './connection-supervisor-core.ts';
-import { serverUrl } from './server-url.ts';
+import { HOME_SERVER, serverUrl } from './server-url.ts';
+import type { ServerKey } from './server-url.ts';
 
-let token = '';
-let inflight: Promise<string> | null = null;
+const tokenByServer = new Map<ServerKey, string>();
+const inflightByServer = new Map<ServerKey, Promise<string>>();
 
-export function pageToken() {
-  return token;
+export function pageToken(server: ServerKey = HOME_SERVER): string {
+  return tokenByServer.get(server) ?? '';
 }
 
-export function loadPageToken() {
-  if (token) return Promise.resolve(token);
+async function fetchPageToken(server: ServerKey): Promise<string> {
+  try {
+    const response = await fetch(serverUrl('control-token', server), { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(HANDSHAKE_DEADLINE_MS) });
+    const body = (response.ok ? await response.json() : null) as { token?: unknown } | null;
+    return typeof body?.token === 'string' ? body.token : '';
+  } catch {
+    return '';
+  }
+}
+
+export function loadPageToken(server: ServerKey = HOME_SERVER): Promise<string> {
+  const known = pageToken(server);
+  if (known) return Promise.resolve(known);
+  const inflight = inflightByServer.get(server);
   if (inflight) return inflight;
-  inflight = fetch(serverUrl('control-token'), { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(HANDSHAKE_DEADLINE_MS) })
-    .then((res) => (res.ok ? res.json() : null))
-    .then((body: unknown) => {
-      const tokenValue = (body as { token?: unknown } | null)?.token;
-      token = typeof tokenValue === 'string' ? tokenValue : '';
-      return token;
-    })
-    .catch(() => '')
-    .finally(() => {
-      inflight = null;
-    });
-  return inflight;
+  const load = fetchPageToken(server).then((token) => {
+    if (inflightByServer.get(server) !== load) return '';
+    inflightByServer.delete(server);
+    tokenByServer.set(server, token);
+    return token;
+  });
+  inflightByServer.set(server, load);
+  return load;
 }
 
-export function clearPageToken() {
-  token = '';
+export function clearPageToken(server: ServerKey = HOME_SERVER): void {
+  tokenByServer.delete(server);
 }
 
-export function withPageToken(pathAndSearch: string) {
+export function forgetServerToken(server: ServerKey): void {
+  tokenByServer.delete(server);
+  inflightByServer.delete(server);
+}
+
+export function withPageToken(pathAndSearch: string, server: ServerKey = HOME_SERVER): string {
+  const token = pageToken(server);
   if (!token) return pathAndSearch;
   const separator = pathAndSearch.includes('?') ? '&' : '?';
   return `${pathAndSearch}${separator}token=${encodeURIComponent(token)}`;

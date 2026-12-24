@@ -2,6 +2,8 @@ import { AgentModelCatalog, type AgentSetup, type ModelSelection } from '#shared
 import { agentsWithModels, configuredSetup, defaultSetup } from '../agent-setup-core.ts';
 import switchSessionModelAction, { switchModelFailureText } from '../state/actions/switch-session-model.ts';
 import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
+import { serverOfSession } from '../control-ws.ts';
+import { HOME_SERVER } from '../server-url.ts';
 import { findSessionUi } from './card-registry.ts';
 import { showSwitchModelDialog } from './SwitchModelDialog.tsx';
 
@@ -19,6 +21,7 @@ function catalogListing(agent: string | null): AgentModelCatalog | null {
 }
 
 export function canSwitchSessionModel(sessionId: string): boolean {
+  if (serverOfSession(sessionId) !== HOME_SERVER) return false;
   const ui = findSessionUi(sessionId);
   return ui !== undefined && ui.card.dataset.ephemeral === undefined && catalogListing(ui.agent ?? null) !== null;
 }
@@ -28,7 +31,7 @@ export function setSessionModelSelection(sessionId: string, modelSelection: Mode
 }
 
 export function resetSessionModelSelections(rows: readonly { id: string; modelSelection?: ModelSelection | null }[]): void {
-  modelSelectionBySessionId.clear();
+  for (const sessionId of [...modelSelectionBySessionId.keys()]) if (serverOfSession(sessionId) === HOME_SERVER) modelSelectionBySessionId.delete(sessionId);
   for (const row of rows) setSessionModelSelection(row.id, row.modelSelection ?? null);
 }
 

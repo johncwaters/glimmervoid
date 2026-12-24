@@ -2,7 +2,9 @@ import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-m
 import type { AttentionOwner, ParentLink, SessionSnapshot, SessionState, SnoozeCause, UnseenOutcome, UsageLimit } from '#shared/contracts/session.ts';
 import type { TerminalPrompt } from '#shared/contracts/terminal-prompt.ts';
 import { STATES } from '#shared/states.ts';
+import { HOME_SERVER } from '../server-key-core.ts';
 import type { CollectionHelpers } from './define-collection.ts';
+import { rowsAfterFullList } from './full-list-core.ts';
 
 interface SessionRecord {
   id: string;
@@ -189,6 +191,25 @@ export interface SessionsApplyContext {
   confirmedApprovalSessionId?: string;
 }
 
+function applySnapshot(draft: SessionsCollectionState, message: Extract<ServerMessage, { type: 'snapshot' }>, helpers: CollectionHelpers<SessionsCollectionState>): void {
+  const nextById: Record<string, SessionRecord> = {};
+  const nextOrder: string[] = [];
+  for (const row of message.sessions) {
+    nextById[row.id] = sessionRecordFromSnapshot(row);
+    nextOrder.push(row.id);
+  }
+  const byId = rowsAfterFullList(draft.byId, nextById, helpers.origin);
+  const isFromHome = helpers.origin.server === HOME_SERVER;
+  const keptOrder = draft.order.filter((sessionId) => byId[sessionId] !== undefined && nextById[sessionId] === undefined);
+  helpers.replace({
+    byId,
+    order: isFromHome ? [...nextOrder, ...keptOrder] : [...keptOrder, ...nextOrder],
+    serverBuild: isFromHome ? message.serverBuild ?? null : draft.serverBuild,
+    pendingLaunches: isFromHome ? [] : draft.pendingLaunches,
+    pendingRequests: isFromHome ? [] : draft.pendingRequests,
+  });
+}
+
 export function applySessionsServerMessage(
   draft: SessionsCollectionState,
   message: ServerMessage,
@@ -202,19 +223,7 @@ export function applySessionsServerMessage(
     return;
   }
   if (message.type === 'snapshot') {
-    const nextById: Record<string, SessionRecord> = {};
-    const nextOrder: string[] = [];
-    for (const row of message.sessions) {
-      nextById[row.id] = sessionRecordFromSnapshot(row);
-      nextOrder.push(row.id);
-    }
-    helpers.replace({
-      byId: nextById,
-      order: nextOrder,
-      serverBuild: message.serverBuild ?? null,
-      pendingLaunches: [],
-      pendingRequests: [],
-    });
+    applySnapshot(draft, message, helpers);
     return;
   }
   if (message.type === 'session-added' || message.type === 'session-modified') {

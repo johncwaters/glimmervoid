@@ -4,6 +4,8 @@ import type { DisplayElement } from '#shared/contracts/session-displays.ts';
 import { boardMediaDrawnFilename, boardMediaOriginalFilename } from '#shared/contracts/whiteboard.ts';
 import { onConnectionReturn } from '../connection-supervisor.ts';
 import { nextReconnectDelayMs } from '../reconnect-backoff.ts';
+import { HOME_SERVER } from '../server-url.ts';
+import type { ServerKey } from '../server-url.ts';
 import { transferOverSocket } from '../transfer-socket.ts';
 import { mediaDrawnUrlOf, mediaOriginalUrlOf } from '../whiteboard/board-media-url.ts';
 
@@ -14,7 +16,7 @@ const PICTURE_STATUS_TEXT: Readonly<Record<PicturePhase, string>> = { loading: '
 const PICTURE_REQUEST_HEAD_START_MS = 1000;
 const PICTURE_SILENCE_LIMIT_MS = 5000;
 
-export function PictureFrame(props: { element: Extract<DisplayElement, { type: 'image' }> }): JSX.Element {
+export function PictureFrame(props: { element: Extract<DisplayElement, { type: 'image' }>; server: ServerKey }): JSX.Element {
   const [phase, setPhase] = createSignal<PicturePhase>('loading');
   const [transferredUrl, setTransferredUrl] = createSignal<string | null>(null);
   let runningTransfer = new AbortController();
@@ -22,7 +24,7 @@ export function PictureFrame(props: { element: Extract<DisplayElement, { type: '
   let transferTimer: number | null = null;
   const media = () => ({ ...props.element, kind: 'image' as const });
   const drawnFilename = () => boardMediaDrawnFilename(media()) ?? boardMediaOriginalFilename(media());
-  const drawnUrl = () => mediaDrawnUrlOf(media()) ?? mediaOriginalUrlOf(media());
+  const drawnUrl = () => mediaDrawnUrlOf(media(), props.server) ?? mediaOriginalUrlOf(media(), props.server);
   const releaseTransferredUrl = (): void => {
     const url = untrack(transferredUrl);
     if (url !== null) URL.revokeObjectURL(url);
@@ -45,7 +47,7 @@ export function PictureFrame(props: { element: Extract<DisplayElement, { type: '
     stopTransfer();
     const transfer = new AbortController();
     runningTransfer = transfer;
-    const outcome = await transferOverSocket({ kind: 'picture', filename: untrack(drawnFilename) }, { silenceLimitMs: PICTURE_SILENCE_LIMIT_MS, signal: transfer.signal });
+    const outcome = await transferOverSocket({ kind: 'picture', filename: untrack(drawnFilename) }, { server: untrack(() => props.server), silenceLimitMs: PICTURE_SILENCE_LIMIT_MS, signal: transfer.signal });
     if (transfer.signal.aborted) return;
     if (outcome.kind === 'lost' || outcome.status !== 200) {
       retryAfterFailure();
@@ -73,7 +75,7 @@ export function PictureFrame(props: { element: Extract<DisplayElement, { type: '
     releaseTransferredUrl();
   });
   return (
-    <a class="display-image" data-phase={phase()} href={mediaOriginalUrlOf(media())} target="_blank" rel="noopener">
+    <a class="display-image" data-phase={phase()} href={props.server === HOME_SERVER ? mediaOriginalUrlOf(media()) : undefined} target="_blank" rel="noopener">
       <img class="display-image-picture" src={transferredUrl() ?? drawnUrl()} width={props.element.width} height={props.element.height} alt={props.element.alt} onLoad={noteShown} onError={retryAfterFailure} />
       <span class="display-image-status" hidden={phase() === 'shown'}>{PICTURE_STATUS_TEXT[phase()]}</span>
     </a>

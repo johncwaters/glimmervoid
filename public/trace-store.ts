@@ -198,6 +198,10 @@ export function traceSnapshot(): {
   return { sessionOptions, selectedSessionId, selectedTrace, pendingSessionId: pendingRequest?.request.id ?? null, traceFailureText };
 }
 
+export function shownTraceSessionId(): string | null {
+  return preselectedSessionId ?? (isViewLooking() ? selectedSessionId : null);
+}
+
 export function subscribeTrace(subscriber: (change: TraceChange) => void): void {
   subscribers.add(subscriber);
 }

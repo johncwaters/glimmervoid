@@ -1,6 +1,7 @@
 import { TRANSFER_CHUNK_BYTES, TRANSFER_COMPLETE_CLOSE_CODE, TRANSFER_PATH, TransferReply, parseTransferFrame } from '#shared/contracts/transfer-messages.ts';
 import type { TransferRequest } from '#shared/contracts/transfer-messages.ts';
-import { serverSocketUrl } from './server-url.ts';
+import { HOME_SERVER, serverSocketUrl } from './server-url.ts';
+import type { ServerKey } from './server-url.ts';
 import { loadPageToken, withPageToken } from './ws-token.ts';
 
 const MAX_UNSENT_BYTES = 1024 * 1024;
@@ -9,20 +10,22 @@ const PROGRESS_CHECK_MS = 50;
 type TransferOutcome = { kind: 'answered'; status: number; body: Blob } | { kind: 'lost' };
 
 interface TransferOptions {
+  server?: ServerKey;
   silenceLimitMs: number;
   file?: File;
   signal?: AbortSignal;
 }
 
 export async function transferOverSocket(request: TransferRequest, options: TransferOptions): Promise<TransferOutcome> {
-  await loadPageToken();
-  if (options.signal?.aborted) return { kind: 'lost' };
+  const server = options.server ?? HOME_SERVER;
+  const token = await loadPageToken(server);
+  if (options.signal?.aborted || (server !== HOME_SERVER && !token)) return { kind: 'lost' };
   return runTransfer(request, options);
 }
 
-function runTransfer(request: TransferRequest, { silenceLimitMs, file, signal }: TransferOptions): Promise<TransferOutcome> {
+function runTransfer(request: TransferRequest, { server = HOME_SERVER, silenceLimitMs, file, signal }: TransferOptions): Promise<TransferOutcome> {
   return new Promise((resolve) => {
-    const socket = new WebSocket(serverSocketUrl(withPageToken(TRANSFER_PATH)));
+    const socket = new WebSocket(serverSocketUrl(withPageToken(TRANSFER_PATH, server), server));
     socket.binaryType = 'arraybuffer';
     const receivedChunks: ArrayBuffer[] = [];
     let reply: TransferReply | null = null;

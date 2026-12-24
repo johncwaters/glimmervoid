@@ -1,17 +1,16 @@
-import type { LinkedGrouping } from '../focus-view/roster-groups-core.ts';
+import type { LinkedGrouping, RemotePlace } from '../focus-view/roster-groups-core.ts';
 import type { SessionRow } from '../attention-core.ts';
 import { orderRoster } from '../attention-core.ts';
 import type { RosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
-import { quickAddSession } from '../session-actions.ts';
+import { quickAddSession, readRemovalRow } from '../session-actions.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { homeRepositories, linkedMachines } from '../state/collections/machines.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-import type { RemoteView } from './machine-frame-core.ts';
 import { openRemoteView, shownRemoteView } from './machine-frame-host.ts';
-import { isRemoteRow, joinedRosterRows, machinesGroupOf, markOf, remoteRowIdOf } from './machines-core.ts';
+import { isRemoteRow, joinedRosterRows, machinesGroupOf, markOf } from './machines-core.ts';
 import type { MachineMarkModel, MachinesGroupModel, RemoteRosterRow } from './machines-core.ts';
 
-export type HomeRosterRow = SessionRow<SessionUi, string | null>;
+export type HomeRosterRow = SessionRow<SessionUi, string | null> & { nodePlace?: RemotePlace };
 export type RosterRow = HomeRosterRow | RemoteRosterRow;
 
 export function isHomeRow(row: RosterRow): row is HomeRosterRow {
@@ -19,12 +18,17 @@ export function isHomeRow(row: RosterRow): row is HomeRosterRow {
 }
 
 export function orderedRosterRows(homeRows: readonly HomeRosterRow[], savedOrder: readonly string[]): RosterRow[] {
-  return orderRoster<RosterRow>(joinedRosterRows(homeRows, linkedMachines()), savedOrder);
+  return orderRoster<RosterRow>(joinedRosterRows(homeRows, linkedMachines()), savedOrder).map(asRemovalRow);
+}
+
+function asRemovalRow(row: RosterRow): RosterRow {
+  const removalRow = isRemoteRow(row) ? readRemovalRow(row.session.id, row.machineId) : null;
+  return removalRow && isRemoteRow(row) ? { ...removalRow, ownerId: row.ownerId, nodePlace: row.place } : row;
 }
 
 export function linkedGrouping(): LinkedGrouping<RosterRow> | null {
   if (linkedMachines().length === 0) return null;
-  return { homeRepositories: homeRepositories(), remotePlaceOf: (row) => (isRemoteRow(row) ? row.place : null) };
+  return { homeRepositories: homeRepositories(), remotePlaceOf: (row) => (isRemoteRow(row) ? row.place : row.nodePlace ?? null) };
 }
 
 export function createMachinesGroupView(foldedKeys: ReadonlySet<string> = new Set()) {
@@ -42,20 +46,6 @@ export function addSessionToGroup({ projectPath, label, remoteStart }: RosterGro
     return;
   }
   openRemoteView({ machineId: remoteStart.machineId, view: { kind: 'add-session', startBesideSessionId: remoteStart.sessionId } });
-}
-
-export function remoteSessionViewOf(rowId: string): RemoteView | null {
-  for (const { machine, sessions } of linkedMachines()) {
-    if (machine.state !== 'connected') continue;
-    const session = sessions.find(({ id }) => remoteRowIdOf(machine.id, id) === rowId);
-    if (session) return { machineId: machine.id, view: { kind: 'session', sessionId: session.id } };
-  }
-  return null;
-}
-
-export function shownRemoteRowId(): string | null {
-  const shown = shownRemoteView();
-  return shown?.view.kind === 'session' ? remoteRowIdOf(shown.machineId, shown.view.sessionId) : null;
 }
 
 export function shownRemoteMark(): MachineMarkModel | null {

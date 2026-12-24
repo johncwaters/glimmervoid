@@ -19,7 +19,7 @@ export function beginTitleEdit(sessionId: string): TitleEdit | null {
 function renameRefusalFor(ui: SessionUi, newName: string): string {
   if (ui.card.dataset.ephemeral !== undefined) return 'This session cannot be renamed';
   if (!SESSION_NAME_PATTERN.test(newName)) return SESSION_NAME_RULE_TEXT;
-  const isTakenByAnother = [...sessionUIs.values()].some((other) => other !== ui && other.card.dataset.session === newName);
+  const isTakenByAnother = [...sessionUIs.values()].some((other) => other !== ui && other.server === ui.server && other.card.dataset.session === newName);
   return isTakenByAnother ? `Session "${newName}" already exists.` : '';
 }
 

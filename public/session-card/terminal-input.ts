@@ -88,7 +88,7 @@ function persistTerminalDraftNow(ui: SessionUi): void {
   dirtyDraftSessionUis.delete(ui);
   const sessionId = sessionIdBySessionUi.get(ui);
   if (!sessionId) return;
-  setTerminalDraft(sessionId, combinedDraftTextOf(ui));
+  setTerminalDraft(sessionId, ui.server, combinedDraftTextOf(ui));
 }
 
 function scheduleTerminalDraftPersist(ui: SessionUi, isImmediate: boolean): void {
@@ -141,7 +141,7 @@ function initTerminalInputQueue(ui: SessionUi, sessionId: string): void {
   sessionIdBySessionUi.set(ui, sessionId);
   dirtyDraftSessionUis.delete(ui);
   ui._inputQueue = createTerminalInputQueue(createInputClientId());
-  const savedDraft = getTerminalDraft(sessionId);
+  const savedDraft = getTerminalDraft(sessionId, ui.server);
   if (savedDraft !== '') recoveredDraftBySessionUi.set(ui, savedDraft);
 }
 

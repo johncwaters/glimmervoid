@@ -9,21 +9,21 @@ import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
 
-import { createBackend } from '../server/backend/backend.ts';
 import { sessionRosterOf } from '../public/focus-view/roster-groups-core.ts';
 import { orderRoster } from '../public/attention-core.ts';
+import { HOME_SERVER } from '../public/server-key-core.ts';
+import { createSessionServers, RECEIVER_BY_MESSAGE_TYPE } from '../public/state/session-servers-core.ts';
 import { isRemoteRow, joinedRosterRows } from '../public/machines/machines-core.ts';
-import type { ServerMessageOf } from '../shared/contracts/control-messages.ts';
+import { ClientMessage } from '../shared/contracts/control-messages.ts';
+import type { ServerMessage, ServerMessageOf } from '../shared/contracts/control-messages.ts';
 import { LINKED_HOME_HEADER } from '../shared/contracts/machines.ts';
 import type { MachineFeedFrame, MachineView, SessionSummary } from '../shared/contracts/machines.ts';
 import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
-import { settleBackendShutdown } from './helpers/lanes.ts';
+import { bootLinkedPair, stopLinkedPair } from './helpers/linked-pair.ts';
 import { LINK_DEADLINE_MS, NAVIGATION, openDashboard, openForwardedSocket, openViewer, PAGE_FETCH, pairPhone, startRecordingRelay } from './helpers/machine-frames.ts';
-import { createMachine, editConfig, environmentRestorer, FAKE_ROW, listMachines, mintPairingLink, pairingsOf, remoteUrl, REPO_ROOT, runMachine, sessionNames, startDesktopProcess, startFakeMachine, stopDesktopProcess, storedCredentials } from './helpers/machine-pair.ts';
+import { createMachine, editConfig, FAKE_ROW, listMachines, mintPairingLink, pairingsOf, remoteUrl, runMachine, sessionNames, startDesktopProcess, startFakeMachine, stopDesktopProcess, storedCredentials } from './helpers/machine-pair.ts';
 import type { FakeMachineOptions, LinkedPair } from './helpers/machine-pair.ts';
-import { waitFor, waitForFsWatchToArm } from './helpers/wait-for.ts';
-
-const SHARED_ORIGIN = 'https://github.com/example/shared.git';
+import { waitFor } from './helpers/wait-for.ts';
 
 const remoteSockets = new Set<Socket>();
 const booted: { pair: LinkedPair | null } = { pair: null };
@@ -43,41 +43,9 @@ async function waitForMachine(testContext: TestContext, name: string, isExpected
   return latest;
 }
 
-test.before(async () => {
-  const machineFolder = (label: string) => fs.mkdtempSync(path.join(os.tmpdir(), `glimmervoid-machine-${label}-`));
-  const home = await createMachine(machineFolder('home'), 'home', ['laptop-notes'], { 'laptop-notes': SHARED_ORIGIN });
-  const desktop = await createMachine(machineFolder('desktop'), 'desktop', ['renderer', 'scratch'], { renderer: SHARED_ORIGIN.replace('shared', 'Shared') });
-  const desktopProcess = await startDesktopProcess(desktop);
-  const restoreEnvironment = environmentRestorer('GLIMMERVOID_CONFIG', 'GLIMMERVOID_HOME');
-  process.env.GLIMMERVOID_CONFIG = home.configPath;
-  process.env.GLIMMERVOID_HOME = home.folder;
-  const [localServer, remoteServer] = [http.createServer(), http.createServer()];
-  const homeBackend = createBackend(localServer, { staticDir: path.join(REPO_ROOT, 'public') });
-  localServer.on('request', homeBackend.app);
-  await listenOnLoopback(localServer, home.localPort);
-  homeBackend.remote.attach(remoteServer);
-  remoteServer.on('connection', (socket) => {
-    remoteSockets.add(socket);
-    socket.once('close', () => { remoteSockets.delete(socket); });
-  });
-  await listenOnLoopback(remoteServer, home.remotePort);
-  homeBackend.remote.markBound(home.remotePort);
-  booted.pair = { home, homeBackend, homeServers: [localServer, remoteServer], desktop, desktopProcess, restoreEnvironment };
-  await waitForFsWatchToArm();
-});
+test.before(async () => { booted.pair = await bootLinkedPair(remoteSockets); });
 
-test.after(async () => {
-  if (booted.pair === null) return;
-  const { home, homeBackend, homeServers, desktop, desktopProcess, restoreEnvironment } = booted.pair;
-  await stopDesktopProcess(desktopProcess);
-  await settleBackendShutdown(homeBackend);
-  for (const server of homeServers) {
-    server.closeAllConnections();
-    await closeServer(server);
-  }
-  restoreEnvironment();
-  for (const { folder } of [home, desktop]) fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
-});
+test.after(async () => { if (booted.pair !== null) await stopLinkedPair(booted.pair); });
 
 test('two machines link through a pairing and list each other\'s sessions', async (testContext) => {
   const { home, desktop } = linkedPair();
@@ -409,6 +377,8 @@ test('a row sits with its parent on the other machine, else with its repository,
   assert.equal(roster.groupKeyBySessionId.get('remote:helper:alone'), 'helper:key');
   const sentRowIds = machines.flatMap(({ machine, sessions }) => sessions.map(({ id }) => `remote:${machine.id}:${id}`));
   assert.deepEqual(roster.order.map(({ id }) => id).sort(), [...homeRows.map(({ id }) => id), ...sentRowIds].sort(), 'every row is listed once');
+  const listersOfRenderer = machines.filter(({ sessions }) => sessions.some(({ id }) => id === 'desktop-renderer'));
+  assert.deepEqual(listersOfRenderer.map(({ machine }) => machine.id), ['desk-top'], 'a session id stays with the machine that listed it first');
 });
 
 test('changes a machine sends fast reach the dashboard at a bounded rate, the last one included', async (testContext) => {
@@ -490,4 +460,28 @@ test('a refusal the operator must act on is named, and removing drops the creden
   assert.equal(removed.exitCode, 0, removed.output);
   assert.deepEqual(await listMachines(testContext, pair.home), []);
   assert.deepEqual(storedCredentials(pair.home), {});
+});
+
+test('a machine never takes over a session another server holds', () => {
+  const servers = createSessionServers();
+  const listOf = (...ids: string[]) => ({ type: 'snapshot', sessions: ids.map((id) => ({ id }) as Extract<ServerMessage, { type: 'snapshot' }>['sessions'][number]) }) as ServerMessage;
+  const listedIds = (message: ServerMessage | null) => (message?.type === 'snapshot' ? message.sessions.map(({ id }) => id) : null);
+  const renamed = (id: string) => ({ type: 'session-renamed', id, oldName: 'before', newName: 'after' }) as ServerMessage;
+  servers.noteHomeMessage(listOf('at-home'));
+  servers.listMachineSessions([{ machineId: 'home', sessionIds: ['on-desk'] }, { machineId: 'tower', sessionIds: ['on-tower', 'on-desk'] }]);
+
+  assert.deepEqual(listedIds(servers.admitNodeMessage('tower', listOf('at-home', 'on-desk', 'on-tower'))), ['on-tower']);
+  assert.equal(servers.admitNodeMessage('tower', renamed('at-home')), null);
+  assert.equal(servers.admitNodeMessage('tower', renamed('on-desk')), null);
+  assert.deepEqual(['at-home', 'on-desk', 'on-tower'].map(servers.serverOf), [HOME_SERVER, 'home', 'tower']);
+
+  const crowd = Array.from({ length: 250 }, (_, index) => `crowd-${index}`);
+  assert.equal(listedIds(servers.admitNodeMessage('home', listOf(...crowd, 'on-desk')))?.length, 200);
+  assert.deepEqual(['on-desk', 'on-tower'].map(servers.serverOf), ['home', 'tower'], 'a full list keeps the listed session and leaves the other machine alone');
+});
+
+test('every message a dashboard sends about a session says which server receives it', () => {
+  const namesASession = ClientMessage.options.filter(({ shape }) => 'id' in shape || 'sessionId' in shape).flatMap(({ shape }) => [...shape.type.values]);
+  const neverSentByADashboard = ['kill'];
+  assert.deepEqual(namesASession.filter((type) => !Object.hasOwn(RECEIVER_BY_MESSAGE_TYPE, type)), neverSentByADashboard);
 });

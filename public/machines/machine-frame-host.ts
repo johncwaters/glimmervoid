@@ -11,9 +11,10 @@ import { onThemeShown } from '../theme.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { createRemoteLayer } from './RemoteNoticePanel.tsx';
 import type { RemoteLayer } from './RemoteNoticePanel.tsx';
-import { namedView, onPhoneScreen, remoteNoticeOf } from './machine-frame-core.ts';
-import type { FramePhase, PhoneFrameScreen, RemoteNotice, RemoteView } from './machine-frame-core.ts';
+import { namedView, remoteNoticeOf } from './machine-frame-core.ts';
+import type { FramePhase, RemoteNotice, RemoteView, StartView } from './machine-frame-core.ts';
 import { applyShownFrameMessage, framePrefsMessage } from './machine-frame-messages.ts';
+import { forgetNodeSession } from './node-sessions.ts';
 import { closePickerLayer, isLayerCovered, openPickerLayer, placeRemoteLayer, setPageSlot } from './remote-layer.ts';
 import type { PickerBox } from './remote-layer.ts';
 import { dropStartGrant, grantStart, limitStartGrant, takeStartGrant } from './start-grants.ts';
@@ -25,7 +26,7 @@ interface MachineFrame {
   path: string | null;
   element: HTMLIFrameElement | null;
   readyTimer: ReturnType<typeof setTimeout> | null;
-  unsentStart: FrameView | null;
+  unsentStart: StartView | null;
 }
 
 const READY_DEADLINE_MS = 30_000;
@@ -43,18 +44,18 @@ interface MachineChoiceRequest {
 
 interface RemoteViewNavigation {
   open: (view: RemoteView, focus: { takesFocus: boolean }) => void;
+  openSession: (machineId: string, sessionId: string, focus: { takesFocus: boolean }) => void;
   chooseMachine: (request: MachineChoiceRequest) => void;
 }
 
-type FrameFocus = { kind: 'settled' } | { kind: 'awaited'; from: Element | null } | { kind: 'withheld' };
+type FrameFocus = { kind: 'settled' } | { kind: 'awaited'; from: Element | null };
 
 type PageView = RemoteView & { sentView: FrameView | null };
 
-let navigation: RemoteViewNavigation = { open: showRemoteView, chooseMachine: () => {} };
+let navigation: RemoteViewNavigation = { open: showRemoteView, openSession: () => {}, chooseMachine: () => {} };
 
 let pageView: PageView | null = null;
 let isOnScreen = false;
-let hostedPhoneScreen: PhoneFrameScreen;
 let picker: { machineId: string; opener: Element | null } | null = null;
 let awaitedFrame: { machineId: string; onPhase: (phase: FramePhase) => void } | null = null;
 let builtLayer: RemoteLayer | null = null;
@@ -86,8 +87,7 @@ function topFrame(): MachineFrame | undefined {
 }
 
 function tellVisibility(frame: MachineFrame): void {
-  const isWithheld = frameFocus.kind === 'withheld' && !isPicker(frame);
-  frame.element?.toggleAttribute('inert', !isOnTop(frame) || isWithheld);
+  frame.element?.toggleAttribute('inert', !isOnTop(frame));
   if (frame.phase.kind === 'ready') post(frame, { type: 'gv-frame-visible', isVisible: isPicker(frame) || (isPage(frame) && isOnScreen), visibleHeightPx: null });
 }
 
@@ -103,7 +103,7 @@ function sendView(frame: MachineFrame, view: FrameView): void {
 
 function pickerOrPageViewOf(frame: MachineFrame): FrameView | null {
   if (isPicker(frame)) return { kind: 'add-session' };
-  return pageView && isPage(frame) ? onPhoneScreen(pageView.view, hostedPhoneScreen) : null;
+  return pageView && isPage(frame) ? pageView.view : null;
 }
 
 function tellShownView(frame: MachineFrame): void {
@@ -124,7 +124,7 @@ function sendUnsentStart(frame: MachineFrame): void {
 }
 
 function leaveShownStart(): void {
-  if (pageView?.view.kind !== 'add-session') return;
+  if (!pageView) return;
   limitStartGrant(pageView.machineId);
   const frame = frameByMachineId.get(pageView.machineId);
   if (frame && pageView.sentView === null) frame.unsentStart = pageView.view;
@@ -260,7 +260,7 @@ function noteFrameReady(frame: MachineFrame): void {
   frame.readyTimer = null;
   frame.phase = { kind: 'ready' };
   sendUnsentStart(frame);
-  const isStartInterrupted = isPage(frame) && pageView?.view.kind === 'add-session' && pageView.sentView !== null;
+  const isStartInterrupted = isPage(frame) && pageView !== null && pageView.sentView !== null;
   const isOperatorHere = isOnTop(frame) && !(builtLayer && isLayerCovered(builtLayer));
   if (isStartInterrupted) leavePicker(frame.machineId);
   if (isStartInterrupted && isOperatorHere) navigation.chooseMachine({ machineId: frame.machineId, isMachineListOpen: false });
@@ -284,7 +284,7 @@ function closePicker({ returnsFocus }: { returnsFocus: boolean }): void {
 }
 
 function leaveStartPage(): void {
-  if (pageView?.view.kind !== 'add-session') return;
+  if (!pageView) return;
   hideRemoteView();
   announceChange();
 }
@@ -302,28 +302,13 @@ function returnToHomePicker(request: MachineChoiceRequest): void {
 
 function openStartedSession(frame: MachineFrame, sessionId: string): void {
   const isOperatorHere = isOnTop(frame);
-  const isPickerOfAnother = picker !== null && !isPicker(frame);
   if (isPicker(frame)) closePicker({ returnsFocus: false });
-  navigation.open({ machineId: frame.machineId, view: { kind: 'session', sessionId } }, { takesFocus: isOperatorHere });
-  if (isOperatorHere || isPickerOfAnother) return;
-  frameFocus = { kind: 'withheld' };
-  tellVisibility(frame);
-}
-
-function followStartInShownSession(frame: MachineFrame, sessionId: string): void {
-  pageView = { machineId: frame.machineId, view: { kind: 'session', sessionId }, sentView: null };
-  tellShownView(frame);
-  announceChange();
-}
-
-function applySessionGone(sessionId: string): void {
-  if (pageView?.view.kind !== 'session' || pageView.view.sessionId !== sessionId) return;
-  hideRemoteView();
-  announceChange();
+  leaveStartPage();
+  navigation.openSession(frame.machineId, sessionId, { takesFocus: isOperatorHere });
 }
 
 function applyPickerMessage(frame: MachineFrame, message: FromFrame): boolean {
-  const isPickerShown = isPicker(frame) || pageView?.view.kind === 'add-session';
+  const isPickerShown = isPicker(frame) || pageView !== null;
   if (!isPickerShown || (builtLayer && isLayerCovered(builtLayer))) return false;
   if (message.type === 'gv-frame-choose-machine') {
     returnToHomePicker({ machineId: frame.machineId, isMachineListOpen: true });
@@ -335,11 +320,7 @@ function applyPickerMessage(frame: MachineFrame, message: FromFrame): boolean {
 }
 
 function applySessionStarted(frame: MachineFrame, sessionId: string): void {
-  if (takeStartGrant(frame.machineId)) {
-    openStartedSession(frame, sessionId);
-    return;
-  }
-  if (isOnTop(frame)) followStartInShownSession(frame, sessionId);
+  if (takeStartGrant(frame.machineId)) openStartedSession(frame, sessionId);
 }
 
 function applyFrameMessage(frame: MachineFrame, message: FromFrame): void {
@@ -351,7 +332,6 @@ function applyFrameMessage(frame: MachineFrame, message: FromFrame): void {
       applySessionStarted(frame, message.sessionId);
       return;
     case 'gv-frame-session-gone':
-      if (pageView?.machineId === frame.machineId) applySessionGone(message.sessionId);
       return;
     default:
       if (isOnTop(frame) && !applyPickerMessage(frame, message)) applyShownFrameMessage(message);
@@ -369,10 +349,6 @@ function tryAgain(): void {
   const frame = pageView ? frameByMachineId.get(pageView.machineId) : undefined;
   if (frame) dropFrame(frame);
   followMachines();
-}
-
-function giveWithheldFocus(): void {
-  if (frameFocus.kind === 'withheld' && pageView) showRemoteView(pageView, { takesFocus: true });
 }
 
 function cancelPicker(): void {
@@ -400,7 +376,7 @@ function followHome(): void {
 
 function placedLayer(): RemoteLayer {
   if (!builtLayer) {
-    builtLayer = createRemoteLayer(notice.read, { onTryAgain: tryAgain, onPressPage: giveWithheldFocus, onEscape: cancelPicker });
+    builtLayer = createRemoteLayer(notice.read, { onTryAgain: tryAgain, onEscape: cancelPicker });
     followHome();
   }
   placeRemoteLayer(builtLayer);
@@ -429,9 +405,10 @@ export function openRemoteView(view: RemoteView): void {
 
 export function showRemoteView({ machineId, view }: RemoteView, { takesFocus }: { takesFocus: boolean }): void {
   leaveShownStart();
+  forgetNodeSession();
   pageView = { machineId, view, sentView: null };
   dropStartGrant(machineId);
-  if (view.kind === 'add-session') grantStart(machineId);
+  grantStart(machineId);
   frameFocus = takesFocus ? { kind: 'awaited', from: document.activeElement } : { kind: 'settled' };
   placedLayer();
   followMachines();
@@ -450,26 +427,19 @@ export function hideRemoteView(): void {
   paint();
 }
 
-export function hostRemoteView(slot: HTMLElement, phoneScreen?: PhoneFrameScreen): void {
-  const isPressedAgain = isOnScreen;
+export function hostRemoteView(slot: HTMLElement): void {
   setPageSlot(slot);
   isOnScreen = true;
-  hostedPhoneScreen = phoneScreen;
   if (!pageView) return;
-  if (pageView.view.kind === 'add-session') grantStart(pageView.machineId);
+  grantStart(pageView.machineId);
   placedLayer();
   tellEveryVisibility();
   paint();
-  const { sentView } = pageView;
-  const isOtherScreen = sentView?.kind === 'session' && sentView.phoneScreen !== phoneScreen;
-  const frame = frameByMachineId.get(pageView.machineId);
-  if (frame && isPage(frame) && sentView?.kind === 'session' && (isPressedAgain || isOtherScreen)) tellShownView(frame);
 }
 
 export function takeRemoteViewOffScreen(): void {
   isOnScreen = false;
-  hostedPhoneScreen = undefined;
-  if (pageView?.view.kind === 'add-session') limitStartGrant(pageView.machineId);
+  if (pageView) limitStartGrant(pageView.machineId);
   tellEveryVisibility();
   paint();
 }

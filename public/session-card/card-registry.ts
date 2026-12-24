@@ -9,11 +9,14 @@ import type { SessionMenuHandle } from './SessionMenu.tsx';
 import type { SessionNameField } from './SessionName.tsx';
 import type { TaskTitleField } from './TaskTitle.tsx';
 import { createAttentionTally } from '../attention-core.ts';
+import { HOME_SERVER } from '../server-url.ts';
+import type { ServerKey } from '../server-url.ts';
 
 type SessionCardElement = HTMLDivElement & { _cardHostClass?: string };
 
 
 export interface SessionUi {
+  readonly server: ServerKey;
   term: Terminal | null;
   fitAddon: FitAddon | null;
   webglAddon: WebglAddon | null;
@@ -71,6 +74,10 @@ export interface SessionUi {
 
 export const sessionUIs = new Map<string, SessionUi>();
 export const attentionTally = createAttentionTally();
+
+export function homeSessionCards(): [string, SessionUi][] {
+  return [...sessionUIs].filter(([, ui]) => ui.server === HOME_SERVER);
+}
 
 const sessionCardsChangedListeners = new Set<() => void>();
 

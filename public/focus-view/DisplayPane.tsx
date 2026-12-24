@@ -5,6 +5,7 @@ import type { SessionDoc } from '#shared/contracts/session.ts';
 import { parseUnifiedDiff } from '#shared/unified-diff.ts';
 import type { DocCloseCause } from '../doc-editor/doc-editor.ts';
 import { mountPatchDiff } from '../review/diff-view.ts';
+import { HOME_SERVER } from '../server-url.ts';
 import { displayClosedAtOf, displayOf } from '../state/collections/session-displays.ts';
 import { sessionDocsOf } from '../state/collections/session-docs.ts';
 import { Button } from '../ui/Button.tsx';
@@ -219,14 +220,15 @@ function DiffView(props: { element: ElementOf<'diff'> }): JSX.Element {
 }
 
 function ImageView(props: { element: ElementOf<'image'> }): JSX.Element {
-  return <For each={[props.element.asset]}>{() => <PictureFrame element={props.element} />}</For>;
+  const picker = useDisplayPicker();
+  return <For each={[props.element.asset]}>{() => <PictureFrame element={props.element} server={picker?.server() ?? HOME_SERVER} />}</For>;
 }
 
 function PageFrame(props: { element: ElementOf<'page'>; lastFittedHeight: FittedHeight }): JSX.Element {
   const picker = useDisplayPicker();
   let unmountPage = (): void => {};
   onCleanup(() => unmountPage());
-  return <div class="display-page is-transparent" data-source={props.element.source.kind} ref={(host) => { unmountPage = mountDisplayPage(host, props.element, props.lastFittedHeight, picker); }} />;
+  return <div class="display-page is-transparent" data-source={props.element.source.kind} ref={(host) => { unmountPage = mountDisplayPage(host, props.element, picker?.server() ?? HOME_SERVER, props.lastFittedHeight, picker); }} />;
 }
 
 function PageView(props: { element: ElementOf<'page'> }): JSX.Element {

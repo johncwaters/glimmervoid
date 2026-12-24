@@ -2,7 +2,9 @@ import { clock } from '#shared/clock.ts';
 import { CLIENT_LOG_SCOPE_MAX_CHARS, CLIENT_LOG_TEXT_MAX_CHARS, FORGOTTEN_RESEND_SCOPE } from '#shared/contracts/control/control-fields.ts';
 import { createReconnectTimer } from './reconnect-backoff.ts';
 import { createHandshakeRace } from './handshake-race-core.ts';
-import { serverSocketUrl } from './server-url.ts';
+import { HOME_SERVER, serverSocketUrl } from './server-url.ts';
+import type { ServerKey } from './server-url.ts';
+import { sessionIdNamedBy } from './state/session-servers-core.ts';
 import { advanceSeq } from './state/seq.ts';
 import { clearPageToken, loadPageToken, pageToken, withPageToken } from './ws-token.ts';
 import { ServerMessage } from '#shared/contracts/control-messages.ts';
@@ -37,12 +39,16 @@ interface PendingRequest {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-interface ControlRequestOptions {
+export interface ControlRequestOptions {
   timeoutMs?: number;
   carryWindowMs?: number;
 }
 
 interface ControlClientOptions {
+  server?: ServerKey;
+  loadToken?(): Promise<string>;
+  mayAnswer?(reply: ServerMessage, askedId: unknown): boolean;
+  onRequestsSettled?(): void;
   onMessage(message: ServerMessage): void;
   onStateChange?(state: string, label: string): void;
   onSocketChange?(change: ControlSocketChange): void;
@@ -51,8 +57,11 @@ interface ControlClientOptions {
   onAnswerSeq?(seq: number): void;
 }
 
-interface ControlClient {
+export interface ControlClient {
   connect(): void;
+  close(): void;
+  isOpen(): boolean;
+  hasPendingRequests(): boolean;
   abandon(): void;
   reconnectNow(): void;
   raceHandshake(): void;
@@ -74,7 +83,27 @@ export function nextRequestId(prefix: string): string {
   return `${prefix}-${pageRequestTag}-${requestSequence}`;
 }
 
-function createControlClient(options: ControlClientOptions): ControlClient {
+function clearRequestTimer(pending: PendingRequest) {
+  if (pending.timer !== null) clearTimeout(pending.timer);
+  pending.timer = null;
+  if (pending.socketWaitStartedAtMs === null) return;
+  pending.socketWaitLeftMs = Math.max(0, pending.socketWaitLeftMs - (performance.now() - pending.socketWaitStartedAtMs));
+  pending.socketWaitStartedAtMs = null;
+}
+
+function madeAgoMsOf(pending: PendingRequest): number {
+  const awakeMs = performance.now() - pending.madeAtMonotonicMs;
+  const wallMsWithSleep = clock.nowMs() - pending.madeAtWallMs;
+  return Math.max(awakeMs, wallMsWithSleep);
+}
+
+function carryTimeLeftMs(pending: PendingRequest): number {
+  return pending.carryWindowMs - madeAgoMsOf(pending);
+}
+
+export function createControlClient(options: ControlClientOptions): ControlClient {
+  const server = options.server ?? HOME_SERVER;
+  const loadToken = options.loadToken ?? (() => loadPageToken(server));
   let controlWs: WebSocket | null = null;
   const reconnectTimer = createReconnectTimer(connect);
   let lastSeq = 0;
@@ -101,30 +130,17 @@ function createControlClient(options: ControlClientOptions): ControlClient {
     return raceHeldFrames.sendOrHold(msg);
   }
 
-  function clearRequestTimer(pending: PendingRequest) {
-    if (pending.timer !== null) clearTimeout(pending.timer);
-    pending.timer = null;
-    if (pending.socketWaitStartedAtMs === null) return;
-    pending.socketWaitLeftMs = Math.max(0, pending.socketWaitLeftMs - (performance.now() - pending.socketWaitStartedAtMs));
-    pending.socketWaitStartedAtMs = null;
+  function settleRequest(pending: PendingRequest) {
+    clearRequestTimer(pending);
+    pendingRequests.delete(pending.requestId);
+    if (pendingRequests.size === 0) options.onRequestsSettled?.();
   }
 
   function failRequest(requestId: string, reasonText: string) {
     const pending = pendingRequests.get(requestId);
     if (!pending) return;
-    clearRequestTimer(pending);
-    pendingRequests.delete(requestId);
+    settleRequest(pending);
     pending.reject(new Error(reasonText));
-  }
-
-  function madeAgoMsOf(pending: PendingRequest): number {
-    const awakeMs = performance.now() - pending.madeAtMonotonicMs;
-    const wallMsWithSleep = clock.nowMs() - pending.madeAtWallMs;
-    return Math.max(awakeMs, wallMsWithSleep);
-  }
-
-  function carryTimeLeftMs(pending: PendingRequest): number {
-    return pending.carryWindowMs - madeAgoMsOf(pending);
   }
 
   function failUncarriedRequest(pending: PendingRequest) {
@@ -191,6 +207,11 @@ function createControlClient(options: ControlClientOptions): ControlClient {
     abandonedSocket?.close();
   }
 
+  function close() {
+    abandon();
+    for (const pending of [...pendingRequests.values()]) failUncarriedRequest(pending);
+  }
+
   function reconnectNow() {
     abandon();
     reconnectTimer.restartBackoff();
@@ -243,10 +264,10 @@ function createControlClient(options: ControlClientOptions): ControlClient {
     const requestId = typeof msg.requestId === 'string' ? msg.requestId : '';
     const pending = requestId ? pendingRequests.get(requestId) : undefined;
     if (pending && msg.type === 'error' && msg.scope === FORGOTTEN_RESEND_SCOPE) return failRequest(requestId, ANSWER_UNKNOWN_TEXT);
+    if (pending && options.mayAnswer?.(msg, pending.payload?.id) === false) return failRequest(requestId, UNREADABLE_SERVER_MESSAGE_TEXT);
     if (pending) {
       if (typeof msg.seq === 'number') options.onAnswerSeq?.(msg.seq);
-      clearRequestTimer(pending);
-      pendingRequests.delete(requestId);
+      settleRequest(pending);
       pending.resolve(msg);
       return;
     }
@@ -259,12 +280,12 @@ function createControlClient(options: ControlClientOptions): ControlClient {
     reconnectTimer.cancel();
 
     if (isTokenFetchPending) return;
-    if (!pageToken()) {
+    if (!pageToken(server)) {
       isTokenFetchPending = true;
-      void loadPageToken().finally(() => {
+      void loadToken().finally(() => {
         isTokenFetchPending = false;
         if (isAbandoned) return;
-        if (pageToken()) {
+        if (pageToken(server)) {
           connect();
           return;
         }
@@ -274,7 +295,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
     }
 
     const since = lastSeq > 0 ? `?since=${lastSeq}` : '';
-    const url = serverSocketUrl(withPageToken(`control${since}`));
+    const url = serverSocketUrl(withPageToken(`control${since}`, server), server);
     const ws = new WebSocket(url);
     const startedAtMs = performance.now();
     handshakeRace.start(ws);
@@ -303,7 +324,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
       const wasRacing = handshakeRace.isRacing(ws);
       if (wasRacing && handshakeRace.drop(ws) > 0) return;
       if (!wasRacing && controlWs !== ws) return;
-      if (!hasEverOpened) clearPageToken();
+      if (!hasEverOpened) clearPageToken(server);
       if (wasRacing && controlWs !== null && controlWs === liveSocketUnderChallenge) return;
       controlWs = null;
       holdPendingRequests();
@@ -314,7 +335,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
     });
   }
 
-  return { connect, abandon, reconnectNow, raceHandshake, raceLiveSocket, dropLiveSocketRace, send, request };
+  return { connect, close, isOpen: () => controlWs?.readyState === WebSocket.OPEN, hasPendingRequests: () => pendingRequests.size > 0, abandon, reconnectNow, raceHandshake, raceLiveSocket, dropLiveSocketRace, send, request };
 }
 
 let _messageHandler: ControlMessageHandler | null = null;
@@ -354,8 +375,35 @@ export function onControlMessage(handler: ControlMessageHandler) {
   _messageHandler = handler;
 }
 
+type SocketStep = 'abandon' | 'reconnectNow' | 'raceLiveSocket' | 'dropLiveSocketRace';
+
+interface NodeServers {
+  serverOf(sessionId: string): ServerKey;
+  send(server: ServerKey, message: Record<string, unknown>): boolean;
+  reconnect(server: ServerKey): void;
+  followHomeSocket(step: SocketStep): void;
+  request(server: ServerKey, type: string, payload: Record<string, unknown> | undefined, options: ControlRequestOptions): Promise<ServerMessage>;
+}
+
+let nodeServers: NodeServers | null = null;
+
+export function setNodeServers(servers: NodeServers) {
+  nodeServers = servers;
+}
+
+export function serverOfSession(sessionId: string): ServerKey {
+  return nodeServers?.serverOf(sessionId) ?? HOME_SERVER;
+}
+
+export function serverOfMessage(message: Record<string, unknown>): ServerKey {
+  const sessionId = sessionIdNamedBy(message);
+  return sessionId === null ? HOME_SERVER : serverOfSession(sessionId);
+}
+
 export function sendControlMsg(msg: Record<string, unknown>): boolean {
-  return localClient.send(msg);
+  const server = serverOfMessage(msg);
+  if (nodeServers === null || server === HOME_SERVER) return localClient.send(msg);
+  return nodeServers.send(server, msg);
 }
 
 const clientLogReporter = createClientLogReporter(localClient.send);
@@ -389,15 +437,27 @@ export function reportNoticeShown(report: NoticeShownReport): void {
 }
 
 export function sendControlRequest(type: string, payload?: Record<string, unknown>, options: ControlRequestOptions = {}): Promise<ServerMessage> {
-  return localClient.request(type, payload, options);
+  const server = serverOfMessage({ ...payload, type });
+  if (nodeServers === null || server === HOME_SERVER) return localClient.request(type, payload, options);
+  return nodeServers.request(server, type, payload, options);
+}
+
+function stepEverySocket(step: SocketStep) {
+  localClient[step]();
+  nodeServers?.followHomeSocket(step);
 }
 
 export function abandonControlSocket() {
-  localClient.abandon();
+  stepEverySocket('abandon');
+}
+
+export function replaceControlSocketOf(server: ServerKey) {
+  if (server === HOME_SERVER) localClient.reconnectNow();
+  if (server !== HOME_SERVER) nodeServers?.reconnect(server);
 }
 
 export function replaceControlSocket() {
-  localClient.reconnectNow();
+  stepEverySocket('reconnectNow');
 }
 
 export function raceControlHandshake() {
@@ -405,11 +465,11 @@ export function raceControlHandshake() {
 }
 
 export function raceLiveControlSocket() {
-  localClient.raceLiveSocket();
+  stepEverySocket('raceLiveSocket');
 }
 
 export function dropLiveControlRace() {
-  localClient.dropLiveSocketRace();
+  stepEverySocket('dropLiveSocketRace');
 }
 
 export function probeControl(deadlineMs: number, isAnnounced: boolean): Promise<boolean> {

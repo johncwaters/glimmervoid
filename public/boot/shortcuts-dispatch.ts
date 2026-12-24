@@ -1,7 +1,8 @@
 import { announceFrameSession, forwardFrameShortcut, HOME_SHORTCUTS, reportFrameRemovalRefusal } from '../embed/embed-mode.ts';
 import { isRealInputOwningKey } from '../dom-helpers.ts';
 import { cancelActiveDisplayPicker } from '../focus-view/display-page-frame.ts';
-import { centerRemoteView, focusAdjacentInRail, focusCenteredSessionInput, focusNextAttention, focusNthInRail, isFocusActive, showFocusedBoardChange, toggleRailCollapsed, toggleShellFocus } from '../focus-view/focus-view.ts';
+import { centerNodeSession, centerRemoteView, focusAdjacentInRail, focusCenteredSessionInput, focusNextAttention, focusNthInRail, isFocusActive, showFocusedBoardChange, toggleRailCollapsed, toggleShellFocus } from '../focus-view/focus-view.ts';
+import { openNodeSession, wireNodeSessions } from '../machines/node-sessions.ts';
 import { isRemoteViewOnTop, setRemoteViewNavigation } from '../machines/machine-frame-host.ts';
 import { setFrameShortcutRunner } from '../machines/machine-frame-messages.ts';
 import { isPhoneLayout } from '../form-factor.ts';
@@ -108,8 +109,10 @@ function wireDashboardShortcuts() {
   setFrameShortcutRunner(runShortcutFromFrame);
   setRemoteViewNavigation({
     open: (view, focus) => { if (!showPhoneRemoteView(view)) centerRemoteView(view, focus); },
+    openSession: (machineId, sessionId, focus) => openNodeSession({ machineId, sessionId }, focus),
     chooseMachine: openAddSessionDialog,
   });
+  wireNodeSessions((sessionId, focus) => { if (!showPhoneSession(sessionId)) centerNodeSession(sessionId, focus); });
   setAddedSessionRevealer(revealSpawnedSession);
   setArmedSessionRowRevealer(revealArmedSessionRow);
   document.addEventListener('keydown', (e) => {

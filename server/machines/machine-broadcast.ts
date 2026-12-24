@@ -3,6 +3,7 @@ import type { HomeRepository, LinkedMachine, MachineView } from '../../shared/co
 import { errorMessage } from '../../shared/text.ts';
 import { unrefTimer } from '../../shared/timer-deps.ts';
 import { linkedMachineStateOf } from './core/machine-link-core.ts';
+import { createSessionOwners } from './core/session-owner-core.ts';
 import { createSentRows } from './core/session-summary-core.ts';
 import type { MachineRegistry } from './machine-registry.ts';
 
@@ -68,6 +69,9 @@ interface MachineBroadcastOptions {
 function createMachineBroadcast({ registry, readHomeRepositories, broadcast }: MachineBroadcastOptions) {
   const relayByMachineId = new Map<string, ReturnType<typeof createMachineRelay>>();
 
+  const sessionOwners = createSessionOwners();
+  const withOwnRows = (view: MachineView): MachineView => ({ ...view, sessions: sessionOwners.ownRowsOf(view.entry.id, view.sessions) });
+
   let homeRepositories: HomeRepository[] = [];
   let repositoryReadCount = 0;
 
@@ -90,12 +94,13 @@ function createMachineBroadcast({ registry, readHomeRepositories, broadcast }: M
     if (!relayByMachineId.has(view.entry.id)) noteHomeProjectsChanged();
     const machineRelay = relayByMachineId.get(view.entry.id) ?? createMachineRelay(broadcast);
     relayByMachineId.set(view.entry.id, machineRelay);
-    machineRelay.relay(view);
+    machineRelay.relay(withOwnRows(view));
   });
 
   registry.events.on('removed', (machineId) => {
     relayByMachineId.get(machineId)?.stop();
     relayByMachineId.delete(machineId);
+    sessionOwners.release(machineId);
     broadcast({ type: 'machine-removed', id: machineId });
     if (registry.list().length === 0) homeRepositories = [];
   });
@@ -103,7 +108,7 @@ function createMachineBroadcast({ registry, readHomeRepositories, broadcast }: M
   return {
     noteHomeProjectsChanged,
     snapshotMessage: (): MachinesSnapshot | null => {
-      const views = registry.list().map((view) => relayByMachineId.get(view.entry.id)?.relayedView() ?? view);
+      const views = registry.list().map((view) => relayByMachineId.get(view.entry.id)?.relayedView() ?? withOwnRows(view));
       if (views.length === 0) return null;
       return { type: 'machines-snapshot', homeRepositories, machines: views.map((view) => ({ machine: linkedMachineOf(view), sessions: view.sessions })) };
     },

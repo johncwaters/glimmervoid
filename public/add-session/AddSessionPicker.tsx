@@ -12,7 +12,7 @@ import { markAsNotCredential } from '../dom-helpers.ts';
 import { cloneJobOf, cloneJobStatusText, isCloneJobUnsettled, onCloneJobsChanged, requestGithubRepos, requestRepositoryClones } from '../onboarding/clone-jobs.ts';
 import { createRepoRootsAdder } from '../onboarding/RepoRootsAdder.tsx';
 import { addSessionRefusalText, revealAddedSession } from '../session-actions.ts';
-import { sessionUIs } from '../session-card/card-registry.ts';
+import { homeSessionCards } from '../session-card/card-registry.ts';
 import { suggestSessionName } from '../session-card/naming.ts';
 import addSessionAction, {
   listAddSessionAgents,
@@ -104,7 +104,7 @@ interface AddSessionPickerProps extends AddSessionPickerOptions {
 }
 
 function readLiveSessions(): LiveSession[] {
-  return [...sessionUIs.values()].map((ui) => ({
+  return homeSessionCards().map(([, ui]) => ({
     path: ui.path,
     isRunning: ui.currentState === STATES.RUNNING,
     isWaiting: needsAttention({ state: ui.currentState, unseenOutcome: ui.unseenOutcome }),

@@ -1,5 +1,6 @@
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import type { WakeView } from '#shared/contracts/wakes.ts';
+import { rowsAfterFullList } from '../full-list-core.ts';
 import { defineCollection } from '../define-collection.ts';
 
 interface SessionWakesCollectionState {
@@ -18,9 +19,9 @@ const sessionWakesCollection = defineCollection<SessionWakesCollectionState>({
   name: 'session-wakes',
   key: null,
   initial: INITIAL_STATE,
-  apply(draft, message) {
+  apply(draft, message, { origin }) {
     if (message.type === 'snapshot') {
-      draft.wakesBySessionId = {};
+      draft.wakesBySessionId = rowsAfterFullList(draft.wakesBySessionId, {}, origin);
       return;
     }
     if (message.type === 'session-removed') {

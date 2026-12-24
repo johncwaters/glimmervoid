@@ -1,5 +1,8 @@
 import { isShowingOneSession } from './embed/embed-frame.ts';
 import { clearHeaderError, reportHeaderError } from './action-status.ts';
+import { serverOfSession } from './control-ws.ts';
+import { HOME_SERVER } from './server-url.ts';
+import type { ServerKey } from './server-url.ts';
 import type { SessionRow } from './attention-core.ts';
 import { buildSessionRows } from './attention-core.ts';
 import type { SessionOpenStatePolicy } from './session-actions-core.ts';
@@ -8,7 +11,7 @@ import { runSessionAction } from './session-card/card-actions.ts';
 import { removeActionLabel } from './session-card/agent-core.ts';
 import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import type { SessionUi } from './session-card/card-registry.ts';
-import { sessionName, sessionUIs } from './session-card/card-registry.ts';
+import { homeSessionCards, sessionName, sessionUIs } from './session-card/card-registry.ts';
 import { suggestSessionName } from './session-card/naming.ts';
 import { getSelectedId, setSelectedId } from './review/selection.ts';
 import addSessionAction from './state/actions/add-session.ts';
@@ -33,22 +36,34 @@ export function requestSessionOpen(id: string, statePolicy: SessionOpenStatePoli
 
 export function selectSession(id: string, { rememberFocus = true }: { rememberFocus?: boolean } = {}) {
   setSelectedId(id);
-  if (rememberFocus) setLastFocusedSessionId(id);
+  if (rememberFocus && serverOfSession(id) === HOME_SERVER) setLastFocusedSessionId(id);
 }
 
 export function getRestorableSessionId() {
-  return pickRestorableSessionId(getLastFocusedSessionId(), sessionUIs);
+  return pickRestorableSessionId(getLastFocusedSessionId(), new Map(homeSessionCards()));
 }
 
 export function readSessionRows(): SessionRow<SessionUi>[];
 export function readSessionRows<Name extends string | null>(nameOf: (ui: SessionUi) => Name): SessionRow<SessionUi, Name>[];
 export function readSessionRows(nameOf: (ui: SessionUi) => string | null = sessionName) {
-  const operatorSessions = [...sessionUIs].filter(([id]) => hasSessionInCollection(id));
-  return buildSessionRows(operatorSessions, nameOf).map((row) => {
-    if (armedRemovalById.has(row.id)) return { ...row, state: CONFIRM_REMOVE_ROW_STATE, unseenOutcome: null };
-    if (pendingCloseById.has(row.id)) return { ...row, state: CLOSING_ROW_STATE, unseenOutcome: null };
-    return row;
-  });
+  const operatorSessions = homeSessionCards().filter(([id]) => hasSessionInCollection(id));
+  return buildSessionRows(operatorSessions, nameOf).map(withRemovalState);
+}
+
+function withRemovalState<Row extends SessionRow<SessionUi, string | null>>(row: Row): Row {
+  if (armedRemovalById.has(row.id)) return { ...row, state: CONFIRM_REMOVE_ROW_STATE, unseenOutcome: null };
+  if (pendingCloseById.has(row.id)) return { ...row, state: CLOSING_ROW_STATE, unseenOutcome: null };
+  return row;
+}
+
+export function sessionsUnderRemoval(): string[] {
+  return [...pendingCloseById.keys(), ...armedRemovalById.keys()];
+}
+
+export function readRemovalRow(id: string, server: ServerKey): SessionRow<SessionUi> | null {
+  const ui = sessionUIs.get(id);
+  if (ui?.server !== server || !sessionsUnderRemoval().includes(id)) return null;
+  return buildSessionRows([[id, ui]], sessionName).map(withRemovalState)[0] ?? null;
 }
 
 export const ADD_SESSION_ERROR_SOURCE = 'Add session';
@@ -123,8 +138,19 @@ function reportRemovalRefusal(ui: SessionUi, id: string, reply: ServerMessageOf<
     reason: reply.error ?? `${removeActionLabel(ui.agent)} "${sessionName(ui)}"? Its unsaved work is deleted.`,
     confirmedKeptPaths: (reply.keptPaths ?? []).map((kept) => kept.path),
   });
-  markStatusDirty(id);
+  noteRemovalChanged(id);
   revealArmedSessionRow(id);
+}
+
+const removalListeners = new Set<() => void>();
+
+export function onRemovalsChanged(listener: () => void): void {
+  removalListeners.add(listener);
+}
+
+function noteRemovalChanged(id: string) {
+  markStatusDirty(id);
+  for (const listener of removalListeners) listener();
 }
 
 export function armedRemovalReason(id: string) {
@@ -133,7 +159,7 @@ export function armedRemovalReason(id: string) {
 
 export function keepArmedSession(id: string) {
   if (!armedRemovalById.delete(id)) return;
-  markStatusDirty(id);
+  noteRemovalChanged(id);
 }
 
 export function confirmArmedRemoval(id: string) {
@@ -173,7 +199,7 @@ function settlePendingClose(id: string) {
   if (!pendingClose) return null;
   window.clearTimeout(pendingClose.timer);
   pendingCloseById.delete(id);
-  markStatusDirty(id);
+  noteRemovalChanged(id);
   return pendingClose;
 }
 
@@ -188,7 +214,7 @@ function beginPendingClose(id: string, consent: RemovalConsent = NO_DISCARD) {
   if (pendingCloseById.has(id)) return;
   const timer = window.setTimeout(() => finishPendingClose(id), SESSION_CLOSE_UNDO_WINDOW_MS);
   pendingCloseById.set(id, { timer, wasOpen: getSelectedId() === id, startedAt: performance.now(), consent });
-  markStatusDirty(id);
+  noteRemovalChanged(id);
 }
 
 export function undoPendingClose(id: string) {

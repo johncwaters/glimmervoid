@@ -10,7 +10,8 @@ import { countAttentionByKind } from '../attention-core.ts';
 import { unknownOutcomeText } from '../updates-view-core.ts';
 import { mineReviewsSnapshot } from '../github/github-store-core.ts';
 import { myPrsSnapshot, watchMyPrs } from '../github/my-prs-store.ts';
-import { onSessionCardsChanged, sessionName, sessionUIs } from '../session-card/card-registry.ts';
+import { HOME_SERVER } from '../server-url.ts';
+import { homeSessionCards, onSessionCardsChanged, sessionName, sessionUIs } from '../session-card/card-registry.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { currentThemeColors, onThemeShown } from '../theme.ts';
 import { uiState } from '../ui-state-core.ts';
@@ -66,7 +67,7 @@ function startableProjectOf(ui: SessionUi): string | null {
 
 const TOPIC_PROJECTIONS: { [Topic in PackBridgeTopic]: (packName: string) => PackBridgeTopicData[Topic] } = {
   sessions: () => ({
-    sessions: [...sessionUIs].map(([id, ui]) => ({
+    sessions: homeSessionCards().map(([id, ui]) => ({
       id, name: sessionName(ui), agent: ui.agent ?? null, state: ui.currentState, stateSinceMs: ui.stateSince, taskTitle: ui.taskTitle,
       project: startableProjectOf(ui),
     })),
@@ -80,7 +81,7 @@ const TOPIC_PROJECTIONS: { [Topic in PackBridgeTopic]: (packName: string) => Pac
     }),
   }),
   attention: () => {
-    const counts = countAttentionByKind([...sessionUIs.values()].map((ui) => ({ state: ui.currentState, unseenOutcome: ui.unseenOutcome ?? null, attentionOwner: ui.attentionOwner })));
+    const counts = countAttentionByKind(homeSessionCards().map(([, ui]) => ({ state: ui.currentState, unseenOutcome: ui.unseenOutcome ?? null, attentionOwner: ui.attentionOwner })));
     return { waiting: counts.waitingCount, finished: counts.finishedCount, failed: counts.failedCount };
   },
   reviews: () => {
@@ -262,7 +263,7 @@ function openPanelTarget(bridged: BridgedFrame, target: PanelOpenTarget): void {
     holdLinksUntilClickLapses();
     return;
   }
-  if (!sessionUIs.has(target.sessionId)) {
+  if (sessionUIs.get(target.sessionId)?.server !== HOME_SERVER) {
     forwardPanelLog(bridged, 'warn', `open ignored: no session ${target.sessionId}`);
     return;
   }

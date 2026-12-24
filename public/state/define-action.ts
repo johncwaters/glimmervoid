@@ -4,7 +4,8 @@ import { errorMessage } from '#shared/text.ts';
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import type { CLIENT_MESSAGE_CLASS } from '#shared/contracts/control/message-classes.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, reportHeaderError, requestFailureText } from '../action-status.ts';
-import { didServerMaybeRun, sendControlRequest } from '../control-ws.ts';
+import { didServerMaybeRun, sendControlRequest, serverOfMessage } from '../control-ws.ts';
+import type { ServerKey } from '../server-url.ts';
 import { unknownOutcomeText } from '../updates-view-core.ts';
 import { addCollectionOptimisticOverlay } from './define-collection.ts';
 import type { CollectionHandle, OptimisticDraftUpdater } from './define-collection.ts';
@@ -73,14 +74,14 @@ function payloadForInput<Input>(input: Input, buildPayload?: (value: Input) => R
 
 const APPLIED_SEQ_BUDGET_SPENT = new Error('The applied seq did not arrive within the action budget.');
 
-async function awaitAppliedSeqWithBudget(appliedSeq: number, startedAtMs: number, timeoutMs: number): Promise<void> {
+async function awaitAppliedSeqWithBudget(server: ServerKey, appliedSeq: number, startedAtMs: number, timeoutMs: number): Promise<void> {
   const remainingMs = Math.max(1, timeoutMs - (clock.nowMs() - startedAtMs));
   const abortController = new AbortController();
   const timer = setTimeout(() => {
     abortController.abort(APPLIED_SEQ_BUDGET_SPENT);
   }, remainingMs);
   try {
-    await whenSeqReached(appliedSeq, { signal: abortController.signal });
+    await whenSeqReached(appliedSeq, { signal: abortController.signal }, server);
   } catch (reason) {
     if (reason !== APPLIED_SEQ_BUDGET_SPENT) throw reason;
   } finally {
@@ -102,6 +103,7 @@ export function defineAction<Input = Record<string, unknown>>(
     const startedAtMs = clock.nowMs();
     const timeoutMs = resolveTimeoutMs(input);
     const requestPayload = payloadForInput(input, options.payload);
+    const server = serverOfMessage({ ...requestPayload, type: options.type });
     const sendRequest = options.request ?? sendControlRequest;
     const reply = await sendRequest(options.type, requestPayload, { timeoutMs, carryWindowMs: options.carryWindowMs });
     if (!checkReplyOk(reply)) {
@@ -111,7 +113,7 @@ export function defineAction<Input = Record<string, unknown>>(
     }
     const appliedSeq = 'appliedSeq' in reply && typeof reply.appliedSeq === 'number' ? reply.appliedSeq : null;
     if (appliedSeq !== null) {
-      await awaitAppliedSeqWithBudget(appliedSeq, startedAtMs, timeoutMs);
+      await awaitAppliedSeqWithBudget(server, appliedSeq, startedAtMs, timeoutMs);
     }
     yield;
     return reply;

@@ -3,8 +3,7 @@ import { adoptElement, releaseElement } from '../dom-helpers.ts';
 import { showFirstRunChecklist } from '../onboarding/first-run-loader.ts';
 import { getRestorableSessionId, isSessionShown, readSessionRows, requestSessionOpen, requestSessionRemoval, selectSession, undoPendingClose } from '../session-actions.ts';
 import { markSessionSeen } from '../session-card/lifecycle.ts';
-import type { ActivityRenderKind } from '../session-card/activity.ts';
-import { addActivityRenderer, pulseActivityGlyph } from '../session-card/activity.ts';
+import { addActivityRenderer, pulseActivityGlyph, type ActivityRenderKind } from '../session-card/activity.ts';
 import { buildNextAttentionKeys, setKeyClaimTest, SHORTCUT_PLATFORM } from '../shortcuts.ts';
 import { railAriaKeyShortcuts } from '../shortcuts-core.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
@@ -23,9 +22,11 @@ import type { FocusRailGroup } from './focus-rail-core.ts';
 import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAfterToggle, memberPaneNamed, railItemsOf, rosterGroupHeaderModel } from './focus-rail-core.ts';
 import { flush } from 'solid-js';
 import { isLastKnown, remoteRowViewOf } from '../machines/machines-core.ts';
+import { canOpenNodeRow, cancelNodeOpening, noteSessionViewed, openNodeRow, openingRowId, reopenNodeSession, rowIdOfSession } from '../machines/node-sessions.ts';
+import { isHomeSession } from '../state/session-servers.ts';
 import { hideRemoteView, hostRemoteView, onRemoteViewChanged, showRemoteView, shownRemoteView, takeRemoteViewOffScreen } from '../machines/machine-frame-host.ts';
 import type { RemoteView } from '../machines/machine-frame-core.ts';
-import { addSessionToGroup, createMachinesGroupView, isHomeRow, linkedGrouping, orderedRosterRows, remoteSessionViewOf, shownRemoteRowId } from '../machines/machines-view.ts';
+import { addSessionToGroup, createMachinesGroupView, isHomeRow, linkedGrouping, orderedRosterRows } from '../machines/machines-view.ts';
 import type { HomeRosterRow, RosterRow } from '../machines/machines-view.ts';
 import { onMachinesApplied } from '../state/collections/machines.ts';
 import { mountFocusRail } from './FocusRail.tsx';
@@ -113,9 +114,9 @@ let rosterGroupKeyBySessionId = new Map<string, string>();
 
 const foldedProjectKeys = new Set(getRailFoldedProjectKeys());
 const machinesView = createMachinesGroupView(foldedProjectKeys);
-function railVisibleIds() { return visibleOrder(sessionRosterOf(sessionRosterInputs()).sessionGroups, railCollapsed.peek() ? new Set<string>() : foldedProjectKeys, viewedRowId()).filter((id) => sessionUIs.has(id) || remoteSessionViewOf(id) !== null); }
-function viewedRowId(): string | null { return getFocusedSessionId() ?? shownRemoteRowId(); }
-function canOpenRow(id: string): boolean { return isSessionShown(id) || remoteSessionViewOf(id) !== null; }
+function railVisibleIds() { return visibleOrder(sessionRosterOf(sessionRosterInputs()).sessionGroups, railCollapsed.peek() ? new Set<string>() : foldedProjectKeys, viewedRowId()).filter((id) => sessionUIs.has(id) || canOpenNodeRow(id)); }
+function viewedRowId(): string | null { return openingRowId() ?? rowIdOfSession(getFocusedSessionId()); }
+function canOpenRow(id: string): boolean { return isSessionShown(id) || canOpenNodeRow(id); }
 
 const FOLD_MOTION_MS = 300;
 let foldMotionTimer: ReturnType<typeof setTimeout> | undefined;
@@ -309,7 +310,6 @@ onMachinesApplied(() => refreshFocusRoster(new Set()));
 onRemoteViewChanged(() => {
   if (!active) return;
   restoreFocusedSession();
-  if (shownRemoteView()) setRailTabStop(shownRemoteRowId());
   refreshFocusRoster();
 });
 onBoardListChanged(() => saveSplits(splitsOfBoards(splitBoardBySession, boardSummariesOf())));
@@ -390,8 +390,7 @@ function hostSessionOfShell(shellId: string): string | null {
 }
 
 function canAttachShell(shellId: string | null, hostId: string | null): shellId is string {
-  if (!shellId || !hostId || shellId === hostId) return false;
-  if (currentLiveSplits()[shellId]) return false;
+  if (!shellId || !hostId || shellId === hostId || !isHomeSession(hostId) || currentLiveSplits()[shellId]) return false;
   return isShellSession(shellId) && !isShellSession(hostId) && isSessionShown(shellId) && isSessionShown(hostId);
 }
 
@@ -586,7 +585,7 @@ function openBoardBesideFocusedSession(boardId: string) {
   if (!active) return;
   restoreFocusedSession();
   const focusedId = getFocusedSessionId();
-  if (!focusedId) {
+  if (!focusedId || !isHomeSession(focusedId)) {
     centerBoard(boardId);
     return;
   }
@@ -829,7 +828,7 @@ function onPillPick(id: string, pane: Pane = 'terminal') {
 }
 
 function centerPickedSession(id: string, pane: Pane) {
-  if (centerRemoteRow(id)) return;
+  if (openNodeRow(id)) return;
   const ui = requestSessionOpen(id);
   if (!ui) return;
   const previousFocusedId = getFocusedSessionId();
@@ -861,14 +860,14 @@ function focusBoardPaneAfterSettle(id: string) {
 }
 
 function onPillCycle(id: string) {
-  if (centerRemoteRow(id)) return;
-  const ui = requestSessionOpen(id);
-  if (ui) centerOpenedSession(ui, id);
+  if (!openNodeRow(id)) centerOpenedSession(id, { takesFocus: true });
 }
 
-function centerOpenedSession(ui: SessionUi, id: string) {
+function centerOpenedSession(id: string, { takesFocus }: { takesFocus: boolean }) {
+  const ui = requestSessionOpen(id);
+  if (!ui) return;
   focusSession(id);
-  focusSessionInputAfterSettle(ui, id);
+  if (takesFocus) focusSessionInputAfterSettle(ui, id);
 }
 
 function railSplitOf(id: string, shellSplits: SplitBoardBySession): SessionRowSplit {
@@ -959,21 +958,21 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   publishRail();
 
   const previousRailOrder = lastRailOrder;
-  lastRailOrder = visibleOrder(roster.sessionGroups).filter((id) => sessionUIs.has(id));
+  lastRailOrder = visibleOrder(roster.sessionGroups).filter((id) => sessionUIs.has(id) || canOpenNodeRow(id));
   if (railHeadEl) paintAttentionBanner(railHeadEl, countAttentionByKind(roster.rowsInSavedOrder), attentionTiles);
   if (!active) {
     if (!railTabStop.peek()) setRailTabStop(railVisibleIds()[0] ?? null);
     return;
   }
-  const viewedRemoteId = shownRemoteRowId();
-  if (!railTabStop.peek() && viewedRemoteId !== null && seen.has(viewedRemoteId)) setRailTabStop(viewedRemoteId);
+  if (!railTabStop.peek() && viewedId !== null && seen.has(viewedId)) setRailTabStop(viewedId);
 
   const staleFocusedId = getFocusedSessionId();
   if (staleFocusedId && !isSessionShown(staleFocusedId)) {
+    const staleRowId = rowIdOfSession(staleFocusedId) ?? staleFocusedId;
     closeSessionPage();
     uiState.dispatch('focusSession', null);
     railTabStop.update(null);
-    const neighborId = isShowingOneSession() ? null : pickNeighborOfRemoved(previousRailOrder, staleFocusedId, isSessionShown, lastRailOrder);
+    const neighborId = isShowingOneSession() ? null : pickNeighborOfRemoved(previousRailOrder, staleRowId, isSessionShown, lastRailOrder);
     if (neighborId) {
       const wasTerminalFocusLost = !document.activeElement || document.activeElement === document.body;
       focusSession(neighborId);
@@ -1024,6 +1023,7 @@ function centerBoard(boardId: string) {
   if (!active) return;
   releaseCenter();
   hideRemoteView();
+  cancelNodeOpening();
   centeredBoardId = boardId;
   setRailTabStop(null);
   refreshFocusRoster();
@@ -1034,15 +1034,13 @@ export function centerRemoteView(view: RemoteView, { takesFocus } = { takesFocus
     releaseCenter();
     centeredBoardId = null;
     showRemoteView(view, { takesFocus });
-    setRailTabStop(shownRemoteRowId());
+    setRailTabStop(null);
     refreshFocusRoster();
   });
 }
 
-function centerRemoteRow(rowId: string): boolean {
-  const view = remoteSessionViewOf(rowId);
-  if (view) centerRemoteView(view);
-  return view !== null;
+export function centerNodeSession(id: string, focus: { takesFocus: boolean }) {
+  inFocus(() => centerOpenedSession(id, focus));
 }
 
 function attentionLine() {
@@ -1069,7 +1067,7 @@ function openAttentionSession(id: string) {
   requestSessionOpen(id);
   pillOfSession(id)?.scrollIntoView({ block: 'nearest' });
   if (railHeadEl) sendAttentionTileToRow(railHeadEl, id, () => flashAttention({ row: pillOfSession(id), item: pillItemById.get(hostSessionOfShell(id) ?? id), card: sessionUIs.get(id)?.card }));
-  if (centerRemoteRow(id)) return;
+  if (openNodeRow(id)) return;
   focusSession(id);
   focusSessionInputAfterSettle(sessionUIs.get(id), id);
 }
@@ -1226,13 +1224,14 @@ function focusSession(requestedId: string) {
   if (!active || !ui) return;
   markSessionSeen(id);
   selectSession(id);
+  noteSessionViewed(id);
   const previousFocusedId = getFocusedSessionId();
   if (id === previousFocusedId) return;
   releaseCenter();
   hideRemoteView();
   centeredBoardId = null;
   uiState.dispatch('focusSession', id);
-  railTabStop.update(id);
+  railTabStop.update(rowIdOfSession(id));
   refreshFocusRoster(new Set(previousFocusedId ? [previousFocusedId, id] : [id]));
 }
 
@@ -1350,7 +1349,7 @@ export function activateFocusView() {
   if (centerEl) hostRemoteView(centerEl);
 
   releaseCenter();
-  railTabStop.update(shownRemoteRowId());
+  railTabStop.update(null);
   refreshFocusRoster();
   if (arriveInFocus) {
     arriveInFocus();
@@ -1360,7 +1359,7 @@ export function activateFocusView() {
 }
 
 export function restoreFocusedSession() {
-  if (!active || getFocusedSessionId() || centeredBoardId || shownRemoteView()) return;
+  if (!active || getFocusedSessionId() || centeredBoardId || shownRemoteView() || reopenNodeSession()) return;
   const id = getRestorableSessionId();
   if (!id) return;
   focusSession(id);
@@ -1369,6 +1368,7 @@ export function restoreFocusedSession() {
 export function deactivateFocusView() {
   if (!active) return;
   releaseCenter();
+  cancelNodeOpening();
   takeRemoteViewOffScreen();
   releaseSessionPageHost(focusPageHost);
   railTabStop.update(null);

@@ -12,11 +12,10 @@ export interface RemoteLayer {
 
 interface RemoteLayerEvents {
   onTryAgain: () => void;
-  onPressPage: () => void;
   onEscape: () => void;
 }
 
-export function createRemoteLayer(readNotice: () => RemoteNotice | null, { onTryAgain, onPressPage, onEscape }: RemoteLayerEvents): RemoteLayer {
+export function createRemoteLayer(readNotice: () => RemoteNotice | null, { onTryAgain, onEscape }: RemoteLayerEvents): RemoteLayer {
   const cancelOnEscape = (event: KeyboardEvent) => {
     if (event.key === 'Escape') onEscape();
   };
@@ -24,7 +23,7 @@ export function createRemoteLayer(readNotice: () => RemoteNotice | null, { onTry
   const frames = (<div class="remote-view-frames" />) as HTMLElement;
   mountIsland(layer, () => (
     <>
-      <div class="remote-view-page" onPointerDown={onPressPage}>
+      <div class="remote-view-page">
         <Show when={readNotice()}>
           {(notice): JSX.Element => (
             <div class="remote-view-notice" role="status">
