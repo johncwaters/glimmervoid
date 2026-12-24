@@ -1063,10 +1063,10 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
   const frameViewerAuth = { remoteListenerPort, devices: remoteAuth };
   mountPreviewProxy(app, { secret: frameSecret, isPreviewShown: dependencies.isPreviewShown ?? (() => false), glimmervoidPortsFor: (request) => listenerPortsFor(request.socket), viewerAuth: frameViewerAuth, machineFrames: dependencies.machines?.frames, logger });
   mountKeyedFrameRoutes(app, {
-    secret: frameSecret, viewerAuth: frameViewerAuth, packFileSource: dependencies.getPackFile ?? null,
+    secret: frameSecret, viewerAuth: frameViewerAuth, packFileSource: dependencies.getPackFile ?? null, packPreviews: dependencies.packPreviews ?? null,
     serveBoardPageFile: (req, res, assetId, memberPath) => serveBoardPageFile(req, res, dependencies.getWhiteboardAssets?.() ?? null, assetId, memberPath),
   });
-  mountPackPreviewRoutes(app, dependencies.packPreviews ?? null);
+  mountPackPreviewRoutes(app, dependencies.packPreviews ?? null, frameViewerAuth);
   if (remoteAuth) {
     app.use(remoteAuth.httpMiddleware);
     remoteAuth.mountPairRoutes(app);

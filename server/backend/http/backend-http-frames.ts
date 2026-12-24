@@ -1,10 +1,12 @@
-import type { Express, Request, Response } from 'express';
+import type { Express, Request, RequestHandler, Response } from 'express';
 import { keyedFramePath, verifiedFrameRequest } from '../../core/frame-capability-core.ts';
 import type { FrameViewer } from '../../core/frame-capability-core.ts';
 import { openedPreviewUrl } from '../../core/preview-proxy-core.ts';
 import { frameListenerOf, isFrameViewerAllowed, openingViewerOf, trackFrameResponse } from '../../frame-viewer-auth.ts';
 import type { FrameViewerAuth } from '../../frame-viewer-auth.ts';
 import { packFileHeaders } from '../../packs/core/pack-core.ts';
+import { answerPackPreviewInPage } from '../../packs/pack-preview-server.ts';
+import type { BoardPackPreviews } from '../../packs/pack-preview-server.ts';
 import { FRAME_OPEN_ROUTE, FRAME_ROUTE } from '../../../shared/contracts/whiteboard.ts';
 
 export type PackFileSource = (packName: string, fingerprint: string, filePath: string) => Buffer | null;
@@ -28,8 +30,36 @@ function servePackFile(req: Request, res: Response, bytes: Buffer | null, filePa
   res.end(bytes);
 }
 
-export function mountKeyedFrameRoutes(app: Express, { secret, viewerAuth, serveBoardPageFile, packFileSource }: { secret: Buffer; viewerAuth: FrameViewerAuth; serveBoardPageFile: BoardPageFileServer; packFileSource: PackFileSource | null }): void {
-  app.get(`${FRAME_ROUTE}/:key/*innerPath`, (req, res, next) => {
+interface FrameAnswerers {
+  serveBoardPageFile: BoardPageFileServer;
+  packFileSource: PackFileSource | null;
+  packPreviews: BoardPackPreviews | null;
+}
+
+function answerBoardPageFrame(request: Request, response: Response, assetId: string, restPath: string, { serveBoardPageFile, packPreviews }: FrameAnswerers): void {
+  if (answerPackPreviewInPage(packPreviews, request, response, restPath)) return;
+  if (request.method === 'POST') {
+    response.status(404).end();
+    return;
+  }
+  serveBoardPageFile(request, response, assetId, restPath);
+}
+
+function answerFrame(request: Request, response: Response, { scope, restPath }: { scope: readonly string[]; restPath: string }, answerers: FrameAnswerers): void {
+  const [family, kind, scopeId] = scope;
+  if (family === 'whiteboards' && kind === 'pages' && scopeId !== undefined) {
+    answerBoardPageFrame(request, response, scopeId, restPath, answerers);
+    return;
+  }
+  if (request.method === 'POST' || family !== 'packs' || kind === undefined || scopeId === undefined) {
+    response.status(404).end();
+    return;
+  }
+  servePackFile(request, response, answerers.packFileSource?.(kind, scopeId, restPath) ?? null, restPath);
+}
+
+export function mountKeyedFrameRoutes(app: Express, { secret, viewerAuth, ...answerers }: { secret: Buffer; viewerAuth: FrameViewerAuth } & FrameAnswerers): void {
+  const serveFrame: RequestHandler = (req, res, next) => {
     const innerPath = requestedFilePath(req.params.innerPath);
     const verified = innerPath === null ? null : verifiedFrameRequest(secret, String(req.params.key), innerPath, frameListenerOf(viewerAuth, req));
     const frame = verified !== null && isFrameViewerAllowed(viewerAuth, req, verified.viewer) ? verified : null;
@@ -42,17 +72,10 @@ export function mountKeyedFrameRoutes(app: Express, { secret, viewerAuth, serveB
       return;
     }
     trackFrameResponse(viewerAuth, req, res, frame.viewer);
-    const [family, kind, scopeId] = frame.scope;
-    if (family === 'whiteboards' && kind === 'pages' && scopeId !== undefined) {
-      serveBoardPageFile(req, res, scopeId, frame.restPath);
-      return;
-    }
-    if (family === 'packs' && kind !== undefined && scopeId !== undefined) {
-      servePackFile(req, res, packFileSource?.(kind, scopeId, frame.restPath) ?? null, frame.restPath);
-      return;
-    }
-    res.status(404).end();
-  });
+    answerFrame(req, res, frame, answerers);
+  };
+  app.get(`${FRAME_ROUTE}/:key/*innerPath`, serveFrame);
+  app.post(`${FRAME_ROUTE}/:key/*innerPath`, serveFrame);
 }
 
 function openedFrameUrl(secret: Buffer, req: Request, viewer: FrameViewer): string | null {

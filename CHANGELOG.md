@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Revoking a paired device also ends the pages it had open.** An app preview, a board page, a pack panel and a pack preview used to open at one address for every viewer, so a revoked device that had saved such an address could keep opening that page. Each paired device now opens these pages at an address of its own, which answers only while that device stays paired. Revoking a device ends every such address it holds, along with a preview download or socket it still had open, as fast as its other connections close. This also holds for the pages of a linked machine when you revoke a device on the machine that links to it. Your other devices keep their pages, and the machine itself opens everything as before. A pack preview card placed on a board before this update opens on the machine itself only: preview the pack again to open it from a paired device.
+
 ## [0.75.0] - 2026-12-24
 
 ### Added

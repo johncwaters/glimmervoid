@@ -24,10 +24,12 @@ import { LINK_DEADLINE_MS, pairPhone } from './helpers/machine-frames.ts';
 import { createMachine, editConfig, environmentRestorer, mintPairingLink, pairingsOf, remoteUrl, runMachine, startDesktopProcess, stopDesktopProcess, storedCredentials } from './helpers/machine-pair.ts';
 import type { Machine } from './helpers/machine-pair.ts';
 import { waitFor } from './helpers/wait-for.ts';
+import { glimmervoidHomeDir } from '../server/config-store.ts';
 import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
 
 const SHELL_PROJECT_ID = 'home-shell';
 const PREVIEW_PROJECT_ID = 'home-preview';
+const PACK_PROJECT_ID = 'home-pack';
 const REVOKE_DEADLINE_MS = 10_000;
 
 interface RemoteOnContext {
@@ -111,7 +113,7 @@ test.before(async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-remote-on-'));
   const cfgPath = path.join(tmpDir, 'config.json');
   fs.writeFileSync(cfgPath, JSON.stringify({
-    projects: [{ id: SHELL_PROJECT_ID, name: 'shell', path: tmpDir, agent: 'shell' }, { id: PREVIEW_PROJECT_ID, name: 'preview', path: tmpDir, agent: 'shell' }], teams: [], repoRoots: [],
+    projects: [{ id: SHELL_PROJECT_ID, name: 'shell', path: tmpDir, agent: 'shell' }, { id: PREVIEW_PROJECT_ID, name: 'preview', path: tmpDir, agent: 'shell' }, { id: PACK_PROJECT_ID, name: 'pack', path: tmpDir, agent: 'shell' }], teams: [], repoRoots: [],
     remote: { port: remotePort, publicHost: 'glimmervoid.test', allowedOrigins: ['https://glimmervoid.test', 'https://*.box.test'] },
   }, null, 2), 'utf8');
   const restoreEnvironment = environmentRestorer('GLIMMERVOID_CONFIG', 'HOME');
@@ -441,15 +443,20 @@ async function startPreviewApp(testContext: TestContext) {
   return { port, receivedPaths };
 }
 
-async function showPortPage(backend: Backend, sessionId: string, port: number): Promise<string> {
+async function askAsAgentOf(backend: Backend, sessionId: string, verb: string, request: Record<string, unknown>): Promise<string> {
   const agentToken = backend.getSession(sessionId)?.agentToken ?? '';
-  const shown = await fetch(`${await agentIngressBase(backend)}/agent/${sessionId}/display`, {
+  const answered = await fetch(`${await agentIngressBase(backend)}/agent/${sessionId}/${verb}`, {
     method: 'POST',
     headers: { 'x-glimmervoid-token': agentToken, authorization: `Bearer ${agentToken}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ command: 'show', title: 'app', root: 'page', elements: { page: { type: 'page', port, alt: 'app' } } }),
+    body: JSON.stringify(request),
   });
-  const reply = await shown.text();
-  assert.equal(shown.status, 200, reply);
+  const reply = await answered.text();
+  assert.equal(answered.status, 200, reply);
+  return reply;
+}
+
+async function showPortPage(backend: Backend, sessionId: string, port: number): Promise<string> {
+  const reply = await askAsAgentOf(backend, sessionId, 'display', { command: 'show', title: 'app', root: 'page', elements: { page: { type: 'page', port, alt: 'app' } } });
   return /shown under (\/frames\/[0-9a-f]{64}\/previews\/[^/]+\/\d+\/)/.exec(reply)?.[1] ?? assert.fail(reply);
 }
 
@@ -510,6 +517,37 @@ test('a port preview opens for a paired device at an address of that device alon
   assert.match((await rawUpgrade(remotePort, `${revokedBasePath}socket`)).body, /^HTTP\/1\.1 404/, 'and opens no new socket');
   assert.ok(otherViewer.isOpen(), 'another paired device keeps its download and its socket');
   assert.equal(await statusOf(remotePort, otherBasePath), 200);
+});
+
+test('a pack preview opens for a paired device only inside a board page address of that device, for its page and its panel actions, and neither at its own address nor after a revoke', async (testContext) => {
+  const { backend, tmpDir, localPort, remotePort } = ctx();
+  await startShellSession(testContext, localPort, PACK_PROJECT_ID);
+  fs.mkdirSync(path.join(tmpDir, 'night-pack'));
+  const reply = await askAsAgentOf(backend, PACK_PROJECT_ID, 'packs', { command: 'preview', path: 'night-pack' });
+  const previewId = /\/pack-previews\/([0-9a-f]{32})\//.exec(reply)?.[1] ?? assert.fail(reply);
+  const ingested = await backend.whiteboards.assets.ingestFile(path.join(glimmervoidHomeDir(), 'pack-previews', previewId, 'preview.html'));
+  assert.ok(ingested.ok, JSON.stringify(ingested));
+  const openPath = `/frames/open/whiteboards/pages/${ingested.media.asset}/index.html`;
+  const revokedCookie = await pairDevice();
+  const revokedPagePath = await openedFramePath(remotePort, openPath, revokedCookie);
+  const previewPathIn = (pagePath: string) => pagePath.replace(/index\.html$/, `pack-previews/${previewId}/`);
+  const [revokedPreviewPath, otherPreviewPath] = [previewPathIn(revokedPagePath), previewPathIn(await openedFramePath(remotePort, openPath, await pairDevice()))];
+  const actionOf = (previewPath: string) => fetch(`http://127.0.0.1:${remotePort}${previewPath}action`, { method: 'POST', headers: { Origin: 'null', 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ panel: 'none', request: {} }) });
+  const statusOf = async (port: number, previewPath: string, headers: Record<string, string> = {}) => (await fetch(`http://127.0.0.1:${port}${previewPath}`, { headers })).status;
+
+  assert.ok((await (await fetch(`http://127.0.0.1:${remotePort}${revokedPagePath}`)).text()).includes(`.src = "pack-previews/${previewId}/index.html"`), 'the card on the board reaches its preview by a path inside its own address');
+  assert.match(await (await fetch(`http://127.0.0.1:${remotePort}${revokedPreviewPath}index.html`)).text(), /Pack preview: night-pack/);
+  const action = await actionOf(revokedPreviewPath);
+  assert.deepEqual([action.status, action.headers.get('access-control-allow-origin')], [200, 'null'], 'a panel of the sandboxed card can ask what an action would send');
+  assert.equal((await fetch(`http://127.0.0.1:${remotePort}${revokedPagePath}`, { method: 'POST', body: '{}' })).status, 404, 'a board page itself takes no post');
+  const ownPath = `/pack-previews/${previewId}/`;
+  assert.deepEqual([await statusOf(remotePort, ownPath), await statusOf(remotePort, ownPath, { Cookie: revokedCookie }), await statusOf(localPort, ownPath)], [404, 404, 200], 'the address of the preview itself answers on this machine only');
+
+  revokeDeviceOf(revokedCookie);
+  const answerOf = (previewPath: string) => statusOf(remotePort, previewPath).catch(() => 'cut by the revoke');
+  await waitFor(async () => await answerOf(`${revokedPreviewPath}index.html`) === 404, 'the preview address a revoked device saved stops answering', REVOKE_DEADLINE_MS);
+  assert.equal((await actionOf(revokedPreviewPath)).status, 404, 'and takes no panel action');
+  assert.equal(await statusOf(remotePort, `${otherPreviewPath}index.html`), 200, 'another paired device keeps its preview');
 });
 
 test('revoking a device closes its control, terminal and transfer sockets only, and an unreadable pairings file closes those of every device', async (testContext) => {

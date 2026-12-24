@@ -6,10 +6,13 @@ import type { Express, RequestHandler } from 'express';
 import { z } from 'zod';
 import { errorMessage } from '../../shared/text.ts';
 import { PanelToHost } from '../../shared/contracts/pack-bridge.ts';
+import { BOARD_PAGE_ENTRY_PATH } from '../../shared/contracts/whiteboard.ts';
 import { panelActionDecision } from '../../shared/contracts/pack-action-core.ts';
 import { readCappedBody } from '../http-body.ts';
 import { parseJsonRecord } from '../core/json-core.ts';
 import { decideHostAllowed } from '../core/host-policy.ts';
+import { frameListenerOf } from '../frame-viewer-auth.ts';
+import type { FrameViewerAuth } from '../frame-viewer-auth.ts';
 import { packFileHeaders } from './core/pack-core.ts';
 import { servedPackFile } from './core/pack-page-core.ts';
 import { previewHostPage } from './core/pack-preview-core.ts';
@@ -30,6 +33,7 @@ const OPAQUE_ORIGIN = 'null';
 const PACK_PREVIEW_ROUTE = '/pack-previews';
 const PREVIEW_ID_HEX_CHARS = 32;
 const PREVIEW_ID_PATTERN = /^[0-9a-f]{32}$/;
+const PREVIEW_IN_PAGE_PATTERN = new RegExp(`^${PACK_PREVIEW_ROUTE.slice(1)}/([0-9a-f]{${PREVIEW_ID_HEX_CHARS}})/(.+)$`);
 const SALT_FILE_NAME = 'salt';
 const PACK_DIR_FILE_NAME = 'pack-dir';
 const HOST_PAGE_POLICY = "sandbox allow-scripts allow-forms; frame-src 'self'";
@@ -123,12 +127,12 @@ export async function startPackPreviewServer({ packDir, port, env, homeDir }: { 
   return { ok: true, server: { url: `http://${PREVIEW_HOST}:${listening.port}/`, close, unref: () => void server.unref() } };
 }
 
-function boardPreviewPage(packName: string, previewPath: string): string {
+function boardPreviewPage(packName: string, previewPathInPage: string): string {
   const title = `Pack preview: ${packName}`.replace(/[<&"]/g, '');
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${title}</title>
 <style>html, body { margin: 0; padding: 0; height: 100%; } iframe { display: block; width: 100%; height: 100vh; border: 0; }</style></head>
-<body><iframe id="preview" title="${title}"></iframe><script>document.getElementById('preview').src = ${JSON.stringify(previewPath)};</script></body></html>
+<body><iframe id="preview" title="${title}"></iframe><script>document.getElementById('preview').src = ${JSON.stringify(previewPathInPage)};</script></body></html>
 `;
 }
 
@@ -163,7 +167,7 @@ export function createBoardPackPreviews({ env, homeDir, pagesDir }: { env: NodeJ
       const pagePath = path.join(pageDir, BOARD_PREVIEW_PAGE_NAME);
       await fsp.mkdir(pageDir, { recursive: true });
       await fsp.writeFile(path.join(pageDir, PACK_DIR_FILE_NAME), realPackDir);
-      await fsp.writeFile(pagePath, boardPreviewPage(packName, previewPath));
+      await fsp.writeFile(pagePath, boardPreviewPage(packName, `${previewPath.slice(1)}${BOARD_PAGE_ENTRY_PATH}`));
       return { ok: true, pagePath, url: previewPath };
     } catch (error: unknown) {
       return { ok: false, error: `could not write the preview page under ${pagesDir}: ${errorMessage(error)}` };
@@ -192,12 +196,19 @@ function restPathOf(splat: unknown): string | null {
   return splat.every((segment) => typeof segment === 'string') ? splat.join('/') : null;
 }
 
-export function mountPackPreviewRoutes(app: Express, previews: BoardPackPreviews | null): void {
+export function answerPackPreviewInPage(previews: BoardPackPreviews | null, request: http.IncomingMessage, response: http.ServerResponse, pathInPage: string): boolean {
+  const [, previewId, memberPath] = PREVIEW_IN_PAGE_PATTERN.exec(pathInPage) ?? [];
+  if (previews === null || previewId === undefined || memberPath === undefined) return false;
+  sendPreview(response, previews.answer(request, previewId, memberPath === BOARD_PAGE_ENTRY_PATH ? '' : memberPath));
+  return true;
+}
+
+export function mountPackPreviewRoutes(app: Express, previews: BoardPackPreviews | null, viewerAuth: FrameViewerAuth): void {
   if (previews === null) return;
   const routePath = `${PACK_PREVIEW_ROUTE}/:previewId{/*restPath}`;
   const servePreview: RequestHandler = (request, response) => {
     const restPath = restPathOf(request.params.restPath);
-    if (restPath === null) {
+    if (restPath === null || frameListenerOf(viewerAuth, request) !== 'local') {
       response.status(404).end();
       return;
     }

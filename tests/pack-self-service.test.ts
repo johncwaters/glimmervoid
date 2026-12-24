@@ -688,7 +688,7 @@ test('an approved pack listing status pages gets their open incidents in the pac
 
 async function servePreviews(homeDir: string) {
   const app = express();
-  mountPackPreviewRoutes(app, createBoardPackPreviews({ env: process.env, homeDir, pagesDir: path.join(homeDir, 'pack-previews') }));
+  mountPackPreviewRoutes(app, createBoardPackPreviews({ env: process.env, homeDir, pagesDir: path.join(homeDir, 'pack-previews') }), { remoteListenerPort: () => null, devices: null });
   const server = http.createServer(app);
   const port = await listenOnLoopback(server);
   return { origin: `http://127.0.0.1:${port}`, close: () => closeServer(server) };
@@ -707,8 +707,9 @@ test('an agent previews a pack folder as a page card that Glimmervoid itself ser
     const showRequest = shown?.request as { sub: string; path: string };
     assert.equal(showRequest.sub, 'show');
     const wrapperPage = fs.readFileSync(showRequest.path, 'utf8');
-    const previewPath = /\.src = "(\/pack-previews\/[0-9a-f]{32}\/)"/.exec(wrapperPage)?.[1] ?? '';
-    assert.notEqual(previewPath, '', wrapperPage);
+    const previewPathInPage = /\.src = "(pack-previews\/[0-9a-f]{32}\/)index\.html"/.exec(wrapperPage)?.[1] ?? '';
+    assert.notEqual(previewPathInPage, '', wrapperPage);
+    const previewPath = `/${previewPathInPage}`;
 
     const hostPage = await fetch(`${restartedServer.origin}${previewPath}`);
     assert.match(await hostPage.text(), /Pack preview: night-shift/);
@@ -722,7 +723,7 @@ test('an agent previews a pack folder as a page card that Glimmervoid itself ser
 
     await fixture.packs({ command: 'preview', path: 'my-pack' });
     const secondShow = fixture.shownOnBoard[1]?.request as { path: string } | undefined;
-    assert.ok(fs.readFileSync(secondShow?.path ?? '', 'utf8').includes(previewPath), 'the second preview keeps the same address');
+    assert.ok(fs.readFileSync(secondShow?.path ?? '', 'utf8').includes(previewPathInPage), 'the second preview keeps the same address');
     assert.equal(fixture.rowNamed('night-shift'), undefined, 'a preview installs nothing');
   } finally {
     await restartedServer.close();

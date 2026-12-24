@@ -175,9 +175,9 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     const page = await operatorState.previewPackPage(packPath);
     if (!page.ok) return refusal(409, `${check.text}\n\nNo preview: ${page.error}`);
     const shown = await whiteboards.handleAgent(whiteboardCallerOf(session), { sub: 'show', path: page.pagePath, caption: 'Pack preview with sample data' });
-    if (!shown.body.ok) return refusal(shown.status, `${check.text}\n\nThe preview is served at ${page.url}, but the board card was not placed: ${shown.body.error}`);
+    if (!shown.body.ok) return refusal(shown.status, `${check.text}\n\nThe preview is served on this machine at ${page.url}, but the board card was not placed: ${shown.body.error}`);
     const note = 'note' in shown.body && typeof shown.body.note === 'string' ? shown.body.note : 'showed the preview on this session board';
-    return { status: 200, body: { ok: true, text: `${check.text}\n\nPreview: ${note}. Glimmervoid serves it at ${page.url} and re-reads the pack folder on each reload; panel actions only say what they would send.`, hasProblem: check.hasProblem } };
+    return { status: 200, body: { ok: true, text: `${check.text}\n\nPreview: ${note}. Glimmervoid serves it on this machine at ${page.url}, and to a paired device only inside the board card, and re-reads the pack folder on each reload; panel actions only say what they would send.`, hasProblem: check.hasProblem } };
   }
 
   async function comments(session: Session, request: AgentCommentsRequest): Promise<AgentReplyOf<'comments'>> {
