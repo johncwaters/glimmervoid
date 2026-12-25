@@ -32,11 +32,11 @@ import {
 } from './settings-panel-core.ts';
 import type { SettingsPanelState } from './settings-panel-core.ts';
 import {
-  FEATURES_PAGE_ID,
   HOOKS_PAGE_ID,
   availableSettingsSections,
   currentPanelState,
   hydrate,
+  isSectionOnSelectedPage,
   notifyPanelChanged,
   rebuildSettingsViewMap,
   refreshReadout,
@@ -45,6 +45,7 @@ import {
   refreshVisibleRows,
   replaceSettingsHash,
   selectedPage,
+  selectedPageSettings,
   setPanelState,
   setSettingsPayload,
   settingById,
@@ -81,8 +82,8 @@ function contentElement(): HTMLElement | null {
   return document.querySelector<HTMLElement>(CONTENT_SELECTOR);
 }
 
-function visibleSettingsOf(part: SettingsSection): SettingsSetting[] {
-  return part.settings.filter((entry) => isSettingShown(entry, storedValues, settingsPayload));
+function visibleSettingsOf(settings: readonly SettingsSetting[]): SettingsSetting[] {
+  return settings.filter((entry) => isSettingShown(entry, storedValues, settingsPayload));
 }
 
 function rerenderContent() {
@@ -120,6 +121,14 @@ function flashSetting(settingId: string) {
     row.classList.remove('settings-view-setting-flash');
     requestAnimationFrame(() => row.classList.add('settings-view-setting-flash'));
   });
+}
+
+function groupElement(groupId: string): HTMLElement | null {
+  return contentElement()?.querySelector<HTMLElement>(`[data-settings-group="${CSS.escape(groupId)}"]`) ?? null;
+}
+
+function scrollToGroup(groupId: string) {
+  requestAnimationFrame(() => groupElement(groupId)?.scrollIntoView({ block: 'start' }));
 }
 
 function reloadCustomSounds() {
@@ -167,10 +176,11 @@ export function selectSection(
   if (transition.isPageChange && content) content.scrollTop = 0;
   if (isAlertSoundPage(transition.page)) reloadCustomSounds();
   if (transition.page.id === BROWSER_CAMERA.id) void loadCameras();
-  if (transition.page.id === UPDATES_SECTION_ID) checkUpdatesIfStale(settingsPayload.checkForUpdates);
+  if (isSectionOnSelectedPage(UPDATES_SECTION_ID)) checkUpdatesIfStale(settingsPayload.checkForUpdates);
   if (openPhoneSection) requestShownUsageReport();
-  if (updateHash) replaceSettingsHash(transition.page.id, settingId);
+  if (updateHash) replaceSettingsHash(transition.groupId ?? transition.page.id, settingId);
   if (settingId) flashSetting(settingId);
+  if (transition.groupId && !settingId) scrollToGroup(transition.groupId);
   if (focusContent) content?.querySelector<HTMLElement>('h1')?.focus();
 }
 
@@ -191,7 +201,7 @@ function hasSection(searchResult: SettingsSearchResult): searchResult is Section
 }
 
 export function searchResultsOf(query: string): SettingsSearchResult[] {
-  const visibleSections = availableSettingsSections().map((section) => ({ ...section, settings: visibleSettingsOf(section) }));
+  const visibleSections = availableSettingsSections().map((section) => ({ ...section, settings: visibleSettingsOf(section.settings) }));
   return scoreSettingsSearch(visibleSections, query, SETTINGS_REGISTRY.fileOnly);
 }
 
@@ -275,8 +285,8 @@ function activatePendingSection() {
   activateSection(activation.sectionId, activation.settingId, activation.hashAtRequest);
 }
 
-function shownSettingIdsOf(part: SettingsSection): string[] {
-  return visibleSettingsOf(part).map((setting) => setting.id);
+function shownSettingIds(): string[] {
+  return visibleSettingsOf(selectedPageSettings()).map((setting) => setting.id);
 }
 
 function isSameStringList(left: readonly string[], right: readonly string[]): boolean {
@@ -304,9 +314,9 @@ function applyBroadcastPayload() {
 
 function showBroadcastSettings() {
   if (applyRedrawingChangedSearch(applyBroadcastPayload)) return;
-  const previousIds = shownSettingIdsOf(selectedPage());
+  const previousIds = shownSettingIds();
   applyBroadcastPayload();
-  if (!isSameStringList(previousIds, shownSettingIdsOf(selectedPage()))) {
+  if (!isSameStringList(previousIds, shownSettingIds())) {
     rerenderKeepingRowFocus();
     return;
   }
@@ -319,7 +329,7 @@ function applySettingsUiEvent(change: SettingsUiEvent) {
       refreshSettingsStatus();
       return;
     case 'update': {
-      const isUpdatesPage = selectedPage().id === UPDATES_SECTION_ID;
+      const isUpdatesPage = isSectionOnSelectedPage(UPDATES_SECTION_ID);
       const updateActions = settingById('update-actions');
       if (isUpdatesPage && updateActions) refreshReadout(updateActions);
       if (change.frame === 'status' && isAwaitingUpdateStatusForAutoCheck() && isUpdatesPage) checkUpdatesIfStale(settingsPayload.checkForUpdates);
@@ -339,7 +349,7 @@ function syncToggleValue(settingId: string, isEnabled: boolean) {
   const applyValue = () => { storedValues[setting.path] = isEnabled; };
   if (applyRedrawingChangedSearch(applyValue)) return;
   applyValue();
-  refreshRow(setting);
+  refreshRowOrPage(setting);
 }
 
 function refreshFlyingAnimalsAvailability() {
@@ -348,7 +358,7 @@ function refreshFlyingAnimalsAvailability() {
 }
 
 export function refreshRowOrPage(setting: SettingsSetting, options?: { force?: boolean }) {
-  if (gatesOnPath(selectedPage().settings, setting.path)) {
+  if (gatesOnPath(selectedPageSettings(), setting.path)) {
     rerenderKeepingRowFocus();
     return;
   }
@@ -392,7 +402,7 @@ export function showMountedSettingsPanel(root: HTMLElement) {
 function requestShownUsageReport() {
   const usageSetting = settingById('usage-enabled');
   if (!usageSetting || storedValue(usageSetting) !== true) return;
-  if (selectedPage().id !== FEATURES_PAGE_ID && !selectedPage().settings.includes(usageSetting)) return;
+  if (!selectedPageSettings().includes(usageSetting)) return;
   requestUsageReport();
 }
 

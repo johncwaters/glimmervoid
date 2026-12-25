@@ -1,19 +1,16 @@
 import { For, Match, Show, Switch, createMemo, onSettled } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import type { HostReadyRowId } from '#shared/contracts/host-ready.ts';
 import { REPO_SLUG } from '#shared/repo.ts';
 import type { SettingsSection, SettingsSetting } from '#shared/settings/registry.ts';
 import { isExperimentalSection, SETTINGS_REGISTRY } from '#shared/settings/registry.ts';
-import { MACHINE_HOME } from '#shared/settings/machine-sections.ts';
-import { OPTIONAL_FEATURE_SURFACES } from '../feature-surfaces-core.ts';
 import { renderFlyingAnimalsGallery } from '../flying-animals-gallery.ts';
 import { GESTURE_GUIDE } from '../gestures/gesture-bar-core.ts';
 import { HostReadyRows } from '../host-ready/HostReadyRows.tsx';
 import { CommitSigning } from '../secrets/CommitSigning.tsx';
 import { GithubConnect } from '../secrets/GithubConnect.tsx';
 import { SecretsPage } from '../secrets/SecretsPage.tsx';
-import { PACKS_TAB_HASH } from '../state/packs-core.ts';
-import { createSettingsLink } from '../settings-link.ts';
 import { currentNextAttentionKeyCode, SHORTCUT_PLATFORM } from '../shortcuts.ts';
 import { shortcutGroupsFor } from '../shortcuts-core.ts';
 import { StatusLegend } from '../StatusLegend.tsx';
@@ -21,58 +18,54 @@ import { Disclosure } from '../ui/Disclosure.tsx';
 import { KeyChord, Keycap } from '../ui/Keycap.tsx';
 import { Message } from '../ui/Message.tsx';
 import { PageHeader } from '../ui/PageHeader.tsx';
+import { SectionHeading } from '../ui/SectionHeading.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { Tag } from '../ui/Tag.tsx';
 import { HooksPage } from './HooksPage.tsx';
 import { SettingsFileOnlyDetails } from './SettingsSearchResults.tsx';
 import { SettingsRowArticle } from './SettingsRow.tsx';
 import { ExperimentalTag } from './SettingsRowHeading.tsx';
-import { aboutVersionTextOf, featureListRowsOf, pageKindOf, visibleSettingsSplitOf } from './settings-panel-core.ts';
+import { aboutVersionTextOf, pageKindOf, visibleSettingsSplitOf } from './settings-panel-core.ts';
 import type { SettingsPanelState } from './settings-panel-core.ts';
 import { setAdvancedExpanded, setAnimalGalleryExpanded, setFileOnlyOpen } from './settings-panel-navigation.ts';
 import {
   ABOUT_PAGE_ID,
-  FEATURES_PAGE_ID,
   GITHUB_PAGE_ID,
   HOOKS_PAGE_ID,
-  PACKS_PAGE_ID,
   SHORTCUTS_PAGE_ID,
   VAULT_PAGE_ID,
   onPanelChanged,
   replaceSettingsHash,
-  settingById,
   settingsPayload,
   storedValues,
   viewMap,
   websiteUrl,
 } from './settings-panel-state.ts';
-import { SCOPE_LABELS, fileOnlySearchCard, pageScopeOf, rowChipsOf } from './settings-view-core.ts';
+import { SCOPE_LABELS, childSectionsOf, fileOnlySearchCard, pageScopeOf, pageSectionsOf, rowChipsOf } from './settings-view-core.ts';
+
+const HOST_ROW_IDS_WITHOUT_OWN_CONTROLS: ReadonlySet<HostReadyRowId> = new Set(['git-identity', 'gh']);
 
 type PanelStateAccessor = Accessor<SettingsPanelState>;
 
 const FLYING_ANIMALS_SETTING_ID = 'flying-animals';
-const SPECIAL_PAGE_IDS = { shortcuts: SHORTCUTS_PAGE_ID, about: ABOUT_PAGE_ID, features: FEATURES_PAGE_ID, hooks: HOOKS_PAGE_ID };
-const LEAD_AFTER_STACK_PAGE_IDS: ReadonlySet<string> = new Set([VAULT_PAGE_ID]);
+const SPECIAL_PAGE_IDS = { shortcuts: SHORTCUTS_PAGE_ID, about: ABOUT_PAGE_ID, hooks: HOOKS_PAGE_ID };
 const PAGE_LEADS: Readonly<Record<string, () => JSX.Element>> = {
-  [PACKS_PAGE_ID]: SettingsPacksLead,
+  [GITHUB_PAGE_ID]: GithubLead,
+};
+const PAGE_TAILS: Readonly<Record<string, () => JSX.Element>> = {
   [VAULT_PAGE_ID]: SecretsPage,
-  [GITHUB_PAGE_ID]: GithubPage,
+  [GITHUB_PAGE_ID]: GithubTail,
 };
 
-function SettingsPacksLead(): JSX.Element {
-  return (
-    <p class="settings-view-section-description">
-      Install, approve and remove packs in the <a href={PACKS_TAB_HASH}>Packs tab</a>. Below are the extra folders Glimmervoid loads packs from.
-    </p>
-  );
+function GithubLead(): JSX.Element {
+  return <div class="settings-view-stack"><GithubConnect /></div>;
 }
 
-function GithubPage(): JSX.Element {
+function GithubTail(): JSX.Element {
   return (
-    <div class="settings-view-stack">
-      <GithubConnect />
-      <CommitSigning />
-    </div>
+    <HostReadyRows shownRowIds={HOST_ROW_IDS_WITHOUT_OWN_CONTROLS}>
+      <div class="settings-view-stack"><CommitSigning /></div>
+    </HostReadyRows>
   );
 }
 
@@ -89,21 +82,6 @@ function SettingsAbout(): JSX.Element {
         <ExternalLink label="Changelog" href={`https://github.com/${REPO_SLUG}/blob/main/CHANGELOG.md`} />
         <ExternalLink label="Website" href={websiteUrl('/')} />
       </span>
-    </div>
-  );
-}
-
-function SettingsFeatureList(): JSX.Element {
-  return (
-    <div class="settings-view-stack">
-      <For each={featureListRowsOf(OPTIONAL_FEATURE_SURFACES, viewMap, settingById)}>
-        {(surface) => (
-          <SettingsRowArticle
-            setting={surface.setting}
-            link={() => createSettingsLink(surface.sectionId, surface.settingId, `${surface.sectionTitle} settings`)}
-          />
-        )}
-      </For>
     </div>
   );
 }
@@ -209,15 +187,16 @@ function SettingsStack(props: { page: SettingsSection; panelState: PanelStateAcc
   );
 }
 
-function SettingsFileOnly(props: { pageId: string; panelState: PanelStateAccessor }): JSX.Element {
-  const fileOnlySettings = SETTINGS_REGISTRY.fileOnly.filter((entry) => entry.group === props.pageId);
+function SettingsFileOnly(props: { page: SettingsSection; panelState: PanelStateAccessor }): JSX.Element {
+  const sectionIds = pageSectionsOf(viewMap, props.page).map((section) => section.id);
+  const fileOnlySettings = SETTINGS_REGISTRY.fileOnly.filter((entry) => sectionIds.includes(entry.group ?? ''));
   return (
     <Show when={fileOnlySettings.length > 0}>
       <Disclosure
         summary="Settings in config.json only"
         class="settings-view-file-only"
-        open={props.panelState().fileOnlyOpenPageId === props.pageId}
-        onToggle={(isOpen) => setFileOnlyOpen(props.pageId, isOpen)}
+        open={props.panelState().fileOnlyOpenPageId === props.page.id}
+        onToggle={(isOpen) => setFileOnlyOpen(props.page.id, isOpen)}
         body={() => (
           <For each={fileOnlySettings}>
             {(setting) => {
@@ -256,30 +235,52 @@ function SettingsPageHeader(props: { page: SettingsSection }): JSX.Element {
   );
 }
 
+function SettingsSectionBody(props: { section: SettingsSection; panelState: PanelStateAccessor }): JSX.Element {
+  const kind = pageKindOf(props.section.id, SPECIAL_PAGE_IDS);
+  const SectionLead = PAGE_LEADS[props.section.id];
+  return (
+    <Switch>
+      <Match when={kind === 'shortcuts'}>
+        <SettingsShortcutGroups />
+        <StatusLegend />
+      </Match>
+      <Match when={kind === 'about'}><SettingsAbout /></Match>
+      <Match when={kind === 'hooks'}><HooksPage /></Match>
+      <Match when={kind === 'standard'}>
+        {SectionLead ? <SectionLead /> : null}
+        <SettingsStack page={props.section} panelState={props.panelState} />
+      </Match>
+    </Switch>
+  );
+}
+
+function SettingsGroup(props: { group: SettingsSection; page: SettingsSection; panelState: PanelStateAccessor }): JSX.Element {
+  const groupScope = pageScopeOf(props.group);
+  return (
+    <section class="settings-view-group" data-settings-group={props.group.id}>
+      <SectionHeading
+        level={2}
+        tone="strong"
+        title={props.group.title}
+        hint={props.group.description}
+        actions={groupScope === pageScopeOf(props.page) ? undefined : <Tag text={SCOPE_LABELS[groupScope]} tone="neutral" />}
+      />
+      <SettingsSectionBody section={props.group} panelState={props.panelState} />
+    </section>
+  );
+}
+
 export function SettingsPage(props: { page: SettingsSection; panelState: PanelStateAccessor }): JSX.Element {
-  const kind = pageKindOf(props.page.id, SPECIAL_PAGE_IDS);
-  const PageLead = PAGE_LEADS[props.page.id];
-  const isLeadAfterStack = LEAD_AFTER_STACK_PAGE_IDS.has(props.page.id);
+  const PageTail = PAGE_TAILS[props.page.id];
   return (
     <>
       <SettingsPageHeader page={props.page} />
-      <Show when={props.page.id === MACHINE_HOME.id}><HostReadyRows /></Show>
-      <Switch>
-        <Match when={kind === 'shortcuts'}>
-          <SettingsStack page={props.page} panelState={props.panelState} />
-          <SettingsShortcutGroups />
-          <StatusLegend />
-        </Match>
-        <Match when={kind === 'about'}><SettingsAbout /></Match>
-        <Match when={kind === 'features'}><SettingsFeatureList /></Match>
-        <Match when={kind === 'hooks'}><HooksPage /></Match>
-        <Match when={kind === 'standard'}>
-          {!isLeadAfterStack && PageLead ? <PageLead /> : null}
-          <SettingsStack page={props.page} panelState={props.panelState} />
-          {isLeadAfterStack && PageLead ? <PageLead /> : null}
-          <SettingsFileOnly pageId={props.page.id} panelState={props.panelState} />
-        </Match>
-      </Switch>
+      <SettingsSectionBody section={props.page} panelState={props.panelState} />
+      <For each={childSectionsOf(viewMap, props.page.id)}>
+        {(group) => <SettingsGroup group={group} page={props.page} panelState={props.panelState} />}
+      </For>
+      {PageTail ? <PageTail /> : null}
+      <SettingsFileOnly page={props.page} panelState={props.panelState} />
     </>
   );
 }

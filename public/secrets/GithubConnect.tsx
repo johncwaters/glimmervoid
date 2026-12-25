@@ -102,7 +102,7 @@ export function GithubConnect(props: GithubConnectProps): JSX.Element {
   );
 }
 
-export function buildGithubConnectSection({ layout = 'setting', lifecycleHost = document.body, isHiddenWithoutConnect = false, opening, onConnectionChange = () => {} }: GithubConnectSectionOptions = {}): HTMLElement {
+export function buildGithubConnectSection({ layout = 'setting', lifecycleHost = document.body, isHiddenWithoutConnect = false, onConnectionChange = () => {} }: GithubConnectSectionOptions = {}): HTMLElement {
   const host = document.createElement(layout === 'stacked' ? 'div' : 'article');
   host.className = layout === 'stacked' ? 'github-connect-stacked' : 'settings-view-setting';
   host.hidden = isHiddenWithoutConnect;
@@ -111,7 +111,7 @@ export function buildGithubConnectSection({ layout = 'setting', lifecycleHost = 
     onConnectionChange(connection);
   };
   mountIsland(host, () => {
-    const section = createGithubConnectSection({ isHiddenWithoutConnect, opening, onConnectionChange: followConnection, isShown: () => host.isConnected });
+    const section = createGithubConnectSection({ isHiddenWithoutConnect, onConnectionChange: followConnection, isShown: () => host.isConnected });
     return <GithubConnectBody section={section} layout={layout} />;
   }, { lifecycleHost });
   return host;

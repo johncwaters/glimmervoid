@@ -1,11 +1,11 @@
 import type { SettingsSection, SettingsSetting } from '#shared/settings/registry.ts';
+import { settingLocationOf } from '#shared/settings/registry-core.ts';
 import type { SettingsSearchMatch, SettingsSearchResult } from '#shared/settings/registry-core.ts';
 import {
   fileOnlySearchCard,
   isSettingShown,
-  pageSectionOf,
+  pageOfSection,
   rowChipsOf,
-  settingsSearchBreadcrumb,
 } from './settings-view-core.ts';
 import type { SettingsPayload, SettingsRowChip, SettingsValues } from './settings-view-core.ts';
 
@@ -44,19 +44,11 @@ interface SearchResultRowDisplay {
   fileOnlyJsonFragment: string | null;
 }
 
-interface FeatureListRow {
-  setting: SettingsSetting;
-  sectionId: string;
-  settingId: string;
-  sectionTitle: string;
-}
-
-type SettingsPageKind = 'shortcuts' | 'about' | 'features' | 'hooks' | 'standard';
+type SettingsPageKind = 'shortcuts' | 'about' | 'hooks' | 'standard';
 
 interface SettingsSpecialPageIds {
   shortcuts: string;
   about: string;
-  features: string;
   hooks: string;
 }
 
@@ -78,9 +70,11 @@ export function selectSectionTransition(
   viewMap: readonly SettingsSection[],
   sectionId: string,
   options: { updateHash: boolean; openPhoneSection: boolean; isPhone: boolean },
-): { state: SettingsPanelState; page: SettingsSection; isPageChange: boolean; shouldClearSearchInput: boolean } {
-  const currentPage = pageSectionOf(viewMap, state.selectedPageId) ?? viewMap[0];
-  const page = pageSectionOf(viewMap, sectionId) ?? currentPage;
+): { state: SettingsPanelState; page: SettingsSection; groupId: string | null; isPageChange: boolean; shouldClearSearchInput: boolean } {
+  const currentPage = pageOfSection(viewMap, state.selectedPageId) ?? viewMap[0];
+  const requestedPage = pageOfSection(viewMap, sectionId);
+  const page = requestedPage ?? currentPage;
+  const groupId = requestedPage && requestedPage.id !== sectionId ? sectionId : null;
   const isPageChange = currentPage.id !== page.id;
   const shouldClearSearchInput = options.updateHash && state.searchQuery !== '';
   const nextState: SettingsPanelState = {
@@ -91,7 +85,7 @@ export function selectSectionTransition(
     fileOnlyOpenPageId: isPageChange ? null : state.fileOnlyOpenPageId,
     phoneSectionId: options.openPhoneSection && options.isPhone ? page.id : state.phoneSectionId,
   };
-  return { state: nextState, page, isPageChange, shouldClearSearchInput };
+  return { state: nextState, page, groupId, isPageChange, shouldClearSearchInput };
 }
 
 export function setSearchQueryTransition(state: SettingsPanelState, rawQuery: string): SettingsPanelState {
@@ -169,7 +163,7 @@ export function searchResultsDisplayOf(
   payload: SettingsPayload,
 ): SearchResultRowDisplay[] {
   return searchResults.map((searchResult) => {
-    const breadcrumb = settingsSearchBreadcrumb(viewMap, searchResult.section, searchResult.setting);
+    const breadcrumb = settingLocationOf(searchResult.setting, viewMap).join(' / ');
     const hasVisibleMatch = searchResult.matches.some((match) => VISIBLE_SEARCH_FIELDS.has(match.field));
     const fallbackMatch = hasVisibleMatch
       ? undefined
@@ -193,18 +187,6 @@ export function searchResultsDisplayOf(
   });
 }
 
-export function featureListRowsOf(
-  surfaces: readonly { sectionId: string; settingId: string }[],
-  viewMap: readonly SettingsSection[],
-  settingLookup: (settingId: string) => SettingsSetting | null,
-): FeatureListRow[] {
-  return surfaces.flatMap(({ sectionId, settingId }) => {
-    const section = viewMap.find((entry) => entry.id === sectionId);
-    const setting = settingLookup(settingId);
-    return section && setting ? [{ setting, sectionId, settingId, sectionTitle: section.title }] : [];
-  });
-}
-
 export function aboutVersionTextOf(appVersion: unknown): string {
   if (typeof appVersion === 'string' && appVersion !== '') return `v${appVersion}`;
   return 'version unknown';
@@ -213,7 +195,6 @@ export function aboutVersionTextOf(appVersion: unknown): string {
 export function pageKindOf(pageId: string, specialIds: SettingsSpecialPageIds): SettingsPageKind {
   if (pageId === specialIds.shortcuts) return 'shortcuts';
   if (pageId === specialIds.about) return 'about';
-  if (pageId === specialIds.features) return 'features';
   if (pageId === specialIds.hooks) return 'hooks';
   return 'standard';
 }

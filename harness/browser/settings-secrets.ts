@@ -590,10 +590,6 @@ async function verifyGithubPage(options: SettingsSecretsOptions): Promise<void> 
   assert.deepEqual(sentActions.filter((action) => action !== 'read'), ['connect', 'disconnect', 'connect'], 'one request per press, none of them a read');
 }
 
-function hostReadyGithubRow(page: Page): Locator {
-  return page.locator('.host-ready-row', { has: page.locator('.github-connect-stacked') });
-}
-
 async function countGithubSendsWhile(faults: ControlFaultController, page: Page, act: () => Promise<void>): Promise<number> {
   faults.startCountingClientFrames();
   await act();
@@ -601,35 +597,28 @@ async function countGithubSendsWhile(faults: ControlFaultController, page: Page,
   return faults.stopCountingClientFrames().filter((frameType) => frameType === GITHUB_REQUEST).length;
 }
 
-async function verifyHostReadyConnect(options: SettingsSecretsOptions): Promise<void> {
+async function verifyHostReadyRows(options: SettingsSecretsOptions): Promise<void> {
   const { page, faults, shotPrefix } = options;
   let connection: Record<string, unknown> = { state: 'unavailable', reason: 'device-flow-off' };
   const hostReady = { rows: [
+    { id: 'git-identity', state: 'ready', text: 'Made-up identity row.', fix: null },
     { id: 'github', state: 'needs-action', text: 'Made-up GitHub row.', fix: 'connect-github' },
     { id: 'commit-signing', state: 'needs-action', text: 'Made-up signing row.', fix: 'set-up-signing' },
+    { id: 'gh', state: 'ready', text: 'Made-up gh row.', fix: null },
   ] };
   faults.stubRequestReply('host-ready', () => ({ reply: { type: 'host-ready-result', hostReady } }));
   faults.stubRequestReply(SIGNING_REQUEST, () => ({ reply: { type: 'commit-signing-result', status: SIGNING_OFF } }));
   faults.stubRequestReply(GITHUB_REQUEST, () => ({ reply: { type: 'github-connection-result', connection } }));
   for (const visit of ['first', 'second']) {
+    await openSection(page, 'browser-appearance');
     await openSection(page, 'machine-github');
-    await openSection(page, 'machine-home');
-    await page.locator('[data-action="host-ready-connect-github"]').first().click();
-    await hostReadyGithubRow(page).locator('.github-connect-stacked-status', { hasText: 'GitHub connect is off' }).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
-    assert.equal(await hostReadyGithubRow(page).count(), 1, `one in-place section on the ${visit} visit`);
+    await page.locator('.host-ready-text', { hasText: 'Made-up gh row.' }).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+    assert.deepEqual(await page.locator('.host-ready-text').allTextContents(), ['Made-up identity row.', 'Made-up gh row.'], `sign-in and signing keep one control each on the ${visit} visit`);
   }
-  await page.screenshot({ path: `${shotPrefix}--host-ready-connect.png` });
-  const redrawSends = await countGithubSendsWhile(faults, page, async () => {
-    for (let redraw = 0; redraw < 2; redraw += 1) {
-      await page.locator('[data-action="host-ready-set-up-signing"]').first().click();
-      await page.locator('[data-action="host-ready-set-up-signing"]:not([disabled])').first().waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
-    }
-  });
-  assert.equal(redrawSends, 0, 'a redraw of the rows asks GitHub nothing');
+  await page.screenshot({ path: `${shotPrefix}--host-ready-rows.png` });
   connection = { state: 'disconnected' };
   const changeSends = await countGithubSendsWhile(faults, page, () => announceHostReadyChange(page));
   assert.equal(changeSends, 1, 'one host-ready change reads GitHub once, not once per section ever built');
-  await hostReadyGithubRow(page).locator('.github-connect-stacked-status', { hasText: 'Not connected.' }).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
   faults.clearStubbedReplies();
 }
 
@@ -706,7 +695,7 @@ export async function verifySettingsSecrets(options: SettingsSecretsOptions): Pr
   await verifyRowFocus(options);
   await verifyCommitSigning(options);
   await verifyGithubPage(options);
-  await verifyHostReadyConnect(options);
+  await verifyHostReadyRows(options);
   await verifyDetachedSection(options);
   await verifyReadTokenMoved(page);
   assert.equal(consoleLines.some((line) => line.includes(DETAIL_MARKER)), false, 'the detail never reaches the console');

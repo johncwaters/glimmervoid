@@ -435,8 +435,7 @@ async function verifyOffByDefault(page: Page, requestUrls: readonly string[]): P
   assert.equal(await page.locator('[data-setting-id]').count(), 0, 'the Help page holds no settings');
   await openCameraSettings(page);
   const settingIds = await page.locator('[data-setting-id]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-setting-id')));
-  assert.deepEqual(settingIds, ['camera-gestures', 'camera', 'camera-view'], 'the Camera page holds the gestures switch, the camera list, then the debug view switch');
-  assert.deepEqual(await cameraLabels(page), ['Browser default'], 'no camera is listed before the browser lets one be used');
+  assert.deepEqual(settingIds, ['camera-gestures', 'dictation-engine'], 'the camera list and the debug view wait for the gestures switch');
   assert.equal(await page.locator(`${SETTING} input[role="switch"]`).isChecked(), false, 'camera gestures start off');
   assert.deepEqual(requestUrls.filter((url) => GESTURE_CODE.test(url)), [], 'nothing of the hand model loads while the setting is off');
   assert.deepEqual(await trackStates(page), [], 'no camera opens while the setting is off');

@@ -15,7 +15,7 @@ export const BROWSER_APPEARANCE: SettingsSection = {
     },
     {
       id: 'interface-sounds', path: 'pref:interfaceSoundsEnabled', title: 'Interface sounds',
-      description: 'Play quiet tape deck clicks when you press the view keys, fold the sidebar or flip a switch, and a soft swish when you jump to the next session.',
+      description: 'Play quiet clicks as you press keys and flip switches.',
       control: 'toggle', keywords: ['audio', 'sound', 'click', 'keys', 'mute', 'tape'], defaultValue: true, ...BROWSER_NOW,
     },
     {
@@ -40,13 +40,13 @@ export const BROWSER_NOTIFICATIONS: SettingsSection = {
     {
       id: 'alert-sounds-enabled', path: 'pref:soundEnabled', title: 'Alert sounds',
       legacyIds: [{ sectionId: 'browser-appearance', settingId: 'alert-sounds-enabled' }],
-      description: 'Play a sound when a session needs you, like the note button at the foot of the sidebar.',
+      description: 'Play a sound when a session needs you.',
       control: 'toggle', keywords: ['audio', 'mute', 'sound', 'notification'], defaultValue: true, ...BROWSER_NOW,
     },
     {
       id: 'alert-sound', path: 'pref:soundId', title: 'Alert sound',
       legacyIds: [{ sectionId: 'browser-appearance', settingId: 'alert-sound' }],
-      description: 'Sound played when a session needs you, fails or finishes. Chime and Soft keys play a different pair of notes for each. Files you add to ~/.glimmervoid/sounds/ show up here too.',
+      description: 'Played when a session needs you, fails or finishes. Add your own files to ~/.glimmervoid/sounds/.',
       control: 'select', optionsFrom: 'sounds', keywords: ['audio', 'notification', 'custom'], defaultValue: 'chime', ...BROWSER_NOW,
     },
     {
@@ -57,7 +57,7 @@ export const BROWSER_NOTIFICATIONS: SettingsSection = {
     },
     {
       id: 'push-notifications', path: 'pref:pushEnabled', title: 'Push notifications on this device',
-      description: 'Notify this phone or computer when a session has waited five minutes for you, even with the dashboard closed.',
+      description: 'Notify this device when a session has waited five minutes for you, even with the dashboard closed.',
       control: 'toggle', keywords: ['phone', 'mobile', 'iphone', 'android', 'web push', 'alert'], defaultValue: false, ...BROWSER_NOW,
     },
     {
@@ -69,26 +69,30 @@ export const BROWSER_NOTIFICATIONS: SettingsSection = {
   ],
 };
 
+const CAMERA_GESTURES_ON = { path: 'pref:cameraGesturesEnabled', equals: true } as const;
+
 export const BROWSER_CAMERA: SettingsSection = {
   id: 'browser-camera',
   level: 'browser',
-  title: 'Camera',
-  description: 'Hand signs and dictation through this browser.',
+  title: 'Voice and camera',
+  description: 'Steer the dashboard with hand signs, and dictate instead of typing.',
   settings: [
     {
       id: 'camera-gestures', path: 'pref:cameraGesturesEnabled', title: 'Camera gestures',
-      description: 'Raise an open palm, then flick right for the next session needing you, up for a new session or left to close one, pinch to move through the session list, or make a fist to dictate. Thumb up means yes and thumb down means no. Video stays in this browser, and so does speech unless Dictation is set to Whisper. The hand icon under the session list turns this on and off.',
+      description: 'Raise an open palm to start; Help lists every sign. Video never leaves this browser.',
       control: 'toggle', keywords: ['camera', 'hand', 'gesture', 'webcam', 'voice', 'dictation', 'speech', 'microphone'], defaultValue: false, ...BROWSER_NOW,
     },
     {
       id: 'camera', path: 'pref:cameraId', title: 'Camera',
-      description: 'Camera that Camera gestures watches through. Cameras are listed here once the browser has let Glimmervoid use one, so turn Camera gestures on first. If the one you choose is not connected, the browser default is used.',
-      control: 'select', optionsFrom: 'cameras', presentation: 'select', keywords: ['camera', 'webcam', 'device', 'source', 'switch', 'gesture'], defaultValue: '', ...BROWSER_NOW,
+      description: 'The browser default is used when the one you choose is not connected.',
+      control: 'select', optionsFrom: 'cameras', presentation: 'select', keywords: ['camera', 'webcam', 'device', 'source', 'switch', 'gesture'], defaultValue: '',
+      visibleWhen: CAMERA_GESTURES_ON, ...BROWSER_NOW,
     },
     {
       id: 'camera-view', path: 'pref:cameraViewEnabled', title: 'Camera debug view',
-      description: 'While Camera gestures is on, show what the camera sees and which sign it reads.',
-      control: 'toggle', keywords: ['camera', 'debug', 'hand', 'gesture', 'webcam', 'log'], defaultValue: false, ...BROWSER_NOW,
+      description: 'Show what the camera sees and which sign it reads.',
+      control: 'toggle', keywords: ['camera', 'debug', 'hand', 'gesture', 'webcam', 'log'], defaultValue: false,
+      visibleWhen: CAMERA_GESTURES_ON, ...BROWSER_NOW,
     },
   ],
 };

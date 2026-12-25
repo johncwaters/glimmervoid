@@ -13,7 +13,7 @@ import { rowDisplayOf, rowRefreshOf } from './settings-view-core.ts';
 import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { Message } from '../ui/Message.tsx';
 
-type SettingsRowProps = { setting: SettingsSetting; link?: () => JSX.Element };
+type SettingsRowProps = { setting: SettingsSetting };
 
 function SettingsRow(props: SettingsRowProps): JSX.Element {
   const version = createSyncedSignal(0);
@@ -53,7 +53,6 @@ function SettingsRow(props: SettingsRowProps): JSX.Element {
             <For each={display().chips}>{(chip) => <Tag text={chip.text} tone={chip.kind === 'scope' ? 'neutral' : 'muted'} />}</For>
           </div>
         </Show>
-        {props.link?.()}
       </div>
       <div class="settings-view-setting-control">
         <SettingsControl setting={props.setting} version={version.read} rebuild={rebuild.read} resetGeneration={resetGeneration.read} />
@@ -79,7 +78,7 @@ function SettingsRow(props: SettingsRowProps): JSX.Element {
 export function SettingsRowArticle(props: SettingsRowProps): JSX.Element {
   return (
     <article class="settings-view-setting" data-setting-id={props.setting.id} data-readout={props.setting.control === 'readonly' ? 'true' : undefined}>
-      <SettingsRow setting={props.setting} link={props.link} />
+      <SettingsRow setting={props.setting} />
     </article>
   );
 }

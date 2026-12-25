@@ -2,7 +2,7 @@
 import { AGENT_URL_ENV, AgentSettingsRequest } from '../../shared/contracts/session.ts';
 import type { AgentSettingsReply } from '../../shared/contracts/session.ts';
 import {
-  SETTINGS_INDEX, cloneValue, displayText, hasScaledUnit, settingsGroupOf, settingsOf, valueAtPath,
+  SETTINGS_INDEX, cloneValue, displayText, hasScaledUnit, settingLocationOf, settingsGroupOf, settingsOf, valueAtPath,
 } from '../../shared/settings/registry-core.ts';
 import { FILE_ONLY_GROUPS, SETTINGS_REGISTRY } from '../../shared/settings/registry.ts';
 import type { SettingsSetting } from '../../shared/settings/registry.ts';
@@ -83,6 +83,10 @@ function isConfigFileSetting(setting: SettingsSetting): boolean {
 
 function sectionOf(setting: SettingsSetting): SectionRef {
   return SECTION_BY_SETTING_ID.get(setting.id) ?? { id: '', title: '' };
+}
+
+function dashboardPlaceOf(setting: SettingsSetting): string {
+  return ['Settings', ...settingLocationOf(setting)].join(' > ');
 }
 
 function describeSetting(setting: SettingsSetting): SettingDescriptor {
@@ -173,8 +177,8 @@ function requireConfigFileSetting(argument: string, view: Pick<ConfigFileView, '
   const { configPath } = view;
   const setting = resolveSetting(argument);
   if (!setting) return fail(`${argument} is not a setting in the registry, so this command cannot read or change it; edit config.json at ${configPath} by hand`);
-  if (setting.scope === 'browser') return fail(`${setting.id} is a browser preference saved in each browser, not in config.json; change it in the dashboard under Settings > ${sectionOf(setting).title}`);
-  if (setting.control === 'readonly') return fail(`${setting.id} is a read-only status row under Settings > ${sectionOf(setting).title}; it has no config.json key`);
+  if (setting.scope === 'browser') return fail(`${setting.id} is a browser preference saved in each browser, not in config.json; change it in the dashboard under ${dashboardPlaceOf(setting)}`);
+  if (setting.control === 'readonly') return fail(`${setting.id} is a read-only status row under ${dashboardPlaceOf(setting)}; it has no config.json key`);
   return succeed(setting);
 }
 
@@ -224,7 +228,7 @@ function settingsRequestForServer({ commandPath, positionals }: Extract<ParsedCo
 }
 
 export {
-  availableSettings, configFileViewOf, defaultText, describeSetting, fail, fitColumn, getSetting, listSettings, readSetting, readSettingsForAgent,
+  availableSettings, configFileViewOf, dashboardPlaceOf, defaultText, describeSetting, fail, fitColumn, getSetting, listSettings, readSetting, readSettingsForAgent,
   renderSectionTables, requireConfigFileSetting, sectionOf, settingsRequestForServer, succeed, valueText,
 };
 export type { ConfigFileView, Outcome };

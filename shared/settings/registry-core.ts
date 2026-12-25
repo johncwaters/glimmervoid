@@ -300,3 +300,10 @@ export function settingsGroupOf(groupId: string, registry: SettingsRegistry = SE
   if (section) return { title: section.title, description: section.description };
   return FILE_ONLY_GROUPS[groupId] ?? null;
 }
+
+export function settingLocationOf(setting: SettingsSetting, sections: readonly SettingsSection[] = SETTINGS_REGISTRY.sections): string[] {
+  const section = sections.find((entry) => entry.id === setting.group || entry.settings.some((candidate) => candidate.id === setting.id));
+  if (!section) return [settingsGroupOf(setting.group ?? '')?.title ?? 'config.json'];
+  const parent = sections.find((entry) => entry.id === section.parent);
+  return parent ? [parent.title, section.title] : [section.title];
+}

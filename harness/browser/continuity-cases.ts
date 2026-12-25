@@ -174,7 +174,7 @@ async function checkKeydownKeepsDraft(page: Page, faults: ControlFaultController
 }
 
 async function verifySettingsFieldKeys(page: Page, layout: Layout, faults: ControlFaultController): Promise<string | null> {
-  await openSettingsSection(page, layout, 'My pull requests');
+  await openSettingsSection(page, layout, 'GitHub');
   const textField = page.locator(SETTINGS_TEXT_FIELD_SELECTOR).first();
   await textField.waitFor({ state: 'visible', timeout: 5000 });
   const savedText = await textField.inputValue();

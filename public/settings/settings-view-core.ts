@@ -7,7 +7,7 @@ import type { SettingsRange } from '#shared/settings-ranges.ts';
 import type { SettingsChoicePresentation, SettingsEffect, SettingsSection, SettingsSetting, SettingsStatusTag, SettingsVisibleCondition } from '#shared/settings/registry-fields.ts';
 import {
   cloneValue, deleteValueAtPath, displayText, displayValue, formatDisplayNumber, hasScaledUnit, isReadOnlySetting, setValueAtPath, settingsOf, valueAtPath,
-  settingsGroupOf, wireValue,
+  wireValue,
 } from '#shared/settings/registry-core.ts';
 import {
   installedUpdateText,
@@ -56,18 +56,16 @@ const SEGMENTED_CHOICE_LIMIT = 3;
 const SEGMENTED_LABEL_CHARACTER_BUDGET = 18;
 const INTEGER_TOLERANCE = 1e-9;
 const SETTINGS_NAVIGATION_GROUPS = [
-  { heading: '', sectionIds: ['machine-home'] },
-  { heading: 'Preferences', sectionIds: ['browser-appearance', 'browser-notifications', 'browser-camera', 'machine-dictation', 'browser-shortcuts'] },
-  { heading: 'Agents', sectionIds: ['machine-sessions', 'machine-accounts', 'machine-github', 'machine-hooks', 'machine-packs'] },
-  { heading: 'Lanes', sectionIds: ['lanes-features', 'lanes-background-jobs', 'lanes-my-prs', 'lanes-posthog'] },
-  { heading: 'Privacy and security', sectionIds: ['machine-safety', 'machine-vault', 'machine-privacy'] },
-  { heading: 'System', sectionIds: ['machine-usage', 'machine-updates', 'machine-server', 'browser-about'] },
+  { heading: 'Dashboard', sectionIds: ['browser-appearance', 'browser-notifications', 'browser-camera', 'browser-shortcuts'] },
+  { heading: 'Agents', sectionIds: ['machine-sessions', 'machine-accounts', 'machine-safety', 'machine-vault', 'machine-hooks'] },
+  { heading: 'Connections', sectionIds: ['machine-github', 'lanes-posthog'] },
+  { heading: 'Machine', sectionIds: ['machine-usage', 'machine-server'] },
 ] as const;
 type SettingsNavigationHeading = typeof SETTINGS_NAVIGATION_GROUPS[number]['heading'];
 const NAVIGATION_HEADING_BY_LEVEL: Readonly<Record<SettingsSection['level'], SettingsNavigationHeading>> = {
-  browser: 'Preferences',
-  machine: 'Agents',
-  lanes: 'Lanes',
+  browser: 'Dashboard',
+  machine: 'Machine',
+  lanes: 'Connections',
 };
 
 const EFFECT_LABELS: Readonly<Record<SettingsEffect, string>> = Object.freeze({
@@ -178,20 +176,18 @@ export function fileOnlySearchCard(setting: SettingsSetting, payload: SettingsPa
   };
 }
 
-export function settingsSearchBreadcrumb(sections: readonly SettingsSection[], section: SettingsSection | null, setting: SettingsSetting): string {
-  const group = section ?? sections.find((entry) => entry.id === setting.group);
-  if (!group) return settingsGroupOf(setting.group ?? '')?.title ?? 'config.json';
-  const parent = sections.find((entry) => entry.id === group.parent);
-  if (parent) return `${parent.title} / ${group.title}`;
-  return group.level === 'lanes' ? `${NAVIGATION_HEADING_BY_LEVEL.lanes} / ${group.title}` : group.title;
-}
-
 export function childSectionsOf(sections: readonly SettingsSection[], sectionId: string): SettingsSection[] {
   return sections.filter((section) => section.parent === sectionId);
 }
 
-export function pageSectionOf(sections: readonly SettingsSection[], sectionId: string): SettingsSection | null {
-  return sections.find((entry) => entry.id === sectionId) ?? null;
+export function pageOfSection(sections: readonly SettingsSection[], sectionId: string): SettingsSection | null {
+  const section = sections.find((entry) => entry.id === sectionId);
+  if (!section?.parent) return section ?? null;
+  return sections.find((entry) => entry.id === section.parent) ?? null;
+}
+
+export function pageSectionsOf(sections: readonly SettingsSection[], page: SettingsSection): SettingsSection[] {
+  return [page, ...childSectionsOf(sections, page.id)];
 }
 
 export function topLevelSectionsOf(sections: readonly SettingsSection[]): SettingsSection[] {
@@ -213,7 +209,7 @@ export function phoneSettingsScreenOf(
   sections: readonly SettingsSection[], sectionId: string | null, query: string,
 ): 'list' | 'section' | 'search' {
   if (query.trim()) return 'search';
-  if (sectionId && pageSectionOf(sections, sectionId)) return 'section';
+  if (sectionId && pageOfSection(sections, sectionId)) return 'section';
   return 'list';
 }
 

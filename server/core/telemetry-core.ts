@@ -22,7 +22,7 @@ const MAX_STACK_LENGTH = 16384;
 
 const FIRST_RUN_NOTICE = [
   'Glimmervoid collects usage data to help us improve it. No prompts or project information are collected.',
-  'Turn it off in Settings > Privacy, or GLIMMERVOID_TELEMETRY=0.',
+  'Turn it off in Settings > System, or GLIMMERVOID_TELEMETRY=0.',
 ].join('\n');
 
 type TelemetryConsentSource = 'do-not-track' | 'environment' | 'ci' | 'test-runner' | 'config' | 'default';

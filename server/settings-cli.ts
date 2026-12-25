@@ -21,7 +21,7 @@ import { secretPathsOf } from './glimmervoid-state.ts';
 import { normalizeRemoteConfig, resolveLocalPort, validateRemoteConfig } from './core/remote-config.ts';
 import { ENV_SECRET_BINDINGS, readEnvSecrets, withEnvSecrets, withoutEnvSecrets } from './core/config-secrets-core.ts';
 import {
-  availableSettings, configFileViewOf, defaultText, describeSetting, fail, fitColumn, getSetting, listSettings, readSetting,
+  availableSettings, configFileViewOf, dashboardPlaceOf, defaultText, describeSetting, fail, fitColumn, getSetting, listSettings, readSetting,
   renderSectionTables, requireConfigFileSetting, sectionOf, settingsRequestForServer, succeed, valueText,
 } from './core/settings-readout-core.ts';
 import type { ConfigFileView, Outcome } from './core/settings-readout-core.ts';
@@ -222,7 +222,7 @@ function requireSetting(context: CommandContext, view: ConfigFileView): Settings
 function secretRefusal(setting: SettingsSetting): string {
   const binding = ENV_SECRET_BINDINGS.find((candidate) => `${candidate.blockName}.${candidate.secretKey}` === setting.path);
   const environmentWay = binding ? `, or set ${binding.environmentVariable} in the environment Glimmervoid starts with` : '';
-  return `${setting.path} is a secret, so this command never takes or removes it, since a value on the command line lands in shell history; change it in the dashboard under Settings > ${sectionOf(setting).title}${environmentWay}`;
+  return `${setting.path} is a secret, so this command never takes or removes it, since a value on the command line lands in shell history; change it in the dashboard under ${dashboardPlaceOf(setting)}${environmentWay}`;
 }
 
 function writeRefusal(setting: SettingsSetting, configPath: string): string | null {

@@ -49,7 +49,7 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
     fileOnlyReason: 'Set by the pins in More on the phone.', ...FILE_ONLY,
   },
   {
-    id: 'session-review-model', path: 'sessionReview.model', title: 'Reviewer model', group: 'machine-session-review',
+    id: 'session-review-model', path: 'sessionReview.model', title: 'Reviewer model', group: 'machine-sessions',
     description: 'Model name passed to the reviewer agent. Empty uses that agent default.',
     control: 'text', keywords: ['review', 'model'], defaultValue: '', takesEffect: 'now', fileOnlyReason: TUNING_KNOB, ...FILE_ONLY,
   },
@@ -89,9 +89,9 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
     takesEffect: 'now', fileOnlyReason: TUNING_KNOB, ...FILE_ONLY,
   },
   {
-    id: 'file-worktree-disk-reserve', path: 'worktreeDiskReserveGB', title: 'Worktree disk reserve', group: 'machine-worktrees',
+    id: 'file-worktree-disk-reserve', path: 'worktreeDiskReserveGB', title: 'Worktree disk reserve', group: 'machine-sessions',
     description: 'Free disk space a new session worktree needs; below it the session is blocked and you are notified. 0 turns the check off.',
-    control: 'number', range: WORKTREE_DISK_RESERVE_GB_RANGE, unit: { label: 'GB', storedPerDisplay: 1 }, keywords: ['disk', 'space', 'worktree'], defaultValue: 15,
+    control: 'number', range: WORKTREE_DISK_RESERVE_GB_RANGE, unit: { label: 'GB', storedPerDisplay: 1 }, keywords: ['disk', 'space', 'worktree', 'worktrees'], defaultValue: 15,
     takesEffect: 'now', fileOnlyReason: TUNING_KNOB, ...FILE_ONLY,
   },
   {
@@ -101,17 +101,17 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
     takesEffect: 'now', fileOnlyReason: TUNING_KNOB, ...FILE_ONLY,
   },
   {
-    id: 'file-share-commit-provenance', path: 'shareCommitProvenance', title: 'Share commit provenance', group: 'machine-worktrees',
+    id: 'file-share-commit-provenance', path: 'shareCommitProvenance', title: 'Share commit provenance', group: 'machine-sessions',
     description: 'After Merge pushes the base branch, also push the git notes that let glimmervoid why name the agent and session of a commit on any clone. The notes hold a hashed session id and the agent name, never a task or prompt. Off keeps them on this machine.',
-    control: 'toggle', keywords: ['git', 'notes', 'why', 'privacy'], defaultValue: true, takesEffect: 'now', fileOnlyReason: PROCESS_SETTING, ...FILE_ONLY,
+    control: 'toggle', keywords: ['git', 'notes', 'why', 'privacy', 'worktrees'], defaultValue: true, takesEffect: 'now', fileOnlyReason: PROCESS_SETTING, ...FILE_ONLY,
   },
   {
-    id: 'file-integration-branch', path: 'worktree.integrationBranch', title: 'Integration branch', group: 'machine-worktrees',
+    id: 'file-integration-branch', path: 'worktree.integrationBranch', title: 'Integration branch', group: 'machine-sessions',
     description: "Base branch for session worktrees. Empty = each repo's default branch. Existing sessions are never retargeted.",
     control: 'text', nullable: true, keywords: ['git', 'merge'], defaultValue: null, takesEffect: 'new-sessions', fileOnlyReason: PROCESS_SETTING, ...FILE_ONLY,
   },
   {
-    id: 'file-worktree-root', path: 'worktree.root', title: 'Worktree root', group: 'machine-worktrees',
+    id: 'file-worktree-root', path: 'worktree.root', title: 'Worktree root', group: 'machine-sessions',
     description: 'Directory that contains session worktrees. Existing worktrees are never relocated.',
     control: 'text', keywords: ['git', 'directory'], defaultValue: '', takesEffect: 'new-sessions', fileOnlyReason: PROCESS_SETTING, ...FILE_ONLY,
   },
@@ -131,9 +131,9 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
   },
 
   {
-    id: 'file-worktree-share', path: 'worktree.share', title: 'Shared worktree paths', group: 'machine-worktrees',
+    id: 'file-worktree-share', path: 'worktree.share', title: 'Shared worktree paths', group: 'machine-sessions',
     description: 'Local paths copied or linked during worktree preparation. A * matches names at the project root, never one containing production; name such a file in full to share it.',
-    control: 'list', keywords: ['files', 'context', 'env'], defaultValue: ['.env*', '.claude'], takesEffect: 'new-sessions', fileOnlyReason: BY_RULE, ...FILE_ONLY,
+    control: 'list', keywords: ['files', 'context', 'env', 'worktrees'], defaultValue: ['.env*', '.claude'], takesEffect: 'new-sessions', fileOnlyReason: BY_RULE, ...FILE_ONLY,
   },
   {
     id: 'file-port', path: 'port', title: 'Local port', group: 'machine-detection-sessions',
@@ -141,14 +141,14 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
     control: 'number', range: PORT_RANGE, unit: { label: 'port', storedPerDisplay: 1 }, keywords: ['server', 'listener'], defaultValue: 3000, takesEffect: 'restart', fileOnlyReason: BY_RULE, ...FILE_ONLY,
   },
   {
-    id: 'file-branch-gc-prefixes', path: 'branchGc.prefixes', title: 'Branch cleanup prefixes', group: 'machine-worktrees',
+    id: 'file-branch-gc-prefixes', path: 'branchGc.prefixes', title: 'Branch cleanup prefixes', group: 'machine-sessions',
     description: 'Branch prefixes that filter both remote branch cleanup and local worktree cleanup.',
-    control: 'list', keywords: ['git', 'branch'], defaultValue: ['glimmervoid/session/', 'worktree-agent-'], takesEffect: 'now', fileOnlyReason: PROCESS_SETTING, ...FILE_ONLY,
+    control: 'list', keywords: ['git', 'branch', 'worktrees'], defaultValue: ['glimmervoid/session/', 'worktree-agent-'], takesEffect: 'now', fileOnlyReason: PROCESS_SETTING, ...FILE_ONLY,
   },
   {
-    id: 'file-branch-gc-dry-run', path: 'branchGc.dryRun', title: 'Branch cleanup dry run', group: 'machine-worktrees',
+    id: 'file-branch-gc-dry-run', path: 'branchGc.dryRun', title: 'Branch cleanup dry run', group: 'machine-sessions',
     description: 'Report planned cleanup without deleting remote branches.',
-    control: 'toggle', keywords: ['git', 'safety'], defaultValue: false, takesEffect: 'now', fileOnlyReason: PROCESS_SETTING, ...FILE_ONLY,
+    control: 'toggle', keywords: ['git', 'safety', 'worktrees'], defaultValue: false, takesEffect: 'now', fileOnlyReason: PROCESS_SETTING, ...FILE_ONLY,
   },
   {
     id: 'file-task-title-refiner-enabled', path: 'taskTitle.refiner.enabled', title: 'Refine task titles', group: 'machine-detection-sessions',
@@ -221,7 +221,7 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
     fileOnlyReason: 'Commands run on this machine, so they are written in config.json and each one waits for your approval in My PRs.', ...FILE_ONLY,
   },
   {
-    id: 'file-packs', path: 'packs', title: 'Packs', group: 'machine-packs',
+    id: 'file-packs', path: 'packs', title: 'Packs', group: 'machine-server',
     description: 'More pack directories to load besides every directory under ~/.glimmervoid/packs/. A pack is a pack.json (name, version, description, requires, and sections such as prFlows with prActions, sources, actions, rules and a repos default for them) plus the files it uses, shared by copying the directory; its commands can use {packDir}, its ids show as <pack>/<id>, and it waits for one approval in the Packs tab that any edit to a file in it asks again.',
     control: 'list', keywords: ['packs', 'share', 'plugins', 'pull requests', 'commands'], defaultValue: [], takesEffect: 'now',
     fileOnlyReason: 'A pack can run commands on this machine, so its directory is written in config.json and the pack waits for your approval.', ...FILE_ONLY,

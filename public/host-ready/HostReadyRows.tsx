@@ -4,9 +4,7 @@ import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'so
 import type { JSX } from '@solidjs/web';
 import type { HostReady, HostReadyFix, HostReadyRowId } from '#shared/contracts/host-ready.ts';
 import type { StatusIcon } from '#shared/state-icons.ts';
-import type { GithubConnection } from '#shared/contracts/watcher-link.ts';
 import { requestFailureText } from '../action-status.ts';
-import { GithubConnect } from '../secrets/GithubConnect.tsx';
 import { paintStatusIcon } from '../status-icon.ts';
 import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -20,10 +18,10 @@ import {
   requestHostReady,
 } from './host-ready-changes.ts';
 import { FIX_LABELS, HOST_READY_BUSY_TEXT_BY_FIX, hostReadyRowViewsOf, hostReadyStatusClassOf } from './host-ready-core.ts';
-import type { HostReadyRowView, HostReadyStatusTone } from './host-ready-core.ts';
+import type { HostReadyStatusTone } from './host-ready-core.ts';
 
 type StatusLineState = { tone: HostReadyStatusTone | null; text: string };
-type HostReadyRowsProps = { openGithubConnection?: () => void };
+type HostReadyRowsProps = { openGithubConnection?: () => void; shownRowIds?: ReadonlySet<HostReadyRowId>; children?: JSX.Element };
 type HostReadyRowsHandle = { element: HTMLElement; refresh: () => Promise<void> };
 
 const EMPTY_STATUS: StatusLineState = { tone: null, text: '' };
@@ -42,11 +40,10 @@ function HostReadyRowsBody(props: HostReadyRowsProps & {
 }): JSX.Element {
   const [hostReady, setHostReady] = createSignal<HostReady | null>(null);
   const [isRequesting, setIsRequesting] = createSignal(false);
-  const [isGithubConnectOpen, setIsGithubConnectOpen] = createSignal(false);
   const [readStatus, setReadStatus] = createSignal<StatusLineState>(READING_STATUS);
   const [rowStatusById, setRowStatusById] = createSignal<Partial<Record<HostReadyRowId, StatusLineState>>>({});
 
-  const rows = createMemo(() => hostReadyRowViewsOf(hostReady()));
+  const rows = createMemo(() => hostReadyRowViewsOf(hostReady()).filter((row) => props.shownRowIds?.has(row.id) ?? true));
   const setRowStatus = (rowId: HostReadyRowId, status: StatusLineState): void => {
     setRowStatusById((previous) => ({ ...previous, [rowId]: status }));
   };
@@ -63,21 +60,8 @@ function HostReadyRowsBody(props: HostReadyRowsProps & {
     }
   };
 
-  const followGithubConnection = (connection: GithubConnection | null): void => {
-    if (connection?.state !== 'connected') return;
-    setIsGithubConnectOpen(false);
-    void refresh();
-  };
-
-  const isGithubConnectShownIn = (view: HostReadyRowView): boolean =>
-    view.id === 'github' && view.state !== 'ready' && isGithubConnectOpen();
-
   const runFix = async (fix: HostReadyFix, rowId: HostReadyRowId): Promise<void> => {
-    if (fix === 'connect-github') {
-      if (props.openGithubConnection) return props.openGithubConnection();
-      setIsGithubConnectOpen(true);
-      return;
-    }
+    if (fix === 'connect-github') return props.openGithubConnection?.();
     setIsRequesting(true);
     setRowStatus(rowId, { tone: 'busy', text: HOST_READY_BUSY_TEXT_BY_FIX[fix] });
     try {
@@ -116,7 +100,7 @@ function HostReadyRowsBody(props: HostReadyRowsProps & {
                   <p class="host-ready-text">{view().text}</p>
                 </div>
                 <div class="host-ready-controls">
-                  <Show when={!isGithubConnectShownIn(view()) ? view().fix : null}>
+                  <Show when={view().fix}>
                     {(fix) => (
                       <Button
                         variant={fix() === 'connect-github' ? 'primary' : 'secondary'}
@@ -129,24 +113,22 @@ function HostReadyRowsBody(props: HostReadyRowsProps & {
                   </Show>
                   <ActionStatusLine class={hostReadyStatusClassOf(rowStatus().tone)} tone={rowStatus().tone} text={rowStatus().text} />
                 </div>
-                <Show when={isGithubConnectShownIn(view())}>
-                  <GithubConnect layout="stacked" opening="connect-when-signed-out" onConnectionChange={followGithubConnection} />
-                </Show>
               </div>
             );
           }}
         </For>
       </div>
       <ActionStatusLine class={hostReadyStatusClassOf(readStatus().tone)} tone={readStatus().tone} text={readStatus().text} />
+      <Show when={readStatus().tone !== 'busy'}>{props.children}</Show>
     </>
   );
 }
 
-export function HostReadyRows(props: HostReadyRowsProps): JSX.Element {
+export function HostReadyRows(props: Pick<HostReadyRowsProps, 'shownRowIds' | 'children'>): JSX.Element {
   let sectionElement: HTMLElement | undefined;
   return (
     <section ref={(element) => { sectionElement = element; }} class="host-ready">
-      <HostReadyRowsBody openGithubConnection={props.openGithubConnection} sectionRef={() => sectionElement} />
+      <HostReadyRowsBody shownRowIds={props.shownRowIds} sectionRef={() => sectionElement}>{props.children}</HostReadyRowsBody>
     </section>
   );
 }

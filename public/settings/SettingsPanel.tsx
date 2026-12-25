@@ -17,12 +17,12 @@ import { SettingsSearchResults } from './SettingsSearchResults.tsx';
 import { returnToSettingsList } from './settings-panel-bridge.ts';
 import { changeSearchQuery, handleNavigationKeydown, refreshSettingsView, selectSection, showMountedSettingsPanel, startSettingsPanel } from './settings-panel-navigation.ts';
 import { currentPanelState, onPanelChanged, selectedPage, viewMap } from './settings-panel-state.ts';
-import { childSectionsOf, phoneSettingsScreenOf, settingsNavigationGroupsOf, topLevelSectionsOf } from './settings-view-core.ts';
+import { phoneSettingsScreenOf, settingsNavigationGroupsOf, topLevelSectionsOf } from './settings-view-core.ts';
 
-function SettingsNavigationItem(props: { section: SettingsSection; class: string; currentPageId: string | null }): JSX.Element {
+function SettingsNavigationItem(props: { section: SettingsSection; currentPageId: string | null }): JSX.Element {
   return (
     <Pressable
-      class={props.class}
+      class="settings-view-nav-item"
       data-settings-section={props.section.id}
       aria-current={props.currentPageId === null ? undefined : (props.currentPageId === props.section.id ? 'page' : 'false')}
       onClick={() => selectSection(props.section.id, { focusContent: isPhoneLayout() })}
@@ -84,14 +84,7 @@ function SettingsPanel(): JSX.Element {
               <div class="settings-view-nav-group">
                 <Show when={navigationGroup.heading}>{(heading) => <div class="settings-view-nav-heading">{heading()}</div>}</Show>
                 <For each={navigationGroup.sections}>
-                  {(section) => (
-                    <>
-                      <SettingsNavigationItem section={section} class="settings-view-nav-item" currentPageId={currentNavigationPageId()} />
-                      <For each={childSectionsOf(viewMap, section.id)}>
-                        {(childSection) => <SettingsNavigationItem section={childSection} class="settings-view-nav-item settings-view-nav-subitem" currentPageId={currentNavigationPageId()} />}
-                      </For>
-                    </>
-                  )}
+                  {(section) => <SettingsNavigationItem section={section} currentPageId={currentNavigationPageId()} />}
                 </For>
               </div>
             )}

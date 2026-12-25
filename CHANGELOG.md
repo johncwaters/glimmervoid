@@ -14,10 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Settings fits on one screen.** Its list drops from 27 entries to 13 pages under Dashboard, Agents, Connections and Machine. Small topics are now headings on the page they belong to: Telegram and Slack on Notifications, Dictation on Voice and camera, My pull requests on GitHub, and Updates, Privacy and About on System, the page that was Server. Worktrees, Session review and Plan approval are rows on Sessions, background job accounts are on Accounts, and Sane YOLO is now called Permissions and also holds the extra fetch domains. No setting changed its value or its key in `config.json`, and links to a setting that moved open its new place.
+- **Settings explains itself in fewer words.** Long descriptions are cut to what you need to choose, and the camera list and debug view show only while camera gestures are on.
 - **Agents wait less on Glimmervoid.** The small programs that report hooks and status line refreshes to Glimmervoid, and the one that checks Codex and Antigravity commands for Sane YOLO, no longer load code they never use, so each finishes tens of milliseconds sooner. Pack hooks take as long as before.
 
 ### Removed
 
+- **The General, Features and Packs pages are gone from Settings.** They only repeated controls that live elsewhere: accounts on Accounts, GitHub sign-in and commit signing on GitHub, the usage and PostHog switches on their own pages, and packs in the Packs view. The `packs` key, which only `config.json` can change, is now listed on System. A link to the Features or Packs page, or to the accounts on General, now opens Settings on Appearance.
+- **Help no longer lists review shortcuts that did nothing.** It keeps J and K, which step through the files in Changes.
 - **Merge celebrations are gone.** The trophy button beside the rail tools and in the phone top bar is removed, with the animations, sounds and confetti it played for merged pull requests. Merged pull requests still show in Your PRs, and flying animals stay.
 
 ## [0.75.1] - 2026-12-24

@@ -61,4 +61,4 @@ function hostReadyRowViewsOf(hostReady: HostReady | null): readonly HostReadyRow
 }
 
 export { FIX_LABELS, HOST_READY_BUSY_TEXT_BY_FIX, hostReadyRowViewsOf, hostReadyStatusClassOf };
-export type { HostReadyRowView, HostReadyStatusTone };
+export type { HostReadyStatusTone };

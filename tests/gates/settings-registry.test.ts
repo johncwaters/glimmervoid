@@ -9,10 +9,9 @@ import { BranchGcFileSettings, Config, ConfigUpdate } from '../../shared/contrac
 import { FILE_ONLY_GROUPS, SETTINGS_MOVED_SETTINGS, SETTINGS_REGISTRY, SETTINGS_SECTION_ALIASES } from '../../shared/settings/registry.ts';
 import type { SettingsSetting } from '../../shared/settings/registry.ts';
 import {
-  SETTINGS_INDEX, displayValue, indexSettings, parseSettingsHash, scoreSettingsSearch, settingsGroupOf, settingsOf, wireValue,
+  SETTINGS_INDEX, displayValue, indexSettings, parseSettingsHash, scoreSettingsSearch, settingLocationOf, settingsGroupOf, settingsOf, wireValue,
 } from '../../shared/settings/registry-core.ts';
 import { UPDATES_ACTIONS_SETTING_ID, UPDATES_SECTION_ID } from '../../public/feature-surfaces-core.ts';
-import { OPTIONAL_FEATURE_SURFACES } from '../../public/feature-surfaces-core.ts';
 import { gatesOnPath, hydrateFromSettings, isSettingShown } from '../../public/settings/settings-view-core.ts';
 import { settableFromDashboard } from '../helpers/settings-allow-list.ts';
 
@@ -38,6 +37,23 @@ test('search match spans expose original text without changing partial-word rank
   const title = hit.matches.find((match) => match.field === 'title');
   assert.equal(title?.text.slice(title.spans[0].start, title.spans[0].end), 'spike');
 });
+
+test('a setting whose page was folded into another is found by the old page name and placed on its new page', () => {
+  const placesByOldPageName: [oldPageName: string, settingId: string, location: string[]][] = [
+    ['Plan approval', 'plan-gate-enabled', ['Sessions']],
+    ['Worktrees', 'branch-gc-delete-unmerged', ['Sessions']],
+    ['Sane YOLO', 'skip-permissions-by-default', ['Permissions']],
+    ['Privacy', 'lanes-fetch-domains', ['Permissions']],
+    ['Notifications', 'telegram-chat-id', ['Notifications', 'Telegram']],
+    ['Packs', 'file-packs', ['System']],
+  ];
+  for (const [oldPageName, settingId, location] of placesByOldPageName) {
+    const matchedSetting = scoreSettingsSearch(SETTINGS_REGISTRY.sections, oldPageName, SETTINGS_REGISTRY.fileOnly).find((match) => match.setting.id === settingId);
+    assert.ok(matchedSetting, `${oldPageName} no longer finds ${settingId}`);
+    assert.deepEqual(settingLocationOf(matchedSetting.setting), location);
+  }
+});
+
 const SCOPES = new Set(['browser', 'machine']);
 const ACCESS_VALUES = new Set(['editable', 'advanced', 'readout', 'file-only']);
 const EFFECTS = new Set(['now', 'new-sessions', 'restart']);
@@ -234,6 +250,11 @@ test('the alias and moved-setting tables come from the legacy ids and resolve to
     'machine-remote': 'machine-server',
     'machine-hosts': 'machine-server',
     'lanes-github-access': 'machine-github',
+    'machine-home': 'machine-github',
+    'machine-worktrees': 'machine-sessions',
+    'machine-session-review': 'machine-sessions',
+    'machine-plan-gate': 'machine-sessions',
+    'lanes-background-jobs': 'machine-accounts',
     'lanes-unattended': 'machine-safety',
     unattended: 'machine-safety',
     updates: 'machine-updates',
@@ -252,10 +273,10 @@ test('the alias and moved-setting tables come from the legacy ids and resolve to
   assert.deepEqual(SETTINGS_MOVED_SETTINGS, {
     'browser-appearance': { 'alert-sounds-enabled': 'browser-notifications', 'alert-sound': 'browser-notifications', 'desktop-notifications': 'browser-notifications' },
     'browser-shortcuts': { 'next-attention-key': 'browser-notifications' },
-    'machine-home': { 'agent-accounts': 'machine-accounts' },
-    'machine-safety': { 'branch-gc-delete-unmerged': 'machine-worktrees' },
-    'machine-sessions': { 'remote-setup': 'machine-server', 'branch-gc-delete-unmerged': 'machine-worktrees' },
-    'machine-vault': { 'lanes-fetch-domains': 'machine-privacy', 'github-read-token': 'machine-github' },
+    'machine-privacy': { 'lanes-fetch-domains': 'machine-safety' },
+    'machine-safety': { 'branch-gc-delete-unmerged': 'machine-sessions' },
+    'machine-sessions': { 'remote-setup': 'machine-server' },
+    'machine-vault': { 'lanes-fetch-domains': 'machine-safety', 'github-read-token': 'machine-github' },
     'machine-updates': { 'update-summary': 'machine-updates', 'update-installed': 'machine-updates', 'update-latest': 'machine-updates', 'update-last-checked': 'machine-updates' },
   });
   const sectionIds = new Set(SETTINGS_REGISTRY.sections.map((section) => section.id));
@@ -330,16 +351,6 @@ function browserSourceFiles(directory: string): string[] {
   });
 }
 
-const KNOWN_LINK_ID_PAIRS: Readonly<Record<string, readonly (readonly [string, string])[]>> = Object.freeze({
-  'surface.sectionId,surface.settingId': OPTIONAL_FEATURE_SURFACES.map((surface) => [surface.sectionId, surface.settingId] as const),
-});
-
-function linkIdPairs(rawSectionId: string, rawSettingId: string, file: string): readonly (readonly [string, string])[] {
-  const knownPairs = KNOWN_LINK_ID_PAIRS[`${rawSectionId},${rawSettingId}`];
-  if (knownPairs) return knownPairs;
-  return [[linkArgument(rawSectionId, file), linkArgument(rawSettingId, file)]];
-}
-
 function linkArgument(raw: string, file: string): string {
   const literal = /^['"]([^'"]+)['"]$/.exec(raw);
   if (literal) return literal[1];
@@ -360,9 +371,9 @@ test('every createSettingsLink call and #settings/ literal in public/ names a li
     const relative = path.relative(ROOT, file);
     for (const match of source.matchAll(/(?<!function )createSettingsLink\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*,/g)) {
       linkCount += 1;
-      for (const [sectionId, settingId] of linkIdPairs(match[1], match[2], relative)) {
-        assert.ok(resolvesToLiveIds(sectionId, settingId), `${relative}: #settings/${sectionId}/${settingId} names a missing id`);
-      }
+      const sectionId = linkArgument(match[1], relative);
+      const settingId = linkArgument(match[2], relative);
+      assert.ok(resolvesToLiveIds(sectionId, settingId), `${relative}: #settings/${sectionId}/${settingId} names a missing id`);
     }
     for (const match of source.matchAll(/['"`]#settings\/([^'"`$]+)['"`]/g)) {
       linkCount += 1;
@@ -370,7 +381,7 @@ test('every createSettingsLink call and #settings/ literal in public/ names a li
       assert.ok(resolvesToLiveIds(sectionId, settingId), `${relative}: #settings/${match[1]} names a missing id`);
     }
   }
-  assert.ok(linkCount >= 4, `expected the banner, notice and panel links, found ${linkCount}`);
+  assert.ok(linkCount >= 2, `expected the banner, notice and panel links, found ${linkCount}`);
 });
 
 test('the pre-existing deep links from the banner, the notice and the panels still open their settings', () => {
@@ -380,7 +391,8 @@ test('the pre-existing deep links from the banner, the notice and the panels sti
     ['machine-usage', 'usage-daily-budget', '#settings/machine-usage/usage-daily-budget'],
     ['lanes-posthog', 'posthog-enabled', '#settings/lanes-posthog/posthog-enabled'],
     ['machine-general', 'repository-roots', '#settings/machine-sessions/repository-roots'],
-    ['machine-sessions', 'branch-gc-delete-unmerged', '#settings/machine-worktrees/branch-gc-delete-unmerged'],
+    ['machine-worktrees', 'branch-gc-delete-unmerged', '#settings/machine-sessions/branch-gc-delete-unmerged'],
+    ['machine-privacy', 'lanes-fetch-domains', '#settings/machine-safety/lanes-fetch-domains'],
     ['lanes-unattended', 'sane-yolo', '#settings/machine-safety/sane-yolo'],
     ['machine-guardrails', 'sane-yolo', '#settings/machine-safety/sane-yolo'],
     ['browser-flying-animals', 'flying-animals', '#settings/browser-appearance/flying-animals'],

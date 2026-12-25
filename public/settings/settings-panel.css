@@ -158,11 +158,6 @@
   }
 }
 
-.settings-view-nav-subitem {
-  width: calc(100% - 16px);
-  margin-left: 16px;
-}
-
 .settings-view-nav-item[aria-current="page"] {
   border-color: var(--accent-line);
   color: var(--accent);
@@ -230,6 +225,10 @@
 }
 
 
+
+.settings-view-content > .settings-view-group {
+  margin-block-start: 32px;
+}
 
 .settings-view-stack {
   display: flex;
@@ -788,11 +787,6 @@
   border-color: var(--border-dim);
   color: var(--text-head);
   font-size: var(--type-body);
-}
-
-[data-layout="phone"] .settings-view-nav-subitem {
-  margin-left: 16px;
-  max-width: calc(100% - 20px);
 }
 
 [data-layout="phone"] .settings-view-search {

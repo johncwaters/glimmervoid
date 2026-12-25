@@ -1,41 +1,34 @@
 import type { SettingsSetting, SettingsSection, SettingsGroup, SettingsRegistry } from './registry-fields.ts';
 import { BROWSER_APPEARANCE, BROWSER_CAMERA, BROWSER_NOTIFICATIONS, BROWSER_SHORTCUTS } from './browser-sections.ts';
-import { MACHINE_TELEGRAM, MACHINE_SLACK, MACHINE_SESSIONS, MACHINE_WORKTREES, MACHINE_SESSION_REVIEW, MACHINE_PLAN_GATE, MACHINE_HOME, MACHINE_ACCOUNTS, MACHINE_GITHUB, MACHINE_SAFETY, MACHINE_VAULT, MACHINE_UPDATES, MACHINE_DICTATION, MACHINE_SERVER, MACHINE_USAGE, MACHINE_PRIVACY } from './machine-sections.ts';
-import { LANES_BACKGROUND_JOBS, LANES_POSTHOG, LANES_MY_PRS } from './lanes-sections.ts';
+import { MACHINE_TELEGRAM, MACHINE_SLACK, MACHINE_SESSIONS, MACHINE_ACCOUNTS, MACHINE_GITHUB, MACHINE_SAFETY, MACHINE_VAULT, MACHINE_UPDATES, MACHINE_DICTATION, MACHINE_SERVER, MACHINE_USAGE, MACHINE_PRIVACY } from './machine-sections.ts';
+import { LANES_POSTHOG, LANES_MY_PRS } from './lanes-sections.ts';
 import { FILE_ONLY_SETTINGS } from './file-only-settings.ts';
 
 export type { SettingsEffect, SettingsChoicePresentation, SettingsSetting, SettingsSection, SettingsGroup, SettingsRegistry } from './registry-fields.ts';
 
 export const FILE_ONLY_GROUPS: Readonly<Record<string, SettingsGroup>> = Object.freeze({
   'machine-detection-sessions': { title: 'Detection and sessions', description: 'Config-file-only detection, timing and process settings.' },
-  'machine-packs': { title: 'Packs', description: 'Packs other people share, each waiting for your approval before anything in it runs.' },
 });
 
 const SECTIONS: readonly SettingsSection[] = Object.freeze([
-  MACHINE_HOME,
   BROWSER_APPEARANCE,
   BROWSER_NOTIFICATIONS,
   MACHINE_TELEGRAM,
   MACHINE_SLACK,
   BROWSER_CAMERA,
   MACHINE_DICTATION,
+  BROWSER_SHORTCUTS,
   MACHINE_SESSIONS,
-  MACHINE_WORKTREES,
   MACHINE_ACCOUNTS,
-  MACHINE_GITHUB,
-  MACHINE_SESSION_REVIEW,
-  MACHINE_PLAN_GATE,
   MACHINE_SAFETY,
   MACHINE_VAULT,
-  MACHINE_UPDATES,
- 
-  MACHINE_SERVER,
-  MACHINE_USAGE,
-  LANES_BACKGROUND_JOBS,
-  LANES_POSTHOG,
+  MACHINE_GITHUB,
   LANES_MY_PRS,
+  LANES_POSTHOG,
+  MACHINE_USAGE,
+  MACHINE_SERVER,
+  MACHINE_UPDATES,
   MACHINE_PRIVACY,
-  BROWSER_SHORTCUTS,
 ]);
 
 export const SETTINGS_REGISTRY: SettingsRegistry = Object.freeze({ sections: SECTIONS, fileOnly: FILE_ONLY_SETTINGS });

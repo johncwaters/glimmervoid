@@ -1,20 +1,6 @@
 import { MACHINE_NOW, READOUT } from './registry-fields.ts';
 import type { SettingsSection } from './registry-fields.ts';
 
-export const LANES_BACKGROUND_JOBS: SettingsSection = {
-  id: 'lanes-background-jobs',
-  level: 'lanes',
-  title: 'Background jobs',
-  description: 'The Claude Code account each lane runs under, and which plan pays for it. Lanes running another agent use this machine\'s login.',
-  settings: [
-    {
-      id: 'lane-accounts', path: 'status:lane-accounts', title: 'Lane accounts',
-      description: 'A lane that follows the default moves with it when you change the default on the Accounts page.',
-      control: 'readonly', keywords: ['claude', 'account', 'plan', 'billing', 'radar', 'packs', 'task titles', 'lanes'], status: 'lane-accounts', ...READOUT,
-    },
-  ],
-};
-
 const POSTHOG_ENABLED = { path: 'posthog.enabled', equals: true } as const;
 
 export const LANES_POSTHOG: SettingsSection = {
@@ -67,8 +53,9 @@ export const LANES_POSTHOG: SettingsSection = {
 export const LANES_MY_PRS: SettingsSection = {
   id: 'lanes-my-prs',
   level: 'lanes',
+  parent: 'machine-github',
   title: 'My pull requests',
-  description: 'Keep your own pull requests rebased, mergeable and merged, and run workflow rules on their events.',
+  description: 'Keep your own pull requests rebased, and run workflow rules on their events.',
   legacyIds: ['workflows', 'lanes-workflows', 'team-review', 'reviews', 'lanes-team-review'],
   settings: [
     {

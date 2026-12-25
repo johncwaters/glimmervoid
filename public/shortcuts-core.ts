@@ -196,18 +196,7 @@ export function shortcutGroupsFor(platform: ShortcutPlatform, nextAttentionKeyCo
       title: 'Navigation',
       items: [
         { combos: [[UP], [DOWN]], label: 'Move rail highlight (rail focused)' },
-      ],
-    },
-    {
-      title: 'Reviews',
-      items: [
-        { combos: [['J'], ['K']], label: 'Next / previous pull request in the queue' },
-        { combos: [['N'], ['P']], label: 'Next / previous finding' },
-        { combos: [['X']], label: 'Post or drop the current finding' },
-        { combos: [['O']], label: 'Open the pull request in a session' },
-        { combos: [['A'], ['R'], ['C']], label: 'Pick Approve, Request changes or Comment' },
-        { combos: [[terminalEditModifier, 'Enter']], label: 'Post the picked action, or the leading one from the note' },
-        { combos: [['Esc']], label: 'Drop the picked action' },
+        { combos: [['J'], ['K']], label: 'Next / previous file in Changes' },
       ],
     },
     {

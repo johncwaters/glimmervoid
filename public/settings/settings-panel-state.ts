@@ -2,8 +2,8 @@ import { resolveSoundId, soundOptions } from '../alert-sound.ts';
 import { cameraOptions, listedCameraId } from '../gestures/camera-list.ts';
 import type { SettingsSection, SettingsSetting } from '#shared/settings/registry.ts';
 import { SETTINGS_REGISTRY } from '#shared/settings/registry.ts';
-import { MACHINE_GITHUB } from '#shared/settings/machine-sections.ts';
-import { hydrateFromSettings, pageSectionOf } from './settings-view-core.ts';
+import { MACHINE_GITHUB, MACHINE_SERVER } from '#shared/settings/machine-sections.ts';
+import { hydrateFromSettings, pageOfSection, pageSectionsOf } from './settings-view-core.ts';
 import { createInitialSettingsPanelState } from './settings-panel-core.ts';
 import type { SettingsPanelState } from './settings-panel-core.ts';
 import type { SettingsPayload, SettingsValues } from './settings-view-core.ts';
@@ -20,25 +20,6 @@ interface SaveStatus {
 }
 
 const WEBSITE_ORIGIN = 'https://glimmervoid.dev';
-const FEATURES_PAGE_ID = 'lanes-features';
-
-const FEATURES_SECTION: SettingsSection = Object.freeze({
-  id: FEATURES_PAGE_ID,
-  level: 'lanes',
-  title: 'Features',
-  description: 'Optional tabs, each hidden until its own toggle is on.',
-  settings: [],
-});
-
-const PACKS_PAGE_ID = 'machine-packs';
-
-const PACKS_SECTION: SettingsSection = Object.freeze({
-  id: PACKS_PAGE_ID,
-  level: 'machine',
-  title: 'Packs',
-  description: 'Packs other people share, each waiting for your approval before anything in it runs.',
-  settings: [],
-});
 
 const VAULT_PAGE_ID = 'machine-vault';
 
@@ -60,7 +41,8 @@ const ABOUT_PAGE_ID = 'browser-about';
 
 const ABOUT_SECTION: SettingsSection = Object.freeze({
   id: ABOUT_PAGE_ID,
-  level: 'browser',
+  level: 'machine',
+  parent: MACHINE_SERVER.id,
   title: 'About',
   description: 'The running build and where the project lives.',
   settings: [],
@@ -90,8 +72,7 @@ function buildSettingsViewMap(): readonly SettingsSection[] {
     ...section,
     settings: section.settings.map(resolveSettingOptions),
   }));
-  const firstLaneIndex = sections.findIndex((section) => section.level === 'lanes');
-  return Object.freeze([...sections.slice(0, firstLaneIndex), PACKS_SECTION, HOOKS_SECTION, FEATURES_SECTION, ...sections.slice(firstLaneIndex), ABOUT_SECTION]);
+  return Object.freeze([...sections, HOOKS_SECTION, ABOUT_SECTION]);
 }
 
 const saveStatusById = new Map<string, SaveStatus>();
@@ -156,7 +137,15 @@ let storedValues: SettingsValues = {};
 const panelListeners = new Set<(change: PanelChange) => void>();
 
 function selectedPage(): SettingsSection {
-  return pageSectionOf(viewMap, panelState.selectedPageId) ?? viewMap[0];
+  return pageOfSection(viewMap, panelState.selectedPageId) ?? viewMap[0];
+}
+
+function selectedPageSettings(): SettingsSetting[] {
+  return pageSectionsOf(viewMap, selectedPage()).flatMap((section) => section.settings);
+}
+
+function isSectionOnSelectedPage(sectionId: string): boolean {
+  return pageSectionsOf(viewMap, selectedPage()).some((section) => section.id === sectionId);
 }
 
 function currentPanelState(): SettingsPanelState {
@@ -229,11 +218,11 @@ function refreshSettingsStatus() {
 }
 
 function refreshVisibleRows() {
-  for (const setting of selectedPage().settings) {
+  for (const setting of selectedPageSettings()) {
     if (setting.control !== 'readonly' && !dirtyDraftSettingIds.has(setting.id)) fieldErrorById.delete(setting.id);
   }
   notifySettingsStateChanged({ kind: 'all-rows' });
 }
 
-export { ABOUT_PAGE_ID, FEATURES_PAGE_ID, GITHUB_PAGE_ID, HOOKS_PAGE_ID, PACKS_PAGE_ID, VAULT_PAGE_ID, SHORTCUTS_PAGE_ID, availableSettingsSections, currentPanelState, fieldErrorById, notifyPanelChanged, onPanelChanged, onSettingsStateChanged, refreshReadout, refreshRow, refreshRowFoot, refreshSettingsStatus, refreshShortcutGroups, refreshVisibleRows, setDraftDirty, hydrate, selectedPage, settingsPayload, storedValues, viewMap, setPanelState, setSettingsPayload, pendingSaveById, rebuildSettingsViewMap, replaceSettingsHash, saveStatusById, sectionOfSetting, settingById, storedValue, websiteUrl };
+export { ABOUT_PAGE_ID, GITHUB_PAGE_ID, HOOKS_PAGE_ID, VAULT_PAGE_ID, SHORTCUTS_PAGE_ID, availableSettingsSections, currentPanelState, fieldErrorById, notifyPanelChanged, onPanelChanged, onSettingsStateChanged, refreshReadout, refreshRow, refreshRowFoot, refreshSettingsStatus, refreshShortcutGroups, refreshVisibleRows, setDraftDirty, hydrate, isSectionOnSelectedPage, selectedPage, selectedPageSettings, settingsPayload, storedValues, viewMap, setPanelState, setSettingsPayload, pendingSaveById, rebuildSettingsViewMap, replaceSettingsHash, saveStatusById, sectionOfSetting, settingById, storedValue, websiteUrl };
 export type { SaveStatus };

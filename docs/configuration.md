@@ -18,63 +18,59 @@ A block key such as `posthog` accepts more nested keys than listed here; `shared
 
 ### Telegram
 
-One bot for session, review and PostHog alerts. A phone with push notifications on gets session alerts there, and Telegram only steps in when that push cannot be sent.
+Session, review and PostHog alerts. A phone with push on gets session alerts there first.
 
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|
 | `telegram.botToken` | Bot token | `""` | Token from @BotFather in Telegram (send /newbot). |
-| `telegram.chatId` | Chat id | `""` | Chat the bot posts to, read as message.chat.id from its getUpdates page after you message it. Session notifications send automatically once both bot token and chat id are saved. |
-| `telegram.acceptReplies` | Take replies | `false` | Reply to an alert in Telegram to answer the question a session holds or send it text. Only messages you send in your private chat with the bot are read, so the chat id must be your own user id; group chats are never read. |
+| `telegram.chatId` | Chat id | `""` | Chat the bot posts to: message.chat.id on its getUpdates page after you message it. Alerts start once both are saved. |
+| `telegram.acceptReplies` | Take replies | `false` | Answer a session by replying to its alert. Works only in your private chat with the bot, so the chat id must be your own user id. |
 
 ### Slack
 
-Session alerts posted to one Slack channel through an incoming webhook.
+Session alerts in one Slack channel.
 
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|
-| `slack.webhookUrl` | Webhook URL | `""` | Incoming webhook URL from your Slack app (Incoming Webhooks, Add New Webhook). Session notifications send automatically once saved. |
+| `slack.webhookUrl` | Webhook URL | `""` | From your Slack app: Incoming Webhooks, Add New Webhook. Alerts start once saved. |
 
 ### Dictation
 
-Which speech engine turns your dictated words into text.
+What turns your speech into text.
 
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|
-| `dictationEngine` | Dictation engine | `"browser"` | Browser uses the on-device speech recognition of Chrome, Edge or Firefox. Whisper runs on the machine Glimmervoid runs on; your audio goes there and nowhere else. |
+| `dictationEngine` | Dictation engine | `"browser"` | Browser uses the on-device recognition of Chrome, Edge or Firefox. Whisper runs on this machine, and your audio goes nowhere else. |
 | `dictationWhisperModel` | Whisper model | `"base.en"` | Larger models hear more accurately and take longer. English models hear English only. |
 
 ### Sessions
 
-How sessions start and where projects are found.
+Where sessions start, when they wait for you, and what is cleaned up after them.
 
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|
-| `loopGuard.maxTurnsWithoutProgress` | Turns without progress | `null` | Act on a session after this many turns in a row end with its worktree unchanged and no input from you, another session or a wake, or never at zero. |
-| `loopGuard.onStuck` | When a session is stuck | `"flag"` | Flag asks for your attention; Stop also ends the session. |
-| `linkPreviews` | Link page previews | `true` | Resting the pointer on a terminal link for about 600 ms fetches that page from this machine to show its title and icon. Off, the link card shows the address only. |
 | `repoRoots` | Repository roots | `[]` | Folders scanned for projects when adding a session. |
-| `hiddenAgents` | Agents in Add Session | `[]` | Agents left out of the Add Session picker. Switch an agent off here to hide it; the default agent always stays. |
+| `planGate.enabled` | Approve plans on the dashboard | `false` | Hold a proposed plan from Claude Code or Codex on its card until you decide. Other agents ask in the terminal. |
+| `sessionReview.agent` | Reviewer agent | `"claude-code"` | Agent the Review button in Changes starts, read-only. Codex sees only the diff, not the checkout. |
+| `loopGuard.maxTurnsWithoutProgress` | Turns without progress | `null` | Act on a session after this many turns in a row change nothing and get no input. Zero turns this off. |
+| `loopGuard.onStuck` | When a session is stuck | `"flag"` | Flag asks for your attention; Stop also ends the session. |
+| `linkPreviews` | Link page previews | `true` | Fetch a page from this machine to show its title and icon when you rest the pointer on its link. |
+| `branchGc.deleteUnmerged` | Delete unmerged branches | `false` | Also delete stale remote branches with no proof they were merged. |
+| `hiddenAgents` | Agents in Add Session | `[]` | Agents the Add Session picker offers. The default agent always stays. |
 | `autoResume` | Auto-resume sessions on startup | `true` | Resume sessions that were live when Glimmervoid last stopped or crashed. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
 | `spawnedSessionsMax` | Spawned sessions per session | `3` | Most sessions one session should have spawned and live at once; a spawn past it still starts, and its reply recommends queueing work until one finishes. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
 | `viewTabOrder` | View order | `[]` | Order of the dashboard views, set by dragging rows in More. **File-only.** Set by dragging rows in More. |
 | `viewKeys` | View buttons | `["usage"]` | Views with a button between Focus and More on a computer, at most 2, longest pinned first. **File-only.** Set by the pins in More. |
 | `phoneViewKeys` | Phone view button | `["display"]` | View with a button between Session and More on a phone, at most 1. **File-only.** Set by the pins in More on the phone. |
+| `sessionReview.model` | Reviewer model | `""` | Model name passed to the reviewer agent. Empty uses that agent default. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
 | `debugMode` | Debug mode | `false` | Show session-card diagnostics for state, transitions and detection signals. **File-only.** A diagnostic switch kept out of the Settings view; change it in config.json while investigating. |
 | `sessionOrder` | Session order | `[]` | Order of sessions within each project in the sidebar and the phone Board, as session ids; a session not listed goes after the listed ones. **File-only.** Set by dragging sessions in the sidebar, or pressing and holding them on the phone Board. |
 | `splitBoards` | Boards beside sessions | `[]` | Boards shown beside a session in the sidebar on every device, as session id and board id pairs. **File-only.** Set by opening a board beside a session. |
 | `splitShells` | Shells beside sessions | `[]` | Shells shown beside a session in the sidebar on every device, as session id and shell id pairs. **File-only.** Set by dropping a shell onto a session in the sidebar. |
 | `operatorTimezone` | Operator timezone | `null` | Timezone that wake times, day boundaries and shown times use; until a dashboard reports one, the machine timezone. **File-only.** Set by the dashboard from the browser timezone each time it connects with a different one. |
 | `sessionMemoryReserveMB` | Session memory reserve | `600` | Free memory an automatic session start waits for; 0 starts sessions without checking. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
-| `packScheduledSessionsMax` | Scheduled pack sessions | `3` | Most sessions that pack launcher schedules keep live at once; a scheduled run past it is skipped. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
-
-### Worktrees
-
-Session worktrees and branch cleanup.
-
-| Key | Setting | Default | Notes |
-|-----|---------|---------|-------|
-| `branchGc.deleteUnmerged` | Delete unmerged branches | `false` | Also delete stale remote branches with no proof they were merged. |
 | `worktreeDiskReserveGB` | Worktree disk reserve | `15` | Free disk space a new session worktree needs; below it the session is blocked and you are notified. 0 turns the check off. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
+| `packScheduledSessionsMax` | Scheduled pack sessions | `3` | Most sessions that pack launcher schedules keep live at once; a scheduled run past it is skipped. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
 | `shareCommitProvenance` | Share commit provenance | `true` | After Merge pushes the base branch, also push the git notes that let glimmervoid why name the agent and session of a commit on any clone. The notes hold a hashed session id and the agent name, never a task or prompt. Off keeps them on this machine. **File-only.** Changes how the server process or its worktrees behave, so it is set in config.json with a restart or new sessions in mind. |
 | `worktree.integrationBranch` | Integration branch | `null` | Base branch for session worktrees. Empty = each repo's default branch. Existing sessions are never retargeted. Applies to new sessions. **File-only.** Changes how the server process or its worktrees behave, so it is set in config.json with a restart or new sessions in mind. |
 | `worktree.root` | Worktree root | `""` | Directory that contains session worktrees. Existing worktrees are never relocated. Applies to new sessions. **File-only.** Changes how the server process or its worktrees behave, so it is set in config.json with a restart or new sessions in mind. |
@@ -82,42 +78,18 @@ Session worktrees and branch cleanup.
 | `branchGc.prefixes` | Branch cleanup prefixes | `["glimmervoid/session/","worktree-agent-"]` | Branch prefixes that filter both remote branch cleanup and local worktree cleanup. **File-only.** Changes how the server process or its worktrees behave, so it is set in config.json with a restart or new sessions in mind. |
 | `branchGc.dryRun` | Branch cleanup dry run | `false` | Report planned cleanup without deleting remote branches. **File-only.** Changes how the server process or its worktrees behave, so it is set in config.json with a restart or new sessions in mind. |
 
-### GitHub
+### Permissions
 
-The GitHub account sessions clone, push and open pull requests as, and the key that signs their commits.
-
-| Key | Setting | Default | Notes |
-|-----|---------|---------|-------|
-| `github.readToken` | GitHub read token | `""` | Read-only fine-grained GitHub token lanes use for gh. Research agents of packs need it. |
-
-### Session review
-
-The read-only reviewer the Review button in Changes starts on a session diff.
+What agents may do without asking, and what they may never reach.
 
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|
-| `sessionReview.agent` | Reviewer agent | `"claude-code"` | Agent that reviews the diff. Pick one other than the session agent for a second opinion. Codex sees only the diff, not the checkout. |
-| `sessionReview.model` | Reviewer model | `""` | Model name passed to the reviewer agent. Empty uses that agent default. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
-
-### Plan approval
-
-Hold a plan an agent proposes until you approve or reject it on the dashboard.
-
-| Key | Setting | Default | Notes |
-|-----|---------|---------|-------|
-| `planGate.enabled` | Approve plans on the dashboard | `false` | Claude Code waits on its proposed plan until you decide on the card. Codex shows the plan on the card, and your decision is typed into it. Other agents keep approving in the terminal. |
-
-### Sane YOLO
-
-What agents may do without asking, and what Sane YOLO blocks.
-
-| Key | Setting | Default | Notes |
-|-----|---------|---------|-------|
-| `skipPermissionsByDefault` | Skip permission prompts by default | `true` | Skip agent permission prompts for projects that set no choice. A server running as root ignores this and starts agents with their own permission defaults, unless it starts with IS_SANDBOX=1. |
+| `skipPermissionsByDefault` | Skip permission prompts by default | `true` | For projects that set no choice of their own. Ignored when the server runs as root, unless it starts with IS_SANDBOX=1. |
 | `saneYolo` | Sane YOLO | `true` | Block catastrophic commands and credential reads in every session that supports it. Applies to new sessions. |
-| `saneYoloUnreadablePaths` | Unreadable folders | `[]` | Extra files and folders agents may not read, where ~ is your home folder. Applies to new sessions. |
-| `sandboxAllowedHosts` | Sandbox allowed hosts | `[]` | Extra hosts a sandboxed session may reach, on top of the model, GitHub and package registry hosts. Only used when sessionSandbox is on. Applies to new sessions. |
-| `sandboxWeakerNetworkIsolation` | macOS certificate checks | `false` | Lets a sandboxed macOS session ask trustd, the macOS certificate service, to verify TLS. While off, gh and other Go tools fail TLS certificate checks inside a macOS session. Only used when sessionSandbox is on. Applies to new sessions. |
+| `saneYoloUnreadablePaths` | Unreadable folders | `[]` | Extra files and folders agents may not read. ~ is your home folder. Applies to new sessions. |
+| `sandboxAllowedHosts` | Sandbox allowed hosts | `[]` | Extra hosts a sandboxed session may reach, on top of the model, GitHub and package registry hosts. Applies to new sessions. |
+| `sandboxWeakerNetworkIsolation` | macOS certificate checks | `false` | Let a sandboxed session ask trustd, the macOS certificate service, to verify TLS. While off, gh and other Go tools fail those checks. Applies to new sessions. |
+| `lanes.fetchDomains` | Extra fetch domains | `[]` | Domains background jobs may fetch pages from, beyond GitHub and posthog.com. |
 
 ### Vault
 
@@ -125,29 +97,34 @@ Where agents read secrets from, and which projects may read each one.
 
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|
-| `vault.manager` | Source | `"age"` | Where agents read the secrets you allow. The Glimmervoid vault keeps them encrypted on this machine with no password manager; you type each value on the request card the first time an agent asks. |
-| `vault.lookIn` | Look in | `""` | The 1Password vault agents read secrets from, only for the names you allow. Opening Settings never asks 1Password; Test connection does. |
+| `vault.manager` | Source | `"age"` | Where agents read the secrets you allow. The Glimmervoid vault keeps them encrypted on this machine; you type each one when an agent first asks. |
+| `vault.lookIn` | Look in | `""` | The 1Password vault agents read secrets from, only for the names you allow. |
 
-### Updates
+### GitHub
 
-Which version is running, and updating to the newest.
-
-| Key | Setting | Default | Notes |
-|-----|---------|---------|-------|
-| `checkForUpdates` | Check for updates automatically | `true` | Check for a newer version at launch and every 15 minutes. |
-
-### Usage
-
-Token accounting and estimated-cost budgets.
+The account sessions push and open pull requests as, and the key that signs their commits.
 
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|
-| `usage.enabled` | Track token usage | `true` | Read local agent transcripts for the Usage tab and session cards. |
-| `usage.budget.dailyUsd` | Daily budget | `null` | Estimated daily spend to track in Usage and pause at, or none at zero. |
-| `usage.budget.monthlyUsd` | Monthly budget | `null` | Estimated monthly spend to track in Usage and pause at, or none at zero. |
-| `usage.budget.pauseAtLimit` | Pause at budget | `false` | At 100% of a budget, snooze live sessions and hold agent spawns and wakes until the day or month rolls over. |
-| `usage.retainDays` | Retain transcript detail | `90` | How long detailed usage is kept. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
-| `usage.extraProjectsDirs` | Extra transcript folders | `[]` | Absolute paths of additional Claude projects folders the usage scan reads. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
+| `github.readToken` | GitHub read token | `""` | Read-only fine-grained token background jobs use for gh. Pack research agents need it. |
+
+### My pull requests
+
+Keep your own pull requests rebased, and run workflow rules on their events.
+
+| Key | Setting | Default | Notes |
+|-----|---------|---------|-------|
+| `github.teams` | GitHub teams | `[]` | GitHub teams used by workflow rules and pull request queries, as org/team-slug. |
+| `github.org` | GitHub organization | `""` | Organization whose open pull requests of yours are tracked. Needed only when no GitHub team is set. |
+| `github.autoRebaseMyPrs` | Keep my pull requests rebased | `false` | Rebase your open pull requests when they fall behind their base branch. |
+| `workflows.enabled` | Run workflows | `true` | Watch the repositories your rules name and run their actions. |
+| `workflows.maxConcurrentSessions` | Concurrent agent sessions | `2` | Most workflow sessions running at once. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
+| `workflows.rules` | Workflow rule definitions | `[]` | The rules My pull requests switches on and off: each names its repositories, one pull request event, its filters and its actions. A spawn action with writes also checks out that other repository, pushes commits that change only its named folders to one branch per rule, and opens one pull request for it. **File-only.** Rule definitions are written in config.json; My pull requests only switches each rule on or off. |
+| `prFlows.sources` | PR flows sources | `[]` | Commands that report review findings for your own pull requests, run without a shell on each new head once you approve the exact command in My PRs. Each entry has id, label, command (an argv array; {prUrl}, {repo}, {number} and {head} expand inside one argument, and GLIMMERVOID_PR_URL, GLIMMERVOID_PR_REPO, GLIMMERVOID_PR_NUMBER and GLIMMERVOID_PR_HEAD are set), timeoutSeconds and optional repos (owner/name; every repository when absent), and prints {"findings": [{"path", "lineStart", "lineEnd", "priority", "body", "url"}], "status": [{"label", "state"}]} JSON. Each id is unique within the list. Check entries with glimmervoid pr-flows check. **File-only.** Commands run on this machine, so they are written in config.json and each one waits for your approval in My PRs. |
+| `prFlows.actions` | PR flows actions | `[]` | Commands that act on a review item of your own pull request, shown as a button with their label and named by rules as run:<id>. Each entry has id, label, command and timeoutSeconds like a source, also expands {itemPath} and {itemLine}, gets the item as GLIMMERVOID_ITEM_JSON, waits for your approval in My PRs, and has an id unique within the list. Exit 0 is done and non-zero failed, unless stdout prints {"outcome": "done" \| "started" \| "refused" \| "failed", "message"} JSON. **File-only.** Commands run on this machine, so they are written in config.json and each one waits for your approval in My PRs. |
+| `prFlows.prActions` | PR flows PR actions | `[]` | Commands that act on a whole pull request of yours, shown as a button next to Keep mergeable and Merge when ready and run once per click, never by a rule. Each entry has id, label, command and timeoutSeconds like an action, plus optional repos (owner/name; every repository when absent), expands {headRef} and {baseRef} instead of the item placeholders, gets GLIMMERVOID_PR_HEAD_REF, GLIMMERVOID_PR_BASE_REF and the pull request as GLIMMERVOID_PR_JSON, and waits for your approval in My PRs. Exit 0 is done and non-zero failed, unless stdout prints {"outcome": "done" \| "started" \| "refused" \| "failed", "message"} JSON. **File-only.** Commands run on this machine, so they are written in config.json and each one waits for your approval in My PRs. |
+| `prFlows.rules` | PR flows rules | `[]` | Ordered rules for review items on your own pull requests; the first match acts with no click and lands in the Handled list, where Undo reopens it. Each matches on sources (source ids, <pack>/<id> for a pack source), authors (GitHub logins of review comment authors), priority, paths, text, scope and repos (owner/name; every repository when absent), and acts with ask, fix-local, dismiss or run:<action id>. **File-only.** Rules are written in config.json; Save as rule in My PRs is the one dashboard writer, and it only appends. |
+| `prFlows.repoRules` | PR flows repository rules | `{}` | Deprecated: put repos on each rule in prFlows.rules instead. Rules per repository (owner/name to a list of rules), still checked before prFlows.rules for that repository. **File-only.** A structured value with no dashboard control; edit it in config.json. |
 
 ### PostHog
 
@@ -169,32 +146,42 @@ The PostHog lane only starts when `posthog.host`, `posthog.apiKey`, `telegram.bo
 | `posthog.repoPath` | Repository path | `""` | Absolute path of the local checkout investigations read and fixes branch from, for every project the project map does not name. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
 | `posthog.projectMap` | Project map | `{}` | PostHog project id to a label: the name shown for that project, and, when it is an absolute path to a checkout, the repository its issues are investigated in. **File-only.** A structured value with no dashboard control; edit it in config.json. |
 
-### My pull requests
+### Usage
 
-Keep your own pull requests rebased, mergeable and merged, and run workflow rules on their events.
+Token accounting and estimated-cost budgets.
 
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|
-| `github.teams` | GitHub teams | `[]` | GitHub teams used by workflow rules and pull request queries, as org/team-slug. |
-| `github.org` | GitHub organization | `""` | Organization whose open pull requests of yours are tracked. Needed only when no GitHub team is set. |
-| `github.autoRebaseMyPrs` | Keep my pull requests rebased | `false` | Rebase your open pull requests when they fall behind their base branch. |
-| `workflows.enabled` | Run workflows | `true` | Watch the repositories your rules name and run their actions. |
-| `workflows.maxConcurrentSessions` | Concurrent agent sessions | `2` | Most workflow sessions running at once. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
-| `workflows.rules` | Workflow rule definitions | `[]` | The rules My pull requests switches on and off: each names its repositories, one pull request event, its filters and its actions. A spawn action with writes also checks out that other repository, pushes commits that change only its named folders to one branch per rule, and opens one pull request for it. **File-only.** Rule definitions are written in config.json; My pull requests only switches each rule on or off. |
-| `prFlows.sources` | PR flows sources | `[]` | Commands that report review findings for your own pull requests, run without a shell on each new head once you approve the exact command in My PRs. Each entry has id, label, command (an argv array; {prUrl}, {repo}, {number} and {head} expand inside one argument, and GLIMMERVOID_PR_URL, GLIMMERVOID_PR_REPO, GLIMMERVOID_PR_NUMBER and GLIMMERVOID_PR_HEAD are set), timeoutSeconds and optional repos (owner/name; every repository when absent), and prints {"findings": [{"path", "lineStart", "lineEnd", "priority", "body", "url"}], "status": [{"label", "state"}]} JSON. Each id is unique within the list. Check entries with glimmervoid pr-flows check. **File-only.** Commands run on this machine, so they are written in config.json and each one waits for your approval in My PRs. |
-| `prFlows.actions` | PR flows actions | `[]` | Commands that act on a review item of your own pull request, shown as a button with their label and named by rules as run:<id>. Each entry has id, label, command and timeoutSeconds like a source, also expands {itemPath} and {itemLine}, gets the item as GLIMMERVOID_ITEM_JSON, waits for your approval in My PRs, and has an id unique within the list. Exit 0 is done and non-zero failed, unless stdout prints {"outcome": "done" \| "started" \| "refused" \| "failed", "message"} JSON. **File-only.** Commands run on this machine, so they are written in config.json and each one waits for your approval in My PRs. |
-| `prFlows.prActions` | PR flows PR actions | `[]` | Commands that act on a whole pull request of yours, shown as a button next to Keep mergeable and Merge when ready and run once per click, never by a rule. Each entry has id, label, command and timeoutSeconds like an action, plus optional repos (owner/name; every repository when absent), expands {headRef} and {baseRef} instead of the item placeholders, gets GLIMMERVOID_PR_HEAD_REF, GLIMMERVOID_PR_BASE_REF and the pull request as GLIMMERVOID_PR_JSON, and waits for your approval in My PRs. Exit 0 is done and non-zero failed, unless stdout prints {"outcome": "done" \| "started" \| "refused" \| "failed", "message"} JSON. **File-only.** Commands run on this machine, so they are written in config.json and each one waits for your approval in My PRs. |
-| `prFlows.rules` | PR flows rules | `[]` | Ordered rules for review items on your own pull requests; the first match acts with no click and lands in the Handled list, where Undo reopens it. Each matches on sources (source ids, <pack>/<id> for a pack source), authors (GitHub logins of review comment authors), priority, paths, text, scope and repos (owner/name; every repository when absent), and acts with ask, fix-local, dismiss or run:<action id>. **File-only.** Rules are written in config.json; Save as rule in My PRs is the one dashboard writer, and it only appends. |
-| `prFlows.repoRules` | PR flows repository rules | `{}` | Deprecated: put repos on each rule in prFlows.rules instead. Rules per repository (owner/name to a list of rules), still checked before prFlows.rules for that repository. **File-only.** A structured value with no dashboard control; edit it in config.json. |
+| `usage.enabled` | Track token usage | `true` | Read local agent transcripts for the Usage tab and session cards. |
+| `usage.budget.dailyUsd` | Daily budget | `null` | Estimated daily spend to track in Usage and pause at, or none at zero. |
+| `usage.budget.monthlyUsd` | Monthly budget | `null` | Estimated monthly spend to track in Usage and pause at, or none at zero. |
+| `usage.budget.pauseAtLimit` | Pause at budget | `false` | At 100% of a budget, snooze live sessions and hold agent spawns and wakes until the day or month rolls over. |
+| `usage.retainDays` | Retain transcript detail | `90` | How long detailed usage is kept. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
+| `usage.extraProjectsDirs` | Extra transcript folders | `[]` | Absolute paths of additional Claude projects folders the usage scan reads. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
+
+### System
+
+The Glimmervoid server on this machine, and the devices that reach it.
+
+| Key | Setting | Default | Notes |
+|-----|---------|---------|-------|
+| `packs` | Packs | `[]` | More pack directories to load besides every directory under ~/.glimmervoid/packs/. A pack is a pack.json (name, version, description, requires, and sections such as prFlows with prActions, sources, actions, rules and a repos default for them) plus the files it uses, shared by copying the directory; its commands can use {packDir}, its ids show as <pack>/<id>, and it waits for one approval in the Packs tab that any edit to a file in it asks again. **File-only.** A pack can run commands on this machine, so its directory is written in config.json and the pack waits for your approval. |
+
+### Updates
+
+The running version and the newest one.
+
+| Key | Setting | Default | Notes |
+|-----|---------|---------|-------|
+| `checkForUpdates` | Check for updates automatically | `true` | Check for a newer version at launch and every 15 minutes. |
 
 ### Privacy
 
-What Glimmervoid sends about itself and where lanes may fetch.
+What Glimmervoid sends about itself.
 
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|
-| `telemetry.enabled` | Send usage data | `true` | Helps us improve Glimmervoid. Sent under a random install id, never with prompts, paths, notice text or terminal output, and never sold. GLIMMERVOID_TELEMETRY=0, DO_NOT_TRACK=1 or CI=true turn it off regardless. |
-| `lanes.fetchDomains` | Extra fetch domains | `[]` | Domains lanes may fetch pages from, beyond GitHub and posthog.com. |
+| `telemetry.enabled` | Send usage data | `true` | Sent under a random install id, never with prompts, paths, notice text or terminal output, and never sold. GLIMMERVOID_TELEMETRY=0, DO_NOT_TRACK=1 or CI=true also turn it off. |
 
 ### Detection and sessions
 
@@ -208,14 +195,6 @@ Config-file-only detection, timing and process settings.
 | `port` | Local port | `3000` | Port used by the local dashboard listener. Needs a server restart. **File-only.** Never editable from the dashboard by rule; edit it in config.json. |
 | `taskTitle.refiner.enabled` | Refine task titles | `true` | Keep session card titles useful when prompts change topic by asking a model for a short title. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
 
-### Packs
-
-Packs other people share, each waiting for your approval before anything in it runs.
-
-| Key | Setting | Default | Notes |
-|-----|---------|---------|-------|
-| `packs` | Packs | `[]` | More pack directories to load besides every directory under ~/.glimmervoid/packs/. A pack is a pack.json (name, version, description, requires, and sections such as prFlows with prActions, sources, actions, rules and a repos default for them) plus the files it uses, shared by copying the directory; its commands can use {packDir}, its ids show as <pack>/<id>, and it waits for one approval in the Packs tab that any edit to a file in it asks again. **File-only.** A pack can run commands on this machine, so its directory is written in config.json and the pack waits for your approval. |
-
 ## Keys outside the Settings view
 
 Edit these in `config.json` unless the note names another dashboard surface.
@@ -226,9 +205,9 @@ Edit these in `config.json` unless the note names another dashboard surface.
 | `verification` |  | File-only. Checks each session runs in its worktree at turn end, keyed by repository path: `{ "repos": { "<repo path>": { "checks": [{ "id": "test", "command": "npm test" }], "timeoutSeconds": 300, "gate": { "enabled": true, "required": ["test"] } } } }`. A command is a plain program and arguments, never run through a shell; one with shell syntax is skipped. The Changes panel shows each check with its output tail. With `gate.enabled`, `glimmervoid push` and a session finish refuse to merge while the worktree has uncommitted changes, and until every required check (all checks when `required` is unset) passed on the current commit, running them first when that commit or the checks changed since the last passing run; an invalid entry refuses every merge in that repository. Checks run with a minimal environment, and do not run at all while `sessionSandbox` is on, because they would run agent-edited code outside the sandbox. |
 | `sessionSandbox` |  | File-only, default off, Linux and macOS. On, every session started from a project starts inside an OS sandbox (`@anthropic-ai/sandbox-runtime` on Linux, a generated Seatbelt profile under `/usr/bin/sandbox-exec` on macOS) that keeps the Glimmervoid home, the vault and the box's credentials out of the agent's reach and limits network access to the model, GitHub and package registry hosts, while the agent keeps its own repos and logins. Lane sessions (Radar, pack workers, task titles) still run outside it. On macOS the session reaches only the agent endpoint port on loopback, never the dashboard, and cannot listen on a TCP port. The server refuses to start with it on any other platform, and on Linux a session start is refused when `socat` is not on `PATH`. |
 | `agentAccounts` |  | Added agent accounts, each with `id`, `agent`, `label` and `folder` (the signed-in agent home that account runs from). A Claude Code account folder keeps its own login, `.claude.json` and org policy files, and links everything else to the real `~/.claude`; its `mcpServers` are copied from the real `.claude.json` at each spawn. |
-| `agentAccountDefaults` |  | The account Add session preselects for a new session of each agent, keyed by agent id, for example `{ "claude-code": "claude-a1b2c3" }`. Unset, or naming an account that no longer exists, a new session runs on the machine's own login. Set it with Make default in Settings > General. A session from Quick session keeps its source session's account; sessions opened from an issue or a pull request run on the machine's own login. |
+| `agentAccountDefaults` |  | The account Add session preselects for a new session of each agent, keyed by agent id, for example `{ "claude-code": "claude-a1b2c3" }`. Unset, or naming an account that no longer exists, a new session runs on the machine's own login. Set it with Make default in Settings > Accounts. A session from Quick session keeps its source session's account; sessions opened from an issue or a pull request run on the machine's own login. |
 | `agentLocalAccountLabels` |  | Custom display names for each agent's built-in local login, keyed by agent id, for example `{ "claude-code": "Personal" }`. Unset, that row shows `Local login`. Set it with Rename in Settings > Accounts. |
-| `laneAccounts` |  | The Claude Code account each lane runs under, keyed by lane (`radar`, `packs`, `task-title`): an `agentAccounts` id, or `null` for the machine's own login. A lane left out runs under the Claude Code entry of `agentAccountDefaults`. Lanes running another agent always use the machine's own login. Set it in Settings > General. |
+| `laneAccounts` |  | The Claude Code account each lane runs under, keyed by lane (`radar`, `packs`, `task-title`): an `agentAccounts` id, or `null` for the machine's own login. A lane left out runs under the Claude Code entry of `agentAccountDefaults`. Lanes running another agent always use the machine's own login. Set it in Settings > Accounts. |
 | `machines` |  | Machines this one is linked to, added with `glimmervoid machine add`. Each entry has `id`, `name`, `url` (its remote address), and the power fields, all `null` until you set them: `wakeCommand` and `sleepCommand` (a program and its arguments as a list, never run through a shell), `wakeDeadlineSeconds` (required with a `wakeCommand`) and `idleSleepMinutes` (needs a `sleepCommand`). Both commands run on this machine, for example `"wakeCommand": ["ssh", "pi", "wakeonlan", "aa:bb:cc:dd:ee:ff"]` and `"sleepCommand": ["ssh", "desk", "sudo", "systemctl", "suspend"]`; their output is not kept and their arguments are never logged or shown. Work sent to a machine that is not connected runs its `wakeCommand` once and waits up to `wakeDeadlineSeconds`, at most 240, for it to link. A machine with no working or waiting session, no session a parent started that is still open, and no open view for `idleSleepMinutes` gets its `sleepCommand`, which may take up to 60 seconds, and is woken in time for the next scheduled wake of a session there; without a `wakeCommand` it stays on while such a wake is set. When a sleep fails or the machine stays on, its line under Machines says why and Glimmervoid tries again after the next idle time. A hand edit applies without a restart, and deleting an entry while Glimmervoid runs also deletes its stored pairing. |
 | `hooks` |  | Operator-defined hooks per project, managed from the dashboard Hooks panel. |
 | `remote` | `{"port":null,"publicHost":"","allowedOrigins":[]}` | Remote listener, always on and answering paired devices only: `port` (a free port the system picks when unset, published in `~/.glimmervoid/remote-listener/<local port>.port`; must differ from the local port), `publicHost`, `allowedOrigins` and `ownerLogin` (when set, only that Tailscale login is answered; trustworthy only when the remote port is reached solely through HTTP-mode `tailscale serve`, since any other proxy, or `tailscale serve --tcp` or `--tls-terminated-tcp`, lets a client send its own `Tailscale-User-Login`), `trustTailscaleLogin` (needs `ownerLogin`; when true, a page opened by that login is paired automatically, but only while `tailscale serve status` shows an HTTP-mode handler proxying to the remote port, no TCP forward to it, and the listener bound to loopback, checked again before each pairing; needs the `tailscale` command on PATH; a revoked device still signed in to that login pairs again, so remove it from the tailnet instead). The server starts its own doorman, which hosts its watcher, on this machine and keeps it in `~/.glimmervoid/doorman/<port>/`. Needs a server restart. See [Remote access](../README.md#remote-access). |
@@ -299,7 +278,7 @@ Every event also carries `app_version`, `os_platform`, `node_major`, `install_fl
 | `board_opened` | `total_ms`, `tile_count`, `saved_layout_hit`, `slowest_step`, `slowest_step_ms`, `heap_mb` | The server opened a whiteboard for the dashboard: how long it took in all, how many tiles it sent, whether a saved layout let it skip laying the board out, which step was slowest and how long that took, and the server memory in use. Never the board, its id or its contents. |
 | `radar_investigation_finished` | `verdict`, `mode`, `error_reason` | A Radar investigation or fix run finished, with its verdict and mode, plus a reason from a fixed list when it ended in ERROR. Never the summary text. |
 | `radar_fix_handoff_failed` | `step` | Committing or checking a Radar fix branch failed, with which step failed. Never the branch or the error text. |
-| `data_deletion_requested` | none | Delete my data was confirmed in Settings > Privacy, with no properties. Sent under the old install id even when telemetry is off, unless the maintainers stopped all sending, and then the install id is replaced. PostHog deletes the person and every event under that id on receipt. |
+| `data_deletion_requested` | none | Delete my data was confirmed in Settings > System, with no properties. Sent under the old install id even when telemetry is off, unless the maintainers stopped all sending, and then the install id is replaced. PostHog deletes the person and every event under that id on receipt. |
 | `watcher_probe_failing` | `lane`, `failure_kind` | A watcher probe started failing: which lane, and a failure kind from a fixed list. Each lane and failure kind is sent once a day. Never the URL, repository, token or error text. |
 | `vault_secret_answered` | `delivered_count`, `pending_count`, `denied_count`, `no_source_count`, `failed_count` | An agent asked for secrets by name and got its answer: how many names came back delivered, pending, denied, no source chosen or failed. Never the names, values or project. |
 | `background_work_outlived_limit` | `adapter`, `kind`, `minutes_past_limit` | A subagent or background shell finished after the 30 or 60 minute limit past which Glimmervoid stops counting it as working, with which kind of agent, which kind of work and how many whole minutes past the limit. Never the task or its output. |
@@ -315,14 +294,14 @@ Stored in each browser, not in `config.json`, so every device keeps its own. Cha
 | Setting | Default | Notes |
 |---------|---------|-------|
 | Theme | `"glimmer"` | Color scheme for the dashboard. |
-| Interface sounds | `true` | Play quiet tape deck clicks when you press the view keys, fold the sidebar or flip a switch, and a soft swish when you jump to the next session. |
+| Interface sounds | `true` | Play quiet clicks as you press keys and flip switches. |
 | Swipe arrow pad on phone | `false` | Swap the phone arrow keys for one pad you swipe on. |
 | Flying animals | `false` | Show animated animals flying across the dashboard. |
-| Alert sounds | `true` | Play a sound when a session needs you, like the note button at the foot of the sidebar. |
-| Alert sound | `"chime"` | Sound played when a session needs you, fails or finishes. Chime and Soft keys play a different pair of notes for each. Files you add to ~/.glimmervoid/sounds/ show up here too. |
+| Alert sounds | `true` | Play a sound when a session needs you. |
+| Alert sound | `"chime"` | Played when a session needs you, fails or finishes. Add your own files to ~/.glimmervoid/sounds/. |
 | Desktop notifications | `true` | Notify you when a session needs you and the dashboard is in the background. |
-| Push notifications on this device | `false` | Notify this phone or computer when a session has waited five minutes for you, even with the dashboard closed. |
+| Push notifications on this device | `false` | Notify this device when a session has waited five minutes for you, even with the dashboard closed. |
 | Jump to the next session needing you | `"KeyJ"` | Key held with Cmd on a Mac, or Alt elsewhere, to jump to the next session that needs you. |
-| Camera gestures | `false` | Raise an open palm, then flick right for the next session needing you, up for a new session or left to close one, pinch to move through the session list, or make a fist to dictate. Thumb up means yes and thumb down means no. Video stays in this browser, and so does speech unless Dictation is set to Whisper. The hand icon under the session list turns this on and off. |
-| Camera | `""` | Camera that Camera gestures watches through. Cameras are listed here once the browser has let Glimmervoid use one, so turn Camera gestures on first. If the one you choose is not connected, the browser default is used. |
-| Camera debug view | `false` | While Camera gestures is on, show what the camera sees and which sign it reads. |
+| Camera gestures | `false` | Raise an open palm to start; Help lists every sign. Video never leaves this browser. |
+| Camera | `""` | The browser default is used when the one you choose is not connected. |
+| Camera debug view | `false` | Show what the camera sees and which sign it reads. |

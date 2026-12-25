@@ -40,7 +40,7 @@ glimmervoid
 
 The curl and PowerShell installers put `glimmervoid` and its updater `glimmervoid-update` in `~/.glimmervoid/bin` and add that folder to your PATH; open a new terminal if `glimmervoid` is not found yet. Homebrew keeps it in its own folder and updates it with `brew upgrade glimmervoid`.
 
-Glimmervoid is no longer published to npm; 0.54.0 was the last npm release. An npm or npx install switches over from the dashboard: open Settings, Updates and press Update.
+Glimmervoid is no longer published to npm; 0.54.0 was the last npm release. An npm or npx install switches over from the dashboard: open Settings, System and press Update.
 
 **2. Open http://localhost:3000.** The first start from a terminal opens it in your browser for you; pass `--no-open` to skip that.
 
@@ -131,7 +131,7 @@ Glimmervoid creates `~/.glimmervoid/config.json` on first run. Most settings liv
 
 Worktrees branch from each repo's default branch (`origin/HEAD`, then `main`, then `master`) unless you set `worktree.integrationBranch`.
 
-Glimmervoid sends usage and error data under a random install id by default, never sold and never used for marketing. Turn it off in Settings > Privacy or with `DO_NOT_TRACK=1`; [Telemetry](docs/configuration.md#telemetry) lists exactly what is sent.
+Glimmervoid sends usage and error data under a random install id by default, never sold and never used for marketing. Turn it off in Settings > System or with `DO_NOT_TRACK=1`; [Telemetry](docs/configuration.md#telemetry) lists exactly what is sent.
 
 ## How status detection works
 

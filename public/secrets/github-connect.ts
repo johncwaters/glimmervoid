@@ -18,11 +18,9 @@ const FAILED_ACTION_TEXT = {
 } as const;
 const COPY_DONE_TEXT = 'Copied. Paste it on the GitHub page.';
 const COPY_FAILED_TEXT = 'Copy did not work. Type the code on the GitHub page.';
-const SIGNED_OUT_STATES: ReadonlySet<GithubConnection['state']> = new Set(['disconnected', 'reconnect-needed']);
 
 type ReadConnection = GithubConnection | null | 'reading';
-type GithubConnectOpening = 'read' | 'connect-when-signed-out';
-type GithubConnectOptions = { isHiddenWithoutConnect?: boolean; opening?: GithubConnectOpening; onConnectionChange?: (connection: GithubConnection | null) => void };
+type GithubConnectOptions = { isHiddenWithoutConnect?: boolean; onConnectionChange?: (connection: GithubConnection | null) => void };
 type ConnectState = { connection: ReadConnection; isRequesting: boolean; hasStatusText: boolean; isCodeAsked: boolean };
 
 type GithubConnectSection = {
@@ -49,7 +47,7 @@ function userCodeOf(connection: ReadConnection): string | null {
   return connection.userCode;
 }
 
-function createGithubConnectSection({ isHiddenWithoutConnect = false, opening = 'read', onConnectionChange = () => {}, isShown }: GithubConnectOptions & { isShown: () => boolean }): GithubConnectSection {
+function createGithubConnectSection({ isHiddenWithoutConnect = false, onConnectionChange = () => {}, isShown }: GithubConnectOptions & { isShown: () => boolean }): GithubConnectSection {
   const connect = createSyncedSignal<ConnectState>({ connection: 'reading', isRequesting: false, hasStatusText: false, isCodeAsked: false });
   const requestStatus = createActionStatus('settings-vault-test-status');
   const copyStatus = createActionStatus('settings-vault-test-status');
@@ -60,12 +58,6 @@ function createGithubConnectSection({ isHiddenWithoutConnect = false, opening = 
 
   function isHiddenFor(connection: ReadConnection): boolean {
     return isHiddenWithoutConnect && !isConnectOffered(connection);
-  }
-
-  function isCodeComingFor(connection: ReadConnection, isCodeAsked: boolean): boolean {
-    if (isCodeAsked) return true;
-    if (opening !== 'connect-when-signed-out' || connection === null) return false;
-    return connection === 'reading' || SIGNED_OUT_STATES.has(connection.state);
   }
 
   function showStatus(tone: 'busy' | 'error', text: string): void {
@@ -152,13 +144,6 @@ function createGithubConnectSection({ isHiddenWithoutConnect = false, opening = 
     settle();
   }
 
-  async function open(): Promise<void> {
-    await request('read');
-    const { connection } = connect.peek();
-    if (opening !== 'connect-when-signed-out' || connection === null || connection === 'reading' || !SIGNED_OUT_STATES.has(connection.state)) return;
-    await request('connect');
-  }
-
   const pressByControl: Record<GithubConnectControl, () => void> = {
     connect: () => { void request('connect'); },
     install: openInstallPage,
@@ -172,15 +157,15 @@ function createGithubConnectSection({ isHiddenWithoutConnect = false, opening = 
     view,
     isRequesting: () => connect.read().isRequesting,
     isHidden: () => isHiddenFor(connect.read().connection),
-    isCodeComing: () => isCodeComingFor(connect.read().connection, connect.read().isCodeAsked),
-    isControlRowHidden: () => opening === 'read' && view().controls.length === 0 && !connect.read().hasStatusText,
+    isCodeComing: () => connect.read().isCodeAsked,
+    isControlRowHidden: () => view().controls.length === 0 && !connect.read().hasStatusText,
     isUnanswered: () => connect.read().connection === 'reading' || connect.read().connection === null,
     statusElement: requestStatus.element,
     copyStatusElement: copyStatus.element,
     press: (control) => { pressByControl[control](); },
     copyCodeAndOpenGithub,
     start: () => {
-      void open();
+      void request('read');
       stopHostReadyListening = onHostReadyChanged(() => { if (isShown() && !connect.peek().isRequesting) void request('read'); });
       document.addEventListener('visibilitychange', recheckOnceShown);
     },
