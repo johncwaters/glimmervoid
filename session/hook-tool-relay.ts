@@ -1,6 +1,6 @@
 import { SANE_YOLO_PATH_ENV, saneYoloHostFlag } from "./core/sane-yolo.ts";
 
-import { PACK_HOOK_FILES_ENV, PACK_HOOK_RELAY_BUDGET_MS, PACK_HOOK_RELAY_TOOL_ID, hooksForCall, packHookDenyOutput, packHookDenyReason, packHookFilesOf, packHookInputOf, resolvedPackHooksOf } from "./core/pack-hook-core.ts";
+import { PACK_HOOK_RELAY_TOOL_ID } from "./core/hook-command-core.ts";
 import type { ResolvedPackHook } from "./core/pack-hook-core.ts";
 import type { PackHookInput } from "../shared/contracts/pack.ts";
 import { clock } from "../shared/clock.ts";
@@ -79,6 +79,7 @@ function runHookTool(binPath: string, body: Buffer, agentFlavor = "", toolSpawn:
 }
 
 type PackHookOutcome = { isBlocked: boolean; stderrText: string };
+type ParsePackHooks = (hooksFileText: string, hooksFilePath: string) => ResolvedPackHook[];
 
 function runPackHook(hook: ResolvedPackHook, input: PackHookInput): Promise<PackHookOutcome> {
   return new Promise((resolve) => {
@@ -123,7 +124,7 @@ function runPackHook(hook: ResolvedPackHook, input: PackHookInput): Promise<Pack
   });
 }
 
-function readPackHooksFile(hooksFilePath: string): ResolvedPackHook[] {
+function readPackHooksFile(hooksFilePath: string, resolvedPackHooksOf: ParsePackHooks): ResolvedPackHook[] {
   try {
     return resolvedPackHooksOf(fs.readFileSync(hooksFilePath, "utf8"), hooksFilePath);
   } catch {
@@ -138,6 +139,7 @@ async function runPackHooks(
   stdout: StdoutLike,
   runner: (hook: ResolvedPackHook, input: PackHookInput) => Promise<PackHookOutcome>,
 ): Promise<{ code: number; reason: string }> {
+  const { PACK_HOOK_FILES_ENV, PACK_HOOK_RELAY_BUDGET_MS, hooksForCall, packHookDenyOutput, packHookDenyReason, packHookFilesOf, packHookInputOf, resolvedPackHooksOf } = await import("./core/pack-hook-core.ts");
   const hookFiles = packHookFilesOf(env[PACK_HOOK_FILES_ENV]);
   if (hookFiles.length === 0) return { code: 0, reason: "no-pack-hooks" };
   const body = await readStdin(stdin);
@@ -147,7 +149,7 @@ async function runPackHooks(
   const input = packHookInputOf(agentFlavor, payload, process.cwd());
   if (input === null) return { code: 0, reason: "no-tool-call" };
   const budgetEndsAt = clock.nowMs() + PACK_HOOK_RELAY_BUDGET_MS;
-  for (const hook of hooksForCall(hookFiles.flatMap(readPackHooksFile), input.tool.kind)) {
+  for (const hook of hooksForCall(hookFiles.flatMap((hooksFilePath) => readPackHooksFile(hooksFilePath, resolvedPackHooksOf)), input.tool.kind)) {
     const remainingBudgetMs = budgetEndsAt - clock.nowMs();
     if (remainingBudgetMs <= 0) return { code: 0, reason: "over-budget" };
     const outcome = await runner({ ...hook, timeoutMs: Math.min(hook.timeoutMs, remainingBudgetMs) }, input);

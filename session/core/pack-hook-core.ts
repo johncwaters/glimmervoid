@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { isRecord } from '../../shared/coerce.ts';
 import { PACK_DIR_PLACEHOLDER, PACK_HOOK_AGENTS, PackHooks } from '../../shared/contracts/pack.ts';
 import type { PackHook, PackHookAgent, PackHookInput } from '../../shared/contracts/pack.ts';
-import { buildHookCommand } from './hook-command-core.ts';
+import { PACK_HOOK_RELAY_TOOL_ID, buildHookCommand } from './hook-command-core.ts';
 import type { UserHook } from '../../shared/contracts/hooks.ts';
 import type { PreToolDenyReply } from '../../shared/contracts/refocus.ts';
 
@@ -11,7 +11,6 @@ const PACK_HOOK_FILES_ENV = 'GLIMMERVOID_PACK_HOOK_FILES';
 const PACK_HOOKS_FILE_NAME = 'hooks.json';
 const PACK_COPY_FOLDER_NAME = 'pack';
 const PACK_HOOK_USER_HOOK_AGENTS: Readonly<Record<string, PackHookAgent>> = { 'claude-code': 'claude', codex: 'codex' };
-const PACK_HOOK_RELAY_TOOL_ID = 'packHooks';
 const ANTIGRAVITY_PACK_HOOK_FLAVOR: PackHookAgent = 'antigravity';
 const MAX_DENY_REASON_CHARACTERS = 4000;
 const PACK_HOOK_RELAY_TIMEOUT_SECONDS = 600;
@@ -155,4 +154,4 @@ function packHookArgv(command: readonly string[], packDir: string): string[] {
 }
 
 export type { ResolvedPackHook };
-export { ANTIGRAVITY_PACK_HOOK_FLAVOR, PACK_COPY_FOLDER_NAME, PACK_HOOK_RELAY_BUDGET_MS, PACK_HOOK_RELAY_TIMEOUT_SECONDS, PACK_HOOKS_FILE_NAME, PACK_HOOK_FILES_ENV, PACK_HOOK_RELAY_TOOL_ID, hooksForCall, packHookDenyOutput, packHookToolNamesOf, packHookDenyReason, packHookFilesEnv, packHookFilesOf, packHookInputOf, packHookUserHooks, packHooksFileText, preToolDenyReply, resolvedPackHooksOf };
+export { ANTIGRAVITY_PACK_HOOK_FLAVOR, PACK_COPY_FOLDER_NAME, PACK_HOOK_RELAY_BUDGET_MS, PACK_HOOK_RELAY_TIMEOUT_SECONDS, PACK_HOOKS_FILE_NAME, PACK_HOOK_FILES_ENV, hooksForCall, packHookDenyOutput, packHookToolNamesOf, packHookDenyReason, packHookFilesEnv, packHookFilesOf, packHookInputOf, packHookUserHooks, packHooksFileText, preToolDenyReply, resolvedPackHooksOf };

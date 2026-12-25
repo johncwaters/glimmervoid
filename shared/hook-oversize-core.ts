@@ -1,4 +1,4 @@
-import { CONVERSATION_TOOL_RESULT_HOOK_EVENT } from './contracts/session.ts';
+import { CONVERSATION_TOOL_RESULT_HOOK_EVENT } from './question-tool-hold.ts';
 
 const HOOK_BODY_CAP_BYTES = 64 * 1024;
 const SILENT_OVERSIZE_HOOK_EVENTS: ReadonlySet<string> = new Set([

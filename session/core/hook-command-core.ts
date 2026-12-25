@@ -1,5 +1,6 @@
 import { shellQuote } from "../../shared/text.ts";
 
+const PACK_HOOK_RELAY_TOOL_ID = 'packHooks';
 const SAFE_PATH_RE = /^[A-Za-z0-9_.:/\\ -]+$/;
 const SAFE_EVENT_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
@@ -27,4 +28,4 @@ function shellLaunchText(launchPrefix: readonly string[]): string {
   return [launcherText, ...launchArguments.map(shellQuote)].join(" ");
 }
 
-export { buildHookCommand, shellLaunchText, shellQuote };
+export { PACK_HOOK_RELAY_TOOL_ID, buildHookCommand, shellLaunchText, shellQuote };
