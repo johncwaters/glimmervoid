@@ -147,7 +147,7 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
       });
     }
     addOptionalStopper(stoppers, 'uploads', dependencies.uploadsWiring);
-    dependencies.sessionDisplays?.stop();
+    addOptionalStopper(stoppers, 'displays', dependencies.sessionDisplays);
     for (const upgradeOwner of [dependencies.previewUpgrades, dependencies.machines]) upgradeOwner?.stop();
     if (dependencies.whiteboards) {
       const whiteboards = dependencies.whiteboards;

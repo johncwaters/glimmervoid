@@ -94,7 +94,7 @@ async function createDeliverFixture({ startLive }: { startLive: boolean }) {
     },
     cleanup: async () => {
       session.destroy();
-      displays.stop();
+      await displays.stop();
       await fs.rm(workDir, { recursive: true, force: true });
     },
   };

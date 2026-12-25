@@ -4,7 +4,7 @@ import path from 'node:path';
 import { displayLinkUrl } from '../../shared/board-link.ts';
 import { clock } from '../../shared/clock.ts';
 import { SessionDisplay, displayHasPickablePage, isDisplayImageMime } from '../../shared/contracts/session-displays.ts';
-import type { AgentDisplayReply, AgentDisplayRequest, DisplayElement, DisplayRequestElement, SessionDisplayState } from '../../shared/contracts/session-displays.ts';
+import type { AgentDisplayReply, AgentDisplayRequest, DisplayElement, DisplayRequestElement } from '../../shared/contracts/session-displays.ts';
 import type { BoxMedia } from '../../shared/contracts/whiteboard.ts';
 import { previewOpenPath } from '../core/preview-proxy-core.ts';
 import { loadableLaterFilePathsOf, unloadedNote } from '../whiteboard/page-bundle.ts';
@@ -12,13 +12,15 @@ import type { UnloadedReference } from '../whiteboard/page-bundle.ts';
 import { createDisplayPageFollow } from './display-page-follow.ts';
 import { createSessionPortDiscoverer } from './session-dev-server.ts';
 import type { DiscoverableSession } from './session-dev-server.ts';
+import { shownViewOf, stateOfKept, withNewView, withReplacedView, withShownIndex } from './core/kept-views-core.ts';
+import type { KeptViews, PageFiles } from './core/kept-views-core.ts';
+import { createKeptViewsStore } from './kept-views-store.ts';
 
 type DisplayRefusal = { ok: false; status: number; error: string };
 type DisplayOutcome = { ok: true; reply: AgentDisplayReply } | DisplayRefusal;
 type IngestedFile = { ok: true; media: Pick<BoxMedia, 'kind' | 'asset' | 'mime' | 'width' | 'height' | 'hasPreview'>; unloaded: readonly UnloadedReference[] } | DisplayRefusal;
-type PageFiles = { sourcePath: string; filePaths: readonly string[] };
 type StoredElement = { ok: true; element: DisplayElement; note: string | null; pageFiles?: PageFiles } | DisplayRefusal;
-type StoredElements = { ok: true; elements: Record<string, DisplayElement>; notes: string[]; pageFilesByElementId: Map<string, PageFiles> } | DisplayRefusal;
+type StoredElements = { ok: true; elements: Record<string, DisplayElement>; notes: string[]; pageFilesByElementId: Record<string, PageFiles> } | DisplayRefusal;
 type IngestedPage = { ok: true; asset: string; note: string | null; pageFiles: PageFiles } | DisplayRefusal;
 
 interface DisplayCaller {
@@ -37,19 +39,15 @@ interface SessionDisplaysDependencies {
   glimmervoidPorts?: () => readonly number[];
   onShownPortsChanged: () => void;
   dashboardOrigin: () => string;
+  keptViewsFolder?: string | null;
   logger: Pick<Console, 'warn'>;
   now?: () => number;
 }
 
-const EMPTY_STATE: SessionDisplayState = { display: null, closedAt: null };
 const REMOVED_SESSION_OUTCOME: DisplayOutcome = { ok: true, reply: { ok: true, note: 'this session was removed, so no display is shown' } };
 
 function serveHintOf(basePath: string, port: number): string {
   return `serve the app on port ${port} under the base path ${basePath} (for example vite --base ${basePath}, or astro dev --base ${basePath}), since Glimmervoid forwards it unchanged`;
-}
-
-function shownDisplayOf({ display, closedAt }: SessionDisplayState): SessionDisplayState['display'] {
-  return display !== null && display.postedAt > (closedAt ?? 0) ? display : null;
 }
 
 async function resolveDiscoveredPort(discoverOnce: () => Promise<readonly number[]>): Promise<{ ok: true; port: number } | DisplayRefusal> {
@@ -107,38 +105,43 @@ function assetIdsOfElement(element: DisplayElement): string[] {
   return element.type === 'page' && element.source.kind === 'file' ? [element.source.asset] : [];
 }
 
-function shownDisplayHasPort(state: SessionDisplayState, port: number): boolean {
-  return Object.values(shownDisplayOf(state)?.elements ?? {}).some((element) => element.type === 'page' && element.source.kind === 'port' && element.source.port === port);
+function assetIdsOfKept(everyKept: readonly KeptViews[]): Set<string> {
+  const keptElements = everyKept.flatMap(({ views }) => views.flatMap(({ display }) => Object.values(display.elements)));
+  return new Set(keptElements.flatMap(assetIdsOfElement));
 }
 
-function shownDisplayHasPage(state: SessionDisplayState): boolean {
-  return displayHasPickablePage(shownDisplayOf(state));
+function shownDisplayHasPort(kept: KeptViews, port: number): boolean {
+  return Object.values(shownViewOf(kept)?.display.elements ?? {}).some((element) => element.type === 'page' && element.source.kind === 'port' && element.source.port === port);
 }
 
-export function createSessionDisplays({ broadcastControl, isSessionLive, ingestFile, memberPathsOf, previewBasePathOf, probePreview, findSession, glimmervoidPorts, onShownPortsChanged, dashboardOrigin, logger, now = clock.nowMs }: SessionDisplaysDependencies) {
+function shownDisplayHasPage(kept: KeptViews): boolean {
+  return displayHasPickablePage(shownViewOf(kept)?.display ?? null);
+}
+
+export function createSessionDisplays({ broadcastControl, isSessionLive, ingestFile, memberPathsOf, previewBasePathOf, probePreview, findSession, glimmervoidPorts, onShownPortsChanged, dashboardOrigin, keptViewsFolder = null, logger, now = clock.nowMs }: SessionDisplaysDependencies) {
   const discoverPorts = findSession ? createSessionPortDiscoverer({ findSession, glimmervoidPorts: glimmervoidPorts ?? (() => []), logger }) : async () => [];
-  const stateBySessionId = new Map<string, SessionDisplayState>();
+  const keptViews = createKeptViewsStore({ folder: keptViewsFolder, logger });
+  const { keptOf } = keptViews;
   const latestRequestBySessionId = new Map<string, number>();
-  const pageFilesByElementIdBySessionId = new Map<string, Map<string, PageFiles>>();
   const pageFollow = createDisplayPageFollow({ refreshPage, logger });
   let requestCount = 0;
 
-  function stateOf(sessionId: string): SessionDisplayState {
-    return stateBySessionId.get(sessionId) ?? EMPTY_STATE;
+  for (const [sessionId] of keptViews.entries()) followShownPages(sessionId);
+
+  function store(sessionId: string, kept: KeptViews): void {
+    keptViews.set(sessionId, kept);
+    announce(sessionId);
   }
 
-  function store(sessionId: string, state: SessionDisplayState): void {
-    if (state.display === null && state.closedAt === null) stateBySessionId.delete(sessionId);
-    if (state.display !== null || state.closedAt !== null) stateBySessionId.set(sessionId, state);
-    if (state.display === null) pageFilesByElementIdBySessionId.delete(sessionId);
+  function announce(sessionId: string): void {
     followShownPages(sessionId);
     onShownPortsChanged();
-    broadcastControl({ type: 'session-displays-changed', id: sessionId, ...state });
+    broadcastControl({ type: 'session-displays-changed', id: sessionId, ...stateOfKept(keptOf(sessionId)) });
   }
 
   function followShownPages(sessionId: string): void {
-    const pageFilesByElementId = shownDisplayOf(stateOf(sessionId)) === null ? undefined : pageFilesByElementIdBySessionId.get(sessionId);
-    pageFollow.follow(sessionId, [...pageFilesByElementId ?? []].map(([elementId, { filePaths }]) => ({ elementId, filePaths })));
+    const pageFilesByElementId = shownViewOf(keptOf(sessionId))?.pageFilesByElementId ?? {};
+    pageFollow.follow(sessionId, Object.entries(pageFilesByElementId).map(([elementId, { filePaths }]) => ({ elementId, filePaths })));
   }
 
   async function ingestPage(sessionId: string, sourcePath: string): Promise<IngestedPage> {
@@ -154,22 +157,24 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
   }
 
   async function refreshPage(sessionId: string, elementId: string): Promise<void> {
-    const pageFiles = pageFilesByElementIdBySessionId.get(sessionId)?.get(elementId);
+    const pageFiles = shownViewOf(keptOf(sessionId))?.pageFilesByElementId[elementId];
     if (pageFiles === undefined) return;
     const ingested = await ingestPage(sessionId, pageFiles.sourcePath);
-    const pageFilesByElementId = pageFilesByElementIdBySessionId.get(sessionId);
     if (!ingested.ok && ingested.status >= 500) throw new Error(ingested.error);
-    if (!ingested.ok || pageFilesByElementId?.get(elementId) !== pageFiles) return;
-    pageFilesByElementId.set(elementId, ingested.pageFiles);
-    const state = stateOf(sessionId);
-    const element = state.display?.elements[elementId];
-    if (state.display === null || element?.type !== 'page' || element.source.kind !== 'file') return;
+    const kept = keptOf(sessionId);
+    const view = shownViewOf(kept);
+    if (!ingested.ok || view?.pageFilesByElementId[elementId] !== pageFiles) return;
+    const element = view.display.elements[elementId];
+    if (element?.type !== 'page' || element.source.kind !== 'file') return;
+    const pageFilesByElementId = { ...view.pageFilesByElementId, [elementId]: ingested.pageFiles };
     if (element.source.asset === ingested.asset) {
+      keptViews.set(sessionId, withReplacedView(kept, kept.shownIndex, { ...view, pageFilesByElementId }));
       followShownPages(sessionId);
       return;
     }
     const refreshedElement = { ...element, source: { kind: 'file' as const, asset: ingested.asset } };
-    store(sessionId, { ...state, display: { ...state.display, elements: { ...state.display.elements, [elementId]: refreshedElement } } });
+    const display = { ...view.display, elements: { ...view.display.elements, [elementId]: refreshedElement } };
+    store(sessionId, withReplacedView(kept, kept.shownIndex, { display, pageFilesByElementId }));
   }
 
   async function storedPageOf(caller: DisplayCaller, { path: pagePath, port, height, alt }: Extract<DisplayRequestElement, { type: 'page' }>, discoverOnce: () => Promise<readonly number[]>): Promise<StoredElement> {
@@ -200,7 +205,7 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
     return {
       ok: true,
       elements: Object.fromEntries(storedEntries.flatMap(([elementId, stored]) => (stored.ok ? [[elementId, stored.element]] : []))),
-      pageFilesByElementId: new Map(storedEntries.flatMap(([elementId, stored]) => (stored.ok && stored.pageFiles !== undefined ? [[elementId, stored.pageFiles]] : []))),
+      pageFilesByElementId: Object.fromEntries(storedEntries.flatMap(([elementId, stored]) => (stored.ok && stored.pageFiles !== undefined ? [[elementId, stored.pageFiles]] : []))),
       notes: storedEntries.flatMap(([, stored]) => (stored.ok && stored.note !== null ? [stored.note] : [])),
     };
   }
@@ -222,9 +227,9 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
     const earlierLatest = latestRequestBySessionId.get(caller.id);
     const requestNumber = startRequest(caller.id);
     if (request.command === 'clear') {
-      const previous = stateOf(caller.id);
-      if (previous.display === null) return { ok: true, reply: { ok: true, note: 'this session shows no display' } };
-      store(caller.id, { ...previous, display: null });
+      const kept = keptOf(caller.id);
+      if (stateOfKept(kept).display === null) return { ok: true, reply: { ok: true, note: 'this session shows no display' } };
+      store(caller.id, { ...kept, isCleared: true });
       return { ok: true, reply: { ok: true, note: 'cleared the display of this session' } };
     }
     if (!isSessionLive(caller.id)) return REMOVED_SESSION_OUTCOME;
@@ -234,37 +239,34 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
     if (!display.success) return refuseRequest(caller.id, requestNumber, earlierLatest, { ok: false, status: 400, error: display.error.issues.map((issue) => issue.message).join('; ') });
     if (latestRequestBySessionId.get(caller.id) !== requestNumber) return { ok: true, reply: { ok: true, note: 'a later display command of this session replaced this view before it was shown' } };
     if (!isSessionLive(caller.id)) return REMOVED_SESSION_OUTCOME;
-    const previous = stateOf(caller.id);
-    pageFilesByElementIdBySessionId.set(caller.id, stored.pageFilesByElementId);
-    store(caller.id, { ...previous, display: display.data });
+    const previous = keptOf(caller.id);
+    store(caller.id, withNewView(previous, { display: display.data, pageFilesByElementId: stored.pageFilesByElementId }));
     pageFollow.refreshSoon(caller.id);
-    const verb = shownDisplayOf(previous) !== null ? 'replaced the display' : 'showed the display';
+    const verb = shownViewOf(previous) !== null ? 'replaced the display' : 'showed the display';
     const linkText = display.data.title.replace(/[[\]\\]/g, '\\$&');
     return { ok: true, reply: { ok: true, note: `${verb} in the Display pane beside this session in Focus; show again to replace the whole view, or clear it when it no longer helps; end your message to the operator about this display with the Markdown link [${linkText}](${displayLinkUrl(dashboardOrigin(), caller.id)}) so they can jump to it${stored.notes.map((note) => `. ${note}`).join('')}` } };
   }
 
   function close(sessionId: string, shownAt: number): void {
-    const previous = stateOf(sessionId);
-    const closedAt = Math.max(Math.min(shownAt, now()), previous.closedAt ?? 0);
-    store(sessionId, { ...previous, closedAt });
+    const kept = keptOf(sessionId);
+    store(sessionId, { ...kept, closedAt: Math.max(Math.min(shownAt, now()), kept.closedAt ?? 0) });
   }
 
   function reopen(sessionId: string): boolean {
-    const previous = stateOf(sessionId);
-    if (previous.display === null) return false;
-    store(sessionId, { ...previous, display: { ...previous.display, postedAt: Math.max(now(), (previous.closedAt ?? 0) + 1) } });
+    const kept = keptOf(sessionId);
+    const reopened = withShownIndex(kept, kept.shownIndex, now());
+    if (reopened === null) return false;
+    store(sessionId, reopened);
     return true;
   }
 
   function forget(sessionId: string): void {
     latestRequestBySessionId.delete(sessionId);
-    if (!stateBySessionId.has(sessionId)) return;
-    store(sessionId, EMPTY_STATE);
+    if (keptViews.remove(sessionId)) announce(sessionId);
   }
 
-  function assetIds(): Set<string> {
-    const shownElements = [...stateBySessionId.values()].flatMap((state) => Object.values(state.display?.elements ?? {}));
-    return new Set(shownElements.flatMap(assetIdsOfElement));
+  async function forgetClosedSessions(isSessionClosed: (sessionId: string) => boolean): Promise<void> {
+    for (const [sessionId] of keptViews.entries().filter(([keptSessionId]) => isSessionClosed(keptSessionId))) forget(sessionId);
   }
 
   return {
@@ -272,11 +274,12 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
     close,
     reopen,
     forget,
-    assetIds,
-    isPortShown: (sessionId: string, port: number) => shownDisplayHasPort(stateOf(sessionId), port),
-    hasShownPage: (sessionId: string) => shownDisplayHasPage(stateOf(sessionId)),
-    stop: pageFollow.stop,
-    snapshotMessage: () => ({ type: 'session-displays-snapshot', sessions: Object.fromEntries(stateBySessionId) }),
+    forgetClosedSessions,
+    assetIds: () => (keptViews.isEveryFileRead ? assetIdsOfKept(keptViews.entries().map(([, kept]) => kept)) : null),
+    isPortShown: (sessionId: string, port: number) => shownDisplayHasPort(keptOf(sessionId), port),
+    hasShownPage: (sessionId: string) => shownDisplayHasPage(keptOf(sessionId)),
+    stop: (): Promise<void> => { pageFollow.stop(); return keptViews.stop(); },
+    snapshotMessage: () => ({ type: 'session-displays-snapshot', sessions: Object.fromEntries(keptViews.entries().map(([sessionId, kept]) => [sessionId, stateOfKept(kept)])) }),
   };
 }
 

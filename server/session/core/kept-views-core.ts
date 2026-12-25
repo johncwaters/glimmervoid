@@ -1,0 +1,59 @@
+import { z } from 'zod';
+
+import { SessionDisplay } from '../../../shared/contracts/session-displays.ts';
+import type { SessionDisplayState } from '../../../shared/contracts/session-displays.ts';
+
+const DISPLAY_VIEWS_KEPT_MAX = 10;
+
+const PageFiles = z.strictObject({ sourcePath: z.string(), filePaths: z.array(z.string()) });
+const KeptView = z.strictObject({ display: SessionDisplay, pageFilesByElementId: z.record(z.string(), PageFiles) });
+const StoredKeptViews = z.object({
+  views: z.array(z.unknown()).describe('Newest first'),
+  shownIndex: z.number().int().nonnegative(),
+  isCleared: z.boolean(),
+  closedAt: z.number().finite().nullable(),
+});
+
+type PageFiles = z.infer<typeof PageFiles>;
+type KeptView = z.infer<typeof KeptView>;
+type KeptViews = Omit<z.infer<typeof StoredKeptViews>, 'views'> & { views: KeptView[] };
+
+const NO_KEPT_VIEWS: KeptViews = { views: [], shownIndex: 0, isCleared: false, closedAt: null };
+
+function readKeptViews(raw: unknown): { kept: KeptViews; droppedCount: number } | null {
+  const stored = StoredKeptViews.safeParse(raw);
+  if (!stored.success) return null;
+  const readableViews = stored.data.views.map((view) => KeptView.safeParse(view).data ?? null);
+  const views = readableViews.filter((view) => view !== null).slice(0, DISPLAY_VIEWS_KEPT_MAX);
+  const newerCount = readableViews.slice(0, stored.data.shownIndex).filter((view) => view !== null).length;
+  return { kept: { ...stored.data, views, shownIndex: Math.max(Math.min(newerCount, views.length - 1), 0) }, droppedCount: readableViews.length - views.length };
+}
+
+function stateOfKept(kept: KeptViews): SessionDisplayState {
+  return { display: kept.isCleared ? null : (kept.views[kept.shownIndex]?.display ?? null), closedAt: kept.closedAt };
+}
+
+function shownViewOf(kept: KeptViews): KeptView | null {
+  const { display, closedAt } = stateOfKept(kept);
+  if (display === null || display.postedAt <= (closedAt ?? 0)) return null;
+  return kept.views[kept.shownIndex] ?? null;
+}
+
+function withNewView(kept: KeptViews, view: KeptView): KeptViews {
+  return { ...kept, views: [view, ...kept.views].slice(0, DISPLAY_VIEWS_KEPT_MAX), shownIndex: 0, isCleared: false };
+}
+
+function withReplacedView(kept: KeptViews, viewIndex: number, view: KeptView): KeptViews {
+  return { ...kept, views: kept.views.map((earlierView, index) => (index === viewIndex ? view : earlierView)) };
+}
+
+function withShownIndex(kept: KeptViews, shownIndex: number, now: number): KeptViews | null {
+  const view = kept.views[shownIndex];
+  if (view === undefined) return null;
+  const lastPostedAt = kept.views[kept.shownIndex]?.display.postedAt ?? 0;
+  const postedAt = Math.max(now, lastPostedAt + 1, (kept.closedAt ?? 0) + 1);
+  return { ...withReplacedView(kept, shownIndex, { ...view, display: { ...view.display, postedAt } }), shownIndex, isCleared: false };
+}
+
+export { NO_KEPT_VIEWS, readKeptViews, shownViewOf, stateOfKept, withNewView, withReplacedView, withShownIndex };
+export type { KeptViews, PageFiles };

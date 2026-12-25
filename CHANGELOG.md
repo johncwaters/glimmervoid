@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A session's Display comes back after Glimmervoid restarts.** The view an agent showed, with its pictures and page files, is open again as you left it. A page from an app on a local port needs that app running, and the agent may have to show it again. Glimmervoid keeps the last 10 views of each session until you remove the session.
+
 ### Changed
 
 - **Agents wait less on Glimmervoid.** The small programs that report hooks and status line refreshes to Glimmervoid, and the one that checks Codex and Antigravity commands for Sane YOLO, no longer load code they never use, so each finishes tens of milliseconds sooner. Pack hooks take as long as before.

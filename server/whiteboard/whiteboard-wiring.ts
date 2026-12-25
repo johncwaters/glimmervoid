@@ -193,7 +193,7 @@ interface WhiteboardWiringOptions {
   reportBoardOpened?: (report: TelemetryEventProperties<'board_opened'>) => void;
   drawPage?: PageDrawer | null;
   dashboardOrigin?: (() => string) | null;
-  displayAssetIds?: () => ReadonlySet<string>;
+  displayAssetIds?: () => ReadonlySet<string> | null;
 }
 
 interface ProvisionalBoardNaming {
@@ -419,9 +419,9 @@ function createWhiteboardWiring({
       logger.warn(`[whiteboard] board pictures are kept, not cleared, while the stored boards cannot be read: ${errorMessage(error)}`);
       return null;
     });
-    if (!storedAssetIds) return 0;
-    const loadedRecords = [...recordsByBoardId.values()].filter((record) => !unloadedBoardIds.has(record.board.id));
-    return assets.sweep(new Set([...storedAssetIds, ...displayAssetIds(), ...loadedRecords.flatMap((record) => [...assetIdsOf(record.board)])]));
+    const shownAssetIds = displayAssetIds();
+    if (!storedAssetIds || !shownAssetIds) return 0;
+    return assets.sweep(new Set([...storedAssetIds, ...shownAssetIds, ...[...recordsByBoardId.values()].flatMap(({ board }) => (unloadedBoardIds.has(board.id) ? [] : [...assetIdsOf(board)]))]));
   }
 
   function loadedRecordOf(boardId: string, openSteps?: OpenStepLog): Promise<RecordLoad> {
