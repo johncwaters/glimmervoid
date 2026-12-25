@@ -6,7 +6,7 @@ import { ATTENTION_NOTE_MAX_CHARS, ChildStopReason, HeldAskId, SessionState, Uns
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 7;
+export const MACHINE_LINK_PROTOCOL_VERSION = 8;
 export const MACHINE_INFO_ROUTE = '/machine-link/info';
 export const MACHINE_FEED_ROUTE = '/machine-link/feed';
 export const MACHINE_CHILDREN_ROUTE = '/machine-link/children';

@@ -141,7 +141,7 @@ function createInspectHandlers(context: ControlContext, deps: ControlHandlerDeps
         replyApplied(ws, message, 'session-display-reopen-result', { id: message.id, ok: false, error: 'Session not found' });
         return;
       }
-      const isReopened = sessionDisplays.reopen(session.id);
+      const isReopened = sessionDisplays.reopen(session.id, message.view);
       replyApplied(ws, message, 'session-display-reopen-result', isReopened ? { id: session.id, ok: true } : { id: session.id, ok: false, error: 'This session has no display to show' });
     },
     'session-display-pick-deliver': (message: ClientMessageOf<'session-display-pick-deliver'>, ws: ControlSocket) => {

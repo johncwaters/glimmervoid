@@ -1,9 +1,7 @@
 import { displayLinkSessionIdOfUrl } from '#shared/board-link.ts';
 import { findSessionUi } from '../session-card/card-registry.ts';
-import sessionDisplayReopenAction from '../state/actions/session-display-reopen.ts';
-import { sessionDocsOf } from '../state/collections/session-docs.ts';
-import { displayClosedAtOf, displayOf } from '../state/collections/session-displays.ts';
-import { paneItemOf } from './display-pane-core.ts';
+import { displayViewCountsOf } from '../state/collections/session-displays.ts';
+import { showDisplayView, shownDisplayItemOf } from './shown-display.ts';
 
 let openDisplayOfSession: (sessionId: string) => void = () => {};
 
@@ -16,7 +14,7 @@ export function displayLinkSessionIdOf(url: string): string | null {
 }
 
 export function showLinkedDisplay(sessionId: string): void {
-  const shownItem = paneItemOf(displayOf(sessionId), sessionDocsOf(sessionId), displayClosedAtOf(sessionId));
-  if (shownItem?.kind !== 'display') void sessionDisplayReopenAction({ sessionId });
+  const isNewestShown = shownDisplayItemOf(sessionId)?.kind === 'display' && displayViewCountsOf(sessionId).newerCount === 0;
+  if (!isNewestShown) showDisplayView(sessionId, 'newest');
   openDisplayOfSession(sessionId);
 }

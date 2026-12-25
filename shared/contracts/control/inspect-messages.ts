@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  DisplayViewMove,
   DisplayPickerNote,
   DisplayPickerSelector,
   DisplayPickerTag,
@@ -23,7 +24,7 @@ export const inspectClientVariants = [
   loose('session-doc-save', { id: sessionId, path: sessionDocPath, text: z.string(), baseHash: z.string().min(1), requestId }),
   loose('session-doc-open', { id: sessionId, path: sessionDocPath, requestId }),
   loose('session-display-close', { id: sessionId, shownAt: z.number().finite().nonnegative(), requestId }),
-  loose('session-display-reopen', { id: sessionId, requestId }),
+  loose('session-display-reopen', { id: sessionId, view: DisplayViewMove, requestId }),
   loose('session-display-pick-deliver', {
     id: sessionId,
     requestId,

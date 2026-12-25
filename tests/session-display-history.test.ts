@@ -11,6 +11,7 @@ import { waitFor } from './helpers/wait-for.ts';
 
 const SESSION_ID = '11111111-2222-3333-4444-555555555555';
 const BLOCKED_SESSION_ID = '77777777-2222-3333-4444-555555555555';
+const FOLLOWING_SESSION_ID = '88888888-2222-3333-4444-555555555555';
 const REMOVED_SESSION_ID = '99999999-2222-3333-4444-555555555555';
 
 function startServer(workDir: string) {
@@ -78,11 +79,16 @@ test('kept views that fail to read or write once are not lost, and neither are t
   await readableRun.stop();
 });
 
-test('a restart keeps the shown view with its page file through the sweep, follows that file again, and drops the views of a session that is gone', async (t) => {
+test('a restart keeps the shown view, stepped back to or not, with its page file through the sweep, follows the file of the newest view only, and drops the views of a session that is gone', async (t) => {
   const workDir = await createWorkDir();
   const firstRun = startServer(workDir);
   await firstRun.whiteboards.loaded;
   await firstRun.showPage('Card');
+  await firstRun.showPage('Newer card');
+  await firstRun.showPage('Following', FOLLOWING_SESSION_ID);
+  assert.equal(firstRun.displays.reopen(SESSION_ID, 'newer'), true);
+  assert.equal(firstRun.shownState()?.display?.title, 'Newer card');
+  assert.equal(firstRun.displays.reopen(SESSION_ID, 'older'), true);
   await fs.writeFile(path.join(workDir, 'gone.html'), '<!doctype html><p>gone</p>');
   await firstRun.displays.handle({ id: REMOVED_SESSION_ID, cwd: workDir }, { command: 'show', title: 'Gone', root: 'page', elements: { page: { type: 'page', path: 'gone.html', alt: 'Gone' } } });
   const shownAsset = pageAssetOf(firstRun.shownState());
@@ -98,10 +104,22 @@ test('a restart keeps the shown view with its page file through the sweep, follo
   await secondRun.displays.forgetClosedSessions((sessionId) => sessionId === REMOVED_SESSION_ID);
   await secondRun.whiteboards.loaded;
   assert.deepEqual(secondRun.shownState(), shownBefore);
+  assert.deepEqual([shownBefore?.display?.title, shownBefore?.olderCount, shownBefore?.newerCount], ['Card', 0, 1]);
   assert.equal(secondRun.whiteboards.assets.has(shownAsset), true);
   assert.equal(secondRun.shownState(REMOVED_SESSION_ID), undefined);
   assert.equal(secondRun.whiteboards.assets.has(goneAsset), false);
 
   await fs.writeFile(path.join(workDir, 'card.html'), '<!doctype html><p>second</p>');
-  await waitFor(() => pageAssetOf(secondRun.shownState()) !== shownAsset, 'the restored page follows its file', 10_000);
+  await waitFor(() => pageAssetOf(secondRun.shownState(FOLLOWING_SESSION_ID)) !== shownAsset, 'the restored newest page follows its file', 10_000);
+  const savedAsset = pageAssetOf(secondRun.shownState(FOLLOWING_SESSION_ID));
+  secondRun.displays.reopen(SESSION_ID, 'newest');
+  await waitFor(() => pageAssetOf(secondRun.shownState()) === savedAsset, 'the newest page follows its file again', 10_000);
+  await secondRun.showPage('Later card', FOLLOWING_SESSION_ID);
+  secondRun.displays.reopen(SESSION_ID, 'older');
+  for (const text of ['third', 'fourth']) {
+    const assetBeforeSave = pageAssetOf(secondRun.shownState(FOLLOWING_SESSION_ID));
+    await fs.writeFile(path.join(workDir, 'card.html'), `<!doctype html><p>${text}</p>`);
+    await waitFor(() => pageAssetOf(secondRun.shownState(FOLLOWING_SESSION_ID)) !== assetBeforeSave, `the followed page shows the ${text} save`, 10_000);
+  }
+  assert.equal(pageAssetOf(secondRun.shownState()), shownAsset);
 });

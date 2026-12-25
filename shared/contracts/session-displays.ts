@@ -351,8 +351,12 @@ export type AgentDisplayReply = z.infer<typeof AgentDisplayReply>;
 export const SessionDisplay = z.strictObject({ ...DISPLAY_TREE_SHAPE, postedAt: z.number().finite() }).superRefine(refineTree);
 export type SessionDisplay = z.infer<typeof SessionDisplay>;
 
-export const SessionDisplayState = z.strictObject({ display: SessionDisplay.nullable(), closedAt: z.number().finite().nullable() });
+const KeptViewCount = z.number().int().nonnegative();
+export const SessionDisplayState = z.strictObject({ display: SessionDisplay.nullable(), closedAt: z.number().finite().nullable(), olderCount: KeptViewCount, newerCount: KeptViewCount });
 export type SessionDisplayState = z.infer<typeof SessionDisplayState>;
+
+export const DisplayViewMove = z.enum(['last', 'older', 'newer', 'newest']);
+export type DisplayViewMove = z.infer<typeof DisplayViewMove>;
 
 export const SessionDisplaysBySession = z.record(z.string(), SessionDisplayState);
 

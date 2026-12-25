@@ -22,6 +22,7 @@ export const REDO_ICON_PATH = 'M10.5 3.5l3 3l-3 3 M13.5 6.5h-7a3.5 3.5 0 0 0 0 7
 export const PIN_ICON_PATH = 'M5.5 2.5h5 M6.5 2.5v4l-2.5 3h8l-2.5-3v-4 M8 9.5v4.5';
 export const PLUS_ICON_PATH = 'M8 3v10M3 8h10';
 export const BACK_ICON_PATH = 'M10 3L5 8L10 13';
+export const FORWARD_ICON_PATH = 'M6 3L11 8L6 13';
 export const HELP_ICON_PATH = 'M5.1 5.3a3 3 0 1 1 4.2 2.9c-0.8 0.3-1.3 1-1.3 1.8v0.6 M8 13.3h0.01';
 export const MUSIC_NOTE_ICON_PATH = 'M9.5 11.5a2.25 2.25 0 1 1-4.5 0a2.25 2.25 0 1 1 4.5 0z M9.5 11.5V2 M9.5 2c0.6 1.6 3 2.2 3 4.5';
 export const HAND_ICON_PATH = 'M5 9V4.2a1 1 0 0 1 2 0V7.5 M7 7.5V2.7a1 1 0 0 1 2 0V7.5 M9 7.5V3.4a1 1 0 0 1 2 0V8 M11 8V5.2a1 1 0 0 1 2 0V9.5a4.5 4.5 0 0 1-4.5 4.5h-0.3a4.5 4.5 0 0 1-3.7-2L2.6 9.2a1 1 0 0 1 1.6-1.2L5 9';

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { SessionDisplay } from '../../../shared/contracts/session-displays.ts';
-import type { SessionDisplayState } from '../../../shared/contracts/session-displays.ts';
+import type { DisplayViewMove, SessionDisplayState } from '../../../shared/contracts/session-displays.ts';
 
 const DISPLAY_VIEWS_KEPT_MAX = 10;
 
@@ -30,13 +30,32 @@ function readKeptViews(raw: unknown): { kept: KeptViews; droppedCount: number } 
 }
 
 function stateOfKept(kept: KeptViews): SessionDisplayState {
-  return { display: kept.isCleared ? null : (kept.views[kept.shownIndex]?.display ?? null), closedAt: kept.closedAt };
+  const shownCount = kept.isCleared || kept.views.length === 0 ? 0 : 1;
+  return {
+    display: kept.isCleared ? null : (kept.views[kept.shownIndex]?.display ?? null),
+    closedAt: kept.closedAt,
+    olderCount: kept.views.length - kept.shownIndex - shownCount,
+    newerCount: kept.shownIndex,
+  };
+}
+
+function viewIndexAfter(kept: KeptViews, move: DisplayViewMove): number {
+  switch (move) {
+    case 'last': return kept.shownIndex;
+    case 'older': return kept.shownIndex + 1;
+    case 'newer': return kept.shownIndex - 1;
+    case 'newest': return 0;
+  }
 }
 
 function shownViewOf(kept: KeptViews): KeptView | null {
   const { display, closedAt } = stateOfKept(kept);
   if (display === null || display.postedAt <= (closedAt ?? 0)) return null;
   return kept.views[kept.shownIndex] ?? null;
+}
+
+function followedPageFilesOf(kept: KeptViews): Readonly<Record<string, PageFiles>> {
+  return kept.shownIndex === 0 ? (shownViewOf(kept)?.pageFilesByElementId ?? {}) : {};
 }
 
 function withNewView(kept: KeptViews, view: KeptView): KeptViews {
@@ -55,5 +74,5 @@ function withShownIndex(kept: KeptViews, shownIndex: number, now: number): KeptV
   return { ...withReplacedView(kept, shownIndex, { ...view, display: { ...view.display, postedAt } }), shownIndex, isCleared: false };
 }
 
-export { NO_KEPT_VIEWS, readKeptViews, shownViewOf, stateOfKept, withNewView, withReplacedView, withShownIndex };
+export { NO_KEPT_VIEWS, followedPageFilesOf, readKeptViews, shownViewOf, stateOfKept, viewIndexAfter, withNewView, withReplacedView, withShownIndex };
 export type { KeptViews, PageFiles };

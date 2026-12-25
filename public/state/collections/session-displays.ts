@@ -7,6 +7,8 @@ interface SessionDisplaysCollectionState {
   stateBySessionId: Record<string, SessionDisplayState>;
 }
 
+export const NO_DISPLAY: SessionDisplayState = { display: null, closedAt: null, olderCount: 0, newerCount: 0 };
+
 const INITIAL_STATE: SessionDisplaysCollectionState = {
   stateBySessionId: {},
 };
@@ -25,11 +27,12 @@ const sessionDisplaysCollection = defineCollection<SessionDisplaysCollectionStat
       return;
     }
     if (message.type !== 'session-displays-changed') return;
-    if (message.display === null && message.closedAt === null) {
+    const { display, closedAt, olderCount, newerCount } = message;
+    if (display === null && closedAt === null && olderCount + newerCount === 0) {
       delete draft.stateBySessionId[message.id];
       return;
     }
-    draft.stateBySessionId[message.id] = { display: message.display, closedAt: message.closedAt };
+    draft.stateBySessionId[message.id] = { display, closedAt, olderCount, newerCount };
   },
   onApplied(message) {
     for (const listener of [...appliedListeners]) listener(message);
@@ -42,6 +45,10 @@ export function displayOf(sessionId: string): SessionDisplay | null {
 
 export function displayClosedAtOf(sessionId: string): number | null {
   return sessionDisplaysCollection.state.stateBySessionId[sessionId]?.closedAt ?? null;
+}
+
+export function displayViewCountsOf(sessionId: string): Pick<SessionDisplayState, 'olderCount' | 'newerCount'> {
+  return sessionDisplaysCollection.state.stateBySessionId[sessionId] ?? NO_DISPLAY;
 }
 
 export function onSessionDisplaysApplied(listener: SessionDisplaysAppliedListener): () => void {

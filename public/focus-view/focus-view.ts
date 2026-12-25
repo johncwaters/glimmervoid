@@ -35,10 +35,10 @@ import { mountFocusCenter } from './FocusCenter.tsx';
 import { createTerminalKeyBar } from '../phone/terminal-key-bar.ts';
 import { mountBoardPaneControls } from './BoardPaneControls.tsx';
 import { mountDisplayPane } from './DisplayPane.tsx';
-import { displayClosedAtOf, displayOf, onSessionDisplaysApplied } from '../state/collections/session-displays.ts';
-import sessionDisplayCloseAction from '../state/actions/session-display-close.ts';
-import { onSessionDocsApplied, sessionDocsOf } from '../state/collections/session-docs.ts';
-import { paneItemOf } from './display-pane-core.ts';
+import { onSessionDisplaysApplied } from '../state/collections/session-displays.ts';
+import { onSessionDocsApplied } from '../state/collections/session-docs.ts';
+import { mountDisplayReopenButton } from './DisplayReopenButton.tsx';
+import { closeShownDisplay, shownDisplayItemOf } from './shown-display.ts';
 import { isSameCenterFacts, type FocusCenterFacts } from './focus-center-core.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
@@ -288,6 +288,7 @@ export function mountFocusView({ railHost, center, resizer, railParts, showFocus
   paneLayout.acceptOutsideDrops({ paneOfDrag: shellPaneOfDrag, onDrop: dropDraggedShellOnFocused });
   registerSessionPages();
   pageButtons = createSessionPageButtons({ style: 'header' });
+  mountDisplayReopenButton(paneLayout.windowOf('terminal').trailSlot, displayedSessionId.read);
   paneLayout.windowOf('terminal').trailSlot.append(pageButtons.element);
   mountBoardPaneControls(paneLayout.windowOf('board').leadSlot, areBoardPaneControlsShown.read, { onHide: minimizeFocusedBoard });
   syncDisplayDocEditor = mountDisplayPane(paneLayout.windowOf('display'), displayedSessionId.read, { onClose: closeFocusedDisplay }).syncDocEditor;
@@ -468,10 +469,6 @@ function sessionPanesOf(sessionId: string): Pane[] {
   return ['terminal', ...boardPanes, ...displayPanes, ...shellPanes];
 }
 
-function shownDisplayItemOf(sessionId: string) {
-  return paneItemOf(displayOf(sessionId), sessionDocsOf(sessionId), displayClosedAtOf(sessionId));
-}
-
 function isDisplayShown(sessionId: string): boolean {
   return shownDisplayItemOf(sessionId) !== null;
 }
@@ -479,8 +476,7 @@ function isDisplayShown(sessionId: string): boolean {
 function closeFocusedDisplay() {
   const sessionId = getFocusedSessionId();
   if (!sessionId) return;
-  const shownItem = shownDisplayItemOf(sessionId);
-  if (shownItem) void sessionDisplayCloseAction({ sessionId, shownAt: shownItem.at });
+  closeShownDisplay(sessionId);
   if (activePane === 'display') activePane = 'terminal';
   refreshFocusRoster();
   focusSessionInputAfterSettle(sessionUIs.get(sessionId), sessionId);

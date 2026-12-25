@@ -1,12 +1,9 @@
 import type { JSX } from '@solidjs/web';
 import { Show, onCleanup } from 'solid-js';
 import { mountDisplayPane } from '../focus-view/DisplayPane.tsx';
-import { paneItemOf } from '../focus-view/display-pane-core.ts';
+import { closeShownDisplay, hasHiddenDisplay, showDisplayView, shownDisplayItemOf } from '../focus-view/shown-display.ts';
 import { createQuietVoidBackdrop } from '../onboarding/QuietVoidBackdrop.tsx';
 import { findSessionUi, sessionName } from '../session-card/card-registry.ts';
-import sessionDisplayCloseAction from '../state/actions/session-display-close.ts';
-import { sessionDocsOf } from '../state/collections/session-docs.ts';
-import { displayClosedAtOf, displayOf } from '../state/collections/session-displays.ts';
 import { Button } from '../ui/Button.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { mountIsland } from '../ui/island.ts';
@@ -28,15 +25,9 @@ interface DisplayScreenSlots {
 const shownSession = createSyncedSignal<ShownSession | null>(null);
 let syncDocEditor = (): void => {};
 
-function shownItemOf(sessionId: string) {
-  return paneItemOf(displayOf(sessionId), sessionDocsOf(sessionId), displayClosedAtOf(sessionId));
-}
-
-function closeShownDisplay(): void {
+function closeDisplayOfScreen(): void {
   const sessionId = shownSession.peek()?.id;
-  if (!sessionId) return;
-  const shownItem = shownItemOf(sessionId);
-  if (shownItem) void sessionDisplayCloseAction({ sessionId, shownAt: shownItem.at });
+  if (sessionId) closeShownDisplay(sessionId);
 }
 
 function StarrySky(): JSX.Element {
@@ -45,15 +36,19 @@ function StarrySky(): JSX.Element {
   return backdrop.element;
 }
 
-function NoDisplay(props: { hasSession: boolean }): JSX.Element {
+function NoDisplay(props: { sessionId: string | null }): JSX.Element {
   return (
     <>
       <StarrySky />
       <Show
-        when={props.hasSession}
+        when={props.sessionId}
         fallback={<EmptyState variant="centered" text="No session selected" actions={<Button variant="secondary" label="Open Focus" action="open-focus" onClick={() => showPhoneScreen('board')} />} />}
       >
-        <EmptyState variant="centered" text="Nothing on display" />
+        {(sessionId) => (
+          <Show when={hasHiddenDisplay(sessionId())} fallback={<EmptyState variant="centered" text="Nothing on display" />}>
+            <EmptyState variant="centered" text="Display closed" actions={<Button variant="secondary" label="Show" action="show-session-display" onClick={() => showDisplayView(sessionId(), 'last')} />} />
+          </Show>
+        )}
       </Show>
     </>
   );
@@ -62,7 +57,7 @@ function NoDisplay(props: { hasSession: boolean }): JSX.Element {
 function DisplayScreen(props: { slots: Partial<DisplayScreenSlots> }): JSX.Element {
   const isNothingShown = () => {
     const session = shownSession.read();
-    return session === null || shownItemOf(session.id) === null;
+    return session === null || shownDisplayItemOf(session.id) === null;
   };
   return (
     <>
@@ -73,7 +68,7 @@ function DisplayScreen(props: { slots: Partial<DisplayScreenSlots> }): JSX.Eleme
       <div ref={(body) => { props.slots.body = body; }} class="pane-body phone-display-body" hidden={isNothingShown()} />
       <div class="phone-display-empty" hidden={!isNothingShown()}>
         <Show when={isNothingShown()}>
-          <NoDisplay hasSession={shownSession.read() !== null} />
+          <NoDisplay sessionId={shownSession.read()?.id ?? null} />
         </Show>
       </div>
     </>
@@ -83,7 +78,7 @@ function DisplayScreen(props: { slots: Partial<DisplayScreenSlots> }): JSX.Eleme
 function mountDisplayScreen(panel: HTMLElement): void {
   const slots: Partial<DisplayScreenSlots> = {};
   mountIsland(panel, () => <DisplayScreen slots={slots} />);
-  syncDocEditor = mountDisplayPane(slots as DisplayScreenSlots, () => shownSession.read()?.id ?? null, { onClose: closeShownDisplay }).syncDocEditor;
+  syncDocEditor = mountDisplayPane(slots as DisplayScreenSlots, () => shownSession.read()?.id ?? null, { onClose: closeDisplayOfScreen }).syncDocEditor;
 }
 
 function refreshDisplayScreen(): void {

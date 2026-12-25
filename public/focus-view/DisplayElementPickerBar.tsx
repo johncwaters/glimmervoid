@@ -1,16 +1,16 @@
 import type { JSX } from '@solidjs/web';
 import { Match, Show, Switch, createContext, createEffect, onCleanup, useContext } from 'solid-js';
 import { displayHasPickablePage } from '#shared/contracts/session-displays.ts';
-import { displayClosedAtOf, displayOf } from '../state/collections/session-displays.ts';
-import { sessionDocsOf } from '../state/collections/session-docs.ts';
-import { CLOSE_ICON_PATH, PICK_ELEMENT_ICON_PATH, createLineIcon } from '../svg-dom.ts';
+import { displayViewCountsOf } from '../state/collections/session-displays.ts';
+import { BACK_ICON_PATH, CLOSE_ICON_PATH, FORWARD_ICON_PATH, PICK_ELEMENT_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { Button, OutlineIconButton } from '../ui/Button.tsx';
 import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
 import type { DisplayPagePickerBridge } from './display-page-frame.ts';
 import type { PickedDisplayElement, PickerState } from './display-pane-core.ts';
-import { displayOfItem, paneItemOf, pickerBarKeyAction } from './display-pane-core.ts';
+import { displayOfItem, pickerBarKeyAction } from './display-pane-core.ts';
+import { showDisplayView, shownDisplayItemOf } from './shown-display.ts';
 
 const DisplayPickerContext = createContext<DisplayPagePickerBridge | null>(null);
 
@@ -24,10 +24,21 @@ interface DisplayPaneTrailProps {
   onClose: () => void;
 }
 
+function DisplayViewSteps(props: { sessionId: string }): JSX.Element {
+  const counts = () => displayViewCountsOf(props.sessionId);
+  const hasOtherViews = () => shownDisplayItemOf(props.sessionId)?.kind === 'display' && counts().olderCount + counts().newerCount > 0;
+  return (
+    <Show when={hasOtherViews()}>
+      <Button variant="icon" size="small" label="Older view" icon={createLineIcon(BACK_ICON_PATH, '1.5')} action="show-older-display" disabled={counts().olderCount === 0} onClick={() => showDisplayView(props.sessionId, 'older')} />
+      <Button variant="icon" size="small" label="Newer view" icon={createLineIcon(FORWARD_ICON_PATH, '1.5')} action="show-newer-display" disabled={counts().newerCount === 0} onClick={() => showDisplayView(props.sessionId, 'newer')} />
+    </Show>
+  );
+}
+
 export function DisplayPaneTrail(props: DisplayPaneTrailProps): JSX.Element {
   const hasPages = () => {
     if (props.sessionId === null) return false;
-    const item = paneItemOf(displayOf(props.sessionId), sessionDocsOf(props.sessionId), displayClosedAtOf(props.sessionId));
+    const item = shownDisplayItemOf(props.sessionId);
     return displayHasPickablePage(item === null ? null : (displayOfItem(item) ?? null));
   };
   return (
@@ -43,6 +54,7 @@ export function DisplayPaneTrail(props: DisplayPaneTrailProps): JSX.Element {
           onClick={() => props.picker.toggle()}
         />
       </Show>
+      <Show when={props.sessionId}>{(sessionId) => <DisplayViewSteps sessionId={sessionId()} />}</Show>
       <Button
         variant="icon"
         size="small"

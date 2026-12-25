@@ -1,3 +1,4 @@
+import type { DisplayViewMove } from '../../shared/contracts/session-displays.ts';
 import type { GithubPrsFrame } from '../../shared/contracts/github-prs.ts';
 import type { WebSocket } from 'ws';
 import type { Session } from '../../session/sessions.ts';
@@ -105,7 +106,7 @@ interface BackendControlDependencies {
   usage: UsageControl;
   readTracePage: ((glimmervoidSessionId: string, request: TracePageRequest) => Promise<TracePage>) | null;
   sessionDocs: SessionDocsPort;
-  sessionDisplays?: { snapshotMessage: () => Record<string, unknown>; close: (sessionId: string, shownAt: number) => void; reopen: (sessionId: string) => boolean; hasShownPage: (sessionId: string) => boolean } | null;
+  sessionDisplays?: { snapshotMessage: () => Record<string, unknown>; close: (sessionId: string, shownAt: number) => void; reopen: (sessionId: string, view: DisplayViewMove) => boolean; hasShownPage: (sessionId: string) => boolean } | null;
   secrets: SecretsBroker;
   testSecretSource: (lookIn: string) => Promise<SecretSourceTestResult>;
   githubConnection: (action: GithubConnectionAction) => Promise<GithubConnection | null>;

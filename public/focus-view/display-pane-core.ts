@@ -5,7 +5,7 @@ import { flowRanksOf } from '#shared/contracts/session-displays.ts';
 import { normalizedHttpUrl } from '#shared/http-url.ts';
 import { findUrls } from '#shared/link-detect-core.ts';
 
-type DisplayPaneItem =
+export type DisplayPaneItem =
   | { kind: 'display'; key: string; at: number; display: SessionDisplay }
   | { kind: 'doc'; key: string; at: number; doc: SessionDoc };
 

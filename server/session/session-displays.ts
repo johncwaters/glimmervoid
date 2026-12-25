@@ -4,7 +4,7 @@ import path from 'node:path';
 import { displayLinkUrl } from '../../shared/board-link.ts';
 import { clock } from '../../shared/clock.ts';
 import { SessionDisplay, displayHasPickablePage, isDisplayImageMime } from '../../shared/contracts/session-displays.ts';
-import type { AgentDisplayReply, AgentDisplayRequest, DisplayElement, DisplayRequestElement } from '../../shared/contracts/session-displays.ts';
+import type { AgentDisplayReply, AgentDisplayRequest, DisplayElement, DisplayRequestElement, DisplayViewMove } from '../../shared/contracts/session-displays.ts';
 import type { BoxMedia } from '../../shared/contracts/whiteboard.ts';
 import { previewOpenPath } from '../core/preview-proxy-core.ts';
 import { loadableLaterFilePathsOf, unloadedNote } from '../whiteboard/page-bundle.ts';
@@ -12,7 +12,7 @@ import type { UnloadedReference } from '../whiteboard/page-bundle.ts';
 import { createDisplayPageFollow } from './display-page-follow.ts';
 import { createSessionPortDiscoverer } from './session-dev-server.ts';
 import type { DiscoverableSession } from './session-dev-server.ts';
-import { shownViewOf, stateOfKept, withNewView, withReplacedView, withShownIndex } from './core/kept-views-core.ts';
+import { followedPageFilesOf, shownViewOf, stateOfKept, viewIndexAfter, withNewView, withReplacedView, withShownIndex } from './core/kept-views-core.ts';
 import type { KeptViews, PageFiles } from './core/kept-views-core.ts';
 import { createKeptViewsStore } from './kept-views-store.ts';
 
@@ -140,8 +140,7 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
   }
 
   function followShownPages(sessionId: string): void {
-    const pageFilesByElementId = shownViewOf(keptOf(sessionId))?.pageFilesByElementId ?? {};
-    pageFollow.follow(sessionId, Object.entries(pageFilesByElementId).map(([elementId, { filePaths }]) => ({ elementId, filePaths })));
+    pageFollow.follow(sessionId, Object.entries(followedPageFilesOf(keptOf(sessionId))).map(([elementId, { filePaths }]) => ({ elementId, filePaths })));
   }
 
   async function ingestPage(sessionId: string, sourcePath: string): Promise<IngestedPage> {
@@ -157,7 +156,7 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
   }
 
   async function refreshPage(sessionId: string, elementId: string): Promise<void> {
-    const pageFiles = shownViewOf(keptOf(sessionId))?.pageFilesByElementId[elementId];
+    const pageFiles = followedPageFilesOf(keptOf(sessionId))[elementId];
     if (pageFiles === undefined) return;
     const ingested = await ingestPage(sessionId, pageFiles.sourcePath);
     if (!ingested.ok && ingested.status >= 500) throw new Error(ingested.error);
@@ -252,10 +251,10 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
     store(sessionId, { ...kept, closedAt: Math.max(Math.min(shownAt, now()), kept.closedAt ?? 0) });
   }
 
-  function reopen(sessionId: string): boolean {
+  function reopen(sessionId: string, view: DisplayViewMove): boolean {
     const kept = keptOf(sessionId);
-    const reopened = withShownIndex(kept, kept.shownIndex, now());
-    if (reopened === null) return false;
+    const reopened = withShownIndex(kept, viewIndexAfter(kept, view), now());
+    if (reopened === null) return shownViewOf(kept) !== null;
     store(sessionId, reopened);
     return true;
   }

@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
 import { controlReplyOf } from './boards.ts';
 import { verifyFilePageElementPicker } from './display-element-picker.ts';
+import { verifyPhoneShowsClosedDisplay, verifyViewSteps } from './display-history.ts';
 import { freePort, verifyRunningApp } from './display-live-app.ts';
 import type { LivePageOptions } from './display-live-app.ts';
 import { CARD_REGISTRY_URL, readGrid } from './probe.ts';
@@ -566,11 +567,7 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
   await page.locator(PHONE_DISPLAY_NAV).click();
   await phoneView.waitFor({ timeout: PANE_TIMEOUT_MS });
-  await page.locator(`${PHONE_DISPLAY} [data-action="close-session-display"]`).click();
-  await phoneView.waitFor({ state: 'detached', timeout: PANE_TIMEOUT_MS });
-  await page.locator(`${PHONE_DISPLAY} .quiet-void[data-painted]`).waitFor({ timeout: PANE_TIMEOUT_MS });
-  await page.waitForTimeout(REFUSAL_SETTLE_MS);
-  await page.screenshot({ path: `${shotPrefix}--empty.png` });
+  await verifyPhoneShowsClosedDisplay({ page, displaySelector: PHONE_DISPLAY, shotPrefix });
   await openPhoneTerminal();
   await sendPhoneCommand('display-link');
   await tapDisplayLink(page, sessionId);
@@ -673,11 +670,12 @@ export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<st
   await page.locator(`#focus-pane-terminal .session-card[data-id="${sessionId}"]`).waitFor();
   await page.waitForTimeout(REFUSAL_SETTLE_MS);
   assert.equal(await page.locator(DISPLAY_PANE).isVisible(), false, 'a closed view stays gone after a reload');
+  await verifyViewSteps({ page, displaySelector: DISPLAY_PANE, shotPrefix, statValues: () => statValues(page) });
 
   await sendAgentCommand(page, 'display-link');
   await clickDisplayLink(page, sessionId, `${shotPrefix}--display-link.png`);
   await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
-  assert.deepEqual(await statValues(page), ['5,000'], 'the link of a closed display brings back what it showed');
+  assert.deepEqual(await statValues(page), ['5,000'], 'the link of a closed display opens the newest view, not the older one it was closed on');
 
   await sendAgentCommand(page, 'display-post');
   await pollFor('the next show replaces the reopened view', PANE_TIMEOUT_MS, async () => ((await statValues(page)).join() === '4,812' ? true : null));
@@ -689,5 +687,5 @@ export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<st
   await sendAgentCommand(page, 'display-clear');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
   await verifySwitchKeepsGrid(page, sessionId);
-  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until its link in the terminal brings it back, a flow drawn as rows of boxes and arrows, compare, callout, code, two diffs, tree and timeline drawn with their tones, marks and nesting and their details hidden until opened, two pictures in a compare served from the asset route at their aspect with their height reserved before load and a missing picture refused, pictures whose requests hang or fail saying so and drawing once requests succeed, a live page typed in and pressed with its frame following its content and an app on a local port running its module script, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control, and switching between a session with a Display pane and one without claims only the final grid of each arriving session';
+  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until Show display or its link in the terminal brings it back, a flow drawn as rows of boxes and arrows, compare, callout, code, two diffs, tree and timeline drawn with their tones, marks and nesting and their details hidden until opened, two pictures in a compare served from the asset route at their aspect with their height reserved before load and a missing picture refused, pictures whose requests hang or fail saying so and drawing once requests succeed, a live page typed in and pressed with its frame following its content and an app on a local port running its module script, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control, and switching between a session with a Display pane and one without claims only the final grid of each arriving session';
 }
