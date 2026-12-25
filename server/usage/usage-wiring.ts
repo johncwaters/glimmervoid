@@ -5,6 +5,7 @@ import { USAGE_RETAIN_DAYS_RANGE } from '../../shared/settings-ranges.ts';
 import { budgetScopesAtLimit, pausedPeriodsAfter, pausedScopesInPeriod, readPausedPeriods, normalizeBudgetConfig } from './core/usage-budget-core.ts';
 import type { BudgetConfig, BudgetPausedPeriods } from './core/usage-budget-core.ts';
 import type { BudgetHoldPhase } from '../session/session-budget-pause.ts';
+import { cacheHitPctOf } from './core/usage-aggregate-core.ts';
 import { continuationDelayMs, shouldEvaluateDespiteIoFailures } from './core/usage-scan-core.ts';
 import type { PassOutcome } from './core/usage-scan-core.ts';
 import {
@@ -25,19 +26,18 @@ import type { UnsentServerMessageOf } from '../../shared/contracts/index.ts';
 import type { PricingResult } from './usage-pricing.ts';
 import type { Telemetry } from '../telemetry.ts';
 import { createPlanLimitReadings } from './plan-limit-readings.ts';
-import { createUsageScanner } from './usage-scanner.ts';
-import type { UsageScannerApi } from './usage-scanner.ts';
+import { createUsageScanClient } from './usage-scan-client.ts';
+import type { UsageScanClient } from './usage-scan-client.ts';
+import type { BudgetSpend, LiveSessionStats, UsageScanPass, UsageScanReport } from './core/usage-scan-messages-core.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { DEFAULT_TIMER_FNS, unrefTimer } from '../../shared/timer-deps.ts';
 import type { ClearIntervalFn, ClearTimeoutFn, SetIntervalFn, SetTimeoutFn } from '../../shared/timer-deps.ts';
 import { createCoalescedTimer } from '../../shared/coalesce-timer.ts';
-import { createSerialQueue } from '../spawn-gate.ts';
 import { clock } from '../../shared/clock.ts';
 
 const USAGE_SCAN_INTERVAL_MINUTES = 5;
 const USAGE_WAREHOUSE_RETAIN_DAYS = 365;
-const USAGE_SESSION_BLOCK_HOURS = 5;
 const USAGE_COST_MODE = 'auto';
 const USAGE_VENDORS = Object.freeze({ codex: true, antigravity: true });
 
@@ -54,10 +54,11 @@ const SESSION_METER_CAP = 200;
 const NUDGE_DEBOUNCE_MS = 2000;
 
 const PARTIAL_CONTINUE_MS = 15000;
-const FORCE_PASS_MIN_INTERVAL_MS = 3000;
 const IO_FAILURE_EVALUATION_LIMIT = 3;
 
 const CODEX_AGENT_ID = 'codex';
+
+const STATS_OF_UNREAD_SESSION: Omit<LiveSessionStats, 'vendor'> = Object.freeze({ tokens: 0, costUSD: 0, input: 0, cacheRead: 0, model: null, lastTs: null, lastHourCostUSD: 0 });
 
 interface UsageLaneConfig {
   enabled: boolean;
@@ -100,8 +101,6 @@ type SessionsMessage = {
   }[];
 };
 
-type PassResult = Awaited<ReturnType<UsageScannerApi['runPass']>>;
-
 interface UsageWiringOptions {
   config: WiringConfig;
   sessions?: Map<string, WiringSession>;
@@ -109,10 +108,10 @@ interface UsageWiringOptions {
   warehousePath?: string | null;
   snapshotPath?: string | null;
   appVersion?: string;
+  lanesPath?: string | null;
   budgetStatePath?: string | null;
   planLimitsPath?: string | null;
   onBudgetHold?: (phase: BudgetHoldPhase) => string[];
-  laneMap?: (() => Map<string, string>) | null;
   telemetry?: Pick<Telemetry, 'captureAiGenerations'> | null;
   fsPromises?: typeof nodeFsPromises;
   nowFn?: () => number;
@@ -179,12 +178,12 @@ function createUsageWiring({
   warehousePath = null,
   snapshotPath = null,
   appVersion = '',
+  lanesPath = null,
 
   budgetStatePath = null,
   planLimitsPath = null,
   onBudgetHold = () => [],
 
-  laneMap = null,
   telemetry = null,
   fsPromises = nodeFsPromises,
   nowFn = clock.nowMs,
@@ -201,19 +200,19 @@ function createUsageWiring({
   let lastPassOutcome: PassOutcome | null = null;
   let budgetPausedPeriods: BudgetPausedPeriods = { daily: null, monthly: null };
   let lastKey = usageCfgKey(config);
-  let scanner: UsageScannerApi | null = null;
+  let scanClient: UsageScanClient | null = null;
+  let sessionStatsByKey: ReadonlyMap<string, LiveSessionStats> = new Map();
+  let latestBudgetSpend: BudgetSpend | null = null;
   let pricing: PricingResult | null = null;
   let startPromise: Promise<void> | null = null;
   let startRequested = false;
   let stopped = false;
-  let passInFlight = false;
-  const telemetryCapturedPasses = new WeakSet<PassResult>();
+  let passSettled: Promise<void> | null = null;
   let intervalTimer: NodeJS.Timeout | null = null;
   let continueTimer: NodeJS.Timeout | null = null;
-  const restartQueue = createSerialQueue();
+  let scansClosing: Promise<unknown> = Promise.resolve();
   let lastSessionsSignature: string | null = null;
   let lastReportMessage: Record<string, unknown> | null = null;
-  let lastForcedPassMs = 0;
   let ioFailureStreak = 0;
   let ioFailureStreakId = 0;
 
@@ -265,16 +264,16 @@ function createUsageWiring({
   }
 
   function onIntervalTick(): void {
-    if (stopped || !scanner) return;
-    if (passInFlight) return;
-    void runPassAndPush({ force: false });
+    if (stopped || !scanClient || passSettled !== null) return;
+    runPassAndPush().catch(warnPassFailed);
   }
 
   function start(): Promise<void> {
     if (startPromise) return startPromise;
     if (stopped) return Promise.resolve();
     startRequested = true;
-    cfg = resolveUsageConfig(config.usage);
+    const startCfg = resolveUsageConfig(config.usage);
+    cfg = startCfg;
     lastKey = usageCfgKey(config);
     if (!usageShouldStart(config)) {
       laneLog.note('usage lane not started: disabled by config');
@@ -284,111 +283,100 @@ function createUsageWiring({
       await loadPlanLimits();
       if (budgetStatePath) await loadBudgetState();
       const loadedPricing = await loadPricingSafely();
+      if (stopped || cfg !== startCfg) {
+        await startPromise;
+        return;
+      }
       pricing = loadedPricing;
       repriceSessionMeters();
-      if (stopped) return;
-      scanner = createUsageScanner({
-        pricingTable: loadedPricing.table,
-        costMode: USAGE_COST_MODE,
-        blockHours: USAGE_SESSION_BLOCK_HOURS,
-        retainDays: cfg.retainDays,
-        extraProjectsDirs: cfg.extraProjectsDirs,
-        vendors: USAGE_VENDORS,
-        warehousePath,
-        snapshotPath,
-        appVersion,
-        warehouseRetainDays: USAGE_WAREHOUSE_RETAIN_DAYS,
-        budget: cfg.budget,
-        laneMap,
-        logger,
+      const client = createUsageScanClient({
+        settings: {
+          priceByModel: loadedPricing.table,
+          retainDays: startCfg.retainDays,
+          extraProjectsDirs: startCfg.extraProjectsDirs,
+          vendors: USAGE_VENDORS,
+          warehousePath,
+          warehouseRetainDays: USAGE_WAREHOUSE_RETAIN_DAYS,
+          snapshotPath,
+          appVersion,
+          budget: startCfg.budget,
+          lanesPath,
+        },
+        laneLog,
       });
-      await runPassAndPush({ force: false });
+      scanClient = client;
+      await runPassAndPush();
+      if (scanClient !== client) {
+        await startPromise;
+        return;
+      }
       armInterval();
     })().catch((error: unknown) => laneLog.warn('start failed', { error: errorMessage(error) }));
     return startPromise;
   }
 
-  let passSettled: Promise<void> | null = null;
+  function warnPassFailed(error: unknown): void {
+    laneLog.warn('pass follow-up failed', { error: errorMessage(error) });
+  }
 
-  function runPassAndPush(request: { force: boolean; scopeDirs?: string[] | null }) {
-    const pass = runPassAndPushOnce(request);
-    const settled = pass.then(() => {}, () => {}).finally(() => {
+  function runPassAndPush(scopeDirs: string[] | null = null): Promise<void> {
+    const pass = runPassAndPushOnce(scopeDirs);
+    const settled = pass.catch(() => {}).then(() => {
       if (passSettled === settled) passSettled = null;
     });
     passSettled = settled;
     return pass;
   }
 
-  async function runPassAndPushOnce({ force, scopeDirs = null }: { force: boolean; scopeDirs?: string[] | null }) {
-    if (stopped || !scanner) return null;
-    passInFlight = true;
-    let result: PassResult | null = null;
-    try {
-      result = await scanner.runPass({ force, scopeDirs });
-    } catch (error) {
-      laneLog.warn('scan pass failed', { error: errorMessage(error) });
-    } finally {
-      passInFlight = false;
-    }
-    if (stopped) return result;
+  async function runPassAndPushOnce(scopeDirs: string[] | null): Promise<void> {
+    const client = scanClient;
+    if (stopped || !client) return;
+    const pass = await client.runPass({ scopeDirs }).catch((error: unknown) => {
+      if (scanClient === client) laneLog.warn('scan pass failed', { error: errorMessage(error) });
+      return null;
+    });
+    if (!pass || stopped || scanClient !== client) return;
 
-    if (result) {
-      ingestCodexRateLimits(scanner.latestCodexRateLimits());
-      ingestCodexAccountRateLimits(scanner.drainCodexRateLimits());
-      laneLog.debugNote(
-        () => 'pass complete',
-        () => ({
-          files: result.files,
-          entries: result.entries,
-          newEntries: result.newEntries,
-          durationMs: result.durationMs,
-          outcome: result.outcome,
-        }),
-      );
-    }
+    ingestCodexRateLimits(pass.codexRateLimits);
+    ingestCodexAccountRateLimits(pass.codexAccountRateLimits);
+    noteIoFailures(pass);
+    lastPassOutcome = pass.outcome;
+    latestBudgetSpend = pass.budgetSpend;
+    telemetry?.captureAiGenerations(pass.generationRollup)
+      .catch((error: unknown) => laneLog.warn('ai generation telemetry failed', { error: errorMessage(error) }));
+    refreshSessions();
+    if (shouldEvaluateBudgetsAfter(pass.outcome)) await evaluateBudgets();
+    scheduleContinuation(pass.outcome);
+  }
 
-    if (result?.outcome === 'io-failed') {
+  function noteIoFailures({ outcome, ioFailures, files }: UsageScanPass): void {
+    if (outcome === 'io-failed') {
       ioFailureStreak += 1;
-      laneLog.warnOnce(
-        `scan-io:${ioFailureStreakId}`,
-        'scan pass lost files to io errors',
-        { ioFailures: result.ioFailures, files: result.files },
-      );
+      laneLog.warnOnce(`scan-io:${ioFailureStreakId}`, 'scan pass lost files to io errors', { ioFailures, files });
+      return;
     }
-    if (result) lastPassOutcome = result.outcome;
-    if (result?.outcome === 'complete') {
-      if (ioFailureStreak > 0) ioFailureStreakId += 1;
-      ioFailureStreak = 0;
-    }
+    if (outcome !== 'complete') return;
+    if (ioFailureStreak > 0) ioFailureStreakId += 1;
+    ioFailureStreak = 0;
+  }
 
-    if (result && telemetry && !telemetryCapturedPasses.has(result)) {
-      telemetryCapturedPasses.add(result);
-      telemetry.captureAiGenerations(result.generationRollup)
-        .catch((error: unknown) => laneLog.warn('ai generation telemetry failed', { error: errorMessage(error) }));
-    }
-
-    const lostTheStore = result?.outcome === 'io-failed' && result.storeReset;
-    if (result && !lostTheStore) pushSessions();
-
-    const evaluateNow = result?.outcome === 'complete'
-      || (result?.outcome === 'io-failed' && shouldEvaluateDespiteIoFailures({ ioFailureStreak, limit: IO_FAILURE_EVALUATION_LIMIT }));
-    if (evaluateNow) await evaluateBudgets();
-    if (result) scheduleContinuation(result.outcome);
-    return result;
+  function shouldEvaluateBudgetsAfter(outcome: PassOutcome): boolean {
+    if (outcome === 'io-failed') return shouldEvaluateDespiteIoFailures({ ioFailureStreak, limit: IO_FAILURE_EVALUATION_LIMIT });
+    return outcome === 'complete';
   }
 
   function scheduleContinuation(outcome: PassOutcome): void {
     const delayMs = continuationDelayMs({ outcome, ioFailureStreak, partialMs: PARTIAL_CONTINUE_MS });
     if (delayMs === null) return;
-    if (stopped || !scanner || continueTimer) return;
+    if (stopped || !scanClient || continueTimer) return;
     continueTimer = setTimeoutFn(() => {
       continueTimer = null;
-      if (stopped || !scanner) return;
-      if (passInFlight) {
+      if (stopped || !scanClient) return;
+      if (passSettled !== null) {
         scheduleContinuation(outcome);
         return;
       }
-      void runPassAndPush({ force: false });
+      runPassAndPush().catch(warnPassFailed);
     }, delayMs);
     unrefTimer(continueTimer);
   }
@@ -414,19 +402,19 @@ function createUsageWiring({
     mode: 'trailing',
     delayMs: NUDGE_DEBOUNCE_MS,
     run: () => {
-      if (stopped || !scanner) return;
-      if (passInFlight) {
+      if (stopped || !scanClient) return;
+      if (passSettled !== null) {
         nudge.schedule();
         return;
       }
-      void runPassAndPush({ force: false, scopeDirs: takeNudgedTranscriptDirs() });
+      runPassAndPush(takeNudgedTranscriptDirs()).catch(warnPassFailed);
     },
     setTimeoutFn,
     clearTimeoutFn,
   });
 
   function nudgeSession(transcriptPath: string | null = null): void {
-    if (stopped || !scanner) return;
+    if (stopped || !scanClient) return;
     noteNudgedTranscript(transcriptPath);
     nudge.schedule();
   }
@@ -436,57 +424,25 @@ function createUsageWiring({
     return agentId;
   }
 
-  function sessionUsageRows(): SessionsMessage['sessions'] | null {
-    if (!scanner) return null;
-    const liveTargets: { vendor: string; sessionId: string }[] = [];
-    for (const [, sess] of sessions) {
-      if (sess.ephemeral || !sess.resumeSessionId) continue;
-      liveTargets.push({ vendor: vendorForAgentId(sess.agentId), sessionId: sess.resumeSessionId });
-    }
-    const liveStats = typeof scanner.liveSessionStats === 'function'
-      ? scanner.liveSessionStats(liveTargets)
-      : null;
-    const fallbackTotals = liveStats ? null : scanner.sessionTotals();
-    const rows: SessionsMessage['sessions'] = [];
-    for (const [id, sess] of sessions) {
-      if (sess.ephemeral) continue;
-      const resumeId = sess.resumeSessionId;
-      if (!resumeId) continue;
-      const vendor = vendorForAgentId(sess.agentId);
-      const stats = liveStats?.get(`${vendor}:${resumeId}`);
-      const fallback = fallbackTotals?.get(resumeId);
-      const officialCostUSD = selectOfficialSessionCost(USAGE_COST_MODE, officialCostByClaudeId.get(resumeId));
-      if (!stats && !fallback && officialCostUSD === null) continue;
-      const tokens = stats?.tokens ?? fallback?.tokens ?? 0;
-      const costUSD = stats?.costUSD ?? fallback?.costUSD ?? 0;
-      const lastTs = stats?.lastTs ?? fallback?.lastTs ?? null;
-      const totalInput = (stats?.input ?? 0) + (stats?.cacheRead ?? 0);
-      const cacheHitPct = stats && totalInput > 0 ? Math.round(((stats.cacheRead ?? 0) / totalInput) * 100) : null;
-      rows.push({
-        id,
-        name: sess.name,
-        vendor: stats?.vendor ?? vendor,
-        model: stats?.model ?? null,
-        tokens,
-        costUSD,
-        lastHourCostUSD: stats?.lastHourCostUSD ?? 0,
-        cacheHitPct,
-        lastTs,
-        officialCostUSD,
-      });
-    }
-    return rows;
+  function sessionsWithUsage(): { id: string; name: string | undefined; vendor: string; sessionId: string }[] {
+    return [...sessions].flatMap(([id, { name, ephemeral, resumeSessionId, agentId }]) => (
+      ephemeral || !resumeSessionId ? [] : [{ id, name, vendor: vendorForAgentId(agentId), sessionId: resumeSessionId }]
+    ));
+  }
+
+  function sessionUsageRows(): SessionsMessage['sessions'] {
+    return sessionsWithUsage().flatMap(({ id, name, vendor, sessionId }) => {
+      const stats = sessionStatsByKey.get(`${vendor}:${sessionId}`);
+      const officialCostUSD = selectOfficialSessionCost(USAGE_COST_MODE, officialCostByClaudeId.get(sessionId));
+      if (!stats && officialCostUSD === null) return [];
+      const { model, tokens, costUSD, lastHourCostUSD, lastTs, ...inputTokens } = stats ?? STATS_OF_UNREAD_SESSION;
+      return [{ id, name, vendor, model, tokens, costUSD, lastHourCostUSD, cacheHitPct: cacheHitPctOf(inputTokens), lastTs, officialCostUSD }];
+    });
   }
 
   function getSessionsMessage(): SessionsMessage | null {
-    const rows = sessionUsageRows();
-    if (!rows) return null;
-    return { type: 'usage-sessions', ts: nowFn(), pricingSource: pricing?.source || null, sessions: rows };
-  }
-
-  function sessionUsageLookup(): (sessionId: string) => { tokens: number; costUSD: number } | null {
-    const usageById = new Map((sessionUsageRows() ?? []).map((row) => [row.id, { tokens: row.tokens, costUSD: row.officialCostUSD ?? row.costUSD }]));
-    return (sessionId) => usageById.get(sessionId) ?? null;
+    if (!scanClient) return null;
+    return { type: 'usage-sessions', ts: nowFn(), pricingSource: pricing?.source || null, sessions: sessionUsageRows() };
   }
 
   function pushSessions(): void {
@@ -499,8 +455,17 @@ function createUsageWiring({
   }
 
   function refreshSessions(): void {
-    if (stopped || !scanner) return;
-    pushSessions();
+    const client = scanClient;
+    if (stopped || !client) return;
+    client.sessionStats(sessionsWithUsage().map(({ vendor, sessionId }) => ({ vendor, sessionId })))
+      .then((statsByKey) => {
+        if (scanClient !== client) return;
+        sessionStatsByKey = statsByKey;
+        pushSessions();
+      })
+      .catch((error: unknown) => {
+        if (scanClient === client) laneLog.warn('session usage failed', { error: errorMessage(error) });
+      });
   }
 
   function rememberOfficialCost(snapshot: StatuslineSnapshot): void {
@@ -643,14 +608,14 @@ function createUsageWiring({
   }
 
   async function evaluateBudgetsOnce(): Promise<void> {
-    if (stopped || !scanner || !budgetStatePath) return;
+    if (stopped || !scanClient || !budgetStatePath) return;
 
     if (cfg.budget.dailyUsd === null && cfg.budget.monthlyUsd === null) {
       releaseHold();
       return;
     }
     await loadBudgetState();
-    holdAtLimit(scanner.budgetSpend(), lastPassOutcome === 'complete');
+    if (latestBudgetSpend) holdAtLimit(latestBudgetSpend, lastPassOutcome === 'complete');
     await saveBudgetState();
   }
 
@@ -664,7 +629,7 @@ function createUsageWiring({
     if (wasHeld) onBudgetHold('end');
   }
 
-  function holdAtLimit(spend: { todayUsd: unknown; monthUsd: unknown; todayKey: string; monthKey: string }, isSpendComplete: boolean): void {
+  function holdAtLimit(spend: BudgetSpend, isSpendComplete: boolean): void {
     const rowsAtLimit = budgetScopesAtLimit({ budget: cfg.budget, todayUsd: spend.todayUsd, monthUsd: spend.monthUsd });
     if (rowsAtLimit.length === 0) {
       if (isSpendComplete) releaseHold();
@@ -691,9 +656,9 @@ function createUsageWiring({
 
   async function flushNudgedSpend(): Promise<void> {
     while (passSettled !== null) await passSettled;
-    if (!nudge.isArmed || stopped || !scanner) return;
+    if (!nudge.isArmed || stopped || !scanClient) return;
     nudge.cancel();
-    await runPassAndPush({ force: false, scopeDirs: takeNudgedTranscriptDirs() });
+    await runPassAndPush(takeNudgedTranscriptDirs());
   }
 
   async function readBudgetHoldReason(): Promise<string | null> {
@@ -724,46 +689,42 @@ function createUsageWiring({
     return { type: 'usage-report', requestId: requestId || null, ts: nowFn(), error };
   }
 
-  async function requestReport(
-    { days, force = false, requestId = null }: { days?: number; force?: boolean; requestId?: string | null } = {},
-  ): Promise<Record<string, unknown>> {
+  async function startedScan(): Promise<UsageScanClient | null> {
     await start();
-    if (!scanner || !pricing) return unavailableReport(requestId, 'Usage tracking is disabled');
+    if (!scanClient) await startPromise;
+    return scanClient;
+  }
 
-    const allowForce = force && nowFn() - lastForcedPassMs >= FORCE_PASS_MIN_INTERVAL_MS;
-    if (allowForce) lastForcedPassMs = nowFn();
-    if (force) await runPassAndPush({ force: allowForce });
-    let report: ReturnType<ReturnType<typeof createUsageScanner>['buildReport']>;
+  async function reportOfCurrentScan(): Promise<UsageScanReport | null> {
+    const client = await startedScan();
+    if (!client) return null;
     try {
-      report = scanner.buildReport({ days });
+      return await client.report();
     } catch (error) {
-      laneLog.warn('report build failed', { error: errorMessage(error) });
+      if (stopped || scanClient === client) throw error;
+      const replacingClient = await startedScan();
+      return replacingClient ? replacingClient.report() : null;
+    }
+  }
+
+  async function requestReport(
+    { force = false, requestId = null }: { force?: boolean; requestId?: string | null } = {},
+  ): Promise<Record<string, unknown>> {
+    if (force) {
+      await start();
+      await runPassAndPush();
+    }
+    try {
+      const scanReport = await reportOfCurrentScan();
+      if (!scanReport || !pricing) return unavailableReport(requestId, 'Usage tracking is disabled');
+      const { source, fetchedAt } = pricing;
+      const { missingModels, resolutionError, ...report } = scanReport;
+      lastReportMessage = { type: 'usage-report', requestId: null, ...report, pricing: { source, fetchedAt, missing: missingModels }, warning: resolutionError, error: null };
+      return { ...lastReportMessage, requestId: requestId || null };
+    } catch (error) {
+      if (!stopped) laneLog.warn('report build failed', { error: errorMessage(error) });
       return unavailableReport(requestId, `Usage report failed: ${errorMessage(error)}`);
     }
-    const scanStats = scanner.stats();
-    const cached = {
-      type: 'usage-report',
-      requestId: null,
-      ts: report.ts,
-      tz: report.tz,
-      ranges: report.ranges,
-      coverage: report.coverage,
-      budget: report.budget,
-      pricing: { source: pricing.source, fetchedAt: pricing.fetchedAt, missing: report.pricing.missing },
-      scan: {
-        dirs: report.scan.dirs,
-        files: report.scan.files,
-        entries: report.scan.entries,
-        lastScanAtMs: report.scan.lastScanAtMs,
-        partial: report.scan.partial,
-        outcome: report.scan.outcome,
-        ioFailures: report.scan.ioFailures,
-      },
-      warning: scanStats.resolutionError || null,
-      error: null,
-    };
-    lastReportMessage = cached;
-    return { ...cached, requestId: requestId || null };
   }
 
   function clearTimers(): void {
@@ -778,14 +739,14 @@ function createUsageWiring({
     }
   }
 
-  async function teardown(): Promise<void> {
+  function dropScan(): void {
     clearTimers();
-    if (startPromise) await startPromise.catch(() => {});
-
-    clearTimers();
+    scansClosing = Promise.allSettled([scansClosing, scanClient?.close()]);
+    scanClient = null;
     startPromise = null;
-    scanner = null;
     pricing = null;
+    sessionStatsByKey = new Map();
+    latestBudgetSpend = null;
     lastSessionsSignature = null;
     lastReportMessage = null;
   }
@@ -793,21 +754,17 @@ function createUsageWiring({
   function restartIfConfigChanged(): void {
     if (usageCfgKey(config) === lastKey) return;
     lastKey = usageCfgKey(config);
-    void restartQueue.run(async () => {
-      if (stopped) return;
-      await teardown();
-      if (!startRequested) return;
-      await start();
-    }).catch((error: unknown) => laneLog.warn('restart failed', { error: errorMessage(error) }));
+    if (stopped || !startRequested) return;
+    dropScan();
+    start().catch((error: unknown) => laneLog.warn('restart failed', { error: errorMessage(error) }));
   }
 
   async function stop(): Promise<void> {
     stopped = true;
-    clearTimers();
-    if (startPromise) await startPromise.catch(() => {});
-    await restartQueue.idle();
+    const lastStart = startPromise;
+    dropScan();
+    await Promise.allSettled([lastStart, scansClosing]);
     await planLimitReadings.idle();
-    scanner = null;
   }
 
   return {
@@ -817,7 +774,6 @@ function createUsageWiring({
     refreshSessions,
     restartIfConfigChanged,
     getSessionsMessage,
-    sessionUsageLookup,
     getCachedReport: () => lastReportMessage,
     requestReport,
     ingestStatusline,

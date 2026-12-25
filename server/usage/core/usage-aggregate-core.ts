@@ -277,21 +277,22 @@ function addEntryToRange(
   }
 }
 
+function cacheHitPctOf({ input, cacheRead }: { input: number; cacheRead: number }): number | null {
+  const totalInput = input + cacheRead;
+  return totalInput > 0 ? Math.round((cacheRead / totalInput) * 100) : null;
+}
+
 function serializeBreakdowns(buckets: Map<string, BreakdownAccumulator>): UsageBreakdownRow[] {
   return Array.from(buckets.values())
-    .map((bucket) => {
-      const totalInput = bucket.input + bucket.cacheRead;
-      const cacheHitPct = totalInput > 0 ? Math.round((bucket.cacheRead / totalInput) * 100) : null;
-      return {
-        key: bucket.key,
-        label: bucket.label,
-        costUSD: bucket.costUSD,
-        input: bucket.input,
-        output: bucket.output,
-        cacheHitPct,
-        sessions: bucket.sessions.size,
-      };
-    })
+    .map((bucket) => ({
+      key: bucket.key,
+      label: bucket.label,
+      costUSD: bucket.costUSD,
+      input: bucket.input,
+      output: bucket.output,
+      cacheHitPct: cacheHitPctOf(bucket),
+      sessions: bucket.sessions.size,
+    }))
     .sort((left, right) => right.costUSD - left.costUSD || (right.input + right.output) - (left.input + left.output) || left.label.localeCompare(right.label));
 }
 
@@ -423,4 +424,4 @@ function buildRangeRollups(
   };
 }
 
-export { buildRangeRollups, buildUsageReport, pruneEntries, vendorOf };
+export { buildRangeRollups, buildUsageReport, cacheHitPctOf, pruneEntries, vendorOf };

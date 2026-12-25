@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import type { Server } from 'node:http';
 
 import { createBackend } from '../server/backend/backend.ts';
@@ -346,4 +347,19 @@ test('a Codex account keeps every limit it reported when only one reports after 
   assert.deepEqual(await startCodexUsage(startedAtMs - 1000), { codex: 20, spark: 95 });
   reportLimit('codex', 21, startedAtMs + 30_000);
   assert.deepEqual(await startCodexUsage(startedAtMs + 20_000), { codex: 21, spark: 95 });
+});
+
+test('usage reports asked just before and just after a settings change carry numbers, not an error', async (t) => {
+  t.after(isolateTranscriptHomes(path.join(ctx().tmpDir, 'usage-settings')));
+  const config = { usage: { budget: { dailyUsd: 10 } } };
+  const usage = createUsageWiring({ config });
+  await usage.start();
+  const askedBefore = usage.requestReport();
+  await setImmediate();
+  config.usage.budget.dailyUsd = 20;
+  usage.restartIfConfigChanged();
+  const reports = await Promise.all([askedBefore, usage.requestReport()]);
+  await usage.stop();
+  assert.deepEqual(reports.map((report) => report.error), [null, null]);
+  assert.partialDeepStrictEqual(reports[1], { budget: { dailyUsd: 20 } });
 });

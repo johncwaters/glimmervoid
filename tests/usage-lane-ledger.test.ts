@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createLaneLedger } from '../server/usage/usage-lane-ledger.ts';
+import { createLaneLedger, createLaneMapReader } from '../server/usage/usage-lane-ledger.ts';
 import { GLIMMERVOID_STATE_NAMES, PAIRINGS_FILENAME } from '../server/core/glimmervoid-state-core.ts';
 import { PairingsFile } from '../shared/contracts/pairings.ts';
 import { OwnedPathsLedger } from '../shared/contracts/owned-paths.ts';
@@ -12,7 +12,7 @@ import { VersionOneEntriesDocument } from '../shared/contracts/versioned-entries
 
 const RECORDED_AT_MS = Date.UTC(2026, 11, 1);
 
-test('a usage lane ledger a newer version wrote keeps what this version cannot read, and one of another version is set aside', async () => {
+test('a usage lane ledger a newer version wrote keeps what this version cannot read, one that stops being readable leaves the lanes read before, and one of another version is set aside', async () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-usage-lanes-'));
   try {
     const newerLedgerPath = path.join(folder, 'newer.json');
@@ -25,12 +25,14 @@ test('a usage lane ledger a newer version wrote keeps what this version cannot r
     assert.deepEqual(written.laneColors, { review: 'blue' });
     assert.deepEqual(written.entries.filter((entry: { sessionId: string }) => entry.sessionId === 'later'), [entryWithUnknownKey]);
     assert.deepEqual(written.entries.map((entry: { sessionId: string }) => entry.sessionId).sort(), ['fresh', 'kept', 'later']);
-    assert.deepEqual([...newerLedger.laneMap().values()].sort(), ['build', 'plan', 'review']);
+    const readLaneByKey = createLaneMapReader({ ledgerPath: newerLedgerPath, laneLog: { warn: () => {} } });
+    assert.deepEqual([...(await readLaneByKey()).values()].sort(), ['build', 'plan', 'review']);
     const reloadedLedger = createLaneLedger({ ledgerPath: newerLedgerPath, nowFn: () => RECORDED_AT_MS });
     reloadedLedger.record('later', 'review');
     await reloadedLedger.whenIdle();
-    assert.deepEqual([...reloadedLedger.laneMap().values()].sort(), ['build', 'plan', 'review']);
     assert.equal(JSON.parse(fs.readFileSync(newerLedgerPath, 'utf8')).entries.length, 3);
+    fs.writeFileSync(newerLedgerPath, 'not json');
+    assert.deepEqual([...(await readLaneByKey()).values()].sort(), ['build', 'plan', 'review']);
 
     const otherVersionPath = path.join(folder, 'other-version.json');
     const otherVersionContent = JSON.stringify({ version: 2, entries: [], lanes: { kept: 'build' } });

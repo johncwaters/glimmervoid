@@ -1,4 +1,4 @@
-import { parseJsonLine, vendorUsageEntry } from './usage-entry-core.ts';
+import { parseJsonLine, summableNumberOr, vendorUsageEntry } from './usage-entry-core.ts';
 import type { DedupIdentityEntry, UsageEntry } from './usage-entry-core.ts';
 import { isRecord, numberOr, rawTextOr } from '../../../shared/coerce.ts';
 import { rateLimitWindow } from './usage-statusline-core.ts';
@@ -64,15 +64,15 @@ function parseCodexUsageLine(
   if (!tokenUsage) return null;
   state.totalTokenUsage = totalUsage;
 
-  const inputTokens = numberOr(tokenUsage.input_tokens, 0);
-  const cacheRead = numberOr(tokenUsage.cached_input_tokens, 0);
+  const inputTokens = summableNumberOr(tokenUsage.input_tokens, 0);
+  const cacheRead = summableNumberOr(tokenUsage.cached_input_tokens, 0);
   return vendorUsageEntry({
     timestampMs,
     sessionId: rawTextOr(sessionId, null),
     model: state.model,
     input: Math.max(0, inputTokens - cacheRead),
-    output: numberOr(tokenUsage.output_tokens, 0),
-    cacheCreate: numberOr(tokenUsage.cache_write_input_tokens, 0),
+    output: summableNumberOr(tokenUsage.output_tokens, 0),
+    cacheCreate: summableNumberOr(tokenUsage.cache_write_input_tokens, 0),
     cacheRead,
     costUSD: null,
     vendor: 'codex',

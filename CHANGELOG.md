@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Settings fits on one screen.** Its list drops from 27 entries to 13 pages under Dashboard, Agents, Connections and Machine. Small topics are now headings on the page they belong to: Telegram and Slack on Notifications, Dictation on Voice and camera, My pull requests on GitHub, and Updates, Privacy and About on System, the page that was Server. Worktrees, Session review and Plan approval are rows on Sessions, background job accounts are on Accounts, and Sane YOLO is now called Permissions and also holds the extra fetch domains. No setting changed its value or its key in `config.json`, and links to a setting that moved open its new place.
 - **Settings explains itself in fewer words.** Long descriptions are cut to what you need to choose, and the camera list and debug view show only while camera gestures are on.
 - **Agents wait less on Glimmervoid.** The small programs that report hooks and status line refreshes to Glimmervoid, and the one that checks Codex and Antigravity commands for Sane YOLO, no longer load code they never use, so each finishes tens of milliseconds sooner. Pack hooks take as long as before.
+- **Reading usage no longer freezes the dashboard.** Glimmervoid reads agent transcripts for the Usage tab, session costs and budgets on a thread of its own, so terminals and pages keep responding while it works. Refresh on the Usage tab now adds what is new to the numbers you see. It used to throw them away and read everything again.
 
 ### Removed
 

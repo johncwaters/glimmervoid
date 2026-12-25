@@ -5,6 +5,7 @@ import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 
 import { boardStoreWorkerPath } from '../runtime-paths.ts';
+import { createWorkerRequests } from '../worker-requests.ts';
 import { BOARD_STORE_FILENAME, ELEMENT_PAGE_SIZE, StoreReply, boardDeltaOf, headRowsOf, recordOfRows } from './board-store-core.ts';
 import type { ElementWriter, StagedElements } from './board-store-core.ts';
 import type { Rect, StoreRequestBody } from './board-store-core.ts';
@@ -15,11 +16,6 @@ import type { ElementTable, StoredElementRow } from '../../shared/contracts/whit
 import { indexBoardInSlices } from '../../shared/whiteboard-board-index.ts';
 
 type StoreAnswer = Extract<StoreReply, { ok: true }>;
-
-interface PendingRequest {
-  resolve: (answer: StoreAnswer) => void;
-  reject: (error: Error) => void;
-}
 
 interface BoardStore {
   loadHeads(): Promise<{ records: BoardRecord[]; unreadableBoardIds: string[] }>;
@@ -38,60 +34,11 @@ interface BoardStore {
 
 function createBoardStore(boardsRoot: string): BoardStore {
   const databasePath = path.join(boardsRoot, BOARD_STORE_FILENAME);
-  const pendingByRequestId = new Map<number, PendingRequest>();
-  let nextRequestId = 1;
-  let worker: Worker | null = null;
-  const answersInFlight = new Set<Promise<StoreAnswer>>();
-
-  function failAll(failedWorker: Worker, error: Error): void {
-    if (worker !== failedWorker) return;
-    worker = null;
-    for (const pending of pendingByRequestId.values()) pending.reject(error);
-    pendingByRequestId.clear();
-  }
-
-  function startWorker(): Worker {
-    const started = new Worker(boardStoreWorkerPath, { workerData: databasePath });
-    started.on('error', (error: unknown) => failAll(started, error instanceof Error ? error : new Error(String(error))));
-    started.on('exit', (exitCode) => failAll(started, new Error(`the board store stopped with exit code ${exitCode}`)));
-    started.on('message', (message: unknown) => {
-      const reply = StoreReply.safeParse(message);
-      if (!reply.success) return;
-      const pending = pendingByRequestId.get(reply.data.requestId);
-      if (!pending) return;
-      pendingByRequestId.delete(reply.data.requestId);
-      if (pendingByRequestId.size === 0) started.unref();
-      if (reply.data.ok) {
-        pending.resolve(reply.data);
-        return;
-      }
-      pending.reject(new Error(reply.data.error));
-    });
-    return started;
-  }
-
-  function request(body: StoreRequestBody): Promise<StoreAnswer> {
-    const running = worker ?? startWorker();
-    worker = running;
-    const requestId = nextRequestId;
-    nextRequestId += 1;
-    const answer = new Promise<StoreAnswer>((resolve, reject) => {
-      pendingByRequestId.set(requestId, { resolve, reject });
-      running.ref();
-      running.postMessage({ ...body, requestId });
-    });
-    answersInFlight.add(answer);
-    const forgetAnswer = () => { answersInFlight.delete(answer); };
-    answer.then(forgetAnswer, forgetAnswer);
-    return answer;
-  }
-
-  async function close(): Promise<void> {
-    while (answersInFlight.size > 0) await Promise.allSettled([...answersInFlight]);
-    const closing = worker;
-    worker = null;
-    if (closing) await closing.terminate();
-  }
+  const { request, stopWhenIdle } = createWorkerRequests<StoreRequestBody, StoreAnswer>({
+    workerLabel: 'the board store',
+    startWorker: () => new Worker(boardStoreWorkerPath, { workerData: databasePath }),
+    parseReply: (message) => StoreReply.safeParse(message).data ?? null,
+  });
 
   async function loadHeads(): Promise<{ records: BoardRecord[]; unreadableBoardIds: string[] }> {
     const answer = await request({ kind: 'load-heads' });
@@ -155,7 +102,7 @@ function createBoardStore(boardsRoot: string): BoardStore {
     setRects: async (boardId, rectsByElementId) => { await request({ kind: 'set-rects', boardId, rectsByElementId }); },
     queryRegion: async (boardId, region, limit) => (await request({ kind: 'query-region', boardId, region, limit })).elementIds ?? [],
     searchText: async (boardId, query, limit) => (await request({ kind: 'search-text', boardId, query, limit })).elementIds ?? [],
-    close,
+    close: stopWhenIdle,
   };
 }
 

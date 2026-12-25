@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseJsonLine, vendorUsageEntry } from './usage-entry-core.ts';
+import { parseJsonLine, summableNumberOr, vendorUsageEntry } from './usage-entry-core.ts';
 import type { DedupIdentityEntry, UsageEntry } from './usage-entry-core.ts';
 import { numberOr, rawTextOr } from '../../../shared/coerce.ts';
 
@@ -81,9 +81,9 @@ function parseAntigravityUsageLine(
   if (!model || !createdAt) return null;
   const timestampMs = Date.parse(createdAt);
   if (!Number.isFinite(timestampMs)) return null;
-  const input = numberOr(parsed.input_tokens, 0);
-  const cacheRead = numberOr(parsed.cache_read_tokens, 0);
-  const output = numberOr(parsed.output_tokens, 0);
+  const input = summableNumberOr(parsed.input_tokens, 0);
+  const cacheRead = summableNumberOr(parsed.cache_read_tokens, 0);
+  const output = summableNumberOr(parsed.output_tokens, 0);
   const sessionId = antigravitySessionIdFromPath(filePath);
   const stepIndex = numberOr(parsed.step_index, null);
   const messageId = stepIndex === null ? null : String(stepIndex);

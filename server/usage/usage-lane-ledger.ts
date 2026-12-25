@@ -3,11 +3,12 @@ import nodeFsPromises from 'node:fs/promises';
 import { laneMapFromLedger, normalizeLedgerEntry, pruneLedger } from './core/usage-lane-core.ts';
 import type { LaneLedgerEntry } from './core/usage-lane-core.ts';
 import type { RecordLane } from '../lanes/ephemeral-session.ts';
-import { createJsonStateStore } from '../json-file.ts';
+import { createJsonStateStore, jsonStateLoadError, loadJsonStateFile, loadedJsonValue } from '../json-file.ts';
 import { splitEntriesByReadability } from '../core/unread-entries-core.ts';
 import { VersionOneEntriesDocument } from '../../shared/contracts/versioned-entries.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { createLaneLog } from '../lanes/lane-log.ts';
+import type { LaneLog } from '../lanes/lane-log.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { createSerialQueue } from '../spawn-gate.ts';
 import { clock } from '../../shared/clock.ts';
@@ -25,8 +26,6 @@ interface LaneLedgerOptions {
 interface LaneLedger {
   load(): Promise<void>;
   record: RecordLane;
-  laneMap(): Map<string, string>;
-  snapshot(): LaneLedgerEntry[];
   whenIdle(): Promise<void>;
 }
 
@@ -38,6 +37,25 @@ interface LoadedLedgerEntry {
 function readLedgerEntry(rawEntry: unknown): LoadedLedgerEntry | null {
   const entry = isRecord(rawEntry) ? normalizeLedgerEntry(rawEntry) : null;
   return entry === null ? null : { entry, rawEntry };
+}
+
+function parseLedger(raw: unknown): VersionOneEntriesDocument | null {
+  return VersionOneEntriesDocument.safeParse(raw).data ?? null;
+}
+
+function createLaneMapReader({ ledgerPath, laneLog }: { ledgerPath: string | null; laneLog: Pick<LaneLog, 'warn'> }): () => Promise<ReadonlyMap<string, string>> {
+  let laneByKey: ReadonlyMap<string, string> = new Map();
+  return async () => {
+    if (ledgerPath === null) return laneByKey;
+    const outcome = await loadJsonStateFile({ filePath: ledgerPath, parse: parseLedger, quarantine: false });
+    if (outcome.status !== 'loaded' && outcome.status !== 'missing') {
+      laneLog.warn('ledger unreadable, keeping the lanes read before', { path: ledgerPath, error: errorMessage(jsonStateLoadError(outcome)) });
+      return laneByKey;
+    }
+    const { understood } = splitEntriesByReadability(loadedJsonValue(outcome)?.entries ?? [], readLedgerEntry);
+    laneByKey = laneMapFromLedger(understood.map((loaded) => loaded.entry));
+    return laneByKey;
+  };
 }
 
 function ledgerEntryKey({ vendor, sessionId, lane, ts }: LaneLedgerEntry): string {
@@ -64,7 +82,7 @@ function createLaneLedger({
     fsPromises,
     nowMs: nowFn,
     warn: laneLog.warn,
-    parse: (raw) => VersionOneEntriesDocument.safeParse(raw).data ?? null,
+    parse: parseLedger,
     adopt: (ledger) => {
       loadedLedger = ledger;
       const { understood, unread } = splitEntriesByReadability(ledger?.entries ?? [], readLedgerEntry);
@@ -100,15 +118,7 @@ function createLaneLedger({
     return opsQueue.idle().then(() => store.idle());
   }
 
-  function laneMap(): Map<string, string> {
-    return laneMapFromLedger(entries);
-  }
-
-  function snapshot(): LaneLedgerEntry[] {
-    return entries.map((entry) => ({ ...entry }));
-  }
-
-  return { load, record, laneMap, snapshot, whenIdle };
+  return { load, record, whenIdle };
 }
 
-export { createLaneLedger };
+export { createLaneLedger, createLaneMapReader };

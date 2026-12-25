@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after } from 'node:test';
+import { isMainThread } from 'node:worker_threads';
 import { HOST_LOGIN_COMMAND_NAMES, isolateGithubLogin, pathWithoutAgentCommands, refuseReachableHostCommands } from '../../harness/support/host-isolation.ts';
 import { ENV_SECRET_BINDINGS } from '../../server/core/config-secrets-core.ts';
 import { GIT_CREDENTIAL_URL_ENV } from '../../shared/contracts/session.ts';
@@ -49,16 +50,6 @@ function resolveIsolatedTestHome(): string {
   return mintedHome;
 }
 
-for (const binding of ENV_SECRET_BINDINGS) delete process.env[binding.environmentVariable];
-delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
-
-process.env.GLIMMERVOID_HOME = resolveIsolatedTestHome();
-process.env.CLAUDE_CONFIG_DIR = path.join(process.env.GLIMMERVOID_HOME, 'claude-config');
-for (const transcriptLocationVariable of TRANSCRIPT_LOCATION_VARIABLES.filter((name) => name !== 'CLAUDE_CONFIG_DIR')) process.env[transcriptLocationVariable] = path.join(process.env.GLIMMERVOID_HOME, transcriptLocationVariable.toLowerCase());
-
-const isolatedTestTemp = mintFolderRemovedOnExit('glimmervoid-test-tmp-');
-for (const temporaryFolderVariable of ['TMPDIR', 'TEMP', 'TMP']) process.env[temporaryFolderVariable] = isolatedTestTemp;
-
 const INHERITED_GIT_REACH_VARIABLES = [
   'GIT_ASKPASS',
   'SSH_ASKPASS',
@@ -67,29 +58,45 @@ const INHERITED_GIT_REACH_VARIABLES = [
   GIT_CREDENTIAL_URL_ENV,
 ];
 const isInheritedGitConfigEntry = (name: string): boolean => name.startsWith('GIT_CONFIG_KEY_') || name.startsWith('GIT_CONFIG_VALUE_');
-for (const name of Object.keys(process.env).filter(isInheritedGitConfigEntry)) delete process.env[name];
-for (const name of INHERITED_GIT_REACH_VARIABLES) delete process.env[name];
-
-const isolatedGitConfig = path.join(process.env.GLIMMERVOID_HOME, 'gitconfig');
-if (!fs.existsSync(isolatedGitConfig)) fs.writeFileSync(isolatedGitConfig, '[user]\n\tname = Glimmervoid Test\n\temail = test@glimmervoid.invalid\n');
-process.env.GIT_CONFIG_GLOBAL = isolatedGitConfig;
-process.env.GIT_CONFIG_NOSYSTEM = '1';
-process.env.GIT_TERMINAL_PROMPT = '0';
-isolateGithubLogin(process.env, path.join(process.env.GLIMMERVOID_HOME, 'gh-config'));
-
-if (process.env.GLIMMERVOID_TEST_PATH_WITHOUT_AGENTS !== '1') {
-  const { BUILT_IN_AGENTS } = await import('../../session/adapters/index.ts');
-  const agentCommandNames = new Set([...BUILT_IN_AGENTS.filter(({ tier }) => tier !== 'shell').map(({ adapter }) => adapter.commandName), ...HOST_LOGIN_COMMAND_NAMES]);
-  process.env.PATH = pathWithoutAgentCommands(process.env.PATH ?? '', agentCommandNames, mintFolderRemovedOnExit);
-  refuseReachableHostCommands(process.env.PATH, agentCommandNames, 'isolate-home');
-  process.env.GLIMMERVOID_TEST_PATH_WITHOUT_AGENTS = '1';
-}
 
 function failFileLeftOpen(): void {
   process.stderr.write(`a test file left a handle open after its last test: ${process.argv[1]}\n${describeOpenHandles().join('\n')}\n`);
   process.exit(1);
 }
 
-after(() => {
-  setTimeout(failFileLeftOpen, GRACE_AFTER_LAST_TEST_MS).unref();
-});
+async function isolateThisProcess(): Promise<void> {
+  for (const binding of ENV_SECRET_BINDINGS) delete process.env[binding.environmentVariable];
+  delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+
+  process.env.GLIMMERVOID_HOME = resolveIsolatedTestHome();
+  process.env.CLAUDE_CONFIG_DIR = path.join(process.env.GLIMMERVOID_HOME, 'claude-config');
+  for (const transcriptLocationVariable of TRANSCRIPT_LOCATION_VARIABLES.filter((name) => name !== 'CLAUDE_CONFIG_DIR')) process.env[transcriptLocationVariable] = path.join(process.env.GLIMMERVOID_HOME, transcriptLocationVariable.toLowerCase());
+
+  const isolatedTestTemp = mintFolderRemovedOnExit('glimmervoid-test-tmp-');
+  for (const temporaryFolderVariable of ['TMPDIR', 'TEMP', 'TMP']) process.env[temporaryFolderVariable] = isolatedTestTemp;
+
+  for (const name of Object.keys(process.env).filter(isInheritedGitConfigEntry)) delete process.env[name];
+  for (const name of INHERITED_GIT_REACH_VARIABLES) delete process.env[name];
+
+  const isolatedGitConfig = path.join(process.env.GLIMMERVOID_HOME, 'gitconfig');
+  if (!fs.existsSync(isolatedGitConfig)) fs.writeFileSync(isolatedGitConfig, '[user]\n\tname = Glimmervoid Test\n\temail = test@glimmervoid.invalid\n');
+  process.env.GIT_CONFIG_GLOBAL = isolatedGitConfig;
+  process.env.GIT_CONFIG_NOSYSTEM = '1';
+  process.env.GIT_TERMINAL_PROMPT = '0';
+  isolateGithubLogin(process.env, path.join(process.env.GLIMMERVOID_HOME, 'gh-config'));
+
+  if (process.env.GLIMMERVOID_TEST_PATH_WITHOUT_AGENTS !== '1') {
+    const { BUILT_IN_AGENTS } = await import('../../session/adapters/index.ts');
+    const agentCommandNames = new Set([...BUILT_IN_AGENTS.filter(({ tier }) => tier !== 'shell').map(({ adapter }) => adapter.commandName), ...HOST_LOGIN_COMMAND_NAMES]);
+    process.env.PATH = pathWithoutAgentCommands(process.env.PATH ?? '', agentCommandNames, mintFolderRemovedOnExit);
+    refuseReachableHostCommands(process.env.PATH, agentCommandNames, 'isolate-home');
+    process.env.GLIMMERVOID_TEST_PATH_WITHOUT_AGENTS = '1';
+  }
+
+  after(() => {
+    setTimeout(failFileLeftOpen, GRACE_AFTER_LAST_TEST_MS).unref();
+  });
+}
+
+const hasIsolatedEnvironmentOfItsParent = !isMainThread && process.env.GLIMMERVOID_TEST_HOME !== undefined;
+if (!hasIsolatedEnvironmentOfItsParent) await isolateThisProcess();

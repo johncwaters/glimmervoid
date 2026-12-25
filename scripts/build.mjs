@@ -15,6 +15,7 @@ const REQUIRED_OUTPUTS = [
   'server/index.js',
   'server/watch-worker.js',
   'server/hang-watchdog-worker.js',
+  'server/usage/usage-scan-worker.js',
   'server/whiteboard/board-store-worker.js',
   'server/whiteboard/layout-worker.js',
   'server/whiteboard/workbook-worker.js',

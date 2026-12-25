@@ -150,10 +150,10 @@ interface SourceFile {
 interface SessionTotal {
   tokens: number;
   costUSD: number;
-  input?: number;
-  cacheRead?: number;
-  vendor?: string;
-  model?: string | null;
+  input: number;
+  cacheRead: number;
+  vendor: string;
+  model: string | null;
   lastTs: number | null;
 }
 
@@ -179,7 +179,7 @@ interface UsageScannerOptions {
   snapshotMinIntervalMs?: number;
   appVersion?: string;
   budget?: { dailyUsd?: unknown; monthlyUsd?: unknown } | null;
-  laneMap?: (() => Map<string, string>) | null;
+  laneMap?: (() => ReadonlyMap<string, string>) | null;
   logger?: Pick<Console, 'warn'>;
   chunkSize?: number;
   yieldNowFn?: () => Promise<void>;
@@ -609,8 +609,8 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     };
     bucket.tokens += totalTokensOf(entry);
     bucket.costUSD += cost;
-    bucket.input = (bucket.input ?? 0) + (Number.isFinite(entry.input) ? entry.input : 0);
-    bucket.cacheRead = (bucket.cacheRead ?? 0) + (Number.isFinite(entry.cacheRead) ? entry.cacheRead : 0);
+    bucket.input += (Number.isFinite(entry.input) ? entry.input : 0);
+    bucket.cacheRead += (Number.isFinite(entry.cacheRead) ? entry.cacheRead : 0);
     if (bucket.lastTs === null || entry.timestampMs >= bucket.lastTs) {
       bucket.lastTs = entry.timestampMs;
       if (entry.model) bucket.model = entry.model;
@@ -1163,24 +1163,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     };
   }
 
-  function sessionTotals(): Map<string, SessionTotal> {
-    const totalsByVendorKey = ensureSessionTotals();
-    const totals = new Map<string, SessionTotal>();
-    for (const [vendorKey, bucket] of totalsByVendorKey) {
-      const separatorIndex = vendorKey.indexOf(':');
-      const sessionId = separatorIndex >= 0 ? vendorKey.slice(separatorIndex + 1) : vendorKey;
-      const existing = totals.get(sessionId);
-      if (!existing) {
-        totals.set(sessionId, { tokens: bucket.tokens, costUSD: bucket.costUSD, lastTs: bucket.lastTs });
-        continue;
-      }
-      existing.tokens += bucket.tokens;
-      existing.costUSD += bucket.costUSD;
-      if (bucket.lastTs !== null && (existing.lastTs === null || bucket.lastTs > existing.lastTs)) existing.lastTs = bucket.lastTs;
-    }
-    return totals;
-  }
-
   function liveSessionStats(targets: Iterable<{ vendor: string; sessionId: string }>): Map<string, LiveSessionStats> {
     const totalsByVendorKey = ensureSessionTotals();
     const statsByVendorKey = new Map<string, LiveSessionStats>();
@@ -1202,14 +1184,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
       target.lastHourCostUSD += Number.isFinite(entry.costUSD) ? Number(entry.costUSD) : 0;
     }
     return statsByVendorKey;
-  }
-
-  function stats() {
-    return { dirs: dirs.slice(), files: lastFileCount, entries: entries.length, lastScanAtMs, lastOutcome, isHistoryCaughtUp, resolutionError };
-  }
-
-  function vendorCounts(): Record<string, number> {
-    return { ...vendorFileCounts };
   }
 
   async function runPassInternal({ force, scopeDirs = null }: { force: boolean; scopeDirs?: readonly string[] | null }): Promise<PassResult> {
@@ -1355,10 +1329,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
   const api = {
     runPass,
     buildReport,
-    sessionTotals,
     liveSessionStats,
-    stats,
-    vendorCounts,
     budgetSpend,
     latestCodexRateLimits,
     drainCodexRateLimits,
@@ -1368,7 +1339,4 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
   return api;
 }
 
-type UsageScannerApi = Omit<ReturnType<typeof createUsageScanner>, '_entriesForTest'>;
-
 export { createUsageScanner };
-export type { UsageScannerApi };

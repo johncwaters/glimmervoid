@@ -114,6 +114,7 @@ function usageStatePaths() {
     snapshotPath: glimmervoidStatePath('usage-scan-snapshot.json'),
     budgetStatePath: glimmervoidStatePath('usage-budget-state.json'),
     planLimitsPath: glimmervoidStatePath('usage-plan-limits.json'),
+    lanesPath: glimmervoidStatePath('usage-lanes.json'),
   };
 }
 
@@ -162,7 +163,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   });
   const gitWorkspaceSync = createGitWorkspaceSync({ ownedPaths, recordedBranchLookup: () => readRecordedSessionBranchesSync(glimmervoidStatePath('owned-paths.json')), removalGuard: { protectedSessionIds }, log: logger });
   const laneLedger = createLaneLedger({
-    ledgerPath: glimmervoidStatePath('usage-lanes.json'),
+    ledgerPath: usageStatePaths().lanesPath,
     retainDays: USAGE_WAREHOUSE_RETAIN_DAYS,
     logger,
   });
@@ -408,7 +409,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     broadcast: broadcastControl,
     ...usageStatePaths(),
     appVersion: dependencies.appVersion,
-    laneMap: () => laneLedger.laneMap(),
     telemetry,
     onBudgetHold: (phase) => {
       if (phase === 'end') {

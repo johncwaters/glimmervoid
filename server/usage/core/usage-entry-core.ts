@@ -123,6 +123,11 @@ interface RawUsageLine {
   message?: { id?: unknown; model?: unknown; usage?: unknown } | null;
 }
 
+function summableNumberOr<Fallback>(value: unknown, fallback: Fallback): number | Fallback {
+  const number = numberOr(value, null);
+  return number !== null && Math.abs(number) <= Number.MAX_SAFE_INTEGER ? number : fallback;
+}
+
 function parseJsonLine(line: unknown, requiredSubstring?: string): Record<string, unknown> | null {
   if (typeof line !== 'string') return null;
   if (requiredSubstring && !line.includes(requiredSubstring)) return null;
@@ -165,7 +170,7 @@ function parseUsageLine(
     rawModel,
     speed,
     isSidechain: parsed.isSidechain === true,
-    costUSD: numberOr(parsed.costUSD, null) ?? numberOr(usage.costUSD, null),
+    costUSD: summableNumberOr(parsed.costUSD, null) ?? summableNumberOr(usage.costUSD, null),
     ...tokenCountsFromUsage(usage),
     iterations: Array.isArray(usage.iterations) ? usage.iterations : [],
   };
@@ -385,17 +390,17 @@ function tokenCountsFromUsage(usage: RawUsageCounts): {
   cacheCreation1h: number;
   cacheRead: number;
 } {
-  const input = numberOr(usage.input_tokens, 0);
-  const output = numberOr(usage.output_tokens, 0);
+  const input = summableNumberOr(usage.input_tokens, 0);
+  const output = summableNumberOr(usage.output_tokens, 0);
   const cacheCreation = usage.cache_creation && typeof usage.cache_creation === 'object'
     ? (usage.cache_creation as { ephemeral_5m_input_tokens?: unknown; ephemeral_1h_input_tokens?: unknown })
     : null;
   const cacheCreation5m = cacheCreation
-    ? numberOr(cacheCreation.ephemeral_5m_input_tokens, 0)
-    : numberOr(usage.cache_creation_input_tokens, 0);
-  const cacheCreation1h = cacheCreation ? numberOr(cacheCreation.ephemeral_1h_input_tokens, 0) : 0;
+    ? summableNumberOr(cacheCreation.ephemeral_5m_input_tokens, 0)
+    : summableNumberOr(usage.cache_creation_input_tokens, 0);
+  const cacheCreation1h = cacheCreation ? summableNumberOr(cacheCreation.ephemeral_1h_input_tokens, 0) : 0;
   const cacheCreate = cacheCreation5m + cacheCreation1h;
-  const cacheRead = numberOr(usage.cache_read_input_tokens, 0);
+  const cacheRead = summableNumberOr(usage.cache_read_input_tokens, 0);
   return { input, output, cacheCreate, cacheCreation5m, cacheCreation1h, cacheRead };
 }
 
@@ -432,4 +437,4 @@ function presentEmpty(value: unknown): boolean {
   return typeof value === 'string' && value.trim() === '';
 }
 
-export { addEntryToTotals, dedupKeys, emptyTotals, expandAdvisorIterations, foldEntryIntoGenerationRollup, foldReplacementIntoGenerationRollup, identityFromRelPath, isWithinGenerationRecencyWindow, mergeGenerationRollups, parseJsonLine, parseUsageLine, shouldReplace, totalTokensOf, vendorUsageEntry };
+export { addEntryToTotals, dedupKeys, emptyTotals, expandAdvisorIterations, foldEntryIntoGenerationRollup, foldReplacementIntoGenerationRollup, identityFromRelPath, isWithinGenerationRecencyWindow, mergeGenerationRollups, parseJsonLine, parseUsageLine, shouldReplace, summableNumberOr, totalTokensOf, vendorUsageEntry };
