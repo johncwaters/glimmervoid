@@ -6,7 +6,7 @@ import { hasWakingUnread } from '../core/child-channel-core.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import { isHomeParent } from './home-parent.ts';
 
-function createUnreadFlags({ channelsByChildId, linksByChildId, logger }: Pick<AgentApiRuntime, 'channelsByChildId' | 'linksByChildId' | 'logger'>) {
+function createUnreadFlags({ channelsByChildId, linksByChildId, placedLinksByChildId, logger }: Pick<AgentApiRuntime, 'channelsByChildId' | 'linksByChildId' | 'placedLinksByChildId' | 'logger'>) {
   const syncBySessionId = new Map<string, Promise<void>>();
   const errorLoggedSessionIds = new Set<string>();
 
@@ -32,8 +32,7 @@ function createUnreadFlags({ channelsByChildId, linksByChildId, logger }: Pick<A
   }
 
   function isParentOnAnotherMachine(sessionId: string): boolean {
-    for (const { parent } of linksByChildId.values()) if (isHomeParent(parent) && parent.id === sessionId) return true;
-    return false;
+    return [...linksByChildId.values(), ...placedLinksByChildId.values()].some(({ parent }) => isHomeParent(parent) && parent.id === sessionId);
   }
 
   function syncUnreadFlag(sessionId: string): void {

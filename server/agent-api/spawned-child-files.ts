@@ -101,7 +101,7 @@ function createSpawnedChildFiles({ folderPath, configPath, snapshotOf, logger }:
     await Promise.all(unsettledWrites);
   }
 
-  return { load, save, settle };
+  return { load, save, saved: (childId: string): Promise<void> => writeQueue.run(childId, () => {}), settle };
 }
 
 export { createSpawnedChildFiles };

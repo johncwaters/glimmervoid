@@ -5,6 +5,7 @@ import type { AgentRefusalReply, AgentReplyOf, AgentRequestOf, ChildEndCause } f
 import type { AgentChannel } from './core/child-channel-core.ts';
 import { deliveredValueMasker, maskSecretStrings } from '../shared/secret-patterns.ts';
 import { DEFAULT_TIMER_FNS } from '../shared/timer-deps.ts';
+import { NO_LINKED_HOMES } from './agent-api/agent-api-context.ts';
 import type { AgentApiCollections, AgentApiRuntime, AgentApiWiringOptions, AgentVerbHandlers, ChannelLink, PlacedLink } from './agent-api/agent-api-context.ts';
 import { createChildChannels, type InTurnNoticeOrigin } from './agent-api/child-channels.ts';
 import { createAgentSpawner } from './agent-api/agent-spawn.ts';
@@ -70,7 +71,7 @@ function createAgentApiWiring({
   sessionDisplays = null,
   verification = null,
   machines = null,
-  sendToHome = () => {},
+  linkedHomes = NO_LINKED_HOMES,
   budgetHoldReason = () => null,
   readBudgetHoldReason = async () => budgetHoldReason(),
   logger = console,
@@ -90,7 +91,7 @@ function createAgentApiWiring({
   };
   const runtime: AgentApiRuntime = {
     config, agentSessions, listAllSessions, listBoardSessions, makeSession, wireSessionEvents, closeSessionDataClients,
-    broadcastControl, spawnGate, sessionDocs, recordLane, memoryAdmission, operatorState, whiteboards, lookupWhy, secrets, reviewComments, repoClones, wakesFilePath, memoryFilePath, placementRecord, spawnedChildRecord, fileClaims, sessionDisplays, verification, machines, sendToHome, budgetHoldReason, readBudgetHoldReason,
+    broadcastControl, spawnGate, sessionDocs, recordLane, memoryAdmission, operatorState, whiteboards, lookupWhy, secrets, reviewComments, repoClones, wakesFilePath, memoryFilePath, placementRecord, spawnedChildRecord, fileClaims, sessionDisplays, verification, machines, linkedHomes, budgetHoldReason, readBudgetHoldReason,
     logger, setTimeoutFn, clearTimeoutFn, now,
     ...collections, childRecord: createSpawnedChildRecord({ ...collections, spawnedChildRecord, logger }),
   };
@@ -144,7 +145,7 @@ function createAgentApiWiring({
     return describeRoleRefusal(verb, roleFactsOf(session));
   }
 
-  return { handle, homeChildren, placedChildren, spawnedChildren: { ...runtime.childRecord, ...createSpawnedChildRestore(runtime, channels, attachmentFor) }, memoryEntriesOf: memory.entriesOf, refuseRole, markChildWorktreeDiscard, watchSessionWakes: wakes.watchSession, tellParent: channels.tellParent, takeInTurnNotice: channels.takeInTurnNotice, sessionWakes: { ...wakes, noteBudgetHoldReleased: () => { wakes.noteBudgetHoldReleased(); channels.noteBudgetHoldReleased(); } }, operatorRules: () => readAgentRules(config.agentRules) };
+  return { handle, homeChildren, placedChildren, spawnedChildren: { ...runtime.childRecord, ...createSpawnedChildRestore(runtime, channels, attachmentFor, homeChildren) }, memoryEntriesOf: memory.entriesOf, refuseRole, markChildWorktreeDiscard, watchSessionWakes: wakes.watchSession, tellParent: channels.tellParent, takeInTurnNotice: channels.takeInTurnNotice, sessionWakes: { ...wakes, noteBudgetHoldReleased: () => { wakes.noteBudgetHoldReleased(); channels.noteBudgetHoldReleased(); } }, operatorRules: () => readAgentRules(config.agentRules) };
 }
 
 export { createAgentApiWiring };

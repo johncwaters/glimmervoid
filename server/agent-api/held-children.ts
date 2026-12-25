@@ -1,29 +1,33 @@
 import type { ChildNewsFrame } from '../../shared/contracts/machines.ts';
+import type { StoredHeldFor, StoredSpawnedChild } from '../../shared/contracts/spawned-children.ts';
 import type { AgentChannel } from '../core/child-channel-core.ts';
-import { mailboxNewsSince, messageOf } from '../core/placed-child-core.ts';
+import { NOTHING_RELAYED, mailboxNewsSince, messageOf } from '../core/placed-child-core.ts';
 import type { RelayedNews } from '../core/placed-child-core.ts';
 import type { ChildNewsReplay } from '../machines/link-endpoint.ts';
+import { isSameHome } from '../machines/linked-home-requests.ts';
+import type { LinkedHome } from '../machines/linked-home-requests.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import type { ChildChannels } from './child-channels.ts';
-import { endHomeParent } from './home-parent.ts';
-import type { HomeParent } from './home-parent.ts';
+import { createHomeParent, endHomeParent } from './home-parent.ts';
+import type { HomeParent, HomeParentFacts } from './home-parent.ts';
 
-interface ChildCaller {
-  deviceId: string;
-}
-
-interface HeldChild extends ChildCaller {
+interface HeldChild extends LinkedHome {
   childId: string;
   parent: HomeParent | null;
-  phase: 'held' | 'disowned' | 'ended';
+  phase: 'held' | 'waiting' | 'disowned' | 'ended';
   relayed: RelayedNews;
   isWorktreeKept: boolean;
 }
 
+type HeldChildren = ReturnType<typeof createHeldChildren>;
 type ChildMailbox = AgentChannel['toParent'] | undefined;
 
+function oldestUnreadSeqOf(mailbox: ChildMailbox): number {
+  return mailbox?.unread[0]?.seq ?? mailbox?.nextSeq ?? 1;
+}
+
 function newsFrame({ childId, relayed, phase, isWorktreeKept }: HeldChild, mailbox: ChildMailbox, message: ChildNewsFrame['message']): ChildNewsFrame {
-  return { type: 'child-news', childId, message, withdrawnSeqs: [...relayed.withdrawnSeqs], droppedCount: mailbox?.droppedCount ?? 0, hasEnded: phase === 'ended' && message === null, isWorktreeKept };
+  return { type: 'child-news', childId, message, withdrawnSeqs: [...relayed.withdrawnSeqs], droppedCount: mailbox?.droppedCount ?? 0, oldestUnreadSeq: oldestUnreadSeqOf(mailbox), hasEnded: phase === 'ended' && message === null, isWorktreeKept };
 }
 
 function createReplay(listHeld: () => HeldChild[], mailboxOf: (held: HeldChild) => ChildMailbox): ChildNewsReplay {
@@ -57,8 +61,7 @@ function createReplay(listHeld: () => HeldChild[], mailboxOf: (held: HeldChild) 
   };
 }
 
-function createHeldChildren({ channelsByChildId, listAllSessions, sendToHome }: AgentApiRuntime, { noteEndCause }: ChildChannels) {
-  const heldByChildId = new Map<string, HeldChild>();
+function createNewsRelay({ channelsByChildId, linkedHomes }: AgentApiRuntime) {
   const mailboxOf = ({ childId }: HeldChild): ChildMailbox => channelsByChildId.get(childId)?.toParent;
 
   function relayNews(held: HeldChild): void {
@@ -67,17 +70,54 @@ function createHeldChildren({ channelsByChildId, listAllSessions, sendToHome }: 
     const { messages, relayed } = mailboxNewsSince(mailbox, held.relayed);
     const hasNewWithdrawals = relayed.withdrawnSeqs.at(-1) !== held.relayed.withdrawnSeqs.at(-1);
     held.relayed = relayed;
-    for (const message of messages) sendToHome(held.deviceId, newsFrame(held, mailbox, message));
-    if (messages.length === 0 && hasNewWithdrawals) sendToHome(held.deviceId, newsFrame(held, mailbox, null));
+    for (const message of messages) linkedHomes.send(held, newsFrame(held, mailbox, message));
+    if (messages.length === 0 && hasNewWithdrawals) linkedHomes.send(held, newsFrame(held, mailbox, null));
   }
+
+  function relayEnding(held: HeldChild): void {
+    held.phase = 'ended';
+    linkedHomes.send(held, newsFrame(held, mailboxOf(held), null));
+  }
+
+  function withdrawnSeqsOf(held: HeldChild): number[] {
+    const mailbox = mailboxOf(held);
+    return [...(mailbox === undefined ? held.relayed : mailboxNewsSince(mailbox, held.relayed).relayed).withdrawnSeqs];
+  }
+
+  return { mailboxOf, relayEnding, relayNews, withdrawnSeqsOf };
+}
+
+function createHeldChildren(runtime: AgentApiRuntime, { noteEndCause }: ChildChannels) {
+  const { childRecord, listAllSessions } = runtime;
+  const { mailboxOf, relayEnding, relayNews, withdrawnSeqsOf } = createNewsRelay(runtime);
+  const heldByChildId = new Map<string, HeldChild>();
 
   function noteSettled(held: HeldChild): void {
     if (held.phase === 'disowned') {
       forget(held);
       return;
     }
-    held.phase = 'ended';
-    sendToHome(held.deviceId, newsFrame(held, mailboxOf(held), null));
+    relayEnding(held);
+  }
+
+  function giveParent(held: HeldChild, facts: HomeParentFacts): HomeParent {
+    const parent = createHomeParent(facts, {
+      onNews: () => relayNews(held),
+      onWorktreeKept: () => { held.isWorktreeKept = true; },
+      onChildSettled: () => noteSettled(held),
+      heldFor: () => ({ homeId: held.homeId, deviceId: held.deviceId, parentName: facts.name, isWorktreeKept: held.isWorktreeKept, withdrawnSeqs: withdrawnSeqsOf(held) }),
+    });
+    held.parent = parent;
+    return parent;
+  }
+
+  function rehold({ project, parentId, toParent }: StoredSpawnedChild, { homeId, deviceId, parentName, isWorktreeKept, withdrawnSeqs }: StoredHeldFor, phase: HeldChild['phase']): HomeParent {
+    const held: HeldChild = {
+      homeId, deviceId, childId: project.id, parent: null, phase, isWorktreeKept,
+      relayed: { ...mailboxNewsSince(toParent, NOTHING_RELAYED).relayed, withdrawnSeqs },
+    };
+    heldByChildId.set(project.id, held);
+    return giveParent(held, { id: parentId, name: parentName, path: project.path, dangerouslySkipPermissions: project.dangerouslySkipPermissions === true, saneYolo: project.saneYolo === true });
   }
 
   function forget(held: HeldChild): void {
@@ -88,7 +128,7 @@ function createHeldChildren({ channelsByChildId, listAllSessions, sendToHome }: 
   }
 
   function endForHome(held: HeldChild): void {
-    if (held.phase === 'ended') {
+    if (held.phase === 'ended' || held.phase === 'waiting') {
       forget(held);
       return;
     }
@@ -102,12 +142,19 @@ function createHeldChildren({ channelsByChildId, listAllSessions, sendToHome }: 
     child.destroy();
   }
 
-  function startReplay(deviceId: string): ChildNewsReplay {
-    return createReplay(() => [...heldByChildId.values()].filter((held) => held.deviceId === deviceId && held.phase !== 'disowned'), mailboxOf);
+  function noteReachedBy(held: HeldChild, { homeId, deviceId }: LinkedHome): void {
+    if (held.homeId === homeId && held.deviceId === deviceId) return;
+    Object.assign(held, { homeId, deviceId });
+    childRecord.save(held.childId);
   }
 
-  return { endForHome, forget, heldByChildId, noteSettled, relayNews, startReplay };
+  function startReplay(home: LinkedHome): ChildNewsReplay {
+    for (const held of heldByChildId.values()) if (isSameHome(held, home)) noteReachedBy(held, home);
+    return createReplay(() => [...heldByChildId.values()].filter((held) => isSameHome(held, home) && held.phase !== 'disowned'), mailboxOf);
+  }
+
+  return { endForHome, forget, giveParent, heldByChildId, noteSettled, rehold, startReplay };
 }
 
 export { createHeldChildren };
-export type { ChildCaller, HeldChild };
+export type { HeldChild, HeldChildren };

@@ -6,7 +6,7 @@ import { ATTENTION_NOTE_MAX_CHARS, ChildStopReason, HeldAskId, SessionState, Uns
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 8;
+export const MACHINE_LINK_PROTOCOL_VERSION = 9;
 export const MACHINE_INFO_ROUTE = '/machine-link/info';
 export const MACHINE_FEED_ROUTE = '/machine-link/feed';
 export const MACHINE_CHILDREN_ROUTE = '/machine-link/children';
@@ -132,6 +132,8 @@ export const MachineFeedFrame = z.discriminatedUnion('type', [
 ]);
 export type MachineFeedFrame = z.infer<typeof MachineFeedFrame>;
 
+export const LinkedHomeId = z.uuid();
+
 export const PlacedChildId = z.string().regex(/^agent-spawn-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 export const CHILD_MESSAGE_LIMITS = { textChars: 64 * 1024, withdrawnSeqs: 50, nameChars: 200, branchChars: 200, answerErrorChars: 4000, listedChildren: 4096 } as const;
 
@@ -152,6 +154,7 @@ export const MachineChildFrame = z.discriminatedUnion('type', [
     message: ChildMessage.nullable(),
     withdrawnSeqs: z.array(z.number().int().positive()).max(CHILD_MESSAGE_LIMITS.withdrawnSeqs),
     droppedCount: z.number().int().nonnegative(),
+    oldestUnreadSeq: z.number().int().positive(),
     hasEnded: z.boolean(),
     isWorktreeKept: z.boolean(),
   }),

@@ -574,7 +574,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     reviewComments: reviews,
     repoClones: assembledGitWorkspace,
     machines: machines.childMachines,
-    sendToHome: machines.sendToDevice,
+    linkedHomes: { send: machines.sendToHome, isTrusted: remoteAuth.isDeviceTrusted },
     secrets: secretsBroker,
     wakesFilePath: glimmervoidStatePath('wakes.json'), memoryFilePath: glimmervoidStatePath('memory.json'), placementRecord: { filePath: glimmervoidStatePath('placed-children.json'), configPath: configStore.configPath }, spawnedChildRecord: { folderPath: glimmervoidStatePath('spawned-children'), configPath: configStore.configPath },
     fileClaims,

@@ -3,6 +3,7 @@ import type { ProjectEntry } from '../config-store.ts';
 import type { ChildEndCause } from '../core/agent-api-core.ts';
 import type { AgentChannel } from '../core/child-channel-core.ts';
 import type { AgentApiCollections, AgentApiWiringOptions } from './agent-api-context.ts';
+import { isHomeParent } from './home-parent.ts';
 import type { ChildParent } from './home-parent.ts';
 import { createSpawnedChildFiles } from './spawned-child-files.ts';
 
@@ -24,6 +25,20 @@ function storedMailboxOf({ unread, nextSeq, droppedCount }: AgentChannel['toPare
   return { unread: [...unread], nextSeq, droppedCount };
 }
 
+function storedChildOf({ facts, parent, ending, hadWorktree }: RecordedChild, { childId, toParent, toChild }: AgentChannel, reportPhase: StoredSpawnedChild['reportPhase']): StoredSpawnedChild {
+  return {
+    ...facts,
+    project: { ...facts.project, id: childId },
+    parentId: parent.id,
+    hadWorktree,
+    ending,
+    reportPhase,
+    toParent: storedMailboxOf(toParent),
+    toChild: storedMailboxOf(toChild),
+    ...(isHomeParent(parent) ? { heldFor: parent.heldFor() } : {}),
+  };
+}
+
 function createSpawnedChildRecord({ channelsByChildId, linksByChildId, spawnedChildRecord, logger }: RecordOptions) {
   const recordedByChildId = new Map<string, RecordedChild>();
   const unfinishedSettles = new Set<Promise<void>>();
@@ -32,18 +47,7 @@ function createSpawnedChildRecord({ channelsByChildId, linksByChildId, spawnedCh
   function snapshotOf(childId: string): StoredSpawnedChild | null {
     const recorded = recordedByChildId.get(childId);
     const channel = channelsByChildId.get(childId);
-    if (recorded === undefined || channel === undefined) return null;
-    const { facts, parent, ending, hadWorktree } = recorded;
-    return {
-      ...facts,
-      project: { ...facts.project, id: childId },
-      parentId: parent.id,
-      hadWorktree,
-      ending,
-      reportPhase: linksByChildId.get(childId)?.reportPhase ?? 'open',
-      toParent: storedMailboxOf(channel.toParent),
-      toChild: storedMailboxOf(channel.toChild),
-    };
+    return recorded === undefined || channel === undefined ? null : storedChildOf(recorded, channel, linksByChildId.get(childId)?.reportPhase ?? 'open');
   }
 
   function save(childId: string): void {
@@ -80,7 +84,7 @@ function createSpawnedChildRecord({ channelsByChildId, linksByChildId, spawnedCh
     const recorded = recordedByChildId.get(childId);
     if (recorded === undefined) return;
     const isAllNewsRead = (channelsByChildId.get(childId)?.toParent.unread.length ?? 0) === 0;
-    if (recorded.ending?.isSettled && isAllNewsRead) {
+    if (recorded.ending?.isSettled && isAllNewsRead && !isHomeParent(recorded.parent)) {
       drop(childId);
       return;
     }
@@ -113,8 +117,9 @@ function createSpawnedChildRecord({ channelsByChildId, linksByChildId, spawnedCh
   }
 
   return {
-    dropChannel, noteEnding, noteStarted, open, saveField, settle, storeChannel, trackEnding,
+    dropChannel, noteEnding, noteStarted, open, save, saveField, settle, storeChannel, trackEnding,
     forgetStored: (childId: string): void => files?.save(childId),
+    saved: async (childId: string): Promise<void> => files?.saved(childId),
     load: (): StoredSpawnedChild[] => files?.load() ?? [],
     projectOf: (childId: string): ProjectEntry | null => recordedByChildId.get(childId)?.facts.project ?? null,
   };

@@ -26,7 +26,7 @@ interface MachineLinksEvents {
   stopped: [machineId: string];
 }
 
-function createMachineLinks({ credentials, isAsleep, ownBuild }: { credentials: MachineCredentials; isAsleep: (machineId: string) => boolean; ownBuild: string }) {
+function createMachineLinks({ credentials, homeId, isAsleep, ownBuild }: { credentials: MachineCredentials; homeId: () => string; isAsleep: (machineId: string) => boolean; ownBuild: string }) {
   const events = new EventEmitter<MachineLinksEvents>();
   const linkById = new Map<string, MachineLink>();
   const feeds = new Set<WebSocket>();
@@ -42,7 +42,7 @@ function createMachineLinks({ credentials, isAsleep, ownBuild }: { credentials: 
 
   function startLink(entry: MachineEntry, previousView: MachineView | undefined): void {
     const failedSleep = previousView !== undefined && hasSameSleepFields(previousView.entry, entry) ? previousView.failedSleep : null;
-    const link = createMachineLink({ entry, isAsleep: isAsleep(entry.id), failedSleep, readCredential: () => credentials.read(entry.id), ownBuild, trackFeed });
+    const link = createMachineLink({ entry, isAsleep: isAsleep(entry.id), failedSleep, readCredential: () => credentials.read(entry.id), homeId, ownBuild, trackFeed });
     logOutcomes(entry.id, link);
     link.events.on('change', (view, frame) => { events.emit('change', view, frame); });
     link.events.on('childFrame', (frame) => { events.emit('childFrame', entry.id, frame); });

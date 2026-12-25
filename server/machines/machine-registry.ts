@@ -4,6 +4,7 @@ import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
 import { ABORT_CONFIG_SAVE } from '../config-store.ts';
 import { PAIR_PATH_PREFIX } from '../core/request-trust.ts';
 import { machineIdFromName } from './core/machine-link-core.ts';
+import { createHomeIdentity } from './home-identity.ts';
 import { redeemPairing } from './machine-client.ts';
 import { createMachineCredentials } from './machine-credentials.ts';
 import type { MachineCredentials } from './machine-credentials.ts';
@@ -27,6 +28,7 @@ interface MachineRegistry {
   list(): MachineView[];
   ensureUp: MachinePower['ensureUp'];
   noteUse: MachinePower['noteUse'];
+  homeId: () => string;
   frameAccess(machineId: string): MachineFrameAccess | null;
   applyConfig(config: Pick<GlimmervoidConfig, 'machines'>): void;
   stop(): void;
@@ -134,8 +136,9 @@ function createMachineRegistry({ configStore, ownBuild, hasOpenView }: MachineRe
   const configuredEntries = configStore.config.machines ?? [];
   const configuredIds = configuredEntries.map((entry) => entry.id);
   const credentials = createMachineCredentials({ configPath: configStore.configPath });
+  const homeId = createHomeIdentity({ configPath: configStore.configPath });
   const sleepRecord = createMachineSleepRecord({ configPath: configStore.configPath, machineIds: configuredIds });
-  const links = createMachineLinks({ credentials, isAsleep: sleepRecord.isAsleep, ownBuild });
+  const links = createMachineLinks({ credentials, homeId, isAsleep: sleepRecord.isAsleep, ownBuild });
   const power = createMachinePower({ links, sleepRecord, hasOpenView });
   const { addMachine, removeMachine } = createMachineChanges({ configStore, credentials, links, sleepRecord });
   let lastChange: Promise<unknown> = Promise.resolve();
@@ -149,6 +152,7 @@ function createMachineRegistry({ configStore, ownBuild, hasOpenView }: MachineRe
   if (!credentials.forgetAllExcept(configuredIds)) console.warn('[machines] credentials of machines no longer in config.json could not be deleted at this start');
   links.reconcile(configuredEntries);
   return {
+    homeId,
     add: (request) => afterLastChange(() => addMachine(request)),
     remove: (name) => afterLastChange(() => removeMachine(name)),
     events: links.events,

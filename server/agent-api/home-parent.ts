@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { Session } from '../../session/sessions.ts';
+import type { StoredHeldFor } from '../../shared/contracts/spawned-children.ts';
 import { STATES } from '../../shared/states.ts';
 
 interface HomeParentFacts {
@@ -14,6 +15,7 @@ interface HomeParentListener {
   onNews: () => void;
   onWorktreeKept: () => void;
   onChildSettled: () => void;
+  heldFor: () => StoredHeldFor;
 }
 
 type SpawningParent = Pick<Session, 'agentSpawnBudget' | 'beginAgentSpawn' | 'finishAgentSpawn' | 'noteAgentChildExit' | 'noteChildLinked' | 'raiseAttention' | 'state' | 'pendingRestart' | 'agentId' | 'accountId' | keyof HomeParentFacts>;
@@ -52,4 +54,4 @@ function isHomeParent(parent: ChildParent): parent is HomeParent {
 }
 
 export { createHomeParent, endHomeParent, isHomeParent };
-export type { ChildParent, HomeParent };
+export type { ChildParent, HomeParent, HomeParentFacts };

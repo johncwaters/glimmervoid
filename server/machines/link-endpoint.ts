@@ -6,7 +6,7 @@ import type { Express } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 
 import type { Session } from '../../session/sessions.ts';
-import { LINKED_HOME_HEADER, MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
+import { MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
 import type { MachineChildFrame, MachineFeedFrame, MachineInfo } from '../../shared/contracts/machines.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { decideControlSend } from '../core/control-send-core.ts';
@@ -14,6 +14,8 @@ import { readMemoryHeadroom } from '../memory-probe.ts';
 import { createHeartbeat } from '../ws-heartbeat.ts';
 import { createFeedFrames, listingOf } from './core/session-summary-core.ts';
 import type { KnownSessionFacts, SessionListing } from './core/session-summary-core.ts';
+import { isSameHome, linkedHomeOf } from './linked-home-requests.ts';
+import type { LinkedHome } from './linked-home-requests.ts';
 
 interface ChildNewsReplay {
   nextFrame(): MachineChildFrame | null;
@@ -21,7 +23,7 @@ interface ChildNewsReplay {
 }
 
 interface ChildNewsSource {
-  startReplay(deviceId: string): ChildNewsReplay | null;
+  startReplay(home: LinkedHome): ChildNewsReplay | null;
 }
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -60,9 +62,18 @@ function sendAndWait(feed: WebSocket, frame: MachineChildFrame): Promise<void> {
   return new Promise((resolve) => { feed.send(JSON.stringify(frame), () => resolve()); });
 }
 
+async function deliverReplay(feed: WebSocket, replay: ChildNewsReplay, startLiveNews: () => void): Promise<void> {
+  for (let frame = replay.nextFrame(); frame !== null; frame = replay.nextFrame()) {
+    await sendAndWait(feed, frame);
+    if (feed.readyState !== WebSocket.OPEN) return;
+  }
+  sendFrame(feed, replay.listedFrame());
+  startLiveNews();
+}
+
 function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted, childNews }: FeedBroadcastOptions) {
   const deviceIdByFeed = new Map<WebSocket, string>();
-  const feedsWithReplayedNews = new WeakSet<WebSocket>();
+  const homeByReplayedFeed = new Map<WebSocket, LinkedHome>();
   const feedFrames = createFeedFrames(randomUUID());
   let sentMachineFacts = '';
   let isFlushScheduled = false;
@@ -98,9 +109,11 @@ function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, sav
     setImmediate(() => { flushRows().catch((error: unknown) => console.warn(`[machines] the session feed failed: ${errorMessage(error)}`)); });
   }
 
-  async function join(feed: WebSocket, deviceId: string, isLinkedHome: boolean): Promise<void> {
-    feed.once('close', () => { deviceIdByFeed.delete(feed); });
-    const replay = isLinkedHome ? childNews.startReplay(deviceId) : null;
+  async function join(feed: WebSocket, deviceId: string, home: LinkedHome | null): Promise<void> {
+    feed.once('close', () => {
+      deviceIdByFeed.delete(feed);
+      homeByReplayedFeed.delete(feed);
+    });
     const machineInfo = await readMachineInfo();
     if (feed.readyState !== WebSocket.OPEN) return;
     if (!isDeviceTrusted(deviceId)) {
@@ -110,24 +123,16 @@ function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, sav
     sentMachineFacts = '';
     sendFrame(feed, feedFrames.firstFrame(machineInfo, listSummaries()));
     deviceIdByFeed.set(feed, deviceId);
-    if (replay !== null) await replayChildNews(feed, replay);
+    const replay = home === null ? null : childNews.startReplay(home);
+    if (home !== null && replay !== null) await deliverReplay(feed, replay, () => { homeByReplayedFeed.set(feed, home); });
   }
 
-  async function replayChildNews(feed: WebSocket, replay: ChildNewsReplay): Promise<void> {
-    for (let frame = replay.nextFrame(); frame !== null; frame = replay.nextFrame()) {
-      await sendAndWait(feed, frame);
-      if (feed.readyState !== WebSocket.OPEN) return;
-    }
-    sendFrame(feed, replay.listedFrame());
-    feedsWithReplayedNews.add(feed);
-  }
-
-  function sendToDevice(deviceId: string, frame: MachineChildFrame): void {
+  function sendToHome(home: LinkedHome, frame: MachineChildFrame): void {
     closeUntrustedFeeds();
-    for (const [feed, feedDeviceId] of deviceIdByFeed) if (feedDeviceId === deviceId && feedsWithReplayedNews.has(feed)) sendFrame(feed, frame);
+    for (const [feed, feedHome] of homeByReplayedFeed) if (isSameHome(feedHome, home)) sendFrame(feed, frame);
   }
 
-  return { join, noteSessionChanged, closeUntrustedFeeds, sendToDevice };
+  return { join, noteSessionChanged, closeUntrustedFeeds, sendToHome };
 }
 
 function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKeyOf, alertOf, savedConfigSettled, nextSessionWakeAt, build, isRemoteRequest, isDeviceTrusted, childNews }: MachineLinkEndpointOptions) {
@@ -152,7 +157,7 @@ function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKey
   return {
     noteSessionChanged: broadcast.noteSessionChanged,
     closeUntrustedFeeds: broadcast.closeUntrustedFeeds,
-    sendToDevice: broadcast.sendToDevice,
+    sendToHome: broadcast.sendToHome,
     mountRoutes: (app: Express): void => {
       app.get(MACHINE_INFO_ROUTE, (request, response, next) => {
         if (!isRemoteRequest(request)) {
@@ -168,7 +173,7 @@ function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKey
         heartbeat.track(feed);
         heartbeat.start();
         feed.on('error', () => feed.terminate());
-        broadcast.join(feed, deviceId, request.headers[LINKED_HOME_HEADER] !== undefined).catch((error: unknown) => {
+        broadcast.join(feed, deviceId, linkedHomeOf(request, deviceId)).catch((error: unknown) => {
           console.warn(`[machines] a session feed could not start: ${errorMessage(error)}`);
           feed.terminate();
         });

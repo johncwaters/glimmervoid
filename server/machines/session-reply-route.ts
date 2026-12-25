@@ -14,7 +14,7 @@ interface SessionReplyRouteOptions {
 
 function mountSessionReplyRoute(app: Express, { listSessions, answerHome }: SessionReplyRouteOptions): void {
   app.post(`${MACHINE_SESSIONS_ROUTE}/:sessionId${SESSION_REPLY_PATH_SUFFIX}`, (request, response, next) => {
-    answerHome(request, response, SessionReplyRequest, (_deviceId, reply) => {
+    answerHome(request, response, SessionReplyRequest, (_home, reply) => {
       const session = listSessions().find(({ id }) => id === request.params.sessionId);
       const outcome: SessionReplyOutcome = session === undefined ? { kind: 'ended' } : crossingOutcomeOf(replyToSession(session, reply));
       return { status: 200, body: outcome };

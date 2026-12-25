@@ -27,7 +27,11 @@ const words = process.argv.slice(2);
 const settingsPath = words[words.indexOf('--settings') + 1];
 if (!words.includes('--settings')) { console.log('2.1.0 (Claude Code)'); process.exit(0); }
 const log = (entry) => fs.appendFileSync(path.join(__dirname, 'claude.log'), JSON.stringify(entry) + '\\n');
-const conversationId = require('node:crypto').randomUUID();
+const resumedId = words.includes('--resume') ? words[words.indexOf('--resume') + 1] : null;
+const conversationId = resumedId ?? require('node:crypto').randomUUID();
+const transcriptFolder = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'fake');
+fs.mkdirSync(transcriptFolder, { recursive: true });
+fs.appendFileSync(path.join(transcriptFolder, conversationId + '.jsonl'), '');
 const hookBase = /http:[^' ]*\\/hook\\/[^' ]*\\/sessionstart[?]t=[\\w-]+/.exec(fs.readFileSync(settingsPath, 'utf8'))[0].replace('/sessionstart', '');
 const call = async (base, leaf, body) => {
   const url = new URL(base);
@@ -38,14 +42,17 @@ const call = async (base, leaf, body) => {
 const hook = (event, payload) => call(hookBase, event.toLowerCase(), { session_id: conversationId, hook_event_name: event, ...payload });
 process.stdin.setRawMode?.(true);
 process.stdin.on('data', (typed) => log({ typed: typed.toString() }));
-(async () => {
-  log({ words, cwd: process.cwd() });
-  console.log('fake claude');
-  await hook('SessionStart', { source: 'startup' });
+const workOnBrief = async () => {
   await hook('UserPromptSubmit', { prompt: words.at(-1) });
   log({ sent: await call(process.env.GLIMMERVOID_AGENT_URL, 'send', { words: ['the index is built'] }) });
   log({ answered: await hook('permissionrequest-conversation', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: ${JSON.stringify(QUESTION)}, header: 'Store', multiSelect: false, options: [{ label: 'sqlite', description: '' }, { label: 'postgres', description: '' }] }] } }) });
   await hook('Stop', {});
+};
+(async () => {
+  log({ words, cwd: process.cwd(), resumedId });
+  console.log('fake claude');
+  await hook('SessionStart', { source: resumedId ? 'resume' : 'startup' });
+  if (resumedId === null) await workOnBrief();
   const isPhoned = path.basename(process.cwd()).startsWith('phoned');
   const sayPath = path.join(__dirname, isPhoned ? 'note.txt' : 'say.txt');
   setInterval(async () => {
@@ -189,7 +196,7 @@ function registerPlacedChildTests(linkedPair: () => LinkedPair): void {
     await waitDescribing(() => agentLog().includes('typed'), () => `the child is woken: ${agentLog()}`);
 
     await linkFakeMachine(testContext, home, 'intruder', [
-      { type: 'child-news', childId, message: { seq: 1000, author: 'child', text: 'INTRUDER', at: 1, wakes: true }, withdrawnSeqs: [1, 2, 3], droppedCount: 0, hasEnded: true, isWorktreeKept: true },
+      { type: 'child-news', childId, message: { seq: 1000, author: 'child', text: 'INTRUDER', at: 1, wakes: true }, withdrawnSeqs: [1, 2, 3], droppedCount: 0, oldestUnreadSeq: 1000, hasEnded: true, isWorktreeKept: true },
       { type: 'children-listed', childIds: [] },
       { type: 'rows', changed: [{ ...FAKE_ROW, name: 'sent-last' }], removedIds: [] },
     ]);
@@ -213,7 +220,7 @@ function registerPlacedChildTests(linkedPair: () => LinkedPair): void {
     await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.machine.id === 'flooder' && frame.machine.state === 'connected', 'the flooder is linked');
     const spawned = await post('spawn', { prompt: 'Flood', name: 'flood', machine: 'flooder' });
     assert.equal(spawned.status, 200, JSON.stringify(spawned.body));
-    const newsOf = (seq: number, isLast: boolean): ChildNewsFrame => ({ type: 'child-news', childId: spawned.body.sessionId, message: isLast ? null : { seq, author: 'child', text: `\rrm -rf / #${seq}`, at: 1, wakes: true }, withdrawnSeqs: [], droppedCount: 0, hasEnded: isLast, isWorktreeKept: false });
+    const newsOf = (seq: number, isLast: boolean): ChildNewsFrame => ({ type: 'child-news', childId: spawned.body.sessionId, message: isLast ? null : { seq, author: 'child', text: `\rrm -rf / #${seq}`, at: 1, wakes: true }, withdrawnSeqs: [], droppedCount: 0, oldestUnreadSeq: 1, hasEnded: isLast, isWorktreeKept: false });
     for (let seq = 1; seq <= 300; seq++) flooder.sendFrame(newsOf(seq, seq === 300));
     await waitFor(async () => !JSON.stringify((await post('sessions', {})).body).includes('flood agent'), 'the flood is over', LINK_DEADLINE_MS);
     await waitDescribing(() => typed.join('').includes('flood'), () => `the parent is told: ${JSON.stringify(typed)}`);

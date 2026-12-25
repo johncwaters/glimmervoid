@@ -21,7 +21,7 @@ function createChildMachines(registry: MachineRegistry): ChildMachines {
     const access = registry.frameAccess(machineId);
     if (access === null) return { kind: 'unanswered' };
     registry.noteUse(machineId);
-    return askMachine({ machineUrl: access.origin, deviceCookie: access.deviceCookie, route, body, timeoutMs, replySchema });
+    return askMachine({ machineUrl: access.origin, deviceCookie: access.deviceCookie, homeId: registry.homeId(), route, body, timeoutMs, replySchema });
   }
 
   return {

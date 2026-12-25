@@ -30,8 +30,12 @@ function restartNoteOf({ phase, machineName }: Placement): string {
 }
 
 function removalNoteOf({ phase, machineName }: Placement): string {
-  const consequence = phase === 'ended' ? 'It had ended, or may still be running there. Anything it said that has not reached you stays there.' : 'The session keeps running there.';
+  const consequence = phase === 'ended' ? 'It had ended, or may still be running there. Anything it said that has not reached you stays there.' : 'The session keeps running there until you link that machine again, which closes it.';
   return `can no longer be reached: ${machineName} was removed from this Glimmervoid. ${consequence}`;
+}
+
+function isGivenUp(placement: Placement | undefined): boolean {
+  return placement === undefined || placement.holder === 'gone' || placement.holder === 'nobody';
 }
 
 function warnOfKeptWorktree({ childName, machineName, parent }: Placement): void {
@@ -78,7 +82,7 @@ function createPlacementNews({ channelsByChildId, machines, logger }: AgentApiRu
       return;
     }
     if (placement.phase === 'asking' && placement.earlyFrames.length < MAX_EARLY_FRAMES) placement.earlyFrames.push(frame);
-    if (placement.phase === 'ended' && placement.holder === 'nobody' && frame.hasEnded) owedCloses.owe(machineId, frame.childId);
+    if (frame.hasEnded && isGivenUp(placement)) owedCloses.owe(machineId, frame.childId);
   }
 
   function takeListing(machineId: string, listedChildIds: ReadonlySet<string>): void {
@@ -87,7 +91,7 @@ function createPlacementNews({ channelsByChildId, machines, logger }: AgentApiRu
       loseChild(placement, restartNoteOf(placement));
     }
     if (!record.isComplete()) return;
-    for (const childId of listedChildIds) if (!placementByChildId.has(childId)) owedCloses.owe(machineId, childId);
+    for (const childId of listedChildIds) if (isGivenUp(placementByChildId.get(childId))) owedCloses.owe(machineId, childId);
   }
 
   function takeFrame(machineId: string, frame: MachineChildFrame): void {

@@ -66,7 +66,7 @@ function withLatestNotes(noteTextBySeq: ReadonlyMap<number, string>): ReadonlyMa
   return new Map([...noteTextBySeq].slice(-CHILD_MESSAGE_LIMITS.withdrawnSeqs));
 }
 
-function acceptNews(progress: NewsProgress, { message, withdrawnSeqs, droppedCount }: ChildNewsFrame, machineName: string, nowMs: number): AcceptedNews {
+function acceptNews(progress: NewsProgress, { message, withdrawnSeqs, droppedCount, oldestUnreadSeq }: ChildNewsFrame, machineName: string, nowMs: number): AcceptedNews {
   const noteTextBySeq = new Map(progress.noteTextBySeq);
   const withdrawnTexts = withdrawnSeqs.flatMap((seq) => {
     const noteText = noteTextBySeq.get(seq);
@@ -74,8 +74,8 @@ function acceptNews(progress: NewsProgress, { message, withdrawnSeqs, droppedCou
     return noteText === undefined ? [] : [noteText];
   });
   if (message === null || message.seq <= progress.lastSeq) return { progress: { ...progress, noteTextBySeq }, entry: null, missedCount: 0, withdrawnTexts };
-  const skippedCount = message.seq - progress.lastSeq - 1;
-  const missedCount = Math.min(skippedCount, Math.max(0, droppedCount - progress.machineDroppedCount));
+  const evictedUnheardCount = Math.max(0, oldestUnreadSeq - progress.lastSeq - 1);
+  const missedCount = Math.min(evictedUnheardCount, Math.max(0, droppedCount - progress.machineDroppedCount));
   const allowance = refilledAllowance(progress.allowance, nowMs);
   const counted = { lastSeq: message.seq, machineDroppedCount: droppedCount };
   if (allowance.available < 1) return { progress: { ...counted, noteTextBySeq, allowance }, entry: null, missedCount: missedCount + 1, withdrawnTexts };

@@ -36,7 +36,7 @@ The session domain: the stateful Session class (lifecycle, timers, hook ingestio
 - The Claude session id is captured from WHICHEVER main-agent hook arrives: SessionStart does not reliably fire, and keying it there left boot auto-resume dead in production.
 - It persists at HOOK time, not shutdown, which makes a hard kill lossless. Shutdown never writes config, since `wasActive` surviving IS the resume signal.
 - Boot skips a session idle past `AUTO_RESUME_IDLE_CUTOFF_MS`. Its `lastWorkedAt` moves only when a turn starts or ends (or is first seeded), never on a boot resume that has one, or an idle tab never ages out.
-- Spawned sessions live outside the config, so each keeps its own file in `spawned-children`. A `server_stopped` teardown must never settle one: treating shutdown as the parent ending deleted every child's worktree, messages and conversation link.
+- Spawned sessions live outside the config, so each keeps its own file in `spawned-children`. A `server_stopped` teardown must never settle one: treating shutdown as the parent ending deleted every child's worktree, messages and conversation link. Restore them before the machine link listens: a home gives up on any session it placed that the first list leaves out.
 - No captured id means dormant; never guess with `--continue`. A stale id fails the session, flipping `wasActive` false, so there is no retry loop.
 - Cleanup waits for the killed PTY tree's reap, a surviving handle inside a worktree having failed the discard and leaked the checkout.
 

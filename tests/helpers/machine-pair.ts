@@ -82,10 +82,10 @@ async function startDesktopProcess(desktop: Machine): Promise<ChildProcess> {
   return child;
 }
 
-async function stopDesktopProcess(child: ChildProcess): Promise<void> {
+async function stopDesktopProcess(child: ChildProcess, stopSignal: 'SIGKILL' | 'SIGTERM' = 'SIGKILL'): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise<void>((resolve) => { child.once('exit', () => resolve()); });
-  child.kill('SIGKILL');
+  child.kill(stopSignal);
   await exited;
 }
 

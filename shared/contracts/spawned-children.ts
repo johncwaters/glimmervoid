@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { ProjectConfig } from './config.ts';
-import { PlacedChildId } from './machines.ts';
+import { CHILD_MESSAGE_LIMITS, LinkedHomeId, PlacedChildId } from './machines.ts';
 import { ChildStopReason } from './session.ts';
 
 const StoredMailbox = z.strictObject({
@@ -18,6 +18,15 @@ const StoredMailbox = z.strictObject({
   droppedCount: z.number().int().nonnegative(),
 });
 
+const StoredHeldFor = z.strictObject({
+  homeId: LinkedHomeId,
+  deviceId: z.string().min(1),
+  parentName: z.string(),
+  isWorktreeKept: z.boolean(),
+  withdrawnSeqs: z.array(z.number().int().positive()).max(CHILD_MESSAGE_LIMITS.withdrawnSeqs),
+});
+export type StoredHeldFor = z.infer<typeof StoredHeldFor>;
+
 const StoredSpawnedChild = z.strictObject({
   project: ProjectConfig.safeExtend({ id: PlacedChildId, name: z.string().min(1) }),
   agentId: z.string().min(1),
@@ -31,6 +40,7 @@ const StoredSpawnedChild = z.strictObject({
   reportPhase: z.enum(['open', 'reported']),
   toParent: StoredMailbox,
   toChild: StoredMailbox,
+  heldFor: StoredHeldFor.optional(),
 });
 export type StoredSpawnedChild = z.infer<typeof StoredSpawnedChild>;
 

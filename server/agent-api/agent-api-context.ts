@@ -22,6 +22,7 @@ import type { SessionDisplays } from '../session/session-displays.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../../shared/timer-deps.ts';
 import type { MachineChildFrame } from '../../shared/contracts/machines.ts';
 import type { ChildMachines } from '../machines/child-machines.ts';
+import type { LinkedHome } from '../machines/linked-home-requests.ts';
 import type { ChildParent } from './home-parent.ts';
 import type { SpawnedChildRecord } from './spawned-child-record.ts';
 
@@ -68,7 +69,7 @@ interface AgentApiWiringOptions {
   sessionDisplays?: Pick<SessionDisplays, 'handle'> | null;
   verification?: Pick<VerificationWiring, 'checkNow' | 'latestRun' | 'isSessionSandboxOn'> | null;
   machines?: ChildMachines | null;
-  sendToHome?: (deviceId: string, frame: MachineChildFrame) => void;
+  linkedHomes?: LinkedHomes;
   budgetHoldReason?: () => string | null;
   readBudgetHoldReason?: () => Promise<string | null>;
   logger?: Pick<Console, 'warn'>;
@@ -76,6 +77,13 @@ interface AgentApiWiringOptions {
   clearTimeoutFn?: ClearTimeoutFn;
   now?: () => number;
 }
+
+interface LinkedHomes {
+  send: (home: LinkedHome, frame: MachineChildFrame) => void;
+  isTrusted: (deviceId: string) => boolean;
+}
+
+const NO_LINKED_HOMES: LinkedHomes = Object.freeze({ send: () => {}, isTrusted: () => false });
 
 interface WakeLink {
   parent: ChildParent;
@@ -124,5 +132,5 @@ interface AgentApiCollections {
 
 type AgentApiRuntime = Required<AgentApiWiringOptions> & AgentApiCollections & { childRecord: SpawnedChildRecord };
 
-export { AGENT_LANE_TAG };
+export { AGENT_LANE_TAG, NO_LINKED_HOMES };
 export type { AgentApiCollections, AgentApiRuntime, AgentApiWiringOptions, AgentVerbHandlers, ChannelLink, ChildChannelOptions, PlacedLink, StoredMailboxes, WakeLink };

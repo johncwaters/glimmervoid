@@ -96,19 +96,19 @@ async function checkMachineInfo(machineUrl: string, deviceCookie: string, ownBui
   return { kind: 'ready' };
 }
 
-async function askMachine<Reply>({ machineUrl, deviceCookie, route, body, timeoutMs, replySchema }: { machineUrl: string; deviceCookie: string; route: string; body: object; timeoutMs: number; replySchema: z.ZodType<Reply> }): Promise<MachineAnswer<Reply>> {
-  const headers = { cookie: cookieHeaderOf(deviceCookie), 'content-type': 'application/json', [LINKED_HOME_HEADER]: '1' };
+async function askMachine<Reply>({ machineUrl, deviceCookie, homeId, route, body, timeoutMs, replySchema }: { machineUrl: string; deviceCookie: string; homeId: string; route: string; body: object; timeoutMs: number; replySchema: z.ZodType<Reply> }): Promise<MachineAnswer<Reply>> {
+  const headers = { cookie: cookieHeaderOf(deviceCookie), 'content-type': 'application/json', [LINKED_HOME_HEADER]: homeId };
   const page = await requestPage(machineUrl, route, headers, { method: 'POST', body: JSON.stringify(body), timeoutMs });
   if (!page.ok) return { kind: 'unanswered' };
   const reply = replySchema.safeParse(parseJsonOrNull(page.pageText));
   return reply.success ? { kind: 'answered', status: page.response.status, reply: reply.data } : { kind: 'unanswered' };
 }
 
-function openMachineFeed(machineUrl: string, deviceCookie: string): WebSocket {
+function openMachineFeed(machineUrl: string, deviceCookie: string, homeId: string): WebSocket {
   const feedUrl = new URL(MACHINE_FEED_ROUTE, machineUrl);
   feedUrl.protocol = feedUrl.protocol === 'https:' ? 'wss:' : 'ws:';
   return new WebSocket(feedUrl.href, {
-    headers: { cookie: cookieHeaderOf(deviceCookie), [LINKED_HOME_HEADER]: '1' },
+    headers: { cookie: cookieHeaderOf(deviceCookie), [LINKED_HOME_HEADER]: homeId },
     maxPayload: MACHINE_FRAME_MAX_BYTES,
     maxFragments: MACHINE_FRAME_MAX_FRAGMENTS,
   });

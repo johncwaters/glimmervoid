@@ -17,6 +17,7 @@ const GLIMMERVOID_STATE_NAMES = Object.freeze([
   'feature-hints.json',
   'gh-bin',
   'github-connection-alerts.json',
+  'home-identity.json',
   'machine-links.json',
   'machine-sleep.json',
   'memory.json',
@@ -48,6 +49,7 @@ const GLIMMERVOID_STATE_NAMES = Object.freeze([
 type GlimmervoidStateName = typeof GLIMMERVOID_STATE_NAMES[number];
 
 const HOST_SIGNING_KEY_FOLDER_NAME: GlimmervoidStateName = 'commit-signing';
+const HOME_IDENTITY_FILENAME: GlimmervoidStateName = 'home-identity.json';
 const MACHINE_LINKS_FILENAME: GlimmervoidStateName = 'machine-links.json';
 const MACHINE_SLEEP_FILENAME: GlimmervoidStateName = 'machine-sleep.json';
 const PAIRINGS_FILENAME: GlimmervoidStateName = 'pairings.json';
@@ -76,6 +78,7 @@ const CONFIG_FOLDER_MOVE_BY_NAME: Readonly<Record<GlimmervoidStateName, ConfigFo
   'feature-hints.json': WHOLE,
   'gh-bin': WHOLE,
   'github-connection-alerts.json': WHOLE,
+  'home-identity.json': { kind: 'left' },
   'machine-links.json': WHOLE,
   'machine-sleep.json': WHOLE,
   'memory.json': { kind: 'wholeWhenParsing', schema: MemoryStoreFile },
@@ -129,5 +132,5 @@ function nameForCopyFromConfigFolder(name: string, nowMs: number): string {
   return `${name}.from-config-${nowMs}`;
 }
 
-export { GLIMMERVOID_STATE_NAMES, HOST_SIGNING_KEY_FOLDER_NAME, MACHINE_LINKS_FILENAME, MACHINE_SLEEP_FILENAME, PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME, WEB_PUSH_FILENAME, configBackupName, configBackupPath, configFolderMoveOf, configStateFolderOf, isSessionEntryName, nameForCopyFromConfigFolder };
+export { GLIMMERVOID_STATE_NAMES, HOME_IDENTITY_FILENAME, HOST_SIGNING_KEY_FOLDER_NAME, MACHINE_LINKS_FILENAME, MACHINE_SLEEP_FILENAME, PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME, WEB_PUSH_FILENAME, configBackupName, configBackupPath, configFolderMoveOf, configStateFolderOf, isSessionEntryName, nameForCopyFromConfigFolder };
 export type { GlimmervoidStateName };

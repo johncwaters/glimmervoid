@@ -11,18 +11,17 @@ import { LINK_DEADLINE_MS, openDashboard } from './machine-frames.ts';
 import { linkFakeMachine, listMachines } from './machine-pair.ts';
 import type { LinkedPair } from './machine-pair.ts';
 import { registerPhoneReplyTests } from './phone-replies.ts';
+import { registerMachineRestartTests } from './placed-child-machine-restarts.ts';
 import { installFakeClaude, QUESTION, readUntil, registerPlacedChildTests, restartWithParent, runningParent, setParentResume, verbsOf, waitDescribing } from './placed-children.ts';
 import { registerPlacementRecordTests } from './placement-record-cases.ts';
 import { waitFor } from './wait-for.ts';
 
 function newsFrame(childId: string, seq: number, text: string, overrides: Partial<ChildNewsFrame> = {}): ChildNewsFrame {
-  return { type: 'child-news', childId, message: { seq, author: 'child', text, at: 1, wakes: true }, withdrawnSeqs: [], droppedCount: 0, hasEnded: false, isWorktreeKept: false, ...overrides };
+  return { type: 'child-news', childId, message: { seq, author: 'child', text, at: 1, wakes: true }, withdrawnSeqs: [], droppedCount: 0, oldestUnreadSeq: seq, hasEnded: false, isWorktreeKept: false, ...overrides };
 }
 
 function registerMachineChildTests(linkedPair: () => LinkedPair): void {
-  registerPlacedChildTests(linkedPair);
-  registerPhoneReplyTests(linkedPair);
-  registerPlacementRecordTests(linkedPair);
+  for (const registerTests of [registerPlacedChildTests, registerPhoneReplyTests, registerPlacementRecordTests, registerMachineRestartTests]) registerTests(linkedPair);
   test('a child on a machine outlives a restart of the home server, and is closed when its parent or the record of it does not come back', async (testContext) => {
     const pair = linkedPair();
     const { home, desktop } = pair;

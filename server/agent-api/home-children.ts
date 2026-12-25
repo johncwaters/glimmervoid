@@ -7,6 +7,8 @@ import { errorMessage } from '../../shared/text.ts';
 import { clock } from '../../shared/clock.ts';
 import type { AgentChannel } from '../core/child-channel-core.ts';
 import { NOTHING_RELAYED } from '../core/placed-child-core.ts';
+import { isSameHome } from '../machines/linked-home-requests.ts';
+import type { LinkedHome } from '../machines/linked-home-requests.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import { SPAWN_START_WAIT_LIMIT_MS } from './agent-spawn.ts';
 import type { AgentSpawner } from './agent-spawn.ts';
@@ -14,8 +16,7 @@ import type { CheckoutResolver } from './checkout-resolution.ts';
 import type { ChildChannels } from './child-channels.ts';
 import type { ChildRequests } from './child-requests.ts';
 import { createHeldChildren } from './held-children.ts';
-import type { ChildCaller, HeldChild } from './held-children.ts';
-import { createHomeParent } from './home-parent.ts';
+import type { HeldChild, HeldChildren } from './held-children.ts';
 
 const REPOSITORY_WAIT_MS = 10_000;
 
@@ -27,6 +28,8 @@ interface ChildReply {
 type RepositoryFolder = { ok: true; repoPath: string } | { ok: false; error: string };
 
 const DONE: ChildReply = { status: 200, body: { ok: true } };
+const NOT_HELD = refused(404, 'does not run this session');
+const NOT_STARTED_AGAIN = refused(409, 'has not started this session again since it restarted, so nothing was sent; the last news of the session says why');
 
 function refused(status: number, error: string): ChildReply {
   return { status, body: { ok: false, error: error.slice(0, CHILD_MESSAGE_LIMITS.answerErrorChars) } };
@@ -53,30 +56,23 @@ async function repositoryFolderOf({ resolveCheckoutRepo }: CheckoutResolver, rep
   return Promise.race([found, stillCloning]).finally(() => clearTimeout(waitTimer));
 }
 
-function createHomeChildren(runtime: AgentApiRuntime, channels: ChildChannels, { spawn }: AgentSpawner, { answerChild, closeChild, sendToLiveChild }: ChildRequests, checkoutResolver: CheckoutResolver) {
-  const { channelsByChildId, listAllSessions, logger } = runtime;
-  const { endForHome, forget, heldByChildId, noteSettled, relayNews, startReplay } = createHeldChildren(runtime, channels);
-
+function createHomeSpawner({ listAllSessions, logger }: AgentApiRuntime, { forget, giveParent, heldByChildId }: HeldChildren, { spawn }: AgentSpawner, checkoutResolver: CheckoutResolver) {
   async function startChild(held: HeldChild, { childId, childName, parent, repositoryKey, integrationBranch, work }: MachineSpawnRequest): Promise<ChildReply> {
     const folder = await repositoryFolderOf(checkoutResolver, repositoryKey);
     if (!folder.ok) return refused(409, folder.error);
     if (held.phase === 'disowned') return refused(409, 'was told to drop this session before it started');
-    held.parent = createHomeParent({ id: parent.id, name: parent.name, path: path.resolve(folder.repoPath), dangerouslySkipPermissions: parent.skipsPermissions, saneYolo: parent.saneYolo }, {
-      onNews: () => relayNews(held),
-      onWorktreeKept: () => { held.isWorktreeKept = true; },
-      onChildSettled: () => noteSettled(held),
-    });
-    const outcome = await spawn(held.parent, work, clock.nowMs() + SPAWN_START_WAIT_LIMIT_MS, { id: childId, name: childName, integrationBranch });
+    const homeParent = giveParent(held, { id: parent.id, name: parent.name, path: path.resolve(folder.repoPath), dangerouslySkipPermissions: parent.skipsPermissions, saneYolo: parent.saneYolo });
+    const outcome = await spawn(homeParent, work, clock.nowMs() + SPAWN_START_WAIT_LIMIT_MS, { id: childId, name: childName, integrationBranch });
     return outcome.ok ? DONE : refused(outcome.status, `did not start it: ${outcome.error}`);
   }
 
-  async function spawnForHome(caller: ChildCaller, request: MachineSpawnRequest): Promise<ChildReply> {
+  async function spawnForHome({ homeId, deviceId }: LinkedHome, request: MachineSpawnRequest): Promise<ChildReply> {
     const { childId, parent, work } = request;
     if (heldByChildId.has(childId) || listAllSessions().some(({ id }) => id === childId || id === parent.id)) return refused(409, 'already runs a session with this id');
     const unusableAgent = agentRefusal(work.agent);
     if (unusableAgent !== null) return refused(400, unusableAgent);
     if (heldByChildId.size >= CHILD_MESSAGE_LIMITS.listedChildren) return refused(429, 'already holds as many spawned sessions as it can list');
-    const held: HeldChild = { ...caller, childId, parent: null, phase: 'held', relayed: NOTHING_RELAYED, isWorktreeKept: false };
+    const held: HeldChild = { homeId, deviceId, childId, parent: null, phase: 'held', relayed: NOTHING_RELAYED, isWorktreeKept: false };
     heldByChildId.set(childId, held);
     try {
       const reply = await startChild(held, request);
@@ -89,38 +85,54 @@ function createHomeChildren(runtime: AgentApiRuntime, channels: ChildChannels, {
     }
   }
 
-  function heldChannelOf({ deviceId }: ChildCaller, childId: string): { held: HeldChild; channel: AgentChannel | null } | null {
-    const held = heldByChildId.get(childId);
-    if (held === undefined || held.deviceId !== deviceId) return null;
-    return { held, channel: channelsByChildId.get(childId) ?? null };
+  return { spawnForHome };
+}
+
+function createHomeChildren(runtime: AgentApiRuntime, channels: ChildChannels, spawner: AgentSpawner, { answerChild, closeChild, sendToLiveChild }: ChildRequests, checkoutResolver: CheckoutResolver) {
+  const { channelsByChildId, childRecord } = runtime;
+  const heldChildren = createHeldChildren(runtime, channels);
+  const { endForHome, heldByChildId, noteSettled, rehold, startReplay } = heldChildren;
+  const { spawnForHome } = createHomeSpawner(runtime, heldChildren, spawner, checkoutResolver);
+
+  async function afterSaving(childId: string, reply: ChildReply | Promise<ChildReply>): Promise<ChildReply> {
+    const readyReply = await reply;
+    await childRecord.saved(childId);
+    return readyReply;
   }
 
-  const NOT_HELD = refused(404, 'does not run this session');
+  function toHeldChannel(home: LinkedHome, childId: string, act: (channel: AgentChannel, held: HeldChild) => ChildReply | Promise<ChildReply>): Promise<ChildReply> {
+    const held = heldByChildId.get(childId);
+    const channel = channelsByChildId.get(childId);
+    if (held === undefined || channel === undefined || !isSameHome(held, home)) return Promise.resolve(NOT_HELD);
+    return afterSaving(childId, act(channel, held));
+  }
+
+  async function closeForHome(home: LinkedHome, childId: string, { discard, cause }: ChildVerbRequestOf<'close'>): Promise<ChildReply> {
+    const held = heldByChildId.get(childId);
+    if (cause === 'parent-ended' && held !== undefined && isSameHome(held, home)) {
+      endForHome(held);
+      return afterSaving(childId, DONE);
+    }
+    return toHeldChannel(home, childId, async (channel, { phase }) => {
+      if (held === undefined || phase !== 'waiting') return replyOf(await closeChild(channel, discard));
+      noteSettled(held);
+      return DONE;
+    });
+  }
 
   return {
-    startReplay,
-    spawn: spawnForHome,
-    send: (caller: ChildCaller, childId: string, { text }: ChildVerbRequestOf<'send'>): ChildReply => {
-      const found = heldChannelOf(caller, childId);
-      return found === null || found.channel === null ? NOT_HELD : replyOf(sendToLiveChild(found.channel, text));
-    },
-    answer: (caller: ChildCaller, childId: string, request: ChildVerbRequestOf<'answer'>): ChildReply => {
-      const found = heldChannelOf(caller, childId);
-      return found === null || found.channel === null ? NOT_HELD : replyOf(answerChild(found.channel, request));
-    },
-    close: async (caller: ChildCaller, childId: string, { discard, cause }: ChildVerbRequestOf<'close'>): Promise<ChildReply> => {
-      const found = heldChannelOf(caller, childId);
-      if (found === null) return NOT_HELD;
-      if (cause === 'parent-ended') {
-        endForHome(found.held);
-        return DONE;
-      }
-      return found.channel === null ? NOT_HELD : replyOf(await closeChild(found.channel, discard));
-    },
+    startReplay, rehold,
+    stopHolding: (childId: string): void => { heldByChildId.delete(childId); },
+    spawn: (home: LinkedHome, request: MachineSpawnRequest): Promise<ChildReply> => afterSaving(request.childId, spawnForHome(home, request)),
+    send: (home: LinkedHome, childId: string, { text }: ChildVerbRequestOf<'send'>): Promise<ChildReply> =>
+      toHeldChannel(home, childId, (channel, { phase }) => (phase === 'waiting' ? NOT_STARTED_AGAIN : replyOf(sendToLiveChild(channel, text)))),
+    answer: (home: LinkedHome, childId: string, request: ChildVerbRequestOf<'answer'>): Promise<ChildReply> =>
+      toHeldChannel(home, childId, (channel) => replyOf(answerChild(channel, request))),
+    close: closeForHome,
   };
 }
 
 type HomeChildren = ReturnType<typeof createHomeChildren>;
 
 export { createHomeChildren };
-export type { ChildCaller, HomeChildren };
+export type { HomeChildren };

@@ -51,6 +51,7 @@ interface MachineLinkOptions {
   isAsleep: boolean;
   failedSleep: string | null;
   readCredential: () => Promise<StoredCredential>;
+  homeId: () => string;
   ownBuild: string;
   trackFeed: (feed: WebSocket) => void;
 }
@@ -185,7 +186,7 @@ function createLinkView({ entry: initialEntry, isAsleep, failedSleep }: Pick<Mac
   };
 }
 
-function createMachineLink({ entry, isAsleep, failedSleep, readCredential, ownBuild, trackFeed }: MachineLinkOptions): MachineLink {
+function createMachineLink({ entry, isAsleep, failedSleep, readCredential, homeId, ownBuild, trackFeed }: MachineLinkOptions): MachineLink {
   const linkView = createLinkView({ entry, isAsleep, failedSleep });
   const { events, view, isStopped, apply } = linkView;
   const retries = createRetries();
@@ -226,7 +227,7 @@ function createMachineLink({ entry, isAsleep, failedSleep, readCredential, ownBu
     frameGrant = frameGrantAfter(attempt, frameGrant);
     if (attempt.kind === 'refused') return retryAfter(attempt.event);
     if (attempt.kind === 'not-paired') return apply(attempt.event);
-    followFeed(openMachineFeed(view().entry.url, attempt.deviceCookie));
+    followFeed(openMachineFeed(view().entry.url, attempt.deviceCookie, homeId()));
   }
 
   function connect(): void {

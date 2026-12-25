@@ -90,12 +90,12 @@ function createMachineWiring({ configStore, build, remoteListenerPort, remoteAut
     build,
     isRemoteRequest,
     isDeviceTrusted: remoteAuth.isDeviceTrusted,
-    childNews: { startReplay: (deviceId) => homeChildren()?.startReplay(deviceId) ?? null },
+    childNews: { startReplay: (home) => homeChildren()?.startReplay(home) ?? null },
   });
 
   return {
     childMachines: createChildMachines(registry),
-    sendToDevice: endpoint.sendToDevice,
+    sendToHome: endpoint.sendToHome,
     mountRoutes: (app: Express, refusalOfCaller: RefuseNonLocalCaller): void => {
       endpoint.mountRoutes(app);
       mountLinkedHomeRoutes(app, { homeChildren, listSessions, isRemoteRequest, deviceIdOf: (request) => remoteAuth.authenticate(request).device?.id ?? null });
