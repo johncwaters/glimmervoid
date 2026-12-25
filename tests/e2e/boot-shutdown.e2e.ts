@@ -4,6 +4,7 @@ import { closeSocket, dashboardClient, openRecordingSocket, waitForMessage } fro
 import { assertCleanLog, countLogLines, startServer } from './support/server-process.ts';
 
 const SCENARIO_SEEDS = ['server/index.ts'];
+const SNAPSHOT_DEADLINE_MS = 20_000;
 
 interface ControlFrame {
   type: string;
@@ -13,7 +14,7 @@ test('the server boots, serves the control socket, and stops everything it start
   const server = await startServer({ scenarioName: 'boot-shutdown', testContext: t });
   const client = await dashboardClient(server.port);
   const control = await openRecordingSocket<ControlFrame>(client, '/control');
-  await waitForMessage(control.received, (frame) => frame.type === 'snapshot', 'the control snapshot');
+  await waitForMessage(control, (frame) => frame.type === 'snapshot', 'the control snapshot', AbortSignal.timeout(SNAPSHOT_DEADLINE_MS));
   await server.waitForLogLine(/\[watcher\] delivered probe set/, 'the watcher taking its probe set');
   assert.equal(server.doormanPids().length, 1, 'the server should have started one local doorman before the stop');
   await closeSocket(control.ws);

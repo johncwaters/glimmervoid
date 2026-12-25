@@ -72,6 +72,11 @@ async function automationPack(context: TestContext, launchers: (projectDir: stri
       return { ok: true, sessionId: id };
     });
     await packLaunchers.refresh();
+    await new Promise<void>((resolve) => {
+      const resolveOnceArmed = () => { if (packLaunchers.alarms().length === packStore.scheduledEntriesInUse().length) resolve(); };
+      packLaunchers.onAlarmsMayHaveChanged(resolveOnceArmed);
+      resolveOnceArmed();
+    });
     context.after(() => packLaunchers.stop());
     return packLaunchers;
   };

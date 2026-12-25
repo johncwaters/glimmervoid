@@ -146,7 +146,7 @@ test('attach sends the authoritative size first, then one screen frame', async (
   attachFakePty();
   const viewer = await openViewer();
   await waitForSizeFrames(viewer, 1);
-  await waitForMessage(viewer.frames, (frame) => !frame.binary, 'the screen frame follows the size frame');
+  await waitForMessage({ ws: viewer.ws, received: viewer.frames }, (frame) => !frame.binary, 'the screen frame follows the size frame');
 
   const first = viewer.frames[0];
   assert.ok(first, 'the socket received something');

@@ -152,17 +152,11 @@ interface SavedFocus {
 
 const savedFocusByView = new Map<string, SavedFocus>();
 
-function viewContainerFor(view: string): HTMLElement | null {
-  if (isPhoneShellActive()) {
-    return document.querySelector<HTMLElement>(`.phone-screen[data-screen="${CSS.escape(view)}"]`);
-  }
-  return findViewTab(view)?.el ?? null;
-}
-
 function viewIdForElement(element: Element): string | null {
   if (isPhoneShellActive()) {
     return element.closest<HTMLElement>('.phone-screen[data-screen]')?.dataset.screen ?? null;
   }
+  if (element.closest('.focus-rail')) return 'focus';
   return VIEW_TABS.find((viewTab) => viewTab.el?.contains(element) ?? false)?.view ?? null;
 }
 
@@ -173,8 +167,8 @@ function recordFocusInView(target: EventTarget | null) {
   savedFocusByView.set(viewId, { element: target, isFocusRingShown: target.matches(':focus-visible') });
 }
 
-function isFocusableInContainer(element: HTMLElement, container: HTMLElement): boolean {
-  if (!element.isConnected || !container.contains(element)) return false;
+function isFocusableInView(element: HTMLElement, view: string): boolean {
+  if (!element.isConnected || viewIdForElement(element) !== view) return false;
   if (element.hasAttribute('disabled')) return false;
   return element.closest('[hidden], [inert]') === null;
 }
@@ -182,9 +176,7 @@ function isFocusableInContainer(element: HTMLElement, container: HTMLElement): b
 function restoreViewFocus(view: string) {
   if (isModalOpen()) return;
   const savedFocus = savedFocusByView.get(view);
-  if (!savedFocus) return;
-  const container = viewContainerFor(view);
-  if (!container || !isFocusableInContainer(savedFocus.element, container)) return;
+  if (!savedFocus || !isFocusableInView(savedFocus.element, view)) return;
   savedFocus.element.focus({ preventScroll: true, focusVisible: savedFocus.isFocusRingShown });
 }
 

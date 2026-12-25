@@ -71,7 +71,7 @@ async function openViewer(testContext: TestContext, port: number, cookie: string
   const askForPath = (machineId: string): Promise<FramePathReply> => {
     const requestId = `path-${received.length}`;
     ws.send(JSON.stringify({ type: 'machine-frame-path', requestId, machineId, viewer: 'local', deviceId: 'local' }));
-    return waitForMessage(received, (frame) => frame.type === 'machine-frame-path-result' && frame.requestId === requestId, 'the frame path reply');
+    return waitForMessage({ ws, received }, (frame) => frame.type === 'machine-frame-path-result' && frame.requestId === requestId, 'the frame path reply');
   };
   return { port, headers, received, askForPath, load: (rawPath: string, fetchHeaders: OutgoingHttpHeaders) => requestRawPath(port, rawPath, { ...headers, ...fetchHeaders }) };
 }

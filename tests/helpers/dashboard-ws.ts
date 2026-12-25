@@ -1,5 +1,7 @@
 import WebSocket from 'ws';
 
+const UNANSWERED_WAIT_DEADLINE_MS = 60_000;
+
 interface DashboardClient {
   origin: string;
   token: string;
@@ -21,8 +23,6 @@ interface DataRecordingSocket {
   ws: WebSocket;
   frames: DataFrame[];
 }
-
-const DEFAULT_MESSAGE_WAIT_MS = 5000;
 
 async function fetchPageToken(port: number, signal?: AbortSignal): Promise<string> {
   const res = await fetch(`http://127.0.0.1:${port}/control-token`, { signal });
@@ -99,31 +99,44 @@ function closeSocket(ws: WebSocket): Promise<void> {
   });
 }
 
-async function waitForMessage<TFrame, TMatch extends TFrame>(
-  received: TFrame[],
+function waitForMessage<TFrame, TMatch extends TFrame>(
+  socket: RecordingSocket<TFrame>,
   matches: (frame: TFrame) => frame is TMatch,
   label: string,
-  timeoutMs?: number,
+  signal?: AbortSignal,
 ): Promise<TMatch>;
-async function waitForMessage<TFrame>(
-  received: TFrame[],
+function waitForMessage<TFrame>(
+  socket: RecordingSocket<TFrame>,
   matches: (frame: TFrame) => boolean,
   label: string,
-  timeoutMs?: number,
+  signal?: AbortSignal,
 ): Promise<TFrame>;
-async function waitForMessage<TFrame>(
-  received: TFrame[],
+function waitForMessage<TFrame>(
+  { ws, received }: RecordingSocket<TFrame>,
   matches: (frame: TFrame) => boolean,
   label: string,
-  timeoutMs = DEFAULT_MESSAGE_WAIT_MS,
+  signal: AbortSignal = AbortSignal.timeout(UNANSWERED_WAIT_DEADLINE_MS),
 ): Promise<TFrame> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const hit = received.find(matches);
-    if (hit !== undefined) return hit;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error(`timed out waiting for ${label}`);
+  const settled = new AbortController();
+  const waiting = new Promise<TFrame>((resolve, reject) => {
+    const resolveOnMatch = () => {
+      const match = received.find(matches);
+      if (match !== undefined) resolve(match);
+    };
+    const rejectClosed = () => reject(new Error(`the socket closed before ${label}`));
+    const rejectTimedOut = () => reject(new Error(`timed out waiting for ${label}`));
+    resolveOnMatch();
+    if (ws.readyState === WebSocket.CLOSED) rejectClosed();
+    if (signal.aborted) rejectTimedOut();
+    ws.on('message', resolveOnMatch);
+    ws.on('close', rejectClosed);
+    signal.addEventListener('abort', rejectTimedOut, { signal: settled.signal });
+    settled.signal.addEventListener('abort', () => {
+      ws.off('message', resolveOnMatch);
+      ws.off('close', rejectClosed);
+    });
+  });
+  return waiting.finally(() => settled.abort());
 }
 
 export {

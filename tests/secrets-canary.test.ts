@@ -229,8 +229,8 @@ test('a value typed into a secret request reaches the saver and the env file onl
     const asking = await openRecordingSocket<SentFrame>(client);
     const terminal = await openDataRecordingSocket(client, `/terminals/${SESSION_ID}`);
     const decide = (requestId: string, value?: string) => asking.ws.send(JSON.stringify({ type: 'secret-decision', requestId, id: SESSION_ID, choice: 'allow-once', names: ['TYPED_KEY'], ...(value === undefined ? {} : { newValuesByName: { TYPED_KEY: value } }) }));
-    const replyTo = (requestId: string) => waitForMessage(asking.received, (frame) => frame.requestId === requestId, `the reply to ${requestId}`);
-    const cardShown = (matches: (card: SentFrame['card']) => boolean, label: string) => waitForMessage(asking.received, (frame) => frame.type === 'session-secret-request' && matches(frame.card), label);
+    const replyTo = (requestId: string) => waitForMessage(asking, (frame) => frame.requestId === requestId, `the reply to ${requestId}`);
+    const cardShown = (matches: (card: SentFrame['card']) => boolean, label: string) => waitForMessage(asking, (frame) => frame.type === 'session-secret-request' && matches(frame.card), label);
 
     assert.match(await askNeedOverMcp(context, ['TYPED_KEY']), /pending/);
     await cardShown((card) => card?.missingNames.includes('TYPED_KEY') === true, 'the first card asks for the value');
@@ -254,7 +254,7 @@ test('a value typed into a secret request reaches the saver and the env file onl
     const failedCard = (await cardShown((card) => card?.failure?.message.includes('Could not read TYPED_KEY from the Glimmervoid vault') === true, 'the card of the failed read')).card;
     assert.ok(fs.existsSync(path.join(fakeFnoxFolder, 'echoed')), 'the reader printed the value');
     const later = await openRecordingSocket<SentFrame>(client);
-    const snapshot = await waitForMessage(later.received, (frame) => frame.type === 'secret-requests-snapshot', 'the snapshot a later socket gets');
+    const snapshot = await waitForMessage(later, (frame) => frame.type === 'secret-requests-snapshot', 'the snapshot a later socket gets');
     assert.equal(snapshot.requests?.[SESSION_ID]?.phase, 'failed', 'the snapshot holds the failed card');
     const needReply = await askNeedOverMcp(context, ['TYPED_KEY']);
     assert.deepEqual([failedCard, snapshot, needReply].map((shown) => JSON.stringify(shown).includes(TYPED_VALUE)), [false, false, false], 'the failed read shows the value on no card, in no snapshot and in no MCP reply');
@@ -263,11 +263,11 @@ test('a value typed into a secret request reaches the saver and the env file onl
     assert.equal((await replyTo('read-again')).ok, true);
     const envFile = path.join(session.effectiveCwd(), '.env.local');
     await waitFor(() => fs.existsSync(envFile) && fs.readFileSync(envFile, 'utf8').includes(TYPED_VALUE), 'the typed value reached the env file', 10_000);
-    await waitForMessage(later.received, (frame) => frame.type === 'session-secret-request' && frame.card === null, 'the card leaving after the delivery');
+    await waitForMessage(later, (frame) => frame.type === 'session-secret-request' && frame.card === null, 'the card leaving after the delivery');
 
     const savesBeforeTheResend = fs.readFileSync(path.join(fakeFnoxFolder, 'received'), 'utf8');
     later.ws.send(JSON.stringify({ type: 'secret-decision', requestId: 'kept-save', resent: true, madeAgoMs: 0, id: SESSION_ID, choice: 'allow-once', names: ['TYPED_KEY'], newValuesByName: { TYPED_KEY: TYPED_VALUE } }));
-    assert.equal((await waitForMessage(later.received, (frame) => frame.requestId === 'kept-save', 'the replayed reply')).ok, true);
+    assert.equal((await waitForMessage(later, (frame) => frame.requestId === 'kept-save', 'the replayed reply')).ok, true);
     assert.equal(fs.readFileSync(path.join(fakeFnoxFolder, 'received'), 'utf8'), savesBeforeTheResend, 'the resend was answered from the ledger');
 
     session._recorder?.writeHeader({ agent: 'claude', cols: 80, rows: 24 });

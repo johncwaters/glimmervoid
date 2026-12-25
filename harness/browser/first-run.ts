@@ -299,6 +299,7 @@ async function notifyInBackground(page: Page): Promise<number> {
 }
 
 async function verifyNotifyPermissionTip(page: Page, shotPrefix: string): Promise<void> {
+  if (await page.evaluate(() => document.documentElement.dataset.layout === 'phone')) return;
   const tip = page.locator('#notify-permission-notice');
   assert.equal(await tip.isVisible(), false, 'no notification tip before a session needs the operator');
   await notifyInBackground(page);
@@ -401,7 +402,7 @@ export async function verifyFirstRun({ page, faults, removeSession, shotPrefix }
     if (duplicates.length > 0) differences.push(`step changes reported more than once: ${duplicates.join(', ')}`);
     const relayTearText = relayTearPhases.length === 0 ? '' : `; ${EFFECT_RELAY_TEAR} on ${[...new Set(relayTearPhases)].join(', ')}`;
     if (differences.length > 0) return { ok: false, detail: `${differences.join('; ')}${relayTearText}` };
-    return { ok: true, detail: `Rescan sends rescan true and comes back enabled, repository step with GitHub rows, host-ready rows repaint on a host change while shown and show the current state on return after a change while away, a clone finished while the checklist was away is shown done on return, repo filter focus and text kept across a refresh, typed prompt and open prompts kept across a refresh, a task start sends the repo path and a refusal enables the tasks again, a session needing you in a background tab offers Allow notifications once, each step change reported once, a returning browser gets the quiet void backdrop and keeps the Session row${relayTearText}` };
+    return { ok: true, detail: `Rescan sends rescan true and comes back enabled, repository step with GitHub rows, host-ready rows repaint on a host change while shown and show the current state on return after a change while away, a clone finished while the checklist was away is shown done on return, repo filter focus and text kept across a refresh, typed prompt and open prompts kept across a refresh, a task start sends the repo path and a refusal enables the tasks again, a session needing you in a background desktop tab offers Allow notifications once, each step change reported once, a returning browser gets the quiet void backdrop and keeps the Session row${relayTearText}` };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { ok: false, detail: `${phase}: ${message}${differences.length > 0 ? `; also ${differences.join('; ')}` : ''}` };

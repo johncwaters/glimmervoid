@@ -437,7 +437,7 @@ test('an oversized frame sent while a deep attach serializes closes that socket 
 
   assert.equal(await viewerCloseCode, 1009, 'the server closes the socket as message too big');
   const report = await waitForMessage(
-    control.received,
+    control,
     (frame) => frame.type === 'session-error',
     'the oversized frame session-error',
   );

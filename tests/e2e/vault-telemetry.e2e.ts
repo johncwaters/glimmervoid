@@ -79,9 +79,9 @@ test('an approved secret reaches a shell session through the password manager, a
   const client = await dashboardClient(server.port);
   const control = await openRecordingSocket<ControlFrame>(client, '/control');
   control.ws.send(JSON.stringify({ type: 'add-session', requestId: 'e2e-shell', name: 'e2e shell', path: projectDirectory, agent: 'shell' }));
-  const added = await waitForMessage(control.received, (frame) => frame.type === 'add-session-result' && frame.requestId === 'e2e-shell', 'the shell session reply');
+  const added = await waitForMessage(control, (frame) => frame.type === 'add-session-result' && frame.requestId === 'e2e-shell', 'the shell session reply', AbortSignal.timeout(DELIVERY_DEADLINE_MS));
   assert.equal(added.ok, true, added.error ?? 'the shell session was refused');
-  await waitForMessage(control.received, (frame) => frame.type === 'session-status' && frame.id === added.sessionId && frame.transition?.event === 'first_output', 'the shell printing its prompt', DELIVERY_DEADLINE_MS);
+  await waitForMessage(control, (frame) => frame.type === 'session-status' && frame.id === added.sessionId && frame.transition?.event === 'first_output', 'the shell printing its prompt', AbortSignal.timeout(DELIVERY_DEADLINE_MS));
   const terminal = await new Promise<WebSocket>((resolve, reject) => {
     const socket = new WebSocket(client.url(`/terminals/${added.sessionId}`), client.options);
     socket.once('open', () => resolve(socket));

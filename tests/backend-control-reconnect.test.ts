@@ -65,21 +65,21 @@ const isSessionError = (m: ControlFrame) => m.type === 'session-error';
 
 test('a control reconnect carrying a replay cursor connects and gets snapshot then replay', withBackend(async (client) => {
   const first = await openRecordingSocket<ControlFrame>(client, '/control');
-  const snapshot = await waitForMessage(first.received, (m) => m.type === 'snapshot', 'the snapshot');
+  const snapshot = await waitForMessage(first, (m) => m.type === 'snapshot', 'the snapshot');
   assert.deepEqual(snapshot.sessions?.map((s) => s.id), [SESSION_ID]);
 
   const dataConnection = await openSocket(client, `/terminals/${SESSION_ID}?probe=1`);
   const dataCloseCode = new Promise<number>((resolve) => { dataConnection.once('close', (code: number) => resolve(code)); });
 
   dataConnection.send(JSON.stringify({ type: 'input', data: OVERSIZED_INPUT }));
-  const beforeCursor = await waitForMessage(first.received, isSessionError, 'the first session-error');
+  const beforeCursor = await waitForMessage(first, isSessionError, 'the first session-error');
   assert.equal(beforeCursor.id, SESSION_ID, 'the query string never became part of the session id');
   assert.equal(typeof beforeCursor.seq, 'number');
   const cursorSeq = beforeCursor.seq ?? 0;
 
   dataConnection.send(JSON.stringify({ type: 'input', data: OVERSIZED_INPUT }));
   const afterCursor = await waitForMessage(
-    first.received,
+    first,
     (m) => isSessionError(m) && (m.seq ?? 0) > cursorSeq,
     'a session-error past the cursor',
   );
@@ -87,7 +87,7 @@ test('a control reconnect carrying a replay cursor connects and gets snapshot th
   await closeSocket(first.ws);
 
   const reconnected = await openRecordingSocket<ControlFrame>(client, `/control?since=${cursorSeq}`);
-  const replayedError = await waitForMessage(reconnected.received, isSessionError, 'the replayed session-error');
+  const replayedError = await waitForMessage(reconnected, isSessionError, 'the replayed session-error');
   const reconnectSnapshot = reconnected.received[0];
   assert.equal(reconnectSnapshot.type, 'snapshot', 'the snapshot is still the first frame of a reconnect');
   assert.equal(typeof reconnectSnapshot.seq, 'number', 'the reconnect snapshot carries a seq');
@@ -100,7 +100,7 @@ test('a control reconnect carrying a replay cursor connects and gets snapshot th
   await closeSocket(reconnected.ws);
 
   const reconnectedAgain = await openRecordingSocket<ControlFrame>(client, `/control?since=${secondCursorSeq}`);
-  await waitForMessage(reconnectedAgain.received, (frame) => frame.type === 'client-trust', 'the second reconnect connect frames');
+  await waitForMessage(reconnectedAgain, (frame) => frame.type === 'client-trust', 'the second reconnect connect frames');
   assert.equal(reconnectedAgain.received.filter(isSessionError).length, 0, 'reconnecting past the replayed seq does not double the replayed frame');
 
   await closeSocket(reconnectedAgain.ws);
@@ -126,17 +126,17 @@ function assertStrictlyIncreasingSeqs(frames: readonly ControlFrame[], label: st
 
 test('two control sockets each see strictly increasing seq across snapshots, broadcasts, and unicast collection pushes', withBackend(async (client) => {
   const first = await openRecordingSocket<ControlFrame>(client, '/control');
-  await waitForMessage(first.received, (frame) => frame.type === 'client-trust', 'first socket connect frames');
+  await waitForMessage(first, (frame) => frame.type === 'client-trust', 'first socket connect frames');
   const second = await openRecordingSocket<ControlFrame>(client, '/control');
-  await waitForMessage(second.received, (frame) => frame.type === 'client-trust', 'second socket connect frames');
+  await waitForMessage(second, (frame) => frame.type === 'client-trust', 'second socket connect frames');
 
   first.ws.send(JSON.stringify({ type: 'request-verification', id: SESSION_ID }));
-  await waitForMessage(first.received, (frame) => frame.type === 'verification-run', 'unicast verification-run on first socket');
+  await waitForMessage(first, (frame) => frame.type === 'verification-run', 'unicast verification-run on first socket');
 
   first.ws.send(JSON.stringify({ type: 'rename-session', requestId: 'rename-1', id: SESSION_ID, newName: 'renamed probe' }));
-  const renamedOnFirst = await waitForMessage(first.received, (frame) => frame.type === 'session-renamed', 'broadcast session-renamed on first socket');
-  const renameReply = await waitForMessage(first.received, (frame) => frame.type === 'session-action-result' && frame.requestId === 'rename-1', 'rename-session reply on first socket');
-  await waitForMessage(second.received, (frame) => frame.type === 'session-renamed', 'broadcast session-renamed on second socket');
+  const renamedOnFirst = await waitForMessage(first, (frame) => frame.type === 'session-renamed', 'broadcast session-renamed on first socket');
+  const renameReply = await waitForMessage(first, (frame) => frame.type === 'session-action-result' && frame.requestId === 'rename-1', 'rename-session reply on first socket');
+  await waitForMessage(second, (frame) => frame.type === 'session-renamed', 'broadcast session-renamed on second socket');
 
   const renamedIndex = first.received.indexOf(renamedOnFirst);
   const replyIndex = first.received.indexOf(renameReply);
@@ -168,12 +168,12 @@ test('a request resent under the same requestId on a new control socket gets the
   const isRepeatedAnswer = (frame: SessionActionResultFrame) => frame.type === 'session-action-result' && frame.requestId === repeatedRequestId;
   const first = await openRecordingSocket<SessionActionResultFrame>(client, '/control');
   first.ws.send(JSON.stringify({ type: 'rename-session', requestId: repeatedRequestId, id: SESSION_ID, newName: 'hello' }));
-  const firstAnswer = await waitForMessage(first.received, isRepeatedAnswer, 'the first rename-session answer');
+  const firstAnswer = await waitForMessage(first, isRepeatedAnswer, 'the first rename-session answer');
   await closeSocket(first.ws);
 
   const second = await openRecordingSocket<SessionActionResultFrame>(client, '/control');
   second.ws.send(JSON.stringify({ type: 'rename-session', requestId: repeatedRequestId, resent: true, id: 'another-session', newName: 'hello' }));
-  const resentAnswer = await waitForMessage(second.received, isRepeatedAnswer, 'the resent rename-session answer');
+  const resentAnswer = await waitForMessage(second, isRepeatedAnswer, 'the resent rename-session answer');
   await closeSocket(second.ws);
 
   assert.equal(resentAnswer.id, SESSION_ID, 'the handler did not run again for the resent request');
@@ -189,17 +189,17 @@ interface BoardCreateFrame extends ControlFrame {
 test('a late original is dropped only on an older socket than its resend, and a reused request id still runs', withBackend(async (client) => {
   const older = await openRecordingSocket<BoardCreateFrame>(client, '/control');
   const newer = await openRecordingSocket<BoardCreateFrame>(client, '/control');
-  await waitForMessage(newer.received, (frame) => frame.type === 'client-trust', 'newer socket connect frames');
+  await waitForMessage(newer, (frame) => frame.type === 'client-trust', 'newer socket connect frames');
   const createBoard = async (socket: typeof older, requestId: string, marks: object = {}) => {
     const alreadyReceived = socket.received.length;
     socket.ws.send(JSON.stringify({ type: 'whiteboard-create', requestId, title: 'Made once', ...marks }));
     const isAnswer = (frame: BoardCreateFrame) => frame.type === 'whiteboard-result' && frame.requestId === requestId && socket.received.indexOf(frame) >= alreadyReceived;
-    return (await waitForMessage(socket.received, isAnswer, `the answer to ${requestId}`)).summary?.id;
+    return (await waitForMessage(socket, isAnswer, `the answer to ${requestId}`)).summary?.id;
   };
   const deleteBoard = async (boardId: string | undefined) => {
     const requestId = `delete-${boardId}`;
     newer.ws.send(JSON.stringify({ type: 'whiteboard-delete', requestId, boardId }));
-    await waitForMessage(newer.received, (frame) => frame.type === 'whiteboard-result' && frame.requestId === requestId, `the answer to ${requestId}`);
+    await waitForMessage(newer, (frame) => frame.type === 'whiteboard-result' && frame.requestId === requestId, `the answer to ${requestId}`);
   };
 
   const resentBoardId = await createBoard(newer, 'reused', { resent: true, madeAgoMs: 0 });
@@ -274,12 +274,15 @@ for (const dropPoint of HANDSHAKE_DROP_POINTS) {
     });
 
     const deliveredTimestamps: number[] = [];
+    let markFirstDelivery = () => {};
+    const firstDelivery = new Promise<void>((resolve) => { markFirstDelivery = resolve; });
     let shouldDropOnNextMatch = false;
     let hasDroppedOnce = false;
 
     control.onControlMessage((message: { type: string; timestamp?: number }) => {
       if (message.type === 'session-error' && typeof message.timestamp === 'number') {
         deliveredTimestamps.push(message.timestamp);
+        markFirstDelivery();
       }
       if (!shouldDropOnNextMatch || hasDroppedOnce) return;
       const matchesDropPoint = (dropPoint === 'after-snapshot' && message.type === 'snapshot')
@@ -295,23 +298,24 @@ for (const dropPoint of HANDSHAKE_DROP_POINTS) {
     assert.equal(await control.probeControl(5000, false), true, 'initial control socket connects');
 
     dataConnection.send(JSON.stringify({ type: 'input', data: OVERSIZED_INPUT }));
-    const baselineError = await waitForMessage(observer.received, isSessionError, 'baseline session-error');
+    const baselineError = await waitForMessage(observer, isSessionError, 'baseline session-error');
     const baselineTimestamp = (baselineError as { timestamp?: number }).timestamp ?? 0;
-    await waitForMessage(deliveredTimestamps, (ts) => ts === baselineTimestamp, 'client received baseline session-error');
+    await firstDelivery;
+    assert.deepEqual(deliveredTimestamps, [baselineTimestamp], 'client received baseline session-error');
 
     control.abandonControlSocket();
 
     await new Promise((resolve) => setTimeout(resolve, 5));
     dataConnection.send(JSON.stringify({ type: 'input', data: OVERSIZED_INPUT }));
     const missedFirst = await waitForMessage(
-      observer.received,
+      observer,
       (frame) => isSessionError(frame) && (frame.seq ?? 0) > (baselineError.seq ?? 0),
       'first missed session-error',
     );
     await new Promise((resolve) => setTimeout(resolve, 5));
     dataConnection.send(JSON.stringify({ type: 'input', data: OVERSIZED_INPUT }));
     const missedSecond = await waitForMessage(
-      observer.received,
+      observer,
       (frame) => isSessionError(frame) && (frame.seq ?? 0) > (missedFirst.seq ?? 0),
       'second missed session-error',
     );

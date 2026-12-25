@@ -232,18 +232,18 @@ test('a status line refresh broadcasts the session meter only when a field chang
     context_window: { context_window_size: 1_000_000, current_usage: { input_tokens: 2, output_tokens: 6, cache_creation_input_tokens: 11_128, cache_read_input_tokens: 27_580 } },
   };
   await postStatusline({ ...refresh, effort: { level: 'low' } });
-  await waitForMessage(control.received, (frame) => frame.type === 'session-meter' && frame.effort === 'low', 'the first meter');
+  await waitForMessage(control, (frame) => frame.type === 'session-meter' && frame.effort === 'low', 'the first meter');
   const framesBeforeRefresh = control.received.length;
   await postStatusline(refresh);
   await postStatusline(refresh);
   await postStatusline({ ...refresh, effort: { level: 'high' } });
-  await waitForMessage(control.received, (frame) => frame.type === 'session-meter' && frame.effort === 'high', 'the changed meter');
+  await waitForMessage(control, (frame) => frame.type === 'session-meter' && frame.effort === 'high', 'the changed meter');
   await closeSocket(control.ws);
   const metersAfterRefresh = control.received.slice(framesBeforeRefresh).filter((frame) => frame.type === 'session-meter');
   assert.deepEqual(metersAfterRefresh.map((frame) => frame.effort), ['medium', 'high']);
 
   const reconnected = await openRecordingSocket<{ type?: string }>(dash);
-  const replayed = await waitForMessage(reconnected.received, (frame) => frame.type === 'session-meter', 'the replayed meter');
+  const replayed = await waitForMessage(reconnected, (frame) => frame.type === 'session-meter', 'the replayed meter');
   await closeSocket(reconnected.ws);
   const { ts: _ts, callCostUSD: _callCostUSD, seq: _seq, ...meter } = replayed as Record<string, unknown>;
   assert.deepEqual(meter, { type: 'session-meter', id: SESSION_ID, model: 'Opus 4.5', effort: 'high', contextTokens: 38_710, contextWindow: 1_000_000, outputStyle: 'Explanatory' });

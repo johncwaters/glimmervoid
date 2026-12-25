@@ -357,9 +357,9 @@ test('the operator deletes a board from the dashboard and a connected agent is t
   const client = await dashboardClient(boundPort(running().server));
   const control = await openRecordingSocket<{ type: string; requestId?: string; ok?: boolean; boardId?: string }>(client);
   control.ws.send(JSON.stringify({ type: 'whiteboard-delete', boardId, requestId: 'delete-1' }));
-  const deleted = await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-result' && frame.requestId === 'delete-1', 'the delete reply');
+  const deleted = await waitForMessage(control, (frame) => frame.type === 'whiteboard-result' && frame.requestId === 'delete-1', 'the delete reply');
   assert.equal(deleted.ok, true);
-  await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-removed' && frame.boardId === boardId, 'the removal broadcast');
+  await waitForMessage(control, (frame) => frame.type === 'whiteboard-removed' && frame.boardId === boardId, 'the removal broadcast');
   await closeSocket(control.ws);
 
   const afterDelete = await whiteboard(PLANNER_ID, { sub: 'get', board: boardId });
@@ -384,7 +384,7 @@ test('a dashboard viewing one region of a board past the incremental layout floo
   const chatOnly = await openRecordingSocket<TileFrame>(await dashboardClient(boundPort(running().server)));
   try {
     control.ws.send(JSON.stringify({ type: 'whiteboard-view', boardId, view: { x: 0, y: 0, width: 1200, height: 800 }, lod: 'full', knownVersion: null }));
-    const tiles = await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-tiles' && frame.boardId === boardId, 'the first tiles');
+    const tiles = await waitForMessage(control, (frame) => frame.type === 'whiteboard-tiles' && frame.boardId === boardId, 'the first tiles');
     assert.notEqual(tiles.chrome, null);
     const shownIds = new Set(tiles.tiles?.flatMap((tile) => tile.elements.map((painted) => painted.element.id)));
     assert.ok(shownIds.has('near'));
@@ -393,15 +393,15 @@ test('a dashboard viewing one region of a board past the incremental layout floo
     await whiteboard(PLANNER_ID, { sub: 'get', board: boardId });
     const renamed = await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [{ op: 'set', id: 'near', fields: { title: 'Near now' } }, { op: 'set', id: 'far', fields: { title: 'Far now' } }] });
     assert.equal(renamed.status, 200);
-    const renameDiff = await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-tile-diff' && frame.fromVersion === tiles.version, 'the rename diff');
+    const renameDiff = await waitForMessage(control, (frame) => frame.type === 'whiteboard-tile-diff' && frame.fromVersion === tiles.version, 'the rename diff');
     assert.deepEqual(renameDiff.diff?.changed.map((painted) => [painted.element.id, painted.element.titleLines?.join(' '), painted.record?.title]), [['near', 'Near now', 'Near now']]);
-    const renameLocator = await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-agent-change' && frame.version === renamed.body.version, 'the rename agent change');
+    const renameLocator = await waitForMessage(control, (frame) => frame.type === 'whiteboard-agent-change' && frame.version === renamed.body.version, 'the rename agent change');
     assert.deepEqual([renameLocator.change?.author.id, renameLocator.change?.boxes.map((box) => [box.id, box.title, box.rect.x])], [PLANNER_ID, [['near', 'Near now', 40], ['far', 'Far now', 40000]]]);
-    const unviewedLocator = await waitForMessage(chatOnly.received, (frame) => frame.type === 'whiteboard-agent-change' && frame.version === renamed.body.version, 'the rename agent change on a dashboard not viewing the board');
+    const unviewedLocator = await waitForMessage(chatOnly, (frame) => frame.type === 'whiteboard-agent-change' && frame.version === renamed.body.version, 'the rename agent change on a dashboard not viewing the board');
     assert.deepEqual(unviewedLocator.change, renameLocator.change);
 
     control.ws.send(JSON.stringify({ type: 'whiteboard-op', boardId, ops: [{ op: 'set', id: 'near', fields: { title: 'Near by hand' } }], requestId: 'operator-rename' }));
-    const operatorDiff = await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-tile-diff' && frame.fromVersion === renamed.body.version, 'the operator rename diff');
+    const operatorDiff = await waitForMessage(control, (frame) => frame.type === 'whiteboard-tile-diff' && frame.fromVersion === renamed.body.version, 'the operator rename diff');
 
     const movedIn = await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [{ op: 'set', id: 'far', fields: { place: { at: { x: 400, y: 300 } } } }] });
     assert.equal(movedIn.status, 200);
@@ -411,17 +411,17 @@ test('a dashboard viewing one region of a board past the incremental layout floo
     const readByAnotherAgent = await whiteboard(BUILDER_ID, { sub: 'get', board: boardId });
     assert.match(String(readByAnotherAgent.body.boardLinkNote), boardLinkSentenceTo(boardId));
     control.ws.send(JSON.stringify({ type: 'whiteboard-locate', boardId, boxIds: ['near', 'far', 'gone'], requestId: 'locate-linked-cards' }));
-    const located = await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-read-result' && frame.requestId === 'locate-linked-cards', 'the located cards');
+    const located = await waitForMessage(control, (frame) => frame.type === 'whiteboard-read-result' && frame.requestId === 'locate-linked-cards', 'the located cards');
     assert.deepEqual(located.located?.map((box) => [box.id, box.rect.x]), [['near', 40], ['far', 400]]);
-    const moveDiff = await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-tile-diff' && frame.fromVersion === operatorDiff.toVersion, 'the move diff');
+    const moveDiff = await waitForMessage(control, (frame) => frame.type === 'whiteboard-tile-diff' && frame.fromVersion === operatorDiff.toVersion, 'the move diff');
     assert.deepEqual(moveDiff.diff?.changed.map((painted) => [painted.element.id, painted.element.x]), [['far', 400]]);
-    await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-agent-change' && frame.version === movedIn.body.version, 'the move agent change');
+    await waitForMessage(control, (frame) => frame.type === 'whiteboard-agent-change' && frame.version === movedIn.body.version, 'the move agent change');
     assert.equal([...control.received, ...chatOnly.received].some((frame) => frame.type === 'whiteboard-agent-change' && frame.version === operatorDiff.toVersion), false);
 
     const lateOpener = await openRecordingSocket<TileFrame>(await dashboardClient(boundPort(running().server)));
     try {
       lateOpener.ws.send(JSON.stringify({ type: 'whiteboard-view', boardId, view: { x: 0, y: 0, width: 1200, height: 800 }, lod: 'full', knownVersion: null }));
-      const lateTiles = await waitForMessage(lateOpener.received, (frame) => frame.type === 'whiteboard-tiles' && frame.boardId === boardId, 'the first tiles of a dashboard that opens the board after the change');
+      const lateTiles = await waitForMessage(lateOpener, (frame) => frame.type === 'whiteboard-tiles' && frame.boardId === boardId, 'the first tiles of a dashboard that opens the board after the change');
       assert.deepEqual([lateTiles.version, lateTiles.latestAgentChange?.change.author.id, lateTiles.latestAgentChange?.change.boxes.map((box) => [box.id, box.title, box.rect.x])], [movedIn.body.version, PLANNER_ID, [['far', 'Far now', 400]]]);
     } finally {
       await closeSocket(lateOpener.ws);
@@ -454,7 +454,7 @@ test('an agent reads a board too large to return whole as an outline with the op
   const control = await openRecordingSocket<{ type: string; boardId?: string }>(client);
   try {
     control.ws.send(JSON.stringify({ type: 'whiteboard-view', boardId, view: operatorView, lod: 'full', knownVersion: null }));
-    await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-tiles' && frame.boardId === boardId, 'the operator view tiles');
+    await waitForMessage(control, (frame) => frame.type === 'whiteboard-tiles' && frame.boardId === boardId, 'the operator view tiles');
     const operatorRead = await whiteboard(BUILDER_ID, { sub: 'get', board: boardId });
     assert.deepEqual(focusOf(operatorRead), operatorView);
     assert.deepEqual(idsOf(operatorRead), ['far-away']);
@@ -465,7 +465,7 @@ test('an agent reads a board too large to return whole as an outline with the op
     assert.ok(gridCursor);
     control.received.length = 0;
     control.ws.send(JSON.stringify({ type: 'whiteboard-view', boardId, view: { ...operatorView, y: 0 }, lod: 'full', knownVersion: null }));
-    await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-tiles' && frame.boardId === boardId, 'the panned view tiles');
+    await waitForMessage(control, (frame) => frame.type === 'whiteboard-tiles' && frame.boardId === boardId, 'the panned view tiles');
     const gridSecondPage = await whiteboard(BUILDER_ID, { sub: 'get', board: boardId, cursor: gridCursor });
     assert.deepEqual(focusOf(gridSecondPage), gridRegion);
     assert.equal(new Set([...idsOf(gridFirstPage), ...idsOf(gridSecondPage)]).size, gridBoxCount);
@@ -479,7 +479,7 @@ test('an agent reads a board too large to return whole as an outline with the op
     const movedView = { ...operatorView, x: 58000 };
     control.received.length = 0;
     control.ws.send(JSON.stringify({ type: 'whiteboard-view', boardId, view: movedView, lod: 'full', knownVersion: null }));
-    await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-tiles' && frame.boardId === boardId, 'the moved view tiles');
+    await waitForMessage(control, (frame) => frame.type === 'whiteboard-tiles' && frame.boardId === boardId, 'the moved view tiles');
     const followedRead = await whiteboard(BUILDER_ID, { sub: 'get', board: boardId });
     assert.deepEqual(focusOf(followedRead), movedView);
   } finally {
@@ -1319,7 +1319,7 @@ test('the operator connects and disconnects a session from the dashboard, and a 
   try {
     const command = async (message: Record<string, unknown> & { requestId: string }) => {
       control.ws.send(JSON.stringify(message));
-      return waitForMessage(control.received, (frame) => frame.requestId === message.requestId, `the ${message.type} reply`);
+      return waitForMessage(control, (frame) => frame.requestId === message.requestId, `the ${message.type} reply`);
     };
 
     const connected = await command({ type: 'whiteboard-connect', boardId, sessionId: BUILDER_ID, requestId: 'connect-builder' });
@@ -1370,7 +1370,7 @@ test('the operator connects and disconnects a session from the dashboard, and a 
     const framesBeforeRemoval = control.received.length;
     const removed = await command({ type: 'remove-session', id: LEAVER_ID, requestId: 'remove-leaver' });
     assert.equal(removed.ok, true, String(removed.error));
-    await waitForMessage(control.received, (frame) => control.received.indexOf(frame) >= framesBeforeRemoval && frame.type === 'whiteboards-snapshot'
+    await waitForMessage(control, (frame) => control.received.indexOf(frame) >= framesBeforeRemoval && frame.type === 'whiteboards-snapshot'
       && frame.boards?.some((board) => board.id === boardId && !board.connectedSessionIds.includes(LEAVER_ID)) === true
       && frame.boards.some((board) => board.id === leaverOnlyBoardId && board.connectedSessionIds.length === 0), 'the snapshot without the removed session, still holding the board only it was on');
     const listed = await whiteboard(PLANNER_ID, { sub: 'list', all: true });
@@ -1388,7 +1388,7 @@ test('the operator undo of an edit an agent changed since is refused and keeps t
   try {
     const command = async (message: Record<string, unknown> & { requestId: string }) => {
       control.ws.send(JSON.stringify(message));
-      return waitForMessage(control.received, (frame) => frame.requestId === message.requestId, `the ${message.type} reply`);
+      return waitForMessage(control, (frame) => frame.requestId === message.requestId, `the ${message.type} reply`);
     };
     const operatorPut = (requestId: string, ops: unknown[], expected?: DiffBefore) => command({ type: 'whiteboard-op', boardId, ops, expected, requestId });
     const undoOf = (requestId: string, patch: WhiteboardPatch | undefined) => {
@@ -1584,17 +1584,17 @@ test('an agent put carrying a restore is refused, and after an operator restore 
   try {
     const command = async (message: Record<string, unknown> & { requestId: string }) => {
       control.ws.send(JSON.stringify(message));
-      return waitForMessage(control.received, (frame) => frame.requestId === message.requestId, `the ${message.type} reply`);
+      return waitForMessage(control, (frame) => frame.requestId === message.requestId, `the ${message.type} reply`);
     };
     control.ws.send(JSON.stringify({ type: 'whiteboard-view', boardId, view: { x: 0, y: 0, width: 1200, height: 800 }, lod: 'full', knownVersion: null }));
-    await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-tiles' && frame.boardId === boardId, 'the first tiles');
+    await waitForMessage(control, (frame) => frame.type === 'whiteboard-tiles' && frame.boardId === boardId, 'the first tiles');
     const removal = await command({ type: 'whiteboard-op', boardId, ops: [{ op: 'remove', id: 'pa' }], requestId: 'remove-pa' });
     assert.ok(removal.patch);
     assert.equal((await command({ type: 'whiteboard-op', boardId, ops: [{ op: 'add', element: restoreBox('later') }], requestId: 'add-later' })).ok, true);
     const step = undoStepOf(removal.patch.before, removal.patch.diff);
     const restored = await command({ type: 'whiteboard-op', boardId, ops: [...step.ops, { op: 'restore', runs: removal.patch.places }], expected: step.expected, requestId: 'restore-pa' });
     assert.equal(restored.ok, true, String(restored.error));
-    const tiles = await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-tiles' && frame.version === restored.patch?.toVersion, 'the tiles after the restore');
+    const tiles = await waitForMessage(control, (frame) => frame.type === 'whiteboard-tiles' && frame.version === restored.patch?.toVersion, 'the tiles after the restore');
     const paintOrderById = new Map(tiles.tiles?.flatMap((tile) => tile.elements.map((painted) => [painted.element.id, painted.paintOrder] as const)));
     assert.deepEqual(['pa', 'pb', 'pc', 'later'].map((id) => paintOrderById.has(id)), [true, true, true, true]);
     assert.ok((paintOrderById.get('pa') ?? 0) < (paintOrderById.get('pb') ?? 0) && (paintOrderById.get('pc') ?? 0) < (paintOrderById.get('later') ?? 0));

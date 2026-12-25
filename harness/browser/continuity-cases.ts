@@ -1,8 +1,10 @@
 import type { Locator, Page } from 'playwright-core';
 import type { CLIENT_MESSAGE_CLASS, CollectionName } from '#shared/contracts/control/message-classes.ts';
+import type { SecretRequestCard } from '#shared/contracts/secrets.ts';
 import type { Layout } from './cases-core.ts';
 import { ACTION_CONTINUITY_STUBS, COLLECTION_CONTINUITY_STUBS } from './continuity-stubs.ts';
 import type { ControlFaultController } from './continuity.ts';
+import { buildPacksStatusPayload } from './packs-status-fixture.ts';
 import { showView } from './show-view.ts';
 
 type MutatingClientMessageType = {
@@ -230,108 +232,6 @@ async function openPacksScreen(page: Page): Promise<void> {
 function rosterRowSelector(layout: Layout, sessionId: string): string {
   if (layout === 'phone') return `.phone-board-list button.session-row[data-id="${sessionId}"]`;
   return `.focus-rail button.session-row[data-id="${sessionId}"]`;
-}
-
-function buildPacksStatusPayload(overrides: {
-  pendingState?: 'pending' | 'approved';
-  includePending?: boolean;
-  includeSourcePack?: boolean;
-  includeSource?: boolean;
-} = {}): Record<string, unknown> {
-  const pendingState = overrides.pendingState ?? 'pending';
-  const includePending = overrides.includePending ?? true;
-  const includeSourcePack = overrides.includeSourcePack ?? true;
-  const includeSource = overrides.includeSource ?? true;
-  const packs: Record<string, unknown>[] = [];
-  if (includePending) {
-    packs.push({
-      name: 'continuity-pending-pack',
-      version: 1,
-      description: 'Pending pack for continuity check',
-      dir: '/tmp/continuity-pending-pack',
-      state: pendingState,
-      fingerprint: 'fp-continuity-pending',
-      files: ['pack.json'],
-      needs: [],
-      missingRequires: [],
-      prFlows: null,
-      themes: [],
-      previewUrl: null,
-      panels: [],
-      launchers: [],
-      sessions: null,
-      statusUrls: [],
-      agent: null,
-      mcpServers: [],
-      hooks: [],
-      settings: [],
-      jobs: [],
-      errors: [],
-      isPlacedByHand: true,
-    });
-  }
-  if (includeSourcePack) {
-    packs.push({
-      name: 'continuity-source-pack',
-      version: 1,
-      description: 'Source pack for continuity check',
-      dir: '/tmp/continuity-source-pack',
-      state: 'approved',
-      fingerprint: 'fp-continuity-source',
-      files: ['pack.json'],
-      needs: [],
-      missingRequires: [],
-      prFlows: null,
-      themes: [],
-      previewUrl: null,
-      panels: [],
-      launchers: [],
-      sessions: null,
-      statusUrls: [],
-      agent: null,
-      mcpServers: [],
-      hooks: [],
-      settings: [],
-      jobs: [],
-      errors: [],
-      isPlacedByHand: false,
-    });
-  }
-  const sources = includeSource
-    ? [
-      {
-        url: 'https://github.com/example/continuity-packs',
-        slug: 'continuity-source-slug',
-        dir: '/tmp/continuity-source',
-        isBuiltIn: false,
-        packs: [
-          {
-            name: 'continuity-source-pack',
-            dir: '/tmp/continuity-source/continuity-source-pack',
-            isEnabled: includeSourcePack,
-            version: 1,
-            description: 'Source pack for continuity check',
-            kinds: ['Panel'],
-            iconDataUrl: null,
-            fingerprint: null,
-            themeSwatches: [],
-            previewUrl: null,
-          },
-        ],
-        error: null,
-      },
-    ]
-    : [];
-  return {
-    type: 'packs-status',
-    packs,
-    sources,
-    themes: [],
-    panels: [],
-    launchers: [],
-    providers: [],
-    warnings: [],
-  };
 }
 
 async function seedPacksFixture(page: Page): Promise<void> {
@@ -858,7 +758,7 @@ const CONTINUITY_SECRET_NAME = 'CONTINUITY_KEY';
 const CONTINUITY_SECRET_VALUE = 'zq81-continuity-typed-value';
 
 function secretCardMessage(sessionId: string, missingNames: readonly string[] | null): Record<string, unknown> {
-  const card = missingNames === null ? null : { names: [CONTINUITY_SECRET_NAME], reason: null, phase: 'asking', readingName: null, missingNames, from: 'the age file', failure: null };
+  const card: SecretRequestCard | null = missingNames === null ? null : { names: [CONTINUITY_SECRET_NAME], reason: null, phase: 'asking', readingName: null, missingNames: [...missingNames], rejectedNames: [], from: 'the age file', failure: null };
   return { type: 'session-secret-request', id: sessionId, card };
 }
 

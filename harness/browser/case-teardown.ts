@@ -229,13 +229,13 @@ async function readServerControlState(baseUrl: string, timeoutMs: number): Promi
     const syncRequestId = `harness-teardown-sync-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     socket.ws.send(JSON.stringify({ type: 'list-start-picks', requestId: syncRequestId }));
     await waitForMessage(
-      socket.received,
+      socket,
       (frame) => {
         const parsed = StartPicksFrame.safeParse(frame);
         return parsed.success && parsed.data.requestId === syncRequestId;
       },
       'teardown state sync',
-      timeoutMs,
+      AbortSignal.timeout(timeoutMs),
     );
 
     const sessions: SnapshotSessionSummary[] = [];
@@ -310,13 +310,13 @@ async function sendRemovalAttempt(
   }
   socket.ws.send(JSON.stringify(message));
   const reply = await waitForMessage(
-    socket.received,
+    socket,
     (frame): frame is z.infer<typeof RemoveSessionResultFrame> => {
       const parsed = RemoveSessionResultFrame.safeParse(frame);
       return parsed.success && parsed.data.requestId === requestId;
     },
     `remove-session reply for ${sessionId}`,
-    timeoutMs,
+    AbortSignal.timeout(timeoutMs),
   );
   return RemoveSessionResultFrame.parse(reply);
 }
@@ -345,13 +345,13 @@ async function sendActionForTeardown(
   const requestId = `harness-teardown-action-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   socket.ws.send(JSON.stringify({ ...payload, requestId }));
   await waitForMessage(
-    socket.received,
+    socket,
     (frame) => {
       const parsed = SessionActionResultFrame.safeParse(frame);
       return parsed.success && parsed.data.requestId === requestId;
     },
     label,
-    timeoutMs,
+    AbortSignal.timeout(timeoutMs),
   );
 }
 
@@ -363,13 +363,13 @@ async function deleteBoardForTeardown(
   const requestId = `harness-teardown-board-${boardId}-${Date.now()}`;
   socket.ws.send(JSON.stringify({ type: 'whiteboard-delete', boardId, requestId }));
   await waitForMessage(
-    socket.received,
+    socket,
     (frame) => {
       const parsed = WhiteboardResultFrame.safeParse(frame);
       return parsed.success && parsed.data.requestId === requestId;
     },
     `whiteboard-delete ${boardId}`,
-    timeoutMs,
+    AbortSignal.timeout(timeoutMs),
   );
 }
 

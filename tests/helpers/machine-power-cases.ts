@@ -56,10 +56,10 @@ function quickPowerChecks(testContext: TestContext): { waitForCheck: () => Promi
 }
 
 async function askToWake(testContext: TestContext, home: Machine): Promise<ServerMessageOf<'wake-machine-result'>> {
-  const { ws, received } = await openRecordingSocket<ServerMessageOf<'wake-machine-result'>>(await dashboardClient(home.localPort), '/control');
-  testContext.after(() => ws.terminate());
-  ws.send(JSON.stringify({ type: 'wake-machine', requestId: 'wake-1', machineId: 'desk-top', wakeCommand: ['touch', path.join(home.folder, 'from-a-browser')] }));
-  return waitForMessage(received, (frame) => frame.type === 'wake-machine-result', 'the wake is answered', LINK_DEADLINE_MS);
+  const control = await openRecordingSocket<ServerMessageOf<'wake-machine-result'>>(await dashboardClient(home.localPort), '/control');
+  testContext.after(() => control.ws.terminate());
+  control.ws.send(JSON.stringify({ type: 'wake-machine', requestId: 'wake-1', machineId: 'desk-top', wakeCommand: ['touch', path.join(home.folder, 'from-a-browser')] }));
+  return waitForMessage(control, (frame) => frame.type === 'wake-machine-result', 'the wake is answered');
 }
 
 function registerMachinePowerTests(linkedPair: () => LinkedPair): void {
