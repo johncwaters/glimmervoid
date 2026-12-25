@@ -577,7 +577,7 @@ test('accounts lists the ones with room first, soonest weekly reset on top, and 
 
 test('usage read from a spawned child counts against the account the child runs on', () => {
   const child = { id: 'child', agentId: 'claude-code', ephemeral: true, accountIdInUse: 'claude-work' };
-  const usage = createUsageWiring({ config: {}, sessions: new JoinedSessions([new Map(), new Map([[child.id, child]])]) });
+  const usage = createUsageWiring({ config: {}, storeFolder: path.join(os.tmpdir(), 'usage-scan'), sessions: new JoinedSessions([new Map(), new Map([[child.id, child]])]) });
   usage.ingestStatusline({ rate_limits: { five_hour: { used_percentage: 100, resets_at: Math.floor(Date.now() / 1000) + 3600 } } }, child.id);
   assert.deepEqual(usage.getAccountPlanLimitsMessages().map(({ accountId }) => accountId), ['claude-work']);
 });

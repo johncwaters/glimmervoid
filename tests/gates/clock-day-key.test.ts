@@ -2,7 +2,7 @@ import '../helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { clock } from '../../shared/clock.ts';
+import { clock, setOperatorTimezoneSource, shiftDayKey } from '../../shared/clock.ts';
 
 const STEP_MS = 7 * 60 * 1000;
 const ZONE_YEARS = [
@@ -31,5 +31,14 @@ test('cached dayKeyOf matches a fresh Intl formatter across DST, quarter-hour an
     const timestamps = shuffledTimestampsOf(year);
     const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
     for (const ms of timestamps) assert.equal(clock.dayKeyOf(ms, zone), formatter.format(ms), `${zone} at ${new Date(ms).toISOString()}`);
+  }
+});
+
+test('a day starts at its first instant even when a clock change skips its midnight', (t) => {
+  t.after(() => setOperatorTimezoneSource(() => null));
+  for (const { zone, day } of [{ zone: 'America/Havana', day: '2026-03-08' }, { zone: 'America/Santiago', day: '2026-09-06' }]) {
+    setOperatorTimezoneSource(() => zone);
+    const startMs = clock.startOfDay(Date.parse(`${day}T18:00:00Z`), 0);
+    assert.deepEqual([clock.dayKeyOf(startMs - 1), clock.dayKeyOf(startMs)], [shiftDayKey(day, -1), day], zone);
   }
 });

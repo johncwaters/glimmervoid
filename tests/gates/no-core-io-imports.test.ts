@@ -124,7 +124,6 @@ test('pure cores import no IO module and nothing outside the cores and shared/',
 
 const CLOCK_IMPORT = /import\s*\{[^}]*\bclock\b(?:\s+as\s+(\w+))?[^}]*\}\s*from\s*['"][^'"]*shared\/clock(?:\.ts)?['"]/;
 const CLOCK_HELPERS_TAKING_A_MOMENT = ['format', 'partsOf', 'dayKeyOf', 'hourOf', 'startOfDay', 'timezone'];
-const FROZEN_CORES_READING_NOW = new Set(['server/usage/core/usage-aggregate-core.ts']);
 
 function currentTimeReadsIn(sourceText: string): RegExp | null {
   const clockImport = CLOCK_IMPORT.exec(sourceText);
@@ -134,8 +133,7 @@ function currentTimeReadsIn(sourceText: string): RegExp | null {
 }
 
 test('pure cores never read the current time; their callers pass it in', () => {
-  const cores = SCANNED_ROOTS.flatMap((root) => collectSourceFiles(path.join(ROOT, root)))
-    .filter((file) => isCore(file) && !FROZEN_CORES_READING_NOW.has(file));
+  const cores = SCANNED_ROOTS.flatMap((root) => collectSourceFiles(path.join(ROOT, root))).filter((file) => isCore(file));
   const offenders = cores.flatMap((core) => {
     const sourceText = fs.readFileSync(path.join(ROOT, core), 'utf8');
     const currentTimeRead = currentTimeReadsIn(sourceText);

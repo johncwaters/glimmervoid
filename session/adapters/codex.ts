@@ -13,7 +13,8 @@ import { classifyAgentTitle, isBrailleChar } from "../core/title-classifier-core
 import { LONE_ESCAPE } from "../core/waiting-input-core.ts";
 import type { AgentEnvProfile } from "../core/spawn-env.ts";
 import { buildHookCommand } from "../core/hook-command-core.ts";
-import { codexHomes, codexSessionIdFromPath } from "../../server/usage/core/usage-scan-core.ts";
+import { codexSessionIdFromPath } from "../../server/usage/core/usage-codex-core.ts";
+import { codexHomes } from "../../server/usage/core/usage-scan-core.ts";
 import { openContainedFile } from "../../server/contained-file.ts";
 import { isRelevantRolloutLine, isTurnStartLine, proposedPlanOfTurn } from "../core/codex-plan-rollout-core.ts";
 import { PROPOSED_PLAN_TEXT_FIELD } from "../../shared/contracts/plan-gate.ts";

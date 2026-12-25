@@ -4,6 +4,7 @@ import { parseJsonLine, summableNumberOr, vendorUsageEntry } from './usage-entry
 import type { DedupIdentityEntry, UsageEntry } from './usage-entry-core.ts';
 import { numberOr, rawTextOr } from '../../../shared/coerce.ts';
 
+const ANTIGRAVITY_USAGE_MARKER = '"input_tokens"';
 const ANTIGRAVITY_TRANSCRIPT_FILENAME = 'transcript.jsonl';
 const ANTIGRAVITY_TRANSCRIPT_SEGMENTS = Object.freeze(['.system_generated', 'logs', ANTIGRAVITY_TRANSCRIPT_FILENAME] as const);
 
@@ -67,12 +68,8 @@ function parseAntigravityConversationMetadata(rawJson: string): Map<string, stri
   return cwdByConversation;
 }
 
-function parseAntigravityUsageLine(
-  line: unknown,
-  filePath: string,
-  cwdByConversation?: ReadonlyMap<string, string>,
-): UsageEntry | null {
-  const raw = parseJsonLine(line, '"input_tokens"');
+function parseAntigravityUsageLine(line: unknown, filePath: string): UsageEntry | null {
+  const raw = parseJsonLine(line, ANTIGRAVITY_USAGE_MARKER);
   if (!raw) return null;
   const parsed = raw as AntigravityTranscriptLine;
   if (parsed.source !== 'MODEL' || parsed.type !== 'PLANNER_RESPONSE') return null;
@@ -87,7 +84,7 @@ function parseAntigravityUsageLine(
   const sessionId = antigravitySessionIdFromPath(filePath);
   const stepIndex = numberOr(parsed.step_index, null);
   const messageId = stepIndex === null ? null : String(stepIndex);
-  const entry = vendorUsageEntry({
+  return vendorUsageEntry({
     timestampMs,
     sessionId,
     model,
@@ -99,9 +96,6 @@ function parseAntigravityUsageLine(
     vendor: 'antigravity',
     messageId,
   });
-  const cwd = sessionId ? cwdByConversation?.get(sessionId) ?? null : null;
-  if (!cwd) return entry;
-  return { ...entry, cwd };
 }
 
 function antigravityDedupIdentity(entry: DedupIdentityEntry | null | undefined): string | null {
@@ -113,6 +107,7 @@ function antigravityDedupIdentity(entry: DedupIdentityEntry | null | undefined):
 export {
   ANTIGRAVITY_TRANSCRIPT_FILENAME,
   ANTIGRAVITY_TRANSCRIPT_SEGMENTS,
+  ANTIGRAVITY_USAGE_MARKER,
   antigravityDedupIdentity,
   parseAntigravityConversationMetadata,
   parseAntigravityUsageLine,

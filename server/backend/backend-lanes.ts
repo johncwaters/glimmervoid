@@ -7,14 +7,14 @@ import type { ControlBroadcast, ControlConnectionHandler } from './backend-webso
 import { comparableDirectoryPath } from '../../shared/canonical-paths.ts';
 import { sanitizeWorktreeName } from '../../shared/paths.ts';
 import { comparablePrKey } from '../../shared/contracts/github-prs.ts';
-import { deleteRetiredAcpHomes, deleteRetiredAgentHomes, deleteRetiredArenaData, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredTeamReviewData, deleteRetiredWargamesSeats } from './retired-feature-data.ts';
+import { deleteRetiredAcpHomes, deleteRetiredAgentHomes, deleteRetiredArenaData, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredTeamReviewData, deleteRetiredUsageScanSnapshot, deleteRetiredWargamesSeats } from './retired-feature-data.ts';
 import { absolutePathReadRule } from '../../shared/lane-report-core.ts';
 import { KILLABLE_STATES } from '../../shared/states.ts';
 import { createBranchGcWiring } from '../branch-gc-wiring.ts';
 import { ABORT_CONFIG_SAVE, glimmervoidHomeDir } from '../config-store.ts';
 import { PrFlowsSettings, prActionReportPath } from '../../shared/contracts/pr-flows.ts';
 import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
-import { glimmervoidStatePath } from '../glimmervoid-state.ts';
+import { glimmervoidStatePath, glimmervoidStateRoot } from '../glimmervoid-state.ts';
 import { laneAccountHomeFor } from '../../session/core/agent-account-core.ts';
 import fs from 'node:fs';
 import { createGitWorkspace, createGitWorkspaceSync } from '../git/git-workspace.ts';
@@ -82,7 +82,6 @@ interface BackendLaneDependencies {
   packVault: PackVault;
   config: GlimmervoidConfig;
   rebaseSigningArgs: (worktreePath: string) => Promise<string[]>;
-  appVersion: string;
   configStore: ConfigStore;
   githubUserCredential: () => Promise<{ token: string } | null>;
   githubSource: GithubSourceReader;
@@ -111,7 +110,7 @@ interface BackendLaneDependencies {
 function usageStatePaths() {
   return {
     warehousePath: glimmervoidStatePath('usage-warehouse.json'),
-    snapshotPath: glimmervoidStatePath('usage-scan-snapshot.json'),
+    storeFolder: glimmervoidStatePath('usage-scan'),
     budgetStatePath: glimmervoidStatePath('usage-budget-state.json'),
     planLimitsPath: glimmervoidStatePath('usage-plan-limits.json'),
     lanesPath: glimmervoidStatePath('usage-lanes.json'),
@@ -408,7 +407,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     sessions: new JoinedSessions([sessions, agentSessions]),
     broadcast: broadcastControl,
     ...usageStatePaths(),
-    appVersion: dependencies.appVersion,
     telemetry,
     onBudgetHold: (phase) => {
       if (phase === 'end') {
@@ -473,6 +471,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
       () => void deleteRetiredWargamesSeats(configStore.retiredWargamesMatchFolders, logger),
       () => void deleteRetiredAcpHomes(glimmervoidHome, logger),
       () => void deleteRetiredAgentHomes(glimmervoidHome, logger),
+      () => deleteRetiredUsageScanSnapshot(glimmervoidStateRoot(), logger).catch((error: unknown) => logger.warn(`[retired] could not delete the old usage snapshot: ${errorMessage(error)}`)),
       () => traceWiring?.start().catch((error: unknown) => logger.warn(`[trace] start failed: ${errorMessage(error)}`)),
       () => uploadsWiring.start().catch((error: unknown) => logger.warn(`[uploads] start failed: ${errorMessage(error)}`)),
     ];

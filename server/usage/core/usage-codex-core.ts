@@ -1,4 +1,5 @@
-import { parseJsonLine, summableNumberOr, vendorUsageEntry } from './usage-entry-core.ts';
+import path from 'node:path';
+import { parseJsonLine, summableNumberOr, timestampMsOf, vendorUsageEntry } from './usage-entry-core.ts';
 import type { DedupIdentityEntry, UsageEntry } from './usage-entry-core.ts';
 import { isRecord, numberOr, rawTextOr } from '../../../shared/coerce.ts';
 import { rateLimitWindow } from './usage-statusline-core.ts';
@@ -52,7 +53,7 @@ function parseCodexUsageLine(
   if (parsed.payload?.type === 'thread_settings_applied') return recordThreadSettings(parsed, state);
   if (parsed.payload?.type !== 'token_count') return null;
 
-  const timestampMs = Date.parse(String(parsed.timestamp));
+  const timestampMs = timestampMsOf(parsed.timestamp);
   if (!Number.isFinite(timestampMs)) return null;
 
   const rawInfo = parsed.payload?.info;
@@ -111,7 +112,7 @@ function parseCodexRateLimitsLine(line: unknown): CodexRateLimitSnapshot | null 
   if (parsed.payload?.type !== 'token_count') return null;
   const rateLimits = parsed.payload.rate_limits;
   if (!isRecord(rateLimits)) return null;
-  const ts = Date.parse(String(parsed.timestamp));
+  const ts = timestampMsOf(parsed.timestamp);
   if (!Number.isFinite(ts)) return null;
   const windows = codexPlanWindows([rateLimits.primary, rateLimits.secondary]);
   if (!windows.fiveHour && !windows.sevenDay) return null;
@@ -159,6 +160,13 @@ function mergeCodexRateLimitBuckets(
 function codexBucketsOf({ fiveHour, sevenDay, buckets }: RateLimitWindows, ts: number): Map<string, CodexRateLimitSnapshot> {
   if (!buckets) return new Map([[CODEX_PLAN_LIMIT_ID, { rateLimits: { fiveHour, sevenDay }, ts, limitId: CODEX_PLAN_LIMIT_ID }]]);
   return new Map(buckets.map((bucket) => [bucket.id, { rateLimits: { fiveHour: bucket.fiveHour, sevenDay: bucket.sevenDay }, ts, limitId: bucket.id, limitName: bucket.label }]));
+}
+
+function codexSessionIdFromPath(filePath: string): string | null {
+  const base = path.basename(filePath, '.jsonl');
+  const match = /([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/.exec(base);
+  if (match) return match[1];
+  return base || null;
 }
 
 function codexDedupIdentity(entry: DedupIdentityEntry | null | undefined): string | null {
@@ -215,5 +223,5 @@ function deltaFromTotal(totalUsage: CodexTokenUsage | null, previousTotalUsage: 
   };
 }
 
-export { CODEX_PLAN_LIMIT_ID, codexBucketsOf, codexDedupIdentity, createCodexUsageState, mergeCodexRateLimitBuckets, parseCodexRateLimitsLine, parseCodexUsageLine };
+export { CODEX_PLAN_LIMIT_ID, CODEX_USAGE_MARKERS, codexBucketsOf, codexDedupIdentity, codexSessionIdFromPath, createCodexUsageState, mergeCodexRateLimitBuckets, parseCodexRateLimitsLine, parseCodexUsageLine };
 export type { CodexRateLimitSnapshot };

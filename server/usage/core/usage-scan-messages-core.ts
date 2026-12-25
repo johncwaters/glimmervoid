@@ -22,8 +22,7 @@ const UsageScanSettings = z.strictObject({
   vendors: z.strictObject({ codex: z.boolean(), antigravity: z.boolean() }),
   warehousePath: z.string().nullable(),
   warehouseRetainDays: z.number().int().positive(),
-  snapshotPath: z.string().nullable(),
-  appVersion: z.string(),
+  storeFolder: z.string(),
   budget: z.strictObject({ dailyUsd: z.number().nullable(), monthlyUsd: z.number().nullable(), pauseAtLimit: z.boolean() }),
   lanesPath: z.string().nullable(),
 });
@@ -35,6 +34,7 @@ const CodexRateLimits = z.strictObject({
   limitId: z.string().optional(),
   limitName: z.string().nullable().optional(),
 });
+type CodexRateLimits = z.infer<typeof CodexRateLimits>;
 
 const GenerationRollupRow = z.strictObject({
   sessionId: z.string(),
@@ -105,5 +105,5 @@ const UsageScanReply = z.discriminatedUnion('ok', [
 ]);
 type UsageScanReply = z.infer<typeof UsageScanReply>;
 
-export { UsageScanReply, UsageScanRequest, UsageScanSettings };
+export { CodexRateLimits, UsageScanReply, UsageScanRequest, UsageScanSettings };
 export type { BudgetSpend, LiveSessionStats, UsageScanAnswer, UsageScanPass, UsageScanReport, UsageScanRequestBody };

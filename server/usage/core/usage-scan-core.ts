@@ -2,19 +2,10 @@ import path from 'node:path';
 import { codexHomes, configDirOverride, expandTilde, normalizeHomeCandidates, projectDirCandidates, resolveHomeDir } from '../../core/claude-config-paths-core.ts';
 import { nextBackoffMs } from '../../../shared/backoff.ts';
 import { textOr } from '../../../shared/coerce.ts';
-import { ANTIGRAVITY_TRANSCRIPT_FILENAME } from './usage-antigravity-core.ts';
+import { USAGE_INGEST_DIGEST } from './usage-ingest-core.ts';
 import { isPathInside } from '../../../shared/paths.ts';
-import { splitLines } from '../../../shared/text.ts';
-import { z } from 'zod';
-import { UsageScanSnapshot, UsageScanSnapshotEntry } from '../../../shared/contracts/usage-scan-snapshot.ts';
 
 export type PassOutcome = 'complete' | 'byte-limited' | 'io-failed';
-
-interface FileReadCursor {
-  offset?: number;
-  size?: number;
-  mtimeMs?: number;
-}
 
 export interface VendorRoot {
   dir: string;
@@ -43,18 +34,6 @@ function scopedScanRoots<Root extends { vendor: string; dir: string }>(
   return scopedRoots.length > 0 ? scopedRoots : null;
 }
 
-function decideFileRead(
-  prior: FileReadCursor | null | undefined,
-  stat: { size?: unknown; mtimeMs?: unknown } | null | undefined,
-): { action: 'restart' | 'skip' | 'append'; readFrom: number } {
-  if (!prior) return { action: 'restart', readFrom: 0 };
-  if (!stat || typeof stat.size !== 'number') return { action: 'skip', readFrom: prior.offset || 0 };
-  if (stat.size < (prior.size || 0)) return { action: 'restart', readFrom: 0 };
-  if (stat.size < (prior.offset || 0)) return { action: 'restart', readFrom: 0 };
-  if (stat.size === (prior.offset || 0) && stat.mtimeMs === prior.mtimeMs) return { action: 'skip', readFrom: prior.offset || 0 };
-  return { action: 'append', readFrom: prior.offset || 0 };
-}
-
 function resolveProjectsDirs(
   env: NodeJS.ProcessEnv = process.env,
   extraDirs: string[] = [],
@@ -72,91 +51,35 @@ function resolveProjectsDirs(
 function passOutcome(
   { byteLimited, ioFailures }: { byteLimited: boolean; ioFailures: number },
 ): PassOutcome {
-  if (ioFailures > 0) return 'io-failed';
   if (byteLimited) return 'byte-limited';
+  if (ioFailures > 0) return 'io-failed';
   return 'complete';
 }
 
-function shouldPersistWarehouse(
-  { outcome, storeReset }: { outcome: PassOutcome; storeReset: boolean },
-): boolean {
-  if (outcome === 'complete') return true;
-  if (outcome === 'byte-limited') return false;
-  return !storeReset;
+const LONGEST_MONTH_DAYS = 31;
+
+function daysOfEntriesToKeep({ retainDays, monthlyUsd }: { retainDays: number; monthlyUsd: number | null }): number {
+  return monthlyUsd === null ? retainDays : Math.max(retainDays, LONGEST_MONTH_DAYS);
 }
 
-const SCAN_SNAPSHOT_VERSION = 1;
-const SCAN_SNAPSHOT_INGEST_DIGEST = '6630e72cc437cacd';
-const SCAN_SNAPSHOT_MIN_INTERVAL_MS = 30 * 60 * 1000;
-const SNAPSHOT_ENTRY_BATCH_SIZE = 2000;
-const UsageScanSnapshotWithRawEntries = UsageScanSnapshot.extend({ entries: z.array(z.unknown()) });
-const UsageScanSnapshotEntryBatch = z.array(UsageScanSnapshotEntry);
-type UsageScanSnapshotHeader = Omit<UsageScanSnapshot, 'entries'>;
-
-function scanConfigKey(
-  { appVersion, vendors, extraProjectsDirs, costMode, retainDays, hasMonthlyBudget, env, homeDir }: {
-    appVersion: string;
-    vendors: { codex?: boolean; antigravity?: boolean } | null | undefined;
+function usageStoreKey(
+  { vendors, extraProjectsDirs, keptDays, env, homeDir }: {
+    vendors: { codex: boolean; antigravity: boolean };
     extraProjectsDirs: string[];
-    costMode: string;
-    retainDays: number;
-    hasMonthlyBudget: boolean;
+    keptDays: number;
     env: NodeJS.ProcessEnv;
     homeDir: string;
   },
 ): string {
   return JSON.stringify({
-    appVersion,
-    ingestDigest: SCAN_SNAPSHOT_INGEST_DIGEST,
-    codex: vendors?.codex !== false,
-    antigravity: vendors?.antigravity !== false,
+    ingestDigest: USAGE_INGEST_DIGEST,
+    codex: vendors.codex,
+    antigravity: vendors.antigravity,
     claudeRoots: projectDirCandidates(env, extraProjectsDirs, homeDir),
     codexHomes: codexHomes(env, homeDir),
     antigravityBrainRoots: antigravityBrainRoots(env, homeDir),
-    costMode,
-    retainDays,
-    hasMonthlyBudget,
+    keptDays,
   });
-}
-
-function decodeScanSnapshotHeader(raw: unknown, configKey: string): { header: UsageScanSnapshotHeader; rawEntries: unknown[] } | null {
-  const parsed = UsageScanSnapshotWithRawEntries.safeParse(raw);
-  if (!parsed.success) return null;
-  if (parsed.data.version !== SCAN_SNAPSHOT_VERSION) return null;
-  if (parsed.data.configKey !== configKey) return null;
-  const { entries: rawEntries, ...header } = parsed.data;
-  return { header, rawEntries };
-}
-
-function decodeSnapshotEntryBatch(rawEntries: unknown[]): UsageScanSnapshotEntry[] | null {
-  const parsed = UsageScanSnapshotEntryBatch.safeParse(rawEntries);
-  return parsed.success ? parsed.data : null;
-}
-
-function snapshotEntryBatchText(entryBatch: readonly UsageScanSnapshotEntry[]): string {
-  return JSON.stringify(entryBatch).slice(1, -1);
-}
-
-function snapshotTextOf(header: UsageScanSnapshotHeader, entryBatchTexts: readonly string[]): string {
-  const headerText = JSON.stringify(header);
-  const nonEmptyBatchTexts = entryBatchTexts.filter((batchText) => batchText !== '');
-  return `${headerText.slice(0, -1)},"entries":[${nonEmptyBatchTexts.join(',')}]}`;
-}
-
-function shouldPersistSnapshot(
-  { bytesReadSinceLastWrite, storeReset, becameCaughtUp, nowMs, lastWrittenMs, minIntervalMs }: {
-    bytesReadSinceLastWrite: number;
-    storeReset: boolean;
-    becameCaughtUp: boolean;
-    nowMs: number;
-    lastWrittenMs: number | null;
-    minIntervalMs: number;
-  },
-): boolean {
-  if (storeReset || becameCaughtUp) return true;
-  if (bytesReadSinceLastWrite === 0) return false;
-  if (lastWrittenMs === null) return true;
-  return nowMs - lastWrittenMs >= minIntervalMs;
 }
 
 function continuationDelayMs(
@@ -169,14 +92,6 @@ function continuationDelayMs(
   if (outcome === 'complete') return null;
   if (outcome === 'byte-limited') return partialMs;
   return nextBackoffMs({ attempt: ioFailureStreak, baseMs: 30_000, maxMs: 300_000 });
-}
-
-function shouldEvaluateDespiteIoFailures(
-  { ioFailureStreak, limit }: { ioFailureStreak: number; limit: number },
-): boolean {
-  if (!Number.isFinite(ioFailureStreak) || !Number.isFinite(limit)) return false;
-  if (limit <= 0) return false;
-  return ioFailureStreak >= limit;
 }
 
 const ANTIGRAVITY_BRAIN_FOLDERS = Object.freeze(['antigravity-cli', 'antigravity'] as const);
@@ -211,32 +126,4 @@ function codexFallbackRoots(homes: string[], survivingRoots: VendorRoot[]): Vend
   return homes.filter((home) => !covered.has(home)).map((home) => ({ dir: home, kind: 'flat', home }));
 }
 
-function isUsageFile(vendor: string, fileName: unknown): boolean {
-  if (typeof fileName !== 'string') return false;
-  if (vendor === 'antigravity') return fileName === ANTIGRAVITY_TRANSCRIPT_FILENAME;
-  return fileName.endsWith('.jsonl');
-}
-
-function dedupeCodexFiles<T extends { file: string; kind: string }>(files: T[]): T[] {
-  const byName = new Map<string, T>();
-  for (const file of files) {
-    const name = path.basename(file.file);
-    const existing = byName.get(name);
-    if (!existing) {
-      byName.set(name, file);
-      continue;
-    }
-    if (existing.kind === 'archived' && file.kind !== 'archived') byName.set(name, file);
-  }
-  return Array.from(byName.values());
-}
-
-function codexSessionIdFromPath(filePath: unknown): string | null {
-  const base = path.basename(String(filePath || ''), '.jsonl');
-  const match = /([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/.exec(base);
-  if (match) return match[1];
-  return base || null;
-}
-
-export { expandTilde, decideFileRead, projectDirCandidates, resolveProjectsDirs, scopedScanRoots, splitLines, passOutcome, shouldPersistWarehouse, SCAN_SNAPSHOT_VERSION, SCAN_SNAPSHOT_INGEST_DIGEST, SCAN_SNAPSHOT_MIN_INTERVAL_MS, scanConfigKey, decodeScanSnapshotHeader, decodeSnapshotEntryBatch, snapshotEntryBatchText, snapshotTextOf, SNAPSHOT_ENTRY_BATCH_SIZE, shouldPersistSnapshot, continuationDelayMs, shouldEvaluateDespiteIoFailures, codexHomes, antigravityBrainRoots, antigravityBrainRootCandidates, antigravityMetadataPathForBrainRoot, codexRootCandidates, codexFallbackRoots, codexSessionIdFromPath, dedupeCodexFiles, isUsageFile };
-export type { UsageScanSnapshotHeader };
+export { antigravityBrainRootCandidates, antigravityBrainRoots, antigravityMetadataPathForBrainRoot, codexFallbackRoots, codexHomes, codexRootCandidates, continuationDelayMs, daysOfEntriesToKeep, expandTilde, passOutcome, projectDirCandidates, resolveProjectsDirs, scopedScanRoots, usageStoreKey };

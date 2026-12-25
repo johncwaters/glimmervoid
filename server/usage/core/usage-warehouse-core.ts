@@ -38,54 +38,34 @@ interface WarehouseDailyBucket extends UsageTotals {
   }>;
 }
 
-function rollupFromReport(
-  daily: Array<{ day?: unknown; models?: Array<RawWarehouseRecord | null | undefined> }> | null | undefined,
-): WarehouseRecord[] {
-  const records: WarehouseRecord[] = [];
-  for (const dayRow of daily || []) {
-    const day = rawTextOr(dayRow?.day, null);
-    if (!day) continue;
-    for (const modelRow of dayRow.models || []) {
-      const model = rawTextOr(modelRow?.model, null);
-      if (!model || !modelRow) continue;
-      const record = recordFromModelRow(day, modelRow);
-      if (record) records.push(record);
-    }
-  }
-  return records;
+function warehouseTokensByDay(records: readonly WarehouseRecord[]): Map<string, number> {
+  const tokensByDay = new Map<string, number>();
+  for (const { day, tokens } of records) tokensByDay.set(day, (tokensByDay.get(day) ?? 0) + tokens);
+  return tokensByDay;
 }
 
 function mergeWarehouse(
-  existingRecords: Array<RawWarehouseRecord | null | undefined> | null | undefined,
-  freshRecords: Array<RawWarehouseRecord | null | undefined> | null | undefined,
-  { liveDays }: { liveDays?: string[] } = {},
+  savedRecords: readonly WarehouseRecord[],
+  freshRecords: readonly WarehouseRecord[],
+  { ownTokensByDay }: { ownTokensByDay: ReadonlyMap<string, number> },
 ): WarehouseRecord[] {
-  const liveDaySet = new Set((liveDays || []).filter((day) => rawTextOr(day, null)));
-  const freshByKey = new Map<string, WarehouseRecord>();
-  for (const freshRecord of freshRecords || []) {
-    const record = normalizeRecord(freshRecord);
-    if (!record) continue;
-    freshByKey.set(recordKey(record), record);
-  }
-
-  const mergedByKey = new Map<string, WarehouseRecord>();
-  for (const existingRecord of existingRecords || []) {
-    const record = normalizeRecord(existingRecord);
-    if (!record) continue;
-    if (freshByKey.has(recordKey(record))) continue;
-    if (liveDaySet.has(record.day)) continue;
-    mergedByKey.set(recordKey(record), record);
-  }
-
-  for (const freshRecord of freshByKey.values()) {
+  const savedTokensByDay = warehouseTokensByDay(savedRecords);
+  const freshTokensByDay = warehouseTokensByDay(freshRecords);
+  const isReplacedWhole = (day: string) => {
+    const freshTokens = freshTokensByDay.get(day);
+    return freshTokens !== undefined && [freshTokens, ownTokensByDay.get(day)].includes(savedTokensByDay.get(day));
+  };
+  const mergedByKey = new Map(savedRecords.filter(({ day }) => !isReplacedWhole(day)).map((record) => [recordKey(record), record]));
+  for (const freshRecord of freshRecords) {
+    const savedRecord = mergedByKey.get(recordKey(freshRecord));
+    if (savedRecord && savedRecord.tokens > freshRecord.tokens) continue;
     mergedByKey.set(recordKey(freshRecord), freshRecord);
   }
-
-  return Array.from(mergedByKey.values()).sort(compareRecords);
+  return [...mergedByKey.values()].sort(compareRecords);
 }
 
 function pruneWarehouse(
-  records: Array<RawWarehouseRecord | null | undefined> | null | undefined,
+  records: readonly unknown[] | null | undefined,
   { retainDays, todayKey }: { retainDays?: unknown; todayKey?: unknown } = {},
 ): WarehouseRecord[] {
   const cutoffDay = cutoffDayKey(todayKey, retainDays);
@@ -109,33 +89,21 @@ function warehouseDailyRows(records: Array<RawWarehouseRecord | null | undefined
   return Array.from(dailyByDay.values()).sort((a, b) => a.day.localeCompare(b.day));
 }
 
-function recordFromModelRow(day: string, modelRow: RawWarehouseRecord): WarehouseRecord | null {
-  return normalizeRecord({
-    day,
-    model: modelRow.model,
-    input: modelRow.input,
-    output: modelRow.output,
-    cacheCreate: modelRow.cacheCreate,
-    cacheRead: modelRow.cacheRead,
-    tokens: modelRow.tokens,
-    costUSD: modelRow.costUSD,
-  });
-}
-
-function normalizeRecord(record: RawWarehouseRecord | null | undefined): WarehouseRecord | null {
-  const day = rawTextOr(record?.day, null);
-  const model = rawTextOr(record?.model, null);
+function normalizeRecord(record: unknown): WarehouseRecord | null {
+  if (typeof record !== 'object' || record === null) return null;
+  const rawRecord: RawWarehouseRecord = record;
+  const day = rawTextOr(rawRecord.day, null);
+  const model = rawTextOr(rawRecord.model, null);
   if (!day || !model) return null;
-  if (!record) return null;
   return {
     day,
     model,
-    input: numberOr(record.input, 0),
-    output: numberOr(record.output, 0),
-    cacheCreate: numberOr(record.cacheCreate, 0),
-    cacheRead: numberOr(record.cacheRead, 0),
-    tokens: numberOr(record.tokens, 0),
-    costUSD: numberOr(record.costUSD, 0),
+    input: numberOr(rawRecord.input, 0),
+    output: numberOr(rawRecord.output, 0),
+    cacheCreate: numberOr(rawRecord.cacheCreate, 0),
+    cacheRead: numberOr(rawRecord.cacheRead, 0),
+    tokens: numberOr(rawRecord.tokens, 0),
+    costUSD: numberOr(rawRecord.costUSD, 0),
   };
 }
 
@@ -176,4 +144,4 @@ function compareRecords(a: WarehouseRecord, b: WarehouseRecord): number {
   return a.model.localeCompare(b.model);
 }
 
-export { mergeWarehouse, pruneWarehouse, rollupFromReport, warehouseDailyRows };
+export { mergeWarehouse, pruneWarehouse, warehouseDailyRows, warehouseTokensByDay };

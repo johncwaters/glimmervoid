@@ -41,7 +41,6 @@ const RECORDED_FLAG_COUNTS = new Map<string, number>([
   ['server/trace-wiring.ts', 3],
   ['server/trace/trace-transcript-drain.ts', 6],
   ['server/update-apply.ts', 4],
-  ['server/usage/usage-scanner.ts', 6],
   ['server/usage/usage-wiring.ts', 3],
   ['server/ws-sender.ts', 4],
   ['session/adapters/codex.ts', 5],

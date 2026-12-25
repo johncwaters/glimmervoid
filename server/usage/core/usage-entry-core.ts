@@ -2,6 +2,8 @@ import path from 'node:path';
 import { numberOr, rawTextOr } from '../../../shared/coerce.ts';
 import { parseJsonRecord } from '../../core/json-core.ts';
 
+const CLAUDE_USAGE_MARKER = '"usage":{';
+
 const NULL_REJECT_FIELDS = Object.freeze([
   ['id'],
   ['cwd'],
@@ -27,12 +29,9 @@ interface TokenCountsSource {
 }
 
 export interface UsageEntryLike extends TokenCountsSource {
-  timestamp?: string;
   timestampMs: number;
   cwd?: string | null;
   project?: string | null;
-  file?: string | null;
-  version?: string | null;
   sessionId?: string | null;
   requestId?: string | null;
   messageId?: string | null;
@@ -40,7 +39,6 @@ export interface UsageEntryLike extends TokenCountsSource {
   rawModel?: string | null;
   speed?: string | null;
   isSidechain?: boolean;
-  isAdvisor?: boolean;
   vendor?: string;
   cacheCreation5m?: number;
   cacheCreation1h?: number;
@@ -134,15 +132,16 @@ function parseJsonLine(line: unknown, requiredSubstring?: string): Record<string
   return parseJsonRecord(line, { admitArrays: true });
 }
 
-function parseUsageLine(
-  line: unknown,
-  { versionPrefix }: { versionPrefix?: string } = {},
-): UsageEntry | null {
-  const raw = parseJsonLine(line, '"usage":{');
+function timestampMsOf(timestamp: unknown): number {
+  return Date.parse(rawTextOr(timestamp, ''));
+}
+
+function parseUsageLine(line: unknown): UsageEntry | null {
+  const raw = parseJsonLine(line, CLAUDE_USAGE_MARKER);
   if (!raw) return null;
   const parsed = raw as RawUsageLine;
   if (hasExplicitNull(parsed)) return null;
-  if (!versionIsAccepted(parsed.version, versionPrefix)) return null;
+  if (!versionIsAccepted(parsed.version)) return null;
   if (hasPresentEmptyIdentity(parsed)) return null;
 
   const message = parsed.message;
@@ -152,17 +151,15 @@ function parseUsageLine(
   if (!rawUsage || typeof rawUsage !== 'object') return null;
   const usage = rawUsage as RawUsageCounts;
 
-  const timestampMs = Date.parse(String(parsed.timestamp));
+  const timestampMs = timestampMsOf(parsed.timestamp);
   if (!Number.isFinite(timestampMs)) return null;
 
   const rawModel = message.model === '<synthetic>' ? null : rawTextOr(message.model, null);
   const speed = rawTextOr(usage.speed, null);
 
   return {
-    timestamp: new Date(timestampMs).toISOString(),
     timestampMs,
     cwd: rawTextOr(parsed.cwd, null),
-    version: rawTextOr(parsed.version, null),
     sessionId: rawTextOr(parsed.sessionId, null),
     requestId: rawTextOr(parsed.requestId, null),
     messageId: rawTextOr(message.id, null),
@@ -198,7 +195,6 @@ function expandAdvisorIterations(entry: UsageEntry | null | undefined): UsageEnt
       costUSD: null,
       ...tokenCountsFromUsage(usage),
       iterations: [],
-      isAdvisor: true,
     });
   }
   return advisorEntries;
@@ -359,7 +355,6 @@ function vendorUsageEntry({
   messageId?: string | null;
 }): UsageEntry {
   return {
-    timestamp: new Date(timestampMs).toISOString(),
     timestampMs,
     sessionId,
     model,
@@ -418,11 +413,9 @@ function hasNullAtPath(value: unknown, fieldPath: readonly string[]): boolean {
   return current === null;
 }
 
-function versionIsAccepted(version: unknown, versionPrefix: string | undefined): boolean {
+function versionIsAccepted(version: unknown): boolean {
   if (typeof version !== 'string' || version.length === 0) return true;
-  if (!/^\d+\.\d+\.\d+/.test(version)) return false;
-  if (!versionPrefix) return true;
-  return version.startsWith(versionPrefix);
+  return /^\d+\.\d+\.\d+/.test(version);
 }
 
 function hasPresentEmptyIdentity(parsed: RawUsageLine): boolean {
@@ -437,4 +430,4 @@ function presentEmpty(value: unknown): boolean {
   return typeof value === 'string' && value.trim() === '';
 }
 
-export { addEntryToTotals, dedupKeys, emptyTotals, expandAdvisorIterations, foldEntryIntoGenerationRollup, foldReplacementIntoGenerationRollup, identityFromRelPath, isWithinGenerationRecencyWindow, mergeGenerationRollups, parseJsonLine, parseUsageLine, shouldReplace, summableNumberOr, totalTokensOf, vendorUsageEntry };
+export { CLAUDE_USAGE_MARKER, addEntryToTotals, dedupKeys, emptyTotals, expandAdvisorIterations, foldEntryIntoGenerationRollup, foldReplacementIntoGenerationRollup, identityFromRelPath, isWithinGenerationRecencyWindow, mergeGenerationRollups, parseJsonLine, parseUsageLine, shouldReplace, summableNumberOr, timestampMsOf, totalTokensOf, vendorUsageEntry };

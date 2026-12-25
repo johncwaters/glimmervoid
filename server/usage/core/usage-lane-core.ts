@@ -17,26 +17,7 @@ interface RawLaneLedgerEntry {
   ts?: unknown;
 }
 
-interface LaneUsageEntry {
-  vendor?: unknown;
-  timestampMs?: number;
-  sessionId?: unknown;
-  input?: number;
-  output?: number;
-  cacheCreate?: number;
-  cacheRead?: number;
-  costUSD?: number | null;
-}
-
-interface LaneRollupRow {
-  lane: string;
-  tokens: number;
-  costUSD: number;
-  sessions: number;
-}
-
 const INTERACTIVE_LANE = 'interactive';
-const OTHER_LANE = 'other';
 
 function vendorOf(value: unknown): string {
   const vendor = rawTextOr(value, null);
@@ -89,34 +70,9 @@ function laneMapFromLedger(entries: RawLedgerEntries): Map<string, string> {
   return laneByKey;
 }
 
-function laneRollup(
-  entries: LaneUsageEntry[] | null | undefined,
-  laneById: Map<string, string> | null | undefined,
-): LaneRollupRow[] {
-  const map = laneById instanceof Map ? laneById : new Map<string, string>();
-  const byLane = new Map<string, { lane: string; tokens: number; costUSD: number; sessionKeys: Set<string> }>();
-  for (const entry of entries || []) {
-    const sessionId = rawTextOr(entry.sessionId, null);
-    const key = sessionId ? laneKey(entry.vendor, sessionId) : null;
-    const lane = (key && map.get(key)) || OTHER_LANE;
-    const bucket = byLane.get(lane) || { lane, tokens: 0, costUSD: 0, sessionKeys: new Set() };
-    bucket.tokens += totalTokensOf(entry);
-    bucket.costUSD += numberOr(entry.costUSD, 0);
-    if (key) bucket.sessionKeys.add(key);
-    byLane.set(lane, bucket);
-  }
-  return Array.from(byLane.values())
-    .map((bucket) => ({ lane: bucket.lane, tokens: bucket.tokens, costUSD: bucket.costUSD, sessions: bucket.sessionKeys.size }))
-    .sort((a, b) => b.costUSD - a.costUSD || b.tokens - a.tokens || a.lane.localeCompare(b.lane));
-}
-
-function totalTokensOf(entry: LaneUsageEntry | null | undefined): number {
-  return numberOr(entry?.input, 0) + numberOr(entry?.output, 0) + numberOr(entry?.cacheCreate, 0) + numberOr(entry?.cacheRead, 0);
-}
-
 function compareEntries(a: LaneLedgerEntry, b: LaneLedgerEntry): number {
   if (a.ts !== b.ts) return a.ts - b.ts;
   return laneKey(a.vendor, a.sessionId).localeCompare(laneKey(b.vendor, b.sessionId));
 }
 
-export { INTERACTIVE_LANE, laneMapFromLedger, laneRollup, normalizeLedgerEntry, pruneLedger };
+export { INTERACTIVE_LANE, laneMapFromLedger, normalizeLedgerEntry, pruneLedger };

@@ -5,32 +5,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createUsageScanner } from '../server/usage/usage-scanner.ts';
+import { createLaneLog } from '../server/lanes/lane-log.ts';
+import { appendClaudeReply, appendCodexReply } from './helpers/usage-transcripts.ts';
 
 const CODEX_PARENT_ID = '00000000-0000-4000-8000-000000000001';
 const CODEX_SUBAGENT_ID = '00000000-0000-4000-8000-000000000002';
 
-function appendClaudeReply(transcriptPath: string, messageId: string): void {
-  fs.appendFileSync(transcriptPath, `${JSON.stringify({
-    type: 'assistant',
-    timestamp: new Date().toISOString(),
-    sessionId: path.basename(transcriptPath, '.jsonl'),
-    requestId: `request-${messageId}`,
-    message: { id: messageId, model: 'claude-test', usage: { input_tokens: 1, output_tokens: 1 } },
-  })}\n`);
-}
-
-function appendCodexReply(rolloutPath: string, totalTokens: number): void {
-  const usage = { input_tokens: 5, cached_input_tokens: 0, output_tokens: 5, reasoning_output_tokens: 0, total_tokens: 10 };
-  fs.appendFileSync(rolloutPath, `${JSON.stringify({
-    timestamp: new Date().toISOString(),
-    type: 'event_msg',
-    payload: { type: 'token_count', info: { last_token_usage: usage, total_token_usage: { ...usage, input_tokens: totalTokens - 5, total_tokens: totalTokens } } },
-  })}\n`);
-}
-
 test('a nudge reads the nudged Claude project through any link and every Codex day folder but no other project, and the next full pass counts nothing twice', async (testContext) => {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-usage-nudge-'));
-  testContext.after(() => { fs.rmSync(homeDir, { recursive: true, force: true }); });
+  const scanner = createUsageScanner({ storeFolder: path.join(homeDir, 'usage-scan'), laneLog: createLaneLog(), env: { HOME: homeDir }, homeDir });
+  testContext.after(async () => {
+    await scanner.close();
+    fs.rmSync(homeDir, { recursive: true, force: true });
+  });
   const realClaudeHome = path.join(homeDir, 'dotfiles', 'claude');
   const nudgedProject = path.join(realClaudeHome, 'projects', '-nudged');
   const otherProject = path.join(realClaudeHome, 'projects', '-other');
@@ -50,7 +37,6 @@ test('a nudge reads the nudged Claude project through any link and every Codex d
   appendClaudeReply(otherTranscript, 'other-1');
   appendCodexReply(codexParentRollout, 10);
 
-  const scanner = createUsageScanner({ env: { HOME: homeDir }, homeDir, pricingTable: new Map() });
   assert.equal((await scanner.runPass()).entries, 3);
 
   appendClaudeReply(path.join(linkedProject, 'linked.jsonl'), 'linked-1');
@@ -66,5 +52,6 @@ test('a nudge reads the nudged Claude project through any link and every Codex d
   const fullPass = await scanner.runPass();
   assert.equal(fullPass.newEntries, 1);
   assert.equal(fullPass.entries, 7);
-  assert.deepEqual(new Set(scanner.buildReport().sessions.map((session) => session.project)), new Set(['-nudged', '-other', '-linked', codexParentDay, codexSubagentDay]));
+  const { byProject } = (await scanner.buildReport()).ranges.month;
+  assert.deepEqual(new Set(byProject.map(({ key: project }) => project)), new Set(['-nudged', '-other', '-linked', codexParentDay, codexSubagentDay]));
 });

@@ -12,6 +12,7 @@ const RETIRED_SUITE_FOLDERS: readonly string[] = Object.freeze(['runs', 'work'])
 const RETIRED_WORKTREES_FOLDER = 'worktrees';
 const RETIRED_ISSUES_CACHE_FILE = 'issues-cache.json';
 const RETIRED_TEAM_REVIEW_STATE_FILE = 'team-review-state.json';
+const RETIRED_USAGE_SCAN_SNAPSHOT_FILE = 'usage-scan-snapshot.json';
 const RETIRED_TEAM_REVIEW_FOLDERS: readonly string[] = Object.freeze(['team-review-work', 'team-review-worktrees']);
 const RETIRED_ARENA_FOLDERS: readonly string[] = Object.freeze(['races', 'race-judges', 'review-cases']);
 const RETIRED_CODER_OWNED_WORKSPACES_FILE = 'coder-owned-workspaces.json';
@@ -98,32 +99,31 @@ async function deleteRetiredPlans(plansFolderPath: string, log: Pick<Console, 'w
   if (entries.length > 0) await rmdir(plansFolderPath).catch(() => undefined);
 }
 
-function isRetiredIssuesCacheFile(fileName: string): boolean {
-  if (fileName === RETIRED_ISSUES_CACHE_FILE) return true;
-  if (!fileName.startsWith(`${RETIRED_ISSUES_CACHE_FILE}.`)) return false;
+function isStateFileOrLeftover(fileName: string, stateFileName: string): boolean {
+  if (fileName === stateFileName) return true;
+  if (!fileName.startsWith(`${stateFileName}.`)) return false;
   return fileName.endsWith('.tmp') || fileName.includes('.corrupt-');
+}
+
+async function sweepRetiredStateFile({ retiredPath, cause, checkPassed }: Omit<RetiredPath, 'kind'>, log: Pick<Console, 'warn'>): Promise<void> {
+  const stateFolder = path.dirname(retiredPath);
+  const entries = await readdir(stateFolder, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (!entry.isFile() || !isStateFileOrLeftover(entry.name, path.basename(retiredPath))) continue;
+    await sweepRetiredPath({ retiredPath: path.join(stateFolder, entry.name), kind: 'file', cause, checkPassed }, log);
+  }
 }
 
 async function deleteRetiredIssuesCache(glimmervoidHome: string, log: Pick<Console, 'warn'> = console): Promise<void> {
-  const entries = await readdir(glimmervoidHome, { withFileTypes: true }).catch(() => []);
-  for (const entry of entries) {
-    if (!entry.isFile() || !isRetiredIssuesCacheFile(entry.name)) continue;
-    await sweepRetiredPath({ retiredPath: path.join(glimmervoidHome, entry.name), kind: 'file', cause: 'issues', checkPassed: 'issues-tab-retired' }, log);
-  }
+  await sweepRetiredStateFile({ retiredPath: path.join(glimmervoidHome, RETIRED_ISSUES_CACHE_FILE), cause: 'issues', checkPassed: 'issues-tab-retired' }, log);
 }
 
-function isRetiredTeamReviewStateFile(fileName: string): boolean {
-  if (fileName === RETIRED_TEAM_REVIEW_STATE_FILE) return true;
-  if (!fileName.startsWith(`${RETIRED_TEAM_REVIEW_STATE_FILE}.`)) return false;
-  return fileName.endsWith('.tmp') || fileName.includes('.corrupt-');
+async function deleteRetiredUsageScanSnapshot(stateRoot: string, log: Pick<Console, 'warn'> = console): Promise<void> {
+  await sweepRetiredStateFile({ retiredPath: path.join(stateRoot, RETIRED_USAGE_SCAN_SNAPSHOT_FILE), cause: 'usage-scan', checkPassed: 'usage-scan-snapshot-retired' }, log);
 }
 
 async function deleteRetiredTeamReviewData(glimmervoidHome: string, log: Pick<Console, 'warn'> = console): Promise<void> {
-  const entries = await readdir(glimmervoidHome, { withFileTypes: true }).catch(() => []);
-  for (const entry of entries) {
-    if (!entry.isFile() || !isRetiredTeamReviewStateFile(entry.name)) continue;
-    await sweepRetiredPath({ retiredPath: path.join(glimmervoidHome, entry.name), kind: 'file', cause: 'team-review', checkPassed: 'team-review-retired' }, log);
-  }
+  await sweepRetiredStateFile({ retiredPath: path.join(glimmervoidHome, RETIRED_TEAM_REVIEW_STATE_FILE), cause: 'team-review', checkPassed: 'team-review-retired' }, log);
   for (const folderName of RETIRED_TEAM_REVIEW_FOLDERS) {
     await sweepRetiredPath({ retiredPath: path.join(glimmervoidHome, folderName), kind: 'folder', cause: 'team-review', checkPassed: 'team-review-retired' }, log);
   }
@@ -195,4 +195,4 @@ async function deleteRetiredAgentHomes(glimmervoidHome: string, log: Pick<Consol
   }
 }
 
-export { deleteRetiredAcpHomes, deleteRetiredAgentHomes, deleteRetiredArenaData, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredTeamReviewData, deleteRetiredWargamesSeats };
+export { deleteRetiredAcpHomes, deleteRetiredAgentHomes, deleteRetiredArenaData, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredTeamReviewData, deleteRetiredUsageScanSnapshot, deleteRetiredWargamesSeats };

@@ -461,7 +461,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     rebaseSigningArgs: hostSigningKeys.serverSigningArgsFor,
     githubUserCredential: () => githubUserCredentialOfLink(),
     githubSource,
-    appVersion: packageJson.version,
     provenanceWriterId,
     configStore,
     sessions,

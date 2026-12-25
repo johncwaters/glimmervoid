@@ -5,7 +5,8 @@ import { codexRolloutRoots } from '../../session/adapters/codex.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
 import { RESUME_ID_RE, resolveResumeTarget } from '../../session/core/auto-resume.ts';
 import type { Session } from '../../session/sessions.ts';
-import { codexSessionIdFromPath, projectDirCandidates } from '../usage/core/usage-scan-core.ts';
+import { codexSessionIdFromPath } from '../usage/core/usage-codex-core.ts';
+import { projectDirCandidates } from '../usage/core/usage-scan-core.ts';
 
 type ConversationHolder = Pick<Session, 'name' | 'resumeSessionId'>;
 

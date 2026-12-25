@@ -512,12 +512,12 @@ test('server state kept beside a config outside the Glimmervoid home moves into 
     await fs.mkdir(path.join(configFolder, 'traces'), { recursive: true });
     await fs.writeFile(path.join(configFolder, 'traces', sessionTrace), 'session text');
     await fs.writeFile(path.join(configFolder, 'traces', 'my-notes.md'), 'operator notes');
-    await fs.mkdir(path.join(configFolder, 'bin'), { recursive: true });
-    await fs.writeFile(path.join(configFolder, 'bin', 'my-own-tool'), 'tool');
-    await fs.mkdir(path.join(configFolder, 'plans'), { recursive: true });
-    await fs.writeFile(path.join(configFolder, 'plans', 'q1.md'), 'plan');
-    await fs.mkdir(path.join(configFolder, 'whiteboards'), { recursive: true });
-    await fs.writeFile(path.join(configFolder, 'whiteboards', 'boards.sqlite'), 'boards');
+    const operatorFileByFolder = { bin: 'my-own-tool', plans: 'q1.md', 'usage-scan': 'my-results.sqlite' };
+    for (const [folderName, fileName] of Object.entries({ ...operatorFileByFolder, whiteboards: 'boards.sqlite' })) {
+      await fs.mkdir(path.join(configFolder, folderName), { recursive: true });
+      await fs.writeFile(path.join(configFolder, folderName, fileName), folderName);
+    }
+    await fs.writeFile(path.join(configFolder, 'usage-scan-snapshot.json'), 'old usage snapshot');
     const stateRoot = glimmervoidStateRootOf({ configPath, glimmervoidHome });
     assert.equal(path.dirname(path.dirname(stateRoot)), glimmervoidHome, 'a config outside the home keeps its state in its own folder under the home');
     assert.equal(glimmervoidStateRootOf({ configPath: path.join(configFolder, 'renamed.json'), glimmervoidHome }), stateRoot, 'renaming the config keeps its state');
@@ -527,12 +527,12 @@ test('server state kept beside a config outside the Glimmervoid home moves into 
     prepareConfigFolder({ configPath, glimmervoidHome, log: { warn: () => {} } });
 
     const leftBesideConfig = (await fs.readdir(configFolder)).filter((name) => name !== '.glimmervoid' && name !== '.local' && name !== 'secrets');
-    assert.deepEqual(leftBesideConfig.sort(), ['bin', 'glimmervoid.json', 'notes.txt', 'plans', 'traces']);
-    assert.deepEqual(await fs.readdir(path.join(configFolder, 'bin')), ['my-own-tool'], 'the operator\'s own folders keep their files');
-    assert.deepEqual(await fs.readdir(path.join(configFolder, 'plans')), ['q1.md']);
+    assert.deepEqual(leftBesideConfig.sort(), ['bin', 'glimmervoid.json', 'notes.txt', 'plans', 'traces', 'usage-scan']);
+    for (const [folderName, fileName] of Object.entries(operatorFileByFolder)) assert.deepEqual(await fs.readdir(path.join(configFolder, folderName)), [fileName], 'the operator\'s own folders keep their files');
+    assert.equal(await fs.readFile(path.join(stateRoot, 'usage-scan-snapshot.json'), 'utf8'), 'old usage snapshot');
     assert.deepEqual(await fs.readdir(path.join(configFolder, 'traces')), ['my-notes.md'], 'only files named by a session move out of a shared folder');
     assert.equal(await fs.readFile(path.join(stateRoot, 'traces', sessionTrace), 'utf8'), 'session text');
-    assert.equal(await fs.readFile(path.join(stateRoot, 'whiteboards', 'boards.sqlite'), 'utf8'), 'boards');
+    assert.equal(await fs.readFile(path.join(stateRoot, 'whiteboards', 'boards.sqlite'), 'utf8'), 'whiteboards');
     assert.equal(await fs.readFile(path.join(stateRoot, 'memory.json'), 'utf8'), 'from-home');
     const keptCopies = (await fs.readdir(stateRoot)).filter((name) => name.startsWith('memory.json.from-config-'));
     assert.equal(keptCopies.length, 1);

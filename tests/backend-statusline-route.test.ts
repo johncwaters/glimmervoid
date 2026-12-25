@@ -17,6 +17,7 @@ import { createUsageWiring } from '../server/usage/usage-wiring.ts';
 import { agentIngressBase, settleBackendShutdown, usageLane } from './helpers/lanes.ts';
 import type { Backend } from './helpers/lanes.ts';
 import { isolateTranscriptHomes } from './helpers/transcript-homes.ts';
+import { appendClaudeReply } from './helpers/usage-transcripts.ts';
 
 const SESSION_ID = 'statusline-session';
 
@@ -62,7 +63,7 @@ function postStatusline(body: unknown, hookToken = ctx().token): Promise<Respons
 }
 
 function limitReadings({ filePath = null, nowFn, broadcast = () => {} }: { filePath?: string | null; nowFn: () => number; broadcast?: (message: Record<string, unknown>) => void }) {
-  return createUsageWiring({ config: {}, planLimitsPath: filePath, nowFn, broadcast });
+  return createUsageWiring({ config: {}, planLimitsPath: filePath, storeFolder: path.join(ctx().tmpDir, 'usage-scan'), nowFn, broadcast });
 }
 
 function storedLimits() {
@@ -333,7 +334,7 @@ test('a Codex account keeps every limit it reported when only one reports after 
   };
   const startCodexUsage = async (accountInUseSinceMs: number) => {
     const codexSession = { id: 'codex', agentId: 'codex', hasLivePty: true, resumeSessionId: threadId, accountIdInUse: null, accountInUseSinceMs };
-    const usage = createUsageWiring({ config: {}, planLimitsPath: path.join(poolsFolder, 'usage-plan-limits.json'), sessions: new Map([['codex', codexSession]]) });
+    const usage = createUsageWiring({ config: {}, planLimitsPath: path.join(poolsFolder, 'usage-plan-limits.json'), storeFolder: path.join(poolsFolder, 'usage-scan'), sessions: new Map([['codex', codexSession]]) });
     await usage.start();
     const reading = usage.getAccountPlanLimitsMessages()[0];
     assert.ok(reading && 'buckets' in reading && reading.buckets, 'the account reports more than one limit');
@@ -350,9 +351,10 @@ test('a Codex account keeps every limit it reported when only one reports after 
 });
 
 test('usage reports asked just before and just after a settings change carry numbers, not an error', async (t) => {
-  t.after(isolateTranscriptHomes(path.join(ctx().tmpDir, 'usage-settings')));
+  const settingsFolder = path.join(ctx().tmpDir, 'usage-settings');
+  t.after(isolateTranscriptHomes(settingsFolder));
   const config = { usage: { budget: { dailyUsd: 10 } } };
-  const usage = createUsageWiring({ config });
+  const usage = createUsageWiring({ config, storeFolder: path.join(settingsFolder, 'usage-scan') });
   await usage.start();
   const askedBefore = usage.requestReport();
   await setImmediate();
@@ -362,4 +364,27 @@ test('usage reports asked just before and just after a settings change carry num
   await usage.stop();
   assert.deepEqual(reports.map((report) => report.error), [null, null]);
   assert.partialDeepStrictEqual(reports[1], { budget: { dailyUsd: 20 } });
+});
+
+test('one pass is enough to pause sessions over budget, even when the scan store cannot be kept on disk and a project folder cannot be read', async (t) => {
+  const usageFolder = path.join(ctx().tmpDir, 'usage-budget');
+  t.after(isolateTranscriptHomes(usageFolder));
+  const projectsFolder = path.join(process.env.CLAUDE_CONFIG_DIR ?? usageFolder, 'projects');
+  const unreadableProject = path.join(projectsFolder, '-unreadable');
+  const storeFolder = path.join(usageFolder, 'usage-scan');
+  fs.writeFileSync(storeFolder, 'a file where the store folder belongs');
+  appendClaudeReply(path.join(projectsFolder, '-spent', 'spent.jsonl'), 'spent', Date.now(), 5);
+  fs.mkdirSync(unreadableProject);
+  fs.chmodSync(unreadableProject, 0o000);
+  t.after(() => fs.chmodSync(unreadableProject, 0o700));
+  const holdPhases: string[] = [];
+  const usage = createUsageWiring({
+    config: { usage: { budget: { dailyUsd: 1, pauseAtLimit: true } } },
+    storeFolder,
+    budgetStatePath: path.join(usageFolder, 'usage-budget-state.json'),
+    onBudgetHold: (phase) => { holdPhases.push(phase); return []; },
+  });
+  await usage.start();
+  await usage.stop();
+  assert.deepEqual(holdPhases, ['start']);
 });

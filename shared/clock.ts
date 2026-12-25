@@ -178,7 +178,9 @@ function createClock(options: ClockOptions): Clock {
     const parts = wallClockPartsIn(zone, ms);
     const midnightAsUtc = Date.UTC(parts.year, parts.month - 1, parts.day - daysAgo);
     const firstGuess = midnightAsUtc - offsetMsIn(zone, midnightAsUtc);
-    return midnightAsUtc - offsetMsIn(zone, firstGuess);
+    const midnight = midnightAsUtc - offsetMsIn(zone, firstGuess);
+    const isOnDayBefore = midnight + offsetMsIn(zone, midnight) < midnightAsUtc;
+    return isOnDayBefore ? firstGuess : midnight;
   }
 
   function format(moment: Moment, style: ClockStyle, inTimezone?: string): string {

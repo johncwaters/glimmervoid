@@ -36,7 +36,7 @@
 - Only the backend that owns its home (holds `server.lock`, or the sole one where native locks cannot load) writes the CLI shims; a shared-mode backend never writes one, because every session's push and signing run whatever launch line the shims hold. Every session start re-verifies and repairs all three (`server/session/session-factory.ts`), also when the repository has its own credential helper.
 - A backend start from a process carrying a session marker (`GLIMMERVOID_AGENT_URL` and siblings, `server/core/home-lock-core.ts`) refuses the operator's default home, as its home or as its config folder (the shims sit beside the config), inside the lock acquirers before any write, and `GLIMMERVOID_ALLOW_SHARED_HOME` does not lift it: reviewer subagents and their tools inherit the session's env but not its prompt rules (incident 2026-11-27). Client subcommands never take the lock, so they keep working there.
 - `server/main.ts` never reads `--port`; only `bin/glimmervoid.ts` turns it into `GLIMMERVOID_PORT`, so a direct `node dist/server/index.js --port N` ignores it.
-- Server cost was measured 2026-11 as the usage scanner's full transcript rescan on every start, not the runtime: Bun and other allocators were measured and dropped, so start-cost work goes to the scan, not a runtime swap.
+- Bun and other allocators were measured in 2026-11 and dropped: the cost was the usage scan, not the runtime, so cost work starts from a profile of what the server does, not a runtime swap.
 
 ## Invariants
 

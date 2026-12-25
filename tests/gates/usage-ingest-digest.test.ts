@@ -5,12 +5,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readTracked } from '../helpers/tracked-files.ts';
 import { extractImportSpecifiers } from '../../server/core/import-graph-core.ts';
-import { SCAN_SNAPSHOT_INGEST_DIGEST } from '../../server/usage/core/usage-scan-core.ts';
+import { USAGE_INGEST_DIGEST } from '../../server/usage/core/usage-ingest-core.ts';
 
-const SCANNER_MODULE = 'server/usage/usage-scanner.ts';
+const INGEST_MODULE = 'server/usage/core/usage-ingest-core.ts';
 const USAGE_FOLDER = 'server/usage/';
 const SHARED_IMPORT_ALIAS = '#shared/';
-const DIGEST_DECLARATION = /const SCAN_SNAPSHOT_INGEST_DIGEST = '[^']*';/;
+const DIGEST_DECLARATION = /const USAGE_INGEST_DIGEST = '[^']*';/;
 const TYPE_ONLY_IMPORT = /\bimport\s+type\b[^;]*?\bfrom\s*(['"])[^'"]+\1/g;
 
 function repoPathOfImport(importingPath: string, specifier: string): string | null {
@@ -19,11 +19,11 @@ function repoPathOfImport(importingPath: string, specifier: string): string | nu
   return path.posix.join(path.posix.dirname(importingPath), specifier);
 }
 
-function scannerImportClosure(): string[] {
+function ingestImportClosure(): string[] {
   const visitedPaths = new Set<string>();
-  const pendingPaths = [SCANNER_MODULE];
+  const pendingPaths = [INGEST_MODULE];
   while (pendingPaths.length > 0) {
-    const modulePath = pendingPaths.pop() ?? SCANNER_MODULE;
+    const modulePath = pendingPaths.pop() ?? INGEST_MODULE;
     if (visitedPaths.has(modulePath)) continue;
     visitedPaths.add(modulePath);
     if (!modulePath.startsWith(USAGE_FOLDER)) continue;
@@ -35,9 +35,9 @@ function scannerImportClosure(): string[] {
   return [...visitedPaths].sort();
 }
 
-test('the scan snapshot ingest digest matches the usage modules the scanner loads and their direct imports', () => {
-  const closurePaths = scannerImportClosure();
-  assert.ok(closurePaths.includes('server/usage/core/usage-scan-core.ts'), closurePaths.join(', '));
+test('the usage ingest digest matches the modules that shape an entry and their direct imports', () => {
+  const closurePaths = ingestImportClosure();
+  assert.ok(closurePaths.includes('server/usage/core/usage-entry-core.ts'), closurePaths.join(', '));
   const ingestDigest = createHash('sha256');
   for (const modulePath of closurePaths) {
     const moduleText = readTracked(modulePath).replaceAll('\r\n', '\n').replace(DIGEST_DECLARATION, '');
@@ -45,8 +45,8 @@ test('the scan snapshot ingest digest matches the usage modules the scanner load
   }
   const currentDigest = ingestDigest.digest('hex').slice(0, 16);
   assert.equal(
-    SCAN_SNAPSHOT_INGEST_DIGEST,
+    USAGE_INGEST_DIGEST,
     currentDigest,
-    `scanner code changed: set SCAN_SNAPSHOT_INGEST_DIGEST in server/usage/core/usage-scan-core.ts to '${currentDigest}' so saved scan snapshots are discarded and rescanned`,
+    `code that shapes usage entries changed: set USAGE_INGEST_DIGEST in ${INGEST_MODULE} to '${currentDigest}' so the transcripts are read again`,
   );
 });

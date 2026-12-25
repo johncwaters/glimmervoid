@@ -6,7 +6,7 @@ import { budgetScopesAtLimit, pausedPeriodsAfter, pausedScopesInPeriod, readPaus
 import type { BudgetConfig, BudgetPausedPeriods } from './core/usage-budget-core.ts';
 import type { BudgetHoldPhase } from '../session/session-budget-pause.ts';
 import { cacheHitPctOf } from './core/usage-aggregate-core.ts';
-import { continuationDelayMs, shouldEvaluateDespiteIoFailures } from './core/usage-scan-core.ts';
+import { continuationDelayMs } from './core/usage-scan-core.ts';
 import type { PassOutcome } from './core/usage-scan-core.ts';
 import {
   normalizeAntigravityQuota,
@@ -53,8 +53,7 @@ const SESSION_METER_CAP = 200;
 
 const NUDGE_DEBOUNCE_MS = 2000;
 
-const PARTIAL_CONTINUE_MS = 15000;
-const IO_FAILURE_EVALUATION_LIMIT = 3;
+const PARTIAL_CONTINUE_MS = 100;
 
 const CODEX_AGENT_ID = 'codex';
 
@@ -106,8 +105,7 @@ interface UsageWiringOptions {
   sessions?: Map<string, WiringSession>;
   broadcast?: (message: Record<string, unknown>) => void;
   warehousePath?: string | null;
-  snapshotPath?: string | null;
-  appVersion?: string;
+  storeFolder: string;
   lanesPath?: string | null;
   budgetStatePath?: string | null;
   planLimitsPath?: string | null;
@@ -176,8 +174,7 @@ function createUsageWiring({
   broadcast = () => {},
 
   warehousePath = null,
-  snapshotPath = null,
-  appVersion = '',
+  storeFolder,
   lanesPath = null,
 
   budgetStatePath = null,
@@ -297,8 +294,7 @@ function createUsageWiring({
           vendors: USAGE_VENDORS,
           warehousePath,
           warehouseRetainDays: USAGE_WAREHOUSE_RETAIN_DAYS,
-          snapshotPath,
-          appVersion,
+          storeFolder,
           budget: startCfg.budget,
           lanesPath,
         },
@@ -345,7 +341,7 @@ function createUsageWiring({
     telemetry?.captureAiGenerations(pass.generationRollup)
       .catch((error: unknown) => laneLog.warn('ai generation telemetry failed', { error: errorMessage(error) }));
     refreshSessions();
-    if (shouldEvaluateBudgetsAfter(pass.outcome)) await evaluateBudgets();
+    await evaluateBudgets();
     scheduleContinuation(pass.outcome);
   }
 
@@ -358,11 +354,6 @@ function createUsageWiring({
     if (outcome !== 'complete') return;
     if (ioFailureStreak > 0) ioFailureStreakId += 1;
     ioFailureStreak = 0;
-  }
-
-  function shouldEvaluateBudgetsAfter(outcome: PassOutcome): boolean {
-    if (outcome === 'io-failed') return shouldEvaluateDespiteIoFailures({ ioFailureStreak, limit: IO_FAILURE_EVALUATION_LIMIT });
-    return outcome === 'complete';
   }
 
   function scheduleContinuation(outcome: PassOutcome): void {

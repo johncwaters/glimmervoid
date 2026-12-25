@@ -121,8 +121,7 @@ function openScan(stateFolder: string, priceByModel: UsageScanSettings['priceByM
     vendors: { codex: true, antigravity: true },
     warehousePath: path.join(stateFolder, 'usage-warehouse.json'),
     warehouseRetainDays: 365,
-    snapshotPath: path.join(stateFolder, 'usage-scan-snapshot.json'),
-    appVersion: 'bench',
+    storeFolder: path.join(stateFolder, 'usage-scan'),
     budget: { dailyUsd: 1000, monthlyUsd: 10_000, pauseAtLimit: false },
     lanesPath: null,
   };

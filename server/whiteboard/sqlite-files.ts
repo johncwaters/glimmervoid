@@ -32,7 +32,7 @@ function committed<Value>(database: DatabaseSync, work: () => Value): Value {
     database.exec('COMMIT');
     return value;
   } catch (error) {
-    database.exec('ROLLBACK');
+    if (database.isTransaction) database.exec('ROLLBACK');
     throw error;
   }
 }
