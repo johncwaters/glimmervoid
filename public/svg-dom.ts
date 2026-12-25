@@ -24,7 +24,6 @@ export const PLUS_ICON_PATH = 'M8 3v10M3 8h10';
 export const BACK_ICON_PATH = 'M10 3L5 8L10 13';
 export const HELP_ICON_PATH = 'M5.1 5.3a3 3 0 1 1 4.2 2.9c-0.8 0.3-1.3 1-1.3 1.8v0.6 M8 13.3h0.01';
 export const MUSIC_NOTE_ICON_PATH = 'M9.5 11.5a2.25 2.25 0 1 1-4.5 0a2.25 2.25 0 1 1 4.5 0z M9.5 11.5V2 M9.5 2c0.6 1.6 3 2.2 3 4.5';
-export const TROPHY_ICON_PATH = 'M4.5 2h7v3.5a3.5 3.5 0 0 1-7 0z M4.5 3.5H2.5a2 2 0 0 0 2 2.5 M11.5 3.5h2a2 2 0 0 1-2 2.5 M8 9v3 M5.5 14h5';
 export const HAND_ICON_PATH = 'M5 9V4.2a1 1 0 0 1 2 0V7.5 M7 7.5V2.7a1 1 0 0 1 2 0V7.5 M9 7.5V3.4a1 1 0 0 1 2 0V8 M11 8V5.2a1 1 0 0 1 2 0V9.5a4.5 4.5 0 0 1-4.5 4.5h-0.3a4.5 4.5 0 0 1-3.7-2L2.6 9.2a1 1 0 0 1 1.6-1.2L5 9';
 export const CAMERA_ICON_PATH = 'M1.5 5h3l1.5-2h4l1.5 2h3v8h-13z M5.5 8.75a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0z';
 export const MORE_ICON_PATH = 'M3 8h0.01M8 8h0.01M13 8h0.01';

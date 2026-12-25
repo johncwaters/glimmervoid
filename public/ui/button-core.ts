@@ -2,7 +2,7 @@ export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'quiet' | 'icon
 export type ButtonSize = 'default' | 'small' | 'large';
 export type ButtonTextCase = 'upper' | 'inline';
 export type ButtonShape = 'box' | 'pill';
-export type OutlineState = 'idle' | 'pressed' | 'off' | 'attention' | 'lit';
+export type OutlineState = 'idle' | 'pressed' | 'off' | 'lit';
 type ToggledOutlineState = Extract<OutlineState, 'pressed' | 'off' | 'lit'>;
 export type IconVariant = 'icon' | 'primary-icon' | 'outline-icon' | 'floating-icon';
 

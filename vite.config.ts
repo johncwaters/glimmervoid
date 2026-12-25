@@ -128,7 +128,7 @@ function brotliOutputPlugin(): Plugin {
   };
 }
 
-const LAZY_ONLY_MODULE_PATH = /[\\/](?:public[\\/](?:whiteboard|github|settings|gestures|radar|usage|phone|plan|merge-celebration|onboarding)[\\/]|shared[\\/](?:contracts[\\/])?whiteboard-)/;
+const LAZY_ONLY_MODULE_PATH = /[\\/](?:public[\\/](?:whiteboard|github|settings|gestures|radar|usage|phone|plan|onboarding)[\\/]|shared[\\/](?:contracts[\\/])?whiteboard-)/;
 
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? './' : '/',

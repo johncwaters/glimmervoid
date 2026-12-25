@@ -37,7 +37,6 @@ html[data-layout="phone"] .phone-shell[hidden] { display: none; }
 }
 
 .phone-topbar > .header-title { flex: 0 0 auto; font-size: var(--type-body); white-space: nowrap; }
-.phone-topbar > .celebration-tray { flex: none; margin-left: auto; }
 .phone-topbar > :is([data-action="open-shortcuts-help"], [data-action="toggle-mute"]) { display: none; }
 .phone-topbar > .status-indicator,
 .phone-topbar .header-connection { min-width: 0; overflow: hidden; }

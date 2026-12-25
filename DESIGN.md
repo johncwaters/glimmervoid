@@ -86,7 +86,7 @@ Agent marks take their brand color (Claude clay, Gemini blue) only on the select
 Each role names a `--type-*` size token in `public/style.css`, and Tailwind exposes the same four as `text-meta`, `text-body`, `text-title`, `text-display`; `tests/gates/design-type-scale.test.ts` fails any other size and keeps these sizes equal to the tokens.
 
 - **Display** (700, `--type-display`, 0.1em tracking, uppercase): The GLIMMERVOID wordmark, the loading screen, and the big stat numbers. The only place tracking opens up this wide.
-- **Title** (700, `--type-title`): Page titles, plan headings, first run and the merge celebration. A section inside a page takes a Section Heading. Dialog titles stay at body size.
+- **Title** (700, `--type-title`): Page titles, plan headings and first run. A section inside a page takes a Section Heading. Dialog titles stay at body size.
 - **Body** (400, `--type-body`, line-height 1.5): Base reading size; the document default.
 - **Meta** (400, `--type-meta`, line-height ~1.55): Descriptions, summaries, secondary metadata. The workhorse of the dense panels, and the floor: CommitMono's 0.54 x-height keeps 12px legible, and 11px on a phone, whose denser screen is held closer.
 - **Label** (700, `--type-meta`, 0.08em tracking, uppercase): Section eyebrows and state badges. A form field's label is sentence case, like the title of a settings row. A style of the meta size, not a brand bible scale role; the tracking gate pins it.

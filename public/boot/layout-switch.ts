@@ -32,7 +32,6 @@ function mountPhoneLayout() {
     headerControls: [
       queryTag(document, '.header-title', 'h1'),
       queryTag(document, '#status-indicator', 'div'),
-      queryTag(document, '#celebration-tray', 'div'),
       btnHelp,
       btnMute,
     ],

@@ -68,7 +68,7 @@ function playTones(soundId: string) {
   playToneSequence(TONES_BY_SOUND_ID[soundId] ?? TONES_BY_SOUND_ID[DEFAULT_SOUND_ID]);
 }
 
-export function playToneSequence(sound: ToneSequence) {
+function playToneSequence(sound: ToneSequence) {
   const audioContext = openAlertAudioContext();
   const master = audioContext.createGain();
   master.gain.value = sound.peakGain;

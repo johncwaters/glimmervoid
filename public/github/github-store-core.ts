@@ -147,24 +147,6 @@ export function liveSessionsByPrKey(sessions: Iterable<LiveSessionLinks>): Map<s
   return sessionsByPrKey;
 }
 
-export function newlyMergedPrs(previous: readonly MyPr[] | null, next: readonly MyPr[]): MyPr[] {
-  if (!previous) return [];
-  const openKeys = new Set(previous.filter((pr) => pr.state === 'OPEN').map((pr) => pr.key));
-  return next.filter((pr) => pr.state === 'MERGED' && openKeys.has(pr.key));
-}
-
-const MAX_CELEBRATED_PR_LINES = 3;
-
-export interface MergeCelebrationText { message: string; detailLines: string[] }
-
-export function mergeCelebrationText(mergedPrs: readonly MyPr[]): MergeCelebrationText {
-  if (mergedPrs.length === 1) return { message: `Merged ${mergedPrs[0].key}`, detailLines: [mergedPrs[0].title] };
-  const listedPrLines = mergedPrs.slice(0, MAX_CELEBRATED_PR_LINES).map((mergedPr) => `${mergedPr.key} ${mergedPr.title}`);
-  const unlistedCount = mergedPrs.length - listedPrLines.length;
-  const detailLines = unlistedCount > 0 ? [...listedPrLines, `and ${unlistedCount} more`] : listedPrLines;
-  return { message: `Merged ${mergedPrs.length} pull requests`, detailLines };
-}
-
 type QueueGroupId = z.infer<typeof ReviewQueueGroupId>;
 type QueueAction = z.infer<typeof ReviewQueueAction>;
 type QueueItem = z.infer<typeof ReviewQueueItem>;

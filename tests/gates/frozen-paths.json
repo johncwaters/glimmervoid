@@ -1,4 +1,4 @@
 {
   "radar": ["server/radar/", "public/radar/"],
-  "celebration": ["public/animals/", "public/flying-animal", "public/nyan-", "public/merge-celebration"]
+  "celebration": ["public/animals/", "public/flying-animal", "public/nyan-"]
 }

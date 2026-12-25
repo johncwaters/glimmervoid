@@ -3,7 +3,6 @@ import type { JSX } from '@solidjs/web';
 import { sessionNameBase } from '../add-session-core.ts';
 import { queryTag } from '../dom-helpers.ts';
 import { globalBoardToggle, toggleGlobalBoard } from '../focus-view/focus-view.ts';
-import { mountCelebrationTray } from '../merge-celebration.ts';
 import { mountMuteButton } from '../mute-button.ts';
 import { revealAddedSession } from '../session-actions.ts';
 import { SHELL_AGENT_ID } from '../session-card/agent-core.ts';
@@ -14,7 +13,6 @@ import {
   HELP_ICON_PATH,
   MUSIC_NOTE_ICON_PATH,
   TERMINAL_ICON_PATH,
-  TROPHY_ICON_PATH,
   createLineIcon,
 } from '../svg-dom.ts';
 import { OutlineIconButton } from '../ui/Button.tsx';
@@ -23,7 +21,6 @@ import { createSyncedSignal } from '../ui/store-signal.ts';
 import { openSettings } from './view-tabs.ts';
 
 const muteState = createSyncedSignal<'idle' | 'off'>('idle');
-const celebrationState = createSyncedSignal<'idle' | 'attention'>('idle');
 
 let btnHelp!: HTMLButtonElement;
 let btnMute!: HTMLButtonElement;
@@ -93,38 +90,4 @@ function mountRailControls(): void {
   });
 }
 
-function mountRailTrays(): void {
-  const celebrationTray = queryTag(document, '#celebration-tray', 'div');
-  const celebrationTrayCount = queryTag(document, '#celebration-tray-count', 'span');
-  let btnCelebrations!: HTMLButtonElement;
-  mountIsland(
-    celebrationTray,
-    () => (
-      <>
-        <OutlineIconButton
-          label="Play queued merge celebrations"
-          icon={createLineIcon(TROPHY_ICON_PATH, '1.6')}
-          action="play-celebrations"
-          states={['idle', 'attention']}
-          state={celebrationState.read()}
-          ref={(element) => { btnCelebrations = element; }}
-        />
-        {celebrationTrayCount}
-      </>
-    ),
-    { lifecycleHost: document.documentElement },
-  );
-  mountCelebrationTray(
-    celebrationTray,
-    {
-      element: btnCelebrations,
-      setState: (state) => {
-        celebrationState.update(state);
-        flush();
-      },
-    },
-    celebrationTrayCount,
-  );
-}
-
-export { btnHelp, btnMute, mountRailControls, mountRailTrays };
+export { btnHelp, btnMute, mountRailControls };

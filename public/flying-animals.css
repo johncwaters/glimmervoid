@@ -119,8 +119,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite,
-.flying-animal-preview .nyan-sprite,
-.merge-strike-ball .nyan-sprite {
+.flying-animal-preview .nyan-sprite {
   position: absolute;
   inset: 0;
   background-size: calc(var(--nyan-width) * 6) var(--nyan-height);
@@ -132,14 +131,12 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-cat,
-.flying-animal-preview .nyan-sprite.is-cat,
-.merge-strike-ball .nyan-sprite.is-cat {
+.flying-animal-preview .nyan-sprite.is-cat {
   background-image: url("./animals/sprite-cat.png");
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-unicorn,
-.flying-animal-preview .nyan-sprite.is-unicorn,
-.merge-strike-ball .nyan-sprite.is-unicorn {
+.flying-animal-preview .nyan-sprite.is-unicorn {
   background-image: url("./animals/sprite-unicorn.png");
   --gait-lift: 3px;
   --gait-tilt: 3deg;
@@ -147,8 +144,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-dragon,
-.flying-animal-preview .nyan-sprite.is-dragon,
-.merge-strike-ball .nyan-sprite.is-dragon {
+.flying-animal-preview .nyan-sprite.is-dragon {
   background-image: url("./animals/sprite-dragon.png");
   --gait-lift: 5px;
   --gait-tilt: 4deg;
@@ -156,8 +152,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-pig,
-.flying-animal-preview .nyan-sprite.is-pig,
-.merge-strike-ball .nyan-sprite.is-pig {
+.flying-animal-preview .nyan-sprite.is-pig {
   background-image: url("./animals/sprite-pig.png");
   --gait-lift: 2px;
   transform-origin: 50% 100%;
@@ -165,8 +160,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-whale,
-.flying-animal-preview .nyan-sprite.is-whale,
-.merge-strike-ball .nyan-sprite.is-whale {
+.flying-animal-preview .nyan-sprite.is-whale {
   background-image: url("./animals/sprite-whale.png");
   --gait-lift: 6px;
   --gait-tilt: 3deg;
@@ -174,8 +168,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-frog,
-.flying-animal-preview .nyan-sprite.is-frog,
-.merge-strike-ball .nyan-sprite.is-frog {
+.flying-animal-preview .nyan-sprite.is-frog {
   background-image: url("./animals/sprite-frog.png");
   --gait-lift: 8px;
   transform-origin: 50% 100%;
@@ -183,8 +176,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-penguin,
-.flying-animal-preview .nyan-sprite.is-penguin,
-.merge-strike-ball .nyan-sprite.is-penguin {
+.flying-animal-preview .nyan-sprite.is-penguin {
   background-image: url("./animals/sprite-penguin.png");
   --gait-lift: 2px;
   --gait-tilt: 4deg;
@@ -193,8 +185,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-bee,
-.flying-animal-preview .nyan-sprite.is-bee,
-.merge-strike-ball .nyan-sprite.is-bee {
+.flying-animal-preview .nyan-sprite.is-bee {
   background-image: url("./animals/sprite-bee.png");
   --gait-lift: 3px;
   --gait-tilt: 4deg;
@@ -202,8 +193,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-owl,
-.flying-animal-preview .nyan-sprite.is-owl,
-.merge-strike-ball .nyan-sprite.is-owl {
+.flying-animal-preview .nyan-sprite.is-owl {
   background-image: url("./animals/sprite-owl.png");
   --gait-lift: 3px;
   --gait-tilt: 3deg;
@@ -211,8 +201,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-cow,
-.flying-animal-preview .nyan-sprite.is-cow,
-.merge-strike-ball .nyan-sprite.is-cow {
+.flying-animal-preview .nyan-sprite.is-cow {
   background-image: url("./animals/sprite-cow.png");
   --gait-lift: 2px;
   transform-origin: 50% 100%;
@@ -220,8 +209,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-panda,
-.flying-animal-preview .nyan-sprite.is-panda,
-.merge-strike-ball .nyan-sprite.is-panda {
+.flying-animal-preview .nyan-sprite.is-panda {
   background-image: url("./animals/sprite-panda.png");
   --gait-lift: 2px;
   transform-origin: 50% 100%;
@@ -229,8 +217,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-red-panda,
-.flying-animal-preview .nyan-sprite.is-red-panda,
-.merge-strike-ball .nyan-sprite.is-red-panda {
+.flying-animal-preview .nyan-sprite.is-red-panda {
   background-image: url("./animals/sprite-red-panda.png");
   --gait-lift: 2px;
   transform-origin: 50% 100%;
@@ -238,8 +225,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-fox,
-.flying-animal-preview .nyan-sprite.is-fox,
-.merge-strike-ball .nyan-sprite.is-fox {
+.flying-animal-preview .nyan-sprite.is-fox {
   background-image: url("./animals/sprite-fox.png");
   --gait-lift: 2px;
   transform-origin: 50% 100%;
@@ -247,8 +233,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-deer,
-.flying-animal-preview .nyan-sprite.is-deer,
-.merge-strike-ball .nyan-sprite.is-deer {
+.flying-animal-preview .nyan-sprite.is-deer {
   background-image: url("./animals/sprite-deer.png");
   --gait-lift: 7px;
   transform-origin: 50% 100%;
@@ -256,8 +241,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-horse,
-.flying-animal-preview .nyan-sprite.is-horse,
-.merge-strike-ball .nyan-sprite.is-horse {
+.flying-animal-preview .nyan-sprite.is-horse {
   background-image: url("./animals/sprite-horse.png");
   --gait-lift: 3px;
   transform-origin: 50% 100%;
@@ -265,8 +249,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-sheep,
-.flying-animal-preview .nyan-sprite.is-sheep,
-.merge-strike-ball .nyan-sprite.is-sheep {
+.flying-animal-preview .nyan-sprite.is-sheep {
   background-image: url("./animals/sprite-sheep.png");
   --gait-lift: 3px;
   transform-origin: 50% 100%;
@@ -274,8 +257,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-hamster,
-.flying-animal-preview .nyan-sprite.is-hamster,
-.merge-strike-ball .nyan-sprite.is-hamster {
+.flying-animal-preview .nyan-sprite.is-hamster {
   background-image: url("./animals/sprite-hamster.png");
   --gait-lift: 2px;
   transform-origin: 50% 100%;
@@ -283,8 +265,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-giraffe,
-.flying-animal-preview .nyan-sprite.is-giraffe,
-.merge-strike-ball .nyan-sprite.is-giraffe {
+.flying-animal-preview .nyan-sprite.is-giraffe {
   background-image: url("./animals/sprite-giraffe.png");
   --gait-lift: 2px;
   transform-origin: 50% 100%;
@@ -292,8 +273,7 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 }
 
 :root[data-flying-animals="true"] .nyan-sprite.is-hedgehog,
-.flying-animal-preview .nyan-sprite.is-hedgehog,
-.merge-strike-ball .nyan-sprite.is-hedgehog {
+.flying-animal-preview .nyan-sprite.is-hedgehog {
   background-image: url("./animals/sprite-hedgehog.png");
   --gait-lift: 3px;
   transform-origin: 50% 100%;

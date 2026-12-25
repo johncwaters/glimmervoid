@@ -28,7 +28,7 @@ import { wireViewerFocus } from './boot/viewer-focus.ts';
 import { mountViewTabs, openBoardsSurface, openDisplayOfSession } from './boot/view-tabs.ts';
 import { wireHashRouting } from './boot/hash-routes.ts';
 import { mountBanners } from './boot/Banners.tsx';
-import { mountRailControls, mountRailTrays } from './boot/RailControls.tsx';
+import { mountRailControls } from './boot/RailControls.tsx';
 import { mountConnectionScreen, scheduleServerUnreachableHint } from './boot/connection-screen.ts';
 import { wireSessionsCollection, wireStatusPainters } from './boot/session-frames.ts';
 import { wireSettingsCollection } from './boot/dashboard-settings.ts';
@@ -81,8 +81,6 @@ wireMessageDispatch();
 mountRailControls();
 
 wireHashRouting();
-
-mountRailTrays();
 
 mountViewTabs();
 

@@ -29,7 +29,6 @@ const NON_PRIMITIVE_UI_PATHS = new Set([
 
 const DOM_HELPER_BUILDER_EXPORTS = new Set([
   'el',
-  'elWithMarkup',
   'externalLink',
   'buildPanelSection',
 ]);
@@ -441,7 +440,6 @@ test('solid-views gates fail on planted violations for all three U3.3 rules and 
     'public/flying-animals/Preview.tsx',
     'public/FlyingAnimalPreview.tsx',
     'public/NyanCat.tsx',
-    'public/merge-celebration/CelebrationPlayer.tsx',
     'public/whiteboard/BoardGlRenderer.tsx',
     'public/whiteboard/renderer/CanvasPass.tsx',
     'public/whiteboard/BoardPaintWorker.tsx',
@@ -455,7 +453,7 @@ test('solid-views gates fail on planted violations for all three U3.3 rules and 
     'public/whiteboard/BoardsView.tsx',
     'public/chat/Composer.tsx',
   ]);
-  assert.equal(neverConvertedViolations.length, 15, `expected 15 Decision 6 violations, got ${neverConvertedViolations.length}: ${neverConvertedViolations.join(' | ')}`);
+  assert.equal(neverConvertedViolations.length, 14, `expected 14 Decision 6 violations, got ${neverConvertedViolations.length}: ${neverConvertedViolations.join(' | ')}`);
   assert.equal(
     neverConvertedViolations.filter((entry) => entry.includes('StudioCard.tsx') || entry.includes('MyPrsPanel.tsx') || entry.includes('BoardsView.tsx') || entry.includes('Composer.tsx')).length,
     0,

@@ -62,7 +62,6 @@
 @import "./dialogs.css" layer(components);
 @import "./add-session/add-session.css" layer(components);
 @import "./view-panel.css" layer(components);
-@import "./merge-celebration/merge-celebration.css" layer(components);
 @import "./lane-panels.css" layer(components);
 @import "./header-tabs.css" layer(components);
 @import "./cassette-keys/cassette-keys.css" layer(components);

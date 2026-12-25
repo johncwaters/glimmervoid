@@ -7,24 +7,29 @@ const SHOWN_ANIMAL_COUNT = 6;
 const SHOWCASED_ANIMALS = ANIMALS.filter(({ sprite }) => sprite !== 'is-cat');
 const spriteSizeStyle = `--nyan-width: ${geometry.spriteWidthPx}px; --nyan-height: ${geometry.spriteHeightPx}px`;
 ---
-<div class="animals">
-  <p class="animals-intro">{ANIMALS.length} pixel animals cross your dashboard while agents work.</p>
-  <div class="animal-grid">
-    {SHOWCASED_ANIMALS.slice(0, SHOWN_ANIMAL_COUNT).map(({ name, sprite, trail }) => (
-      <div class="animal-tile" data-animal={name} data-sprite={sprite} data-trail={trail}>
-        <div class="flying-animal-preview" aria-hidden="true" style={spriteSizeStyle}>
-          <div class="flying-animal-preview-stage">
-            <div class={`nyan-trail ${trail}`}></div>
-            <div class={`nyan-sprite ${sprite}`}></div>
-          </div>
-        </div>
-        <div class="name">{name}</div>
-      </div>
-    ))}
+<section id="fun">
+  <div class="section-head reveal">
+    <h2><a href="#fun">Animals fly by.</a></h2>
+    <p>{ANIMALS.length} pixel animals cross your dashboard while agents work.</p>
   </div>
-  <p class="animals-more">And {ANIMALS.length - SHOWN_ANIMAL_COUNT} more.</p>
-  <div class="sky egg-sky" id="egg-sky" aria-hidden="true"></div>
-</div>
+  <div class="animals">
+    <div class="animal-grid">
+      {SHOWCASED_ANIMALS.slice(0, SHOWN_ANIMAL_COUNT).map(({ name, sprite, trail }) => (
+        <div class="animal-tile" data-animal={name} data-sprite={sprite} data-trail={trail}>
+          <div class="flying-animal-preview" aria-hidden="true" style={spriteSizeStyle}>
+            <div class="flying-animal-preview-stage">
+              <div class={`nyan-trail ${trail}`}></div>
+              <div class={`nyan-sprite ${sprite}`}></div>
+            </div>
+          </div>
+          <div class="name">{name}</div>
+        </div>
+      ))}
+    </div>
+    <p class="animals-more">And {ANIMALS.length - SHOWN_ANIMAL_COUNT} more.</p>
+    <div class="sky egg-sky" id="egg-sky" aria-hidden="true"></div>
+  </div>
+</section>
 
 <script>
   import { launchAnimalFlight } from '../lib/animal-flight.ts';
@@ -50,7 +55,6 @@ const spriteSizeStyle = `--nyan-width: ${geometry.spriteWidthPx}px; --nyan-heigh
 </script>
 
 <style>
-  .animals-intro { margin-bottom: 16px; color: var(--text-dim); }
   .animals-more { margin-top: 12px; color: var(--text-dim); font-size: var(--type-body); }
   .animal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
   .animal-tile { border: 1px solid var(--border-dim); border-radius: 5px; background: var(--bg-card); padding: 10px 12px 12px; min-width: 0; }

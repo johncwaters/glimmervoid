@@ -161,7 +161,7 @@
     }
 
     .ui-button[data-variant="quiet"]:hover:not(:disabled),
-    .ui-button:is([data-variant="icon"], [data-variant="outline-icon"]):hover:not(:disabled, [aria-pressed="true"], [data-outline-state="attention"], [data-outline-state="lit"]) {
+    .ui-button:is([data-variant="icon"], [data-variant="outline-icon"]):hover:not(:disabled, [aria-pressed="true"], [data-outline-state="lit"]) {
       background: color-mix(in srgb, var(--text) 8%, transparent);
       color: var(--text-head);
     }
@@ -199,11 +199,6 @@
   .ui-button[data-outline-state="lit"] {
     border-color: var(--accent);
     color: var(--accent);
-  }
-
-  .ui-button[data-outline-state="attention"] {
-    border-color: color-mix(in srgb, var(--state-complete) 55%, transparent);
-    color: var(--state-complete);
   }
 
   .ui-button-shortcut {

@@ -10,7 +10,7 @@ The phone layout: the Board (labelled Focus, matching the desktop tab), Terminal
 | `phone-shell-gate.ts` | Mount, activate and deactivate entry the boot code calls |
 | `phone-shell.ts`, `PhoneShell.tsx` | Owns the screen container, the keys, screen switching, views opened from More, history integration, visual-viewport sizing, and the activate/deactivate handoff with the desktop layout |
 | `phone-panels-core.ts` | Pure derivation of the phone screens from the desktop view list; Focus is left out because Board and Terminal serve it |
-| `board-screen.ts`, `BoardScreen.tsx` | The default screen: project groups in the rail's order under the shared Needs you banner + the phone top bar (which adopts the desktop header's connection chip and celebration tray), with the add-session row it shares with the rail |
+| `board-screen.ts`, `BoardScreen.tsx` | The default screen: project groups in the rail's order under the shared Needs you banner + the phone top bar (which adopts the desktop header's connection chip), with the add-session row it shares with the rail |
 | `board-row-reorder.ts` | Drag to reorder Board rows into the saved `sessionOrder` |
 | `terminal-screen.ts`, `TerminalScreen.tsx` | One session's full-bleed terminal: back control, name, state badge, the card's adopted action cluster, and the touch key strip |
 | `DisplayScreen.tsx` | The Focus Display pane for the session last shown on Terminal, mounted through `mountDisplayPane` so both layouts draw the same views |

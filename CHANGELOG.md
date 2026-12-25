@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Agents wait less on Glimmervoid.** The small programs that report hooks and status line refreshes to Glimmervoid, and the one that checks Codex and Antigravity commands for Sane YOLO, no longer load code they never use, so each finishes tens of milliseconds sooner. Pack hooks take as long as before.
 
+### Removed
+
+- **Merge celebrations are gone.** The trophy button beside the rail tools and in the phone top bar is removed, with the animations, sounds and confetti it played for merged pull requests. Merged pull requests still show in Your PRs, and flying animals stay.
+
 ## [0.75.1] - 2026-12-24
 
 ### Security

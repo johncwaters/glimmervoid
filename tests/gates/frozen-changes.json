@@ -16,5 +16,11 @@
     "digest": "19e689a11d81259e",
     "class": "removal",
     "summary": "the operator asked to delete Glimmervoid Cloud; a Radar lane no longer looks up its repository's GitHub origin to pick a Cloud App grant, and reads GitHub only with the operator's read token"
+  },
+  {
+    "feature": "celebration",
+    "digest": "d0ff6517aad5d393",
+    "class": "removal",
+    "summary": "the operator asked to remove the merge celebration button and all code behind it; its scenes, sounds, confetti and the bowling ball selectors in flying-animals.css are gone, and flying animals and nyan cat are unchanged"
   }
 ]
