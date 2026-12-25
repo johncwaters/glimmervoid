@@ -339,9 +339,11 @@ function refineTree(tree: { root: string; elements: Record<string, AnyDisplayEle
   for (const problem of displayTreeProblems(tree.root, tree.elements)) context.addIssue({ code: 'custom', message: problem, path: ['elements'] });
 }
 
+export const DisplayStepsBack = z.number().int().nonnegative();
 export const AgentDisplayRequest = z.discriminatedUnion('command', [
   z.strictObject({ command: z.literal('show'), ...DISPLAY_REQUEST_TREE_SHAPE }).superRefine(refineTree),
   z.strictObject({ command: z.literal('clear') }),
+  z.strictObject({ command: z.literal('restore'), stepsBack: DisplayStepsBack.optional() }),
 ]);
 export type AgentDisplayRequest = z.infer<typeof AgentDisplayRequest>;
 

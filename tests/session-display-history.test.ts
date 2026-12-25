@@ -12,10 +12,12 @@ import { waitFor } from './helpers/wait-for.ts';
 const SESSION_ID = '11111111-2222-3333-4444-555555555555';
 const BLOCKED_SESSION_ID = '77777777-2222-3333-4444-555555555555';
 const FOLLOWING_SESSION_ID = '88888888-2222-3333-4444-555555555555';
+const SILENT_PORT = 4321;
 const REMOVED_SESSION_ID = '99999999-2222-3333-4444-555555555555';
 
 function startServer(workDir: string) {
   const warnings: string[] = [];
+  let arePortsAnswering = true;
   const quietLogger = { warn: (warning: string) => { warnings.push(warning); } };
   const displays = createSessionDisplays({
     broadcastControl: () => {},
@@ -23,7 +25,7 @@ function startServer(workDir: string) {
     ingestFile: (sourcePath, sessionId) => whiteboards.assets.ingestFile(sourcePath, sessionId),
     memberPathsOf: (assetId) => whiteboards.assets.memberPathsOf(assetId),
     previewBasePathOf: () => '/preview/',
-    probePreview: async () => null,
+    probePreview: async () => (arePortsAnswering ? null : { problem: 'nothing answers on that port', isBaseProblem: false }),
     onShownPortsChanged: () => {},
     dashboardOrigin: () => 'http://localhost',
     keptViewsFolder: path.join(workDir, 'displays'),
@@ -32,7 +34,7 @@ function startServer(workDir: string) {
   const whiteboards = createWhiteboardWiring({ boardsRoot: path.join(workDir, 'boards'), displayAssetIds: () => displays.assetIds(), logger: { ...console, ...quietLogger } });
   const shownState = (sessionId = SESSION_ID) => displays.snapshotMessage().sessions[sessionId];
   const showPage = (title: string, sessionId = SESSION_ID) => displays.handle({ id: sessionId, cwd: workDir }, { command: 'show', title, root: 'page', elements: { page: { type: 'page', path: 'card.html', alt: title } } });
-  return { warnings, displays, whiteboards, shownState, showPage, stop: async () => { await displays.stop(); await whiteboards.close(); } };
+  return { warnings, displays, whiteboards, shownState, showPage, stopAnsweringPorts: () => { arePortsAnswering = false; }, stop: async () => { await displays.stop(); await whiteboards.close(); } };
 }
 
 function pageAssetOf(state: ReturnType<ReturnType<typeof startServer>['shownState']>): string {
@@ -77,6 +79,41 @@ test('kept views that fail to read or write once are not lost, and neither are t
   assert.equal(pageAssetOf(readableRun.shownState()), shownAsset);
   assert.equal(readableRun.shownState(BLOCKED_SESSION_ID)?.display?.title, 'Blocked');
   await readableRun.stop();
+});
+
+test('display restore brings back what was closed, cleared or replaced, and says when it cannot', async (t) => {
+  const workDir = await createWorkDir();
+  const run = startServer(workDir);
+  t.after(async () => {
+    await run.stop();
+    await fs.rm(workDir, { recursive: true, force: true });
+  });
+  await run.whiteboards.loaded;
+  const caller = { id: SESSION_ID, cwd: workDir };
+  const restore = (stepsBack?: number) => run.displays.handle(caller, { command: 'restore', stepsBack });
+  const visibleTitle = () => {
+    const state = run.shownState();
+    return state?.display && state.display.postedAt > (state.closedAt ?? 0) ? state.display.title : null;
+  };
+  assert.equal((await restore()).ok, false);
+  await run.showPage('First');
+  await run.displays.handle(caller, { command: 'show', title: 'App', root: 'app', elements: { app: { type: 'page', port: SILENT_PORT, alt: 'App' } } });
+  run.displays.close(SESSION_ID, Number.MAX_SAFE_INTEGER);
+  assert.equal(visibleTitle(), null);
+  run.stopAnsweringPorts();
+  const closedRestore = await restore();
+  assert.equal(visibleTitle(), 'App');
+  assert.match(JSON.stringify(closedRestore), /nothing answers on that port"/);
+  await run.displays.handle(caller, { command: 'clear' });
+  assert.equal(visibleTitle(), null);
+  await restore();
+  assert.equal(visibleTitle(), 'App');
+  await restore(1);
+  assert.equal(visibleTitle(), 'First');
+  const loadingShow = run.showPage('Loading');
+  assert.equal((await restore(1)).ok, false);
+  await loadingShow;
+  assert.equal(visibleTitle(), 'Loading');
 });
 
 test('a restart keeps the shown view, stepped back to or not, with its page file through the sweep, follows the file of the newest view only, and drops the views of a session that is gone', async (t) => {

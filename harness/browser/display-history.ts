@@ -12,9 +12,10 @@ interface ClosedDisplayOptions {
 
 interface ViewStepsOptions extends ClosedDisplayOptions {
   statValues: () => Promise<string[]>;
+  sendAgentCommand: (command: string) => Promise<void>;
 }
 
-export async function verifyViewSteps({ page, displaySelector, shotPrefix, statValues }: ViewStepsOptions): Promise<void> {
+export async function verifyViewSteps({ page, displaySelector, shotPrefix, statValues, sendAgentCommand }: ViewStepsOptions): Promise<void> {
   await page.screenshot({ path: `${shotPrefix}--closed.png` });
   const showDisplay = page.locator('.pane-group[data-pane="terminal"] [data-action="show-session-display"]');
   const older = page.locator('.pane-group[data-pane="display"] [data-action="show-older-display"]');
@@ -32,7 +33,13 @@ export async function verifyViewSteps({ page, displaySelector, shotPrefix, statV
   await pollFor('Newer view steps forward', PANE_TIMEOUT_MS, async () => ((await statValues()).join() === '5,000' ? true : null));
   await older.click();
   await pollFor('Older view steps back again', PANE_TIMEOUT_MS, async () => ((await statValues()).join() === '4,812' ? true : null));
-  await page.locator('.pane-group[data-pane="display"] [data-action="close-session-display"]').click();
+  const close = page.locator('.pane-group[data-pane="display"] [data-action="close-session-display"]');
+  await close.click();
+  await page.locator(displaySelector).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
+  await sendAgentCommand('display-restore');
+  await page.locator(displaySelector).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
+  assert.deepEqual(await statValues(), ['4,812'], 'display restore brings back the view the operator closed');
+  await close.click();
   await page.locator(displaySelector).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
 }
 

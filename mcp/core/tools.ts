@@ -10,7 +10,7 @@ import { BOX_SHAPES } from '../../shared/whiteboard-shapes.ts';
 import { BUILTIN_AGENT_IDS, SHELL_AGENT_ID } from '../../shared/contracts/config.ts';
 import { MAX_WAKE_TEXT_CHARS, MAX_WAKE_WHEN_CHARS, WakeId } from '../../shared/contracts/wakes.ts';
 import { MEMORY_KEY_MAX_CHARS, MemoryText } from '../../shared/contracts/memory.ts';
-import { DISPLAY_FIELD_SCHEMAS } from '../../shared/contracts/session-displays.ts';
+import { DISPLAY_FIELD_SCHEMAS, DisplayStepsBack } from '../../shared/contracts/session-displays.ts';
 
 type ToolArguments = Record<string, unknown>;
 
@@ -368,16 +368,18 @@ const CLAIM_TOOL: GroupedTool = {
 const DISPLAY_TOOL: GroupedTool = {
   name: 'display',
   title: 'Glimmervoid display',
-  description: 'Show the operator one view in the Display pane beside this session in Focus, laid out your way from a fixed catalog: a few metrics over a chart beside a table, a comparison in tabs. A view is a title, a root element id and elements by id. Containers (stack, grid, card, tabs, compare: two sides) list children by id; content elements are heading, text, metric, badge, progress, table, bar-chart, line-chart, flow (boxes and arrows, top to bottom), code (lines with marked notes), diff (a git patch of one file), tree, timeline, callout, choices (numbered options with cost, one recommended), image (a picture by path, at its own size), gallery (captioned pictures at one height), qr (a QR code from its text, never a picture of one) and page (a live page the operator presses and tries in the pane: an HTML file by path, or an app on a local port); a detail on a flow box, tree node or event opens on click. Each show replaces the whole view; clear removes it. It is the default for everything you show the operator. Pick by intent: how it works a flow, before and after a compare, where things live a tree, what happened when a timeline, which lines matter code, a code change a diff, the one takeaway a callout, a decision choices, several screenshots a gallery, status or percent rows a table with cell tone or bar, numbers a metric or chart, a component, mockup or app to try a page. A component is the project\'s own, built with relative asset paths, never a lookalike; a shown page follows its files and a dev server\'s hot reload. A view holds only what the operator must judge or act on, never bookkeeping (commit hashes, branches, ids, session states, line counts). Labels and cells are a few words, text is a caption, and the view never repeats your chat answer.',
+  description: 'Show the operator one view in the Display pane beside this session in Focus, laid out your way from a fixed catalog: a few metrics over a chart beside a table, a comparison in tabs. A view is a title, a root element id and elements by id. Containers (stack, grid, card, tabs, compare: two sides) list children by id; content elements are heading, text, metric, badge, progress, table, bar-chart, line-chart, flow (boxes and arrows, top to bottom), code (lines with marked notes), diff (a git patch of one file), tree, timeline, callout, choices (numbered options with cost, one recommended), image (a picture by path, at its own size), gallery (captioned pictures at one height), qr (a QR code from its text, never a picture of one) and page (a live page the operator presses and tries in the pane: an HTML file by path, or an app on a local port); a detail on a flow box, tree node or event opens on click. Each show replaces the whole view; clear removes it; restore brings back a view that was closed, cleared or replaced. It is the default for everything you show the operator. Pick by intent: how it works a flow, before and after a compare, where things live a tree, what happened when a timeline, which lines matter code, a code change a diff, the one takeaway a callout, a decision choices, several screenshots a gallery, status or percent rows a table with cell tone or bar, numbers a metric or chart, a component, mockup or app to try a page. A component is the project\'s own, built with relative asset paths, never a lookalike; a shown page follows its files and a dev server\'s hot reload. A view holds only what the operator must judge or act on, never bookkeeping (commit hashes, branches, ids, session states, line counts). Labels and cells are a few words, text is a caption, and the view never repeats your chat answer.',
   loadsUpfront: true,
   fields: {
     title: DISPLAY_FIELD_SCHEMAS.title.optional().describe('show: the title over the view'),
     root: DISPLAY_FIELD_SCHEMAS.root.optional().describe('show: the id of the element the view starts from'),
     elements: DISPLAY_FIELD_SCHEMAS.elements.optional().describe('show: every element by its id'),
+    stepsBack: DisplayStepsBack.optional().describe('restore: views to go back from the last one on screen (default 0, that view itself)'),
   },
   actions: {
     show: { verb: 'display', required: ['title', 'root', 'elements'], accepts: ['title', 'root', 'elements'], hints: REWRITES, toPayload: (toolArguments) => ({ command: 'show', ...definedEntries(toolArguments, ['title', 'root', 'elements']) }) },
     clear: { verb: 'display', required: [], accepts: [], hints: REWRITES, toPayload: () => ({ command: 'clear' }) },
+    restore: { verb: 'display', required: [], accepts: ['stepsBack'], hints: REWRITES, toPayload: (toolArguments) => ({ command: 'restore', ...definedEntries(toolArguments, ['stepsBack']) }) },
   },
 };
 

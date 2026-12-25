@@ -18,6 +18,7 @@ import { boardSvgDocument } from '../shared/whiteboard-svg-core.ts';
 import { AGENT_COMMAND_HELP, REMOTE_URL_PATTERN, agentCommandSpec, isAgentApiVerb } from './core/agent-api-core.ts';
 import { parseCommand } from './core/cli-spec-core.ts';
 import type { ParsedCommand } from './core/cli-spec-core.ts';
+import { displayBody } from './core/display-command-core.ts';
 import { parseJsonOrNull } from './core/json-core.ts';
 import { spawn } from './child-process-safe.ts';
 import { buildAgentSpawnCommand } from '../session/core/spawn-command.ts';
@@ -90,15 +91,6 @@ function answerBody({ values, positionals }: ParsedArguments): Record<string, un
   if (typeof answers !== 'object' || answers === null || Array.isArray(answers)) return null;
   if (!Object.values(answers).every((answer) => typeof answer === 'string')) return null;
   return { child, ask, answers };
-}
-
-function displayBody({ positionals: [command, argument, ...extra] }: ParsedArguments): Record<string, unknown> | null {
-  if (extra.length > 0) return null;
-  if (command === 'clear') return argument === undefined ? { command } : null;
-  if (command !== 'show') return null;
-  const display = parseJsonOrNull(argument ?? '');
-  if (typeof display !== 'object' || display === null || Array.isArray(display)) return null;
-  return { command, ...display };
 }
 
 function wakeBody({ positionals: [sub, ...actionArguments] }: ParsedArguments): Record<string, unknown> | null {

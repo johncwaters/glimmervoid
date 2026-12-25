@@ -62,6 +62,7 @@ export const DISPLAY_REQUEST_BY_COMMAND: ReadonlyMap<string, unknown> = new Map(
   ['display-malformed', { command: 'show', title: 'Broken', root: 'main', elements: { main: { type: 'stack', children: ['missing'] } } }],
   ['display-diff-malformed', { command: 'show', title: 'Broken diff', root: 'fix', elements: { fix: { type: 'diff', patch: '-before\n+after' } } }],
   ['display-clear', { command: 'clear' }],
+  ['display-restore', { command: 'restore' }],
   ['display-explain', { command: 'show', title: 'Explain kit', root: 'main', elements: EXPLAIN_ELEMENTS }],
   ['display-structured', { command: 'show', title: 'Structured kit', root: 'main', elements: STRUCTURED_ELEMENTS }],
   ['display-qr-too-long', { command: 'show', title: 'Too long', root: 'code', elements: { code: { type: 'qr', text: String.fromCharCode(0xe9).repeat(200) } } }],

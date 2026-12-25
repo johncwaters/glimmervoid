@@ -670,7 +670,7 @@ export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<st
   await page.locator(`#focus-pane-terminal .session-card[data-id="${sessionId}"]`).waitFor();
   await page.waitForTimeout(REFUSAL_SETTLE_MS);
   assert.equal(await page.locator(DISPLAY_PANE).isVisible(), false, 'a closed view stays gone after a reload');
-  await verifyViewSteps({ page, displaySelector: DISPLAY_PANE, shotPrefix, statValues: () => statValues(page) });
+  await verifyViewSteps({ page, displaySelector: DISPLAY_PANE, shotPrefix, statValues: () => statValues(page), sendAgentCommand: (command) => sendAgentCommand(page, command) });
 
   await sendAgentCommand(page, 'display-link');
   await clickDisplayLink(page, sessionId, `${shotPrefix}--display-link.png`);

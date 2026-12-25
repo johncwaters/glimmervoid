@@ -118,13 +118,59 @@ function shownDisplayHasPage(kept: KeptViews): boolean {
   return displayHasPickablePage(shownViewOf(kept)?.display ?? null);
 }
 
+function createRequestOrder() {
+  const latestBySessionId = new Map<string, number>();
+  let requestCount = 0;
+  return {
+    start(sessionId: string) {
+      const earlierLatest = latestBySessionId.get(sessionId);
+      requestCount += 1;
+      const requestNumber = requestCount;
+      latestBySessionId.set(sessionId, requestNumber);
+      const isLatest = () => latestBySessionId.get(sessionId) === requestNumber;
+      const refuse = (refused: DisplayRefusal): DisplayRefusal => {
+        if (!isLatest()) return refused;
+        if (earlierLatest === undefined) latestBySessionId.delete(sessionId);
+        if (earlierLatest !== undefined) latestBySessionId.set(sessionId, earlierLatest);
+        return refused;
+      };
+      return { isLatest, refuse };
+    },
+    forget: (sessionId: string) => latestBySessionId.delete(sessionId),
+  };
+}
+
+async function portProblemsOf(
+  sessionId: string,
+  elements: SessionDisplay['elements'],
+  previewBasePathOf: SessionDisplaysDependencies['previewBasePathOf'],
+  probePreview: SessionDisplaysDependencies['probePreview'],
+): Promise<string[]> {
+  const ports = new Set(Object.values(elements).flatMap((element) => (element.type === 'page' && element.source.kind === 'port' ? [element.source.port] : [])));
+  const problems = await Promise.all([...ports].map(async (port) => {
+    const basePath = previewBasePathOf(sessionId, port);
+    const probed = await probePreview(port, basePath);
+    if (probed === null) return [];
+    return [probed.isBaseProblem ? `${probed.problem}; ${serveHintOf(basePath, port)}, then show it again` : probed.problem];
+  }));
+  return problems.flat();
+}
+
+function restoreRefusalOf(kept: KeptViews): DisplayRefusal {
+  if (kept.views.length === 0) return { ok: false, status: 409, error: 'this session has no display to restore' };
+  return { ok: false, status: 409, error: `this session keeps no view that far back; stepsBack goes up to ${kept.views.length - 1 - kept.shownIndex}` };
+}
+
+function restoreHintOf(kept: KeptViews): string {
+  return kept.views.length < 2 ? '' : `. This session keeps ${kept.views.length} views; restore with stepsBack 1 brings back the one before`;
+}
+
 export function createSessionDisplays({ broadcastControl, isSessionLive, ingestFile, memberPathsOf, previewBasePathOf, probePreview, findSession, glimmervoidPorts, onShownPortsChanged, dashboardOrigin, keptViewsFolder = null, logger, now = clock.nowMs }: SessionDisplaysDependencies) {
   const discoverPorts = findSession ? createSessionPortDiscoverer({ findSession, glimmervoidPorts: glimmervoidPorts ?? (() => []), logger }) : async () => [];
   const keptViews = createKeptViewsStore({ folder: keptViewsFolder, logger });
   const { keptOf } = keptViews;
-  const latestRequestBySessionId = new Map<string, number>();
+  const requestOrder = createRequestOrder();
   const pageFollow = createDisplayPageFollow({ refreshPage, logger });
-  let requestCount = 0;
 
   for (const [sessionId] of keptViews.entries()) followShownPages(sessionId);
 
@@ -209,22 +255,9 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
     };
   }
 
-  function startRequest(sessionId: string): number {
-    requestCount += 1;
-    latestRequestBySessionId.set(sessionId, requestCount);
-    return requestCount;
-  }
-
-  function refuseRequest(sessionId: string, requestNumber: number, earlierLatest: number | undefined, refused: DisplayRefusal): DisplayRefusal {
-    if (latestRequestBySessionId.get(sessionId) !== requestNumber) return refused;
-    if (earlierLatest === undefined) latestRequestBySessionId.delete(sessionId);
-    if (earlierLatest !== undefined) latestRequestBySessionId.set(sessionId, earlierLatest);
-    return refused;
-  }
-
   async function handle(caller: DisplayCaller, request: AgentDisplayRequest): Promise<DisplayOutcome> {
-    const earlierLatest = latestRequestBySessionId.get(caller.id);
-    const requestNumber = startRequest(caller.id);
+    const { isLatest, refuse } = requestOrder.start(caller.id);
+    if (request.command === 'restore') return restore(caller, request.stepsBack ?? 0, refuse);
     if (request.command === 'clear') {
       const kept = keptOf(caller.id);
       if (stateOfKept(kept).display === null) return { ok: true, reply: { ok: true, note: 'this session shows no display' } };
@@ -233,17 +266,27 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
     }
     if (!isSessionLive(caller.id)) return REMOVED_SESSION_OUTCOME;
     const stored = await storedElementsOf(caller, request.elements);
-    if (!stored.ok) return refuseRequest(caller.id, requestNumber, earlierLatest, stored);
+    if (!stored.ok) return refuse(stored);
     const display = SessionDisplay.safeParse({ title: request.title, root: request.root, elements: stored.elements, postedAt: now() });
-    if (!display.success) return refuseRequest(caller.id, requestNumber, earlierLatest, { ok: false, status: 400, error: display.error.issues.map((issue) => issue.message).join('; ') });
-    if (latestRequestBySessionId.get(caller.id) !== requestNumber) return { ok: true, reply: { ok: true, note: 'a later display command of this session replaced this view before it was shown' } };
+    if (!display.success) return refuse({ ok: false, status: 400, error: display.error.issues.map((issue) => issue.message).join('; ') });
+    if (!isLatest()) return { ok: true, reply: { ok: true, note: 'a later display command of this session replaced this view before it was shown' } };
     if (!isSessionLive(caller.id)) return REMOVED_SESSION_OUTCOME;
     const previous = keptOf(caller.id);
     store(caller.id, withNewView(previous, { display: display.data, pageFilesByElementId: stored.pageFilesByElementId }));
     pageFollow.refreshSoon(caller.id);
     const verb = shownViewOf(previous) !== null ? 'replaced the display' : 'showed the display';
     const linkText = display.data.title.replace(/[[\]\\]/g, '\\$&');
-    return { ok: true, reply: { ok: true, note: `${verb} in the Display pane beside this session in Focus; show again to replace the whole view, or clear it when it no longer helps; end your message to the operator about this display with the Markdown link [${linkText}](${displayLinkUrl(dashboardOrigin(), caller.id)}) so they can jump to it${stored.notes.map((note) => `. ${note}`).join('')}` } };
+    return { ok: true, reply: { ok: true, note: `${verb} in the Display pane beside this session in Focus; show again to replace the whole view, or clear it when it no longer helps; end your message to the operator about this display with the Markdown link [${linkText}](${displayLinkUrl(dashboardOrigin(), caller.id)}) so they can jump to it${stored.notes.map((note) => `. ${note}`).join('')}${restoreHintOf(keptOf(caller.id))}` } };
+  }
+
+  async function restore(caller: DisplayCaller, stepsBack: number, refuse: (refused: DisplayRefusal) => DisplayRefusal): Promise<DisplayOutcome> {
+    const kept = keptOf(caller.id);
+    const restored = withShownIndex(kept, kept.shownIndex + stepsBack, now());
+    const display = restored === null ? undefined : shownViewOf(restored)?.display;
+    if (restored === null || display === undefined) return refuse(restoreRefusalOf(kept));
+    store(caller.id, restored);
+    const problems = await portProblemsOf(caller.id, display.elements, previewBasePathOf, probePreview);
+    return { ok: true, reply: { ok: true, note: [`showed the view "${display.title}" again in the Display pane`, ...problems].join('. ') } };
   }
 
   function close(sessionId: string, shownAt: number): void {
@@ -260,7 +303,7 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
   }
 
   function forget(sessionId: string): void {
-    latestRequestBySessionId.delete(sessionId);
+    requestOrder.forget(sessionId);
     if (keptViews.remove(sessionId)) announce(sessionId);
   }
 
