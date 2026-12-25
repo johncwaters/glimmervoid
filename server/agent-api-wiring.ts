@@ -5,9 +5,13 @@ import type { AgentRefusalReply, AgentReplyOf, AgentRequestOf, ChildEndCause } f
 import type { AgentChannel } from './core/child-channel-core.ts';
 import { deliveredValueMasker, maskSecretStrings } from '../shared/secret-patterns.ts';
 import { DEFAULT_TIMER_FNS } from '../shared/timer-deps.ts';
-import type { AgentApiRuntime, AgentApiWiringOptions, AgentVerbHandlers, ChannelLink, PlacedLink } from './agent-api/agent-api-context.ts';
+import type { AgentApiCollections, AgentApiRuntime, AgentApiWiringOptions, AgentVerbHandlers, ChannelLink, PlacedLink } from './agent-api/agent-api-context.ts';
 import { createChildChannels, type InTurnNoticeOrigin } from './agent-api/child-channels.ts';
 import { createAgentSpawner } from './agent-api/agent-spawn.ts';
+import { createChildAttacher } from './agent-api/child-attachment.ts';
+import { createSpawnedChildRecord } from './agent-api/spawned-child-record.ts';
+import type { SpawnedChildRecord } from './agent-api/spawned-child-record.ts';
+import { createSpawnedChildRestore } from './agent-api/spawned-child-restore.ts';
 import { createCheckoutResolver } from './agent-api/checkout-resolution.ts';
 import { createChildRequests } from './agent-api/child-requests.ts';
 import { createHomeChildren } from './agent-api/home-children.ts';
@@ -47,6 +51,7 @@ interface AgentApiPort {
 interface AgentApi extends AgentApiPort {
   readonly homeChildren: HomeChildren;
   readonly placedChildren: Pick<PlacedChildren, 'adoptStoredPlacements' | 'savedPlacementsSettled'>;
+  readonly spawnedChildren: Pick<SpawnedChildRecord, 'projectOf' | 'saveField' | 'settle'> & ReturnType<typeof createSpawnedChildRestore>;
 }
 
 function createAgentApiWiring({
@@ -60,7 +65,7 @@ function createAgentApiWiring({
   secrets = null,
   reviewComments = null,
   repoClones = null,
-  wakesFilePath = null, placementRecord = null, memoryFilePath = null,
+  wakesFilePath = null, placementRecord = null, spawnedChildRecord = null, memoryFilePath = null,
   fileClaims = null,
   sessionDisplays = null,
   verification = null,
@@ -73,10 +78,7 @@ function createAgentApiWiring({
   clearTimeoutFn = DEFAULT_TIMER_FNS.clearTimeoutFn,
   now = clock.nowMs,
 }: AgentApiWiringOptions): AgentApi {
-  const runtime: AgentApiRuntime = {
-    config, agentSessions, listAllSessions, listBoardSessions, makeSession, wireSessionEvents, closeSessionDataClients,
-    broadcastControl, spawnGate, sessionDocs, recordLane, memoryAdmission, operatorState, whiteboards, lookupWhy, secrets, reviewComments, repoClones, wakesFilePath, memoryFilePath, placementRecord, fileClaims, sessionDisplays, verification, machines, sendToHome, budgetHoldReason, readBudgetHoldReason,
-    logger, setTimeoutFn, clearTimeoutFn, now,
+  const collections: AgentApiCollections = {
     channelsByChildId: new Map<string, AgentChannel>(),
     linksByChildId: new Map<string, ChannelLink>(),
     placedLinksByChildId: new Map<string, PlacedLink>(),
@@ -85,6 +87,12 @@ function createAgentApiWiring({
     lastOperatorInputAtBySession: new WeakMap<Session, number>(),
     childIdsToDiscard: new Set<string>(),
     endCauseByChildId: new Map<string, ChildEndCause>(),
+  };
+  const runtime: AgentApiRuntime = {
+    config, agentSessions, listAllSessions, listBoardSessions, makeSession, wireSessionEvents, closeSessionDataClients,
+    broadcastControl, spawnGate, sessionDocs, recordLane, memoryAdmission, operatorState, whiteboards, lookupWhy, secrets, reviewComments, repoClones, wakesFilePath, memoryFilePath, placementRecord, spawnedChildRecord, fileClaims, sessionDisplays, verification, machines, sendToHome, budgetHoldReason, readBudgetHoldReason,
+    logger, setTimeoutFn, clearTimeoutFn, now,
+    ...collections, childRecord: createSpawnedChildRecord({ ...collections, spawnedChildRecord, logger }),
   };
   const { childIdsToDiscard } = runtime;
   const channels = createChildChannels(runtime);
@@ -102,7 +110,8 @@ function createAgentApiWiring({
   });
   void wakes.start();
   const memory = createMemoryStore({ filePath: memoryFilePath, logger });
-  const spawner = createAgentSpawner(runtime, channels);
+  const attachmentFor = createChildAttacher(runtime, channels);
+  const spawner = createAgentSpawner(runtime, attachmentFor);
   const childRequests = createChildRequests(runtime, channels);
   const checkoutResolver = createCheckoutResolver(runtime);
   const placedChildren = createPlacedChildren(runtime, channels, spawner);
@@ -135,7 +144,7 @@ function createAgentApiWiring({
     return describeRoleRefusal(verb, roleFactsOf(session));
   }
 
-  return { handle, homeChildren, placedChildren, memoryEntriesOf: memory.entriesOf, refuseRole, markChildWorktreeDiscard, watchSessionWakes: wakes.watchSession, tellParent: channels.tellParent, takeInTurnNotice: channels.takeInTurnNotice, sessionWakes: { ...wakes, noteBudgetHoldReleased: () => { wakes.noteBudgetHoldReleased(); channels.noteBudgetHoldReleased(); } }, operatorRules: () => readAgentRules(config.agentRules) };
+  return { handle, homeChildren, placedChildren, spawnedChildren: { ...runtime.childRecord, ...createSpawnedChildRestore(runtime, channels, attachmentFor) }, memoryEntriesOf: memory.entriesOf, refuseRole, markChildWorktreeDiscard, watchSessionWakes: wakes.watchSession, tellParent: channels.tellParent, takeInTurnNotice: channels.takeInTurnNotice, sessionWakes: { ...wakes, noteBudgetHoldReleased: () => { wakes.noteBudgetHoldReleased(); channels.noteBudgetHoldReleased(); } }, operatorRules: () => readAgentRules(config.agentRules) };
 }
 
 export { createAgentApiWiring };

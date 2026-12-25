@@ -1,0 +1,38 @@
+import { z } from 'zod';
+
+import { ProjectConfig } from './config.ts';
+import { PlacedChildId } from './machines.ts';
+import { ChildStopReason } from './session.ts';
+
+const StoredMailbox = z.strictObject({
+  unread: z.array(z.strictObject({
+    author: z.enum(['parent', 'child', 'sibling', 'glimmervoid']),
+    text: z.string(),
+    at: z.number(),
+    wakes: z.boolean(),
+    stopReason: ChildStopReason.optional(),
+    seq: z.number().int().positive(),
+    readOffset: z.number().int().nonnegative(),
+  })),
+  nextSeq: z.number().int().positive(),
+  droppedCount: z.number().int().nonnegative(),
+});
+
+const StoredSpawnedChild = z.strictObject({
+  project: ProjectConfig.safeExtend({ id: PlacedChildId, name: z.string().min(1) }),
+  agentId: z.string().min(1),
+  agentDepth: z.number().int().positive(),
+  parentId: z.string().min(1),
+  brief: z.string(),
+  doneMeans: z.array(z.string()),
+  usesBrowserExtension: z.boolean(),
+  hadWorktree: z.boolean(),
+  ending: z.strictObject({ cause: z.enum(['exited', 'operator', 'parent-closed', 'parent-ended']), isSettled: z.boolean() }).nullable(),
+  reportPhase: z.enum(['open', 'reported']),
+  toParent: StoredMailbox,
+  toChild: StoredMailbox,
+});
+export type StoredSpawnedChild = z.infer<typeof StoredSpawnedChild>;
+
+export const SpawnedChildFile = z.strictObject({ version: z.literal(1), child: StoredSpawnedChild });
+export type SpawnedChildFile = z.infer<typeof SpawnedChildFile>;

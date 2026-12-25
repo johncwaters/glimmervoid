@@ -1,4 +1,3 @@
-import { COHERENCE_BOOKKEEPING_PATHSPEC } from './core/git-changed-paths-core.ts';
 import fs from 'node:fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { GIT_CONFIG_LISTING_ARGS, buildHardenedGitInvocation } from './core/git-invocation-core.ts';
@@ -10,8 +9,7 @@ import { createKeyedSerialQueue, isQueueAdmissionTimeout, queueAdmissionTimeoutE
 import { sessionIdFromBranch } from '../core/branch-gc-core.ts';
 import { comparableDirectoryPath, isSameDirectoryPath } from '../../shared/canonical-paths.ts';
 import { sanitizeWorktreeName } from '../../shared/paths.ts';
-import { DEFAULT_BRANCH_FALLBACKS, decideMarkerBase, defaultBranchFromRemoteHead, markerProbeCommands, originTrackingRefProbe, unlandedCommitCountArgs } from '../core/integration-branch-core.ts';
-import type { MarkerProbes } from '../core/integration-branch-core.ts';
+import { DEFAULT_BRANCH_FALLBACKS } from '../core/integration-branch-core.ts';
 import { normalizeSha } from '../core/update-core.ts';
 import { errorMessage, isMissingFileError } from '../../shared/text.ts';
 import { runGit } from './git-exec.ts';
@@ -25,14 +23,16 @@ import { decideRemovalKeep, isRecencyProbeNeeded, sessionIdFromOwner } from '../
 import type { RemovalOwnershipFacts } from '../core/removal-guard-core.ts';
 import { appendRemovalRecord, appendRemovalRecordSync, removalsJournalPath } from '../removal-journal.ts';
 import { GLIMMERVOID_WORKTREE_LOCK_REASON, isWorktreeHiddenFromGuardedSessions, listHomeWorktreePathsMissingLock, listOwnLockedWorktreePaths } from './core/worktree-lock-core.ts';
-import { ORIGIN_FETCH_REFSPEC_ARGS, REPOSITORY_PROBE_ARGS, UNPROBED_MARKER, directoryExists, doesFetchWriteLocalBranches, errResult, errorExitCode, findWorktreeForBranch, hasWorkFrom, isBareRepositoryProbe, isDirtyResult, isRepositoryProbe, mainWorktreePath, markerFrom, markerKey, okResult, parseWorktreeBranches } from './workspace/workspace-context.ts';
-import type { GitExtraOptions, GitResult, GitRunner, GitWorkspaceContext, OwnedPathsRecorder, OwnedWorktreeArgs, ProjectGitRunner, QueuedGitResult, RemovalAdmission, RemovalArgs, RemovalGuardOptions, RemovalTarget, ResetKeepArgs, ResolvedMarkerBase, RetiredShareLinks, SessionWorktree, StageDetachedWorktreeArgs, WorkspaceHandle, WorktreeArgs, WorktreeBranch, WorktreeDirtyProbe, WorktreeOwnership } from './workspace/workspace-context.ts';
+import { ORIGIN_FETCH_REFSPEC_ARGS, REPOSITORY_PROBE_ARGS, directoryExists, doesFetchWriteLocalBranches, errResult, errorExitCode, findWorktreeForBranch, isBareRepositoryProbe, isRepositoryProbe, mainWorktreePath, markerKey, okResult, parseWorktreeBranches } from './workspace/workspace-context.ts';
+import type { GitExtraOptions, GitResult, GitRunner, GitWorkspaceContext, OwnedPathsRecorder, OwnedWorktreeArgs, ProjectGitRunner, QueuedGitResult, RemovalAdmission, RemovalArgs, RemovalGuardOptions, RemovalTarget, ResetKeepArgs, RetiredShareLinks, SessionWorktree, StageDetachedWorktreeArgs, WorkspaceHandle, WorktreeArgs, WorktreeBranch, WorktreeDirtyProbe, WorktreeOwnership } from './workspace/workspace-context.ts';
 import { createOriginOps } from './workspace/origin-ops.ts';
 import { githubPushAuthEnv } from '../core/repository-source-core.ts';
 import { probeOriginReachability } from './origin-probe.ts';
 import type { OriginProbe } from './origin-probe.ts';
 import { createRebaseOps } from './workspace/rebase-ops.ts';
 import { createProbeOps } from './workspace/probe-ops.ts';
+import { createSessionWorktreeLister } from './workspace/session-worktree-lister.ts';
+import type { RecordedBranchLookup } from './workspace/session-worktree-lister.ts';
 import { createIntegrationOps } from './workspace/integration-ops.ts';
 import { clock } from '../../shared/clock.ts';
 import { deleteLeftoverTrash, moveFolderToTrash, moveFolderToTrashSync, removeFolderTree } from '../trash-folder.ts';
@@ -899,7 +899,7 @@ function createGitWorkspace(opts: {
   };
 }
 
-function createGitWorkspaceSync(opts: { git?: (args: string[], cwd: string) => string; glimmervoidHome?: string; ownedPaths?: OwnedPathsRecorder; removalGuard?: RemovalGuardOptions; log?: Pick<Console, 'warn'> } = {}) {
+function createGitWorkspaceSync(opts: { git?: (args: string[], cwd: string) => string; glimmervoidHome?: string; ownedPaths?: OwnedPathsRecorder; recordedBranchLookup?: RecordedBranchLookup; removalGuard?: RemovalGuardOptions; log?: Pick<Console, 'warn'> } = {}) {
   const glimmervoidHome = opts.glimmervoidHome ?? glimmervoidHomeDir();
   const glimmervoidHomes = comparableGlimmervoidHomes(glimmervoidHome);
   const removalGuard = resolveRemovalGuard(opts.removalGuard, glimmervoidHome);
@@ -911,64 +911,7 @@ function createGitWorkspaceSync(opts: { git?: (args: string[], cwd: string) => s
     try { return okResult(git(args, cwd)); }
     catch (err) { return errResult(err); }
   }
-  function detectDefaultBranch(projectPath: string): string | null {
-    const remoteHead = run(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], projectPath);
-    const fromRemoteHead = remoteHead.ok ? defaultBranchFromRemoteHead(remoteHead.out) : null;
-    if (fromRemoteHead) return fromRemoteHead;
-    for (const branch of DEFAULT_BRANCH_FALLBACKS) {
-      if (run(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], projectPath).ok) return branch;
-    }
-    return null;
-  }
-
-  function probeMarkerAgainstDefault(projectPath: string, marker: string): MarkerProbes {
-    const detectedDefaultBranch = detectDefaultBranch(projectPath);
-    const plan = markerProbeCommands({ marker, detectedDefaultBranch });
-    if (!plan) return { ...UNPROBED_MARKER, detectedDefaultBranch };
-    for (const candidate of plan.markerRefCandidates) {
-      if (!run(candidate.argv, projectPath).ok) continue;
-      const absorbed = run(plan.absorbedByDefault(candidate.ref), projectPath);
-      return { detectedDefaultBranch, resolvedMarkerRef: candidate.ref, isMarkerRefResolvable: true, isMarkerAbsorbedByDefault: absorbed.ok };
-    }
-    return { ...UNPROBED_MARKER, detectedDefaultBranch, isMarkerRefResolvable: false };
-  }
-
-  function migrateMarkerBase(projectPath: string, branch: string, fallbackBase: string | null | undefined, configuredIntegrationBranch: string | null | undefined): ResolvedMarkerBase {
-    const marker = markerFrom(run(['config', '--get', markerKey(branch)], projectPath));
-    const probes = marker && !configuredIntegrationBranch
-      ? probeMarkerAgainstDefault(projectPath, marker)
-      : UNPROBED_MARKER;
-    const decision = decideMarkerBase({ marker, fallbackBase, configuredIntegrationBranch, ...probes });
-    if (!decision.migrateTo) return { base: decision.base, measureRef: decision.measureRef };
-    if (!run(['config', markerKey(branch), decision.migrateTo], projectPath).ok) return { base: marker, measureRef: null };
-    return { base: decision.base, measureRef: null };
-  }
-
-  function listSessionWorktrees({ projectPath, integrationBranch, configuredIntegrationBranch }: WorktreeArgs): SessionWorktree[] {
-    const out: SessionWorktree[] = [];
-    if (!isRepositoryProbe(run(REPOSITORY_PROBE_ARGS, projectPath))) return out;
-    const listed = run(['worktree', 'list', '--porcelain'], projectPath);
-    if (!listed.ok) return out;
-    for (const { cwd: wt, branch: name } of parseWorktreeBranches(listed.out)) {
-      const id = sessionIdFromBranch(name);
-      if (id === null) continue;
-      const { base: resolvedIntegrationBranch, measureRef } = migrateMarkerBase(projectPath, name, integrationBranch, configuredIntegrationBranch);
-      const dirty = run(['--no-optional-locks', 'status', '--porcelain', ...COHERENCE_BOOKKEEPING_PATHSPEC], wt);
-      const ahead = !isDirtyResult(dirty) && resolvedIntegrationBranch
-        ? run(unlandedCommitCountArgs({
-          tip: name,
-          measuredBase: measureRef || resolvedIntegrationBranch,
-          originBaseRef: markerFrom(run(originTrackingRefProbe(resolvedIntegrationBranch), projectPath)),
-        }), projectPath)
-        : null;
-      out.push({
-        cwd: wt, branch: name, id,
-        hasWork: hasWorkFrom(dirty, ahead),
-        integrationBranch: resolvedIntegrationBranch ?? null,
-      });
-    }
-    return out;
-  }
+  const listSessionWorktrees = createSessionWorktreeLister({ run, listCheckouts: (projectPath) => run(['worktree', 'list', '--porcelain'], projectPath), recordedBranchLookup: opts.recordedBranchLookup });
 
   function admitRemovalSync(target: RemovalTarget): RemovalAdmission {
     const facts = removalOwnershipFacts(target, null, removalGuard.protectedSessionIds());

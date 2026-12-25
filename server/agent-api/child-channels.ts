@@ -12,8 +12,8 @@ import { CHILD_NEWS_TURN_EVENT } from '../../shared/glimmervoid-lines.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
 import { buildLinkEndEntry, clearLinkEndedRun, glimmervoidNoteEntry, recheckTurnEndDoneStatus, resolveExitDoneStatus, resolveLinkStateStop, snapshotLinkEndedRun } from './child-done-check.ts';
 import { watchChildLimit } from './child-limit-watch.ts';
-import { AGENT_LANE_TAG, type AgentApiRuntime, type ChannelLink, type WakeLink } from './agent-api-context.ts';
-import { onParentStopped } from './parent-stop.ts';
+import { AGENT_LANE_TAG, type AgentApiRuntime, type ChannelLink, type ChildChannelOptions, type StoredMailboxes, type WakeLink } from './agent-api-context.ts';
+import { canResumeAsleep, onParentStopped } from './parent-stop.ts';
 import { isHomeParent } from './home-parent.ts';
 import type { ChildParent } from './home-parent.ts';
 import { createUnreadFlags } from './unread-flags.ts';
@@ -26,7 +26,7 @@ const recipientIdOf = (channel: AgentChannel, side: ChannelSide): string => (sid
 const recipientOf = (link: WakeLink, side: ChannelSide): ChildParent | null => (side === 'toParent' ? link.parent : link.child);
 
 function createChildChannels(runtime: AgentApiRuntime) {
-  const { listAllSessions, logger, setTimeoutFn, clearTimeoutFn, now, channelsByChildId, linksByChildId, placedLinksByChildId, parentsWithChannelCleanup, sessionsWithOperatorWatch, lastOperatorInputAtBySession, childIdsToDiscard, endCauseByChildId } = runtime;
+  const { listAllSessions, logger, setTimeoutFn, clearTimeoutFn, now, channelsByChildId, linksByChildId, placedLinksByChildId, parentsWithChannelCleanup, sessionsWithOperatorWatch, lastOperatorInputAtBySession, childIdsToDiscard, endCauseByChildId, childRecord: { storeChannel, dropChannel } } = runtime;
   const { clearFlagErrorAfterSync, syncUnreadFlag } = createUnreadFlags(runtime);
 
   const noteDoneChecked = (childId: string) => { const link = linksByChildId.get(childId); if (link) link.staleDoneRun = null; };
@@ -43,7 +43,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     const channel = channelsByChildId.get(childId);
     if (!channel) return;
     if (hasWakingUnread(channel.toParent)) logger.warn(`[child-channels] parent ${channel.parentId} closed child ${childId}: its unread news no longer wakes the parent`);
-    channelsByChildId.set(childId, quietUnread(channel, 'toParent'));
+    storeChannel(quietUnread(channel, 'toParent'));
     syncUnreadFlag(channel.parentId);
   }
 
@@ -60,7 +60,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
   function forgetLink(childId: string): void {
     const channel = channelsByChildId.get(childId);
     unlink(childId);
-    channelsByChildId.delete(childId);
+    dropChannel(childId);
     if (channel) for (const sessionId of [channel.parentId, channel.childId]) syncUnreadFlag(sessionId);
     clearFlagErrorAfterSync(childId);
   }
@@ -221,7 +221,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
       if (side === 'toParent') recipient.emit(CHILD_NEWS_TURN_EVENT);
       const current = channelsByChildId.get(childId);
       if (!current) return;
-      channelsByChildId.set(childId, quietUnread(current, side, submittedSeq));
+      storeChannel(quietUnread(current, side, submittedSeq));
       logger.warn(`[child-channels] wake line submitted to ${recipient.id}: child ${childId} ${side} quieted through seq ${submittedSeq}`);
       syncUnreadFlag(recipientIdOf(current, side));
     })) {
@@ -263,7 +263,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
         if (side === 'toParent') recipient.emit(CHILD_NEWS_TURN_EVENT);
         const current = channelsByChildId.get(childId);
         if (!current) return;
-        channelsByChildId.set(childId, quietUnread(current, side, submittedSeq));
+        storeChannel(quietUnread(current, side, submittedSeq));
         logger.warn(`[child-channels] resumed ${recipient.id} with a wake: child ${childId} ${side} quieted through seq ${submittedSeq}`);
         syncUnreadFlag(recipientIdOf(current, side));
       }, (error: unknown) => {
@@ -296,7 +296,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
       return;
     }
     if (recipient.state === STATES.DORMANT) {
-      if (recipient._resumeSessionId && hasWakingUnread(channel[side]) && !link.pendingWakeSides.has(side)) resumeAsleepRecipient(childId, link, channel, side, recipient);
+      if (canResumeAsleep(runtime.config, recipient) && hasWakingUnread(channel[side]) && !link.pendingWakeSides.has(side)) resumeAsleepRecipient(childId, link, channel, side, recipient);
       return;
     }
     const decision = decideWake({
@@ -331,7 +331,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     if (!channel || link.waitingStopNoteText === null) return;
     const waitingStopNoteText = link.waitingStopNoteText;
     if (channel.toParent.unread.some((entry) => entry.wakes && entry.text === waitingStopNoteText)) logger.warn(`[child-channels] the waiting note from child ${childId} to parent ${channel.parentId} was withdrawn unread, replaced by its question`);
-    channelsByChildId.set(childId, withdrawUnreadNote(channel, 'toParent', waitingStopNoteText));
+    storeChannel(withdrawUnreadNote(channel, 'toParent', waitingStopNoteText));
     link.waitingStopNoteText = null;
     syncUnreadFlag(channel.parentId);
   }
@@ -339,7 +339,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
   function withdrawStateOnlyStopNote(childId: string, link: ChannelLink): void {
     const channel = channelsByChildId.get(childId);
     if (!channel || link.stateOnlyStopNoteText === null) return;
-    channelsByChildId.set(childId, withdrawUnreadNote(channel, 'toParent', link.stateOnlyStopNoteText));
+    storeChannel(withdrawUnreadNote(channel, 'toParent', link.stateOnlyStopNoteText));
     link.stateOnlyStopNoteText = null;
     syncUnreadFlag(channel.parentId);
   }
@@ -410,7 +410,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     if (!isHomeParent(parent)) watchOperatorInput(parent);
     if (!parentsWithChannelCleanup.has(parent)) {
       parentsWithChannelCleanup.add(parent);
-      parent.once('teardown', () => forgetChannelsOf(parent));
+      parent.once('teardown', (ending?: { cause: string }) => { if (ending?.cause !== 'server_stopped') forgetChannelsOf(parent); });
     }
     return () => {
       parent.off('state-change', wakeParent);
@@ -419,10 +419,10 @@ function createChildChannels(runtime: AgentApiRuntime) {
     };
   }
 
-  function openChildChannel(parent: ChildParent, child: Session, childName: string, { hasRequestedDone = false }: { hasRequestedDone?: boolean } = {}): () => void {
-    channelsByChildId.set(child.id, openChannel({ parentId: parent.id, childId: child.id, childName }));
+  function openChildChannel(parent: ChildParent, child: Session, childName: string, { hasRequestedDone = false, reportPhase = 'open', mailboxes = {} }: ChildChannelOptions = {}): () => void {
+    storeChannel({ ...openChannel({ parentId: parent.id, childId: child.id, childName }), ...mailboxes });
     const link: ChannelLink = {
-      parent, child, lastChildMessage: null, waitingStopNoteText: null, stateOnlyStopNoteText: null, hasRequestedDone, worktreeOwnership: child.hasOwnWorktree ? 'own' : 'none', reportPhase: 'open', staleDoneRun: null, endedDoneStatus: null, pendingWakeSides: new Set(), retryTimersBySide: new Map(), stopWatchingChild: () => {},
+      parent, child, lastChildMessage: null, waitingStopNoteText: null, stateOnlyStopNoteText: null, hasRequestedDone, worktreeOwnership: child.hasOwnWorktree ? 'own' : 'none', reportPhase, staleDoneRun: null, endedDoneStatus: null, pendingWakeSides: new Set(), retryTimersBySide: new Map(), stopWatchingChild: () => {},
     };
     linksByChildId.get(child.id)?.stopWatchingChild();
     linksByChildId.set(child.id, link);
@@ -439,8 +439,8 @@ function createChildChannels(runtime: AgentApiRuntime) {
     });
   }
 
-  function openPlacedChannel(parent: Session, childId: string, childName: string, placedChild: Parameters<Session['noteChildLinked']>[0], onRead: () => void): void {
-    channelsByChildId.set(childId, openChannel({ parentId: parent.id, childId, childName }));
+  function openPlacedChannel(parent: ChildParent, childId: string, childName: string, placedChild: Parameters<Session['noteChildLinked']>[0], onRead: () => void, mailboxes: StoredMailboxes = {}): void {
+    storeChannel({ ...openChannel({ parentId: parent.id, childId, childName }), ...mailboxes });
     placedLinksByChildId.set(childId, { parent, child: null, onRead, pendingWakeSides: new Set(), retryTimersBySide: new Map(), stopWatchingChild: linkToParent(childId, parent, placedChild) });
   }
 
@@ -467,14 +467,14 @@ function createChildChannels(runtime: AgentApiRuntime) {
   }
 
   async function settleChildWorktree(
-    parent: ChildParent, child: Session, childName: string, startAttempt: Promise<unknown>, worktreeAtStart: ChildWorktree | null,
+    parent: ChildParent, child: Session, childName: string, startAttempt: Promise<unknown>, hadWorktreeAtStart: boolean,
   ): Promise<void> {
     try {
       await startAttempt.catch(() => {});
       await child._awaitPendingReaps();
       const worktree = child.getWorktreeCarry();
       const link = linksByChildId.get(child.id);
-      const doneStatus = await resolveExitDoneStatus(child, link, worktree, worktreeAtStart !== null, runtime);
+      const doneStatus = await resolveExitDoneStatus(child, link, worktree, hadWorktreeAtStart, runtime);
       const registeredParent = isHomeParent(parent) ? parent : listAllSessions().find((session) => session.id === parent.id);
       const isKept = await keepOrDiscardChildWorktree(child, worktree, !registeredParent);
       const cause = endCauseByChildId.get(child.id) ?? 'operator';
@@ -486,7 +486,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
         registeredParent.raiseAttention('child-kept', describeKeptChildAttention(childName, worktree));
       }
       if (link) withdrawStateOnlyStopNote(child.id, link);
-      post(child.id, 'toParent', buildLinkEndEntry({ child, childName, cause, link, doneStatus, worktree, hadWorktreeAtStart: worktreeAtStart !== null, isWorktreeKept, runtime, at: now() }));
+      post(child.id, 'toParent', buildLinkEndEntry({ child, childName, cause, link, doneStatus, worktree, hadWorktreeAtStart, isWorktreeKept, runtime, at: now() }));
     } catch (error) {
       logger.warn(`[${AGENT_LANE_TAG} ${childName}] could not settle the worktree: ${errorMessage(error)}`);
     }
@@ -499,7 +499,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     if (link && side === 'toParent' && entry.author === 'child') link.reportPhase = 'reported';
     if (link && side === 'toChild' && entry.author === 'parent') { link.reportPhase = 'open'; link.endedDoneStatus = null; clearLinkEndedRun(link); link.staleDoneRun = runtime.verification?.latestRun(childId) ?? null; }
     const posted = postToChannel(channel, side, entry);
-    channelsByChildId.set(childId, posted);
+    storeChannel(posted);
     logger.warn(`[child-channels] posted to ${recipientIdOf(channel, side)}: child ${childId} ${side} seq ${posted[side].nextSeq - 1} by ${entry.author} wakes ${entry.wakes}`);
     syncUnreadFlag(recipientIdOf(channel, side));
     wakeRecipient(childId, side);
@@ -509,7 +509,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     const channel = channelsByChildId.get(childId);
     if (!channel) return null;
     const { channel: drainedChannel, drained } = drainChannelPage(channel, side);
-    channelsByChildId.set(childId, drainedChannel);
+    storeChannel(drainedChannel);
     if (side === 'toParent') placedLinksByChildId.get(childId)?.onRead();
     syncUnreadFlag(recipientIdOf(drainedChannel, side));
     const peerId = side === 'toParent' ? channel.childId : channel.parentId;
@@ -544,13 +544,13 @@ function createChildChannels(runtime: AgentApiRuntime) {
   function takeInTurnNotice(sessionId: string, { path, via }: InTurnNoticeOrigin): string | null {
     const quiets = path === 'hook';
     const { updatedChannels, notices, taken } = takeSessionInTurnNotices([...channelsByChildId.values()], sessionId, { quiets });
-    for (const channel of updatedChannels) channelsByChildId.set(channel.childId, channel);
+    for (const channel of updatedChannels) storeChannel(channel);
     for (const { childId, side, seqs } of taken) logger.warn(`[child-channels] in-turn notice to ${sessionId} by ${path} ${via}: child ${childId} ${side} seqs ${seqs.join(',')} ${quiets ? 'quieted' : 'left waking'}`);
     if (quiets) syncUnreadFlag(sessionId);
     return notices.length === 0 ? null : notices.join('\n');
   }
 
-  return { quietNewsOf, openPlacedChannel, noteBudgetHoldReleased, noteEndCause, noteDoneChecked, forgetLink, openChildChannel, liveSessionOf, tellParent, settleChildWorktree, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, watchOperatorInput, msSinceOperatorInputOf, hasOperatorDraftOf, isWakeLineInFlight, submitWakeLine, takeInTurnNotice };
+  return { quietNewsOf, syncUnreadFlag, wakeRecipient, openPlacedChannel, noteBudgetHoldReleased, noteEndCause, noteDoneChecked, forgetLink, openChildChannel, liveSessionOf, tellParent, settleChildWorktree, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, watchOperatorInput, msSinceOperatorInputOf, hasOperatorDraftOf, isWakeLineInFlight, submitWakeLine, takeInTurnNotice };
 }
 
 type ChildChannels = ReturnType<typeof createChildChannels>;

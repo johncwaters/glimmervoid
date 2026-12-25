@@ -5,6 +5,7 @@ import { encodeProjectDir } from "./conversation-history.ts";
 
 const AUTO_RESUME_IDLE_CUTOFF_MS = 24 * 60 * 60 * 1000;
 const AUTO_CONTINUE_PROMPT = "Glimmervoid restarted while you were working and resumed this conversation. This is not a new request from the user: carry on with the task you were working on. Any tool call, background command, monitor or subagent that was running was stopped and its outcome is unknown, so check the current state, such as files, git status and running processes, before relying on it or repeating it, and start again any background work the task still needs. If you were waiting on an answer from the user, ask that question again. Do not recap or ask for confirmation. If the task was already finished, say so in one line.";
+const SPAWNED_SESSIONS_NOTE = "The sessions you spawned are still yours, with their work and unread messages: list and read them before you spawn any again.";
 
 function validResumeSessionId(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -39,6 +40,7 @@ interface AutoResumeProject {
   wasWorking?: boolean;
   lastWorkedAt?: number;
   resumeSessionId?: string | null;
+  canRestartFromBrief?: boolean;
 }
 
 interface AutoResumeConfig {
@@ -60,13 +62,14 @@ function pickAutoResume(
   if (!Array.isArray(projects)) return [];
   if (config && config.autoResume === false) return [];
   const picked: string[] = [];
-  for (const project of projects) {
+  const workingFirst = projects.toSorted((first, second) => Number(second?.wasWorking === true) - Number(first?.wasWorking === true));
+  for (const project of workingFirst) {
     if (!project?.wasActive) continue;
     if (project.agent === SHELL_AGENT_ID) {
       picked.push(project.id);
       continue;
     }
-    if (validResumeSessionId(project.resumeSessionId) === null) continue;
+    if (validResumeSessionId(project.resumeSessionId) === null && project.canRestartFromBrief !== true) continue;
     if (hasBeenIdleTooLong(project, nowMs)) continue;
     picked.push(project.id);
   }
@@ -152,8 +155,9 @@ function isConversationReplacedAtStartup(
   return !!currentResumeSessionId && reportedId !== currentResumeSessionId;
 }
 
-function resumePromptFor(project: AutoResumeProject | undefined): string | null {
-  return project?.wasWorking === true ? AUTO_CONTINUE_PROMPT : null;
+function resumePromptFor(project: AutoResumeProject | undefined, hasSpawnedSessions = false): string | null {
+  if (project?.wasWorking !== true) return null;
+  return hasSpawnedSessions ? `${AUTO_CONTINUE_PROMPT} ${SPAWNED_SESSIONS_NOTE}` : AUTO_CONTINUE_PROMPT;
 }
 
 export { isConversationReplacedAtStartup, pickAutoResume, resolveResumeTarget, resumePromptFor, shouldAdoptReportedResumeId, AUTO_CONTINUE_PROMPT, RESUME_ID_RE };

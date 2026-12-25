@@ -23,6 +23,7 @@ import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../../shared/tim
 import type { MachineChildFrame } from '../../shared/contracts/machines.ts';
 import type { ChildMachines } from '../machines/child-machines.ts';
 import type { ChildParent } from './home-parent.ts';
+import type { SpawnedChildRecord } from './spawned-child-record.ts';
 
 const AGENT_LANE_TAG = 'agent-spawn';
 
@@ -61,6 +62,7 @@ interface AgentApiWiringOptions {
   repoClones?: Pick<GitWorkspaceInstance, 'originUrl' | 'cloneRepository'> | null;
   wakesFilePath?: string | null;
   memoryFilePath?: string | null;
+  spawnedChildRecord?: { folderPath: string; configPath: string } | null;
   placementRecord?: { filePath: string; configPath: string } | null;
   fileClaims?: Pick<FileClaims, 'handle'> | null;
   sessionDisplays?: Pick<SessionDisplays, 'handle'> | null;
@@ -99,6 +101,14 @@ interface ChannelLink extends WakeLink {
   endedDoneStatus: ChildDoneStatus | null;
 }
 
+type StoredMailboxes = Partial<Pick<AgentChannel, 'toParent' | 'toChild'>>;
+
+interface ChildChannelOptions {
+  hasRequestedDone?: boolean;
+  reportPhase?: ChildReportPhase;
+  mailboxes?: StoredMailboxes;
+}
+
 type AgentVerbHandlers = { readonly [V in AgentApiVerb]: (session: Session, request: AgentRequestOf<V>) => AgentReplyOf<V> | Promise<AgentReplyOf<V>> };
 
 interface AgentApiCollections {
@@ -112,7 +122,7 @@ interface AgentApiCollections {
   endCauseByChildId: Map<string, ChildEndCause>;
 }
 
-type AgentApiRuntime = Required<AgentApiWiringOptions> & AgentApiCollections;
+type AgentApiRuntime = Required<AgentApiWiringOptions> & AgentApiCollections & { childRecord: SpawnedChildRecord };
 
 export { AGENT_LANE_TAG };
-export type { AgentApiRuntime, AgentApiWiringOptions, AgentVerbHandlers, ChannelLink, PlacedLink, WakeLink };
+export type { AgentApiCollections, AgentApiRuntime, AgentApiWiringOptions, AgentVerbHandlers, ChannelLink, ChildChannelOptions, PlacedLink, StoredMailboxes, WakeLink };

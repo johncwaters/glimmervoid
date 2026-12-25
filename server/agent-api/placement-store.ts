@@ -83,8 +83,7 @@ function createPlacementStore(runtime: AgentApiRuntime) {
       isNewsPending: false,
       holder: 'machine',
       earlyFrames: [],
-      stopWatchingParent: onParentStopped(parent, (cause) => {
-        if (cause === 'server_stopped') return;
+      stopWatchingParent: onParentStopped(parent, () => {
         if (placement.phase === 'asking') endPlacement(placement);
         closeOnMachine(placement);
       }),

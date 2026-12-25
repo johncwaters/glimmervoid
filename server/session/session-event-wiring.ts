@@ -43,6 +43,7 @@ interface WiringConfig {
 
 interface SessionEventDependencies {
   configStore: SessionPersistenceStore;
+  spawnedChildren?: { projectOf: (childId: string) => WiringProject | null; saveField: (childId: string, field: string, value: unknown) => void } | null;
   config: WiringConfig;
   recordLane: (sessionId: string, lane: string, vendor?: string) => void;
   usage: { refreshSessions: () => void; nudgeSession: (transcriptPath?: string | null) => void };
@@ -167,7 +168,9 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
     let isTurnWorking: boolean | null = null;
     let spawnedAtMs: number | null = null;
     let lastPersistedSnoozeCause = session.snoozeCause;
+    const savedProjectOf = () => dependencies.spawnedChildren?.projectOf(session.id) ?? dependencies.config.projects.find((project) => project.id === session.id);
     const persistProjectField = (field: string, value: unknown) => {
+      if (session.ephemeral) return dependencies.spawnedChildren?.saveField(session.id, field, value);
       void Promise.resolve(persistSessionField(dependencies.configStore, dependencies.config, session.id, field, value))
         .catch((error: unknown) => dependencies.logger.warn(`[config] Failed to persist ${field}: ${errorMessage(error)}`));
     };
@@ -193,7 +196,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       const wasWorking = isTurnWorking === true || hasBackgroundWork;
       if (wasWorking === lastPersistedWasWorking) return;
       const hasWorkStartedOrEnded = wasWorking || lastPersistedWasWorking === true;
-      const hasNoLastWorkedAt = typeof dependencies.config.projects.find((project) => project.id === session.id)?.lastWorkedAt !== 'number';
+      const hasNoLastWorkedAt = typeof savedProjectOf()?.lastWorkedAt !== 'number';
       lastPersistedWasWorking = wasWorking;
       persistProjectField('wasWorking', wasWorking);
       if (hasWorkStartedOrEnded || hasNoLastWorkedAt) persistProjectField('lastWorkedAt', clock.nowMs());
@@ -227,12 +230,9 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       });
     });
     session.on('resume-cleared', () => persistProjectField('resumeSessionId', null));
-    session.on('task-title-state-change', (titleState: PersistedTaskTitle | undefined) => {
-      if (session.ephemeral) return;
-      persistProjectField('taskTitleState', titleState);
-    });
-    const savedTitleState = dependencies.config.projects.find((project) => project.id === session.id)?.taskTitleState;
-    if (!session.ephemeral && JSON.stringify(savedTitleState) !== JSON.stringify(session.persistedTaskTitle)) {
+    session.on('task-title-state-change', (titleState: PersistedTaskTitle | undefined) => persistProjectField('taskTitleState', titleState));
+    const savedTitleState = savedProjectOf()?.taskTitleState;
+    if (JSON.stringify(savedTitleState) !== JSON.stringify(session.persistedTaskTitle)) {
       persistProjectField('taskTitleState', session.persistedTaskTitle);
     }
     session.on('error', (error: unknown) => {
@@ -422,10 +422,10 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       dependencies.broadcastControl({ type: 'session-title', id: session.id, taskTitle, isCustom });
     });
     session.on('agent-done-lines-change', ({ agentDoneLines }: { agentDoneLines: readonly AgentDoneLine[] }) => {
-      if (!session.ephemeral) persistProjectField('agentDoneLines', agentDoneLines.length > 0 ? [...agentDoneLines] : undefined);
+      persistProjectField('agentDoneLines', agentDoneLines.length > 0 ? [...agentDoneLines] : undefined);
     });
     session.on('pr-links-change', (prLinks: SessionPrLinks) => {
-      if (!session.ephemeral) persistProjectField('prLinks', prLinks);
+      persistProjectField('prLinks', prLinks);
       dependencies.broadcastControl({ type: 'session-prs', id: session.id, linkedPrs: prLinks.links });
     });
     session.on('worktree-changed', ({ sig, headSha, baseRef }: { sig: string; headSha?: string; baseRef?: string | null }) => {

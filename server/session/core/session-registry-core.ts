@@ -37,6 +37,13 @@ interface RegistryDependencies {
   skipPermissionsByDefault?: boolean;
 }
 
+export interface RestoredSpawnedChildren<SpawnedSession> {
+  projects: (RegistryProject & { canRestartFromBrief: boolean })[];
+  sessionsById: ReadonlyMap<string, SpawnedSession>;
+  finishEndings: () => void;
+  deliverUnread: () => void;
+}
+
 function machineSkipsPermissionsByDefault(config: { skipPermissionsByDefault?: boolean }): boolean {
   return config.skipPermissionsByDefault ?? SKIP_PERMISSIONS_BY_DEFAULT;
 }

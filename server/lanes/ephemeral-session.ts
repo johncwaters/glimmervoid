@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import type { Session } from '../../session/sessions.ts';
+import type { SessionEndCause } from '../../shared/contracts/telemetry.ts';
 import { removeSessionTempFolder } from '../session-temp/session-temp.ts';
 import { awaitBounded } from '../core/shutdown-core.ts';
 import { firstLine } from '../core/text-core.ts';
@@ -172,12 +173,12 @@ interface RegisterableSession {
   on(event: 'claude-session-id', listener: (payload: { id: string; vendor?: string }) => void): unknown;
   on(event: 'error', listener: (error: Error) => void): unknown;
   on(event: 'exit', listener: () => void): unknown;
-  destroy: () => void;
+  destroy: (cause?: SessionEndCause) => void;
   readonly hasLivePty?: boolean;
   _awaitPendingReaps?: () => Promise<void> | null;
 }
 
-function registerEphemeralSession({ map, id, sess, closeSessionDataClients, logPrefix, name, recordLane = null }: {
+function registerEphemeralSession({ map, id, sess, closeSessionDataClients, logPrefix, name, recordLane = null, staysAfter = () => false }: {
   map: Map<string, unknown>;
   id: string;
   sess: RegisterableSession;
@@ -185,6 +186,7 @@ function registerEphemeralSession({ map, id, sess, closeSessionDataClients, logP
   logPrefix: string;
   name: string;
   recordLane?: RecordLane | null;
+  staysAfter?: (stop: 'exit' | 'server-stop') => boolean;
 }): void {
   map.set(id, sess);
 
@@ -199,6 +201,7 @@ function registerEphemeralSession({ map, id, sess, closeSessionDataClients, logP
     }
   };
   const releaseAfterListeners = () => {
+    if (staysAfter('exit')) return;
     removeFromMap();
     setImmediate(() => sess.destroy());
   };
@@ -219,7 +222,12 @@ function registerEphemeralSession({ map, id, sess, closeSessionDataClients, logP
       });
   };
   const origDestroy = sess.destroy.bind(sess);
-  sess.destroy = () => { origDestroy(); removeFromMap(); removeTempFolderAfterReap(); };
+  sess.destroy = (cause) => {
+    const isPausedForRestart = cause === 'server_stopped' && staysAfter('server-stop');
+    origDestroy(isPausedForRestart ? cause : undefined);
+    removeFromMap();
+    if (!isPausedForRestart) removeTempFolderAfterReap();
+  };
 }
 
 export { awaitSessionExit, createJobResultFile, drainPending, firstLine, raceWithAbort, readResultFile, registerEphemeralSession };

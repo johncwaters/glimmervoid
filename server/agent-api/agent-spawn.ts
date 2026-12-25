@@ -3,14 +3,11 @@ import { canRunUnderAccount, getAdapter, isKnownAgentId } from '../../session/ad
 import { readGlobalSettingAtLaunch } from '../../session/agent-home.ts';
 import { resolveSpawnedSessionAccount } from '../../session/core/agent-account-core.ts';
 import { projectSessionCard } from '../../session/core/snapshot-projection.ts';
-import type { Session } from '../../session/sessions.ts';
 import type { AgentSpawnRequest } from '../../shared/contracts/session.ts';
 import type { AgentSetup } from '../../shared/contracts/agent-models.ts';
 import { choiceSelection } from '../../shared/agent-models-core.ts';
 import type { ProjectEntry } from '../config-store.ts';
 import { decideSpawnAllowance, deriveChildSessionName } from '../core/agent-api-core.ts';
-import type { ChildWorktree } from '../core/agent-api-core.ts';
-import { registerEphemeralSession } from '../lanes/ephemeral-session.ts';
 import { RESTARTABLE_STATES } from '../../shared/states.ts';
 import { conversationHolderRefusal, conversationResumeRefusal } from '../session/conversation-resume.ts';
 import { errorMessage } from '../../shared/text.ts';
@@ -18,8 +15,7 @@ import { isQueueAdmissionTimeout } from '../spawn-gate.ts';
 import { clock } from '../../shared/clock.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
-import type { ChildChannels } from './child-channels.ts';
-import { isHomeParent } from './home-parent.ts';
+import type { AttachmentFor } from './child-attachment.ts';
 import type { ChildParent } from './home-parent.ts';
 
 const SPAWN_FAILED_MESSAGE = 'could not spawn the session';
@@ -53,9 +49,8 @@ function chromeRefusal(agentId: string, accountFolder: string | null): string | 
   return isSetupDone ? null : setupHint;
 }
 
-function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
-  const { config, agentSessions, listAllSessions, makeSession, wireSessionEvents, closeSessionDataClients, broadcastControl, spawnGate, recordLane, memoryAdmission, readBudgetHoldReason, logger } = runtime;
-  const { noteEndCause, forgetLink, openChildChannel, settleChildWorktree } = channels;
+function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentFor) {
+  const { config, listAllSessions, broadcastControl, spawnGate, memoryAdmission, readBudgetHoldReason, logger } = runtime;
 
   async function describeMemoryShortfall(): Promise<string | null> {
     const shortfall = await memoryAdmission?.describeShortfallNow('session') ?? null;
@@ -139,27 +134,12 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
       ...(chosenByHome?.integrationBranch ? { baseBranch: chosenByHome.integrationBranch } : {}),
     };
 
-    let child: Session | null = null;
-    let worktreeAtStart: ChildWorktree | null = null;
-    let startAttempt: Promise<unknown> = Promise.resolve();
-    let released = false;
-    let detachFromParent = () => {};
-    const releaseChildSlot = () => {
-      if (released) return;
-      released = true;
-      detachFromParent();
-      parent.noteAgentChildExit();
-      broadcastControl({ type: 'session-removed', id, session: name });
-      if (!child) return;
-      void settleChildWorktree(parent, child, name, startAttempt, worktreeAtStart).then(() => {
-        if (isHomeParent(parent)) parent.onChildSettled();
-      });
-    };
+    const attachment = attachmentFor(parent, {
+      project, agentId, agentDepth: budget.depth + 1, brief: request.prompt, doneMeans: request.done ?? [], usesBrowserExtension: request.chrome === true,
+    });
     const abandonChild = (reason: string, outcome: SpawnOutcome = { ok: false, status: 500, error: SPAWN_FAILED_MESSAGE }): SpawnOutcome => {
       logger.warn(`[${AGENT_LANE_TAG} ${name}] ${reason}`);
-      child?.destroy();
-      releaseChildSlot();
-      forgetLink(id);
+      attachment.abandon();
       return outcome;
     };
     const abandonOutwaitedChild = async (): Promise<SpawnOutcome> => {
@@ -169,26 +149,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
 
     parent.beginAgentSpawn();
     try {
-      const spawned = makeSession(project, config, {
-        agent: agentId,
-        agentDepth: budget.depth + 1,
-        parent: { sessionId: parent.id, box: null },
-        holdsQuestionsForParent: true,
-        ephemeral: true,
-        initialPrompt: request.prompt,
-        doneMeans: request.done ?? [],
-        ...(request.chrome ? { extraClaudeArgs: [...(getAdapter(agentId)?.browserExtension?.launchArgs ?? [])] } : {}),
-      });
-      child = spawned;
-      detachFromParent = openChildChannel(parent, spawned, name, { hasRequestedDone: (request.done?.length ?? 0) > 0 });
-      wireSessionEvents(spawned);
-      registerEphemeralSession({
-        map: agentSessions, id, sess: spawned, closeSessionDataClients, logPrefix: AGENT_LANE_TAG, name, recordLane,
-      });
-      spawned.on('exit', () => { if (!released) noteEndCause(id, 'exited', worktreeAtStart !== null); });
-      spawned.on('teardown', () => { if (!released) noteEndCause(id, 'operator', worktreeAtStart !== null); });
-      spawned.on('exit', releaseChildSlot);
-      spawned.on('teardown', releaseChildSlot);
+      const spawned = attachment.open();
       const isStartStillWanted = () => !spawned._destroyed && clock.nowMs() < startDeadlineMs;
       const gatedStart = spawnGate.run(async () => {
         if (!isStartStillWanted()) return spawned._destroyed ? 'gone' : 'outwaited';
@@ -199,10 +160,10 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
         await spawned.start();
         return 'started';
       }, { claimant: spawned, isStillWanted: isStartStillWanted, admissionTimeoutMs: Math.max(0, startDeadlineMs - clock.nowMs()) });
-      startAttempt = gatedStart;
+      attachment.trackStart(gatedStart);
       if (await gatedStart === 'outwaited') return await abandonOutwaitedChild();
       if (!spawned.hasLivePty) return abandonChild('the child never reached a live terminal');
-      worktreeAtStart = spawned.getWorktreeCarry();
+      attachment.noteStarted();
       return { ok: true, sessionId: id, name };
     } catch (error) {
       if (isQueueAdmissionTimeout(error)) return await abandonOutwaitedChild();

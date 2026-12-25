@@ -23,10 +23,12 @@ const PACK_RELOAD_DEBOUNCE_MS = 300;
 type PackRead = Awaited<ReturnType<typeof readPackDir>>;
 type PackStoreLogger = { warn: (...parts: unknown[]) => void };
 type ApprovedPacks = { packs: PackOnDisk[]; warnings: string[] };
+type ListedPathsReader = () => Promise<readonly string[]>;
 type PackApproveResult = { ok: true } | { ok: false; error: string };
 
 export type PackStore = EventEmitter & {
-  start(): Promise<void>;
+  start(readListedPaths?: ListedPathsReader): Promise<void>;
+  loadAtBoot(readListedPaths: ListedPathsReader): Promise<void>;
   stop(): void;
   rescanHomePacks(): Promise<void>;
   setListedPaths(listedPaths: readonly string[]): void;
@@ -82,12 +84,17 @@ export function createPackStore({ homeDir, statePath, env, log, reloadDebounceMs
   let homeWarning: string | null = null;
   let stopHomeWatch: StopWatching = () => {};
   let isStopped = false;
+  let announcing: 'on' | 'held-until-loaded' = 'on';
   let launcherLookups: LauncherLookups = { resolve: () => ({ ok: false, reason: 'projects are still being matched' }), lastRunOf: () => null };
   let isAttentionRaisedOf = (_packName: string): boolean => false;
   let providerStatusesOf = (_urls: readonly string[]): ProviderStatus[] => [];
   let sourceRowsOf = (): readonly PackSourceRow[] => [];
   let operatorMcpServerNames: OperatorMcpServerNames = NO_OPERATOR_MCP_SERVER_NAMES;
 
+  function announceChange(): void {
+    if (isStopped || announcing === 'held-until-loaded') return;
+    emitter.emit('changed');
+  }
 
   async function freshOperatorMcpServerNames(): Promise<OperatorMcpServerNames> {
     operatorMcpServerNames = await readOperatorMcpServerNames(env);
@@ -112,7 +119,7 @@ export function createPackStore({ homeDir, statePath, env, log, reloadDebounceMs
     if (isUnderHome) homePackDirs = hasManifest ? [...new Set([...homePackDirs, packDir])].sort() : homePackDirs.filter((dir) => dir !== packDir);
     if (!hasManifest && !isListed) {
       readsByDir.delete(packDir);
-      emitter.emit('changed');
+      announceChange();
       emitter.emit('removed');
       return;
     }
@@ -120,7 +127,7 @@ export function createPackStore({ homeDir, statePath, env, log, reloadDebounceMs
     installedFingerprintsByName = await readInstalledFingerprints(homeDir);
     readsByDir.set(packDir, read);
     await freshOperatorMcpServerNames();
-    if (!isStopped) emitter.emit('changed');
+    announceChange();
   }
 
   function rereadPack(packDir: string): Promise<void> {
@@ -159,7 +166,7 @@ export function createPackStore({ homeDir, statePath, env, log, reloadDebounceMs
 
   async function rescanHomePacks(): Promise<void> {
     await refresh();
-    if (!isStopped) emitter.emit('changed');
+    announceChange();
   }
 
   function watchHomePacks(): void {
@@ -175,7 +182,7 @@ export function createPackStore({ homeDir, statePath, env, log, reloadDebounceMs
       stopListedWatch();
       listedWatchersByDir.delete(packDir);
       if (!homePackDirs.includes(packDir)) readsByDir.delete(packDir);
-      emitter.emit('changed');
+      announceChange();
     }
     for (const packDir of wantedDirs) {
       if (listedWatchersByDir.has(packDir) || isStopped) continue;
@@ -290,7 +297,7 @@ export function createPackStore({ homeDir, statePath, env, log, reloadDebounceMs
     if (!pendingRow) return { ok: false, error: 'That pack changed or is already approved; check the list again.' };
     if (pendingRow.errors.length > 0) return { ok: false, error: `${pendingRow.name} has errors; fix them before approving, so nothing it declares is approved unseen.` };
     const saved = await persistApproval(fingerprint);
-    if (saved.ok && !isStopped) emitter.emit('changed');
+    if (saved.ok) announceChange();
     return saved;
   }
 
@@ -307,11 +314,22 @@ export function createPackStore({ homeDir, statePath, env, log, reloadDebounceMs
     }, { debounceMs: reloadDebounceMs, onUnwatchable: warnUnwatchable });
   }
 
-  async function start(): Promise<void> {
-    await loadApprovals();
+  async function loadAtBoot(readListedPaths: ListedPathsReader): Promise<void> {
+    announcing = 'held-until-loaded';
+    try {
+      await loadApprovals();
+      setListedPaths(await readListedPaths());
+      await refresh();
+    } finally {
+      announcing = 'on';
+    }
+  }
+
+  async function start(readListedPaths: ListedPathsReader = async () => []): Promise<void> {
     watchHomePacks();
     watchInstallLedger();
-    await rescanHomePacks();
+    await loadAtBoot(readListedPaths);
+    announceChange();
   }
 
   function stop(): void {
@@ -357,7 +375,7 @@ export function createPackStore({ homeDir, statePath, env, log, reloadDebounceMs
   }
 
   return Object.assign(emitter, {
-    start, stop, freshOperatorMcpServerNames, rescanHomePacks, setListedPaths, statusFrame, servableFile, approvedPacks, approve, panelPackDir, packsInUse, packInUse: (packName: string) => packsInUse().find((pack) => pack.header.name === packName) ?? null, approvedPack: (packName: string) => approvedEntries().find(({ pack }) => pack.header.name === packName)?.pack ?? null, packDirInUse: (packName: string) => packEntriesInUse().find(({ pack }) => pack.header.name === packName)?.packDir ?? null, isApproved: (fingerprint: string) => approvedFingerprints.has(fingerprint),
+    start, loadAtBoot, stop, freshOperatorMcpServerNames, rescanHomePacks, setListedPaths, statusFrame, servableFile, approvedPacks, approve, panelPackDir, packsInUse, packInUse: (packName: string) => packsInUse().find((pack) => pack.header.name === packName) ?? null, approvedPack: (packName: string) => approvedEntries().find(({ pack }) => pack.header.name === packName)?.pack ?? null, packDirInUse: (packName: string) => packEntriesInUse().find(({ pack }) => pack.header.name === packName)?.packDir ?? null, isApproved: (fingerprint: string) => approvedFingerprints.has(fingerprint),
     dismissRequest, reopenRequest: (packName: string) => { dismissedFingerprintByPackName.delete(packName); }, isRequestDismissed,
     setLauncherLookups: (lookups: LauncherLookups) => { launcherLookups = lookups; },
     setProviderStatuses: (statusesOf: (urls: readonly string[]) => ProviderStatus[]) => { providerStatusesOf = statusesOf; },

@@ -576,7 +576,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     machines: machines.childMachines,
     sendToHome: machines.sendToDevice,
     secrets: secretsBroker,
-    wakesFilePath: glimmervoidStatePath('wakes.json'), memoryFilePath: glimmervoidStatePath('memory.json'), placementRecord: { filePath: glimmervoidStatePath('placed-children.json'), configPath: configStore.configPath },
+    wakesFilePath: glimmervoidStatePath('wakes.json'), memoryFilePath: glimmervoidStatePath('memory.json'), placementRecord: { filePath: glimmervoidStatePath('placed-children.json'), configPath: configStore.configPath }, spawnedChildRecord: { folderPath: glimmervoidStatePath('spawned-children'), configPath: configStore.configPath },
     fileClaims,
     sessionDisplays,
     verification,
@@ -597,7 +597,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   let flushPendingSessionStatus: () => void = () => {};
   const wireSessionStatusEvents = createSessionEventWiring({
-    configStore,
+    configStore, spawnedChildren: agentApi.spawnedChildren,
     config,
     recordLane,
     usage,
@@ -648,7 +648,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     gitWorkspaceSync,
     reconcileSessionWorktrees,
     carryWorktreeAcrossRecreate,
-    ensureProjectIds,
+    ensureProjectIds, restoreSpawnedChildren: agentApi.spawnedChildren.restore,
     resolveAgentId: (agent: string | null | undefined) => {
       const adapter = resolveAdapter(agent);
       if (!adapter) throw new Error('Default agent adapter is unavailable');
@@ -669,7 +669,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     deleteLeftoverWorktreeTrash(config.projects.map((project) => configuredWorktreeRoot(config, project.path)), console),
     reconcileOwnedPaths({
       ledger: laneAssembly.ownedPaths,
-      configuredSessionIds: new Set(config.projects.map((project) => project.id)),
+      configuredSessionIds: new Set([...sessions.keys(), ...agentSessions.keys(), ...agentApi.spawnedChildren.unrestoredIds()]),
       git: laneAssembly.gitWorkspace,
       shareList: config.worktree?.share ?? DEFAULT_CONFIG.worktree.share,
       projectPaths: config.projects.map((project) => project.path),
@@ -854,7 +854,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   let shouldReleaseHomeLockOnShutdown = true;
   const remoteListenerPortFile = createRemoteListenerPortFile(port);
   const stopBackend = createBackendShutdown({
-    configStore, savedPlacementsSettled: agentApi.placedChildren.savedPlacementsSettled,
+    configStore, savedPlacementsSettled: agentApi.placedChildren.savedPlacementsSettled, savedSpawnedChildrenSettled: agentApi.spawnedChildren.settle,
     bootWork,
     ownedPaths: laneAssembly.ownedPaths,
     cancelAutoResume: sessionRegistry.cancelAutoResume,

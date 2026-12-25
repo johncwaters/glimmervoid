@@ -18,7 +18,7 @@ import { glimmervoidStatePath } from '../glimmervoid-state.ts';
 import { laneAccountHomeFor } from '../../session/core/agent-account-core.ts';
 import fs from 'node:fs';
 import { createGitWorkspace, createGitWorkspaceSync } from '../git/git-workspace.ts';
-import { createOwnedPathsLedger } from '../owned-paths-ledger.ts';
+import { createOwnedPathsLedger, readRecordedSessionBranchesSync } from '../owned-paths-ledger.ts';
 import { TASK_TITLE_LANE_TOOLS, createTaskTitleRefiner } from '../task-title-refiner.ts';
 import { createLaneSpawn } from '../lanes/lane-spawn.ts';
 import { createSessionReviewWiring } from '../review/session-review-wiring.ts';
@@ -160,7 +160,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     githubPushToken: async () => (await githubUserCredential())?.token ?? null,
     readDiskReserveBytes: () => diskReserveBytes(configStore.config),
   });
-  const gitWorkspaceSync = createGitWorkspaceSync({ ownedPaths, removalGuard: { protectedSessionIds }, log: logger });
+  const gitWorkspaceSync = createGitWorkspaceSync({ ownedPaths, recordedBranchLookup: () => readRecordedSessionBranchesSync(glimmervoidStatePath('owned-paths.json')), removalGuard: { protectedSessionIds }, log: logger });
   const laneLedger = createLaneLedger({
     ledgerPath: glimmervoidStatePath('usage-lanes.json'),
     retainDays: USAGE_WAREHOUSE_RETAIN_DAYS,
@@ -312,10 +312,11 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     runJob: packJobs.runJob,
     budgetHoldReason: () => usage.readBudgetHoldReason(),
   });
+  const readConfigFile = async (): Promise<unknown> => parseJsonOrNull(await fs.promises.readFile(configStore.configPath, 'utf8').catch(() => 'null'));
   const prFlows = createPrFlowsWiring({
     statePath: path.join(glimmervoidHome, 'pr-flows-state.json'), openPrs: () => myPrs.getStatus().prs.filter((pr) => pr.state === 'OPEN'),
     linkedSession: (pullRequestKey) => sessionLinkedToPr(sessions.values(), pullRequestKey),
-    readConfigFile: async () => parseJsonOrNull(await fs.promises.readFile(configStore.configPath, 'utf8').catch(() => 'null')),
+    readConfigFile,
     appendRule: async (rule) => Boolean(await configStore.saveAsync((savedConfig) => {
       const current = PrFlowsSettings.safeParse(savedConfig.prFlows ?? {});
       if (!current.success) return ABORT_CONFIG_SAVE;
@@ -326,9 +327,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     reportUrlFor: (runId) => `http://127.0.0.1:${dashboardPort()}${prActionReportPath(runId)}`,
     loadPacks: async (configFile) => {
       packStore.setListedPaths(packPathsOf(configFile));
-      const approvedPacks = await packStore.approvedPacks();
-      broadcastPacksIfChanged();
-      return approvedPacks;
+      return packStore.approvedPacks().finally(broadcastPacksIfChanged);
     },
   });
   const workflowsWorkRoot = path.join(glimmervoidHome, 'workflows-work');
@@ -461,7 +460,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
         });
         const forgetRemovedPackData = () => packData.forgetRemovedPacks().catch((error: unknown) => logger.warn(`[packs] could not delete the stored data of removed packs: ${errorMessage(error)}`));
         packStore.on('removed', forgetRemovedPackData);
-        packStore.start().then(forgetRemovedPackData, (error: unknown) => logger.warn(`[packs] start failed: ${errorMessage(error)}`));
+        packStore.start(async () => packPathsOf(await readConfigFile())).then(forgetRemovedPackData, (error: unknown) => logger.warn(`[packs] start failed: ${errorMessage(error)}`));
         packSources.start().catch((error: unknown) => logger.warn(`[packs] could not read pack sources: ${errorMessage(error)}`));
       },
       () => workflows.startPoller(),

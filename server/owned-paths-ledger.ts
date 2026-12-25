@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createJsonStateStore } from './json-file.ts';
+import { createJsonStateStore, loadJsonStateFileSync, loadedJsonValue } from './json-file.ts';
 import { splitEntriesByReadability } from './core/unread-entries-core.ts';
 import { glimmervoidHomeDir } from './config-store.ts';
 import { appendRemovalRecord, removalsJournalPath } from './removal-journal.ts';
@@ -43,6 +43,13 @@ async function canonicalOwnedPath(ownedPath: string): Promise<string> {
 function pathNamedBy(rawEntry: unknown): string | null {
   if (typeof rawEntry !== 'object' || rawEntry === null || !('path' in rawEntry)) return null;
   return typeof rawEntry.path === 'string' && rawEntry.path.length > 0 ? rawEntry.path : null;
+}
+
+function readRecordedSessionBranchesSync(filePath: string): (worktreePath: string) => string | null {
+  const ledger = loadedJsonValue(loadJsonStateFileSync({ filePath, parse: (raw) => OwnedPathsLedger.safeParse(raw).data ?? null, quarantine: false }));
+  const { understood } = splitEntriesByReadability(ledger?.entries ?? [], (rawEntry) => OwnedPathEntrySchema.safeParse(rawEntry).data ?? null);
+  const branchByPath = new Map(understood.flatMap((entry): [string, string][] => (entry.branch !== null && sessionIdFromOwner(entry.owner) !== null ? [[ledgerKey(entry.path), entry.branch]] : [])));
+  return (worktreePath) => branchByPath.get(ledgerKey(worktreePath)) ?? null;
 }
 
 function createOwnedPathsLedger({ filePath, log = console }: { filePath: string; log?: Pick<Console, 'warn'> }) {
@@ -190,5 +197,5 @@ async function reconcileOwnedPaths({ ledger, configuredSessionIds, git, shareLis
   await dropExpiredParkedWork([...projectPaths, ...loaded.entries.flatMap((entry) => (entry.projectPath ? [entry.projectPath] : []))], git, log);
 }
 
-export { createOwnedPathsLedger, holdsCheckout, reconcileOwnedPaths };
+export { createOwnedPathsLedger, holdsCheckout, readRecordedSessionBranchesSync, reconcileOwnedPaths };
 export type { OwnedPathsLedgerHandle };

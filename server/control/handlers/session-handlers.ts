@@ -451,7 +451,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
       replySessionAction(ws, msg, { id: msg.id, ok: false, error: SESSION_GONE_TEXT });
       return;
     }
-    if (agentSessions.get(sess.id) === sess) {
+    if (agentSessions.get(sess.id) === sess && !sess.resumeSessionId) {
       replySessionAction(ws, msg, { id: sess.id, ok: false, error: 'This session is started by the agent that spawned it' }, { id: sess.id });
       return;
     }

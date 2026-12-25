@@ -27,7 +27,7 @@ function sessionScopeUnitName(sessionId: string, nonce: string): string {
 
 function bindToServerArgs(serverUnit: string | null): string[] {
   if (serverUnit === null) return [];
-  return ["-p", `BindsTo=${serverUnit}`, "-p", `After=${serverUnit}`];
+  return ["-p", `BindsTo=${serverUnit}`, "-p", `Before=${serverUnit}`];
 }
 
 function sessionScopeProbeArgs(serverUnit: string | null): string[] {

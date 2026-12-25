@@ -6,7 +6,7 @@ import { projectSessionCard } from '../../session/core/snapshot-projection.ts';
 import type { Session } from '../../session/sessions.ts';
 import { isSameDirectoryPath } from '../../shared/canonical-paths.ts';
 import { STATES } from '../../shared/states.ts';
-import type { AgentId, RegistryProject } from './core/session-registry-core.ts';
+import type { AgentId, RegistryProject, RestoredSpawnedChildren } from './core/session-registry-core.ts';
 import { diffProjects, machineSkipsPermissionsByDefault, shouldStartAfterModify } from './core/session-registry-core.ts';
 import { configuredIntegrationBranch } from '../core/integration-branch-core.ts';
 import type { WorktreeSettings } from '../../shared/contracts/index.ts';
@@ -49,6 +49,7 @@ interface SessionRegistryDependencies {
   gitWorkspaceSync: RegistryGitWorkspace;
   reconcileSessionWorktrees: (input: ReconcileWorktreesOptions) => void;
   carryWorktreeAcrossRecreate: (oldSession: Session | null, newSession: Session, currentSessionFor?: (id: string) => Session | null) => unknown;
+  restoreSpawnedChildren?: () => RestoredSpawnedChildren<Session>;
   ensureProjectIds: (projects: RegistryProject[]) => boolean;
   resolveAgentId: (agent: AgentId) => string;
   agentFingerprintOf?: (agentId: string) => string | null;
@@ -57,7 +58,7 @@ interface SessionRegistryDependencies {
 
 interface ReconcileWorktreesOptions {
   projects: RegistryProject[];
-  sessions: Map<string, Session>;
+  sessions: ReadonlyMap<string, Session>;
   gitWorkspaceSync: RegistryGitWorkspace;
   integrationBranch: string | null;
   log?: (message: string) => void;
@@ -76,7 +77,7 @@ interface SessionRegistry {
 }
 
 function runAutoResume(
-  sessions: Map<string, Session>,
+  sessions: ReadonlyMap<string, Session>,
   config: RegistryConfig,
   spawnGate: RegistrySpawnGate,
   logger: Pick<Console, 'warn'> = console,
@@ -86,7 +87,7 @@ function runAutoResume(
   for (const id of ids) {
     const session = sessions.get(id);
     if (!session) continue;
-    session.holdResumePromptForNextStart(resumePromptFor(config.projects.find((project) => project.id === id)));
+    session.holdResumePromptForNextStart(resumePromptFor(config.projects.find((project) => project.id === id), session.agentSpawnBudget().liveChildren > 0));
     runs.push(
       spawnGate.run(() => {
         if (session.state !== STATES.DORMANT) return null;
@@ -182,6 +183,7 @@ function createSessionRegistry(dependencies: SessionRegistryDependencies): Sessi
   const agentFingerprintOf = dependencies.agentFingerprintOf ?? (() => null);
   const capturedAgentFingerprints = new Map<string, string | null>();
   let pendingAutoResumeOnListening: (() => void) | null = null;
+  let restored: RestoredSpawnedChildren<Session> = { projects: [], sessionsById: new Map(), finishEndings: () => {}, deliverUnread: () => {} };
 
   function captureAgentFingerprint(project: RegistryProject): void {
     capturedAgentFingerprints.set(project.id, agentFingerprintOf(dependencies.resolveAgentId(project.agent)));
@@ -207,7 +209,8 @@ function createSessionRegistry(dependencies: SessionRegistryDependencies): Sessi
       const profile = getAdapter(account.agent)?.accountHomeProfile;
       return profile ? [{ profile, folder: account.folder }] : [];
     }));
-    void runAutoResume(sessions, config, dependencies.spawnGate, dependencies.logger);
+    void runAutoResume(new Map([...sessions, ...restored.sessionsById]), { ...config, projects: [...config.projects, ...restored.projects] }, dependencies.spawnGate, dependencies.logger);
+    if (config.autoResume !== false) restored.deliverUnread();
   }
 
   function scheduleAutoResume(): void {
@@ -232,16 +235,18 @@ function createSessionRegistry(dependencies: SessionRegistryDependencies): Sessi
       captureAgentFingerprint(project);
       dependencies.wireSessionEvents(session);
     }
+    restored = dependencies.restoreSpawnedChildren?.() ?? restored;
     try {
       dependencies.reconcileSessionWorktrees({
-        projects: config.projects,
-        sessions,
+        projects: [...config.projects, ...restored.projects],
+        sessions: new Map([...sessions, ...restored.sessionsById]),
         gitWorkspaceSync: dependencies.gitWorkspaceSync,
         integrationBranch: configuredIntegrationBranch(config),
       });
     } catch (error) {
       dependencies.logger.warn(`[worktree] worktree reconcile failed: ${errorMessage(error)}`);
     }
+    restored.finishEndings();
     scheduleAutoResume();
   }
 

@@ -60,10 +60,12 @@ function glimmervoidBackendPlugin(): Plugin {
 
   return {
     name: 'glimmervoid-backend',
-    configureServer(server: ViteDevServer) {
+    async configureServer(server: ViteDevServer) {
       const httpServer = server.httpServer;
       if (!(httpServer instanceof http.Server)) throw new Error('The Glimmervoid dev backend needs Vite\'s plain HTTP server; middleware mode and HTTP/2 have none.');
       const { createBackend, startBackendLinks } = require('./server/backend/backend.ts') as typeof import('./server/backend/backend.ts');
+      const { registerBootPackAgents } = require('./server/packs/register-boot-pack-agents.ts') as typeof import('./server/packs/register-boot-pack-agents.ts');
+      await registerBootPackAgents();
       const devBackend = createBackend(httpServer, {
         staticDir: null,
         localPort: server.config.server.port,

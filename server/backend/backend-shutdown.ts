@@ -48,6 +48,7 @@ interface BackendShutdownDependencies {
   traceChangeBroadcast?: Stoppable | null;
   configStore?: { idle: () => unknown };
   savedPlacementsSettled?: () => Promise<void>;
+  savedSpawnedChildrenSettled?: () => Promise<void>;
   bootWork: Promise<unknown>[];
   ownedPaths: { idle: () => unknown };
   heartbeat: { stop: () => void };
@@ -92,8 +93,9 @@ function addOptionalStopper(stoppers: ReturnType<typeof createStopperCollector>,
   if (target) stoppers.add(name, () => target.stop());
 }
 
-function addSavedStateStoppers(stoppers: ReturnType<typeof createStopperCollector>, { savedPlacementsSettled, configStore }: BackendShutdownDependencies): void {
+function addSavedStateStoppers(stoppers: ReturnType<typeof createStopperCollector>, { savedPlacementsSettled, savedSpawnedChildrenSettled, configStore }: BackendShutdownDependencies): void {
   if (savedPlacementsSettled) stoppers.add('placed-children', savedPlacementsSettled);
+  if (savedSpawnedChildrenSettled) stoppers.add('spawned-children', savedSpawnedChildrenSettled);
   if (configStore) stoppers.add('config-store', () => configStore.idle());
 }
 

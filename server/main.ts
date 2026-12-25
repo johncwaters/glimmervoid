@@ -13,6 +13,7 @@ import { buildTitleClearSequence, buildTitleSequence } from './core/terminal-tit
 import { placeDesktopIconOnFirstStart } from './desktop-shortcut.ts';
 import { sweepOrphanedHostScratch } from './host-scratch.ts';
 import { createHostUrlOpener } from './host-url-opener.ts';
+import { registerBootPackAgents } from './packs/register-boot-pack-agents.ts';
 
 const bind = decideBindHost({
   envHost: process.env.GLIMMERVOID_HOST,
@@ -47,6 +48,7 @@ function createBackendOrExit(): ReturnType<typeof createBackend> {
   }
 }
 
+await registerBootPackAgents();
 const backend = createBackendOrExit();
 
 const { requestShutdown, port, app, telemetry, version } = backend;

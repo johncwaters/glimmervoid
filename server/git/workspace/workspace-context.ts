@@ -25,7 +25,9 @@ type GitExtraOptions = { timeout?: number; maxBuffer?: number; env?: Record<stri
 
 type GitRunner = (args: string[], cwd: string, extra?: GitExtraOptions) => Promise<string> | string;
 
-type WorktreeBranch = { cwd: string; branch: string; locked: boolean; prunable: boolean; headSha: string | null };
+type CheckedOutWorktree = { cwd: string; branch: string | null; locked: boolean; prunable: boolean; headSha: string | null };
+
+type WorktreeBranch = CheckedOutWorktree & { branch: string };
 
 type WorkspaceHandle = {
   cwd: string;
@@ -223,11 +225,11 @@ async function directoryExists(candidatePath: string): Promise<boolean> {
   }
 }
 
-function parseWorktreeBranches(porcelain: string): WorktreeBranch[] {
-  const result: WorktreeBranch[] = [];
-  let current: { cwd: string; branch: string | null; locked: boolean; prunable: boolean; headSha: string | null } | null = null;
+function parseCheckedOutWorktrees(porcelain: string): CheckedOutWorktree[] {
+  const checkedOutWorktrees: CheckedOutWorktree[] = [];
+  let current: CheckedOutWorktree | null = null;
   const flush = () => {
-    if (current?.branch) result.push({ cwd: current.cwd, branch: current.branch, locked: current.locked, prunable: current.prunable, headSha: current.headSha });
+    if (current) checkedOutWorktrees.push(current);
     current = null;
   };
   for (const line of porcelain.split(/\r?\n/)) {
@@ -244,7 +246,11 @@ function parseWorktreeBranches(porcelain: string): WorktreeBranch[] {
     if (line.startsWith('locked') && !isOwnWorktreeLockLine(line)) current.locked = true;
   }
   flush();
-  return result;
+  return checkedOutWorktrees;
+}
+
+function parseWorktreeBranches(porcelain: string): WorktreeBranch[] {
+  return parseCheckedOutWorktrees(porcelain).flatMap((worktree) => (worktree.branch ? [{ ...worktree, branch: worktree.branch }] : []));
 }
 
 function mainWorktreePath(porcelain: string): string | null {
@@ -326,5 +332,5 @@ type GitWorkspaceContext = {
   probeOrigin(target: OriginProbeTarget): Promise<OriginReachability>;
 };
 
-export { ISOLATED_CHECKOUT_BASE_REF, ISOLATED_CHECKOUT_HYDRATE_TIMEOUT_MS, ISOLATED_CHECKOUT_REVIEW_REF, MERGE_PROBE_TIMEOUT_MS, REMOTE_BRANCH_LISTING_MAX_BUFFER, ORIGIN_FETCH_REFSPEC_ARGS, REMOTE_REF_PREFIX, REPOSITORY_PROBE_ARGS, UNPROBED_MARKER, WORKTREE_STATUS_ARGS, WORK_PRESENCE_STATUS_ARGS, directoryExists, errResult, errorExitCode, findWorktreeForBranch, doesFetchWriteLocalBranches, hasWorkFrom, isBareRepositoryProbe, isDirtyResult, isRepositoryProbe, mainWorktreePath, markerFrom, markerKey, okResult, parseWorktreeBranches };
-export type { BaseClassification, BaseSyncResult, CheckoutDetachedArgs, GitExtraOptions, GitResult, GitRunner, GitWorkspaceContext, IntegrationSyncResult, IntegrationTip, LandedRange, ListedWorktree, MergeFastForwardArgs, MergeFastForwardResult, MergeOutcome, MergeProbeEnvArgs, MergeTreeArgs, MergeTreeProbe, OwnedPathsRecorder, OwnedWorktreeArgs, ProjectGitRunner, QueuedGitResult, RebaseOutcome, RemovalAdmission, RemovalArgs, RemovalGuardOptions, RemovalTarget, ResetKeepArgs, ResolvedMarkerBase, RetiredShareLinks, SessionWorktree, StageDetachedWorktreeArgs, StageIsolatedCheckoutArgs, WorkspaceHandle, WorktreeArgs, WorktreeBranch, WorktreeDirtyProbe, WorktreeOwnership, WorktreeProbe };
+export { ISOLATED_CHECKOUT_BASE_REF, ISOLATED_CHECKOUT_HYDRATE_TIMEOUT_MS, ISOLATED_CHECKOUT_REVIEW_REF, MERGE_PROBE_TIMEOUT_MS, REMOTE_BRANCH_LISTING_MAX_BUFFER, ORIGIN_FETCH_REFSPEC_ARGS, REMOTE_REF_PREFIX, REPOSITORY_PROBE_ARGS, UNPROBED_MARKER, WORKTREE_STATUS_ARGS, WORK_PRESENCE_STATUS_ARGS, directoryExists, errResult, errorExitCode, findWorktreeForBranch, doesFetchWriteLocalBranches, hasWorkFrom, isBareRepositoryProbe, isDirtyResult, isRepositoryProbe, mainWorktreePath, markerFrom, markerKey, okResult, parseCheckedOutWorktrees, parseWorktreeBranches };
+export type { BaseClassification, BaseSyncResult, CheckedOutWorktree, CheckoutDetachedArgs, GitExtraOptions, GitResult, GitRunner, GitWorkspaceContext, IntegrationSyncResult, IntegrationTip, LandedRange, ListedWorktree, MergeFastForwardArgs, MergeFastForwardResult, MergeOutcome, MergeProbeEnvArgs, MergeTreeArgs, MergeTreeProbe, OwnedPathsRecorder, OwnedWorktreeArgs, ProjectGitRunner, QueuedGitResult, RebaseOutcome, RemovalAdmission, RemovalArgs, RemovalGuardOptions, RemovalTarget, ResetKeepArgs, ResolvedMarkerBase, RetiredShareLinks, SessionWorktree, StageDetachedWorktreeArgs, StageIsolatedCheckoutArgs, WorkspaceHandle, WorktreeArgs, WorktreeBranch, WorktreeDirtyProbe, WorktreeOwnership, WorktreeProbe };
