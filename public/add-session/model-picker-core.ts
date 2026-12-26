@@ -1,5 +1,6 @@
 import { EFFORT_OPTION_ID } from '#shared/contracts/agent-models.ts';
 import type { AgentModelCatalog, AgentSetup, CatalogModel } from '#shared/contracts/agent-models.ts';
+import type { ModelBurnRate } from '#shared/contracts/usage-report.ts';
 import {
   effortOf,
   effortsOf,
@@ -78,6 +79,12 @@ function agentDefaultEffort(catalog: AgentModelCatalog, setup: AgentSetup): stri
   if (configured !== null && effortsOf(catalog, setup).includes(configured)) return configured;
   const model = modelsOf(catalog, setup.agent).find((candidate) => candidate.id === setup.model);
   return model?.options.find((option) => option.id === EFFORT_OPTION_ID)?.defaultChoice ?? null;
+}
+
+export function formatBurnRateLabel(rate: ModelBurnRate | null | undefined): string | null {
+  if (!rate || !Number.isFinite(rate.usdPerHour) || rate.usdPerHour <= 0) return null;
+  const formatted = `~$${rate.usdPerHour.toFixed(2)}/hr`;
+  return rate.basis === 'rate-card' ? `${formatted} (est.)` : formatted;
 }
 
 function modelListRowsOf(

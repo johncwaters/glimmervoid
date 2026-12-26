@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { PlanLimitBucket, PlanLimitWindow } from '../../../shared/contracts/plan-limit-readings.ts';
-import { UsageBudget, UsageCoverageRow, UsageReportRanges, UsageScanSummary } from '../../../shared/contracts/usage-report.ts';
+import { ModelBurnRate, UsageBudget, UsageCoverageRow, UsageReportRanges, UsageScanSummary } from '../../../shared/contracts/usage-report.ts';
 
 type DistributiveOmit<Value, Key extends PropertyKey> = Value extends unknown ? Omit<Value, Key> : never;
 
@@ -84,6 +84,7 @@ const UsageScanReport = z.strictObject({
   ranges: UsageReportRanges,
   coverage: z.array(UsageCoverageRow),
   budget: UsageBudget.nullable(),
+  burnRates: z.record(z.string(), ModelBurnRate).optional(),
   missingModels: z.array(z.string()),
   scan: UsageScanSummary,
   resolutionError: z.string().nullable(),

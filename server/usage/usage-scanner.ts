@@ -5,6 +5,7 @@ import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { buildRangeRollups } from './core/usage-aggregate-core.ts';
 import { budgetStanding } from './core/usage-budget-core.ts';
 import type { BudgetConfig } from './core/usage-budget-core.ts';
+import { createBurnRateAccumulator } from './core/usage-burn-rate-core.ts';
 import { CODEX_PLAN_LIMIT_ID, codexSessionIdFromPath, mergeCodexRateLimitBuckets } from './core/usage-codex-core.ts';
 import type { CodexRateLimitSnapshot } from './core/usage-codex-core.ts';
 import { budgetSpendOf, dayWindows, lastEntryMsByVendor, missingModelsOf, rangeEntriesOf, sessionStatsOf, warehouseRecordsOf } from './core/usage-day-sums-core.ts';
@@ -88,6 +89,7 @@ interface Scan {
   fileSystem: TranscriptFileSystem;
   laneLog: LaneLog;
   priceOf: PriceOf;
+  candidateModels: readonly string[];
   keptDays: number;
   budget: BudgetConfig;
   warehouse: Warehouse;
@@ -176,6 +178,7 @@ function newScan({
     fileSystem,
     laneLog,
     priceOf: cachedPriceOf(priceByModel),
+    candidateModels: [...priceByModel.keys()].filter((name) => /^(claude|gpt|o[134]|gemini)[-.]/i.test(name)),
     keptDays,
     budget,
     warehouse: createWarehouse(warehousePath, warehouseRetainDays, laneLog),
@@ -355,6 +358,12 @@ function coverageOf({ summary }: Scan, summedDays: readonly SummedDay[]): UsageC
   }));
 }
 
+function buildBurnRates(scan: Scan, store: UsageStore) {
+  const accumulator = createBurnRateAccumulator();
+  store.streamBurnRateSamples((sample) => accumulator.add(sample));
+  return accumulator.finish(scan.priceOf, scan.candidateModels);
+}
+
 function buildReport(scan: Scan, store: UsageStore, laneByKey: ReadonlyMap<string, string> | null): UsageScanReport {
   const now = clock.nowMs();
   const { budget, summary: { dirs, lastScanAtMs, outcome, ioFailures, resolutionError } } = scan;
@@ -366,6 +375,7 @@ function buildReport(scan: Scan, store: UsageStore, laneByKey: ReadonlyMap<strin
     ranges: buildRangeRollups(rangeEntriesOf(summedDays.slice(-RANGE_DAYS), scan.cwdByConversation), { now, laneByKey, historyDaily: warehouseDailyRows([...scan.warehouse.records()]) }),
     coverage: coverageOf(scan, summedDays),
     budget: spend && { dailyUsd: budget.dailyUsd, monthlyUsd: budget.monthlyUsd, rows: budgetStanding({ budget, ...spend }) },
+    burnRates: buildBurnRates(scan, store),
     missingModels: missingModelsOf(summedDays),
     scan: { dirs, files: fileCountOf(scan), entries: store.entryCount(), lastScanAtMs, partial: outcome === 'byte-limited', outcome, ioFailures },
     resolutionError,

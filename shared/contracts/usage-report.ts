@@ -72,6 +72,13 @@ export const UsageScanSummary = z.object({
 });
 export type UsageScanSummary = z.infer<typeof UsageScanSummary>;
 
+export const ModelBurnRate = z.object({
+  usdPerHour: z.number().nonnegative(),
+  basis: z.enum(['history', 'rate-card']),
+  hours: z.number().nonnegative(),
+});
+export type ModelBurnRate = z.infer<typeof ModelBurnRate>;
+
 export const UsageReportRanges = z.object({
   today: UsageRangeRollup,
   week: UsageRangeRollup,

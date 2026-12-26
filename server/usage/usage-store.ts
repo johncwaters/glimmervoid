@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { StatementSync } from 'node:sqlite';
 import { z } from 'zod';
 
+import type { BurnRateSample } from './core/usage-burn-rate-core.ts';
 import type { DaySum, DayWindow } from './core/usage-day-sums-core.ts';
 import { sessionKeyOf } from './core/usage-day-sums-core.ts';
 import { costOfEntry, storedPlaceOf } from './core/usage-ingest-core.ts';
@@ -101,6 +102,12 @@ SELECT origins.vendor AS vendor, origins.session_id AS sessionId, SUM(COALESCE(c
 FROM entries JOIN origins ON origins.id = origin_id
 WHERE timestamp_ms >= ?
 GROUP BY origins.vendor, origins.session_id`;
+const STREAM_BURN_RATE_SAMPLES = `
+SELECT entries.origin_id AS originId, models.name AS model, entries.timestamp_ms AS timestampMs,
+  entries.input AS input, entries.output AS output, entries.cache_create AS cacheCreate,
+  entries.cache_read AS cacheRead, entries.cost_usd AS costUsd
+FROM entries JOIN models ON models.id = entries.model_id
+ORDER BY entries.timestamp_ms ASC`;
 
 const StoredEntry = z.object({
   id: z.number(),
@@ -137,6 +144,16 @@ const DaySums = z.array(z.object({
   lastEntryMs: z.number(),
 }));
 const SessionCosts = z.array(z.object({ vendor: z.string(), sessionId: z.string(), costUSD: z.number() }));
+const BurnRateSampleRow = z.object({
+  originId: z.number(),
+  model: z.string(),
+  timestampMs: z.number(),
+  input: z.number(),
+  output: z.number(),
+  cacheCreate: z.number(),
+  cacheRead: z.number(),
+  costUsd: z.number().nullable(),
+});
 const ModelRows = z.array(z.object({ id: z.number(), name: z.string(), price: z.string() }));
 const IdRow = z.object({ id: z.number() });
 const CountRow = z.object({ count: z.number() });
@@ -197,6 +214,7 @@ interface UsageStore {
   entryCount(): number;
   sumsOf(day: DayWindow): readonly DaySum[];
   costBySessionSince(startMs: number): Map<string, number>;
+  streamBurnRateSamples(visit: (sample: BurnRateSample) => void): void;
   codexRateLimits(): CodexRateLimits[];
   saveCodexRateLimits(readings: readonly CodexRateLimits[]): void;
   warehouseTokensByDay(): Map<string, number>;
@@ -429,6 +447,13 @@ function costBySessionSince({ database }: Connection, startMs: number): Map<stri
   return new Map(rows.map((row) => [sessionKeyOf(row), row.costUSD]));
 }
 
+function streamBurnRateSamples({ database }: Connection, visit: (sample: BurnRateSample) => void): void {
+  const statement = database.prepare(STREAM_BURN_RATE_SAMPLES);
+  for (const row of statement.iterate()) {
+    visit(BurnRateSampleRow.parse(row));
+  }
+}
+
 function savedListOf<Item>({ database }: Connection, key: string, itemSchema: z.ZodType<Item>): Item[] {
   return z.array(itemSchema).safeParse(parseJsonOrNull(metaValue(database, key))).data ?? [];
 }
@@ -450,6 +475,7 @@ function openUsageStore(settings: UsageStoreSettings): UsageStore {
     entryCount: () => CountRow.parse(connection.database.prepare('SELECT COUNT(*) AS count FROM entries').get()).count,
     sumsOf: (day) => sumsOf(connection, day),
     costBySessionSince: (startMs) => costBySessionSince(connection, startMs),
+    streamBurnRateSamples: (visit) => streamBurnRateSamples(connection, visit),
     codexRateLimits: () => savedListOf(connection, CODEX_RATE_LIMITS_KEY, CodexRateLimits),
     saveCodexRateLimits: (readings) => saveMetaValue(connection.database, CODEX_RATE_LIMITS_KEY, JSON.stringify(readings)),
     warehouseTokensByDay: () => new Map(savedListOf(connection, WAREHOUSE_TOKENS_KEY, TokensOfDay)),

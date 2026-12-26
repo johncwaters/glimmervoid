@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { UsageBudget, UsageCoverageRow, UsagePricing, UsageReportRanges, UsageScanSummary } from '../usage-report.ts';
+import { ModelBurnRate, UsageBudget, UsageCoverageRow, UsagePricing, UsageReportRanges, UsageScanSummary } from '../usage-report.ts';
 import { AgentAccountId } from '../agent-accounts.ts';
 import { PlanLimitBucket, PlanLimitWindow } from '../plan-limit-readings.ts';
 import { requestId, sessionId, loose, looseCollection, openObject, nullableString, timestamp, optionalTimestamp, optionalError, PlanLimitsVendor } from './control-fields.ts';
@@ -41,6 +41,7 @@ export const laneServerVariants = [
     ranges: UsageReportRanges.optional(),
     coverage: z.array(UsageCoverageRow).optional(),
     budget: UsageBudget.nullable().optional(),
+    burnRates: z.record(z.string(), ModelBurnRate).optional(),
     pricing: UsagePricing.optional(),
     scan: UsageScanSummary.optional(),
     warning: optionalError,
