@@ -12,6 +12,7 @@ import { createConfigStore } from '../server/config-store.ts';
 import type { ConfigStore } from '../server/config-store.ts';
 import type { RegistryConfig } from '../server/session/session-registry.ts';
 import { createSessionEventWiring } from '../server/session/session-event-wiring.ts';
+import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
 import { createMemoryAdmission, createSpawnGate } from '../server/spawn-gate.ts';
 import { Session } from '../session/sessions.ts';
 import { HookRouter } from '../detection/hook-source.ts';
@@ -403,6 +404,8 @@ test('createBackend defers boot auto-resume until the HTTP listener has a hook p
     return replyText ? JSON.parse(replyText).resumeNote : undefined;
   };
   process.env.GLIMMERVOID_CONFIG = cfgPath;
+  const inPlaceOfKeepersFolder = glimmervoidStatePath('terminal-keeper');
+  fs.writeFileSync(inPlaceOfKeepersFolder, 'no keeper, so the server spawns through node-pty');
   pty.spawn = (file: string, args: string[] | string) => {
     calls.push({ file, args: Array.isArray(args) ? args : [args] });
     for (const listener of spawnListeners) listener();
@@ -456,6 +459,7 @@ test('createBackend defers boot auto-resume until the HTTP listener has a hook p
     if (live.backend) await settleBackendShutdown(live.backend);
     if (server.listening) await closeServer(server);
     pty.spawn = originalSpawn;
+    fs.rmSync(inPlaceOfKeepersFolder);
     if (prevEnv == null) delete process.env.GLIMMERVOID_CONFIG;
     if (prevEnv != null) process.env.GLIMMERVOID_CONFIG = prevEnv;
     fs.rmSync(cfgDir, { recursive: true, force: true });
@@ -489,7 +493,7 @@ test('createBackend shutdown removes pending boot listeners before listen', asyn
   try {
     const listenersBeforeBackend = server.listenerCount('listening');
     live.backend = createBackend(server, { staticDir: null });
-    assert.equal(server.listenerCount('listening'), listenersBeforeBackend + 4);
+    assert.equal(server.listenerCount('listening'), listenersBeforeBackend + 5);
     await settleBackendShutdown(live.backend);
     live.backend = null;
     assert.equal(server.listenerCount('listening'), listenersBeforeBackend);

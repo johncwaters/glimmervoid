@@ -236,7 +236,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     githubUserToken: async () => (await githubUserCredentialOfLink())?.token ?? null,
     packMcpServersFor: (agentId, cwd) => laneAssembly.packStore.mcpServersForSession(agentId, cwd),
     sharedPackMcpServersFor: (agentId) => laneAssembly.packStore.sharedMcpServers(agentId),
-    getBroadcastControl: () => broadcastControl,
+    getBroadcastControl: () => broadcastControl, dashboardServer: httpServer,
     recordOutcome,
     logger: console,
     ownsHome: homeLock.mode !== 'shared',
@@ -245,7 +245,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       .map((session) => session.name),
     onConfigSaved: (freshConfig) => applyConfigReload(freshConfig),
   });
-  const { agentAccounts, agentIngressServer, getHookPort, ghShimDir, hookRouter, hostSigningKeys, makeSession, packSessionFiles, setTerminalColors, sshSigner } = sessionRuntime;
+  const { agentAccounts, agentIngressServer, getHookPort, ghShimDir, hookRouter, hostSigningKeys, makeSession, packSessionFiles, setTerminalColors, sshSigner, terminalKeeper } = sessionRuntime;
   const hostResourceProfile = resolveHostResourceProfile(os.totalmem());
   const heavyCommandGate = createHeavyCommandGate({
     maxSlots: hostResourceProfile.heavyCommandSlots,
@@ -857,7 +857,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   let shouldReleaseHomeLockOnShutdown = true;
   const remoteListenerPortFile = createRemoteListenerPortFile(port);
   const stopBackend = createBackendShutdown({
-    configStore, savedPlacementsSettled: agentApi.placedChildren.savedPlacementsSettled, savedSpawnedChildrenSettled: agentApi.spawnedChildren.settle,
+    terminalKeeper, configStore, savedPlacementsSettled: agentApi.placedChildren.savedPlacementsSettled, savedSpawnedChildrenSettled: agentApi.spawnedChildren.settle,
     bootWork,
     ownedPaths: laneAssembly.ownedPaths,
     cancelAutoResume: sessionRegistry.cancelAutoResume,

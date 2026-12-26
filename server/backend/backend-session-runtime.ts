@@ -1,4 +1,5 @@
 import http from 'node:http';
+import type { Server } from 'node:http';
 import { HookRouter } from '../../detection/hook-source.ts';
 import { sweepOrphans } from '../../detection/settings-injector.ts';
 import { hooksForProject } from '../../session/core/user-hooks-core.ts';
@@ -18,6 +19,7 @@ import { commandFor, getAdapter } from '../../session/adapters/index.ts';
 import { createAgentAccounts } from '../agent-login/agent-accounts.ts';
 import { DEFAULT_TERMINAL_COLORS } from '../../session/core/terminal-color-query.ts';
 import type { TerminalColors } from '../../session/core/terminal-color-query.ts';
+import { createTerminalKeeperConnection } from '../../session/terminal-keeper/keeper-connection.ts';
 import { createPackSessionFiles } from '../packs/pack-session-files.ts';
 import type { SecretsBroker } from '../secrets/secrets-broker.ts';
 import { createSessionSandbox } from '../sandbox/sandbox-wiring.ts';
@@ -37,6 +39,7 @@ interface BackendSessionRuntimeDependencies {
   liveSessionNamesUsing: (accountId: string) => string[];
   githubUserToken: () => Promise<string | null>;
   onConfigSaved: (config: GlimmervoidConfig) => void;
+  dashboardServer?: Server;
   packMcpServersFor?: (agentId: string, cwd: string) => Promise<PackMcpServer[]>;
   sharedPackMcpServersFor?: (agentId: string) => PackMcpServer[];
 }
@@ -104,7 +107,9 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
     const ownHiddenFolders: string[] = [];
     return { prepareSandbox: sessionSandbox.sandboxFor(sessionTempFolder, ownHiddenFolders) };
   };
+  const terminalKeeper = createTerminalKeeperConnection({ keepersFolder: glimmervoidStatePath('terminal-keeper'), dashboardServer: dependencies.dashboardServer ?? null });
   const makeSession = createSessionFactory({
+    connectToTerminalKeeper: terminalKeeper.connect,
     isolationForProject,
     getPackAgentLaunch: packSessionFiles.launch,
     getSecretsBroker: dependencies.getSecretsBroker,
@@ -124,9 +129,7 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
     sharedPackMcpServers: dependencies.sharedPackMcpServersFor ?? null,
   });
 
-  const recheckSandboxLogins = () => { sessionSandbox?.recheckLogins(); };
-
-  return { agentAccounts, agentIngressServer, recheckSandboxLogins, getHookPort, ghShimDir, hookRouter, hostSigningKeys, makeSession, packSessionFiles, setTerminalColors, sshSigner };
+  return { agentAccounts, agentIngressServer, recheckSandboxLogins: () => { sessionSandbox?.recheckLogins(); }, getHookPort, ghShimDir, hookRouter, hostSigningKeys, makeSession, packSessionFiles, setTerminalColors, sshSigner, terminalKeeper };
 }
 
 export { createBackendSessionRuntime };

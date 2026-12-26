@@ -3,10 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from '../server/child-process-safe.ts';
 
+import { hasHelperStoppedWithin } from '../server/detached-helper.ts';
 import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
 import type { Session } from '../session/sessions.ts';
 import { AgentReadReply } from '../shared/contracts/session.ts';
+import { TERMINAL_KEEPER_ADDRESS_FILE_NAME, TERMINAL_KEEPER_LOCK_FILE_NAME, TerminalKeeperAddress } from '../shared/contracts/terminal-keeper.ts';
 import { STATES } from '../shared/states.ts';
 import { closeSocket, dashboardClient, openRecordingSocket } from './helpers/dashboard-ws.ts';
 import { git } from './helpers/git-fixture.ts';
@@ -19,6 +22,10 @@ const readAll = async (backend: Backend, session: Session): Promise<string[]> =>
 
 const recordFolder = () => glimmervoidStatePath('spawned-children');
 const recordText = () => (fs.existsSync(recordFolder()) ? fs.readdirSync(recordFolder()).map((fileName) => fs.readFileSync(path.join(recordFolder(), fileName), 'utf8')).join('\n') : '');
+
+const keepersFolder = () => glimmervoidStatePath('terminal-keeper');
+const keeperPidOn = (port: number): number => TerminalKeeperAddress.parse(JSON.parse(fs.readFileSync(path.join(keepersFolder(), String(port), TERMINAL_KEEPER_ADDRESS_FILE_NAME), 'utf8'))).pid;
+const parentPidOf = (pid = 0): number => Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' }));
 
 async function whileUnwritable<Outcome>(act: () => Promise<Outcome>): Promise<Outcome> {
   const asidePath = `${recordFolder()}.aside`;
@@ -70,7 +77,10 @@ test('spawned sessions come back after a server restart with their parent, workt
   assert.equal((await post(before, lead, 'send', { words: ['worker agent', 'also write docs'] })).ok, true);
   await waitFor(() => recordText().includes('"isSettled": true'), 'the end of the ender is recorded', AGENT_DEADLINE_MS);
   const idlerConversationId = idler.resumeSessionId;
+  const keeperPid = keeperPidOn(port());
+  assert.equal(parentPidOf(worker._liveAgentHandle()?.pid), keeperPid, 'the keeper holds the terminal of a session');
   await stop();
+  assert.ok(await hasHelperStoppedWithin(path.join(keepersFolder(), String(port()), TERMINAL_KEEPER_LOCK_FILE_NAME), AGENT_DEADLINE_MS), 'a stop leaves no keeper behind');
 
   const after = await boot();
   const returnedWorker = sessionOf(after, workerId);
@@ -104,6 +114,8 @@ test('spawned sessions come back after a server restart with their parent, workt
   workerRecord.child.project.questionManagerOn = true;
   fs.writeFileSync(workerRecordPath, JSON.stringify(workerRecord));
   editConfig((config) => { config.autoResume = false; });
+  fs.rmSync(keepersFolder(), { recursive: true });
+  fs.writeFileSync(keepersFolder(), 'no keeper can start here');
   const paused = await boot();
   assert.equal(sessionOf(paused, workerId).state, STATES.DORMANT);
   assert.ok(!(await readAll(paused, sessionOf(paused, 'lead'))).some((text) => ['halfway there', 'final report'].includes(text)), 'read messages do not come back');

@@ -21,10 +21,18 @@ type PendingSpawn = { resolve: (terminal: KeeperTerminal) => void; reject: (erro
 type SendToKeeper = (message: string | Buffer) => void;
 
 interface TerminalKeeperClient {
+  readonly pid: number;
   spawn(launch: TerminalLaunch): Promise<KeeperTerminal>;
   kept(): readonly KeptTerminal[];
   takeOver(terminalId: string): KeeperTerminal;
   leave(): Promise<void>;
+  endAll(): Promise<void>;
+  onClose(listener: () => void): void;
+}
+
+interface KeeperPlace {
+  stateDir: string;
+  wrapLaunch?: (launchCommand: readonly string[]) => Promise<readonly string[]>;
 }
 
 const KEEPER_LOG_FILE_NAME = 'keeper.log';
@@ -90,7 +98,7 @@ function createPendingSpawns() {
   };
 }
 
-function createClient(socket: WebSocket, keptTerminals: readonly KeptTerminal[]): TerminalKeeperClient {
+function createClient(socket: WebSocket, pid: number, keptTerminals: readonly KeptTerminal[]): TerminalKeeperClient {
   const send: SendToKeeper = (message) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(message);
   };
@@ -120,6 +128,7 @@ function createClient(socket: WebSocket, keptTerminals: readonly KeptTerminal[])
   });
 
   return {
+    pid,
     async spawn(launch) {
       requireOpen();
       const terminalId = randomUUID();
@@ -144,6 +153,13 @@ function createClient(socket: WebSocket, keptTerminals: readonly KeptTerminal[])
       socket.close();
       await closed;
     },
+    async endAll() {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      const closed = once(socket, 'close');
+      request({ type: 'end-all' });
+      await closed;
+    },
+    onClose: (listener) => { socket.once('close', listener); },
   };
 }
 
@@ -155,6 +171,12 @@ async function readAddress(stateDir: string): Promise<TerminalKeeperAddress> {
   return TerminalKeeperAddress.parse(await readAddressFile(stateDir));
 }
 
+async function isTerminalKeeperRunning(stateDir: string): Promise<boolean> {
+  const lockPath = path.join(stateDir, TERMINAL_KEEPER_LOCK_FILE_NAME);
+  const hasLockFile = await fsp.access(lockPath).then(() => true, () => false);
+  return hasLockFile && await isHelperRunning(lockPath);
+}
+
 async function endKeeperOfAnotherProtocol(stateDir: string, lockPath: string): Promise<void> {
   if (!await isHelperRunning(lockPath)) return;
   const { protocolVersion, pid } = TerminalKeeperOfAnyProtocol.parse(await readAddressFile(stateDir));
@@ -163,7 +185,7 @@ async function endKeeperOfAnotherProtocol(stateDir: string, lockPath: string): P
   if (!await hasHelperStoppedWithin(lockPath, KEEPER_STOP_TIMEOUT_MS)) throw new Error(`the keeper with protocol ${protocolVersion} did not stop`);
 }
 
-async function ensureTerminalKeeper(stateDir: string): Promise<TerminalKeeperAddress> {
+async function ensureTerminalKeeper({ stateDir, wrapLaunch = async (launchCommand) => launchCommand }: KeeperPlace): Promise<TerminalKeeperAddress> {
   const lockPath = path.join(stateDir, TERMINAL_KEEPER_LOCK_FILE_NAME);
   await fsp.mkdir(stateDir, { recursive: true, mode: 0o700 });
   await endKeeperOfAnotherProtocol(stateDir, lockPath);
@@ -172,14 +194,14 @@ async function ensureTerminalKeeper(stateDir: string): Promise<TerminalKeeperAdd
   await spawnDetachedHelper({
     stateDir,
     logFileName: KEEPER_LOG_FILE_NAME,
-    launchCommand: [...selfLaunch('cli'), 'terminal-keeper', '--state', stateDir],
-    environment: inheritedEnvironment(),
+    launchCommand: await wrapLaunch([...selfLaunch('cli'), 'terminal-keeper', '--state', stateDir]),
+    environment: inheritedEnvironment(['XDG_RUNTIME_DIR']),
     announcesReadyWithinMs: KEEPER_READY_TIMEOUT_MS,
   });
   return readAddress(stateDir);
 }
 
-async function openClient({ port, key }: TerminalKeeperAddress): Promise<TerminalKeeperClient> {
+async function openClient({ pid, port, key }: TerminalKeeperAddress): Promise<TerminalKeeperClient> {
   const socket = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { authorization: terminalKeeperAuthorization(key) } });
   const deadline = AbortSignal.timeout(KEEPER_READY_TIMEOUT_MS);
   try {
@@ -187,33 +209,33 @@ async function openClient({ port, key }: TerminalKeeperAddress): Promise<Termina
     if (answer === null) throw new Error('the terminal keeper refused the connection');
     const report = TerminalKeeperReport.parse(JSON.parse(String(answer[0])));
     if (report.type !== 'terminals') throw new Error(`the terminal keeper greeted with ${report.type}`);
-    return createClient(socket, report.terminals);
+    return createClient(socket, pid, report.terminals);
   } catch (error) {
     socket.terminate();
     throw error;
   }
 }
 
-async function openClientOfLastingKeeper(stateDir: string): Promise<TerminalKeeperClient> {
+async function openClientOfLastingKeeper(place: KeeperPlace): Promise<TerminalKeeperClient> {
   for (let attempt = 1; attempt < CONNECT_ATTEMPTS; attempt += 1) {
     try {
-      return await openClient(await ensureTerminalKeeper(stateDir));
+      return await openClient(await ensureTerminalKeeper(place));
     } catch (error) {
       console.warn(`[terminal-keeper] waiting for a keeper that may be stopping: ${errorMessage(error)}`);
-      await hasHelperStoppedWithin(path.join(stateDir, TERMINAL_KEEPER_LOCK_FILE_NAME), KEEPER_STOP_TIMEOUT_MS);
+      await hasHelperStoppedWithin(path.join(place.stateDir, TERMINAL_KEEPER_LOCK_FILE_NAME), KEEPER_STOP_TIMEOUT_MS);
     }
   }
-  return openClient(await ensureTerminalKeeper(stateDir));
+  return openClient(await ensureTerminalKeeper(place));
 }
 
-async function connectTerminalKeeper({ stateDir }: { stateDir: string }): Promise<TerminalKeeperClient | null> {
+async function connectTerminalKeeper(place: KeeperPlace): Promise<TerminalKeeperClient | null> {
   try {
-    return await openClientOfLastingKeeper(stateDir);
+    return await openClientOfLastingKeeper(place);
   } catch (error) {
     console.warn(`[terminal-keeper] unavailable, so agents end with this server: ${errorMessage(error)}`);
     return null;
   }
 }
 
-export { connectTerminalKeeper };
+export { connectTerminalKeeper, isTerminalKeeperRunning };
 export type { TerminalKeeperClient };

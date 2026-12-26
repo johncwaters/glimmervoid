@@ -1,5 +1,4 @@
 import '../helpers/isolate-home.ts';
-import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
@@ -14,6 +13,7 @@ import { FRAME_OPEN_ROUTE, FRAME_ROUTE, WHITEBOARD_ASSET_ROUTE } from '../../sha
 import { COOKIE_NAME } from '../../server/core/cookie.ts';
 import { PAIR_PATH_PREFIX } from '../../server/core/request-trust.ts';
 import { readTracked } from '../helpers/tracked-files.ts';
+import { digestOf } from '../helpers/wire-shape-digest.ts';
 
 const SHAPES_FILE = 'tests/gates/machine-link-shapes.json';
 const NOT_CROSSING = 'none';
@@ -35,15 +35,6 @@ interface RecordedShapes {
   protocol: number;
   digestByShape: DigestByShape;
   readCorrectlyByOlder: readonly CompatibleChange[];
-}
-
-function withoutWording(key: string, value: unknown): unknown {
-  return key === 'description' && typeof value === 'string' ? undefined : value;
-}
-
-function digestOf(schema: z.ZodType): string {
-  const wireShape = JSON.stringify(z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }), withoutWording);
-  return createHash('sha256').update(wireShape).digest('hex').slice(0, 16);
 }
 
 function messageDigests(prefix: string, contract: typeof ClientMessage | typeof ServerMessage, crosses: (type: string) => boolean): [string, string][] {

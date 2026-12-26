@@ -8,7 +8,7 @@ import { createBackend } from '../../server/backend/backend.ts';
 import { closeServer, listenOnLoopback, reserveFreePort } from './http-server.ts';
 import { settleBackendShutdown } from './lanes.ts';
 import type { Backend } from './lanes.ts';
-import { createMachine, environmentRestorer, REPO_ROOT, startDesktopProcess, stopDesktopProcess } from './machine-pair.ts';
+import { createMachine, endTerminalKeeper, environmentRestorer, REPO_ROOT, startDesktopProcess, stopDesktopProcess } from './machine-pair.ts';
 import type { LinkedPair, Machine } from './machine-pair.ts';
 import { waitForFsWatchToArm } from './wait-for.ts';
 
@@ -74,6 +74,7 @@ async function bootSecondHome({ home, remoteSockets }: LinkedPair, configFilenam
 async function stopLinkedPair(pair: LinkedPair): Promise<void> {
   const { home, desktop, desktopProcess, restoreEnvironment } = pair;
   await stopDesktopProcess(desktopProcess);
+  await endTerminalKeeper(desktop);
   await stopHomeBackend(pair);
   restoreEnvironment();
   for (const { folder } of [home, desktop]) fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });

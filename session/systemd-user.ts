@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -9,6 +10,8 @@ import {
   SESSION_SCOPE_SLICE,
   cappedResourcesOf,
   cgroupPathOf,
+  keeperScopeCommand,
+  keeperScopeUnitOf,
   sessionScopeProbeArgs,
   userServiceUnitOf,
   withoutSessionBus,
@@ -23,7 +26,7 @@ const SCOPE_STOP_TIMEOUT_MS = 3000;
 const CGROUP_ROOT = "/sys/fs/cgroup";
 
 interface SessionScopeHost {
-  serverUnit: string | null;
+  ownerUnit: string | null;
 }
 
 interface SessionScopeVerdict {
@@ -61,8 +64,12 @@ async function readCapValue(cgroupPath: string, capFile: string): Promise<string
   }
 }
 
+async function readCgroupPath(processId: number | "self"): Promise<string | null> {
+  return cgroupPathOf(await fs.readFile(`/proc/${processId}/cgroup`, "utf8").catch(() => ""));
+}
+
 async function decideSessionScopes(): Promise<SessionScopeVerdict> {
-  const cgroupPath = cgroupPathOf(await fs.readFile("/proc/self/cgroup", "utf8").catch(() => ""));
+  const cgroupPath = await readCgroupPath("self");
   const serverUnit = cgroupPath === null ? null : userServiceUnitOf(cgroupPath);
   if (cgroupPath !== null && serverUnit !== null) {
     const capValues = await Promise.all(RESOURCE_CAP_FILES.map((capFile) => readCapValue(cgroupPath, capFile)));
@@ -78,7 +85,7 @@ async function decideSessionScopes(): Promise<SessionScopeVerdict> {
     timeoutMs: SCOPE_PROBE_TIMEOUT_MS,
     maxBufferBytes: PROBE_MAX_BUFFER_BYTES,
   });
-  if (probe.ok) return { host: { serverUnit }, retryAtMs: Number.POSITIVE_INFINITY };
+  if (probe.ok) return { host: { ownerUnit: serverUnit }, retryAtMs: Number.POSITIVE_INFINITY };
   logScopesOff(`${SESSION_SCOPE_COMMAND} --user --scope failed: ${probe.stderr.trim() || probe.failureCode || `exit ${probe.exitCode}`}`);
   return { host: null, retryAtMs: clock.nowMs() + SCOPE_PROBE_RETRY_MS };
 }
@@ -91,6 +98,17 @@ async function resolveSessionScopeHost(): Promise<SessionScopeHost | null> {
   return (await sessionScopeVerdict).host;
 }
 
+async function resolveKeptSessionScopeHost(keeperPid: number): Promise<SessionScopeHost | null> {
+  if (await resolveSessionScopeHost() === null) return null;
+  const keeperCgroupPath = await readCgroupPath(keeperPid);
+  return { ownerUnit: keeperCgroupPath === null ? null : keeperScopeUnitOf(keeperCgroupPath) };
+}
+
+async function keeperScopeLaunch(launchCommand: readonly string[]): Promise<readonly string[]> {
+  if (await resolveSessionScopeHost() === null) return launchCommand;
+  return keeperScopeCommand(randomBytes(4).toString("hex"), launchCommand);
+}
+
 async function stopSessionScope(unitName: string): Promise<void> {
   await runCommandSafely("systemctl", ["--user", "stop", unitName], {
     cwd: os.homedir(),
@@ -100,4 +118,5 @@ async function stopSessionScope(unitName: string): Promise<void> {
   });
 }
 
-export { probeGraphicalSession, resolveSessionScopeHost, stopSessionScope };
+export { keeperScopeLaunch, probeGraphicalSession, resolveKeptSessionScopeHost, resolveSessionScopeHost, stopSessionScope };
+export type { SessionScopeHost };

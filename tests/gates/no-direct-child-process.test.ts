@@ -35,7 +35,7 @@ function shellTrueViolationsIn(repoPath: string, source: string): string[] {
   const violations: string[] = [];
   for (const match of stripped.matchAll(SHELL_TRUE_PATTERN)) {
     const line = lineNumberAt(stripped, match.index ?? 0);
-    violations.push(`${repoPath}:${line}: forbidden shell: true (spawn directly via server/child-process-safe.ts or session/drivers/pty-driver.ts with argv array)`);
+    violations.push(`${repoPath}:${line}: forbidden shell: true (spawn directly via server/child-process-safe.ts or session/drivers/terminal-host.ts with argv array)`);
   }
   return violations;
 }
@@ -110,7 +110,7 @@ test("only child-process-safe.ts imports child_process directly (all spawns go t
 });
 
 const PTY_IMPORTERS = new Set([
-  path.join(ROOT, "session", "drivers", "pty-driver.ts"),
+  path.join(ROOT, "session", "drivers", "terminal-host.ts"),
   path.join(ROOT, "server", "agent-login", "agent-connect.ts"),
   path.join(ROOT, "server", "node-pty-preflight.ts"),
   path.join(ROOT, "session", "terminal-keeper", "held-terminals.ts"),
@@ -127,7 +127,7 @@ test("only the pty.spawn sites that call assertLaunchable import node-pty", () =
   assert.deepEqual(
     offenders,
     [],
-    `These modules import node-pty outside the guarded pty.spawn sites; spawn through session/drivers/pty-driver.ts or call assertLaunchable before pty.spawn:\n  ${offenders.join("\n  ")}`,
+    `These modules import node-pty outside the guarded pty.spawn sites; spawn through session/drivers/terminal-host.ts or call assertLaunchable before pty.spawn:\n  ${offenders.join("\n  ")}`,
   );
 });
 

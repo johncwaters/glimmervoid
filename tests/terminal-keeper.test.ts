@@ -5,23 +5,30 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { on, once } from 'node:events';
 import fsp from 'node:fs/promises';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
+import { z } from 'zod';
 import { hasHelperStoppedWithin } from '../server/detached-helper.ts';
 import { connectTerminalKeeper } from '../session/terminal-keeper/keeper-client.ts';
+import { createTerminalKeeperConnection } from '../session/terminal-keeper/keeper-connection.ts';
 import { REPLACED_CLOSE_CODE } from '../session/terminal-keeper/keeper.ts';
 import type { KeeperTerminal } from '../session/terminal-keeper/keeper-terminal.ts';
-import { TERMINAL_KEEPER_ADDRESS_FILE_NAME, TERMINAL_KEEPER_LOCK_FILE_NAME, TERMINAL_KEEPER_PROTOCOL_VERSION, TerminalKeeperAddress, terminalKeeperAuthorization } from '../shared/contracts/terminal-keeper.ts';
+import { encodeTerminalBytes, TERMINAL_KEEPER_ADDRESS_FILE_NAME, TERMINAL_KEEPER_LOCK_FILE_NAME, TERMINAL_KEEPER_PROTOCOL_VERSION, TerminalKeeperAddress, terminalKeeperAuthorization, TerminalKeeperReport, TerminalKeeperRequest } from '../shared/contracts/terminal-keeper.ts';
+import { closeServer, listenOnLoopback, reserveFreePort } from './helpers/http-server.ts';
 import { linesOnTerminal, PROGRAM_EXIT_CODE, startProgram } from './helpers/keeper-programs.ts';
 import type { PrintingProgram } from './helpers/keeper-programs.ts';
 import { waitFor } from './helpers/wait-for.ts';
+import { digestOf } from './helpers/wire-shape-digest.ts';
 
 const KEEPER_STOP_DEADLINE_MS = 10_000;
 const EXIT_DEADLINE_MS = 10_000;
 const SERVER_STAND_IN_PATH = path.join(import.meta.dirname, 'helpers', 'keeper-programs.ts');
 const LONGER_THAN_KEPT: PrintingProgram = { name: 'longer than kept', lineCount: 300_000, exitsBy: 'input' };
+const ENDS_AT_ONCE: PrintingProgram = { name: 'ends at once', lineCount: 1, exitsBy: 'itself' };
+const SHIPPED_PROTOCOL = { version: 1, digest: '6d490c18740e7695' };
 const ENDS_WHILE_PAUSED: PrintingProgram = { name: 'ends while paused', lineCount: 95_743, exitsBy: 'itself' };
 
 async function connectOrFail(stateDir: string) {
@@ -42,8 +49,9 @@ function hasKeeperStopped(stateDir: string): Promise<boolean> {
   return hasHelperStoppedWithin(path.join(stateDir, TERMINAL_KEEPER_LOCK_FILE_NAME), KEEPER_STOP_DEADLINE_MS);
 }
 
-async function createStateDir(context: TestContext): Promise<string> {
-  const stateDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'glimmervoid-terminal-keeper-'));
+async function createStateDir(context: TestContext, folderName = ''): Promise<string> {
+  const stateDir = path.join(await fsp.mkdtemp(path.join(os.tmpdir(), 'glimmervoid-terminal-keeper-')), folderName);
+  await fsp.mkdir(stateDir, { recursive: true });
   context.after(async () => {
     const address = await keeperAddress(stateDir).catch(() => null);
     if (address !== null) process.kill(address.pid, 'SIGTERM');
@@ -139,6 +147,9 @@ test('a keeper refuses a wrong key, and one that dies, stops or speaks another p
   await assert.rejects(startProgram(keeper, programs.port, LONGER_THAN_KEPT), /the terminal keeper is gone/);
   assert.ok(await hasKeeperStopped(stateDir));
 
+  const messageBytes = (['output', 'input', 'read-up-to'] as const).map((kind) => encodeTerminalBytes({ kind, terminalNumber: 0x01020304, offset: 0x0a0b0c0d0e, bytes: Buffer.from('bytes') }).toString('hex'));
+  const digest = digestOf(z.tuple([TerminalKeeperAddress, TerminalKeeperRequest, TerminalKeeperReport, z.literal(messageBytes)]));
+  assert.deepEqual({ version: TERMINAL_KEEPER_PROTOCOL_VERSION, digest }, SHIPPED_PROTOCOL, 'a changed keeper message raises TERMINAL_KEEPER_PROTOCOL_VERSION, or a keeper from an older release is never replaced');
   await (await connectOrFail(stateDir)).leave();
   const keeperAfterAStop = await connectOrFail(stateDir);
   await startProgram(keeperAfterAStop, programs.port, LONGER_THAN_KEPT);
@@ -157,4 +168,47 @@ test('a keeper refuses a wrong key, and one that dies, stops or speaks another p
   const replacement = once(replacedServer, 'close') as Promise<[number]>;
   await connectOrFail(stateDir);
   assert.equal((await replacement)[0], REPLACED_CLOSE_CODE);
+});
+
+test('a server that starts after a killed one ends the programs that one left, even when it starts no session itself', async (context) => {
+  const port = await reserveFreePort();
+  const stateDir = await createStateDir(context, String(port));
+  const programs = await listenForPrograms(context);
+  const killedServer = spawn(process.execPath, [SERVER_STAND_IN_PATH, stateDir, programs.port, JSON.stringify([LONGER_THAN_KEPT])], { stdio: ['ignore', 'ignore', 'inherit'] });
+  const [, program] = await programs.nextProgram();
+  const programEnd = once(program, 'close', { signal: AbortSignal.timeout(EXIT_DEADLINE_MS) });
+  killedServer.kill('SIGKILL');
+  await once(killedServer, 'exit');
+
+  const dashboardServer = http.createServer();
+  const connection = createTerminalKeeperConnection({ keepersFolder: path.dirname(stateDir), dashboardServer });
+  await listenOnLoopback(dashboardServer, port);
+  context.after(() => closeServer(dashboardServer));
+  await programEnd;
+  await connection.stop();
+  assert.ok(await hasKeeperStopped(stateDir), 'a stop leaves no keeper behind');
+});
+
+test('a program that ends before the server reads its output is heard to end after that output', async (context) => {
+  const stateDir = await createStateDir(context);
+  const programs = await listenForPrograms(context);
+  const keeper = await connectOrFail(stateDir);
+  const heard: string[] = [];
+  const quick = await startProgram(keeper, programs.port, ENDS_AT_ONCE);
+  quick.onExit(({ exitCode }) => heard.push(`exit ${exitCode}`));
+  const [, quickProgram] = await programs.nextProgram();
+  const quickEnd = once(quickProgram, 'close');
+  quickProgram.write('print');
+  await quickEnd;
+  const later = await startProgram(keeper, programs.port, ENDS_AT_ONCE);
+  const [, laterProgram] = await programs.nextProgram();
+  laterProgram.write('print');
+  await outputUntilExit(later);
+
+  assert.equal(heard.length, 0);
+  quick.onData((text) => heard.push(text));
+  assert.deepEqual(heard, [linesOnTerminal(ENDS_AT_ONCE)]);
+  await Promise.resolve();
+  assert.deepEqual(heard, [linesOnTerminal(ENDS_AT_ONCE), `exit ${PROGRAM_EXIT_CODE}`]);
+  await keeper.leave();
 });

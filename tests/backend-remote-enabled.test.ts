@@ -21,7 +21,7 @@ import { boundPort, closeServer, listenOnLoopback, reserveFreePort } from './hel
 import type { Backend } from './helpers/lanes.ts';
 import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
 import { LINK_DEADLINE_MS, pairPhone } from './helpers/machine-frames.ts';
-import { createMachine, editConfig, environmentRestorer, mintPairingLink, pairingsOf, remoteUrl, runMachine, startDesktopProcess, stopDesktopProcess, storedCredentials } from './helpers/machine-pair.ts';
+import { createMachine, editConfig, endTerminalKeeper, environmentRestorer, mintPairingLink, pairingsOf, remoteUrl, runMachine, startDesktopProcess, stopDesktopProcess, storedCredentials } from './helpers/machine-pair.ts';
 import type { Machine } from './helpers/machine-pair.ts';
 import { waitFor } from './helpers/wait-for.ts';
 import { glimmervoidHomeDir } from '../server/config-store.ts';
@@ -571,7 +571,10 @@ test('revoking the pairing of a home on its linked machine closes the sockets th
   const node = await createMachine(fs.mkdtempSync(path.join(tmpDir, 'node-')), 'node', ['shell']);
   editConfig(node, (config) => { Object.assign(config.projects[0], { agent: 'shell' }); });
   const nodeProcess = await startDesktopProcess(node);
-  testContext.after(() => stopDesktopProcess(nodeProcess));
+  testContext.after(async () => {
+    await stopDesktopProcess(nodeProcess);
+    await endTerminalKeeper(node);
+  });
   const added = await runMachine(testContext, home, 'add', 'node', remoteUrl(node), mintPairingLink(node));
   assert.equal(added.exitCode, 0, added.output);
   testContext.after(() => runMachine(testContext, home, 'remove', 'node'));

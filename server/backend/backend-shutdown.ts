@@ -42,6 +42,7 @@ interface BackendShutdownDependencies {
   traceWiring?: Stoppable | null;
   uploadsWiring?: Stoppable | null;
   sessionDisplays?: Stoppable | null;
+  terminalKeeper?: Stoppable | null;
   previewUpgrades?: Stoppable | null;
   machines?: Stoppable | null;
   whiteboards?: { stopFollowingLinkedFolders: () => void; close: () => Promise<void> } | null;
@@ -91,6 +92,13 @@ function destroySessions(sessionMaps: Map<string, ShutdownSession>[], pendingRea
 
 function addOptionalStopper(stoppers: ReturnType<typeof createStopperCollector>, name: string, target: Stoppable | null | undefined): void {
   if (target) stoppers.add(name, () => target.stop());
+}
+
+function addStopperAfterReaps(stoppers: ReturnType<typeof createStopperCollector>, name: string, pendingReaps: readonly Promise<unknown>[], stop: () => unknown): void {
+  stoppers.add(name, async () => {
+    await Promise.allSettled([...pendingReaps]);
+    return stop();
+  });
 }
 
 function addSavedStateStoppers(stoppers: ReturnType<typeof createStopperCollector>, { savedPlacementsSettled, savedSpawnedChildrenSettled, configStore }: BackendShutdownDependencies): void {
@@ -143,10 +151,7 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     dependencies.traceChangeBroadcast?.stop();
     if (dependencies.traceWiring) {
       const traceWiring = dependencies.traceWiring;
-      stoppers.add('trace', async () => {
-        await Promise.allSettled([...pendingReaps]);
-        return traceWiring.stop();
-      });
+      addStopperAfterReaps(stoppers, 'trace', pendingReaps, () => traceWiring.stop());
     }
     addOptionalStopper(stoppers, 'uploads', dependencies.uploadsWiring);
     addOptionalStopper(stoppers, 'displays', dependencies.sessionDisplays);
@@ -154,12 +159,10 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     if (dependencies.whiteboards) {
       const whiteboards = dependencies.whiteboards;
       whiteboards.stopFollowingLinkedFolders();
-      stoppers.add('whiteboards', async () => {
-        await Promise.allSettled([...pendingReaps]);
-        return whiteboards.close();
-      });
+      addStopperAfterReaps(stoppers, 'whiteboards', pendingReaps, () => whiteboards.close());
     }
 
+    addStopperAfterReaps(stoppers, 'terminal-keeper', pendingReaps, () => dependencies.terminalKeeper?.stop());
     stoppers.add('phone-alerts', () => dependencies.phoneAlerts.idle());
     destroySessions([dependencies.taskTitleSessions ?? new Map()], pendingReaps);
     addOptionalStopper(stoppers, 'outcomes', dependencies.outcomes);

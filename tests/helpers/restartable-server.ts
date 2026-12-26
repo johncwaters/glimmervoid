@@ -75,7 +75,7 @@ async function restartableServer<Agents>(testContext: TestContext, installAgents
     const backend = createBackend(server, { staticDir: null });
     server.on('request', backend.app);
     live = { backend, server };
-    livePort = await listenOnLoopback(server);
+    livePort = await listenOnLoopback(server, livePort);
     return backend;
   };
   testContext.after(async () => {

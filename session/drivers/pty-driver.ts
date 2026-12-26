@@ -1,10 +1,5 @@
-import { randomBytes } from "node:crypto";
 import fs from "node:fs";
-import pty from "node-pty";
 import { mcpLaunchFor } from "../../mcp/core/agent-config.ts";
-import { assertLaunchable } from "../../server/child-process-safe.ts";
-import { requireExecutableSpawnHelper } from "../../server/node-pty-preflight.ts";
-import { requireRelayExecutable } from "../../server/runtime-paths.ts";
 import { cleanHomeArgs } from "../../shared/agent-models-core.ts";
 import { clock } from "../../shared/clock.ts";
 import { STATES } from "../../shared/states.ts";
@@ -13,9 +8,8 @@ import { unrefTimer } from "../../shared/timer-deps.ts";
 import { describeEarlyExit, EXIT_OUTPUT_READ_CHARS } from "../core/early-exit-core.ts";
 import { NO_INPUT_READY_SCAN, scanInputReady } from "../core/input-ready-core.ts";
 import type { InputReadyCondition } from "../core/input-ready-core.ts";
-import { isBenignPtySocketError, withPtySpawnFailureCode } from "../core/pty-error-core.ts";
+import { isBenignPtySocketError } from "../core/pty-error-core.ts";
 import { claudePluginArgs } from "../core/pack-session-core.ts";
-import { scopedLaunch, sessionScopeUnitName } from "../core/session-scope-core.ts";
 import { DETACHED_DESKTOP_BUS_ADDRESS } from "../core/spawn-env.ts";
 import type { SpawnEnv } from "../core/spawn-env.ts";
 import { scanTerminalColorQueries } from "../core/terminal-color-query.ts";
@@ -24,25 +18,10 @@ import { LONE_ESCAPE } from "../core/waiting-input-core.ts";
 import type { AgentAdapter } from "../adapters/index.ts";
 import { createSessionOutput } from "../session-output.ts";
 import type { SessionOutputOptions } from "../session-output.ts";
-import { resolveSessionScopeHost } from "../systemd-user.ts";
 import { signalWindowChangeBelow } from "../window-change-signal.ts";
 import type { AgentStart, AgentStartPort, DriverEvent, DriverLaunch, DriverListener, InputReadySessionDriver } from "./driver.ts";
-
-interface SessionPty {
-  readonly pid: number;
-  onData(listener: (data: string) => void): unknown;
-  onExit(listener: (event: { exitCode: number; signal?: number }) => void): unknown;
-  write(data: string): void;
-  resize(columns: number, rows: number): void;
-  _agent?: { inSocket?: { on: (event: string, listener: (error: Error) => void) => unknown } };
-  on?: (event: string, listener: (error: Error) => void) => unknown;
-}
-
-type PtySpawn = (
-  file: string,
-  args: string[],
-  options: pty.IPtyForkOptions | pty.IWindowsPtyForkOptions,
-) => SessionPty;
+import { resolveTerminalHost, spawnHere, spawnWithNodePty } from "./terminal-host.ts";
+import type { ConnectToTerminalKeeper, PtySpawn, SessionPty } from "./terminal-host.ts";
 
 type PtyLifecycle = "idle" | "live" | "exited";
 
@@ -90,7 +69,7 @@ interface PtyDriver extends InputReadySessionDriver {
   resetForStart(): void;
   spawnFunction(): PtySpawn;
   useSpawnFunction(spawn: PtySpawn): void;
-  spawnsWithNodePty(): boolean;
+  useTerminalKeeper(connect: ConnectToTerminalKeeper | null): void;
 }
 
 function createPtyDriver(options: PtyDriverOptions): PtyDriver {
@@ -103,24 +82,11 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
   let inputReadyScan = NO_INPUT_READY_SCAN;
   let inputReadyFallbackTimer: NodeJS.Timeout | null = null;
 
-  const spawnWithNodePty: PtySpawn = (file, args, spawnOptions) => {
-    requireExecutableSpawnHelper();
-    requireRelayExecutable();
-    assertLaunchable(file);
-    try {
-      return pty.spawn(file, args, spawnOptions);
-    } catch (error) {
-      throw withPtySpawnFailureCode(error);
-    }
-  };
   let spawnFunction: PtySpawn = options.spawn || spawnWithNodePty;
+  let connectToTerminalKeeper: ConnectToTerminalKeeper | null = null;
 
   function isLive(): boolean {
     return ptyProcess !== null && lifecycle === "live";
-  }
-
-  function spawnsWithNodePty(): boolean {
-    return spawnFunction === spawnWithNodePty;
   }
 
   const output = createSessionOutput({
@@ -159,16 +125,12 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
   }
 
   function start(launch: DriverLaunch): void {
-    const size = output.ptySize();
-    const spawned = spawnFunction(launch.file, launch.args, {
-      name: "xterm-256color",
-      cols: size.cols,
-      rows: size.rows,
-      cwd: launch.cwd,
-      env: launch.env,
-    });
+    superviseProcess(spawnHere(spawnFunction, { ...launch, size: output.ptySize() }), launch.scopeUnit);
+  }
+
+  function superviseProcess(spawned: SessionPty, spawnedScopeUnit: string | null): void {
     ptyProcess = spawned;
-    scopeUnit = launch.scopeUnit;
+    scopeUnit = spawnedScopeUnit;
     lifecycle = "live";
     guardInputSocket();
     guardUnixSocket();
@@ -244,7 +206,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
       hooks.cleanup();
       return;
     }
-    const scopeHost = spawnsWithNodePty() ? await resolveSessionScopeHost() : null;
+    const terminalHost = await resolveTerminalHost(spawnFunction, launcher.isSandboxed ? null : connectToTerminalKeeper);
     if (isStartSuperseded()) {
       hooks.cleanup();
       return;
@@ -253,16 +215,15 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     const sandboxedCommand = await launcher.sandboxedCommand(agentCommand, env, Object.keys(spawnExtraEnv ?? {}), isStartSuperseded);
     if (sandboxedCommand === null) return;
     const { file, args } = sandboxedCommand;
-    const spawnScopeUnit = scopeHost === null ? null : sessionScopeUnitName(options.sessionId, randomBytes(4).toString("hex"));
-    const sandboxedEnv = sandboxedCommand.env;
-    const launch = spawnScopeUnit === null ? { file, args, env: sandboxedEnv } : scopedLaunch({ unitName: spawnScopeUnit, serverUnit: scopeHost?.serverUnit ?? null, file, args, env: sandboxedEnv });
+    const { launch, scopeUnit: spawnScopeUnit } = terminalHost.scoped(options.sessionId, sandboxedCommand);
 
     const size = output.ptySize();
     try {
-      start({ file: launch.file, args: launch.args, cwd: port.cwd(), env: launch.env, scopeUnit: spawnScopeUnit, resumeAgentSessionId: null });
+      const spawned = await terminalHost.spawn({ ...launch, cwd: port.cwd(), size });
+      if (isStartSuperseded()) return endSupersededProcess(spawned);
+      superviseProcess(spawned, spawnScopeUnit);
     } catch (err) {
-      port.abandonSpawn(err);
-      return;
+      return isStartSuperseded() ? undefined : port.abandonSpawn(err);
     }
 
     const spawnCwdExists = fs.existsSync(port.cwd());
@@ -288,6 +249,11 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
 
     streamOutput();
     port.superviseLaunchPrompt(launchPrompt);
+  }
+
+  function endSupersededProcess(spawned: SessionPty): void {
+    spawned.onData(() => {});
+    options.killTree(spawned.pid);
   }
 
   function streamOutput(): void {
@@ -434,7 +400,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     },
     spawnFunction: () => spawnFunction,
     useSpawnFunction(spawn) { spawnFunction = spawn; },
-    spawnsWithNodePty,
+    useTerminalKeeper(connect) { connectToTerminalKeeper = connect; },
     reopenDetection: options.reopenDetection,
   };
   return driver;

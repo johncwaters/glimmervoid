@@ -27,6 +27,7 @@ function createKeeperTerminal({ pid, terminalId, terminalNumber, request, sendBy
   const exitListeners = new Set<(exit: ProcessExit) => void>();
   let outputBeforeListener: { offset: number; bytes: Buffer }[] = [];
   let exit: ProcessExit | null = null;
+  let isExitDelivered = false;
 
   function deliverOutput(offset: number, bytes: Buffer): void {
     const text = decoder.write(bytes);
@@ -45,6 +46,12 @@ function createKeeperTerminal({ pid, terminalId, terminalNumber, request, sendBy
   function receiveExit(received: ProcessExit): void {
     if (exit !== null) return;
     exit = received;
+    if (outputListeners.size > 0) deliverExit(received);
+  }
+
+  function deliverExit(received: ProcessExit): void {
+    if (isExitDelivered) return;
+    isExitDelivered = true;
     for (const listener of exitListeners) listener(received);
     request({ type: 'forget', terminalId });
   }
@@ -56,10 +63,12 @@ function createKeeperTerminal({ pid, terminalId, terminalNumber, request, sendBy
       const waitingOutput = outputBeforeListener;
       outputBeforeListener = [];
       for (const { offset, bytes } of waitingOutput) deliverOutput(offset, bytes);
+      const exitBeforeListener = exit;
+      if (exitBeforeListener !== null) queueMicrotask(() => deliverExit(exitBeforeListener));
     },
     onExit(listener) {
       exitListeners.add(listener);
-      if (exit !== null) listener(exit);
+      if (exit !== null && isExitDelivered) listener(exit);
     },
     write: (input) => sendBytes(encodeTerminalBytes({ kind: 'input', terminalNumber, offset: 0, bytes: Buffer.from(input) })),
     resize: (cols, rows) => request({ type: 'resize', terminalId, cols, rows }),

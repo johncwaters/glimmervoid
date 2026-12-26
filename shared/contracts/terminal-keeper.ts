@@ -55,6 +55,7 @@ export const TerminalKeeperRequest = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('resize'), terminalId: TerminalId, cols: Columns, rows: Rows }),
   z.strictObject({ type: z.literal('record'), terminalId: TerminalId, handover: z.string() }),
   z.strictObject({ type: z.literal('forget'), terminalId: TerminalId }),
+  z.strictObject({ type: z.literal('end-all') }),
 ]);
 export type TerminalKeeperRequest = z.infer<typeof TerminalKeeperRequest>;
 

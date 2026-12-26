@@ -10,7 +10,8 @@ The session domain: the stateful Session class (lifecycle, timers, hook ingestio
 | `sessions.ts` | Session class over a PTY driver (`driver` option) driving the 9-state machine |
 | `session-background-tracking.ts` | Stateful background-work, readiness-gate, and scheduled-wakeup collaborator |
 | `screen-keeper.ts` | One headless xterm per live session (serialize addon via `createRequire`), owned by `session-output.ts` so the keeper and the ring see the same bytes; pure resize ordering in `core/screen-keeper-core.ts` |
-| `drivers/` | `driver.ts` is the seam a session runs an agent through; `create-driver.ts` builds the PTY driver; `pty-driver.ts` owns the PTY, its spawn, paste path, resize and screen keeper, and with `server/node-pty-preflight.ts` and `server/agent-login/agent-connect.ts` is the only node-pty importer |
+| `drivers/` | `driver.ts` is the seam a session runs an agent through; `create-driver.ts` builds the PTY driver; `pty-driver.ts` owns the PTY, its paste path, resize and screen keeper; `terminal-host.ts` starts it in the terminal keeper, or here when no keeper runs |
+| `terminal-keeper/` | The process that holds terminals while the server restarts, and the server's client for it |
 | `session-recorder.ts` | Always-on JSONL recorder of PTY data + signals; feeds `detection/replay.ts` |
 | `hook-relay.ts` | Standalone command-hook relay (every non-Claude agent, plus Claude's SessionStart): stdin envelope to the local hook ingress, always exit 0; never required by the server (decisions in `core/hook-relay-core.ts`) |
 | `adapters/` | One adapter per supervised agent CLI plus the registry (`adapters/AGENTS.md`) |
@@ -24,12 +25,12 @@ The session domain: the stateful Session class (lifecycle, timers, hook ingestio
 
 ### Session Spawning
 
-- A PTY session spawns only by `pty.spawn` in `session/drivers/pty-driver.ts`, scrubbing env via `session/core/spawn-env.ts` and never using `shell: true`, so spawn sites stay auditable, command-injection free, and isolated from parent Glimmervoid secrets.
+- A PTY session spawns only through `session/drivers/terminal-host.ts`, scrubbing env via `session/core/spawn-env.ts` and never using `shell: true`, so spawn sites stay auditable, command-injection free, and isolated from parent Glimmervoid secrets.
 - Claude CLI produces zero output with piped stdio, so a real PTY is required.
 - Resolve-then-branch: a PE image spawns directly, a shim falls back to `cmd.exe /c`, avoiding cmd's double command-line parse and console-title write (`session/core/spawn-command.ts`).
 - The env scrub removes the Glimmervoid marker vars, or Claude believes it runs inside itself.
 - On Linux with `graphical-session.target` inactive and no `DISPLAY` or `WAYLAND_DISPLAY` in the server env, a spawn gets `DBUS_SESSION_BUS_ADDRESS=disabled:`: Codex reads the portal at startup, and a portal woken before login never loads the desktop backend, breaking screenshots for the whole session. Probed per spawn, since a pre-login server never sees the display vars (`session/systemd-user.ts`).
-- On Linux each spawn runs under `systemd-run --user --scope` in `app-glimmervoid-sessions.slice` when the probe passes: node-pty has no pre-exec hook, and scope mode execs in place, so the PTY pid stays the agent's. The session bus moves to `-E` because systemd-run cannot connect through `disabled:`. A scope leaves the server's cgroup, so it binds to the server's user unit (or a crash orphans it), and scopes stay off while that unit caps memory on itself, which a scope would escape (`session/core/session-scope-core.ts`).
+- On Linux each spawn runs under `systemd-run --user --scope` in `app-glimmervoid-sessions.slice` when the probe passes: node-pty has no pre-exec hook, and scope mode execs in place, so the PTY pid stays the agent's. The session bus moves to `-E` because systemd-run cannot connect through `disabled:`. A scope leaves the server's cgroup, so it binds to the scope of the terminal keeper, or to the server's user unit when the server holds the terminal (or a crash orphans it), and scopes stay off while that unit caps memory on itself, which a scope would escape (`session/core/session-scope-core.ts`).
 
 ### Auto-Resume and Shutdown
 

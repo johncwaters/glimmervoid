@@ -12,15 +12,19 @@ import { WebSocket, WebSocketServer } from 'ws';
 
 import { OWNED_COMMAND_SPECS, parseCommand } from '../../server/core/cli-spec-core.ts';
 import { runMachineCli } from '../../server/machines/machine-cli.ts';
+import { hasHelperStoppedWithin } from '../../server/detached-helper.ts';
 import { createPairingsStore } from '../../server/pairings-store.ts';
+import { isTerminalKeeperRunning } from '../../session/terminal-keeper/keeper-client.ts';
 import { MACHINE_LINK_PROTOCOL_VERSION, MachineListReply } from '../../shared/contracts/machines.ts';
 import type { MachineChildFrame, MachineFeedFrame, ListedMachine, MachineInfo, SessionSummary } from '../../shared/contracts/machines.ts';
+import { TERMINAL_KEEPER_ADDRESS_FILE_NAME, TERMINAL_KEEPER_LOCK_FILE_NAME, TerminalKeeperAddress } from '../../shared/contracts/terminal-keeper.ts';
 import { closeServer, listenOnLoopback, reserveFreePort } from './http-server.ts';
 import type { Backend } from './lanes.ts';
 import { waitFor } from './wait-for.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const BOOT_DEADLINE_MS = 60_000;
+const KEEPER_STOP_DEADLINE_MS = 10_000;
 
 interface Machine {
   folder: string;
@@ -87,6 +91,14 @@ async function stopDesktopProcess(child: ChildProcess, stopSignal: 'SIGKILL' | '
   const exited = new Promise<void>((resolve) => { child.once('exit', () => resolve()); });
   child.kill(stopSignal);
   await exited;
+}
+
+async function endTerminalKeeper({ folder, localPort }: Machine): Promise<void> {
+  const stateDir = path.join(folder, 'terminal-keeper', String(localPort));
+  if (!await isTerminalKeeperRunning(stateDir)) return;
+  const { pid } = TerminalKeeperAddress.parse(JSON.parse(fs.readFileSync(path.join(stateDir, TERMINAL_KEEPER_ADDRESS_FILE_NAME), 'utf8')));
+  process.kill(pid, 'SIGTERM');
+  assert.ok(await hasHelperStoppedWithin(path.join(stateDir, TERMINAL_KEEPER_LOCK_FILE_NAME), KEEPER_STOP_DEADLINE_MS), 'a killed machine leaves no keeper behind');
 }
 
 function remoteUrl(machine: Machine): string {
@@ -186,5 +198,5 @@ async function linkFakeMachine(testContext: TestContext, home: Machine, name: st
   return fakeMachine;
 }
 
-export { createMachine, editConfig, environmentRestorer, FAKE_ROW, linkFakeMachine, listMachines, mintPairingLink, pairingsOf, remoteUrl, REPO_ROOT, runMachine, sessionNames, startDesktopProcess, stopDesktopProcess, storedCredentials };
+export { createMachine, editConfig, endTerminalKeeper, environmentRestorer, FAKE_ROW, linkFakeMachine, listMachines, mintPairingLink, pairingsOf, remoteUrl, REPO_ROOT, runMachine, sessionNames, startDesktopProcess, stopDesktopProcess, storedCredentials };
 export type { LinkedPair, Machine };

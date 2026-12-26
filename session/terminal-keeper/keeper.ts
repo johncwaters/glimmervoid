@@ -83,6 +83,10 @@ function createTerminalKeeper({ key, stopping }: KeeperOptions) {
       console.warn('[terminal-keeper] ignored a request it does not know');
       return;
     }
+    if (request.data.type === 'end-all') {
+      stopping.abort();
+      return;
+    }
     terminals.handleRequest(request.data);
   }
 
