@@ -8,9 +8,9 @@ import { homeRepositories, linkedMachines } from '../state/collections/machines.
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { isRemoteRow, joinedRosterRows, machinesGroupOf } from './machines-core.ts';
 import type { MachinesGroupModel, RemoteRosterRow } from './machines-core.ts';
-import { startBesideNodeSession } from './node-sessions.ts';
+import { startBesideMachineSession } from './machine-sessions.ts';
 
-export type HomeRosterRow = SessionRow<SessionUi, string | null> & { nodePlace?: RemotePlace };
+export type HomeRosterRow = SessionRow<SessionUi, string | null> & { machinePlace?: RemotePlace };
 export type RosterRow = HomeRosterRow | RemoteRosterRow;
 
 export function isHomeRow(row: RosterRow): row is HomeRosterRow {
@@ -23,12 +23,12 @@ export function orderedRosterRows(homeRows: readonly HomeRosterRow[], savedOrder
 
 function asRemovalRow(row: RosterRow): RosterRow {
   const removalRow = isRemoteRow(row) ? readRemovalRow(row.session.id, row.machineId) : null;
-  return removalRow && isRemoteRow(row) ? { ...removalRow, ownerId: row.ownerId, nodePlace: row.place } : row;
+  return removalRow && isRemoteRow(row) ? { ...removalRow, ownerId: row.ownerId, machinePlace: row.place } : row;
 }
 
 export function linkedGrouping(): LinkedGrouping<RosterRow> | null {
   if (linkedMachines().length === 0) return null;
-  return { homeRepositories: homeRepositories(), remotePlaceOf: (row) => (isRemoteRow(row) ? row.place : row.nodePlace ?? null) };
+  return { homeRepositories: homeRepositories(), remotePlaceOf: (row) => (isRemoteRow(row) ? row.place : row.machinePlace ?? null) };
 }
 
 export function createMachinesGroupView(foldedKeys: ReadonlySet<string> = new Set()) {
@@ -45,5 +45,5 @@ export function addSessionToGroup({ projectPath, label, remoteStart }: RosterGro
     quickAddSession(projectPath, label);
     return;
   }
-  startBesideNodeSession(remoteStart, label);
+  startBesideMachineSession(remoteStart, label);
 }

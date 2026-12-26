@@ -4,18 +4,18 @@ import type { ClientMessageClass } from '#shared/contracts/control/message-class
 import { clearHeaderError, reportHeaderError } from '../action-status.ts';
 import { createHoldingSender } from '../client-error-core.ts';
 import { HANDSHAKE_DEADLINE_MS } from '../connection-supervisor-core.ts';
-import { createControlClient, setNodeServers } from '../control-ws.ts';
+import { createControlClient, setMachineServers } from '../control-ws.ts';
 import type { ControlClient, ControlRequestOptions } from '../control-ws.ts';
 import { setForwardingPath } from '../server-url.ts';
 import { linkedMachines, onMachinesApplied } from '../state/collections/machines.ts';
-import { forgetNodeSessions, ingestNodeMessage } from '../state/ingest.ts';
+import { forgetMachineSessions, ingestMachineMessage } from '../state/ingest.ts';
 import { requestMachineFramePath } from '../state/machine-frame-path-request.ts';
-import { nodeSeqTracker } from '../state/seq.ts';
+import { machineSeqTracker } from '../state/seq.ts';
 import { sessionServers } from '../state/session-servers.ts';
-import { TYPES_SENT_TO_NODE } from '../state/session-servers-core.ts';
+import { TYPES_SENT_TO_MACHINE } from '../state/session-servers-core.ts';
 import { forgetServerToken, loadPageToken } from '../ws-token.ts';
 
-interface NodeConnection {
+interface MachineConnection {
   client: ControlClient;
   sendOrHold(message: Record<string, unknown>): boolean;
   stopHolding(): void;
@@ -28,8 +28,8 @@ const UNDELIVERED_ERROR_SOURCE = 'Machine did not answer';
 const UNREADABLE_ERROR_SOURCE = 'Linked machine';
 const NOT_LINKED_TEXT = 'This machine is no longer linked.';
 
-const connectionByMachineId = new Map<string, NodeConnection>();
-const nodeOpenedListeners = new Set<(machineId: string) => void>();
+const connectionByMachineId = new Map<string, MachineConnection>();
+const machineOpenedListeners = new Set<(machineId: string) => void>();
 let isMachineInUse: (machineId: string) => boolean = () => false;
 
 function connectedMachineIds(): Set<string> {
@@ -44,7 +44,7 @@ function machineNameOf(machineId: string): string {
   return linkedMachines().find(({ machine }) => machine.id === machineId)?.machine.name ?? 'A linked machine';
 }
 
-async function loadNodeToken(machineId: string, client: ControlClient): Promise<string> {
+async function loadMachineToken(machineId: string, client: ControlClient): Promise<string> {
   const answer = await requestMachineFramePath(machineId);
   if (connectionByMachineId.get(machineId)?.client !== client || answer.kind !== 'path') return '';
   setForwardingPath(machineId, answer.path);
@@ -109,33 +109,33 @@ function createHandshakeWatch(raceHandshake: () => void): (change: 'connecting' 
   };
 }
 
-function createConnection(machineId: string): NodeConnection {
+function createConnection(machineId: string): MachineConnection {
   const client = createControlClient({
     server: machineId,
-    loadToken: () => loadNodeToken(machineId, client),
+    loadToken: () => loadMachineToken(machineId, client),
     mayAnswer: (reply, askedId) => sessionServers.mayAnswer(machineId, reply, askedId),
     maxUnsentWaitMs: HELD_MESSAGE_DEADLINE_MS,
-    onMessage: (message: ServerMessage) => { ingestNodeMessage(machineId, message); },
-    onAnswerSeq: (seq) => { nodeSeqTracker(machineId).advance(seq); },
+    onMessage: (message: ServerMessage) => { ingestMachineMessage(machineId, message); },
+    onAnswerSeq: (seq) => { machineSeqTracker(machineId).advance(seq); },
     onUnreadableMessage: createUnreadableNotice(machineId),
     onSocketChange: createHandshakeWatch(() => { client.raceHandshake(); }),
-    onRequestsSettled: () => { settleNodeConnection(machineId); },
+    onRequestsSettled: () => { settleMachineConnection(machineId); },
     onOpened: () => {
       sender.flushHeld();
-      settleNodeConnection(machineId);
-      for (const listener of [...nodeOpenedListeners]) listener(machineId);
+      settleMachineConnection(machineId);
+      for (const listener of [...machineOpenedListeners]) listener(machineId);
     },
   });
   const sender = createMachineSender(machineId, client.send);
   return { client, sendOrHold: sender.sendOrHold, stopHolding: sender.stopHolding, closeTimer: null };
 }
 
-export function onNodeOpened(listener: (machineId: string) => void): () => void {
-  nodeOpenedListeners.add(listener);
-  return () => { nodeOpenedListeners.delete(listener); };
+export function onMachineOpened(listener: (machineId: string) => void): () => void {
+  machineOpenedListeners.add(listener);
+  return () => { machineOpenedListeners.delete(listener); };
 }
 
-export function connectNode(machineId: string): NodeConnection {
+export function connectMachine(machineId: string): MachineConnection {
   const known = connectionByMachineId.get(machineId);
   if (known) return known;
   const connection = createConnection(machineId);
@@ -144,20 +144,20 @@ export function connectNode(machineId: string): NodeConnection {
   return connection;
 }
 
-function closeNodeConnection(machineId: string): void {
+function closeMachineConnection(machineId: string): void {
   const connection = connectionByMachineId.get(machineId);
   if (!connection) return;
   if (connection.closeTimer !== null) clearTimeout(connection.closeTimer);
   connectionByMachineId.delete(machineId);
   connection.stopHolding();
   connection.client.close();
-  forgetNodeSessions(machineId);
+  forgetMachineSessions(machineId);
   forgetServerToken(machineId);
   setForwardingPath(machineId, null);
-  nodeSeqTracker(machineId).reset();
+  machineSeqTracker(machineId).reset();
 }
 
-function isNeeded(machineId: string, { client }: NodeConnection): boolean {
+function isNeeded(machineId: string, { client }: MachineConnection): boolean {
   return isMachineInUse(machineId) || client.hasPendingRequests();
 }
 
@@ -165,10 +165,10 @@ function closeIfUnneeded(machineId: string): void {
   const connection = connectionByMachineId.get(machineId);
   if (!connection) return;
   connection.closeTimer = null;
-  if (!isNeeded(machineId, connection)) closeNodeConnection(machineId);
+  if (!isNeeded(machineId, connection)) closeMachineConnection(machineId);
 }
 
-export function settleNodeConnection(machineId: string): void {
+export function settleMachineConnection(machineId: string): void {
   const connection = connectionByMachineId.get(machineId);
   if (!connection) return;
   if (connection.closeTimer !== null) clearTimeout(connection.closeTimer);
@@ -176,18 +176,18 @@ export function settleNodeConnection(machineId: string): void {
   connection.closeTimer = isNeeded(machineId, connection) ? null : setTimeout(closeIfUnneeded, waitMs, machineId);
 }
 
-export function settleEveryNodeConnection(): void {
-  for (const machineId of [...connectionByMachineId.keys()]) settleNodeConnection(machineId);
+export function settleEveryMachineConnection(): void {
+  for (const machineId of [...connectionByMachineId.keys()]) settleMachineConnection(machineId);
 }
 
-export function startNodeConnections(isInUse: (machineId: string) => boolean): void {
+export function startMachineConnections(isInUse: (machineId: string) => boolean): void {
   isMachineInUse = isInUse;
-  setNodeServers({
+  setMachineServers({
     serverOf: sessionServers.serverOf,
     send(machineId, message) {
       if (!isLinked(machineId)) return false;
-      const isSent = connectNode(machineId).sendOrHold(message);
-      settleNodeConnection(machineId);
+      const isSent = connectMachine(machineId).sendOrHold(message);
+      settleMachineConnection(machineId);
       return isSent;
     },
     sendIfOpen(machineId, message) { connectionByMachineId.get(machineId)?.client.send(message); },
@@ -195,14 +195,14 @@ export function startNodeConnections(isInUse: (machineId: string) => boolean): v
     followHomeSocket(step) { for (const { client } of connectionByMachineId.values()) client[step](); },
     request(machineId, type, payload, options: ControlRequestOptions) {
       if (!isLinked(machineId)) return Promise.reject(new Error(NOT_LINKED_TEXT));
-      if (!TYPES_SENT_TO_NODE.includes(type)) return Promise.reject(new Error(`${type} never goes to a linked machine.`));
-      return connectNode(machineId).client.request(type, payload, options);
+      if (!TYPES_SENT_TO_MACHINE.includes(type)) return Promise.reject(new Error(`${type} never goes to a linked machine.`));
+      return connectMachine(machineId).client.request(type, payload, options);
     },
   });
   let previouslyConnectedIds = connectedMachineIds();
   onMachinesApplied((message) => {
     if (message.type === 'snapshot') return;
-    for (const machineId of [...connectionByMachineId.keys()]) if (!isLinked(machineId)) closeNodeConnection(machineId);
+    for (const machineId of [...connectionByMachineId.keys()]) if (!isLinked(machineId)) closeMachineConnection(machineId);
     const connectedIds = connectedMachineIds();
     for (const [machineId, { client }] of connectionByMachineId) {
       if (connectedIds.has(machineId) && !previouslyConnectedIds.has(machineId) && !client.isOpen()) client.reconnectNow();

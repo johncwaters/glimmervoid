@@ -1,7 +1,7 @@
 import { isRealInputOwningKey } from '../dom-helpers.ts';
 import { cancelActiveDisplayPicker } from '../focus-view/display-page-frame.ts';
-import { centerNodeSession, focusAdjacentInRail, focusCenteredSessionInput, focusNextAttention, focusNthInRail, isFocusActive, showFocusedBoardChange, toggleRailCollapsed, toggleShellFocus } from '../focus-view/focus-view.ts';
-import { openNodeSession, wireNodeSessions } from '../machines/node-sessions.ts';
+import { centerMachineSession, focusAdjacentInRail, focusCenteredSessionInput, focusNextAttention, focusNthInRail, isFocusActive, showFocusedBoardChange, toggleRailCollapsed, toggleShellFocus } from '../focus-view/focus-view.ts';
+import { openMachineSession, wireMachineSessions } from '../machines/machine-sessions.ts';
 import { serverOfSession } from '../control-ws.ts';
 import { HOME_SERVER } from '../server-url.ts';
 import { isPhoneLayout } from '../form-factor.ts';
@@ -24,7 +24,7 @@ function focusedTerminalSessionId() {
 function revealSpawnedSession(id: string) {
   const server = serverOfSession(id);
   if (server !== HOME_SERVER) {
-    openNodeSession({ machineId: server, sessionId: id });
+    openMachineSession({ machineId: server, sessionId: id });
     return;
   }
   if (showPhoneSession(id)) return;
@@ -98,7 +98,7 @@ function tryCancelDisplayPickerKey(event: KeyboardEvent, isTerminalFocused: bool
 }
 
 function wireDashboardShortcuts() {
-  wireNodeSessions((sessionId, focus) => { if (!showPhoneSession(sessionId)) centerNodeSession(sessionId, focus); });
+  wireMachineSessions((sessionId, focus) => { if (!showPhoneSession(sessionId)) centerMachineSession(sessionId, focus); });
   setAddedSessionRevealer(revealSpawnedSession);
   setArmedSessionRowRevealer(revealArmedSessionRow);
   document.addEventListener('keydown', (e) => {

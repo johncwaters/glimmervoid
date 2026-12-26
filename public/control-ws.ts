@@ -351,7 +351,7 @@ export function onControlMessage(handler: ControlMessageHandler) {
 
 type SocketStep = 'abandon' | 'reconnectNow' | 'raceLiveSocket' | 'dropLiveSocketRace';
 
-interface NodeServers {
+interface MachineServers {
   serverOf(sessionId: string): ServerKey;
   send(server: ServerKey, message: Record<string, unknown>): boolean;
   sendIfOpen(server: ServerKey, message: Record<string, unknown>): void;
@@ -360,16 +360,16 @@ interface NodeServers {
   request(server: ServerKey, type: string, payload: Record<string, unknown> | undefined, options: ControlRequestOptions): Promise<ServerMessage>;
 }
 
-const NO_NODE_CONNECTIONS_TEXT = 'This page cannot reach linked machines yet.';
+const NO_MACHINE_CONNECTIONS_TEXT = 'This page cannot reach linked machines yet.';
 
-let nodeServers: NodeServers | null = null;
+let machineServers: MachineServers | null = null;
 
-export function setNodeServers(servers: NodeServers) {
-  nodeServers = servers;
+export function setMachineServers(servers: MachineServers) {
+  machineServers = servers;
 }
 
 export function serverOfSession(sessionId: string): ServerKey {
-  return nodeServers?.serverOf(sessionId) ?? HOME_SERVER;
+  return machineServers?.serverOf(sessionId) ?? HOME_SERVER;
 }
 
 export function serverOfMessage(message: Record<string, unknown>): ServerKey {
@@ -379,13 +379,13 @@ export function serverOfMessage(message: Record<string, unknown>): ServerKey {
 
 export function sendControlMsg(msg: Record<string, unknown>): boolean {
   const server = serverOfMessage(msg);
-  if (nodeServers === null || server === HOME_SERVER) return localClient.send(msg);
-  return nodeServers.send(server, msg);
+  if (machineServers === null || server === HOME_SERVER) return localClient.send(msg);
+  return machineServers.send(server, msg);
 }
 
 export function sendToOpenServer(server: ServerKey, message: Record<string, unknown>): void {
   if (server === HOME_SERVER) localClient.send(message);
-  if (server !== HOME_SERVER) nodeServers?.sendIfOpen(server, message);
+  if (server !== HOME_SERVER) machineServers?.sendIfOpen(server, message);
 }
 
 const clientLogReporter = createClientLogReporter(localClient.send);
@@ -420,13 +420,13 @@ export function reportNoticeShown(report: NoticeShownReport): void {
 
 export function sendControlRequest(type: string, payload?: Record<string, unknown>, { server = serverOfMessage({ ...payload, type }), ...options }: RoutedRequestOptions = {}): Promise<ServerMessage> {
   if (server === HOME_SERVER) return localClient.request(type, payload, options);
-  if (nodeServers === null) return Promise.reject(new Error(NO_NODE_CONNECTIONS_TEXT));
-  return nodeServers.request(server, type, payload, options);
+  if (machineServers === null) return Promise.reject(new Error(NO_MACHINE_CONNECTIONS_TEXT));
+  return machineServers.request(server, type, payload, options);
 }
 
 function stepEverySocket(step: SocketStep) {
   localClient[step]();
-  nodeServers?.followHomeSocket(step);
+  machineServers?.followHomeSocket(step);
 }
 
 export function abandonControlSocket() {
@@ -435,7 +435,7 @@ export function abandonControlSocket() {
 
 export function replaceControlSocketOf(server: ServerKey) {
   if (server === HOME_SERVER) localClient.reconnectNow();
-  if (server !== HOME_SERVER) nodeServers?.reconnect(server);
+  if (server !== HOME_SERVER) machineServers?.reconnect(server);
 }
 
 export function replaceControlSocket() {

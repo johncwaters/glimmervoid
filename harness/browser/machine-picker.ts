@@ -10,7 +10,7 @@ import type { RunningMachine } from './second-machine.ts';
 const DIALOG_TIMEOUT_MS = 20_000;
 const SETTLE_MS = 2_500;
 const BOX_TOLERANCE_PX = 1;
-const NODE_PROJECT_NAME = 'shop';
+const MACHINE_PROJECT_NAME = 'shop';
 const NEIGHBOR_SETTINGS = { agent: 'codex', dangerouslySkipPermissions: false };
 
 interface MachinePickerOptions {
@@ -90,7 +90,7 @@ function shownCard({ page, isPhone }: MachinePickerOptions, sessionId: string): 
 }
 
 function groupAddButton(page: Page): Locator {
-  return page.locator(`.session-group-header[data-label="${NODE_PROJECT_NAME}"] [data-action="add-group-session"]:visible`);
+  return page.locator(`.session-group-header[data-label="${MACHINE_PROJECT_NAME}"] [data-action="add-group-session"]:visible`);
 }
 
 async function lookAway({ page, isPhone, sessionId }: MachinePickerOptions): Promise<void> {
@@ -125,7 +125,7 @@ async function boxOf(element: Locator): Promise<{ x: number; y: number; width: n
 async function onlyHomeProjectsAreListed(dialog: Locator): Promise<void> {
   const projects = await openProjects(dialog);
   await dialog.locator('#add-session-repo-roots').waitFor({ timeout: DIALOG_TIMEOUT_MS });
-  assert.equal(await projects.getByRole('option', { name: NODE_PROJECT_NAME }).count(), 0, 'this machine never lists a project of the other');
+  assert.equal(await projects.getByRole('option', { name: MACHINE_PROJECT_NAME }).count(), 0, 'this machine never lists a project of the other');
 }
 
 async function verifyChoosingMachine(scene: Scene): Promise<void> {
@@ -144,9 +144,9 @@ async function verifyChoosingMachine(scene: Scene): Promise<void> {
   const chosenBox = await boxOf(homeDialog);
   for (const side of ['x', 'width'] as const) assert.ok(Math.abs(homeBox[side] - chosenBox[side]) <= BOX_TOLERANCE_PX, `the ${side} of the picker does not jump: ${homeBox[side]} then ${chosenBox[side]}`);
   const projects = await openProjects(homeDialog);
-  await projects.getByRole('option', { name: NODE_PROJECT_NAME }).first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await projects.getByRole('option', { name: MACHINE_PROJECT_NAME }).first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
   assert.equal(await homeDialog.locator('#add-session-repo-roots:visible').count(), 0, 'no folder of a machine is offered as a repository folder of this one');
-  await shootSettled(scene, 'add-session-node-projects');
+  await shootSettled(scene, 'add-session-machine-projects');
   await machineWordOf(homeDialog).click();
   await homeDialog.getByRole('option', { name: 'This machine' }).click();
   await sentenceStartsOn(homeDialog, 'this machine');
@@ -172,7 +172,7 @@ async function verifyCancelReturns(scene: Scene): Promise<void> {
 
 async function pressStart(scene: Scene): Promise<void> {
   const dialog = await chooseMachine(scene);
-  await (await openProjects(dialog)).getByRole('option', { name: NODE_PROJECT_NAME }).first().click();
+  await (await openProjects(dialog)).getByRole('option', { name: MACHINE_PROJECT_NAME }).first().click();
   await dialog.getByRole('button', { name: 'Start session' }).click();
 }
 
@@ -188,7 +188,7 @@ async function verifyReloadAfterStart(scene: Scene): Promise<void> {
   const { page, machine } = scene;
   const idsBefore = await remoteRowIds(page);
   const dialog = await chooseMachine(scene);
-  await (await openProjects(dialog)).getByRole('option', { name: NODE_PROJECT_NAME }).first().click();
+  await (await openProjects(dialog)).getByRole('option', { name: MACHINE_PROJECT_NAME }).first().click();
   machine.server.kill('SIGSTOP');
   try {
     await dialog.getByRole('button', { name: 'Start session' }).click();
@@ -236,7 +236,7 @@ async function verifyMachineAway(scene: Scene): Promise<void> {
   machine.server = await machine.start();
   const projects = dialog.locator('#add-session-pick');
   await projects.getByRole('option').first().waitFor({ timeout: 2 * DIALOG_TIMEOUT_MS });
-  await (await openProjects(dialog)).getByRole('option', { name: NODE_PROJECT_NAME }).first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await (await openProjects(dialog)).getByRole('option', { name: MACHINE_PROJECT_NAME }).first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
   await cancelPicker(scene);
 }
 

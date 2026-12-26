@@ -64,7 +64,7 @@ const RECEIVER_BY_MESSAGE_TYPE = {
   'whiteboard-disconnect': 'home',
 } as const satisfies ReceiverByMessageType;
 
-const UNASKED_NODE_MESSAGE = {
+const UNASKED_MACHINE_MESSAGE = {
   'add-session-result': 'dropped',
   'conversations': 'dropped',
   'debug-state-response': 'admitted',
@@ -117,12 +117,12 @@ const UNASKED_NODE_MESSAGE = {
   'workspace-repos': 'dropped',
 } as const satisfies Record<MessageNaming<'id' | 'sessionId', ServerMessage>, 'admitted' | 'dropped'>;
 
-const NODE_FULL_LISTS = ['snapshot', 'session-displays-snapshot', 'session-docs-snapshot'] as const satisfies readonly ServerMessage['type'][];
-const NODE_ANSWERS_NAMING_NO_SESSION = ['remove-session-result', 'review-result'] as const satisfies readonly ServerMessage['type'][];
+const MACHINE_FULL_LISTS = ['snapshot', 'session-displays-snapshot', 'session-docs-snapshot'] as const satisfies readonly ServerMessage['type'][];
+const MACHINE_ANSWERS_NAMING_NO_SESSION = ['remove-session-result', 'review-result'] as const satisfies readonly ServerMessage['type'][];
 const PICKER_REQUESTS = ['add-session', 'get-agent-accounts', 'get-settings', 'list-agents', 'list-start-picks', 'open-issue-session', 'scan-repo-roots'] as const satisfies readonly ClientMessage['type'][];
 const PICKER_ANSWERS = ['agent-accounts', 'agents-listed', 'repo-roots-scanned', 'settings', 'start-picks'] as const satisfies readonly ServerMessage['type'][];
-const NODE_MESSAGE_TYPES: readonly string[] = [...NODE_FULL_LISTS, ...Object.keys(UNASKED_NODE_MESSAGE), ...NODE_ANSWERS_NAMING_NO_SESSION, ...PICKER_ANSWERS];
-const TYPES_SENT_TO_NODE: readonly string[] = [...Object.entries(RECEIVER_BY_MESSAGE_TYPE).flatMap(([type, receiver]) => (receiver === 'session-server' ? [type] : [])), ...PICKER_REQUESTS];
+const MACHINE_MESSAGE_TYPES: readonly string[] = [...MACHINE_FULL_LISTS, ...Object.keys(UNASKED_MACHINE_MESSAGE), ...MACHINE_ANSWERS_NAMING_NO_SESSION, ...PICKER_ANSWERS];
+const TYPES_SENT_TO_MACHINE: readonly string[] = [...Object.entries(RECEIVER_BY_MESSAGE_TYPE).flatMap(([type, receiver]) => (receiver === 'session-server' ? [type] : [])), ...PICKER_REQUESTS];
 
 function sessionIdNamedBy(message: Record<string, unknown>): string | null {
   const receiver = (RECEIVER_BY_MESSAGE_TYPE as Record<string, 'home' | 'session-server' | undefined>)[String(message.type)];
@@ -137,7 +137,7 @@ function ownFieldOf(message: object, field: 'id' | 'sessionId'): string | null {
 
 type SessionHolders = ReturnType<typeof createSessionHolders>;
 type MachineListing = ReturnType<typeof createMachineListing>;
-type NodeClaims = ReturnType<typeof createNodeClaims>;
+type MachineClaims = ReturnType<typeof createMachineClaims>;
 
 function createSessionHolders() {
   const homeSessionIds = new Set<string>();
@@ -206,7 +206,7 @@ function createMachineListing() {
   return { listMachineSessions, machineListing: (sessionId: string) => listedMachineBySessionId.get(sessionId) };
 }
 
-function createNodeClaims({ heldBy, hold, holderOf, release }: SessionHolders, { machineListing }: MachineListing) {
+function createMachineClaims({ heldBy, hold, holderOf, release }: SessionHolders, { machineListing }: MachineListing) {
   function canHold(machineId: string, sessionId: string): boolean {
     if (!isPlainSessionId(sessionId)) return false;
     const holder = holderOf(sessionId);
@@ -235,17 +235,17 @@ function createNodeClaims({ heldBy, hold, holderOf, release }: SessionHolders, {
   return { admitFullList, claim };
 }
 
-function createNodeAdmission({ holderOf, letGo }: SessionHolders, { admitFullList, claim }: NodeClaims) {
+function createMachineAdmission({ holderOf, letGo }: SessionHolders, { admitFullList, claim }: MachineClaims) {
   function heldEntriesOf<Entry>(machineId: string, entryBySessionId: Record<string, Entry>): Record<string, Entry> {
     return Object.fromEntries(Object.entries(entryBySessionId).filter(([sessionId]) => holderOf(sessionId) === machineId));
   }
 
-  function admitNodeMessage(machineId: string, message: ServerMessage): ServerMessage | null {
+  function admitMachineMessage(machineId: string, message: ServerMessage): ServerMessage | null {
     if (message.type === 'snapshot') return admitFullList(machineId, message);
     if (message.type === 'session-displays-snapshot') return { ...message, sessions: heldEntriesOf(machineId, message.sessions) };
     if (message.type === 'session-docs-snapshot') return { ...message, sessions: heldEntriesOf(machineId, message.sessions) };
     if (message.type === 'session-added') return claim(machineId, message.id) ? message : null;
-    if ((UNASKED_NODE_MESSAGE as Record<string, string | undefined>)[message.type] !== 'admitted') return null;
+    if ((UNASKED_MACHINE_MESSAGE as Record<string, string | undefined>)[message.type] !== 'admitted') return null;
     const sessionId = ownFieldOf(message, 'id');
     if (sessionId === null || holderOf(sessionId) !== machineId) return null;
     if (message.type === 'session-removed') letGo(sessionId);
@@ -253,14 +253,14 @@ function createNodeAdmission({ holderOf, letGo }: SessionHolders, { admitFullLis
   }
 
   function mayAnswer(machineId: string, reply: ServerMessage, askedId: unknown): boolean {
-    if (!NODE_MESSAGE_TYPES.includes(reply.type)) return false;
+    if (!MACHINE_MESSAGE_TYPES.includes(reply.type)) return false;
     const answeredId = ownFieldOf(reply, 'id');
     if (answeredId !== null && answeredId !== askedId && holderOf(answeredId) !== machineId) return false;
     const startedId = ownFieldOf(reply, 'sessionId');
     return startedId === null || claim(machineId, startedId);
   }
 
-  return { admitNodeMessage, mayAnswer };
+  return { admitMachineMessage, mayAnswer };
 }
 
 function createSessionServers() {
@@ -269,7 +269,7 @@ function createSessionServers() {
   const { holderOf, heldBy, noteHomeMessage, release } = holders;
 
   return {
-    ...createNodeAdmission(holders, createNodeClaims(holders, listing)),
+    ...createMachineAdmission(holders, createMachineClaims(holders, listing)),
     heldBy,
     isHeldByAnother: (server: ServerKey, sessionId: string) => (holderOf(sessionId) ?? server) !== server,
     listMachineSessions: listing.listMachineSessions,
@@ -279,4 +279,4 @@ function createSessionServers() {
   };
 }
 
-export { createSessionServers, NODE_MESSAGE_TYPES, RECEIVER_BY_MESSAGE_TYPE, sessionIdNamedBy, TYPES_SENT_TO_NODE };
+export { createSessionServers, MACHINE_MESSAGE_TYPES, RECEIVER_BY_MESSAGE_TYPE, sessionIdNamedBy, TYPES_SENT_TO_MACHINE };

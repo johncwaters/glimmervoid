@@ -34,7 +34,7 @@ function factsAboutMain({ version, port }: RunningMain): string {
 }
 
 function setupPromptOf(main: RunningMain, machine: MachineEntry | null): string {
-  if (machine === null) return `Set up a remote host for Glimmervoid. Read ./SKILL.md in this folder first and follow it; ./glimmervoid.service is the unit template it refers to. Set it up as a node unless I ask for a host with its own dashboard. Start by asking me for the ssh target. ${factsAboutMain(main)}`;
+  if (machine === null) return `Set up a remote host for Glimmervoid. Read ./SKILL.md in this folder first and follow it; ./glimmervoid.service is the unit template it refers to. Set it up as a linked machine unless I ask for a host with its own dashboard. Start by asking me for the ssh target. ${factsAboutMain(main)}`;
   return `Update Glimmervoid on a machine already linked to this one. Read ./SKILL.md in this folder first and follow its section "Update a linked machine". The machine is named ${JSON.stringify(withoutControlCharacters(machine.name))} and its address is ${machine.url}. ${factsAboutMain(main)}`;
 }
 

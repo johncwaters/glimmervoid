@@ -170,15 +170,15 @@ A paired device has full control of the machine as your account, so treat pairin
 
 To skip pairing links on Tailscale, also set `"trustTailscaleLogin": true`: your login then pairs a device just by opening the dashboard. Glimmervoid checks `tailscale serve status` every minute and pairs this way only while an HTTP-mode serve handler is what reaches the remote port. Any other proxy you point at the remote port defeats this, since it can pass a forged login header through. The `tailscale` command must be on the server's PATH (on macOS, use Install CLI in the Tailscale app). With this on, `glimmervoid pair --revoke` does not lock a device out while it is still signed in to your Tailscale login; remove it from your tailnet instead.
 
-## Use another machine as a node
+## Link another machine
 
-A node is a Linux machine you own or rent that runs your agent sessions while you work in the dashboard you already have. It serves no dashboard of its own.
+A linked machine is a Linux machine you own or rent that runs your agent sessions while you work in the dashboard you already have. It serves no dashboard of its own unless you also sit at it.
 
 1. Have ssh access to the machine from the one that runs your Glimmervoid, and Tailscale on both.
 2. In **Settings**, find **Remote host setup** and choose **Set up remote host**. A session starts that installs Glimmervoid on the machine over ssh, runs it as a headless service behind its Tailscale address and links it. It asks you for the ssh target and hands you the logins to do yourself.
 3. The machine appears under **Machines** in the session list, and Add Session can start sessions on it.
 
-`glimmervoid machine list` shows each linked machine with its state and version. When a machine is behind, its line says so and has an **Update** button, which starts a session that brings it to your build. The restart ends the sessions running there, so the session asks you first. `glimmervoid machine remove <name>` unlinks a machine.
+`glimmervoid machine list` shows each linked machine with its state and version. When a machine is behind, its line says so and has an **Update** button, which starts a session that brings it to your build. The restart interrupts the sessions running there, so the session asks you first. `glimmervoid machine remove <name>` unlinks a machine.
 
 To link one by hand, set up [remote access](#remote-access) on it, run `glimmervoid pair` there, then run `glimmervoid machine add <name> https://<publicHost> <pairing link>` here. Set `GLIMMERVOID_HEADLESS=1` in its service to serve no dashboard, and turn its `checkForUpdates` setting off so it never restarts onto a version you did not choose. Leave `GLIMMERVOID_HEADLESS` unset on a machine you also sit at.
 

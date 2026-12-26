@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Page, WebSocket } from 'playwright-core';
 
 import { sessionHash } from '../../shared/session-link.ts';
-import { ACT_TIMEOUT_MS, cardOf, openHomeSession, openNodeSession, showList, typeCommand, VIEW_TIMEOUT_MS } from './machine-session.ts';
+import { ACT_TIMEOUT_MS, cardOf, openHomeSession, openMachineSession, showList, typeCommand, VIEW_TIMEOUT_MS } from './machine-session.ts';
 import type { MachineSessionOptions, Scene } from './machine-session.ts';
 import { pollFor } from './review-changes.ts';
 import { linkMachine, MACHINE_NAME, SESSION_NAME, startMachine, stopServer, unlinkMachine } from './second-machine.ts';
@@ -56,7 +56,7 @@ function seenRowIds(sentFrames: readonly string[]): string[] {
 async function runAwayFromSession(scene: Scene, command: string, expectedState: string): Promise<void> {
   const { page, isPhone, machine } = scene;
   await setPageFocus(page, true);
-  const card = await openNodeSession(scene);
+  const card = await openMachineSession(scene);
   await card.and(page.locator('[data-state="IDLE"], [data-state="WAITING"]')).waitFor({ timeout: VIEW_TIMEOUT_MS });
   if (isPhone) await card.locator('.xterm-screen').click();
   await typeCommand(scene, card, `later ${command}`);
@@ -73,7 +73,7 @@ async function driveAlerts(scene: Scene, sentFrames: readonly string[]): Promise
   await linkMachine(machine);
   await recordBanners(page);
   await runAwayFromSession(scene, 'ask', 'WAITING');
-  await page.screenshot({ path: `${shotPrefix}--node-notify.png` });
+  await page.screenshot({ path: `${shotPrefix}--machine-notify.png` });
   if (!isPhone) await page.locator('#notify-permission-notice').waitFor({ timeout: ACT_TIMEOUT_MS });
   assert.deepEqual(await bannersOf(page), [], 'no banner before the browser allows notifications');
 
@@ -89,11 +89,11 @@ async function driveAlerts(scene: Scene, sentFrames: readonly string[]): Promise
   await page.evaluate(() => { (Reflect.get(window, 'harnessBanners') as Notification[])[0].onclick?.(new Event('click')); });
   await page.waitForTimeout(RELAY_SETTLE_MS);
   assert.equal(await cardOf(scene, machine.sessionId).isVisible(), false, 'pressing a banner only brings the window forward, as for a home session');
-  const card = await openNodeSession(scene);
+  const card = await openMachineSession(scene);
   await pollFor('opening the session tells the home server the alert was seen', ACT_TIMEOUT_MS, async () => (seenRowIds(sentFrames).slice(seenBeforePress).includes(rowId) ? true : null));
   await card.and(page.locator('[data-state="IDLE"]')).waitFor({ timeout: ACT_TIMEOUT_MS });
   await page.waitForTimeout(RELAY_SETTLE_MS);
-  await page.screenshot({ path: `${shotPrefix}--node-notify-opened.png` });
+  await page.screenshot({ path: `${shotPrefix}--machine-notify-opened.png` });
 
   const seenBeforeWatching = seenRowIds(sentFrames).length;
   await typeCommand(scene, card, 'edit-shop');
@@ -117,7 +117,7 @@ async function followSessionLinkWhileAway(scene: Scene): Promise<void> {
   await awayLine.waitFor({ timeout: VIEW_TIMEOUT_MS });
   await page.evaluate((hash) => { location.hash = hash; }, linkHash);
   await refusal.waitFor({ timeout: ACT_TIMEOUT_MS });
-  await page.screenshot({ path: `${shotPrefix}--node-notify-away.png` });
+  await page.screenshot({ path: `${shotPrefix}--machine-notify-away.png` });
   await page.evaluate((hash) => { history.replaceState(null, '', hash); }, linkHash);
   await page.reload();
   await refusal.waitFor({ timeout: VIEW_TIMEOUT_MS });
@@ -137,9 +137,9 @@ export async function verifyMachineAlert(options: MachineSessionOptions): Promis
   page.on('websocket', (socket: WebSocket) => { socket.on('framesent', ({ payload }) => { if (!socket.url().includes('/frames/')) sentFrames.push(String(payload)); }); });
   await page.reload();
   await cardOf(options, options.sessionId).or(page.locator('.phone-board-list:visible')).first().waitFor({ timeout: VIEW_TIMEOUT_MS });
-  const machine = await startMachine(tempDirectory, path.join(tempDirectory, `alert-node-${isPhone ? 'phone' : 'desktop'}`));
+  const machine = await startMachine(tempDirectory, path.join(tempDirectory, `alert-machine-${isPhone ? 'phone' : 'desktop'}`));
   try {
-    const scene: Scene = { ...options, machine, nodeSockets: [] };
+    const scene: Scene = { ...options, machine, machineSockets: [] };
     await driveAlerts(scene, sentFrames);
     await followSessionLinkWhileAway(scene);
   } finally {

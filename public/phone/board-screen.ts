@@ -3,7 +3,7 @@ import type { SessionRowView } from '../SessionRow.tsx';
 import { countAttentionByKind, orderAttentionLine } from '../attention-core.ts';
 import { isRowPressable, remoteRowViewOf } from '../machines/machines-core.ts';
 import { addSessionToGroup, createMachinesGroupView, isHomeRow } from '../machines/machines-view.ts';
-import { lastViewedNodeRowId, openNodeRow, removeRow } from '../machines/node-sessions.ts';
+import { lastViewedMachineRowId, openMachineRow, removeRow } from '../machines/machine-sessions.ts';
 import { rowIdOfSession } from '../machines/alerted-session.ts';
 import type { HomeRosterRow } from '../machines/machines-view.ts';
 import { onMachinesApplied } from '../state/collections/machines.ts';
@@ -81,7 +81,7 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
 
   function selectSession(id: string) {
     pendingLandingId = null;
-    if (!openNodeRow(id)) onSelectSession?.(id);
+    if (!openMachineRow(id)) onSelectSession?.(id);
   }
 
   const machinesView = createMachinesGroupView();
@@ -147,8 +147,8 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     const groups = boardGroups.groups.map((group) => ({
       header: rosterGroupHeaderModel(group),
       items: group.rows.map((entry) => (isHomeRow(entry)
-        ? rowViewOf(entry, roster.isOwnedRow(entry), entry.id === shownSessionId?.() && lastViewedNodeRowId() === null, attentionPositionById.get(entry.id) ?? null, roster, boardTitleById)
-        : remoteRowViewOf(entry, roster.isOwnedRow(entry), entry.id === lastViewedNodeRowId()))),
+        ? rowViewOf(entry, roster.isOwnedRow(entry), entry.id === shownSessionId?.() && lastViewedMachineRowId() === null, attentionPositionById.get(entry.id) ?? null, roster, boardTitleById)
+        : remoteRowViewOf(entry, roster.isOwnedRow(entry), entry.id === lastViewedMachineRowId()))),
       boards: roster.boardsOfProject.get(group.key)?.active.map((board) => boardRowOf(board, false)) ?? [],
       archivedBoards: roster.boardsOfProject.get(group.key)?.archived.map((board) => boardRowOf(board, false)) ?? [],
     }));

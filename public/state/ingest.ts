@@ -8,7 +8,7 @@ import { onControlMessage } from '../control-ws.ts';
 import { HOME_SERVER } from '../server-url.ts';
 import { applyCollectionServerMessages } from './define-collection.ts';
 import type { MessageOrigin } from './define-collection.ts';
-import { advanceSeq, nodeSeqTracker, resetSeq } from './seq.ts';
+import { advanceSeq, machineSeqTracker, resetSeq } from './seq.ts';
 import { originOf, sessionServers } from './session-servers.ts';
 
 const COLLECTION_SOURCE = {
@@ -54,8 +54,8 @@ function syncSeqFromMessage(message: ServerMessage): void {
   }
 }
 
-function syncNodeSeq(machineId: string, message: ServerMessage): void {
-  const tracker = nodeSeqTracker(machineId);
+function syncMachineSeq(machineId: string, message: ServerMessage): void {
+  const tracker = machineSeqTracker(machineId);
   const seq = typeof message.seq === 'number' ? message.seq : null;
   if (message.type === 'snapshot') {
     tracker.reset(seq ?? 0);
@@ -77,28 +77,28 @@ function collectionNamesOf(message: ServerMessage): readonly CollectionName[] {
   return SERVER_MESSAGE_CLASS[message.type] === 'collection' ? collectionNamesForServerMessage(message.type as CollectionServerMessageType) : [];
 }
 
-function dropDisplacedNodeSessions(message: ServerMessage): void {
+function dropDisplacedMachineSessions(message: ServerMessage): void {
   for (const id of sessionServers.noteHomeMessage(message)) {
     applyCollectionServerMessages(collectionNamesForServerMessage('session-removed'), { type: 'session-removed', id } as ServerMessage);
   }
 }
 
 export function ingestControlMessage(message: ServerMessage): 'collection' | 'legacy' {
-  dropDisplacedNodeSessions(message);
+  dropDisplacedMachineSessions(message);
   return deliver(message, collectionNamesOf(message), originOf(HOME_SERVER), () => syncSeqFromMessage(message));
 }
 
-export function ingestNodeMessage(machineId: string, message: ServerMessage): void {
-  const admitted = sessionServers.admitNodeMessage(machineId, message);
+export function ingestMachineMessage(machineId: string, message: ServerMessage): void {
+  const admitted = sessionServers.admitMachineMessage(machineId, message);
   if (admitted === null) {
-    syncNodeSeq(machineId, message);
+    syncMachineSeq(machineId, message);
     return;
   }
   const collectionNames = collectionNamesOf(admitted).filter((name) => COLLECTION_SOURCE[name] === 'every-server');
-  deliver(admitted, collectionNames, originOf(machineId), () => syncNodeSeq(machineId, message));
+  deliver(admitted, collectionNames, originOf(machineId), () => syncMachineSeq(machineId, message));
 }
 
-export function forgetNodeSessions(machineId: string): void {
+export function forgetMachineSessions(machineId: string): void {
   sessionServers.release(machineId);
   const noRows: Extract<ServerMessage, { type: 'snapshot' }>['sessions'] = [];
   const emptyList = { type: 'snapshot', sessions: noRows } as ServerMessage;

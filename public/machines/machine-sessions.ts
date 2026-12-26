@@ -12,26 +12,26 @@ import { sessionServers } from '../state/session-servers.ts';
 import { shownTraceSessionId, subscribeTrace } from '../trace-store.ts';
 import { uiState } from '../ui-state-core.ts';
 import { wakeMachine } from './machine-wake.ts';
-import { connectNode, settleEveryNodeConnection, settleNodeConnection, startNodeConnections } from './node-connections.ts';
+import { connectMachine, settleEveryMachineConnection, settleMachineConnection, startMachineConnections } from './machine-connections.ts';
 
-interface NodeSession {
+interface MachineSession {
   machineId: string;
   sessionId: string;
 }
 
-interface OpeningSession extends NodeSession {
+interface OpeningSession extends MachineSession {
   takesFocus: boolean;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-interface NodeStep extends NodeSession {
+interface MachineStep extends MachineSession {
   errorSource: string;
   heldText: string;
   overdueText: string;
   run: () => void;
 }
 
-interface AwaitedStep extends NodeStep {
+interface AwaitedStep extends MachineStep {
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -45,10 +45,10 @@ const PHONE_DISPLAY_SCREEN = 'display';
 let showInSessionView: SessionView = () => {};
 const machineHolds = new Set<{ machineId: string }>();
 let opening: OpeningSession | null = null;
-let lastViewed: NodeSession | null = null;
+let lastViewed: MachineSession | null = null;
 const awaitedSteps = new Map<string, AwaitedStep>();
 
-function rowIdOf({ machineId, sessionId }: NodeSession): string {
+function rowIdOf({ machineId, sessionId }: MachineSession): string {
   return remoteRowIdOf(machineId, sessionId);
 }
 
@@ -56,7 +56,7 @@ function connectedMachineOf(machineId: string) {
   return linkedMachines().find(({ machine }) => machine.id === machineId && machine.state === 'connected');
 }
 
-function nodeSessionOfRow(rowId: string, isReachable = ({ state }: LinkedMachine): boolean => state === 'connected'): NodeSession | null {
+function machineSessionOfRow(rowId: string, isReachable = ({ state }: LinkedMachine): boolean => state === 'connected'): MachineSession | null {
   for (const { machine, sessions } of linkedMachines()) {
     if (!isReachable(machine)) continue;
     const session = sessions.find(({ id }) => remoteRowIdOf(machine.id, id) === rowId);
@@ -65,13 +65,13 @@ function nodeSessionOfRow(rowId: string, isReachable = ({ state }: LinkedMachine
   return null;
 }
 
-function isReady({ machineId, sessionId }: NodeSession): boolean {
+function isReady({ machineId, sessionId }: MachineSession): boolean {
   return isSessionShown(sessionId) && sessionServers.serverOf(sessionId) === machineId;
 }
 
 function failOpening(target: OpeningSession): void {
   if (opening !== target) return;
-  forgetNodeSession();
+  forgetMachineSession();
   const machineName = connectedMachineOf(target.machineId)?.machine.name ?? 'Its machine';
   reportHeaderError({ source: OPEN_ERROR_SOURCE, message: `${machineName} did not show that session in time. Press its row to try again.` });
 }
@@ -82,26 +82,26 @@ function finishOpening(): void {
   if (timer !== null) clearTimeout(timer);
   showInSessionView(sessionId, { takesFocus });
   opening = null;
-  settleEveryNodeConnection();
+  settleEveryMachineConnection();
   markStatusDirty(sessionId);
 }
 
-export function cancelNodeOpening(): void {
+export function cancelMachineOpening(): void {
   if (!opening) return;
   const { machineId, sessionId, timer } = opening;
   if (timer !== null) clearTimeout(timer);
   opening = null;
-  settleNodeConnection(machineId);
+  settleMachineConnection(machineId);
   markStatusDirty(sessionId);
 }
 
-function forgetNodeSession(): void {
-  cancelNodeOpening();
+function forgetMachineSession(): void {
+  cancelMachineOpening();
   lastViewed = null;
 }
 
-export function openNodeSession(target: NodeSession, { takesFocus } = { takesFocus: true }): void {
-  cancelNodeOpening();
+export function openMachineSession(target: MachineSession, { takesFocus } = { takesFocus: true }): void {
+  cancelMachineOpening();
   clearHeaderError(OPEN_ERROR_SOURCE);
   const { machineId, sessionId } = target;
   if (sessionServers.isHeldByAnother(machineId, sessionId)) {
@@ -111,14 +111,14 @@ export function openNodeSession(target: NodeSession, { takesFocus } = { takesFoc
   lastViewed = { machineId, sessionId };
   const openingSession: OpeningSession = { machineId, sessionId, takesFocus, timer: setTimeout(() => failOpening(openingSession), OPEN_DEADLINE_MS) };
   opening = openingSession;
-  connectNode(machineId);
-  settleNodeConnection(machineId);
+  connectMachine(machineId);
+  settleMachineConnection(machineId);
   markStatusDirty(sessionId);
   finishOpening();
 }
 
-async function wakeThenOpen(target: NodeSession): Promise<void> {
-  cancelNodeOpening();
+async function wakeThenOpen(target: MachineSession): Promise<void> {
+  cancelMachineOpening();
   clearHeaderError(OPEN_ERROR_SOURCE);
   const wakingSession: OpeningSession = { ...target, takesFocus: true, timer: null };
   opening = wakingSession;
@@ -127,20 +127,20 @@ async function wakeThenOpen(target: NodeSession): Promise<void> {
   const problem = await wakeMachine(target.machineId);
   if (opening !== wakingSession) return;
   if (problem === null) {
-    openNodeSession(target);
+    openMachineSession(target);
     return;
   }
-  cancelNodeOpening();
+  cancelMachineOpening();
   reportHeaderError({ source: OPEN_ERROR_SOURCE, message: `${machineName} did not wake: ${problem}. The session was not opened.` });
 }
 
-export function openNodeRow(rowId: string): boolean {
-  const target = nodeSessionOfRow(rowId);
+export function openMachineRow(rowId: string): boolean {
+  const target = machineSessionOfRow(rowId);
   if (target) {
-    openNodeSession(target);
+    openMachineSession(target);
     return true;
   }
-  const targetOfStoppedMachine = nodeSessionOfRow(rowId, ({ canWake }) => canWake);
+  const targetOfStoppedMachine = machineSessionOfRow(rowId, ({ canWake }) => canWake);
   if (targetOfStoppedMachine === null) return false;
   wakeThenOpen(targetOfStoppedMachine).catch((error: unknown) => { console.warn('[machines] a session of a stopped machine did not open', error); });
   return true;
@@ -148,7 +148,7 @@ export function openNodeRow(rowId: string): boolean {
 
 function failStep(stepKey: string, { machineId, errorSource, overdueText }: AwaitedStep): void {
   awaitedSteps.delete(stepKey);
-  settleNodeConnection(machineId);
+  settleMachineConnection(machineId);
   const machineName = connectedMachineOf(machineId)?.machine.name ?? 'Its machine';
   reportHeaderError({ source: errorSource, message: `${machineName} did not answer in time, so ${overdueText}` });
 }
@@ -159,11 +159,11 @@ function finishAwaitedSteps(): void {
     clearTimeout(step.timer);
     awaitedSteps.delete(stepKey);
     step.run();
-    settleNodeConnection(step.machineId);
+    settleMachineConnection(step.machineId);
   }
 }
 
-function runOnceReady(step: NodeStep): void {
+function runOnceReady(step: MachineStep): void {
   const { machineId, sessionId, errorSource, heldText } = step;
   const stepKey = `${errorSource} ${rowIdOf(step)}`;
   if (awaitedSteps.has(stepKey)) return;
@@ -174,13 +174,13 @@ function runOnceReady(step: NodeStep): void {
   clearHeaderError(errorSource);
   const awaitedStep: AwaitedStep = { ...step, timer: setTimeout(() => failStep(stepKey, awaitedStep), OPEN_DEADLINE_MS) };
   awaitedSteps.set(stepKey, awaitedStep);
-  connectNode(machineId);
-  settleNodeConnection(machineId);
+  connectMachine(machineId);
+  settleMachineConnection(machineId);
   finishAwaitedSteps();
 }
 
 export function removeRow(rowId: string): void {
-  const target = nodeSessionOfRow(rowId);
+  const target = machineSessionOfRow(rowId);
   if (target === null) {
     requestSessionRemoval(rowId);
     return;
@@ -194,7 +194,7 @@ export function removeRow(rowId: string): void {
   });
 }
 
-export function startBesideNodeSession({ machineId, sessionId }: NodeSession, label: string): void {
+export function startBesideMachineSession({ machineId, sessionId }: MachineSession, label: string): void {
   runOnceReady({
     machineId,
     sessionId,
@@ -205,14 +205,14 @@ export function startBesideNodeSession({ machineId, sessionId }: NodeSession, la
   });
 }
 
-export function canOpenNodeRow(rowId: string): boolean {
-  return nodeSessionOfRow(rowId) !== null;
+export function canOpenMachineRow(rowId: string): boolean {
+  return machineSessionOfRow(rowId) !== null;
 }
 
-export function reopenNodeSession(): boolean {
+export function reopenMachineSession(): boolean {
   if (opening) return true;
-  if (!lastViewed || nodeSessionOfRow(rowIdOf(lastViewed)) === null) return false;
-  openNodeSession(lastViewed);
+  if (!lastViewed || machineSessionOfRow(rowIdOf(lastViewed)) === null) return false;
+  openMachineSession(lastViewed);
   return true;
 }
 
@@ -220,10 +220,10 @@ export function noteSessionViewed(sessionId: string): void {
   clearHeaderError(OPEN_ERROR_SOURCE);
   const server = sessionServers.serverOf(sessionId);
   lastViewed = server === HOME_SERVER ? null : { machineId: server, sessionId };
-  if (opening?.sessionId !== sessionId) cancelNodeOpening();
+  if (opening?.sessionId !== sessionId) cancelMachineOpening();
 }
 
-export function isOpeningNodeSession(): boolean {
+export function isOpeningMachineSession(): boolean {
   return opening !== null;
 }
 
@@ -231,7 +231,7 @@ export function openingRowId(): string | null {
   return opening && rowIdOf(opening);
 }
 
-export function lastViewedNodeRowId(): string | null {
+export function lastViewedMachineRowId(): string | null {
   return lastViewed && rowIdOf(lastViewed);
 }
 
@@ -239,7 +239,7 @@ export function holdMachine(machineId: string): () => void {
   const hold = { machineId };
   machineHolds.add(hold);
   return () => {
-    if (machineHolds.delete(hold)) settleNodeConnection(machineId);
+    if (machineHolds.delete(hold)) settleMachineConnection(machineId);
   };
 }
 
@@ -252,15 +252,15 @@ function isMachineInUse(machineId: string): boolean {
   return sessionIdsInUse.some((sessionId) => sessionId !== null && sessionServers.serverOf(sessionId) === machineId);
 }
 
-export function wireNodeSessions(show: SessionView): void {
+export function wireMachineSessions(show: SessionView): void {
   showInSessionView = show;
-  startNodeConnections(isMachineInUse);
+  startMachineConnections(isMachineInUse);
   onSessionCardsChanged(() => {
     if (opening) queueMicrotask(finishOpening);
     if (awaitedSteps.size > 0) queueMicrotask(finishAwaitedSteps);
   });
-  uiState.subscribe(() => { setTimeout(settleEveryNodeConnection); });
-  subscribeTrace(settleEveryNodeConnection);
-  onRemovalsChanged(settleEveryNodeConnection);
-  onUploadEnded(settleEveryNodeConnection);
+  uiState.subscribe(() => { setTimeout(settleEveryMachineConnection); });
+  subscribeTrace(settleEveryMachineConnection);
+  onRemovalsChanged(settleEveryMachineConnection);
+  onUploadEnded(settleEveryMachineConnection);
 }

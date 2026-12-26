@@ -8,7 +8,7 @@ import { getRestorableSessionId, isSessionShown, requestSessionOpen, selectSessi
 import { addActivityRenderer } from '../session-card/activity.ts';
 import { attentionTally, sessionUIs } from '../session-card/card-registry.ts';
 import { markSessionSeen } from '../session-card/lifecycle.ts';
-import { canOpenNodeRow, isOpeningNodeSession, lastViewedNodeRowId, noteSessionViewed, reopenNodeSession } from '../machines/node-sessions.ts';
+import { canOpenMachineRow, isOpeningMachineSession, lastViewedMachineRowId, noteSessionViewed, reopenMachineSession } from '../machines/machine-sessions.ts';
 import { registerSessionPages } from '../session-pages/pages.ts';
 import type { SessionPageHost } from '../page-registry.ts';
 import { canStepBackInSessionPage, closeSessionPage, isSessionPageOpen, onSessionPageChange, openSessionPage, releaseSessionPageHost, sessionPages, setSessionPageHost, stepBackInSessionPage } from '../page-registry.ts';
@@ -188,8 +188,8 @@ function openSession(sessionId: string) {
   showScreen(TERMINAL);
 }
 
-function reopensNodeSession() {
-  return !terminalScreen?.getSessionId() && reopenNodeSession();
+function reopensMachineSession() {
+  return !terminalScreen?.getSessionId() && reopenMachineSession();
 }
 
 interface PhoneHistoryState {
@@ -318,7 +318,7 @@ function applyScreen(requestedScreenId: string) {
   hooks.onScreenShown?.(screenId);
   if (screenId === TERMINAL) {
     terminalScreen.reveal();
-    reopensNodeSession();
+    reopensMachineSession();
     return;
   }
   terminalScreen.unview();
@@ -334,7 +334,7 @@ function canShowScreen(screenId: string) {
 
 function showScreen(screenId: string) {
   if (!shellEl || !canShowScreen(screenId)) return;
-  if (rootScreenOf(screenId) === TERMINAL && reopensNodeSession()) return;
+  if (rootScreenOf(screenId) === TERMINAL && reopensMachineSession()) return;
   applyScreen(screenId);
   syncPhoneHistory();
 }
@@ -436,7 +436,7 @@ export function refreshPhoneBoard() {
   if (!isBoardStale) boardScreen.refresh();
   terminalScreen.refresh();
   const terminalSessionId = terminalScreen.getSessionId();
-  const isTerminalSessionGone = !isOpeningNodeSession() && (!terminalSessionId || !isSessionShown(terminalSessionId));
+  const isTerminalSessionGone = !isOpeningMachineSession() && (!terminalSessionId || !isSessionShown(terminalSessionId));
   if (visibleRootScreen === TERMINAL && isTerminalSessionGone) showScreen(BOARD);
   const isFocusDotShown = jumpTargetCount(attentionTally.counts) > 0;
   shellView.update((view) => (view.isFocusDotShown === isFocusDotShown ? view : { ...view, isFocusDotShown }));
@@ -467,7 +467,7 @@ export function setPhoneScreenAttention(screenId: string, attention: string | bo
 
 function restoreShownSession() {
   if (!terminalScreen) throw new Error('Phone shell is not built');
-  if (terminalScreen.getSessionId() || canOpenNodeRow(lastViewedNodeRowId() ?? '')) return;
+  if (terminalScreen.getSessionId() || canOpenMachineRow(lastViewedMachineRowId() ?? '')) return;
   const id = getRestorableSessionId();
   if (!id) {
     pendingRestoreScreenId = null;

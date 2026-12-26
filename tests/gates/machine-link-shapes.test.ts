@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { AgentModelCatalog } from '../../shared/contracts/agent-models.ts';
-import { NODE_MESSAGE_TYPES, TYPES_SENT_TO_NODE } from '../../public/state/session-servers-core.ts';
+import { MACHINE_MESSAGE_TYPES, TYPES_SENT_TO_MACHINE } from '../../public/state/session-servers-core.ts';
 import { ClientMessage, ServerMessage } from '../../shared/contracts/control-messages.ts';
 import { DATA_ATTACH_HISTORY_PARAM, DATA_ATTACH_OUTPUT_PARAM, DATA_ATTACH_PAUSED_OUTPUT, DataClientMessage, InputAckFrame, OutputBeatFrame, PtySizeFrame } from '../../shared/contracts/data-messages.ts';
 import { LinkPreview } from '../../shared/contracts/link-preview.ts';
@@ -55,8 +55,8 @@ function messageDigests(prefix: string, contract: typeof ClientMessage | typeof 
 
 function currentDigestByShape(): DigestByShape {
   return Object.fromEntries([
-    ...messageDigests('to-machine', ClientMessage, (type) => TYPES_SENT_TO_NODE.includes(type)),
-    ...messageDigests('from-machine', ServerMessage, (type) => NODE_MESSAGE_TYPES.includes(type)),
+    ...messageDigests('to-machine', ClientMessage, (type) => TYPES_SENT_TO_MACHINE.includes(type)),
+    ...messageDigests('from-machine', ServerMessage, (type) => MACHINE_MESSAGE_TYPES.includes(type)),
     ['from-machine settings agentModels', digestOf(AgentModelCatalog)],
     ['child routes', digestOf(z.literal([MACHINE_CHILDREN_ROUTE, MACHINE_INFO_ROUTE, LINKED_HOME_HEADER]))],
     ['child from-machine', digestOf(MachineChildFrame)],

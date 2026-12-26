@@ -6,8 +6,8 @@ import { STATES } from '#shared/states.ts';
 import type { LiveSession } from '../add-session-core.ts';
 import { agentAccountsOf, onAgentAccountsChanged, refreshAgentAccounts } from '../agent-logins.ts';
 import { needsAttention } from '../attention-core.ts';
-import { onNodeOpened } from '../machines/node-connections.ts';
-import { holdMachine } from '../machines/node-sessions.ts';
+import { onMachineOpened } from '../machines/machine-connections.ts';
+import { holdMachine } from '../machines/machine-sessions.ts';
 import { requestGithubRepos } from '../onboarding/clone-jobs.ts';
 import { HOME_SERVER } from '../server-url.ts';
 import type { ServerKey } from '../server-url.ts';
@@ -61,7 +61,7 @@ const MAX_AGENT_SCAN_ASKS = 20;
 
 const HOME_ACCOUNTS: AccountsSource = { accountsOf: agentAccountsOf, followAccounts: onAgentAccountsChanged, refreshAccounts: refreshAgentAccounts };
 
-function createNodeAccounts(machineId: string, track: ListRequests['track']): AccountsSource {
+function createMachineAccounts(machineId: string, track: ListRequests['track']): AccountsSource {
   const listeners = new Set<() => void>();
   let accounts: readonly AgentAccountStatus[] = [];
   return {
@@ -91,7 +91,7 @@ function createListRequests(server: ServerKey) {
         throw error;
       }
     },
-    followRecovery: (reload: () => void) => onNodeOpened((machineId) => {
+    followRecovery: (reload: () => void) => onMachineOpened((machineId) => {
       if (machineId !== server || !hasFailedList) return;
       hasFailedList = false;
       reload();
@@ -99,7 +99,7 @@ function createListRequests(server: ServerKey) {
   };
 }
 
-async function followNodeAgentScan(listAgents: () => Promise<ServerMessage>, firstReply: ServerMessage, { isWanted, onListed }: AgentScanFollower): Promise<void> {
+async function followMachineAgentScan(listAgents: () => Promise<ServerMessage>, firstReply: ServerMessage, { isWanted, onListed }: AgentScanFollower): Promise<void> {
   let isScanning = firstReply.type === 'agents-listed' && firstReply.scanning === true;
   for (let askCount = 0; askCount < MAX_AGENT_SCAN_ASKS && isScanning; askCount += 1) {
     await new Promise((resolve) => { setTimeout(resolve, AGENT_SCAN_ASK_INTERVAL_MS); });
@@ -133,13 +133,13 @@ export function createPickerSource(server: ServerKey): PickerSource {
   const { track, followRecovery } = createListRequests(server);
   const listAgents = () => track(listAddSessionAgents(server));
   return {
-    ...(isHome ? HOME_ACCOUNTS : createNodeAccounts(server, track)),
+    ...(isHome ? HOME_ACCOUNTS : createMachineAccounts(server, track)),
     isHome,
     hold: () => (isHome ? () => {} : holdMachine(server)),
     followRecovery: (reload) => (isHome ? () => {} : followRecovery(reload)),
     scanProjects: () => track(scanRepoRoots(server)),
     listAgents,
-    followAgentScan: (firstReply, scan) => (isHome ? Promise.resolve() : followNodeAgentScan(listAgents, firstReply, scan)),
+    followAgentScan: (firstReply, scan) => (isHome ? Promise.resolve() : followMachineAgentScan(listAgents, firstReply, scan)),
     loadSettings: () => track(requestAddSessionSettings(server)),
     listStartPicks: () => track(listStartPicks(server)),
     listGithubRepos: () => (isHome ? listHomeGithubRepos() : Promise.resolve(null)),

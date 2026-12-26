@@ -24,7 +24,7 @@ interface MachineSessionOptions {
 
 interface Scene extends MachineSessionOptions {
   machine: RunningMachine;
-  nodeSockets: WebSocket[];
+  machineSockets: WebSocket[];
 }
 
 function rowOf({ page, isPhone }: Scene, name: string): Locator {
@@ -45,7 +45,7 @@ async function openHomeSession(scene: MachineSessionOptions): Promise<void> {
   await cardOf(scene, scene.sessionId).waitFor({ timeout: VIEW_TIMEOUT_MS });
 }
 
-async function openNodeSession(scene: Scene): Promise<Locator> {
+async function openMachineSession(scene: Scene): Promise<Locator> {
   await showList(scene);
   await scene.page.locator(`.remote-session [data-id="remote:${MACHINE_NAME}:${scene.machine.sessionId}"]:visible`).click();
   const card = cardOf(scene, scene.machine.sessionId);
@@ -104,7 +104,7 @@ async function verifyDisplayPage(scene: Scene, card: Locator): Promise<void> {
   await page.waitForTimeout(2_500);
   await livePage.getByRole('listitem').first().waitFor({ timeout: ACT_TIMEOUT_MS });
   const addressesSeenByPage = (await livePage.getByRole('listitem').first().textContent()) ?? '';
-  const forwardingSecrets = scene.nodeSockets.map((socket) => new URL(socket.url()).pathname.split('/')[2]);
+  const forwardingSecrets = scene.machineSockets.map((socket) => new URL(socket.url()).pathname.split('/')[2]);
   assert.ok(addressesSeenByPage !== '' && forwardingSecrets.every((secret) => !addressesSeenByPage.includes(secret)), 'the page never learns the forwarding path of the session');
   assert.doesNotMatch((await view.locator('.display-page-frame').getAttribute('sandbox')) ?? 'allow-same-origin', /allow-same-origin/, 'the page of another machine has an opaque origin');
   await page.screenshot({ path: `${shotPrefix}--display.png` });
@@ -124,13 +124,13 @@ async function verifyRename(scene: Scene): Promise<void> {
 
 async function verifyChangesAndTrace(scene: Scene): Promise<void> {
   const { page, isPhone, shotPrefix } = scene;
-  await typeCommand(scene, await openNodeSession(scene), 'edit-shop');
+  await typeCommand(scene, await openMachineSession(scene), 'edit-shop');
   await page.locator(isPhone ? '[data-action="show-changes"]:visible' : '.session-page-bar [data-action="open-changes"]').first().click();
   await page.locator(`.review-reader .review-reader-file[data-path="${NOTES_FILE_NAME}"]`).click({ timeout: VIEW_TIMEOUT_MS });
   await page.locator('.review-reader [data-line-type="change-addition"]', { hasText: 'typed here' }).first().waitFor({ timeout: VIEW_TIMEOUT_MS });
   await page.screenshot({ path: `${shotPrefix}--changes.png` });
   await openHomeSession(scene);
-  await openNodeSession(scene);
+  await openMachineSession(scene);
   await page.locator('button[data-action="session-menu"]:visible').first().click();
   await page.locator('.session-menu [data-action="session-trace"]').click();
   await page.locator('.trace-view:visible, .phone-screen[data-screen="trace"]:visible').getByText('left it alone').first().waitFor({ timeout: VIEW_TIMEOUT_MS });
@@ -156,12 +156,12 @@ async function verifyHomeRowKept(scene: Scene, factsBefore: string[]): Promise<v
 }
 
 async function verifyConnectionCloses(scene: Scene): Promise<void> {
-  assert.ok(scene.nodeSockets.length > 0, 'the session was reached over the forwarding path');
+  assert.ok(scene.machineSockets.length > 0, 'the session was reached over the forwarding path');
   await openHomeSession(scene);
-  await pollFor('every connection to the machine closes', ACT_TIMEOUT_MS, async () => (scene.nodeSockets.every((socket) => socket.isClosed()) ? true : null));
-  const openedBefore = scene.nodeSockets.length;
+  await pollFor('every connection to the machine closes', ACT_TIMEOUT_MS, async () => (scene.machineSockets.every((socket) => socket.isClosed()) ? true : null));
+  const openedBefore = scene.machineSockets.length;
   await scene.page.waitForTimeout(3_000);
-  assert.equal(scene.nodeSockets.length, openedBefore, 'no connection to the machine opens while no session of it is shown');
+  assert.equal(scene.machineSockets.length, openedBefore, 'no connection to the machine opens while no session of it is shown');
 }
 
 async function verifyRowRemovalAsks(scene: Scene): Promise<void> {
@@ -169,11 +169,11 @@ async function verifyRowRemovalAsks(scene: Scene): Promise<void> {
   await showList(scene);
   const item = page.locator('.remote-session:visible', { has: page.locator(`[data-id="remote:${MACHINE_NAME}:${scene.machine.sessionId}"]`) });
   await item.hover();
-  await page.screenshot({ path: `${shotPrefix}--node-row-actions.png` });
+  await page.screenshot({ path: `${shotPrefix}--machine-row-actions.png` });
   await item.locator('[data-action="remove-session"]').click();
   const keep = page.locator('[data-action="keep-session"]:visible');
   await keep.waitFor({ timeout: VIEW_TIMEOUT_MS });
-  await page.screenshot({ path: `${shotPrefix}--node-row-confirm.png` });
+  await page.screenshot({ path: `${shotPrefix}--machine-row-confirm.png` });
   await keep.click();
   await item.waitFor({ timeout: ACT_TIMEOUT_MS });
   await verifyConnectionCloses(scene);
@@ -181,7 +181,7 @@ async function verifyRowRemovalAsks(scene: Scene): Promise<void> {
 
 async function verifyMachineAway(scene: Scene): Promise<void> {
   const { page, isPhone, machine, shotPrefix } = scene;
-  await openNodeSession(scene);
+  await openMachineSession(scene);
   await stopServer(machine.server);
   await cardOf(scene, machine.sessionId).and(page.locator(':not([data-link="live"])')).waitFor({ timeout: VIEW_TIMEOUT_MS });
   await page.screenshot({ path: `${shotPrefix}--away.png` });
@@ -200,11 +200,11 @@ async function driveMachine(scene: Scene): Promise<void> {
   const homeFacts = await homeRowFacts(scene);
   await linkMachine(scene.machine);
   await rowOf(scene, SESSION_NAME).waitFor({ timeout: VIEW_TIMEOUT_MS });
-  assert.equal(scene.nodeSockets.length, 0, 'a linked machine is not connected to until one of its sessions is opened');
-  const card = await openNodeSession(scene);
+  assert.equal(scene.machineSockets.length, 0, 'a linked machine is not connected to until one of its sessions is opened');
+  const card = await openMachineSession(scene);
   await verifyTyping(scene, card);
   assert.deepEqual(await visibleBarCounts(page), homeBars, 'a session of a machine draws the same bars as a home session');
-  await page.screenshot({ path: `${shotPrefix}--node-session.png` });
+  await page.screenshot({ path: `${shotPrefix}--machine-session.png` });
   await verifyDisplayPage(scene, card);
   await verifyRename(scene);
   await verifyHomeRowKept(scene, homeFacts);
@@ -214,19 +214,19 @@ async function driveMachine(scene: Scene): Promise<void> {
   await verifyMachineAway(scene);
 }
 
-export { ACT_TIMEOUT_MS, cardOf, openHomeSession, openNodeSession, showList, typeCommand, VIEW_TIMEOUT_MS };
+export { ACT_TIMEOUT_MS, cardOf, openHomeSession, openMachineSession, showList, typeCommand, VIEW_TIMEOUT_MS };
 export type { MachineSessionOptions, Scene };
 
 export async function verifyMachineSession(options: MachineSessionOptions): Promise<string> {
   const { page, sessionId, isPhone, projectDirectory, shotPrefix } = options;
   const tempDirectory = path.resolve(projectDirectory, '..', '..');
-  const nodeSockets: WebSocket[] = [];
+  const machineSockets: WebSocket[] = [];
   page.setDefaultTimeout(ACT_TIMEOUT_MS);
-  page.on('websocket', (socket) => { if (KEYED_PATH.test(socket.url())) nodeSockets.push(socket); });
+  page.on('websocket', (socket) => { if (KEYED_PATH.test(socket.url())) machineSockets.push(socket); });
   await page.screenshot({ path: `${shotPrefix}--home-session.png` });
-  const machine = await startMachine(tempDirectory, path.join(tempDirectory, `node-${isPhone ? 'phone' : 'desktop'}`), { namesakeSessionId: sessionId });
+  const machine = await startMachine(tempDirectory, path.join(tempDirectory, `session-machine-${isPhone ? 'phone' : 'desktop'}`), { namesakeSessionId: sessionId });
   try {
-    await driveMachine({ ...options, machine, nodeSockets });
+    await driveMachine({ ...options, machine, machineSockets });
   } finally {
     await unlinkMachine(machine);
     await stopServer(machine.server);

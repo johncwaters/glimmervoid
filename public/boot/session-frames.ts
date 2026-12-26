@@ -111,7 +111,7 @@ function paintSnapshotCards(rows: ServerMessageOf<'snapshot'>['sessions'], origi
   }
 }
 
-function handleNodeSnapshot(rows: ServerMessageOf<'snapshot'>['sessions'], origin: MessageOrigin) {
+function handleMachineSnapshot(rows: ServerMessageOf<'snapshot'>['sessions'], origin: MessageOrigin) {
   paintSnapshotCards(rows, origin);
   for (const row of rows) setSessionModelSelection(row.id, row.modelSelection ?? null);
   updateAttentionTitle();
@@ -143,7 +143,7 @@ function handleSnapshot(message: ServerMessageOf<'snapshot'>, origin: MessageOri
     handleHomeSnapshot(message, origin);
     return;
   }
-  handleNodeSnapshot(message.sessions, origin);
+  handleMachineSnapshot(message.sessions, origin);
 }
 
 type SnapshotSessionRow = ServerMessageOf<'snapshot'>['sessions'][number];

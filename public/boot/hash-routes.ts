@@ -1,7 +1,7 @@
 import { packNameOfApprovalHash } from '#shared/pack-approval.ts';
 import { remoteRowOf, sessionIdOfHash } from '#shared/session-link.ts';
 import { reportHeaderError } from '../action-status.ts';
-import { openNodeRow } from '../machines/node-sessions.ts';
+import { openMachineRow } from '../machines/machine-sessions.ts';
 import { isPhoneShellActive, showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
 import { isSettingsHash } from '../settings-link.ts';
 import { activateSettingsSection } from '../settings/settings-panel-bridge.ts';
@@ -15,19 +15,19 @@ const LINK_ERROR_SOURCE = 'Session link';
 let linkedSessionId: string | null = null;
 let areMachinesListed = false;
 
-function openLinkedNodeSession(): void {
+function openMachineSessionNamedByLink(): void {
   const rowId = linkedSessionId;
   const machineId = rowId === null ? null : remoteRowOf(rowId)?.machineId;
   if (rowId === null || !machineId || !areMachinesListed) return;
   linkedSessionId = null;
-  if (openNodeRow(rowId)) return;
+  if (openMachineRow(rowId)) return;
   const machineName = linkedMachines().find(({ machine }) => machine.id === machineId)?.machine.name ?? machineId;
   reportHeaderError({ source: LINK_ERROR_SOURCE, message: `${machineName} is not connected or no longer has that session, so it could not be opened.` });
 }
 
 function openLinkedSession(): void {
   if (linkedSessionId !== null && remoteRowOf(linkedSessionId) !== null) {
-    openLinkedNodeSession();
+    openMachineSessionNamedByLink();
     return;
   }
   if (linkedSessionId === null || !sessionUIs.has(linkedSessionId)) return;
@@ -76,7 +76,7 @@ function activateLocationHash(event: HashChangeEvent) {
 function wireHashRouting() {
   onMachinesApplied(({ type }) => {
     areMachinesListed = type === 'machines-snapshot' || type === 'machine-changed' || (areMachinesListed && type !== 'snapshot');
-    openLinkedNodeSession();
+    openMachineSessionNamedByLink();
   });
   document.addEventListener('click', (event) => {
     if (!isPhoneShellActive() || event.defaultPrevented) return;

@@ -495,13 +495,13 @@ test('a machine never takes over a session another server holds', () => {
   servers.noteHomeMessage(listOf('at-home'));
   servers.listMachineSessions([{ machineId: 'home', sessionIds: ['on-desk'] }, { machineId: 'tower', sessionIds: ['on-tower', 'on-desk'] }]);
 
-  assert.deepEqual(listedIds(servers.admitNodeMessage('tower', listOf('at-home', 'on-desk', 'on-tower'))), ['on-tower']);
-  assert.equal(servers.admitNodeMessage('tower', renamed('at-home')), null);
-  assert.equal(servers.admitNodeMessage('tower', renamed('on-desk')), null);
+  assert.deepEqual(listedIds(servers.admitMachineMessage('tower', listOf('at-home', 'on-desk', 'on-tower'))), ['on-tower']);
+  assert.equal(servers.admitMachineMessage('tower', renamed('at-home')), null);
+  assert.equal(servers.admitMachineMessage('tower', renamed('on-desk')), null);
   assert.deepEqual(['at-home', 'on-desk', 'on-tower'].map(servers.serverOf), [HOME_SERVER, 'home', 'tower']);
 
   const crowd = Array.from({ length: 250 }, (_, index) => `crowd-${index}`);
-  assert.equal(listedIds(servers.admitNodeMessage('home', listOf(...crowd, 'on-desk')))?.length, 200);
+  assert.equal(listedIds(servers.admitMachineMessage('home', listOf(...crowd, 'on-desk')))?.length, 200);
   assert.deepEqual(['on-desk', 'on-tower'].map(servers.serverOf), ['home', 'tower'], 'a full list keeps the listed session and leaves the other machine alone');
 });
 
