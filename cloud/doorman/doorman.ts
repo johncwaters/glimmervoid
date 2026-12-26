@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { credentialStoreKey, directionKey } from '../link/core/link-signing-core.ts';
@@ -12,7 +10,7 @@ import type { GithubTokenAnswer } from '../../shared/contracts/watcher-link.ts';
 import { nextBackoffMs } from '../../shared/backoff.ts';
 import { clock } from '../../shared/clock.ts';
 import { errorMessage, isMissingFileError } from '../../shared/text.ts';
-import { loadFileLocks } from '../../server/session-temp/session-temp-locks.ts';
+import { holdHelperLock, publishHelperAddress, withdrawHelperAddress } from '../../server/detached-helper.ts';
 import { stampProcessOutputLines } from '../../server/log-stamp.ts';
 import { createGithubUserLink } from './github-user.ts';
 import { createFileTenantRecordStore } from './tenant-record-store.ts';
@@ -199,27 +197,6 @@ function untilStopped(tableGone: Promise<void>): Promise<void> {
   })]);
 }
 
-function holdStateLock(stateDir: string): number | 'held-elsewhere' | 'unlockable' {
-  const locks = loadFileLocks();
-  if (locks === null) return 'unlockable';
-  const lockDescriptor = fs.openSync(path.join(stateDir, DOORMAN_LOCK_FILE_NAME), 'a+');
-  if (locks.tryLock(lockDescriptor)) return lockDescriptor;
-  fs.closeSync(lockDescriptor);
-  return 'held-elsewhere';
-}
-
-async function publishBoundPort(portPath: string, boundPort: number): Promise<void> {
-  const stagingPath = `${portPath}.${process.pid}`;
-  await fsp.writeFile(stagingPath, `${boundPort}\n`);
-  await fsp.rename(stagingPath, portPath);
-}
-
-async function withdrawBoundPort(portPath: string, boundPort: number): Promise<void> {
-  const publishedText = await fsp.readFile(portPath, 'utf8').catch(() => '');
-  if (publishedText.trim() !== String(boundPort)) return;
-  await fsp.rm(portPath, { force: true });
-}
-
 async function runDoormanCli({ tablePath, rawPort }: { tablePath: string | null; rawPort: string | null }): Promise<number> {
   stampProcessOutputLines();
   if (tablePath === null) return refuse('--tenants must name the tenant table file');
@@ -228,7 +205,7 @@ async function runDoormanCli({ tablePath, rawPort }: { tablePath: string | null;
   const state = createFileDoormanState({ tablePath });
   const table = await state.readTable().catch((readError: unknown) => new Error(errorMessage(readError)));
   if (table instanceof Error) return refuse(`${state.where} is not a tenant table: ${table.message}`);
-  const stateLock = holdStateLock(state.lockFolder);
+  const stateLock = holdHelperLock(path.join(state.lockFolder, DOORMAN_LOCK_FILE_NAME));
   if (stateLock === 'held-elsewhere') {
     console.log(`[doorman] another doorman already serves ${state.where}`);
     return 0;
@@ -237,7 +214,7 @@ async function runDoormanCli({ tablePath, rawPort }: { tablePath: string | null;
   const doorman = createDoorman({ table });
   const boundPort = await doorman.listen(port);
   const portPath = path.join(state.lockFolder, DOORMAN_PORT_FILE_NAME);
-  await publishBoundPort(portPath, boundPort);
+  await publishHelperAddress(portPath, String(boundPort));
   console.log(`[doorman] listening on ${LOOPBACK_HOST}:${boundPort} from ${state.where}`);
   let markTableGone: () => void = () => {};
   const tableGone = new Promise<void>((resolve) => {
@@ -258,7 +235,7 @@ async function runDoormanCli({ tablePath, rawPort }: { tablePath: string | null;
   stopWatching();
   process.off('SIGHUP', reload);
   await doorman.close();
-  await withdrawBoundPort(portPath, boundPort);
+  await withdrawHelperAddress(portPath, String(boundPort));
   return 0;
 }
 

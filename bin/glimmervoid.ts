@@ -42,6 +42,7 @@ Commands:
   pair --revoke <id>  Revoke a paired device
   machine <cmd>       Link other machines and follow their sessions: add <name> <address> <pairing link>, list, remove <name>
   doorman             Run the doorman, which hosts this server's watcher; the server starts it by itself
+  terminal-keeper     Run the terminal keeper, which holds agent terminals while the server restarts; the server starts it by itself
 
 Inside a Glimmervoid session:
 ${agentCommandHelpLines().join('\n')}
@@ -154,6 +155,10 @@ const OWNED_COMMAND_RUNNERS: Record<OwnedCommandName, OwnedCommandRunner> = {
   doorman: async ({ values }) => {
     const { runDoormanCli } = await import('../cloud/doorman/doorman.ts');
     return runDoormanCli({ tablePath: typeof values.tenants === 'string' ? values.tenants : null, rawPort: typeof values.port === 'string' ? values.port : null });
+  },
+  'terminal-keeper': async ({ values }) => {
+    const { runTerminalKeeperCli } = await import('../session/terminal-keeper/keeper.ts');
+    return runTerminalKeeperCli({ stateDir: typeof values.state === 'string' ? values.state : null });
   },
   'ssh-sign': async ({ rawArgs }) => {
     const { runSshSignCli } = await import('../server/ssh-sign-cli.ts');

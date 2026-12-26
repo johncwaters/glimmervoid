@@ -58,6 +58,7 @@ Commands:
   pair --revoke <id>  Revoke a paired device
   machine <cmd>       Link other machines and follow their sessions: add <name> <address> <pairing link>, list, remove <name>
   doorman             Run the doorman, which hosts this server's watcher; the server starts it by itself
+  terminal-keeper     Run the terminal keeper, which holds agent terminals while the server restarts; the server starts it by itself
 
 Inside a Glimmervoid session:
   spawn <prompt>      Start a session on that prompt, with its own dashboard card, that this session owns until its task is done. An option beside an in-process subagent when the work should run in its own supervised session and worktree, here or, with --machine <name>, on a linked machine

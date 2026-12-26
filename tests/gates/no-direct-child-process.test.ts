@@ -113,6 +113,7 @@ const PTY_IMPORTERS = new Set([
   path.join(ROOT, "session", "drivers", "pty-driver.ts"),
   path.join(ROOT, "server", "agent-login", "agent-connect.ts"),
   path.join(ROOT, "server", "node-pty-preflight.ts"),
+  path.join(ROOT, "session", "terminal-keeper", "held-terminals.ts"),
 ]);
 
 const NODE_PTY_IMPORT = /\bfrom\s*['"]node-pty['"]|\bimport\s*\(\s*['"]node-pty['"]\s*\)|require\(\s*['"]node-pty['"]\s*\)/;

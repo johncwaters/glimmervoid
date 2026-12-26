@@ -279,6 +279,13 @@ const OWNED_COMMAND_SPECS = {
       { name: 'port', type: 'string', valueName: 'number', summary: 'The loopback port to listen on (default: any free port)' },
     ],
   },
+  'terminal-keeper': {
+    name: 'terminal-keeper',
+    summary: 'Run the terminal keeper, which holds agent terminals while the server restarts; the server starts it by itself',
+    options: [
+      { name: 'state', type: 'string', valueName: 'path', summary: 'The folder that holds the lock and the address of the keeper' },
+    ],
+  },
   'ssh-sign': { name: 'ssh-sign', summary: "Sign a commit with the operator's forwarded ssh agent (git runs this)", isPassthrough: true },
   'git-credential': { name: 'git-credential', summary: 'Give git the GitHub token of the connected GitHub user (git runs this)', isPassthrough: true },
   'gh-post': { name: 'gh-post', summary: "Post a pull request comment through gh with the Glimmervoid footer (the session's gh runs this)", isPassthrough: true },
