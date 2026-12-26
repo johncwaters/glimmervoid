@@ -35,9 +35,8 @@ function createShownRunsStore({ filePath, logger }: ShownRunsStoreOptions): Show
     changes.run(async () => {
       await store.load();
       edit();
-      const runs = [...runBySessionId.values()];
-      const identities = runs.map(({ sessionId, sig, status, checks, finishedAt }) => [sessionId, sig, status, checks.length, finishedAt]);
-      await store.write(identities, () => `${JSON.stringify({ version: 1, runs } satisfies ShownRunsFile)}\n`);
+      const file = { version: 1, runs: [...runBySessionId.values()] } satisfies ShownRunsFile;
+      await store.write(file, () => `${JSON.stringify(file)}\n`);
     }).catch((error: unknown) => logger.warn(`[verification] the last check run could not be kept: ${errorMessage(error)}`));
   }
 

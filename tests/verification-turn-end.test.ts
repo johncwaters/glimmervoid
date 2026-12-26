@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createVerificationWiring } from '../server/verification/verification-wiring.ts';
+import { clock } from '../shared/clock.ts';
 import { PANEL_MIN_CHANGED_LINES, VerificationRun, VerificationSettings } from '../shared/contracts/verification.ts';
 import { waitFor } from './helpers/wait-for.ts';
 
@@ -303,9 +304,12 @@ test('after a restart the page shows the verdict it showed before, a small turn 
   assert.equal(checkCount(), 4, 'a merge runs the checks again, though the shown run passed on the same tree');
   sig = 'tree-3';
   writeFiles(repoPath, { 'feature.txt': 'one line\n', broken: '' });
-  assert.deepEqual(verdictOf(await second.endTurn('shown-run')), ['failed', 'log fail'], 'a change below the panel threshold still replaces the shown verdict');
+  const failed = await second.endTurn('shown-run');
+  assert.deepEqual(verdictOf(failed), ['failed', 'log fail'], 'a change below the panel threshold still replaces the shown verdict');
   timeoutSeconds = 'soon';
+  const clockOfOneInstant = context.mock.method(clock, 'nowMs', () => failed?.finishedAt ?? 0);
   const refused = await second.endTurn('shown-run');
+  clockOfOneInstant.mock.restore();
   assert.deepEqual(verdictOf(refused), ['failed', 'verification-config fail']);
   await second.verification.stop();
 
