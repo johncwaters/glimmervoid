@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import { displayLinkUrl } from '../../shared/board-link.ts';
 import { clock } from '../../shared/clock.ts';
-import { SessionDisplay, displayHasPickablePage, isDisplayImageMime } from '../../shared/contracts/session-displays.ts';
+import { SessionDisplay, displayHasPickablePage, isDisplayImageMime, isStructuredChoicesElement } from '../../shared/contracts/session-displays.ts';
 import type { AgentDisplayReply, AgentDisplayRequest, DisplayElement, DisplayRequestElement, DisplayViewMove } from '../../shared/contracts/session-displays.ts';
 import type { BoxMedia } from '../../shared/contracts/whiteboard.ts';
 import { previewOpenPath } from '../core/preview-proxy-core.ts';
@@ -181,8 +181,7 @@ function validateChoiceAnswer(
   choices: readonly string[],
   trimmedNote: string | undefined,
 ): { ok: true; uniqueChoices: string[] } | { ok: false; error: string } {
-  const isInteractive = element.prompt !== undefined || element.allowNote === true || element.allowMultiple === true;
-  if (!isInteractive) return { ok: false, error: 'That choices list is read-only' };
+  if (!isStructuredChoicesElement(element)) return { ok: false, error: 'That choices list is read-only' };
   if (element.answer !== undefined) return { ok: false, error: 'This question has already been answered' };
   if (trimmedNote && element.allowNote !== true) return { ok: false, error: 'This question does not accept a note' };
   const validLabels = new Set(element.options.map((option) => option.label));

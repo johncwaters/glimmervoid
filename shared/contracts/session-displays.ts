@@ -434,6 +434,11 @@ export const DisplayPickerArmedMessage = z.strictObject({
   type: z.literal(DISPLAY_PICKER_ARMED_MESSAGE),
 });
 
+export function isStructuredChoicesElement(element: DisplayElement): boolean {
+  if (element.type !== 'choices') return false;
+  return element.prompt !== undefined || element.allowNote === true || element.allowMultiple === true || element.answer !== undefined;
+}
+
 export function displayHasPickablePage(display: SessionDisplay | null): boolean {
   if (display === null) return false;
   return Object.values(display.elements).some((element) => element.type === 'page');

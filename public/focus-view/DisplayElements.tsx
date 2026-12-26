@@ -1,5 +1,6 @@
 import type { JSX } from '@solidjs/web';
 import { For, Match, Show, Switch, createSignal, onCleanup } from 'solid-js';
+import { isStructuredChoicesElement } from '#shared/contracts/session-displays.ts';
 import type { DisplayElement, SessionDisplay } from '#shared/contracts/session-displays.ts';
 import { parseUnifiedDiff } from '#shared/unified-diff.ts';
 import { mountPatchDiff } from '../review/diff-view.ts';
@@ -282,9 +283,6 @@ function ChoicesView(props: { element: ElementOf<'choices'> }): JSX.Element {
   );
 }
 
-function isStructuredChoiceQuestion(element: ElementOf<'choices'>): boolean {
-  return element.prompt !== undefined || element.allowNote === true || element.allowMultiple === true || element.answer !== undefined;
-}
 function CalloutView(props: { element: ElementOf<'callout'> }): JSX.Element {
   return (
     <aside class="display-callout" data-tone={props.element.tone}>
@@ -436,7 +434,7 @@ function ElementView(props: { sessionId: string | null; elements: ElementsById; 
       <Match when={ofType('qr')}>{(qr) => <QrView element={qr()} />}</Match>
       <Match when={ofType('choices')}>
         {(choices) => (
-          <Show when={isStructuredChoiceQuestion(choices())} fallback={<ChoicesView element={choices()} />}>
+          <Show when={isStructuredChoicesElement(choices())} fallback={<ChoicesView element={choices()} />}>
             <DisplayChoices sessionId={props.sessionId} elementId={props.elementId} element={choices()} />
           </Show>
         )}

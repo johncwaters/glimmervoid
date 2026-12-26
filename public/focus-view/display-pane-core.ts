@@ -1,7 +1,7 @@
 import type { SessionDoc } from '#shared/contracts/session.ts';
 import type { DisplayElement, DisplayTone, SessionDisplay, TableCell } from '#shared/contracts/session-displays.ts';
 import type { MeterTone } from '../ui/meter-core.ts';
-import { flowRanksOf } from '#shared/contracts/session-displays.ts';
+import { flowRanksOf, isStructuredChoicesElement } from '#shared/contracts/session-displays.ts';
 import { normalizedHttpUrl } from '#shared/http-url.ts';
 import { findUrls } from '#shared/link-detect-core.ts';
 
@@ -302,13 +302,13 @@ export function reduceReplyState(state: DisplayReplyState, event: DisplayReplyEv
 
 export function displayHasInteractiveOptions(display: SessionDisplay | null): boolean {
   if (display === null) return false;
-  return Object.values(display.elements).some((element) => element.type === 'choices' || element.type === 'compare');
+  return Object.values(display.elements).some((element) => (element.type === 'choices' && !isStructuredChoicesElement(element)) || element.type === 'compare');
 }
 
 export function choiceOptionForDigitKey(display: SessionDisplay | null, key: string): { index: number; label: string } | null {
   if (display === null || !/^[1-6]$/.test(key)) return null;
   const choiceIndex = Number(key);
-  const choicesElement = Object.values(display.elements).find((element) => element.type === 'choices');
+  const choicesElement = Object.values(display.elements).find((element) => element.type === 'choices' && !isStructuredChoicesElement(element));
   if (choicesElement === undefined || choicesElement.type !== 'choices') return null;
   const option = choicesElement.options[choiceIndex - 1];
   if (option === undefined) return null;

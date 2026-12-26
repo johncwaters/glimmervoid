@@ -1,5 +1,6 @@
 import type { JSX } from '@solidjs/web';
 import { For, Show, createSignal } from 'solid-js';
+import { isStructuredChoicesElement } from '#shared/contracts/session-displays.ts';
 import type { DisplayElement } from '#shared/contracts/session-displays.ts';
 import sessionDisplayAnswerAction from '../state/actions/session-display-answer.ts';
 import { Button } from '../ui/Button.tsx';
@@ -15,10 +16,6 @@ function ChoiceLinkedText(props: { text: string }): JSX.Element {
       {(run) => (run.kind === 'link' ? <a class="display-link" href={run.href} target="_blank" rel="noopener noreferrer">{run.text}</a> : run.text)}
     </For>
   );
-}
-
-function isInteractiveChoices(element: ChoicesElement): boolean {
-  return element.prompt !== undefined || element.allowNote === true || element.allowMultiple === true;
 }
 
 function nextSelectedLabels(current: readonly string[], label: string, canSelectMultiple: boolean): string[] {
@@ -104,7 +101,7 @@ export function DisplayChoices(props: { sessionId: string | null; elementId: str
   const [isSending, setIsSending] = createSignal(false);
   const [errorText, setErrorText] = createSignal('');
 
-  const isInteractive = () => isInteractiveChoices(props.element) && props.sessionId !== null && props.element.answer === undefined;
+  const isInteractive = () => isStructuredChoicesElement(props.element) && props.sessionId !== null && props.element.answer === undefined;
 
   const toggleOption = (label: string): void => {
     if (!isInteractive() || isSending()) return;
