@@ -140,10 +140,11 @@ interface FakeMachineOptions {
   answerPage?: (request: http.IncomingMessage, response: http.ServerResponse) => void;
   frameGapMs?: number;
   infoAnswer?: Record<string, unknown>;
+  infoStatus?: () => number;
   row?: SessionSummary;
 }
 
-async function startFakeMachine(name: string, framesAfterSummary: (MachineChildFrame | MachineFeedFrame)[], { answerPage, frameGapMs = 0, infoAnswer, row = FAKE_ROW }: FakeMachineOptions) {
+async function startFakeMachine(name: string, framesAfterSummary: (MachineChildFrame | MachineFeedFrame)[], { answerPage, frameGapMs = 0, infoAnswer, infoStatus = () => 200, row = FAKE_ROW }: FakeMachineOptions) {
   const machineInfo: MachineInfo = { protocol: MACHINE_LINK_PROTOCOL_VERSION, name, build: '1.0.0+fake', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
   const alertRunId = randomUUID();
   const server = http.createServer((request, response) => {
@@ -152,7 +153,7 @@ async function startFakeMachine(name: string, framesAfterSummary: (MachineChildF
       return;
     }
     if (request.url !== '/machine-link/info' && answerPage !== undefined) return answerPage(request, response);
-    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(infoAnswer ?? machineInfo));
+    response.writeHead(infoStatus(), { 'content-type': 'application/json' }).end(JSON.stringify(infoAnswer ?? machineInfo));
   });
   const feedServer = new WebSocketServer({ server, path: '/machine-link/feed' });
   feedServer.on('connection', (feed) => {

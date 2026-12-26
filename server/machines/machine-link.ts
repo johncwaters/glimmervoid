@@ -4,7 +4,7 @@ import type WebSocket from 'ws';
 
 import { nextBackoffMs } from '../../shared/backoff.ts';
 import { MachineChildFrame, MachineFeedFrame } from '../../shared/contracts/machines.ts';
-import type { MachineEntry, MachineReasonCode, MachineView, SessionSummary } from '../../shared/contracts/machines.ts';
+import type { MachineEntry, MachineLinkState, MachineReasonCode, MachineView, SessionSummary } from '../../shared/contracts/machines.ts';
 import { isPlainSessionId } from '../../shared/session-link.ts';
 import { unrefTimer } from '../../shared/timer-deps.ts';
 import { parseJsonRecord } from '../core/json-core.ts';
@@ -131,12 +131,20 @@ function readFeed(feed: WebSocket, { canApply, onFrame, onChildFrame, onClosed }
   });
 }
 
-const WAKING_RETRY_MAX_MS = 2000;
+const QUICK_RETRY_MAX_MS = 2000;
+const QUICK_RETRY_COUNT = 120;
 const RECOVERED_AFTER_MS = DASHBOARD_RECONNECT_BACKOFF.maxMs;
+
+function retryCapMs(state: MachineLinkState, failuresForReason: number): number {
+  const isWorthDiallingFast = state === 'waking' || failuresForReason <= QUICK_RETRY_COUNT;
+  return isWorthDiallingFast ? QUICK_RETRY_MAX_MS : DASHBOARD_RECONNECT_BACKOFF.maxMs;
+}
 
 function createRetries() {
   let retryTimer: NodeJS.Timeout | null = null;
   let failedAttempts = 0;
+  let failuresForReason = 0;
+  let lastReasonCode: MachineReasonCode | null = null;
   let linkedAtMs: number | null = null;
   return {
     noteLinked: (): void => { linkedAtMs ??= performance.now(); },
@@ -145,14 +153,17 @@ function createRetries() {
       if (retryTimer !== null) clearTimeout(retryTimer);
       retryTimer = null;
     },
-    schedule: (connect: () => void, maxMs: number): void => {
+    schedule: (connect: () => void, { state, reason }: Pick<MachineLinkStatus, 'state' | 'reason'>): void => {
       const hasRecovered = linkedAtMs !== null && performance.now() - linkedAtMs >= RECOVERED_AFTER_MS;
       linkedAtMs = null;
+      const reasonCode = reason?.code ?? null;
       failedAttempts = hasRecovered ? 1 : failedAttempts + 1;
+      failuresForReason = hasRecovered || reasonCode !== lastReasonCode ? 1 : failuresForReason + 1;
+      lastReasonCode = reasonCode;
       retryTimer = setTimeout(() => {
         retryTimer = null;
         connect();
-      }, nextBackoffMs({ attempt: failedAttempts, ...DASHBOARD_RECONNECT_BACKOFF, maxMs }));
+      }, nextBackoffMs({ attempt: failedAttempts, ...DASHBOARD_RECONNECT_BACKOFF, maxMs: retryCapMs(state, failuresForReason) }));
       unrefTimer(retryTimer);
     },
   };
@@ -196,7 +207,7 @@ function createMachineLink({ entry, isAsleep, failedSleep, readCredential, homeI
   function retryAfter(event: MachineLinkEvent): void {
     if (isStopped()) return;
     apply(event);
-    retries.schedule(connect, view().state === 'waking' ? WAKING_RETRY_MAX_MS : DASHBOARD_RECONNECT_BACKOFF.maxMs);
+    retries.schedule(connect, view());
   }
 
   function followFeed(openedFeed: WebSocket): void {
