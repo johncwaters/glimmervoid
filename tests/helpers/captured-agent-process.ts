@@ -1,4 +1,5 @@
 import { exec } from 'node:child_process';
+import { on } from 'node:events';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,6 +52,12 @@ async function runHook(target: string, payload: object): Promise<string> {
   });
 }
 
+async function waitUntilTyped(text: string): Promise<void> {
+  for await (const [typed] of on(process.stdin, 'data')) {
+    if (String(typed).includes(text)) return;
+  }
+}
+
 async function replayCapturedConversation(): Promise<void> {
   const capturedHooks = fs.readFileSync(fixturePath, 'utf8').trim().split('\n').map((line) => FixtureLine.parse(JSON.parse(line))).filter(({ type }) => type === 'hook');
   const conversationId = String(capturedHooks.map(({ payload }) => payload.session_id).find(Boolean));
@@ -65,14 +72,18 @@ async function replayCapturedConversation(): Promise<void> {
   const installedTargets = INSTALLED_HOOK_TARGETS_BY_AGENT[agent]();
   const told = [words.at(-1) ?? ''];
   const unwiredEvents: string[] = [];
+  const recordLaunch = () => fs.appendFileSync(launchLogPath, `${JSON.stringify({ agent, conversationId, words, told, unwiredEvents })}\n`);
   for (const { event, payload } of capturedHooks) {
-    if (event === 'stop' && !isResumed) break;
+    if (event === 'stop' && !isResumed) {
+      recordLaunch();
+      await waitUntilTyped('finish the turn');
+    }
     const firesOnEvent = new RegExp(`(?:/hook/[^/]+/|hook-relay(?:\\.ts)? )${event}(?![\\w-])`, 'i');
     const targets = installedTargets.filter((target) => firesOnEvent.test(target));
     if (targets.length === 0) unwiredEvents.push(event);
     for (const target of targets) told.push(await runHook(target, { ...payload, cwd: process.cwd() }));
   }
-  fs.appendFileSync(launchLogPath, `${JSON.stringify({ agent, conversationId, words, told, unwiredEvents })}\n`);
+  if (isResumed) recordLaunch();
 }
 
 async function answerAppServer(): Promise<void> {

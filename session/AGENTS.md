@@ -27,6 +27,7 @@ The session domain: the stateful Session class (lifecycle, timers, hook ingestio
 ### Session Spawning
 
 - A PTY session spawns only through `session/drivers/terminal-host.ts`, scrubbing env via `session/core/spawn-env.ts` and never using `shell: true`, so spawn sites stay auditable, command-injection free, and isolated from parent Glimmervoid secrets.
+- Keep the terminal keeper small and its protocol unchanged: an update that raises the protocol version ends every running agent, since the new server cannot talk to the keeper that holds them.
 - Claude CLI produces zero output with piped stdio, so a real PTY is required.
 - Resolve-then-branch: a PE image spawns directly, a shim falls back to `cmd.exe /c`, avoiding cmd's double command-line parse and console-title write (`session/core/spawn-command.ts`).
 - The env scrub removes the Glimmervoid marker vars, or Claude believes it runs inside itself.

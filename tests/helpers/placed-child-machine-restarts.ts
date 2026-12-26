@@ -67,9 +67,9 @@ function linkedDesktop(testContext: TestContext, pair: LinkedPair) {
       await waitFor(() => records.childOf(childId)?.project.wasWorking === false && Boolean(records.childOf(childId)?.project.resumeSessionId), `${name} is idle and recorded`, LINK_DEADLINE_MS);
       return { childId, conversationId: conversationIdOf(childId) };
     },
-    restart: async (stopSignal: 'SIGKILL' | 'SIGTERM', whileStopped: () => void = () => {}) => {
+    restart: async (stopSignal: 'SIGKILL' | 'SIGTERM', whileStopped: () => void = () => {}, { isPowerCut = true } = {}) => {
       await stopDesktopProcess(pair.desktopProcess, stopSignal);
-      if (stopSignal === 'SIGKILL') await endTerminalKeeper(pair.desktop);
+      if (stopSignal === 'SIGKILL' && isPowerCut) await endTerminalKeeper(pair.desktop);
       whileStopped();
       pair.desktopProcess = await startDesktopProcess(pair.desktop);
     },
@@ -87,11 +87,16 @@ function withFullMailbox({ version, child }: SpawnedChildFile): SpawnedChildFile
 }
 
 function registerMachineRestartTests(linkedPair: () => LinkedPair): void {
-  test('a child on a machine outlives two power cuts that lose its last report, and neither repeats, drops nor hides a message', async (testContext) => {
+  test('a child on a machine runs on through a crash, and outlives two power cuts that lose its last report, and neither repeats, drops nor hides a message', async (testContext) => {
     const pair = linkedPair();
     const { agentLog, countOf, records, restart, resumedCountOf, say, spawnIdle, waitUntilLinked, waitUntilListed } = linkedDesktop(testContext, pair);
     const post = verbsOf(runningParent(pair, testContext).parent, pair);
     const { childId, conversationId } = await spawnIdle(post, 'steady');
+    await restart('SIGKILL', () => {}, { isPowerCut: false });
+    await waitUntilListed(childId, true);
+    await say('said after a crash');
+    await readUntil(post, 'steady agent', agentLog, (text) => text.includes('said after a crash'));
+    assert.equal(resumedCountOf(conversationId), 0, 'a crash leaves its agent running');
     const recordBeforeLastReport = withFullMailbox(records.read(childId));
     await say('heard but never saved');
     await readUntil(post, 'steady agent', agentLog, (text) => text.includes('heard but never saved'));

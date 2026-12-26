@@ -41,6 +41,7 @@ interface KeeperPlace {
   wrapLaunch?: (launchCommand: readonly string[]) => Promise<readonly string[]>;
 }
 
+const SMALL_YOUNG_HEAP_OPTION = '--max-semi-space-size=1';
 const KEEPER_LOG_FILE_NAME = 'keeper.log';
 const KEEPER_READY_TIMEOUT_MS = 10_000;
 const KEEPER_STOP_TIMEOUT_MS = 15_000;
@@ -238,7 +239,7 @@ async function ensureTerminalKeeper({ stateDir, wrapLaunch = async (launchComman
     stateDir,
     logFileName: KEEPER_LOG_FILE_NAME,
     launchCommand: await wrapLaunch([...selfLaunch('cli'), 'terminal-keeper', '--state', stateDir]),
-    environment: inheritedEnvironment(['XDG_RUNTIME_DIR']),
+    environment: { ...inheritedEnvironment(['XDG_RUNTIME_DIR']), NODE_OPTIONS: SMALL_YOUNG_HEAP_OPTION },
     announcesReadyWithinMs: KEEPER_READY_TIMEOUT_MS,
   });
   return readAddress(stateDir);

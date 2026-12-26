@@ -573,20 +573,42 @@ const RESTARTED_AGENTS = [
 
 const EVERY_AGENT_DEADLINE_MS = 30_000;
 
-test('a session spawned on any first-class agent opens its captured conversation and finishes its turn after a server restart', async (t) => {
+async function everyAgentMidTurn(testContext: TestContext) {
   assert.deepEqual(RESTARTED_AGENTS.map(({ agent }) => agent), [...FIRST_CLASS_AGENTS]);
-  const { launches, boot, stop } = await restartableServer(t, (binFolder) => installCapturedAgents(binFolder, RESTARTED_AGENTS), PACK_AGENT_ID);
+  const { launches, boot, stop } = await restartableServer(testContext, (binFolder) => installCapturedAgents(binFolder, RESTARTED_AGENTS), PACK_AGENT_ID);
   const before = await boot();
   const lead = sessionOf(before, 'lead');
   await lead.start();
   const childIdByAgent = new Map<string, string>();
   for (const { agent } of RESTARTED_AGENTS) childIdByAgent.set(agent, await spawnUnder(before, lead, { name: agent, prompt: 'Build the index', agent }));
-  const stateOf = (backend: Backend, agent: string) => sessionOf(backend, childIdByAgent.get(agent) ?? agent).state;
-  await waitFor(() => RESTARTED_AGENTS.every(({ agent }) => stateOf(before, agent) === STATES.RUNNING) && launches().length === RESTARTED_AGENTS.length, 'every agent is mid-turn', EVERY_AGENT_DEADLINE_MS);
+  const childOf = (backend: Backend, agent: string) => sessionOf(backend, childIdByAgent.get(agent) ?? agent);
+  await waitFor(() => RESTARTED_AGENTS.every(({ agent }) => childOf(before, agent).state === STATES.RUNNING) && launches().length === RESTARTED_AGENTS.length, 'every agent is mid-turn', EVERY_AGENT_DEADLINE_MS);
+  return { before, launches, boot, stop, childOf };
+}
+
+test('any first-class agent keeps running through a server restart, takes typing from the next server and finishes its turn there', async (t) => {
+  const { before, launches, boot, stop, childOf } = await everyAgentMidTurn(t);
+  const pidsOn = (backend: Backend) => RESTARTED_AGENTS.map(({ agent }) => childOf(backend, agent)._liveAgentHandle()?.pid);
+  const pidsBefore = pidsOn(before);
+  await stop({ keepsAgents: true });
+
+  const after = await boot();
+  await waitFor(() => RESTARTED_AGENTS.every(({ agent }) => childOf(after, agent).hasLivePty), 'every agent is back', EVERY_AGENT_DEADLINE_MS);
+  assert.deepEqual(pidsOn(after), pidsBefore);
+  for (const { agent } of RESTARTED_AGENTS) {
+    assert.equal(childOf(after, agent).state, STATES.RUNNING, `${agent} is still mid-turn`);
+    childOf(after, agent).write('finish the turn\r');
+  }
+  await waitFor(() => RESTARTED_AGENTS.every(({ agent }) => childOf(after, agent).state === STATES.COMPLETE), 'every agent finished its turn on the next server', EVERY_AGENT_DEADLINE_MS);
+  assert.equal(launches().length, RESTARTED_AGENTS.length, 'no agent was launched again');
+});
+
+test('a session spawned on any first-class agent opens its captured conversation and finishes its turn after a stop ended it', async (t) => {
+  const { launches, boot, stop, childOf } = await everyAgentMidTurn(t);
   await stop();
 
   const after = await boot();
-  await waitFor(() => RESTARTED_AGENTS.every(({ agent }) => stateOf(after, agent) === STATES.COMPLETE) && launches().length === 2 * RESTARTED_AGENTS.length, 'every agent finished its turn after the restart', EVERY_AGENT_DEADLINE_MS);
+  await waitFor(() => RESTARTED_AGENTS.every(({ agent }) => childOf(after, agent).state === STATES.COMPLETE) && launches().length === 2 * RESTARTED_AGENTS.length, 'every agent finished its turn after the restart', EVERY_AGENT_DEADLINE_MS);
   for (const { agent, resumeFlag } of RESTARTED_AGENTS) {
     const [first, second] = launches().filter((launch) => launch.agent === agent);
     assert.ok(!first.words.includes(resumeFlag), `${agent} starts a new conversation first`);

@@ -1,6 +1,7 @@
 import '../support/disable-telemetry.ts';
 import '../support/git-local-env.ts';
 import { fork } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -13,7 +14,10 @@ import { z } from 'zod';
 
 import { PONG, STREAM_COMPLETE } from '../load-cost/scrollback-agent.ts';
 import { addSession, createProject } from '../site-capture/isolated-glimmervoid.ts';
+import { glimmervoidStatePath } from '../../server/glimmervoid-state.ts';
 import { connectControl, listen, prepareIsolatedEnvironment } from '../support/backend-harness.ts';
+import { preventTerminalKeeper, readTerminalKeeperCost } from '../support/terminal-keeper-cost.ts';
+import { endTerminalKeeper } from '../../tests/helpers/machine-pair.ts';
 import { dashboardClient } from '../../tests/helpers/dashboard-ws.ts';
 import type { DashboardClient } from '../../tests/helpers/dashboard-ws.ts';
 import { isolateTranscriptHomes } from '../../tests/helpers/transcript-homes.ts';
@@ -29,6 +33,8 @@ const AGENT_READY_TIMEOUT_MS = 30_000;
 const STREAM_GRACE_MS = 60_000;
 const LAUNCHER_READY_TIMEOUT_MS = 10_000;
 const SHUTDOWN_CAP_MS = 5_000;
+const ECHO_PAUSE_MS = 20;
+const AGENT_ANSWER = 'agent-answer';
 
 const { values: flags } = parseArgs({
   options: {
@@ -40,6 +46,7 @@ const { values: flags } = parseArgs({
     attaches: { type: 'string', default: '20' },
     'cpu-prof': { type: 'string' },
     out: { type: 'string' },
+    'without-keeper': { type: 'boolean', default: false },
     'expect-uncompressed-local': { type: 'boolean', default: false },
     'role-server': { type: 'boolean', default: false },
     'temp-directory': { type: 'string' },
@@ -53,7 +60,7 @@ const streamSeconds = Number(flags.seconds);
 const idleSeconds = Number(flags.idle);
 const attachCount = Number(flags.attaches);
 
-const ReadyMessage = z.object({ type: z.literal('ready'), port: z.number(), projectPath: z.string() });
+const ReadyMessage = z.object({ type: z.literal('ready'), port: z.number(), projectPath: z.string(), stateFolder: z.string() });
 const WindowStats = z.object({
   type: z.literal('stats'),
   wallMs: z.number(),
@@ -125,6 +132,12 @@ async function waitForProcessLauncher(isReady: () => boolean): Promise<void> {
   }
 }
 
+async function installBenchAgent(shimDirectory: string): Promise<void> {
+  await fs.promises.mkdir(shimDirectory);
+  await fs.promises.writeFile(path.join(shimDirectory, 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${AGENT_PATH}' "$@"\n`, { mode: 0o755 });
+  process.env.PATH = `${shimDirectory}${path.delimiter}${process.env.PATH ?? ''}`;
+}
+
 async function runServerRole(): Promise<void> {
   const send = (message: unknown) => { process.send?.(message); };
   const tempDirectory = flags['temp-directory'];
@@ -132,10 +145,9 @@ async function runServerRole(): Promise<void> {
   isolateTranscriptHomes(tempDirectory);
   const projectPath = await createProject(tempDirectory, 'bench');
   const { port, reservedListener } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [projectPath], recordSessions: false });
-  const shimDirectory = path.join(tempDirectory, 'shim');
-  await fs.promises.mkdir(shimDirectory);
-  await fs.promises.writeFile(path.join(shimDirectory, 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${AGENT_PATH}' "$@"\n`, { mode: 0o755 });
-  process.env.PATH = `${shimDirectory}${path.delimiter}${process.env.PATH ?? ''}`;
+  const stateFolder = path.dirname(glimmervoidStatePath('terminal-keeper'));
+  if (flags['without-keeper']) preventTerminalKeeper(stateFolder);
+  await installBenchAgent(path.join(tempDirectory, 'shim'));
   logStep('isolated home');
 
   const { startProcessLauncher } = await import('../../server/child-process-safe.ts');
@@ -205,7 +217,7 @@ async function runServerRole(): Promise<void> {
     }
     void shutDown();
   });
-  send({ type: 'ready', port, projectPath });
+  send({ type: 'ready', port, projectPath, stateFolder });
 }
 
 function nextMessage<Schema extends z.ZodType>(server: ChildProcess, schema: Schema): Promise<z.infer<Schema>> {
@@ -228,6 +240,7 @@ interface Viewer {
   isFirstOfSession: boolean;
   receivedChars: number;
   receivedFrames: number;
+  answers: EventEmitter;
   hasAgentAnswered: boolean;
   hasStreamCompleted: boolean;
 }
@@ -240,13 +253,16 @@ function wireBytesRead(socket: WebSocket): number {
 
 async function openViewer(client: DashboardClient, sessionId: string, isFirstOfSession: boolean): Promise<Viewer> {
   const socket = new WebSocket(client.url(`/terminals/${sessionId}?history=screen`), client.options);
-  const viewer: Viewer = { socket, isFirstOfSession, receivedChars: 0, receivedFrames: 0, hasAgentAnswered: false, hasStreamCompleted: false };
+  const viewer: Viewer = { socket, isFirstOfSession, receivedChars: 0, receivedFrames: 0, answers: new EventEmitter(), hasAgentAnswered: false, hasStreamCompleted: false };
   socket.on('message', (raw: Buffer, isBinary: boolean) => {
     if (isBinary) return;
     const text = raw.toString('utf8');
     viewer.receivedChars += text.length;
     viewer.receivedFrames += 1;
-    if (text.includes(PONG)) viewer.hasAgentAnswered = true;
+    if (text.includes(PONG)) {
+      viewer.hasAgentAnswered = true;
+      viewer.answers.emit(AGENT_ANSWER);
+    }
     if (text.includes(STREAM_COMPLETE)) viewer.hasStreamCompleted = true;
   });
   await new Promise<void>((resolve, reject) => {
@@ -286,6 +302,19 @@ async function startSessions(control: WebSocket, projectPath: string): Promise<s
   return sessionIds;
 }
 
+async function measureEchoes(viewer: Viewer | undefined): Promise<number[]> {
+  const echoMs: number[] = [];
+  while (viewer !== undefined && !viewer.hasStreamCompleted) {
+    const answered = once(viewer.answers, AGENT_ANSWER, { signal: AbortSignal.timeout(STREAM_GRACE_MS) });
+    const typedAt = performance.now();
+    sendInput(viewer, 'ping');
+    await answered;
+    echoMs.push(performance.now() - typedAt);
+    await once(AbortSignal.timeout(ECHO_PAUSE_MS), 'abort');
+  }
+  return echoMs;
+}
+
 async function streamToViewers(viewers: Viewer[]): Promise<PhaseNumbers> {
   const streamers = viewers.filter((viewer) => viewer.isFirstOfSession);
   const wireBytesBefore = viewers.reduce((total, viewer) => total + wireBytesRead(viewer.socket), 0);
@@ -295,11 +324,15 @@ async function streamToViewers(viewers: Viewer[]): Promise<PhaseNumbers> {
   }
   for (const viewer of streamers) sendInput(viewer, `stream ${streamKilobytesPerSecond} ${streamSeconds}`);
   const deadline = Date.now() + streamSeconds * 1000 + STREAM_GRACE_MS;
+  const echoMs = (await measureEchoes(streamers[0])).sort((left, right) => left - right);
   while (!streamers.every((viewer) => viewer.hasStreamCompleted)) {
     if (Date.now() > deadline) throw new Error('a stream never completed');
     await sleep(50);
   }
   return {
+    echoes: echoMs.length,
+    echoP50Ms: echoMs[Math.floor(echoMs.length / 2)] ?? 0,
+    echoP99Ms: echoMs[Math.floor(echoMs.length * 0.99)] ?? 0,
     wireMb: megabytes(viewers.reduce((total, viewer) => total + wireBytesRead(viewer.socket), 0) - wireBytesBefore),
     deliveredMb: megabytes(viewers.reduce((total, viewer) => total + viewer.receivedChars, 0)),
     frames: viewers.reduce((total, viewer) => total + viewer.receivedFrames, 0),
@@ -328,10 +361,15 @@ async function attachRepeatedly(client: DashboardClient, sessionIds: string[]): 
 async function runDriver(): Promise<void> {
   const tempDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'glimmervoid-server-load-'));
   const server = forkServer(tempDirectory);
+  let stateFolder: string | null = null;
   try {
-    await driveServer(server);
+    const ready = await nextMessage(server, ReadyMessage);
+    logStep('server ready');
+    stateFolder = ready.stateFolder;
+    await driveServer(server, ready);
   } finally {
     server.kill('SIGKILL');
+    if (stateFolder !== null) await endTerminalKeeper({ folder: stateFolder });
     fs.rmSync(tempDirectory, { recursive: true, force: true });
   }
 }
@@ -343,17 +381,17 @@ function forkServer(tempDirectory: string): ChildProcess {
   return server;
 }
 
-async function driveServer(server: ChildProcess): Promise<void> {
-  const { port, projectPath } = await nextMessage(server, ReadyMessage);
-  logStep('server ready');
-
+async function driveServer(server: ChildProcess, { port, projectPath, stateFolder }: z.infer<typeof ReadyMessage>): Promise<void> {
   const phases: PhaseNumbers[] = [];
   const measure = async (step: string, work: () => Promise<PhaseNumbers>): Promise<void> => {
     server.send({ type: 'start' });
+    const keeperBefore = readTerminalKeeperCost(stateFolder);
     const driverSide = await work();
     server.send({ type: 'stop', step });
     const { type: _type, ...serverSide } = await nextMessage(server, WindowStats);
-    const phaseNumbers: PhaseNumbers = { step, ...serverSide, ...driverSide };
+    const keeperAfter = readTerminalKeeperCost(stateFolder);
+    const keeperSide: PhaseNumbers = keeperAfter === null ? {} : { keeperCpuMs: keeperAfter.cpuMs - (keeperBefore?.cpuMs ?? 0), keeperRssMb: keeperAfter.rssMb };
+    const phaseNumbers: PhaseNumbers = { step, ...serverSide, ...keeperSide, ...driverSide };
     phases.push(phaseNumbers);
     const shown = Object.entries(phaseNumbers).map(([key, value]) => [key, typeof value === 'number' ? rounded(value) : value]);
     console.log(JSON.stringify(Object.fromEntries(shown)));
