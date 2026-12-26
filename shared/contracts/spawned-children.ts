@@ -39,7 +39,7 @@ const StoredSpawnedChild = z.strictObject({
   doneMeans: z.array(z.string()),
   usesBrowserExtension: z.boolean(),
   hadWorktree: z.boolean(),
-  ending: z.strictObject({ cause: z.enum(['exited', 'operator', 'parent-closed', 'parent-ended']), isSettled: z.boolean() }).nullable(),
+  ending: z.strictObject({ cause: z.enum(['exited', 'operator', 'parent-closed', 'parent-ended']), isSettled: z.boolean(), isDiscardRequested: z.literal(true).optional() }).nullable(),
   reportPhase: z.enum(['open', 'reported']),
   toldWaitCause: WaitCause.optional(),
   toParent: StoredMailbox,

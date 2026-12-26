@@ -8,7 +8,7 @@ import { canWake } from '../machines/core/machine-power-core.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import type { AgentSpawner } from './agent-spawn.ts';
 import type { ChildChannels } from './child-channels.ts';
-import { refusal } from './child-requests.ts';
+import { closedButUnsaved, refusal } from './child-requests.ts';
 import type { ChildAnswer } from './child-requests.ts';
 import { machineError, relayedStatusOf } from './machine-refusals.ts';
 import { createPlacementAdoption } from './placement-adoption.ts';
@@ -22,7 +22,7 @@ type PlacedOutcome<Verb extends 'send' | 'answer' | 'close'> = Promise<AgentRepl
 
 function createPlacementListing({ machines }: AgentApiRuntime, { placementByChildId, viewOf }: PlacementStore) {
   function liveRows(): AgentBoardRow[] {
-    return [...placementByChildId.values()].filter(({ phase }) => phase === 'placed').map(({ childId, childName, agentId, machineId, machineName }) => ({
+    return [...placementByChildId.values()].filter(({ phase, holder }) => phase === 'placed' && holder !== 'closing').map(({ childId, childName, agentId, machineId, machineName }) => ({
       id: childId, name: childName, agent: agentId, ephemeral: true, machine: machineName,
       state: viewOf(machineId)?.sessions.find(({ id }) => id === childId)?.state ?? 'UNKNOWN',
     }));
@@ -75,19 +75,21 @@ function createPlacedChildren(runtime: AgentApiRuntime, channels: ChildChannels,
     return answered.ok ? { status: 200, body: { ok: true } } : answered.refusal;
   }
 
-  function noteClosedByParent(childId: string): void {
+  async function noteClosedByParent(childId: string): Promise<string | null> {
     const placement = placementByChildId.get(childId);
-    if (placement === undefined || placement.holder === 'nobody') return;
+    if (placement === undefined || placement.holder === 'nobody') return null;
     placement.holder = 'closing';
     noteProgress(placement);
+    await record.idle();
+    return record.saveRefusal();
   }
 
   async function close(channel: AgentChannel, discard: boolean): PlacedOutcome<'close'> {
     const closed = await forward(channel, 'close', { discard, cause: 'parent-closed' }, 'has already ended');
     if (!closed.ok) return closed.refusal;
     channels.quietNewsOf(channel.childId);
-    noteClosedByParent(channel.childId);
-    return { status: 200, body: { ok: true, closed: channel.childId } };
+    const saveProblem = await noteClosedByParent(channel.childId);
+    return saveProblem === null ? { status: 200, body: { ok: true, closed: channel.childId } } : closedButUnsaved(channel.childName, saveProblem);
   }
 
   return { ...createPlacementListing(runtime, store), adoptStoredPlacements, savedPlacementsSettled: record.settle, answer, close, isPlaced: (childId: string): boolean => placementByChildId.has(childId), place, send };

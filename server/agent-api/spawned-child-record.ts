@@ -22,7 +22,7 @@ interface RecordedChild {
   kept: KeptFacts;
 }
 
-type RecordOptions = Pick<AgentApiCollections, 'channelsByChildId' | 'linksByChildId'> & Pick<Required<AgentApiWiringOptions>, 'spawnedChildRecord' | 'logger'>;
+type RecordOptions = Pick<AgentApiCollections, 'channelsByChildId' | 'childIdsToDiscard' | 'linksByChildId'> & Pick<Required<AgentApiWiringOptions>, 'spawnedChildRecord' | 'logger'>;
 
 function storedMailboxOf({ unread, nextSeq, droppedCount }: AgentChannel['toParent']): StoredSpawnedChild['toParent'] {
   return { unread: [...unread], nextSeq, droppedCount };
@@ -56,7 +56,16 @@ function idsWaitingUnder(recordedByChildId: ReadonlyMap<string, RecordedChild>, 
   return [...recordedByChildId].filter(([, recorded]) => recorded.parent.id === parentId && isWaitingToStart(recorded)).map(([childId]) => childId);
 }
 
-function createSpawnedChildRecord({ channelsByChildId, linksByChildId, spawnedChildRecord, logger }: RecordOptions) {
+function recordedFactsFrom(recordedByChildId: ReadonlyMap<string, RecordedChild>) {
+  return {
+    hasEnded: (childId: string): boolean => recordedByChildId.get(childId)?.ending !== null,
+    isStarting: (childId: string): boolean => recordedByChildId.get(childId)?.phase === 'starting',
+    isWaiting: (childId: string): boolean => isWaitingToStart(recordedByChildId.get(childId)),
+    projectOf: (childId: string): ProjectEntry | null => recordedByChildId.get(childId)?.facts.project ?? null,
+  };
+}
+
+function createSpawnedChildRecord({ channelsByChildId, childIdsToDiscard, linksByChildId, spawnedChildRecord, logger }: RecordOptions) {
   const recordedByChildId = new Map<string, RecordedChild>();
   const unfinishedSettles = new Set<Promise<void>>();
   const files = spawnedChildRecord ? createSpawnedChildFiles({ ...spawnedChildRecord, snapshotOf, logger }) : null;
@@ -106,7 +115,7 @@ function createSpawnedChildRecord({ channelsByChildId, linksByChildId, spawnedCh
   function noteEnding(childId: string, ending: NonNullable<StoredSpawnedChild['ending']>): void {
     const recorded = recordedByChildId.get(childId);
     if (recorded === undefined) return;
-    recorded.ending = ending;
+    recorded.ending = childIdsToDiscard.has(childId) ? { ...ending, isDiscardRequested: true } : ending;
     noteChannelChanged(childId);
   }
 
@@ -130,13 +139,11 @@ function createSpawnedChildRecord({ channelsByChildId, linksByChildId, spawnedCh
 
   return {
     dropChannel, noteEnding, noteStarted, open, save, saveField, settle, storeChannel, trackEnding,
-    isWaiting: (childId: string): boolean => isWaitingToStart(recordedByChildId.get(childId)),
+    ...recordedFactsFrom(recordedByChildId),
     waitingUnder: (parentId: string): StoredSpawnedChild[] => idsWaitingUnder(recordedByChildId, parentId).map(snapshotOf).filter((stored) => stored !== null),
     forgetStored: (childId: string): void => files?.save(childId),
-    saved: async (childId: string): Promise<void> => files?.saved(childId),
+    saveProblemOf: async (childId: string): Promise<string | null> => files?.saveProblemOf(childId) ?? null,
     load: (): StoredSpawnedChild[] => files?.load() ?? [],
-    hasEnded: (childId: string): boolean => recordedByChildId.get(childId)?.ending !== null,
-    projectOf: (childId: string): ProjectEntry | null => recordedByChildId.get(childId)?.facts.project ?? null,
   };
 }
 

@@ -49,13 +49,17 @@ function chromeRefusal(agentId: string, accountFolder: string | null): string | 
   return isSetupDone ? null : setupHint;
 }
 
+function unrecordableSpawn(saveProblem: string): SpawnOutcome {
+  return { ok: false, status: 503, error: `nothing was spawned, because a restart now would lose track of it: ${saveProblem}` };
+}
+
 function namesTakenUnder({ channelsByChildId, listAllSessions }: Pick<AgentApiRuntime, 'channelsByChildId' | 'listAllSessions'>, parentId: string): string[] {
   const ownChildNames = [...channelsByChildId.values()].filter((channel) => channel.parentId === parentId).map(({ childName }) => childName);
   return [...listAllSessions().map(({ name }) => name), ...ownChildNames];
 }
 
 function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentFor) {
-  const { config, listAllSessions, broadcastControl, spawnGate, memoryAdmission, readBudgetHoldReason, logger } = runtime;
+  const { config, listAllSessions, broadcastControl, childRecord, spawnGate, memoryAdmission, readBudgetHoldReason, logger } = runtime;
 
   async function describeMemoryShortfall(): Promise<string | null> {
     const shortfall = await memoryAdmission?.describeShortfallNow('session') ?? null;
@@ -94,9 +98,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentF
   async function spawn(parent: ChildParent, request: AgentSpawnRequest, startDeadlineMs = clock.nowMs() + SPAWN_START_WAIT_LIMIT_MS, chosenByHome: ChosenByHome | null = null): Promise<SpawnOutcome> {
     const budgetRefusal = await refuseByBudget(parent);
     if (budgetRefusal) return budgetRefusal;
-    if (request.agent && !isKnownAgentId(request.agent)) {
-      return { ok: false, status: 400, error: `unknown agent ${request.agent}` };
-    }
+    if (request.agent && !isKnownAgentId(request.agent)) return { ok: false, status: 400, error: `unknown agent ${request.agent}` };
     const agentId = request.agent || parent.agentId;
     const childAccount = resolveSpawnedSessionAccount({
       accounts: config.agentAccounts ?? [],
@@ -168,7 +170,8 @@ function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentF
       if (await gatedStart === 'outwaited') return await abandonOutwaitedChild();
       if (!spawned.hasLivePty) return abandonChild('the child never reached a live terminal');
       attachment.noteStarted();
-      return { ok: true, sessionId: id, name };
+      const saveProblem = await childRecord.saveProblemOf(id);
+      return saveProblem === null ? { ok: true, sessionId: id, name } : abandonChild(`the child cannot be saved: ${saveProblem}`, unrecordableSpawn(saveProblem));
     } catch (error) {
       if (isQueueAdmissionTimeout(error)) return await abandonOutwaitedChild();
       return abandonChild(`spawn failed: ${errorMessage(error)}`);
@@ -177,11 +180,10 @@ function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentF
     }
   }
 
-
   return { spawn, refuseByBudget };
 }
 
 type AgentSpawner = ReturnType<typeof createAgentSpawner>;
 
-export { createAgentSpawner, namesTakenUnder, SPAWN_START_WAIT_LIMIT_MS };
+export { createAgentSpawner, namesTakenUnder, SPAWN_START_WAIT_LIMIT_MS, unrecordableSpawn };
 export type { AgentSpawner, SpawnOutcome };

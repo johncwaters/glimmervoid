@@ -26,7 +26,7 @@ function describeWaitCause(waitCause: WaitCause, { agentId }: StoredSpawnedChild
   return waitCause === 'home-unpaired' ? 'the machine that started it is no longer paired' : `its agent ${agentId} is not installed`;
 }
 
-function createChildReopening({ childRecord }: AgentApiRuntime, channels: ChildChannels, attachmentFor: AttachmentFor) {
+function createChildReopening({ childIdsToDiscard, childRecord }: AgentApiRuntime, channels: ChildChannels, attachmentFor: AttachmentFor) {
   function openWithoutSession(parent: ChildParent, stored: StoredSpawnedChild): void {
     const { project: { id, name }, toParent, toChild } = stored;
     childRecord.open(stored, parent, stored);
@@ -57,6 +57,8 @@ function createChildReopening({ childRecord }: AgentApiRuntime, channels: ChildC
     try {
       const session = attachment.open();
       attachment.noteStarted();
+      if (ending?.isDiscardRequested) childIdsToDiscard.add(stored.project.id);
+      if (ending) childRecord.noteEnding(stored.project.id, ending);
       return { session, finishEnding: ending && (() => attachment.finishEnding(ending.cause)) };
     } catch (error) {
       parent.noteAgentChildExit();

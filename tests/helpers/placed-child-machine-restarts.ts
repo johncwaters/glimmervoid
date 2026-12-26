@@ -16,6 +16,7 @@ import { waitFor } from './wait-for.ts';
 
 const FULL_MAILBOX_LENGTH = 50;
 const SpawnReply = z.object({ sessionId: PlacedChildId });
+const AgentLaunch = z.object({ cwd: z.string() });
 
 type Post = ReturnType<typeof verbsOf>;
 
@@ -108,8 +109,14 @@ function registerMachineRestartTests(linkedPair: () => LinkedPair): void {
     const typedCount = countOf('"typed"');
     assert.deepEqual((await post('send', { words: ['steady agent', 'Carry on'] })).body, { ok: true });
     await waitDescribing(() => countOf('"typed"') > typedCount, () => `the child is woken: ${agentLog()}`);
-    assert.deepEqual((await post('close', { child: 'steady agent' })).body, { ok: true, closed: childId });
+    const { cwd: worktreePath } = AgentLaunch.parse(JSON.parse(agentLog().split('\n').findLast((line) => line.includes('"cwd"')) ?? assert.fail('it never launched')));
+    fs.writeFileSync(path.join(worktreePath, 'half-done.txt'), 'half');
+    assert.deepEqual((await post('close', { child: 'steady agent', discard: true })).body, { ok: true, closed: childId });
+    assert.ok(!fs.readFileSync(path.join(pair.home.folder, 'placed-children.json'), 'utf8').includes(childId), 'an answered close is already saved at home');
+    assert.ok(!JSON.stringify((await post('sessions', {})).body).includes(childId), 'an answered close leaves the list at once');
+    await restart('SIGKILL');
     await waitFor(() => records.pathOf(childId) === null, 'the closed child leaves no record', LINK_DEADLINE_MS);
+    assert.ok(!fs.existsSync(worktreePath), 'a crash does not undo the discard');
   });
 
   test('a child that ended while its home was away, on a machine that then restarted, still delivers its last words and how it ended', async (testContext) => {

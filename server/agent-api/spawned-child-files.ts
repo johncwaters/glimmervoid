@@ -28,16 +28,42 @@ function parseSpawnedChildFile(raw: unknown): SpawnedChildFile {
   return SpawnedChildFile.parse(raw);
 }
 
+function createWriteFailures({ filePathOf, retry, logger }: { filePathOf: (childId: string) => string; retry: (childId: string) => void; logger: SpawnedChildFilesOptions['logger'] }) {
+  const failedWriteByChildId = new Map<string, { count: number; reason: string }>();
+  const retryTimerByChildId = new Map<string, NodeJS.Timeout>();
+  let isStopped = false;
+
+  function noteWritten(childId: string): void {
+    if (failedWriteByChildId.delete(childId)) logger.warn(`[spawned-children] ${filePathOf(childId)} is saved again`);
+  }
+
+  function noteWriteFailed(childId: string, error: unknown): void {
+    const failedWriteCount = (failedWriteByChildId.get(childId)?.count ?? 0) + 1;
+    failedWriteByChildId.set(childId, { count: failedWriteCount, reason: errorMessage(error) });
+    if (failedWriteCount === 1) logger.warn(`[spawned-children] ${filePathOf(childId)} cannot be written, so a restart may lose what this session did since: ${errorMessage(error)}`);
+    if (isStopped || failedWriteCount > MAX_WRITE_RETRIES) return;
+    clearTimeout(retryTimerByChildId.get(childId));
+    const retryTimer = setTimeout(() => retry(childId), nextBackoffMs({ attempt: failedWriteCount, baseMs: RETRY_BASE_MS, maxMs: RETRY_MAX_MS, jitter: 'none' }));
+    retryTimer.unref();
+    retryTimerByChildId.set(childId, retryTimer);
+  }
+
+  function stopRetrying(): void {
+    isStopped = true;
+    for (const retryTimer of retryTimerByChildId.values()) clearTimeout(retryTimer);
+  }
+
+  return { noteWritten, noteWriteFailed, stopRetrying, failedIds: () => [...failedWriteByChildId.keys()], reasonOf: (childId: string): string | null => failedWriteByChildId.get(childId)?.reason ?? null };
+}
+
 function createSpawnedChildFiles({ folderPath, configPath, snapshotOf, logger }: SpawnedChildFilesOptions) {
   const { keyOf } = configOwnedKeys(configPath);
   const filePathOf = (childId: string): string => path.join(folderPath, `${keyOf(childId)}${FILE_SUFFIX}`);
   const ownFolderPath = path.dirname(filePathOf('any'));
   const writeQueue = createKeyedSerialQueue();
   const queuedChildIds = new Set<string>();
-  const unsettledWrites = new Set<Promise<void>>();
-  const failedWriteCountByChildId = new Map<string, number>();
-  const retryTimerByChildId = new Map<string, NodeJS.Timeout>();
-  let isStopped = false;
+  const latestWriteByChildId = new Map<string, Promise<void>>();
+  const failures = createWriteFailures({ filePathOf, retry: save, logger });
 
   function listFileNames(): string[] {
     try {
@@ -69,39 +95,28 @@ function createSpawnedChildFiles({ folderPath, configPath, snapshotOf, logger }:
     await writeJsonAtomic(filePathOf(childId), file, { mkdir: true, mode: 0o600 });
   }
 
-  function noteWritten(childId: string): void {
-    if (failedWriteCountByChildId.delete(childId)) logger.warn(`[spawned-children] ${filePathOf(childId)} is saved again`);
-  }
-
-  function noteWriteFailed(childId: string, error: unknown): void {
-    const failedWriteCount = (failedWriteCountByChildId.get(childId) ?? 0) + 1;
-    failedWriteCountByChildId.set(childId, failedWriteCount);
-    if (failedWriteCount === 1) logger.warn(`[spawned-children] ${filePathOf(childId)} cannot be written, so a restart may lose what this session did since: ${errorMessage(error)}`);
-    if (isStopped || failedWriteCount > MAX_WRITE_RETRIES) return;
-    clearTimeout(retryTimerByChildId.get(childId));
-    const retryTimer = setTimeout(() => save(childId), nextBackoffMs({ attempt: failedWriteCount, baseMs: RETRY_BASE_MS, maxMs: RETRY_MAX_MS, jitter: 'none' }));
-    retryTimer.unref();
-    retryTimerByChildId.set(childId, retryTimer);
-  }
-
   function save(childId: string): void {
     if (queuedChildIds.has(childId)) return;
     queuedChildIds.add(childId);
     const write = writeQueue.run(childId, () => writeLatest(childId))
-      .then(() => noteWritten(childId), (error: unknown) => noteWriteFailed(childId, error))
-      .finally(() => { unsettledWrites.delete(write); });
-    unsettledWrites.add(write);
+      .then(() => failures.noteWritten(childId), (error: unknown) => failures.noteWriteFailed(childId, error))
+      .finally(() => { if (latestWriteByChildId.get(childId) === write) latestWriteByChildId.delete(childId); });
+    latestWriteByChildId.set(childId, write);
   }
 
   async function settle(): Promise<void> {
-    isStopped = true;
-    for (const retryTimer of retryTimerByChildId.values()) clearTimeout(retryTimer);
-    await Promise.all(unsettledWrites);
-    for (const childId of [...failedWriteCountByChildId.keys()]) save(childId);
-    await Promise.all(unsettledWrites);
+    failures.stopRetrying();
+    await Promise.all(latestWriteByChildId.values());
+    for (const childId of failures.failedIds()) save(childId);
+    await Promise.all(latestWriteByChildId.values());
   }
 
-  return { load, save, saved: (childId: string): Promise<void> => writeQueue.run(childId, () => {}), settle };
+  async function saveProblemOf(childId: string): Promise<string | null> {
+    await latestWriteByChildId.get(childId);
+    return failures.reasonOf(childId);
+  }
+
+  return { load, save, saveProblemOf, settle };
 }
 
 export { createSpawnedChildFiles };

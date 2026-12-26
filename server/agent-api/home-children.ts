@@ -96,8 +96,8 @@ function createHomeChildren(runtime: AgentApiRuntime, channels: ChildChannels, s
 
   async function afterSaving(childId: string, reply: ChildReply | Promise<ChildReply>): Promise<ChildReply> {
     const readyReply = await reply;
-    await childRecord.saved(childId);
-    return readyReply;
+    const saveProblem = await childRecord.saveProblemOf(childId);
+    return readyReply.body.ok && saveProblem !== null ? refused(503, `could not save this, so a restart there may undo it: ${saveProblem}`) : readyReply;
   }
 
   function toHeldChannel(home: LinkedHome, childId: string, act: (channel: AgentChannel, held: HeldChild) => ChildReply | Promise<ChildReply>): Promise<ChildReply> {
@@ -115,7 +115,7 @@ function createHomeChildren(runtime: AgentApiRuntime, channels: ChildChannels, s
     }
     return toHeldChannel(home, childId, async (channel, { phase }) => {
       const reply = replyOf(await closeChild(channel, discard));
-      if (held !== undefined && phase === 'waiting' && reply.body.ok) noteSettled(held);
+      if (held !== undefined && phase === 'waiting' && childRecord.hasEnded(childId)) noteSettled(held);
       return reply;
     });
   }
@@ -125,7 +125,7 @@ function createHomeChildren(runtime: AgentApiRuntime, channels: ChildChannels, s
     stopHolding: (childId: string): void => { heldByChildId.delete(childId); },
     spawn: (home: LinkedHome, request: MachineSpawnRequest): Promise<ChildReply> => afterSaving(request.childId, spawnForHome(home, request)),
     send: (home: LinkedHome, childId: string, { text }: ChildVerbRequestOf<'send'>): Promise<ChildReply> =>
-      toHeldChannel(home, childId, (channel, { phase }) => (phase === 'waiting' ? NOT_STARTED_AGAIN : replyOf(sendToLiveChild(channel, text)))),
+      toHeldChannel(home, childId, async (channel, { phase }) => (phase === 'waiting' ? NOT_STARTED_AGAIN : replyOf(await sendToLiveChild(channel, text)))),
     answer: (home: LinkedHome, childId: string, request: ChildVerbRequestOf<'answer'>): Promise<ChildReply> =>
       toHeldChannel(home, childId, (channel) => replyOf(answerChild(channel, request))),
     close: closeForHome,

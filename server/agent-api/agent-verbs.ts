@@ -101,11 +101,11 @@ function createWaitedCalls(waitLimitMs: number, ticketKeepMs: number) {
   return { run };
 }
 
-function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn }: AgentSpawner, { answerChild, closeChild, sendToLiveChild, whyNothingWasSent }: ChildRequests, placedChildren: PlacedChildren, { resolveCheckoutRepo }: CheckoutResolver, wakes: WakeWiring, memory: MemoryStore) {
+function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn }: AgentSpawner, { answerChild, closeChild, postSaved, sendToLiveChild }: ChildRequests, placedChildren: PlacedChildren, { resolveCheckoutRepo }: CheckoutResolver, wakes: WakeWiring, memory: MemoryStore) {
   const { config, agentSessions, listBoardSessions, sessionDocs, operatorState, whiteboards, lookupWhy, channelsByChildId, secrets, reviewComments, fileClaims, sessionDisplays, verification } = runtime;
   const waitedCalls = createWaitedCalls(AGENT_REPLY_WAIT_LIMIT_MS, STILL_RUNNING_TICKET_KEEP_MS);
   const planRuns = createPlanRuns({ warn: (message) => runtime.logger?.warn(message) });
-  const { noteDoneChecked, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, tellParent } = channels;
+  const { noteDoneChecked, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, tellParent } = channels;
 
   function roleFactsOf(session: Session): SessionRoleFacts {
     return {
@@ -285,25 +285,23 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     return { status: 200, body: { ok: true, sessionId: outcome.sessionId, name: outcome.name, note, ...(advice ? { advice } : {}) } };
   }
 
-  function sendToSibling(session: Session, target: string, text: string): AgentReplyOf<'send'> {
+  async function sendToSibling(session: Session, target: string, text: string): Promise<AgentReplyOf<'send'>> {
     if (!text) return refusal(400, 'send needs text, for example glimmervoid send --to <sibling> I am editing server/api.ts');
     const sibling = findSiblingOf(session, target);
     if (!sibling.ok) return refusal(404, sibling.error);
     if (placedChildren.isPlaced(sibling.channel.childId)) return refusal(409, `${sibling.channel.childName} runs on another machine, where only your parent can message it; ask your parent to pass this on`);
-    if (!agentSessions.has(sibling.channel.childId)) return refusal(409, whyNothingWasSent(sibling.channel));
-    post(sibling.channel.childId, 'toChild', { author: 'sibling', text: `${session.name} (${session.id}): ${text}`, at: clock.nowMs(), wakes: true });
-    noteAgentMessage(session, sibling.channel.childId, 'toSibling');
-    return { status: 200, body: { ok: true } };
+    const reply = await sendToLiveChild(sibling.channel, `${session.name} (${session.id}): ${text}`, 'sibling');
+    if (reply.body.ok) noteAgentMessage(session, sibling.channel.childId, 'toSibling');
+    return reply;
   }
 
   function send(session: Session, { words, to }: AgentSendRequest): AgentReplyOf<'send'> | Promise<AgentReplyOf<'send'>> {
     if (to !== undefined) return sendToSibling(session, to, words.join(' ').trim());
     const [target = ''] = words;
     if (!channelsByChildId.has(session.id) || findChildOf(session, target).ok) return sendToChild(session, words);
-    post(session.id, 'toParent', { author: 'child', text: words.join(' '), at: clock.nowMs(), wakes: true });
     const parentId = channelsByChildId.get(session.id)?.parentId;
     if (parentId) noteAgentMessage(session, parentId, 'toParent');
-    return { status: 200, body: { ok: true } };
+    return postSaved(session.id, 'toParent', 'child', words.join(' '));
   }
 
   async function sendToChild(session: Session, words: readonly string[]): Promise<AgentReplyOf<'send'>> {
@@ -312,7 +310,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     if (!text) return refusal(400, 'send needs the spawned session and the text, for example glimmervoid send <child> fix the failing test');
     const owned = findChildOf(session, target);
     if (!owned.ok) return refusal(404, owned.error);
-    const reply = placedChildren.isPlaced(owned.channel.childId) ? await placedChildren.send(owned.channel, text) : sendToLiveChild(owned.channel, text);
+    const reply = placedChildren.isPlaced(owned.channel.childId) ? await placedChildren.send(owned.channel, text) : await sendToLiveChild(owned.channel, text);
     if (reply.body.ok) noteAgentMessage(session, owned.channel.childId, 'toChild');
     return reply;
   }

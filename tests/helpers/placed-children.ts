@@ -67,7 +67,7 @@ const workOnBrief = async () => {
 })().catch((error) => log({ failed: String(error) }));
 `;
 
-function giveOriginACommit({ home, desktop }: LinkedPair): void {
+function giveOriginACommit({ home, desktop }: Pick<LinkedPair, 'home' | 'desktop'>): void {
   const bare = path.join(home.folder, 'origin.git').replaceAll(path.sep, '/');
   const seed = path.join(home.folder, 'seed');
   git(['init', '-q', '--bare', '-b', 'main', bare]);
@@ -249,4 +249,4 @@ function registerPlacedChildTests(linkedPair: () => LinkedPair): void {
   });
 }
 
-export { installFakeClaude, QUESTION, readUntil, registerPlacedChildTests, restartWithParent, runningParent, setParentResume, verbsOf, waitDescribing };
+export { giveOriginACommit, installFakeClaude, QUESTION, readUntil, registerPlacedChildTests, restartWithParent, runningParent, setParentResume, verbsOf, waitDescribing };

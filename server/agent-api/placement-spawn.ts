@@ -15,7 +15,7 @@ import { linkedMachineStateOf } from '../machines/core/machine-link-core.ts';
 import { canWake } from '../machines/core/machine-power-core.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
-import { namesTakenUnder } from './agent-spawn.ts';
+import { namesTakenUnder, unrecordableSpawn } from './agent-spawn.ts';
 import type { AgentSpawner, SpawnOutcome } from './agent-spawn.ts';
 import { machineError, relayedStatusOf } from './machine-refusals.ts';
 import type { PlacementChannels } from './placement-channel.ts';
@@ -93,7 +93,7 @@ async function refuseUnlessRecordable({ record, saveRecord }: PlacementStore): P
   saveRecord();
   await record.idle();
   const saveRefusal = record.saveRefusal();
-  return saveRefusal === null ? null : { ok: false, status: 503, error: `nothing was spawned, because a restart now would lose track of it: ${saveRefusal}` };
+  return saveRefusal === null ? null : unrecordableSpawn(saveRefusal);
 }
 
 function createPlacementSpawner({ channelsByChildId, config, listAllSessions, machines, repoClones }: AgentApiRuntime, { openChannelOf }: PlacementChannels, { refuseByBudget }: AgentSpawner, store: PlacementStore, { takeNews }: PlacementNews) {

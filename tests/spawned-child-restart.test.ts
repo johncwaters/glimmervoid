@@ -20,6 +20,18 @@ const readAll = async (backend: Backend, session: Session): Promise<string[]> =>
 const recordFolder = () => glimmervoidStatePath('spawned-children');
 const recordText = () => (fs.existsSync(recordFolder()) ? fs.readdirSync(recordFolder()).map((fileName) => fs.readFileSync(path.join(recordFolder(), fileName), 'utf8')).join('\n') : '');
 
+async function whileUnwritable<Outcome>(act: () => Promise<Outcome>): Promise<Outcome> {
+  const asidePath = `${recordFolder()}.aside`;
+  fs.renameSync(recordFolder(), asidePath);
+  fs.writeFileSync(recordFolder(), '');
+  try {
+    return await act();
+  } finally {
+    fs.rmSync(recordFolder());
+    fs.renameSync(asidePath, recordFolder());
+  }
+}
+
 test('spawned sessions come back after a server restart with their parent, worktree, conversation and unread messages', async (testContext) => {
   const { folder, editConfig, launches, boot, stop, port } = await restartableServer(testContext, installRestartableClaude);
   const launchOf = (conversationId: string | null, isResumed: boolean) => launches().findIndex((launch) => launch.conversationId === conversationId && launch.isResumed === isResumed);
@@ -27,6 +39,7 @@ test('spawned sessions come back after a server restart with their parent, workt
   const before = await boot();
   const { lead, spawnChild } = await workingLead(before);
   const idlerId = await spawnChild('idler', 'Look around, then stop');
+  assert.ok(recordText().includes(idlerId), 'an answered spawn is already saved');
   const workerId = await spawnChild('worker', 'Build the index');
   const unsavedId = await spawnChild('unsaved', 'Build with no transcript');
   await spawnChild('ender', 'Report, then quit');
@@ -39,6 +52,21 @@ test('spawned sessions come back after a server restart with their parent, workt
   git(['switch', '-q', '-c', 'fix/index'], workerFolder);
   fs.writeFileSync(path.join(workerFolder, 'half-done.txt'), 'half');
   await post(before, worker, 'send', { words: ['halfway there'] });
+  assert.ok(recordText().includes('halfway there'), 'an answered message is already saved');
+  const [unsavedMessage, unsavedSpawn] = await whileUnwritable(async () => [
+    await post(before, worker, 'send', { words: ['said while the disk was full'] }), await post(before, lead, 'spawn', { name: 'untracked', prompt: 'Build it' }),
+  ]);
+  assert.match(JSON.stringify(unsavedMessage), /"ok":false.*a restart before it is read would lose it/);
+  assert.match(JSON.stringify(unsavedSpawn), /"ok":false.*nothing was spawned, because a restart now would lose track of it/);
+  assert.ok(!JSON.stringify(await post(before, lead, 'sessions', {})).includes('untracked'), 'a spawn that cannot be saved leaves no session');
+  let isSpawnAnswered = false;
+  const earlySpawn = post(before, lead, 'spawn', { name: 'early', prompt: 'Build it early' }).finally(() => { isSpawnAnswered = true; });
+  await waitFor(async () => {
+    const reply = JSON.stringify(await post(before, lead, 'send', { words: ['early agent', 'and test it'] }));
+    assert.ok(isSpawnAnswered || !reply.includes('"ok":true'), 'no message is taken for a session that a restart would lose');
+    return isSpawnAnswered;
+  }, 'the early spawn is answered', AGENT_DEADLINE_MS);
+  assert.equal((await earlySpawn).ok, true);
   assert.equal((await post(before, lead, 'send', { words: ['worker agent', 'also write docs'] })).ok, true);
   await waitFor(() => recordText().includes('"isSettled": true'), 'the end of the ender is recorded', AGENT_DEADLINE_MS);
   const idlerConversationId = idler.resumeSessionId;

@@ -28,6 +28,7 @@ Manual smoke tests and harnesses run directly with `node`, separate from the aut
 | `profiling/perf-record.sh` | Records the live server with `perf` for `[seconds]` (30) and writes `perf script` text to `~/.glimmervoid/profiles`; `--js-names` restarts `glimmervoid.service` with perf maps for that one recording, then restarts it without them, so JS frames get names; run from a terminal, it asks sudo for a copy of `/proc/kallsyms` to name kernel frames |
 | `dashboard-perf-bench.ts` | Dashboard long-task cost in Chromium against a throwaway backend |
 | `site-capture/` | Records and replays the scripted sessions behind the website and README media (`npm run site:capture`, `npm run site:record`) |
+| `restart-chaos.ts` | Kills a home or a linked machine, hard or cleanly, at a seeded moment while a session is spawned, messaged or closed, restarts it, and exits 1 when something answered is lost or repeated (`--rounds`, `--seed`, `--keep`); its rules are in `support/restart-chaos-core.ts` |
 | `support/backend-harness.ts` | Shared isolated config, free high port, control socket and bounded server helpers for manual probes |
 | `container/Dockerfile` | node:24-bookworm image for the Linux-only remote-mode suite (`npm run test:container`) |
 | `container/remote-mode.sh` | Remote-mode integration assertions: two listeners, pairing lifecycle, revocation, Origin policy |
