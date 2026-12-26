@@ -235,3 +235,88 @@ test('a built-in check gates a merge with no verification entry in config.json, 
   const rerunAfterBoardChange = await verification.checkNow('built-in-gate', 10_000);
   assert.deepEqual(rerunAfterBoardChange.ok ? rerunAfterBoardChange.run?.checks.map((check) => `${check.id} ${check.status}`) : [], ['codemap pass'], 'a built-in freshness change, such as a board edit, reruns session check under the same tree');
 });
+
+test('after a restart the page shows the verdict it showed before, a small turn checks it again, and neither the merge gate nor a parent reads it', async (context) => {
+  const repoPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-shown-run-'));
+  const stateFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-shown-run-state-'));
+  context.after(() => { for (const folder of [repoPath, stateFolder]) fs.rmSync(folder, { recursive: true, force: true }); });
+  const checkLogPath = path.join(stateFolder, 'checks.log');
+  const holdPath = path.join(stateFolder, 'hold');
+  git(repoPath, ['init', '--quiet']);
+  writeFiles(repoPath, { 'check.js': `const fs = require('node:fs'); fs.appendFileSync(${JSON.stringify(checkLogPath)}, 'ran '); if (fs.existsSync(${JSON.stringify(holdPath)})) setInterval(() => {}, 1000); process.exitCode = fs.existsSync('broken') ? 1 : 0;\n` });
+  git(repoPath, ['add', '-A']);
+  git(repoPath, ['commit', '--quiet', '-m', 'base']);
+  const baseSha = git(repoPath, ['rev-parse', 'HEAD']);
+  const checkCount = () => (fs.existsSync(checkLogPath) ? fs.readFileSync(checkLogPath, 'utf8').trim().split(' ').length : 0);
+  const verdictOf = (run: VerificationRun | null | undefined) => run && [run.status, ...run.checks.map((check) => `${check.id} ${check.status}`)];
+  let sig = 'tree-1';
+  let timeoutSeconds: number | string = 60;
+  const boot = () => {
+    const broadcastRuns: VerificationRun[] = [];
+    const turnEndBySessionId = new Map<string, () => void>();
+    const mergeGateBySessionId = new Map<string, (tree: { sig: string; dirty: boolean; headSha: string | null } | null) => Promise<{ allowed: boolean; reason?: string }>>();
+    const verification = createVerificationWiring({
+      getVerificationConfig: () => ({ repos: { [repoPath]: { checks: [{ id: 'log', command: `node ${path.join(repoPath, 'check.js')}` }], timeoutSeconds, gate: { enabled: true } } } }),
+      isSessionSandboxOn: () => false,
+      broadcastControl: (message) => { if (message.type === 'verification-run') broadcastRuns.push(VerificationRun.parse(message.run)); },
+      shownRunsPath: path.join(stateFolder, 'shown-check-runs.json'),
+      logger: console,
+    });
+    const attach = (id: string) => verification.attachSession({
+      id, path: repoPath, ephemeral: false, agentDoneLines: [], hasOwnWorktree: true, worktreeDir: repoPath, on: (_event, listener) => { turnEndBySessionId.set(id, listener); },
+      worktreeLifecycle: {
+        computeGateTree: async () => ({ sig, dirty: false, headSha: baseSha }),
+        snapshot: () => ({ baseSha, effectiveBase: null }),
+        setMergeGate: (gate) => { if (gate !== null) mergeGateBySessionId.set(id, gate); },
+      },
+    });
+    const endTurn = async (id: string) => {
+      const countBefore = broadcastRuns.length;
+      turnEndBySessionId.get(id)?.();
+      await waitForFinishedRun(broadcastRuns, countBefore, `${id} shows its checks`);
+      return broadcastRuns.at(-1);
+    };
+    return { verification, attach, endTurn, turnEndBySessionId, mergeGateBySessionId };
+  };
+
+  writeFiles(repoPath, { 'feature.txt': 'line\n'.repeat(PANEL_MIN_CHANGED_LINES + 1) });
+  const first = boot();
+  first.attach('shown-run');
+  first.attach('waiting-child');
+  const shownBefore = await first.endTurn('shown-run');
+  await first.endTurn('waiting-child');
+  assert.deepEqual(verdictOf(shownBefore), ['passed', 'log pass']);
+  sig = 'tree-2';
+  fs.writeFileSync(holdPath, '');
+  first.turnEndBySessionId.get('shown-run')?.();
+  await waitFor(() => checkCount() === 3, 'the check a shutdown cuts off started', VERIFICATION_RUN_DEADLINE_MS);
+  await first.verification.stop();
+  fs.rmSync(holdPath);
+
+  sig = 'tree-1';
+  const second = boot();
+  second.attach('shown-run');
+  second.verification.forgetClosedSessions((sessionId) => !['shown-run', 'waiting-child'].includes(sessionId));
+  assert.deepEqual(await second.verification.shownRun('shown-run'), shownBefore);
+  assert.equal(second.verification.latestRun('shown-run'), null, 'a parent is told only about runs of this server');
+  assert.deepEqual(await second.mergeGateBySessionId.get('shown-run')?.({ sig, dirty: false, headSha: baseSha }), { allowed: true });
+  assert.equal(checkCount(), 4, 'a merge runs the checks again, though the shown run passed on the same tree');
+  sig = 'tree-3';
+  writeFiles(repoPath, { 'feature.txt': 'one line\n', broken: '' });
+  assert.deepEqual(verdictOf(await second.endTurn('shown-run')), ['failed', 'log fail'], 'a change below the panel threshold still replaces the shown verdict');
+  timeoutSeconds = 'soon';
+  const refused = await second.endTurn('shown-run');
+  assert.deepEqual(verdictOf(refused), ['failed', 'verification-config fail']);
+  await second.verification.stop();
+
+  const third = boot();
+  third.attach('shown-run');
+  assert.deepEqual(await third.verification.shownRun('shown-run'), refused, 'a refused configuration never comes back as passed');
+  assert.deepEqual(verdictOf(await third.verification.shownRun('waiting-child')), ['passed', 'log pass'], 'a session that waits for its agent keeps its verdict while others are checked');
+  third.verification.forgetClosedSessions((sessionId) => sessionId === 'waiting-child');
+  third.verification.forgetSession('shown-run');
+  await third.verification.stop();
+  const fourth = boot();
+  assert.deepEqual([await fourth.verification.shownRun('shown-run'), await fourth.verification.shownRun('waiting-child')], [null, null], 'closed sessions leave no verdict behind');
+  await fourth.verification.stop();
+});

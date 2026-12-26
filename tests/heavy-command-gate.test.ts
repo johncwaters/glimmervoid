@@ -118,7 +118,7 @@ console.log('OK');
     assert.match(runB.run.checks[0]?.outputTail ?? '', /OK/);
   }
 
-  wiring.stop();
+  await wiring.stop();
   gate.stop();
   fs.rmSync(tempRoot, { recursive: true, force: true });
 });
@@ -139,8 +139,8 @@ test('lightweight agent done-line checks do not block on heavyCommandGate while 
     heavyCommandGate: gate,
     logger: { warn: () => {} },
   });
-  context.after(() => {
-    wiring.stop();
+  context.after(async () => {
+    await wiring.stop();
     gate.stop();
   });
 

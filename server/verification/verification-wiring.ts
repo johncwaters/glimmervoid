@@ -15,6 +15,7 @@ import { selfLaunch } from '../runtime-paths.ts';
 import { classifyHeavyCommand } from '../spawn-gate.ts';
 import type { HeavyCommandGate } from '../spawn-gate.ts';
 import { errorMessage } from '../../shared/text.ts';
+import { createShownRunsStore } from './shown-runs-store.ts';
 import { launchArgvFor, overallStatus, parseCheckCommand, readVerificationSettings, redactSecretLines, settingsFingerprint } from './core/verification-core.ts';
 
 const SECRET_ENV_NAME_PATTERN = /(TOKEN|SECRET|KEY|PASSWORD|CREDENTIAL)/i;
@@ -59,6 +60,7 @@ interface VerificationWiringDependencies {
   isSessionSandboxOn: () => boolean;
   broadcastControl: (message: ControlMessageRecord) => void;
   heavyCommandGate?: HeavyCommandGate;
+  shownRunsPath?: string | null;
   testConcurrency?: number | null;
   logger: Pick<Console, 'warn'>;
   platform?: string;
@@ -69,10 +71,12 @@ type CheckNowOutcome = { ok: true; run: VerificationRun | null } | { ok: false; 
 interface VerificationWiring {
   attachSession(session: VerifiableSession): void;
   latestRun(sessionId: string): VerificationRun | null;
+  shownRun(sessionId: string): Promise<VerificationRun | null>;
   isSessionSandboxOn(): boolean;
   checkNow(sessionId: string, waitLimitMs: number): Promise<CheckNowOutcome>;
   forgetSession(sessionId: string): void;
-  stop(): void;
+  forgetClosedSessions(isSessionClosed: (sessionId: string) => boolean): void;
+  stop(): Promise<void>;
 }
 
 interface AgentCheck {
@@ -175,6 +179,29 @@ async function worktreeChangedLineCount({ worktreeDir, startSha }: { worktreeDir
 
 const GLIMMERVOID_PROGRAM = 'glimmervoid';
 
+function skippedOutcome(spec: { id: string; command: string }, reason: string): CheckOutcome {
+  return { id: spec.id, command: spec.command, status: 'skipped', exitCode: null, outputTail: reason };
+}
+
+const NODE_VALUE_FLAGS = new Set(['-r', '--require', '--import', '--loader', '-e', '--eval', '-p', '--print', '-C', '--conditions', '--env-file', '--test-name-pattern', '--test-reporter', '--test-reporter-destination', '--test-concurrency', '--test-timeout']);
+
+function withTestConcurrencyArg(argv: readonly string[], testConcurrency: number | null): string[] {
+  if (testConcurrency === null || !Number.isInteger(testConcurrency) || testConcurrency < 1) return [...argv];
+  const isNodeBinary = /(?:^|[\\/])node(?:\.exe)?$/i.test(argv[0] ?? '');
+  if (!isNodeBinary) return [...argv];
+  let testFlagIndex = -1;
+  for (let index = 1; index < argv.length; index += 1) {
+    const token = argv[index] ?? '';
+    if (token === '--') break;
+    if (!token.startsWith('-')) break;
+    if (token === '--test-concurrency' || token.startsWith('--test-concurrency=')) return [...argv];
+    if (token === '--test') testFlagIndex = index;
+    if (NODE_VALUE_FLAGS.has(token)) index += 1;
+  }
+  if (testFlagIndex === -1) return [...argv];
+  return [...argv.slice(0, testFlagIndex + 1), `--test-concurrency=${testConcurrency}`, ...argv.slice(testFlagIndex + 1)];
+}
+
 function createVerificationWiring(dependencies: VerificationWiringDependencies): VerificationWiring {
   const platform = dependencies.platform ?? process.platform;
   const builtInChecks = dependencies.builtInChecks ?? NO_BUILT_IN_CHECKS;
@@ -187,6 +214,7 @@ function createVerificationWiring(dependencies: VerificationWiringDependencies):
   const liveCheckPidsBySession = new Map<string, Set<number>>();
   const attachedSessionIds = new Set<string>();
   const attachedSessionById = new Map<string, VerifiableSession>();
+  const shownRuns = createShownRunsStore({ filePath: dependencies.shownRunsPath ?? null, logger: dependencies.logger });
   const sessionAbortById = new Map<string, AbortController>();
   const stopController = new AbortController();
   const panelSessionIds = new Set<string>();
@@ -211,30 +239,8 @@ function createVerificationWiring(dependencies: VerificationWiringDependencies):
     const run = invalidConfigMessage === null || finishedOrRunning.status === 'running' ? finishedOrRunning : withInvalidConfigCheck(finishedOrRunning, invalidConfigMessage);
     publishedRunBySession.set(run.sessionId, run);
     dependencies.broadcastControl({ type: 'verification-run', id: run.sessionId, run });
+    if (run.status !== 'running' && !stopController.signal.aborted) shownRuns.keep({ ...run, status: run.status });
   }
-
-  function skippedOutcome(spec: { id: string; command: string }, reason: string): CheckOutcome {
-    return { id: spec.id, command: spec.command, status: 'skipped', exitCode: null, outputTail: reason };
-  }
-
-const NODE_VALUE_FLAGS = new Set(['-r', '--require', '--import', '--loader', '-e', '--eval', '-p', '--print', '-C', '--conditions', '--env-file', '--test-name-pattern', '--test-reporter', '--test-reporter-destination', '--test-concurrency', '--test-timeout']);
-
-function withTestConcurrencyArg(argv: readonly string[], testConcurrency: number | null): string[] {
-  if (testConcurrency === null || !Number.isInteger(testConcurrency) || testConcurrency < 1) return [...argv];
-  const isNodeBinary = /(?:^|[\\/])node(?:\.exe)?$/i.test(argv[0] ?? '');
-  if (!isNodeBinary) return [...argv];
-  let testFlagIndex = -1;
-  for (let index = 1; index < argv.length; index += 1) {
-    const token = argv[index] ?? '';
-    if (token === '--') break;
-    if (!token.startsWith('-')) break;
-    if (token === '--test-concurrency' || token.startsWith('--test-concurrency=')) return [...argv];
-    if (token === '--test') testFlagIndex = index;
-    if (NODE_VALUE_FLAGS.has(token)) index += 1;
-  }
-  if (testFlagIndex === -1) return [...argv];
-  return [...argv.slice(0, testFlagIndex + 1), `--test-concurrency=${testConcurrency}`, ...argv.slice(testFlagIndex + 1)];
-}
 
   async function runCheck(sessionId: string, worktreeDir: string, spec: { id: string; command: string }, timeoutMs: number, { gateUnclassifiedAsHeavy }: { gateUnclassifiedAsHeavy: boolean }): Promise<CheckOutcome> {
     if (dependencies.isSessionSandboxOn()) return skippedOutcome(spec, SANDBOX_SKIP_REASON);
@@ -353,7 +359,8 @@ function withTestConcurrencyArg(argv: readonly string[], testConcurrency: number
       if (isLatestTurnEnd()) publishUnreadTree(settings, session.id);
       return;
     }
-    if (!panelSessionIds.has(session.id) && await isBelowPanelChangedLines(session)) return;
+    const hasShownRun = panelSessionIds.has(session.id) || await shownRuns.shownRun(session.id) !== null;
+    if (!hasShownRun && await isBelowPanelChangedLines(session)) return;
     panelSessionIds.add(session.id);
     const run = await ensureRun(session, settings, tree.sig, { reuseFailed: true });
     if (isLatestTurnEnd()) publish(run);
@@ -426,10 +433,16 @@ function withTestConcurrencyArg(argv: readonly string[], testConcurrency: number
     });
   }
 
+  const latestRun = (sessionId: string) => publishedRunBySession.get(sessionId) ?? cachedRunBySession.get(sessionId)?.run ?? null;
+
+  async function shownRun(sessionId: string): Promise<VerificationRun | null> {
+    const keptRun = await shownRuns.shownRun(sessionId);
+    return latestRun(sessionId) ?? keptRun;
+  }
+
   return {
-    attachSession,
+    attachSession, latestRun, shownRun, forgetClosedSessions: shownRuns.forgetClosedSessions,
     checkNow, isSessionSandboxOn: () => dependencies.isSessionSandboxOn(),
-    latestRun: (sessionId) => publishedRunBySession.get(sessionId) ?? cachedRunBySession.get(sessionId)?.run ?? null,
     forgetSession: (sessionId) => {
       attachedSessionIds.delete(sessionId);
       attachedSessionById.delete(sessionId);
@@ -442,12 +455,14 @@ function withTestConcurrencyArg(argv: readonly string[], testConcurrency: number
       turnEndCountBySession.delete(sessionId);
       invalidConfigMessageBySession.delete(sessionId);
       inFlightBySession.delete(sessionId);
+      shownRuns.forget(sessionId);
     },
     stop: () => {
       stopController.abort();
       for (const controller of sessionAbortById.values()) controller.abort();
       sessionAbortById.clear();
       for (const sessionId of [...liveCheckPidsBySession.keys()]) killChecksOf(sessionId);
+      return shownRuns.settle();
     },
   };
 }

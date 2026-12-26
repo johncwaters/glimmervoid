@@ -94,7 +94,7 @@ interface ControlHandlerDeps {
   sessions: Map<string, Session>;
   agentSessions?: Map<string, Session>;
   listAllSessions: () => Session[];
-  verification?: Pick<VerificationWiring, 'latestRun'> | null;
+  verification?: Pick<VerificationWiring, 'shownRun'> | null;
   sessionReview?: Pick<SessionReviewWiring, 'latest' | 'run'> | null;
   markChildWorktreeDiscard?: ((childId: string) => void) | null;
   sessionWakes?: SessionWakesControl | null;

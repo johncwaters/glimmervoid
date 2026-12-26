@@ -3139,7 +3139,7 @@ test('real worktree exit preserves failing session done, follow-up send invalida
     assert.equal(pasted.length, 0, 'parent-initiated close stays silent with no stopReason');
     assert.deepEqual(await readEntries(followUpId), []);
   } finally {
-    verification.stop();
+    await verification.stop();
     fixture.destroyAll();
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -3251,7 +3251,7 @@ test('real worktree signatures match verification runs on turn end and exit, cat
     assert.equal(fastExitEntries[0]?.stopReason, 'exited');
     assert.match(fastExitEntries[0]?.text ?? '', /stale after worktree changes/);
   } finally {
-    verification.stop();
+    await verification.stop();
     fixture.destroyAll();
     fs.rmSync(root, { recursive: true, force: true });
   }

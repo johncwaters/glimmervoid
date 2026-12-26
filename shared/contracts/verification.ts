@@ -55,9 +55,30 @@ export const VerificationRun = z.strictObject({
   finishedAt: z.number().int().nullable(),
 });
 
+const StoredCheckOutcome = z.object({
+  id: z.string(),
+  command: z.string(),
+  status: z.enum(['pass', 'fail', 'timeout', 'skipped']),
+  exitCode: z.number().nullable(),
+  outputTail: z.string(),
+  doneLineText: z.string().optional(),
+});
+
+const StoredShownRun = z.object({
+  sessionId: z.string(),
+  sig: z.string(),
+  status: z.enum(['passed', 'failed']),
+  checks: z.array(StoredCheckOutcome),
+  finishedAt: z.number().nullable(),
+});
+
+export const ShownRunsFile = z.strictObject({ version: z.literal(1), runs: z.array(StoredShownRun) });
+
 export type VerificationSettings = z.infer<typeof VerificationSettings>;
 export type CheckOutcome = z.infer<typeof CheckOutcome>;
 export type VerificationRun = z.infer<typeof VerificationRun>;
+export type FinishedVerificationRun = VerificationRun & { status: 'passed' | 'failed' };
+export type ShownRunsFile = z.infer<typeof ShownRunsFile>;
 
 export const CHECK_STATUS_WORDS: Record<CheckOutcome['status'], string> = {
   pass: 'Passed',

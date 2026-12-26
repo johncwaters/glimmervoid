@@ -115,7 +115,7 @@ interface BackendControlDependencies {
   machines: NonNullable<ControlHandlerDeps['machines']>;
   whiteboards: Pick<WhiteboardPort, 'handleOperator' | 'snapshotMessage' | 'tiles' | 'readPlanBoard' | 'putWithoutReadCheck'>;
   reviews: ReviewPort;
-  verification: Pick<VerificationWiring, 'latestRun'>;
+  verification: Pick<VerificationWiring, 'shownRun'>;
   sessionReview: Pick<SessionReviewWiring, 'latest' | 'run'>;
   serverBuild: () => string;
   telemetry: Pick<Telemetry, 'capture' | 'captureException' | 'captureClientError' | 'requestDataDeletion'>;

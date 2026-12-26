@@ -236,7 +236,7 @@ test('stopping verification kills a running check and the processes it started',
   const deadlineMs = Date.now() + 10000;
   while (!fs.existsSync(grandchildPidFile) && Date.now() < deadlineMs) await new Promise((resolve) => setTimeout(resolve, 50));
   const grandchildPid = Number(fs.readFileSync(grandchildPidFile, 'utf8'));
-  verification.stop();
+  await verification.stop();
   await pendingPush;
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.throws(() => process.kill(grandchildPid, 0), { code: 'ESRCH' });

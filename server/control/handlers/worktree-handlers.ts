@@ -47,10 +47,11 @@ function createWorktreeHandlers(context: ControlContext, deps: ControlHandlerDep
       }
     },
     'watch-session-changes': (msg: ClientMessageOf<'watch-session-changes'>, ws: ControlSocket) => changesWatch.request(ws, msg.id),
-    'request-verification': (msg: ClientMessageOf<'request-verification'>, ws: ControlSocket) => {
+    'request-verification': async (msg: ClientMessageOf<'request-verification'>, ws: ControlSocket) => {
       const s = findSession(msg);
       if (!s) return;
-      ws.send(JSON.stringify({ type: 'verification-run', id: s.id, run: deps.verification?.latestRun(s.id) ?? null }));
+      const run = await deps.verification?.shownRun(s.id) ?? null;
+      ws.send(JSON.stringify({ type: 'verification-run', id: s.id, run }));
     },
     'request-session-review': (msg: ClientMessageOf<'request-session-review'>, ws: ControlSocket) => {
       const s = findSession(msg);

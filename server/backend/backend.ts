@@ -405,6 +405,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     isSessionSandboxOn: () => configStore.config.sessionSandbox === true,
     broadcastControl: broadcastControlFromWebSockets,
     heavyCommandGate,
+    shownRunsPath: glimmervoidStatePath('shown-check-runs.json'),
     testConcurrency: hostResourceProfile.testConcurrency,
     logger: console,
   });
@@ -660,15 +661,18 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   agentApi.placedChildren.adoptStoredPlacements();
   const reconcileProjectsOnReload = sessionRegistry.applyConfigReload;
 
+  const waitingSessionIds = new Set(agentApi.spawnedChildren.unrestoredIds());
+  const isSessionClosed = (sessionId: string) => getSessionAny(sessionId) === null && !waitingSessionIds.has(sessionId);
+  verification.forgetClosedSessions(isSessionClosed);
   const bootWork: Promise<unknown>[] = [
-    ...[sessionDisplays, whiteboards].map((owner) => owner.forgetClosedSessions((sessionId) => getSessionAny(sessionId) === null)),
+    ...[sessionDisplays, whiteboards].map((owner) => owner.forgetClosedSessions(isSessionClosed)),
     whiteboards.fileUnfiledBoards(),
     whiteboards.followLinkedFolders(),
     deleteRetiredGuardrailsFolders(glimmervoidHomeDir()),
     deleteLeftoverWorktreeTrash(config.projects.map((project) => configuredWorktreeRoot(config, project.path)), console),
     reconcileOwnedPaths({
       ledger: laneAssembly.ownedPaths,
-      configuredSessionIds: new Set([...sessions.keys(), ...agentSessions.keys(), ...agentApi.spawnedChildren.unrestoredIds()]),
+      configuredSessionIds: new Set([...sessions.keys(), ...agentSessions.keys(), ...waitingSessionIds]),
       git: laneAssembly.gitWorkspace,
       shareList: config.worktree?.share ?? DEFAULT_CONFIG.worktree.share,
       projectPaths: config.projects.map((project) => project.path),
@@ -881,12 +885,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     starHint: laneAssembly.starHint,
     speechEngine,
     usage,
-    verification: {
-      stop: () => {
-        verification.stop();
-        heavyCommandGate.stop();
-      },
-    },
+    verification: { stop: () => Promise.all([verification.stop(), heavyCommandGate.stop()]) },
     traceWiring,
     uploadsWiring,
     sessionDisplays,
