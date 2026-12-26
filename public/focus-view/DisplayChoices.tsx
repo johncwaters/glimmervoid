@@ -5,6 +5,7 @@ import type { DisplayElement } from '#shared/contracts/session-displays.ts';
 import sessionDisplayAnswerAction from '../state/actions/session-display-answer.ts';
 import { Button } from '../ui/Button.tsx';
 import { Tag } from '../ui/Tag.tsx';
+import { TextInput } from '../ui/TextInput.tsx';
 import { tagToneOf, textRunsOf } from './display-pane-core.ts';
 
 type ChoicesElement = Extract<DisplayElement, { type: 'choices' }>;
@@ -75,17 +76,24 @@ function ChoiceRow(props: { option: ChoiceOption; index: number; isInteractive: 
 }
 
 function ChoiceControls(props: { canWriteNote: boolean; note: string; isSending: boolean; isSubmitDisabled: boolean; errorText: string; onNoteInput: (value: string) => void; onSubmit: () => void }): JSX.Element {
+  const handleNoteKeyDown = (event: KeyboardEvent): void => {
+    if (event.isComposing || event.keyCode === 229 || event.key !== 'Enter' || props.isSubmitDisabled) return;
+    event.preventDefault();
+    props.onSubmit();
+  };
   return (
     <>
       <div class="display-choice-controls">
         <Show when={props.canWriteNote}>
-          <input
-            type="text"
+          <TextInput
+            size="small"
             class="display-choice-note-input"
-            placeholder="Optional note..."
+            label="Optional note"
+            placeholder="Optional note"
             value={props.note}
             disabled={props.isSending}
-            onInput={(event) => props.onNoteInput(event.currentTarget.value)}
+            onInput={props.onNoteInput}
+            onKeyDown={handleNoteKeyDown}
           />
         </Show>
         <Button variant="primary" size="small" label="Send" action="submit-display-answer" disabled={props.isSubmitDisabled} onClick={props.onSubmit} />
