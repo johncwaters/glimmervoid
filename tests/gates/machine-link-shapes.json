@@ -1,5 +1,5 @@
 {
-  "protocol": 9,
+  "protocol": 10,
   "digestByShape": {
     "to-machine list-start-picks": "c96c54a80936f30a",
     "to-machine restart": "82c48c2afe2292bf",
@@ -34,6 +34,7 @@
     "to-machine session-display-close": "dd565f765a61572e",
     "to-machine session-display-reopen": "4a91d1a54aa4f7b4",
     "to-machine session-display-pick-deliver": "670de2b8b295da32",
+    "to-machine session-display-reply-deliver": "c331859efddaaad9",
     "to-machine get-settings": "24c1887bf01f26ea",
     "to-machine get-agent-accounts": "37cc029e914c221e",
     "to-machine scan-repo-roots": "c9ed1cfc20dccd6f",
@@ -95,6 +96,7 @@
     "from-machine session-display-close-result": "51a070a17c57cf47",
     "from-machine session-display-reopen-result": "faec72ed10698b60",
     "from-machine session-display-pick-deliver-result": "36d2e29685cd8538",
+    "from-machine session-display-reply-deliver-result": "45881029b30a3ae8",
     "from-machine session-displays-snapshot": "c468e148bd831644",
     "from-machine agent-accounts": "5a7e7e4d7206716b",
     "from-machine start-remote-setup-result": "d9413126c31456b1",

@@ -47,7 +47,7 @@ const DISPLAY_LIMITS = Object.freeze({
 export const DISPLAY_REQUEST_MAX_BYTES = DISPLAY_LIMITS.requestBytes;
 
 const ElementId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, { error: 'an element id must be 1 to 40 lowercase letters, digits or dashes, starting with a letter or digit' });
-const DisplayLabel = z.string().min(1).max(DISPLAY_LIMITS.labelChars);
+export const DisplayLabel = z.string().min(1).max(DISPLAY_LIMITS.labelChars);
 const DisplayTone = z.enum(['good', 'warn', 'bad', 'neutral']);
 export type DisplayTone = z.infer<typeof DisplayTone>;
 const DisplayCell = z.union([z.string().max(DISPLAY_LIMITS.cellChars, `a table cell or metric value is a few words of at most ${DISPLAY_LIMITS.cellChars} characters; put the reasoning in a flow, compare, tree or callout`), z.number().finite()]);
@@ -384,6 +384,10 @@ export const DisplayPickerTag = z.string().regex(DISPLAY_PICKER_TAG_PATTERN);
 export const DisplayPickerSelector = z.string().trim().min(1).max(DISPLAY_PICKER_LIMITS.selectorChars).regex(NO_CONTROL_CHARS);
 export const DisplayPickerTextSnippet = z.string().max(DISPLAY_PICKER_LIMITS.textSnippetChars).regex(NO_NON_NEWLINE_CONTROL_CHARS);
 export const DisplayPickerNote = z.string().max(DISPLAY_PICKER_LIMITS.noteChars);
+
+export const DisplayReplyKind = z.enum(['choice', 'compare', 'neither', 'diagnose', 'pivot']);
+export type DisplayReplyKind = z.infer<typeof DisplayReplyKind>;
+export const DisplayReplyIndex = z.number().int().min(1).max(DISPLAY_LIMITS.choices);
 
 export const DisplayPickerPickedMessage = z.strictObject({
   type: z.literal(DISPLAY_PICKER_PICKED_MESSAGE),

@@ -2,7 +2,7 @@ import type { ClientMessageOf } from '../../../shared/contracts/index.ts';
 import { errorMessage } from '../../../shared/text.ts';
 import type { ControlSocket } from '../../backend/backend-websockets.ts';
 import type { ControlHandlerDeps } from '../../control-handlers.ts';
-import { formatPickedElementDelivery } from '../../core/display-element-picker-core.ts';
+import { formatDisplayReplyDelivery, formatPickedElementDelivery } from '../../core/display-element-picker-core.ts';
 import type { ControlContext } from '../control-context.ts';
 import { SESSION_GONE_TEXT, sendError } from '../control-context.ts';
 import type { ControlHandlerGroup, ControlHandlerTable, InvalidReplyTable } from '../core/control-dispatch-core.ts';
@@ -46,6 +46,36 @@ function deliverPickedElement(
   context.replyApplied(ws, message, 'session-display-pick-deliver-result', { id: session.id, ok: true });
 }
 
+function deliverDisplayReply(
+  context: ControlContext,
+  message: ClientMessageOf<'session-display-reply-deliver'>,
+  ws: ControlSocket,
+): void {
+  const session = context.findSession(message);
+  if (!session) {
+    context.replyApplied(ws, message, 'session-display-reply-deliver-result', { id: message.id, ok: false, error: 'Session not found' });
+    return;
+  }
+  if (!session.hasTerminal || session.ptyProcess === null) {
+    context.replyApplied(ws, message, 'session-display-reply-deliver-result', { id: session.id, ok: false, error: 'Session has no live terminal' });
+    return;
+  }
+  const formatted = formatDisplayReplyDelivery({
+    kind: message.kind,
+    index: message.index,
+    label: message.label,
+    note: message.note,
+    deliveredSecretValues: session.deliveredSecretValues(),
+  });
+  const delivery = session.deliverOperatorText(formatted);
+  if (!delivery.ok) {
+    const error = delivery.reason === 'not-idle' ? 'Session is busy and cannot accept input right now' : 'Session has no live terminal';
+    context.replyApplied(ws, message, 'session-display-reply-deliver-result', { id: session.id, ok: false, error });
+    return;
+  }
+  context.replyApplied(ws, message, 'session-display-reply-deliver-result', { id: session.id, ok: true });
+}
+
 const INSPECT_INVALID_REPLIES = {
   'session-doc-read': (msg, requestId, message) => ({ type: 'session-doc-response', requestId, id: typeof msg?.id === 'string' ? msg.id : '', path: typeof msg?.path === 'string' ? msg.path : '', ok: false, error: message }),
   'session-doc-asset-read': (msg, requestId, message) => ({ type: 'session-doc-asset-response', requestId, id: typeof msg?.id === 'string' ? msg.id : '', path: typeof msg?.path === 'string' ? msg.path : '', src: typeof msg?.src === 'string' ? msg.src : '', ok: false, error: message }),
@@ -54,6 +84,7 @@ const INSPECT_INVALID_REPLIES = {
   'session-display-close': (msg, requestId, message) => ({ type: 'session-display-close-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
   'session-display-reopen': (msg, requestId, message) => ({ type: 'session-display-reopen-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
   'session-display-pick-deliver': (msg, requestId, message) => ({ type: 'session-display-pick-deliver-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
+  'session-display-reply-deliver': (rawMessage, requestId, message) => ({ type: 'session-display-reply-deliver-result', requestId, id: typeof rawMessage?.id === 'string' ? rawMessage.id : '', ok: false, error: message }),
 } satisfies InvalidReplyTable;
 
 function createInspectHandlers(context: ControlContext, deps: ControlHandlerDeps): ControlHandlerGroup {
@@ -144,9 +175,8 @@ function createInspectHandlers(context: ControlContext, deps: ControlHandlerDeps
       const isReopened = sessionDisplays.reopen(session.id, message.view);
       replyApplied(ws, message, 'session-display-reopen-result', isReopened ? { id: session.id, ok: true } : { id: session.id, ok: false, error: 'This session has no display to show' });
     },
-    'session-display-pick-deliver': (message: ClientMessageOf<'session-display-pick-deliver'>, ws: ControlSocket) => {
-      deliverPickedElement(context, sessionDisplays, message, ws);
-    },
+    'session-display-pick-deliver': (message: ClientMessageOf<'session-display-pick-deliver'>, ws: ControlSocket) => deliverPickedElement(context, sessionDisplays, message, ws),
+    'session-display-reply-deliver': (message: ClientMessageOf<'session-display-reply-deliver'>, ws: ControlSocket) => deliverDisplayReply(context, message, ws),
   } satisfies ControlHandlerTable;
 
   return { handlers, invalidReplies: INSPECT_INVALID_REPLIES, genericErrorTypes: ['debug-state', 'session-trace'] };

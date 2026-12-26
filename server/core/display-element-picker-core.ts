@@ -6,6 +6,7 @@ import {
   DISPLAY_PICKER_PICKED_MESSAGE,
   DISPLAY_PICKER_TAG_PATTERN,
 } from '../../shared/contracts/session-displays.ts';
+import type { DisplayReplyKind } from '../../shared/contracts/session-displays.ts';
 import { fencedUntrusted, withoutControlCharacters } from '../../shared/lane-report-core.ts';
 import { maskSecrets } from '../../shared/secret-patterns.ts';
 
@@ -263,4 +264,46 @@ export function formatPickedElementDelivery(input: DisplayElementPickDeliveryInp
   if (note.length > 0) return `Picked element from Display:\n${fenced}\n\n${note}`;
   if (!input.submit) return `Picked element from Display:\n${fenced}\n`;
   return `Picked element from Display:\n${fenced}`;
+}
+
+interface DisplayReplyDeliveryInput {
+  kind: DisplayReplyKind;
+  index?: number;
+  label?: string;
+  note?: string;
+  deliveredSecretValues?: readonly string[];
+}
+
+const DISPLAY_REPLY_LABEL_MAX_CHARS = 80;
+
+const DISPLAY_REPLY_COACHING_BY_KIND = Object.freeze({
+  neither: 'Display reply (neither): None of these options work. Propose a different direction.',
+  diagnose: 'Display reply (diagnose): I dislike this direction and cannot say why. Show 3 to 5 side-by-side compare pairs in Display, each varying one dimension in opposite directions (layout, density, color, typography, motion, copy tone), naming the dimension in each label.',
+  pivot: 'Display reply (pivot): Leave this local minimum. Drop visual polish and zoom out to rough structural alternatives with a different layout or interaction metaphor.',
+});
+
+function formatReplyHeadline(input: DisplayReplyDeliveryInput, deliveredValues: readonly string[]): string {
+  const cleanLabel = input.label === undefined ? '' : maskAndFlattenUntrusted(input.label, DISPLAY_REPLY_LABEL_MAX_CHARS, deliveredValues);
+  switch (input.kind) {
+    case 'choice': {
+      const prefix = input.index === undefined ? 'Display reply (choice)' : `Display reply (choice ${input.index})`;
+      return cleanLabel.length > 0 ? `${prefix}: ${cleanLabel}` : prefix;
+    }
+    case 'compare':
+      return cleanLabel.length > 0 ? `Display reply (compare): Prefer ${cleanLabel}` : 'Display reply (compare)';
+    case 'neither':
+      return DISPLAY_REPLY_COACHING_BY_KIND.neither;
+    case 'diagnose':
+      return DISPLAY_REPLY_COACHING_BY_KIND.diagnose;
+    case 'pivot':
+      return DISPLAY_REPLY_COACHING_BY_KIND.pivot;
+  }
+}
+
+export function formatDisplayReplyDelivery(input: DisplayReplyDeliveryInput): string {
+  const deliveredValues = input.deliveredSecretValues ?? [];
+  const headline = formatReplyHeadline(input, deliveredValues);
+  const note = cleanOperatorNote(input.note);
+  if (note.length > 0) return `${headline}\n\n${note}`;
+  return headline;
 }

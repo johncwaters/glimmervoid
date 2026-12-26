@@ -145,6 +145,7 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'session-display-close-result', requestId: 'req-1', id: 'session-1', ok: true, appliedSeq: 1 },
   { type: 'session-display-reopen-result', requestId: 'req-1', id: 'session-1', ok: true, appliedSeq: 1 },
   { type: 'session-display-pick-deliver-result', requestId: 'req-1', id: 'session-1', ok: true, appliedSeq: 1 },
+  { type: 'session-display-reply-deliver-result', requestId: 'req-1', id: 'session-1', ok: true, appliedSeq: 1 },
   { type: 'session-displays-snapshot', sessions: { 'session-1': { display: null, closedAt: NOW, olderCount: 0, newerCount: 0 } } },
   { type: 'notify', session: 'session-1', category: 'complete', message: 'finished', escalationCount: 0 },
   {

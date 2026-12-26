@@ -1,10 +1,13 @@
 import { z } from 'zod';
 import {
+  DisplayLabel,
   DisplayViewMove,
   DisplayPickerNote,
   DisplayPickerSelector,
   DisplayPickerTag,
   DisplayPickerTextSnippet,
+  DisplayReplyIndex,
+  DisplayReplyKind,
   SessionDisplayState,
   SessionDisplaysBySession,
 } from '../session-displays.ts';
@@ -34,6 +37,14 @@ export const inspectClientVariants = [
     note: DisplayPickerNote.optional(),
     submit: z.boolean(),
   }),
+  loose('session-display-reply-deliver', {
+    id: sessionId,
+    requestId,
+    kind: DisplayReplyKind,
+    index: DisplayReplyIndex.optional(),
+    label: DisplayLabel.optional(),
+    note: DisplayPickerNote.optional(),
+  }),
 ] as const;
 
 export const inspectServerVariants = [
@@ -58,5 +69,6 @@ export const inspectServerVariants = [
   looseMutatingReply('session-display-close-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
   looseMutatingReply('session-display-reopen-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
   looseMutatingReply('session-display-pick-deliver-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
+  looseMutatingReply('session-display-reply-deliver-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
   looseCollection('session-displays-snapshot', { sessions: SessionDisplaysBySession }),
 ] as const;
