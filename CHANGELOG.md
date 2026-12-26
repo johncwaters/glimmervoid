@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Premade `kv`, `confirm`, `checklist`, and `form` components in Display.** Agents can now show copyable key-value metadata rows (`kv`), atomic approval gates with consequences and optional notes (`confirm`), status or interactive check-off lists (`checklist`), and structured input forms (`form`) directly in the Display pane; interactive submissions lock on first send and deliver secret-masked responses straight to the session. Linked machines must all run this version: the link protocol changed to 12.
 - **Collapsible typing chrome on foldables and tablets.** When the soft keyboard opens on a touch screen wider than 768px, Glimmervoid now collapses the left rail and session header by default to give the terminal more room, with a toggle button on the touch key strip to expand or re-collapse chrome while typing.
 - **Answer Display choices, compare panes, and sketch layouts directly in Focus.** Choices in Display are now clickable (or triggered with keys 1-6 while focused in Display), side-by-side compare panes include Pick buttons, and a feedback bar below Display adds Neither, Diagnose, and Pivot moves that send structured replies straight to the session. A new Sketch button in the Display header opens a freehand drawing pad that uploads your sketch as a PNG into the session. Linked machines must all run this version: the link protocol changed.
 

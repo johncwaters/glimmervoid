@@ -14,6 +14,7 @@ import { QrCode } from '../ui/QrCode.tsx';
 import { Tabs } from '../ui/Tabs.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { DisplayChoices } from './DisplayChoices.tsx';
+import { DisplayComponentView } from './DisplayComponents.tsx';
 import { useDisplayPicker } from './DisplayElementPickerBar.tsx';
 import { useDisplayReply } from './DisplayReplyBar.tsx';
 import { GalleryView, PictureView } from './DisplayPictures.tsx';
@@ -387,7 +388,7 @@ function ElementView(props: { sessionId: string | null; elements: ElementsById; 
   const element = () => props.elements[props.elementId];
   const ofType = <Type extends DisplayElement['type']>(type: Type): ElementOf<Type> | undefined => (element()?.type === type ? element() as ElementOf<Type> : undefined);
   return (
-    <Switch>
+    <Switch fallback={<DisplayComponentView sessionId={props.sessionId} elementId={props.elementId} element={element()} />}>
       <Match when={ofType('stack')}>{(stack) => <div class="display-stack" data-direction={stack().direction ?? 'column'}><ChildViews sessionId={props.sessionId} elements={props.elements} childIds={stack().children} /></div>}</Match>
       <Match when={ofType('grid')}>{(grid) => <div class="display-grid" data-columns={grid().columns}><ChildViews sessionId={props.sessionId} elements={props.elements} childIds={grid().children} /></div>}</Match>
       <Match when={ofType('card')}>

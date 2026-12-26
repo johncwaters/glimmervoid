@@ -196,4 +196,35 @@ html[data-layout="phone"] .display-tree-item:has(> .display-detail) { --tree-row
 .display-sketch-pad { gap: 8px; }
 .display-sketch-canvas { display: block; width: 100%; height: auto; aspect-ratio: 640 / 280; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text-head); cursor: crosshair; touch-action: none; }
 .display-sketch-tools { display: flex; flex: none; gap: 6px; }
+.display-comp-title { margin: 0; font-size: var(--type-body); font-weight: 700; color: var(--text-head); }
+.display-comp-prompt { margin: 0; font-size: var(--type-meta); color: var(--text-muted); overflow-wrap: anywhere; }
+.display-kv-block { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.display-kv { display: flex; flex-direction: column; margin: 0; border: 1px solid var(--border-dim); border-radius: var(--radius); background: var(--bg-surface); }
+.display-kv-row { display: grid; grid-template-columns: minmax(90px, 34%) minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--border-dim); font-size: var(--type-meta); }
+.display-kv-row:last-child { border-bottom: 0; }
+.display-kv-key { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.display-kv-value { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; margin: 0; color: var(--text-head); font-family: var(--font-mono); overflow-wrap: anywhere; }
+.display-kv-value[data-tone="good"] { color: var(--state-complete); }
+.display-kv-value[data-tone="warn"] { color: var(--state-waiting); }
+.display-kv-value[data-tone="bad"] { color: var(--state-failed); }
+.display-kv-text { min-width: 0; overflow-wrap: anywhere; }
+.display-confirm { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-surface); }
+.display-confirm[data-tone="warn"] { border-color: color-mix(in srgb, var(--state-waiting) 55%, transparent); background: var(--state-waiting-bg); }
+.display-confirm[data-tone="bad"] { border-color: color-mix(in srgb, var(--state-failed) 55%, transparent); background: var(--state-failed-bg); }
+.display-confirm-consequences { margin: 0; padding-left: 18px; font-size: var(--type-meta); color: var(--text); }
+.display-confirm-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.display-confirm-actions { display: flex; flex: none; gap: 6px; margin-left: auto; }
+.display-checklist { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border-dim); border-radius: var(--radius-lg); background: var(--bg-surface); }
+.display-checklist-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.display-checklist-count { font-size: var(--type-meta); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.display-checklist-items { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.display-checklist-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.display-checklist-static { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.display-checklist-label { font-size: var(--type-body); color: var(--text-head); overflow-wrap: anywhere; }
+.display-checklist-detail { margin: 0; padding-left: 24px; font-size: var(--type-meta); color: var(--text-muted); overflow-wrap: anywhere; }
+.display-form { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border-dim); border-radius: var(--radius-lg); background: var(--bg-surface); }
+.display-form-fields { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.display-form-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.display-form-toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.display-form-label { font-size: var(--type-meta); color: var(--text-muted); }
 :is(.display-picker-snippet, .display-picker-status)[hidden] { display: none; }
