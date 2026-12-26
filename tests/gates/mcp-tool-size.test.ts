@@ -10,7 +10,7 @@ import { AGENT_COMMAND_HELP } from '../../server/core/agent-api-core.ts';
 import { DisplayElement } from '../../shared/contracts/session-displays.ts';
 
 const AGY_ACP_TOOL_DECLARATION_BUDGET_BYTES = 18_000;
-const ALWAYS_LOADED_GUIDANCE_BUDGET_CHARS = 41_815;
+const ALWAYS_LOADED_GUIDANCE_BUDGET_CHARS = 44_160;
 
 test('every MCP tool declaration fits under the agy 19.7 KB size cap with headroom', () => {
   const oversizedTools: string[] = [];

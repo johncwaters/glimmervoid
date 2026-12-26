@@ -1,19 +1,22 @@
+import type { DisplaySubmission } from '#shared/contracts/display-components.ts';
 import { defineAction } from '../define-action.ts';
 
 interface SessionDisplayAnswerInput {
   sessionId: string;
   elementId: string;
-  choices: readonly string[];
+  choices?: readonly string[];
   note?: string;
+  submission?: DisplaySubmission;
 }
 
 const sessionDisplayAnswerAction = defineAction<SessionDisplayAnswerInput>({
   type: 'session-display-answer',
-  payload: ({ sessionId, elementId, choices, note }) => ({
+  payload: ({ sessionId, elementId, choices, note, submission }) => ({
     id: sessionId,
     elementId,
-    choices: [...choices],
+    ...(choices ? { choices: [...choices] } : {}),
     ...(note ? { note } : {}),
+    ...(submission ? { submission } : {}),
   }),
   isReplyOk: (reply) => reply.type === 'session-display-answer-result' && reply.ok,
   noticeSource: 'Display',

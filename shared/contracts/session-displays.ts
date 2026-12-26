@@ -1,6 +1,17 @@
 import { z } from 'zod';
 import { encodeQrCode } from '../qr-code-core.ts';
 import { UNKNOWN_DIFF_PATH, parseUnifiedDiff } from '../unified-diff.ts';
+import {
+  DisplayChecklist,
+  DisplayChecklistRequest,
+  DisplayConfirm,
+  DisplayConfirmRequest,
+  DisplayForm,
+  DisplayFormRequest,
+  DisplayKv,
+  DisplaySubmission,
+  componentShapeProblems,
+} from './display-components.ts';
 import { BoxMedia, FRAME_ROUTE } from './whiteboard.ts';
 
 const DISPLAY_LIMITS = Object.freeze({
@@ -207,11 +218,12 @@ const DisplayPage = z.strictObject({
   alt: DisplayLabel,
 });
 
-export const DisplayElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayChoices, DisplayImage, DisplayGallery, DisplayPage]);
+export const DisplayElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayChoices, DisplayKv, DisplayConfirm, DisplayChecklist, DisplayForm, DisplayImage, DisplayGallery, DisplayPage]);
 export type DisplayElement = z.infer<typeof DisplayElement>;
 
-export const DisplayRequestElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayChoicesRequest, DisplayImageRequest, DisplayGalleryRequest, DisplayPageRequest]);
+export const DisplayRequestElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayChoicesRequest, DisplayKv, DisplayConfirmRequest, DisplayChecklistRequest, DisplayFormRequest, DisplayImageRequest, DisplayGalleryRequest, DisplayPageRequest]);
 export type DisplayRequestElement = z.infer<typeof DisplayRequestElement>;
+export { DisplaySubmission };
 
 type DisplayImageMime = typeof DISPLAY_IMAGE_MIMES[number];
 
@@ -313,7 +325,7 @@ function elementShapeProblems(elementId: string, element: AnyDisplayElement): st
     const jumpIndex = element.nodes.findIndex((node, index) => index > 0 && node.depth > (element.nodes[index - 1]?.depth ?? 0) + 1);
     return jumpIndex === -1 ? [] : [`tree ${elementId} node ${jumpIndex} jumps more than one level deeper than the node before it`];
   }
-  return [];
+  return componentShapeProblems(elementId, element);
 }
 
 function displayTreeProblems(root: string, elements: Readonly<Record<string, AnyDisplayElement>>): string[] {

@@ -77,6 +77,15 @@ function deliverDisplayReply(
   context.replyApplied(ws, message, 'session-display-reply-deliver-result', { id: session.id, ok: true });
 }
 
+function deliverTerminalText(
+  session: NonNullable<ReturnType<ControlContext['findSession']>>,
+  formatted: string,
+): { ok: true } | { ok: false; error: string } {
+  const delivery = session.deliverOperatorText(formatted);
+  if (delivery.ok) return { ok: true };
+  return { ok: false, error: delivery.reason === 'not-idle' ? 'Session is busy and cannot accept input right now' : 'Session has no live terminal' };
+}
+
 function deliverDisplayAnswer(
   context: ControlContext,
   sessionDisplays: ControlHandlerDeps['sessionDisplays'],
@@ -92,18 +101,18 @@ function deliverDisplayAnswer(
     context.replyApplied(ws, message, 'session-display-answer-result', { id: session.id, ok: false, error: 'Session has no live terminal' });
     return;
   }
+  if (message.submission !== undefined) {
+    const outcome = sessionDisplays.submitElement(session.id, message.elementId, message.submission, (formatForSecrets) => deliverTerminalText(session, formatForSecrets(session.deliveredSecretValues())));
+    context.replyApplied(ws, message, 'session-display-answer-result', outcome.ok ? { id: session.id, ok: true } : { id: session.id, ok: false, error: outcome.error });
+    return;
+  }
+  if (!message.choices) {
+    context.replyApplied(ws, message, 'session-display-answer-result', { id: session.id, ok: false, error: 'Provide choices or a submission payload' });
+    return;
+  }
   const outcome = sessionDisplays.answerChoice(session.id, message.elementId, message.choices, message.note, ({ title, prompt, choices, note }) => {
-    const formatted = formatDisplayAnswerDelivery({
-      title,
-      prompt,
-      choices,
-      note,
-      deliveredSecretValues: session.deliveredSecretValues(),
-    });
-    const delivery = session.deliverOperatorText(formatted);
-    if (delivery.ok) return { ok: true };
-    const error = delivery.reason === 'not-idle' ? 'Session is busy and cannot accept input right now' : 'Session has no live terminal';
-    return { ok: false, error };
+    const formatted = formatDisplayAnswerDelivery({ title, prompt, choices, note, deliveredSecretValues: session.deliveredSecretValues() });
+    return deliverTerminalText(session, formatted);
   });
   context.replyApplied(ws, message, 'session-display-answer-result', outcome.ok ? { id: session.id, ok: true } : { id: session.id, ok: false, error: outcome.error });
 }

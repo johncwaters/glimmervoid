@@ -4,6 +4,7 @@ import {
   DisplayAnswerNote,
   DisplayElementId,
   DisplayLabel,
+  DisplaySubmission,
   DisplayViewMove,
   DisplayPickerNote,
   DisplayPickerSelector,
@@ -52,8 +53,9 @@ export const inspectClientVariants = [
     id: sessionId,
     requestId,
     elementId: DisplayElementId,
-    choices: DisplayAnswerChoices,
+    choices: DisplayAnswerChoices.optional(),
     note: DisplayAnswerNote.optional(),
+    submission: DisplaySubmission.optional(),
   }),
 ] as const;
 

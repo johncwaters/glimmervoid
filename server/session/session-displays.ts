@@ -9,6 +9,9 @@ import type { BoxMedia } from '../../shared/contracts/whiteboard.ts';
 import { previewOpenPath } from '../core/preview-proxy-core.ts';
 import { loadableLaterFilePathsOf, unloadedNote } from '../whiteboard/page-bundle.ts';
 import type { UnloadedReference } from '../whiteboard/page-bundle.ts';
+import type { DisplaySubmission } from '../../shared/contracts/session-displays.ts';
+import { submitDisplayElement } from './display-submit-core.ts';
+import type { SubmitElementArgs } from './display-submit-core.ts';
 import { createDisplayPageFollow } from './display-page-follow.ts';
 import { createSessionPortDiscoverer } from './session-dev-server.ts';
 import type { DiscoverableSession } from './session-dev-server.ts';
@@ -209,6 +212,17 @@ function answerDisplayChoice({ kept, elementId, choices, note, answeredAt, deliv
   return { ok: true, next: withReplacedView(kept, kept.shownIndex, { ...view, display: nextDisplay }) };
 }
 
+function applyElementSubmission(
+  store: (sessionId: string, kept: KeptViews) => void,
+  kept: KeptViews,
+  sessionId: string,
+  args: Omit<SubmitElementArgs, 'kept'>,
+): { ok: true } | { ok: false; error: string } {
+  const outcome = submitDisplayElement({ kept, ...args });
+  if (outcome.ok) store(sessionId, outcome.next);
+  return outcome.ok ? { ok: true } : outcome;
+}
+
 function applyChoiceAnswer(
   store: (sessionId: string, kept: KeptViews) => void,
   kept: KeptViews,
@@ -369,9 +383,9 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
   return {
     handle, close, reopen, forget, forgetClosedSessions,
     answerChoice: (sessionId: string, elementId: string, choices: readonly string[], note: string | undefined, deliver: AnswerChoiceArgs['deliver']) => applyChoiceAnswer(store, keptOf(sessionId), sessionId, { elementId, choices, note, answeredAt: now(), deliver }),
+    submitElement: (sessionId: string, elementId: string, submission: DisplaySubmission, deliver: SubmitElementArgs['deliver']) => applyElementSubmission(store, keptOf(sessionId), sessionId, { elementId, submission, answeredAt: now(), deliver }),
     assetIds: () => (keptViews.isEveryFileRead ? assetIdsOfKept(keptViews.entries().map(([, kept]) => kept)) : null),
-    isPortShown: (sessionId: string, port: number) => shownDisplayHasPort(keptOf(sessionId), port),
-    hasShownPage: (sessionId: string) => shownDisplayHasPage(keptOf(sessionId)),
+    isPortShown: (sessionId: string, port: number) => shownDisplayHasPort(keptOf(sessionId), port), hasShownPage: (sessionId: string) => shownDisplayHasPage(keptOf(sessionId)),
     stop: (): Promise<void> => { pageFollow.stop(); return keptViews.stop(); },
     snapshotMessage: () => ({ type: 'session-displays-snapshot', sessions: Object.fromEntries(keptViews.entries().map(([sessionId, kept]) => [sessionId, stateOfKept(kept)])) }),
   };
