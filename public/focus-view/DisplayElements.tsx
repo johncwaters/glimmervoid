@@ -12,6 +12,7 @@ import { Pressable } from '../ui/Pressable.tsx';
 import { QrCode } from '../ui/QrCode.tsx';
 import { Tabs } from '../ui/Tabs.tsx';
 import { Tag } from '../ui/Tag.tsx';
+import { DisplayChoices } from './DisplayChoices.tsx';
 import { useDisplayPicker } from './DisplayElementPickerBar.tsx';
 import { useDisplayReply } from './DisplayReplyBar.tsx';
 import { GalleryView, PictureView } from './DisplayPictures.tsx';
@@ -23,11 +24,11 @@ import { FLOW_NODE_HEIGHT, LINE_CHART_HEIGHT, LINE_CHART_WIDTH, PICTURE_MAX_HEIG
 type ElementOf<Type extends DisplayElement['type']> = Extract<DisplayElement, { type: Type }>;
 type ElementsById = Readonly<Record<string, DisplayElement>>;
 
-function ChildViews(props: { elements: ElementsById; childIds: readonly string[] }): JSX.Element {
-  return <For each={props.childIds}>{(childId) => <ElementView elements={props.elements} elementId={childId} />}</For>;
+function ChildViews(props: { sessionId: string | null; elements: ElementsById; childIds: readonly string[] }): JSX.Element {
+  return <For each={props.childIds}>{(childId) => <ElementView sessionId={props.sessionId} elements={props.elements} elementId={childId} />}</For>;
 }
 
-function TabsView(props: { elements: ElementsById; elementId: string; element: ElementOf<'tabs'> }): JSX.Element {
+function TabsView(props: { sessionId: string | null; elements: ElementsById; elementId: string; element: ElementOf<'tabs'> }): JSX.Element {
   const [shownValue, setShownValue] = createSignal('0');
   const idPrefix = `display-tabs-${props.elementId}`;
   const items = () => props.element.labels.map((label, index) => ({ value: String(index), label, triggerId: `${idPrefix}-tab-${index}`, panelId: `${idPrefix}-panel-${index}` }));
@@ -46,7 +47,7 @@ function TabsView(props: { elements: ElementsById; elementId: string; element: E
         renderTrigger={(item) => item().label}
       />
       <div class="display-tab-panel" role="tabpanel" id={`${idPrefix}-panel-${shownIndex()}`} aria-labelledby={`${idPrefix}-tab-${shownIndex()}`}>
-        <ElementView elements={props.elements} elementId={props.element.children[shownIndex()] ?? ''} />
+        <ElementView sessionId={props.sessionId} elements={props.elements} elementId={props.element.children[shownIndex()] ?? ''} />
       </div>
     </div>
   );
@@ -132,7 +133,7 @@ function LineChartView(props: { element: ElementOf<'line-chart'> }): JSX.Element
 
 type TreeNode = ElementOf<'tree'>['nodes'][number];
 
-function CompareView(props: { elements: ElementsById; element: ElementOf<'compare'> }): JSX.Element {
+function CompareView(props: { sessionId: string | null; elements: ElementsById; element: ElementOf<'compare'> }): JSX.Element {
   const reply = useDisplayReply();
   return (
     <div class="display-compare">
@@ -152,7 +153,7 @@ function CompareView(props: { elements: ElementsById; element: ElementOf<'compar
                 />
               </Show>
             </div>
-            <ElementView elements={props.elements} elementId={childId} />
+            <ElementView sessionId={props.sessionId} elements={props.elements} elementId={childId} />
           </section>
         )}
       </For>
@@ -281,6 +282,9 @@ function ChoicesView(props: { element: ElementOf<'choices'> }): JSX.Element {
   );
 }
 
+function isStructuredChoiceQuestion(element: ElementOf<'choices'>): boolean {
+  return element.prompt !== undefined || element.allowNote === true || element.allowMultiple === true || element.answer !== undefined;
+}
 function CalloutView(props: { element: ElementOf<'callout'> }): JSX.Element {
   return (
     <aside class="display-callout" data-tone={props.element.tone}>
@@ -381,22 +385,22 @@ function FlowView(props: { elementId: string; element: ElementOf<'flow'> }): JSX
   );
 }
 
-function ElementView(props: { elements: ElementsById; elementId: string }): JSX.Element {
+function ElementView(props: { sessionId: string | null; elements: ElementsById; elementId: string }): JSX.Element {
   const element = () => props.elements[props.elementId];
   const ofType = <Type extends DisplayElement['type']>(type: Type): ElementOf<Type> | undefined => (element()?.type === type ? element() as ElementOf<Type> : undefined);
   return (
     <Switch>
-      <Match when={ofType('stack')}>{(stack) => <div class="display-stack" data-direction={stack().direction ?? 'column'}><ChildViews elements={props.elements} childIds={stack().children} /></div>}</Match>
-      <Match when={ofType('grid')}>{(grid) => <div class="display-grid" data-columns={grid().columns}><ChildViews elements={props.elements} childIds={grid().children} /></div>}</Match>
+      <Match when={ofType('stack')}>{(stack) => <div class="display-stack" data-direction={stack().direction ?? 'column'}><ChildViews sessionId={props.sessionId} elements={props.elements} childIds={stack().children} /></div>}</Match>
+      <Match when={ofType('grid')}>{(grid) => <div class="display-grid" data-columns={grid().columns}><ChildViews sessionId={props.sessionId} elements={props.elements} childIds={grid().children} /></div>}</Match>
       <Match when={ofType('card')}>
         {(card) => (
           <section class="display-card" aria-label={card().title}>
             <h3 class="display-card-title" hidden={card().title === undefined}>{card().title ?? ''}</h3>
-            <ChildViews elements={props.elements} childIds={card().children} />
+            <ChildViews sessionId={props.sessionId} elements={props.elements} childIds={card().children} />
           </section>
         )}
       </Match>
-      <Match when={ofType('tabs')}>{(tabs) => <TabsView elements={props.elements} elementId={props.elementId} element={tabs()} />}</Match>
+      <Match when={ofType('tabs')}>{(tabs) => <TabsView sessionId={props.sessionId} elements={props.elements} elementId={props.elementId} element={tabs()} />}</Match>
       <Match when={ofType('heading')}>{(heading) => <h3 class="display-heading">{heading().text}</h3>}</Match>
       <Match when={ofType('text')}>{(text) => <p class="display-text" data-muted={text().muted ? '' : undefined}><LinkedText text={text().text} /></p>}</Match>
       <Match when={ofType('metric')}>
@@ -422,7 +426,7 @@ function ElementView(props: { elements: ElementsById; elementId: string }): JSX.
       <Match when={ofType('bar-chart')}>{(barChart) => <BarChartView element={barChart()} />}</Match>
       <Match when={ofType('line-chart')}>{(lineChart) => <LineChartView element={lineChart()} />}</Match>
       <Match when={ofType('flow')}>{(flow) => <FlowView elementId={props.elementId} element={flow()} />}</Match>
-      <Match when={ofType('compare')}>{(compare) => <CompareView elements={props.elements} element={compare()} />}</Match>
+      <Match when={ofType('compare')}>{(compare) => <CompareView sessionId={props.sessionId} elements={props.elements} element={compare()} />}</Match>
       <Match when={ofType('code')}>{(code) => <CodeView element={code()} />}</Match>
       <Match when={ofType('diff')}>{(diff) => <DiffView element={diff()} />}</Match>
       <Match when={ofType('tree')}>{(tree) => <ul class="display-tree"><TreeBranches branches={treeBranchesOf(tree().nodes)} /></ul>}</Match>
@@ -430,18 +434,24 @@ function ElementView(props: { elements: ElementsById; elementId: string }): JSX.
       <Match when={ofType('image')}>{(image) => <PictureView element={image()} maxHeight={PICTURE_MAX_HEIGHT} />}</Match>
       <Match when={ofType('gallery')}>{(gallery) => <GalleryView pictures={gallery().pictures} />}</Match>
       <Match when={ofType('qr')}>{(qr) => <QrView element={qr()} />}</Match>
-      <Match when={ofType('choices')}>{(choices) => <ChoicesView element={choices()} />}</Match>
+      <Match when={ofType('choices')}>
+        {(choices) => (
+          <Show when={isStructuredChoiceQuestion(choices())} fallback={<ChoicesView element={choices()} />}>
+            <DisplayChoices sessionId={props.sessionId} elementId={props.elementId} element={choices()} />
+          </Show>
+        )}
+      </Match>
       <Match when={ofType('page')}>{(page) => <PageView element={page()} />}</Match>
       <Match when={ofType('callout')}>{(callout) => <CalloutView element={callout()} />}</Match>
     </Switch>
   );
 }
 
-export function DisplayView(props: { display: SessionDisplay }): JSX.Element {
+export function DisplayView(props: { sessionId?: string | null; display: SessionDisplay }): JSX.Element {
   return (
     <article class="display-view" aria-label={props.display.title}>
       <h2 class="display-view-title">{props.display.title}</h2>
-      <ElementView elements={props.display.elements} elementId={props.display.root} />
+      <ElementView sessionId={props.sessionId ?? null} elements={props.display.elements} elementId={props.display.root} />
     </article>
   );
 }

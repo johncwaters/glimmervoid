@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import {
+  DisplayAnswerChoices,
+  DisplayAnswerNote,
+  DisplayElementId,
   DisplayLabel,
   DisplayViewMove,
   DisplayPickerNote,
@@ -45,6 +48,13 @@ export const inspectClientVariants = [
     label: DisplayLabel.optional(),
     note: DisplayPickerNote.optional(),
   }),
+  loose('session-display-answer', {
+    id: sessionId,
+    requestId,
+    elementId: DisplayElementId,
+    choices: DisplayAnswerChoices,
+    note: DisplayAnswerNote.optional(),
+  }),
 ] as const;
 
 export const inspectServerVariants = [
@@ -70,5 +80,6 @@ export const inspectServerVariants = [
   looseMutatingReply('session-display-reopen-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
   looseMutatingReply('session-display-pick-deliver-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
   looseMutatingReply('session-display-reply-deliver-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
+  looseMutatingReply('session-display-answer-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
   looseCollection('session-displays-snapshot', { sessions: SessionDisplaysBySession }),
 ] as const;

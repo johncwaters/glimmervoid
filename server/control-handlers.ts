@@ -1,4 +1,4 @@
-import type { DisplayViewMove } from '../shared/contracts/session-displays.ts';
+import type { SessionDisplays } from './session/session-displays.ts';
 import type { StartPicksStore } from './start-picks-store.ts';
 import type { ReadGithubIssue } from './github/github-issue-reader.ts';
 import type { PackSources } from './packs/pack-sources.ts';
@@ -153,7 +153,7 @@ interface ControlHandlerDeps {
   conversationProjectsDir?: string;
   readTracePage?: ((glimmervoidSessionId: string, request: TracePageRequest) => Promise<TracePage>) | null;
   sessionDocs?: SessionDocsPort | null;
-  sessionDisplays?: { close: (sessionId: string, shownAt: number) => void; reopen: (sessionId: string, view: DisplayViewMove) => boolean; hasShownPage: (sessionId: string) => boolean } | null;
+  sessionDisplays?: Pick<SessionDisplays, 'close' | 'reopen' | 'hasShownPage' | 'answerChoice'> | null;
   secrets?: Pick<SecretsBroker, 'requestsSnapshot' | 'decide' | 'revoke' | 'removeAgeFileName' | 'updateAgeFileValue'> | null;
   testSecretSource?: ((lookIn: string) => Promise<SecretSourceTestResult>) | null;
   githubConnection?: ((action: GithubConnectionAction) => Promise<GithubConnection | null>) | null;

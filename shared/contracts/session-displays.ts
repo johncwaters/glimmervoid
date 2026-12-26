@@ -28,6 +28,8 @@ const DISPLAY_LIMITS = Object.freeze({
   images: 16,
   qrChars: 213,
   choices: 6,
+  choicePromptChars: 200,
+  choiceContextChars: 500,
   pages: 4,
   pageHeightMin: 40,
   pageHeightMax: 2000,
@@ -133,16 +135,35 @@ const SHARED_ELEMENTS = [
   }),
   z.strictObject({ type: z.literal('callout'), title: DisplayLabel, text: DisplayLabel.optional(), tone: DisplayTone }),
   z.strictObject({ type: z.literal('qr'), text: z.string().min(1).max(DISPLAY_LIMITS.qrChars).describe('What the code holds, shown under it'), label: DisplayLabel.optional() }),
-  z.strictObject({
-    type: z.literal('choices'),
-    options: z.array(z.strictObject({
-      label: DisplayLabel,
-      detail: DisplayDetail.optional(),
-      cost: z.string().min(1).max(DISPLAY_LIMITS.changeChars).optional(),
-      recommended: z.boolean().optional(),
-    })).min(2).max(DISPLAY_LIMITS.choices),
-  }),
 ] as const;
+
+const DisplayChoiceOption = z.strictObject({
+  label: DisplayLabel,
+  detail: DisplayDetail.optional(),
+  cost: z.string().min(1).max(DISPLAY_LIMITS.changeChars).optional(),
+  recommended: z.boolean().optional(),
+});
+
+const DISPLAY_CHOICES_BASE_SHAPE = {
+  type: z.literal('choices'),
+  prompt: z.string().min(1).max(DISPLAY_LIMITS.choicePromptChars).optional().describe('Question shown over interactive choices; omit for a read-only list'),
+  context: z.string().min(1).max(DISPLAY_LIMITS.choiceContextChars).optional().describe('Standalone background and trade-offs shown under prompt'),
+  allowNote: z.boolean().optional().describe('Allow an optional free-text note with the answer'),
+  allowMultiple: z.boolean().optional().describe('Allow selecting more than one option'),
+  options: z.array(DisplayChoiceOption).min(2).max(DISPLAY_LIMITS.choices),
+};
+
+export const DisplayAnswerChoices = z.array(DisplayLabel).min(1).max(DISPLAY_LIMITS.choices);
+export const DisplayAnswerNote = z.string().max(2000);
+export const DisplayChoiceAnswer = z.strictObject({
+  choices: DisplayAnswerChoices,
+  note: DisplayAnswerNote.optional(),
+  answeredAt: z.number().finite(),
+});
+export type DisplayChoiceAnswer = z.infer<typeof DisplayChoiceAnswer>;
+
+const DisplayChoicesRequest = z.strictObject(DISPLAY_CHOICES_BASE_SHAPE);
+const DisplayChoices = z.strictObject({ ...DISPLAY_CHOICES_BASE_SHAPE, answer: DisplayChoiceAnswer.optional() });
 
 const DISPLAY_IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'] as const;
 
@@ -186,10 +207,10 @@ const DisplayPage = z.strictObject({
   alt: DisplayLabel,
 });
 
-export const DisplayElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayImage, DisplayGallery, DisplayPage]);
+export const DisplayElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayChoices, DisplayImage, DisplayGallery, DisplayPage]);
 export type DisplayElement = z.infer<typeof DisplayElement>;
 
-export const DisplayRequestElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayImageRequest, DisplayGalleryRequest, DisplayPageRequest]);
+export const DisplayRequestElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayChoicesRequest, DisplayImageRequest, DisplayGalleryRequest, DisplayPageRequest]);
 export type DisplayRequestElement = z.infer<typeof DisplayRequestElement>;
 
 type DisplayImageMime = typeof DISPLAY_IMAGE_MIMES[number];
@@ -261,11 +282,19 @@ function pictureCountOf(element: AnyDisplayElement): number {
   return element.type === 'image' ? 1 : 0;
 }
 
+function choicesProblems(elementId: string, element: Extract<AnyDisplayElement, { type: 'choices' }>): string[] {
+  const problems: string[] = [];
+  if (element.options.filter((option) => option.recommended).length > 1) problems.push(`choices ${elementId} recommends more than one option; mark one`);
+  const labels = element.options.map((option) => option.label);
+  if (new Set(labels).size !== labels.length) problems.push(`choices ${elementId} repeats an option label; give each option a unique label`);
+  return problems;
+}
+
 function elementShapeProblems(elementId: string, element: AnyDisplayElement): string[] {
   if (element.type === 'flow') return flowProblems(elementId, element);
   if (element.type === 'diff') return diffProblems(elementId, element.patch);
   if (element.type === 'qr') return encodeQrCode(element.text) === null ? [`qr ${elementId} text is too long for a QR code; use at most ${DISPLAY_LIMITS.qrChars} bytes`] : [];
-  if (element.type === 'choices') return element.options.filter((option) => option.recommended).length > 1 ? [`choices ${elementId} recommends more than one option; mark one`] : [];
+  if (element.type === 'choices') return choicesProblems(elementId, element);
   if (element.type === 'page' && !('source' in element) && element.path !== undefined && element.port !== undefined) return [`page ${elementId} cannot take both path and port`];
   if (element.type === 'code') {
     const lineCount = element.code.split('\n').length;
@@ -362,6 +391,7 @@ export type DisplayViewMove = z.infer<typeof DisplayViewMove>;
 
 export const SessionDisplaysBySession = z.record(z.string(), SessionDisplayState);
 
+export const DisplayElementId = ElementId;
 export const DISPLAY_FIELD_SCHEMAS = Object.freeze(DISPLAY_REQUEST_TREE_SHAPE);
 
 export const DISPLAY_PICKER_MODE_MESSAGE = 'glimmervoid-display-picker-mode';

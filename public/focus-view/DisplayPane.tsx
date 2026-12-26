@@ -54,7 +54,7 @@ function DisplayPaneContent(props: { sessionId: string | null; onEditDoc: () => 
             <Match when={displayOfItem(item())}>
               {(display) => (
                 <DisplayReplyShell sessionId={props.sessionId} display={display()}>
-                  <DisplayView display={display()} />
+                  <DisplayView sessionId={props.sessionId} display={display()} />
                 </DisplayReplyShell>
               )}
             </Match>

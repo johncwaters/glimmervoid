@@ -165,6 +165,62 @@ function restoreHintOf(kept: KeptViews): string {
   return kept.views.length < 2 ? '' : `. This session keeps ${kept.views.length} views; restore with stepsBack 1 brings back the one before`;
 }
 
+interface AnswerChoiceArgs {
+  kept: KeptViews;
+  elementId: string;
+  choices: readonly string[];
+  note: string | undefined;
+  answeredAt: number;
+  deliver: (resolved: { title: string; prompt?: string; choices: readonly string[]; note?: string }) => { ok: true } | { ok: false; error: string };
+}
+
+type ChoicesDisplayElement = Extract<DisplayElement, { type: 'choices' }>;
+
+function validateChoiceAnswer(
+  element: ChoicesDisplayElement,
+  choices: readonly string[],
+  trimmedNote: string | undefined,
+): { ok: true; uniqueChoices: string[] } | { ok: false; error: string } {
+  const isInteractive = element.prompt !== undefined || element.allowNote === true || element.allowMultiple === true;
+  if (!isInteractive) return { ok: false, error: 'That choices list is read-only' };
+  if (element.answer !== undefined) return { ok: false, error: 'This question has already been answered' };
+  if (trimmedNote && element.allowNote !== true) return { ok: false, error: 'This question does not accept a note' };
+  const validLabels = new Set(element.options.map((option) => option.label));
+  const uniqueChoices = [...new Set(choices)];
+  if (uniqueChoices.length === 0 || uniqueChoices.some((label) => !validLabels.has(label))) return { ok: false, error: 'Choose from the listed options' };
+  if (!element.allowMultiple && uniqueChoices.length > 1) return { ok: false, error: 'Select one option' };
+  return { ok: true, uniqueChoices };
+}
+
+function answerDisplayChoice({ kept, elementId, choices, note, answeredAt, deliver }: AnswerChoiceArgs): { ok: true; next: KeptViews } | { ok: false; error: string } {
+  const view = shownViewOf(kept);
+  if (view === null) return { ok: false, error: 'This session has no display shown' };
+  const element = view.display.elements[elementId];
+  if (element?.type !== 'choices') return { ok: false, error: 'That choice question is no longer on display' };
+  const trimmedNote = note?.trim();
+  const validated = validateChoiceAnswer(element, choices, trimmedNote);
+  if (!validated.ok) return validated;
+  const answeredElement: DisplayElement = {
+    ...element,
+    answer: { choices: validated.uniqueChoices, ...(trimmedNote ? { note: trimmedNote } : {}), answeredAt },
+  };
+  const nextDisplay = { ...view.display, elements: { ...view.display.elements, [elementId]: answeredElement } };
+  const delivery = deliver({ title: view.display.title, prompt: element.prompt, choices: validated.uniqueChoices, note: trimmedNote || undefined });
+  if (!delivery.ok) return delivery;
+  return { ok: true, next: withReplacedView(kept, kept.shownIndex, { ...view, display: nextDisplay }) };
+}
+
+function applyChoiceAnswer(
+  store: (sessionId: string, kept: KeptViews) => void,
+  kept: KeptViews,
+  sessionId: string,
+  args: Omit<AnswerChoiceArgs, 'kept'>,
+): { ok: true } | { ok: false; error: string } {
+  const outcome = answerDisplayChoice({ kept, ...args });
+  if (outcome.ok) store(sessionId, outcome.next);
+  return outcome.ok ? { ok: true } : outcome;
+}
+
 export function createSessionDisplays({ broadcastControl, isSessionLive, ingestFile, memberPathsOf, previewBasePathOf, probePreview, findSession, glimmervoidPorts, onShownPortsChanged, dashboardOrigin, keptViewsFolder = null, logger, now = clock.nowMs }: SessionDisplaysDependencies) {
   const discoverPorts = findSession ? createSessionPortDiscoverer({ findSession, glimmervoidPorts: glimmervoidPorts ?? (() => []), logger }) : async () => [];
   const keptViews = createKeptViewsStore({ folder: keptViewsFolder, logger });
@@ -312,11 +368,8 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
   }
 
   return {
-    handle,
-    close,
-    reopen,
-    forget,
-    forgetClosedSessions,
+    handle, close, reopen, forget, forgetClosedSessions,
+    answerChoice: (sessionId: string, elementId: string, choices: readonly string[], note: string | undefined, deliver: AnswerChoiceArgs['deliver']) => applyChoiceAnswer(store, keptOf(sessionId), sessionId, { elementId, choices, note, answeredAt: now(), deliver }),
     assetIds: () => (keptViews.isEveryFileRead ? assetIdsOfKept(keptViews.entries().map(([, kept]) => kept)) : null),
     isPortShown: (sessionId: string, port: number) => shownDisplayHasPort(keptOf(sessionId), port),
     hasShownPage: (sessionId: string) => shownDisplayHasPage(keptOf(sessionId)),
