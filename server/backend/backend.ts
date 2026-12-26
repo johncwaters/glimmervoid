@@ -571,7 +571,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     whiteboards,
     lookupWhy: (request) => lookupWhy(request),
     reviewComments: reviews,
-    repoClones: assembledGitWorkspace,
+    repoClones: assembledGitWorkspace, sessionWorktrees: assembledGitWorkspace,
     machines: machines.childMachines,
     linkedHomes: { send: machines.sendToHome, isTrusted: remoteAuth.isDeviceTrusted },
     secrets: secretsBroker,
@@ -647,7 +647,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     gitWorkspaceSync,
     reconcileSessionWorktrees,
     carryWorktreeAcrossRecreate,
-    ensureProjectIds, restoreSpawnedChildren: agentApi.spawnedChildren.restore,
+    ensureProjectIds, restoreSpawnedChildren: agentApi.spawnedChildren.restore, relinkWaitingChildren: agentApi.spawnedChildren.relinkWaiting,
     resolveAgentId: (agent: string | null | undefined) => {
       const adapter = resolveAdapter(agent);
       if (!adapter) throw new Error('Default agent adapter is unavailable');

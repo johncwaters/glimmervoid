@@ -494,6 +494,6 @@ function decideWake(facts: WakeFacts): WakeDecision {
 
 export {
   WAKE_TURN_START_TIMEOUT_MS, buildChildEndEntry, childToolRequestOf, classifyChildStateStop, decideWake, describeQuestionNote, describeStopNote, describeWaitingRequest, describeWakeLine, drainChannelPage, evaluateChildDoneStatus, findOwnedChild, findSibling, hasWakingUnread, highestWakingSeq,
-  isWakeLineAwaitingTurnStart, matchesMailboxCursor, openChannel, parseChannelReadCursor, postToChannel, quietUnread, readLastAssistantMessage, shouldPostStopNote, shouldReuseWithheldWakeLine, takeSessionInTurnNotices, withdrawUnreadNote,
+  isWakeLineAwaitingTurnStart, matchesMailboxCursor, openChannel, parseChannelReadCursor, postToChannel, postToMailbox, quietUnread, readLastAssistantMessage, shouldPostStopNote, shouldReuseWithheldWakeLine, takeSessionInTurnNotices, withdrawUnreadNote,
 };
 export type { AgentChannel, ChannelEntry, ChildDoneStatus, ChildReportPhase, ChildStopClassification, ChildToolRequest, ChannelPageCursor, ChannelSide };

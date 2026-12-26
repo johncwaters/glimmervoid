@@ -11,12 +11,15 @@ interface SpawnedChildFacts extends Pick<StoredSpawnedChild, 'agentId' | 'agentD
   project: ProjectEntry;
 }
 
+type KeptFacts = Pick<StoredSpawnedChild, 'reportPhase' | 'toldWaitCause'>;
+
 interface RecordedChild {
   facts: SpawnedChildFacts;
   parent: ChildParent;
   phase: 'starting' | 'started';
   ending: StoredSpawnedChild['ending'];
   hadWorktree: boolean;
+  kept: KeptFacts;
 }
 
 type RecordOptions = Pick<AgentApiCollections, 'channelsByChildId' | 'linksByChildId'> & Pick<Required<AgentApiWiringOptions>, 'spawnedChildRecord' | 'logger'>;
@@ -25,7 +28,7 @@ function storedMailboxOf({ unread, nextSeq, droppedCount }: AgentChannel['toPare
   return { unread: [...unread], nextSeq, droppedCount };
 }
 
-function storedChildOf({ facts, parent, ending, hadWorktree }: RecordedChild, { childId, toParent, toChild }: AgentChannel, reportPhase: StoredSpawnedChild['reportPhase']): StoredSpawnedChild {
+function storedChildOf({ facts, parent, ending, hadWorktree, kept }: RecordedChild, { childId, toParent, toChild }: AgentChannel, reportPhase: StoredSpawnedChild['reportPhase']): StoredSpawnedChild {
   return {
     ...facts,
     project: { ...facts.project, id: childId },
@@ -33,10 +36,24 @@ function storedChildOf({ facts, parent, ending, hadWorktree }: RecordedChild, { 
     hadWorktree,
     ending,
     reportPhase,
+    toldWaitCause: kept.toldWaitCause,
     toParent: storedMailboxOf(toParent),
     toChild: storedMailboxOf(toChild),
     ...(isHomeParent(parent) ? { heldFor: parent.heldFor() } : {}),
   };
+}
+
+function isOverAndRead({ ending, parent }: RecordedChild, channel: AgentChannel | undefined): boolean {
+  const isAllNewsRead = (channel?.toParent.unread.length ?? 0) === 0;
+  return ending?.isSettled === true && isAllNewsRead && !isHomeParent(parent);
+}
+
+function isWaitingToStart(recorded: RecordedChild | undefined): boolean {
+  return recorded !== undefined && recorded.ending === null && recorded.kept.toldWaitCause !== undefined;
+}
+
+function idsWaitingUnder(recordedByChildId: ReadonlyMap<string, RecordedChild>, parentId: string): string[] {
+  return [...recordedByChildId].filter(([, recorded]) => recorded.parent.id === parentId && isWaitingToStart(recorded)).map(([childId]) => childId);
 }
 
 function createSpawnedChildRecord({ channelsByChildId, linksByChildId, spawnedChildRecord, logger }: RecordOptions) {
@@ -47,16 +64,15 @@ function createSpawnedChildRecord({ channelsByChildId, linksByChildId, spawnedCh
   function snapshotOf(childId: string): StoredSpawnedChild | null {
     const recorded = recordedByChildId.get(childId);
     const channel = channelsByChildId.get(childId);
-    return recorded === undefined || channel === undefined ? null : storedChildOf(recorded, channel, linksByChildId.get(childId)?.reportPhase ?? 'open');
+    return recorded === undefined || channel === undefined ? null : storedChildOf(recorded, channel, linksByChildId.get(childId)?.reportPhase ?? recorded.kept.reportPhase);
   }
 
   function save(childId: string): void {
-    const recorded = recordedByChildId.get(childId);
-    if (recorded !== undefined && recorded.phase !== 'starting') files?.save(childId);
+    if (recordedByChildId.get(childId)?.phase === 'started') files?.save(childId);
   }
 
-  function open(facts: SpawnedChildFacts, parent: ChildParent): void {
-    recordedByChildId.set(facts.project.id, { facts, parent, phase: 'starting', ending: null, hadWorktree: false });
+  function open(facts: SpawnedChildFacts, parent: ChildParent, { reportPhase, toldWaitCause }: KeptFacts = { reportPhase: 'open' }): void {
+    recordedByChildId.set(facts.project.id, { facts, parent, phase: 'starting', ending: null, hadWorktree: false, kept: { reportPhase, toldWaitCause } });
   }
 
   function drop(childId: string): void {
@@ -83,12 +99,8 @@ function createSpawnedChildRecord({ channelsByChildId, linksByChildId, spawnedCh
   function noteChannelChanged(childId: string): void {
     const recorded = recordedByChildId.get(childId);
     if (recorded === undefined) return;
-    const isAllNewsRead = (channelsByChildId.get(childId)?.toParent.unread.length ?? 0) === 0;
-    if (recorded.ending?.isSettled && isAllNewsRead && !isHomeParent(recorded.parent)) {
-      drop(childId);
-      return;
-    }
-    save(childId);
+    const storeChange = isOverAndRead(recorded, channelsByChildId.get(childId)) ? drop : save;
+    storeChange(childId);
   }
 
   function noteEnding(childId: string, ending: NonNullable<StoredSpawnedChild['ending']>): void {
@@ -118,14 +130,17 @@ function createSpawnedChildRecord({ channelsByChildId, linksByChildId, spawnedCh
 
   return {
     dropChannel, noteEnding, noteStarted, open, save, saveField, settle, storeChannel, trackEnding,
+    isWaiting: (childId: string): boolean => isWaitingToStart(recordedByChildId.get(childId)),
+    waitingUnder: (parentId: string): StoredSpawnedChild[] => idsWaitingUnder(recordedByChildId, parentId).map(snapshotOf).filter((stored) => stored !== null),
     forgetStored: (childId: string): void => files?.save(childId),
     saved: async (childId: string): Promise<void> => files?.saved(childId),
     load: (): StoredSpawnedChild[] => files?.load() ?? [],
+    hasEnded: (childId: string): boolean => recordedByChildId.get(childId)?.ending !== null,
     projectOf: (childId: string): ProjectEntry | null => recordedByChildId.get(childId)?.facts.project ?? null,
   };
 }
 
 type SpawnedChildRecord = ReturnType<typeof createSpawnedChildRecord>;
 
-export { createSpawnedChildRecord };
+export { createSpawnedChildRecord, storedMailboxOf };
 export type { SpawnedChildFacts, SpawnedChildRecord };

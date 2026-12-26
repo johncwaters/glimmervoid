@@ -114,9 +114,9 @@ function createHomeChildren(runtime: AgentApiRuntime, channels: ChildChannels, s
       return afterSaving(childId, DONE);
     }
     return toHeldChannel(home, childId, async (channel, { phase }) => {
-      if (held === undefined || phase !== 'waiting') return replyOf(await closeChild(channel, discard));
-      noteSettled(held);
-      return DONE;
+      const reply = replyOf(await closeChild(channel, discard));
+      if (held !== undefined && phase === 'waiting' && reply.body.ok) noteSettled(held);
+      return reply;
     });
   }
 

@@ -1222,7 +1222,7 @@ test('a snoozed session started by someone else while its channel resume waits a
   }
 });
 
-test('a snoozed session wakes for a channel message once the budget hold lifts, resuming its conversation with the message line, and for a queued board answer, while a never-started one stays dormant on a channel message', async () => {
+test('a snoozed session wakes for a channel message once the budget hold lifts, resuming its conversation with the message line, and for a queued board answer, and without a conversation a spawned session starts from its brief while an ordinary one stays dormant', async () => {
   let budgetHold: string | null = null;
   const fixture = wiringFixture({ budgetHoldReason: () => budgetHold });
   try {
@@ -1255,13 +1255,20 @@ test('a snoozed session wakes for a channel message once the budget hold lifts, 
     child._resumeSessionId = null;
     await waitFor(() => child.state === STATES.DORMANT, 'child to be snoozed again');
     assert.equal((await fixture.wiring.handle(fixture.parent, 'send', { words: [childId, 'hello'] })).status, 200);
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual([child.state, resumePrompts.length], [STATES.DORMANT, 1], 'a dormant session with no saved conversation is not started by a channel message');
+    await waitFor(() => child.state !== STATES.DORMANT && resumePrompts.length === 2, 'a spawned session with no saved conversation to be started by a channel message, from its brief', 10_000);
+
+    let parentStartCount = 0;
+    fixture.parent.start = async () => { parentStartCount += 1; };
+    assert.equal(fixture.parent.state, STATES.DORMANT);
+    assert.equal((await fixture.wiring.handle(child, 'send', { words: ['halfway there'] })).status, 200);
 
     child._resumeSessionId = 'conversation-1';
+    assert.equal(child.snooze('operator').ok, true);
+    await waitFor(() => child.state === STATES.DORMANT, 'child to be snoozed a third time');
     assert.equal(child.queueChatMessage('Use the second option', [], 'board-answer').ok, true);
     child.resumeIfSnoozed();
-    assert.deepEqual([child.state === STATES.DORMANT, resumePrompts.length], [false, 2], 'a board answer queued for a snoozed session starts it');
+    assert.deepEqual([child.state === STATES.DORMANT, resumePrompts.length], [false, 3], 'a board answer queued for a snoozed session starts it');
+    assert.equal(parentStartCount, 0, 'an ordinary session with no saved conversation is not started by a channel message');
   } finally {
     fixture.destroyAll();
   }
@@ -2107,6 +2114,7 @@ test('a parent turn started only by its child news finishes without asking for t
 
     fixture.parent.start = async () => {
       fixture.parent.transition('user_start');
+      fixture.parent.emit('delivered-input');
       fixture.parent.transition('spawn_success', { spawnCwdExists: true });
       fixture.parent.transition('first_output');
     };

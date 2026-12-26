@@ -1,9 +1,10 @@
 import { isKnownAgentId } from '../../session/adapters/index.ts';
 import type { Session } from '../../session/sessions.ts';
-import type { StoredHeldFor, StoredSpawnedChild } from '../../shared/contracts/spawned-children.ts';
+import type { StoredHeldFor, StoredSpawnedChild, WaitCause } from '../../shared/contracts/spawned-children.ts';
 import { clock } from '../../shared/clock.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { STATES } from '../../shared/states.ts';
+import { postToMailbox } from '../core/child-channel-core.ts';
 import type { RestoredSpawnedChildren } from '../session/core/session-registry-core.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import { isUnfinished } from './child-attachment.ts';
@@ -11,6 +12,7 @@ import type { AttachmentFor } from './child-attachment.ts';
 import type { ChildChannels } from './child-channels.ts';
 import type { HomeChildren } from './home-children.ts';
 import type { ChildParent } from './home-parent.ts';
+import { storedMailboxOf } from './spawned-child-record.ts';
 
 const ENDED_CHILD = Object.freeze({ state: STATES.DONE, _destroyed: true });
 
@@ -20,11 +22,31 @@ function withUnusedSeqs({ toParent, ...stored }: StoredSpawnedChild): StoredSpaw
   return { ...stored, toParent: { ...toParent, nextSeq: Math.max(toParent.nextSeq, clock.nowMs()) } };
 }
 
+function describeWaitCause(waitCause: WaitCause, { agentId }: StoredSpawnedChild): string {
+  return waitCause === 'home-unpaired' ? 'the machine that started it is no longer paired' : `its agent ${agentId} is not installed`;
+}
+
 function createChildReopening({ childRecord }: AgentApiRuntime, channels: ChildChannels, attachmentFor: AttachmentFor) {
   function openWithoutSession(parent: ChildParent, stored: StoredSpawnedChild): void {
     const { project: { id, name }, toParent, toChild } = stored;
-    childRecord.open(stored, parent);
+    childRecord.open(stored, parent, stored);
     channels.openPlacedChannel(parent, id, name, ENDED_CHILD, () => {}, { toParent, toChild });
+    childRecord.noteStarted(id, stored.hadWorktree);
+  }
+
+  function openWaiting(parent: ChildParent, stored: StoredSpawnedChild, waitCause: WaitCause): void {
+    if (stored.toldWaitCause === waitCause) {
+      openWithoutSession(parent, stored);
+      return;
+    }
+    const text = `${stored.project.name} did not start again after Glimmervoid restarted: ${describeWaitCause(waitCause, stored)}. Its conversation and its work are kept, and it starts again with Glimmervoid once that is fixed; you can also close it and spawn a replacement`;
+    const toParent = storedMailboxOf(postToMailbox(stored.toParent, { author: 'glimmervoid', text, at: clock.nowMs(), wakes: true }));
+    openWithoutSession(parent, { ...stored, toldWaitCause: waitCause, toParent });
+  }
+
+  function relinkWaiting(parent: Session): void {
+    for (const stored of childRecord.waitingUnder(parent.id)) openWithoutSession(parent, stored);
+    channels.syncUnreadFlag(parent.id);
   }
 
   function reopenWithSession(parent: ChildParent, stored: StoredSpawnedChild): ReopenedChild {
@@ -49,29 +71,22 @@ function createChildReopening({ childRecord }: AgentApiRuntime, channels: ChildC
     return null;
   }
 
-  return { openWithoutSession, reopenUnder };
+  return { openWaiting, relinkWaiting, reopenUnder };
 }
 
 type ChildReopening = ReturnType<typeof createChildReopening>;
 
-function createHomeChildReopening({ config }: AgentApiRuntime, { tellParent }: ChildChannels, { openWithoutSession, reopenUnder }: ChildReopening, { rehold, stopHolding }: HomeChildren) {
-  function openWaiting(parent: ChildParent, stored: StoredSpawnedChild, waitReason: string): void {
-    const { id, name } = stored.project;
-    openWithoutSession(parent, stored);
-    tellParent(id, `${name} did not start again after Glimmervoid restarted: ${waitReason}. Its conversation and its work are kept there, and it starts again with Glimmervoid once that is fixed; you can also close it and spawn a replacement`);
+function createHomeChildReopening({ config }: AgentApiRuntime, { tellParent }: ChildChannels, { openWaiting, reopenUnder }: ChildReopening, { rehold, stopHolding }: HomeChildren) {
+  function tellParentOfStoppedWork({ project: { id, name } }: StoredSpawnedChild): void {
+    tellParent(id, `${name} was cut off by a restart of Glimmervoid and stays stopped, because auto-resume is off there. Its work is kept: send it a message to start it again`);
   }
 
-  function tellParentOfStoppedWork({ project: { id, name, resumeSessionId } }: StoredSpawnedChild): void {
-    const nextStep = resumeSessionId ? 'send it a message to start it again' : 'close it and spawn a replacement';
-    tellParent(id, `${name} was cut off by a restart of Glimmervoid and stays stopped, because auto-resume is off there. Its work is kept: ${nextStep}`);
-  }
-
-  function reopenForHome(stored: StoredSpawnedChild, heldFor: StoredHeldFor, waitReason: string | null): ReopenedChild | null {
-    const heldPhase = waitReason === null ? 'held' : 'waiting';
+  function reopenForHome(stored: StoredSpawnedChild, heldFor: StoredHeldFor, waitCause: WaitCause | null): ReopenedChild | null {
+    const heldPhase = waitCause === null ? 'held' : 'waiting';
     const parent = rehold(stored, heldFor, stored.ending?.isSettled ? 'ended' : heldPhase);
     try {
-      if (waitReason !== null) {
-        openWaiting(parent, stored, waitReason);
+      if (waitCause !== null) {
+        openWaiting(parent, stored, waitCause);
         return null;
       }
       const reopened = reopenUnder(parent, stored);
@@ -86,33 +101,45 @@ function createHomeChildReopening({ config }: AgentApiRuntime, { tellParent }: C
   return { reopenForHome };
 }
 
+function createWaitingChildren({ linkedHomes, logger }: AgentApiRuntime) {
+  const waitingIds = new Set<string>();
+
+  function waitCauseOf({ agentId, ending, heldFor }: StoredSpawnedChild): WaitCause | null {
+    if (ending?.isSettled) return null;
+    if (heldFor !== undefined && !linkedHomes.isTrusted(heldFor.deviceId)) return 'home-unpaired';
+    return isKnownAgentId(agentId) ? null : 'agent-missing';
+  }
+
+  function noteWaiting(stored: StoredSpawnedChild): WaitCause | null {
+    const waitCause = waitCauseOf(stored);
+    if (waitCause === null) return null;
+    waitingIds.add(stored.project.id);
+    logger.warn(`[spawned-children] ${stored.project.name} does not come back: ${describeWaitCause(waitCause, stored)}`);
+    return waitCause;
+  }
+
+  return { noteWaiting, waitingIds: (): ReadonlySet<string> => waitingIds };
+}
+
 function createSpawnedChildRestore(runtime: AgentApiRuntime, channels: ChildChannels, attachmentFor: AttachmentFor, homeChildren: HomeChildren) {
-  const { childRecord, linkedHomes, listAllSessions, logger } = runtime;
+  const { childRecord, listAllSessions, logger } = runtime;
   const reopening = createChildReopening(runtime, channels, attachmentFor);
   const { reopenForHome } = createHomeChildReopening(runtime, channels, reopening, homeChildren);
-  const unrestoredIds = new Set<string>();
-
-  function reasonToWait({ agentId, ending, heldFor }: StoredSpawnedChild): string | null {
-    if (ending?.isSettled) return null;
-    if (heldFor !== undefined && !linkedHomes.isTrusted(heldFor.deviceId)) return 'the machine that started it is no longer paired';
-    return isKnownAgentId(agentId) ? null : `its agent ${agentId} is not installed`;
-  }
+  const { noteWaiting, waitingIds } = createWaitingChildren(runtime);
 
   function restoreChild(stored: StoredSpawnedChild, parentById: ReadonlyMap<string, ChildParent>): ReopenedChild | null {
     const { project: { id, name }, parentId, heldFor } = stored;
+    if (heldFor !== undefined) return reopenForHome(withUnusedSeqs(stored), heldFor, noteWaiting(stored));
     const parent = parentById.get(parentId);
-    if (heldFor === undefined && parent === undefined) {
+    if (parent === undefined) {
       logger.warn(`[spawned-children] ${name} does not come back: the session that started it is gone`);
       childRecord.forgetStored(id);
       return null;
     }
-    const waitReason = reasonToWait(stored);
-    if (waitReason !== null) {
-      unrestoredIds.add(id);
-      logger.warn(`[spawned-children] ${name} does not come back: ${waitReason}`);
-    }
-    if (heldFor !== undefined) return reopenForHome(withUnusedSeqs(stored), heldFor, waitReason);
-    return parent === undefined || waitReason !== null ? null : reopening.reopenUnder(parent, stored);
+    const waitCause = noteWaiting(stored);
+    if (waitCause === null) return reopening.reopenUnder(parent, stored);
+    reopening.openWaiting(parent, stored, waitCause);
+    return null;
   }
 
   function wakeBothSides(childIds: readonly string[]): void {
@@ -150,7 +177,7 @@ function createSpawnedChildRestore(runtime: AgentApiRuntime, channels: ChildChan
     return { projects, sessionsById, finishEndings: () => { for (const finishEnding of finishEndings) finishEnding(); }, deliverUnread: () => wakeBothSides(childIds) };
   }
 
-  return { restore, unrestoredIds: (): ReadonlySet<string> => unrestoredIds };
+  return { restore, relinkWaiting: reopening.relinkWaiting, unrestoredIds: waitingIds };
 }
 
 export { createSpawnedChildRestore };

@@ -15,6 +15,7 @@ import type { ChildParent } from './home-parent.ts';
 import type { SpawnedChildFacts } from './spawned-child-record.ts';
 
 const INTERRUPTED_BRIEF_LINE = 'Glimmervoid restarted before this conversation was saved, so you start again from your brief. Part of the work may already be done: check the current state, such as files and git status, before repeating it.';
+const FINISHED_BRIEF_LINE = 'Glimmervoid restarted and this conversation is gone, so all you have is your brief. You had already finished a turn on it: do not repeat that work. Check what is done, such as files and git status, then stop and wait for the next message.';
 
 const LAUNCHING_STATES: ReadonlySet<SessionState> = new Set([STATES.INITIALIZING, STATES.STARTING]);
 const EXITED_STATES: ReadonlySet<SessionState> = new Set([STATES.DONE, STATES.FAILED]);
@@ -32,9 +33,9 @@ function isUnfinished({ project }: StoredSpawnedChild): boolean {
   return project.wasWorking !== false;
 }
 
-function openingPromptOf({ brief }: SpawnedChildFacts, stored: StoredSpawnedChild | null): string | null {
+function openingPromptOf({ brief }: SpawnedChildFacts, stored: StoredSpawnedChild | null): string {
   if (stored === null) return brief;
-  return isUnfinished(stored) ? `${INTERRUPTED_BRIEF_LINE}\n\n${brief}` : null;
+  return `${isUnfinished(stored) ? INTERRUPTED_BRIEF_LINE : FINISHED_BRIEF_LINE}\n\n${brief}`;
 }
 
 function describeFailedReturn(childName: string, failureReason: string | null): string {

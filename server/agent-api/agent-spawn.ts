@@ -49,6 +49,11 @@ function chromeRefusal(agentId: string, accountFolder: string | null): string | 
   return isSetupDone ? null : setupHint;
 }
 
+function namesTakenUnder({ channelsByChildId, listAllSessions }: Pick<AgentApiRuntime, 'channelsByChildId' | 'listAllSessions'>, parentId: string): string[] {
+  const ownChildNames = [...channelsByChildId.values()].filter((channel) => channel.parentId === parentId).map(({ childName }) => childName);
+  return [...listAllSessions().map(({ name }) => name), ...ownChildNames];
+}
+
 function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentFor) {
   const { config, listAllSessions, broadcastControl, spawnGate, memoryAdmission, readBudgetHoldReason, logger } = runtime;
 
@@ -119,8 +124,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentF
     if (takenConversationRefusal !== null) return { ok: false, status: 400, error: takenConversationRefusal };
     const budget = parent.agentSpawnBudget();
 
-    const existingNames = listAllSessions().map((session) => session.name);
-    const name = chosenByHome?.name ?? deriveChildSessionName({ requestedName: request.name, brief: request.prompt, parentName: parent.name }, existingNames);
+    const name = chosenByHome?.name ?? deriveChildSessionName({ requestedName: request.name, brief: request.prompt, parentName: parent.name }, namesTakenUnder(runtime, parent.id));
     const id = chosenByHome?.id ?? `${AGENT_LANE_TAG}-${crypto.randomUUID()}`;
     const project: ProjectEntry = {
       id,
@@ -179,5 +183,5 @@ function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentF
 
 type AgentSpawner = ReturnType<typeof createAgentSpawner>;
 
-export { createAgentSpawner, SPAWN_START_WAIT_LIMIT_MS };
+export { createAgentSpawner, namesTakenUnder, SPAWN_START_WAIT_LIMIT_MS };
 export type { AgentSpawner, SpawnOutcome };

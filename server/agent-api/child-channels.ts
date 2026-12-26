@@ -13,7 +13,7 @@ import { getAdapter } from '../../session/adapters/index.ts';
 import { buildLinkEndEntry, clearLinkEndedRun, glimmervoidNoteEntry, recheckTurnEndDoneStatus, resolveExitDoneStatus, resolveLinkStateStop, snapshotLinkEndedRun } from './child-done-check.ts';
 import { watchChildLimit } from './child-limit-watch.ts';
 import { AGENT_LANE_TAG, type AgentApiRuntime, type ChannelLink, type ChildChannelOptions, type StoredMailboxes, type WakeLink } from './agent-api-context.ts';
-import { canResumeAsleep, onParentStopped } from './parent-stop.ts';
+import { canStartAsleep, onParentStopped, startAsleepRecipient } from './parent-stop.ts';
 import { isHomeParent } from './home-parent.ts';
 import type { ChildParent } from './home-parent.ts';
 import { createUnreadFlags } from './unread-flags.ts';
@@ -26,7 +26,7 @@ const recipientIdOf = (channel: AgentChannel, side: ChannelSide): string => (sid
 const recipientOf = (link: WakeLink, side: ChannelSide): ChildParent | null => (side === 'toParent' ? link.parent : link.child);
 
 function createChildChannels(runtime: AgentApiRuntime) {
-  const { listAllSessions, logger, setTimeoutFn, clearTimeoutFn, now, channelsByChildId, linksByChildId, placedLinksByChildId, parentsWithChannelCleanup, sessionsWithOperatorWatch, lastOperatorInputAtBySession, childIdsToDiscard, endCauseByChildId, childRecord: { storeChannel, dropChannel } } = runtime;
+  const { listAllSessions, logger, setTimeoutFn, clearTimeoutFn, now, channelsByChildId, linksByChildId, placedLinksByChildId, parentsWithChannelCleanup, sessionsWithOperatorWatch, lastOperatorInputAtBySession, childIdsToDiscard, endCauseByChildId, childRecord: { storeChannel, dropChannel, isWaiting } } = runtime;
   const { clearFlagErrorAfterSync, syncUnreadFlag } = createUnreadFlags(runtime);
 
   const noteDoneChecked = (childId: string) => { const link = linksByChildId.get(childId); if (link) link.staleDoneRun = null; };
@@ -65,9 +65,13 @@ function createChildChannels(runtime: AgentApiRuntime) {
     clearFlagErrorAfterSync(childId);
   }
 
-  function forgetChannelsOf(parent: ChildParent): void {
+  function forgetChannelsOf(parent: ChildParent, isReplaced: boolean): void {
     for (const [childId, channel] of channelsByChildId) {
       if (channel.parentId !== parent.id || wakeLinkOf(childId)?.parent !== parent) continue;
+      if (isReplaced && isWaiting(childId)) {
+        unlink(childId);
+        continue;
+      }
       forgetLink(childId);
     }
     clearFlagErrorAfterSync(parent.id);
@@ -237,12 +241,6 @@ function createChildChannels(runtime: AgentApiRuntime) {
 
   const budgetHeldWakeKeys = new Set<string>();
 
-  async function startAsleepRecipient(recipient: Session, resumePrompt: string, isStillWanted: () => boolean): Promise<'started' | 'not-wanted' | 'start-failed'> {
-    if (!isStillWanted()) return 'not-wanted';
-    await recipient.start({ resumePrompt });
-    return recipient.state === STATES.DORMANT || recipient.state === STATES.FAILED ? 'start-failed' : 'started';
-  }
-
   function resumeAsleepRecipient(childId: string, link: WakeLink, channel: AgentChannel, side: ChannelSide, recipient: Session): void {
     if (runtime.budgetHoldReason?.() != null) {
       budgetHeldWakeKeys.add(`${side}:${childId}`);
@@ -255,11 +253,11 @@ function createChildChannels(runtime: AgentApiRuntime) {
     runtime.spawnGate.run(() => startAsleepRecipient(recipient, resumePrompt, isStillWanted), { claimant: recipient })
       .then((outcome) => {
         link.pendingWakeSides.delete(side);
-        if (outcome === 'not-wanted') {
+        if (outcome === 'not-wanted' || outcome === 'started-from-brief') {
           wakeRecipient(childId, side);
           return;
         }
-        if (outcome !== 'started') return;
+        if (outcome === 'start-failed') return;
         if (side === 'toParent') recipient.emit(CHILD_NEWS_TURN_EVENT);
         const current = channelsByChildId.get(childId);
         if (!current) return;
@@ -296,7 +294,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
       return;
     }
     if (recipient.state === STATES.DORMANT) {
-      if (canResumeAsleep(runtime.config, recipient) && hasWakingUnread(channel[side]) && !link.pendingWakeSides.has(side)) resumeAsleepRecipient(childId, link, channel, side, recipient);
+      if (canStartAsleep(runtime.config, recipient) && hasWakingUnread(channel[side]) && !link.pendingWakeSides.has(side)) resumeAsleepRecipient(childId, link, channel, side, recipient);
       return;
     }
     const decision = decideWake({
@@ -410,7 +408,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     if (!isHomeParent(parent)) watchOperatorInput(parent);
     if (!parentsWithChannelCleanup.has(parent)) {
       parentsWithChannelCleanup.add(parent);
-      parent.once('teardown', (ending?: { cause: string }) => { if (ending?.cause !== 'server_stopped') forgetChannelsOf(parent); });
+      parent.once('teardown', (ending?: { cause: string }) => { if (ending?.cause !== 'server_stopped') forgetChannelsOf(parent, ending?.cause === 'replaced'); });
     }
     return () => {
       parent.off('state-change', wakeParent);

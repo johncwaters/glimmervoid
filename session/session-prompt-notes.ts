@@ -15,6 +15,7 @@ interface SessionPromptNotes {
   armSupervision(canRunHelpCommand: boolean, packContextLines: readonly string[]): void;
   holdResumePrompt(resumePrompt: string | null): void;
   takeHeldResumePrompt(explicitPrompt: string | null | undefined): string | null;
+  openingPromptFor(initialPrompt: string | null, isConversationOpened: boolean): string | null;
   armResumeNote(note: string | null): void;
   armResumeNoteFallback(timeoutMs: number, onFallback: (note: string) => void): void;
   dropResumeNote(): void;
@@ -28,13 +29,33 @@ interface SessionPromptNotes {
   dispose(): void;
 }
 
+function createComebackPrompts() {
+  let heldResumePrompt: string | null = null;
+  let hasComeBack = false;
+
+  return {
+    holdResumePrompt(resumePrompt: string | null): void {
+      heldResumePrompt = resumePrompt;
+      hasComeBack = true;
+    },
+    takeHeldResumePrompt(explicitPrompt: string | null | undefined): string | null {
+      const resolved = explicitPrompt !== undefined ? explicitPrompt : heldResumePrompt;
+      heldResumePrompt = null;
+      return resolved;
+    },
+    openingPromptFor(initialPrompt: string | null, isConversationOpened: boolean): string | null {
+      return hasComeBack && isConversationOpened ? null : initialPrompt;
+    },
+  };
+}
+
 function createSessionPromptNotes(port: SessionPromptNotesPort): SessionPromptNotes {
   let pendingSupervisionLine: string | null = null;
   let pendingPackContextLines: readonly string[] = [];
   let pendingResumeNoteValue: string | null = null;
   let resumeNoteAwaitingTurn: string | null = null;
-  let heldResumePrompt: string | null = null;
   let fallbackTimer: NodeJS.Timeout | null = null;
+  const comebackPrompts = createComebackPrompts();
   const hintedCommands = new Set<HintedCommand>();
   const shownHintCommands = new Set<HintedCommand>();
   const ranCommands = new Set<string>();
@@ -54,16 +75,6 @@ function createSessionPromptNotes(port: SessionPromptNotesPort): SessionPromptNo
   function armSupervision(canRunHelpCommand: boolean, packContextLines: readonly string[]): void {
     pendingSupervisionLine = canRunHelpCommand ? SUPERVISION_LINE : null;
     pendingPackContextLines = packContextLines;
-  }
-
-  function holdResumePrompt(resumePrompt: string | null): void {
-    heldResumePrompt = resumePrompt;
-  }
-
-  function takeHeldResumePrompt(explicitPrompt: string | null | undefined): string | null {
-    const resolved = explicitPrompt !== undefined ? explicitPrompt : heldResumePrompt;
-    heldResumePrompt = null;
-    return resolved;
   }
 
   function armResumeNote(note: string | null): void {
@@ -140,15 +151,14 @@ function createSessionPromptNotes(port: SessionPromptNotesPort): SessionPromptNo
     dropResumeNote();
     pendingSupervisionLine = null;
     pendingPackContextLines = [];
-    heldResumePrompt = null;
+    comebackPrompts.takeHeldResumePrompt(null);
     queuedCommandHints = [];
   }
 
   return {
     get ranCommands() { return ranCommands; },
     armSupervision,
-    holdResumePrompt,
-    takeHeldResumePrompt,
+    ...comebackPrompts,
     armResumeNote,
     armResumeNoteFallback,
     dropResumeNote,

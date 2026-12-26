@@ -101,7 +101,7 @@ function createWaitedCalls(waitLimitMs: number, ticketKeepMs: number) {
   return { run };
 }
 
-function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn }: AgentSpawner, { answerChild, closeChild, sendToLiveChild }: ChildRequests, placedChildren: PlacedChildren, { resolveCheckoutRepo }: CheckoutResolver, wakes: WakeWiring, memory: MemoryStore) {
+function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn }: AgentSpawner, { answerChild, closeChild, sendToLiveChild, whyNothingWasSent }: ChildRequests, placedChildren: PlacedChildren, { resolveCheckoutRepo }: CheckoutResolver, wakes: WakeWiring, memory: MemoryStore) {
   const { config, agentSessions, listBoardSessions, sessionDocs, operatorState, whiteboards, lookupWhy, channelsByChildId, secrets, reviewComments, fileClaims, sessionDisplays, verification } = runtime;
   const waitedCalls = createWaitedCalls(AGENT_REPLY_WAIT_LIMIT_MS, STILL_RUNNING_TICKET_KEEP_MS);
   const planRuns = createPlanRuns({ warn: (message) => runtime.logger?.warn(message) });
@@ -290,7 +290,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     const sibling = findSiblingOf(session, target);
     if (!sibling.ok) return refusal(404, sibling.error);
     if (placedChildren.isPlaced(sibling.channel.childId)) return refusal(409, `${sibling.channel.childName} runs on another machine, where only your parent can message it; ask your parent to pass this on`);
-    if (!agentSessions.has(sibling.channel.childId)) return refusal(409, `${sibling.channel.childName} has ended, so nothing was sent`);
+    if (!agentSessions.has(sibling.channel.childId)) return refusal(409, whyNothingWasSent(sibling.channel));
     post(sibling.channel.childId, 'toChild', { author: 'sibling', text: `${session.name} (${session.id}): ${text}`, at: clock.nowMs(), wakes: true });
     noteAgentMessage(session, sibling.channel.childId, 'toSibling');
     return { status: 200, body: { ok: true } };

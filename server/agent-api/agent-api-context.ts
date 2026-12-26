@@ -61,6 +61,7 @@ interface AgentApiWiringOptions {
   secrets?: Pick<SecretsBroker, 'needWithin' | 'envFor'> | null;
   reviewComments?: Pick<ReviewPort, 'read' | 'reply' | 'resolve'> | null;
   repoClones?: Pick<GitWorkspaceInstance, 'originUrl' | 'cloneRepository'> | null;
+  sessionWorktrees?: Pick<GitWorkspaceInstance, 'describeWorkspaceMemberWork' | 'discard' | 'hasUnmergedWork' | 'listOwnedPaths'> | null;
   wakesFilePath?: string | null;
   memoryFilePath?: string | null;
   spawnedChildRecord?: { folderPath: string; configPath: string } | null;

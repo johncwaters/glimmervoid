@@ -15,6 +15,7 @@ import { linkedMachineStateOf } from '../machines/core/machine-link-core.ts';
 import { canWake } from '../machines/core/machine-power-core.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
+import { namesTakenUnder } from './agent-spawn.ts';
 import type { AgentSpawner, SpawnOutcome } from './agent-spawn.ts';
 import { machineError, relayedStatusOf } from './machine-refusals.ts';
 import type { PlacementChannels } from './placement-channel.ts';
@@ -95,7 +96,7 @@ async function refuseUnlessRecordable({ record, saveRecord }: PlacementStore): P
   return saveRefusal === null ? null : { ok: false, status: 503, error: `nothing was spawned, because a restart now would lose track of it: ${saveRefusal}` };
 }
 
-function createPlacementSpawner({ config, listAllSessions, machines, repoClones }: AgentApiRuntime, { openChannelOf }: PlacementChannels, { refuseByBudget }: AgentSpawner, store: PlacementStore, { takeNews }: PlacementNews) {
+function createPlacementSpawner({ channelsByChildId, config, listAllSessions, machines, repoClones }: AgentApiRuntime, { openChannelOf }: PlacementChannels, { refuseByBudget }: AgentSpawner, store: PlacementStore, { takeNews }: PlacementNews) {
   const { closeOnMachine, endPlacement, forgetPlacement, owedCloses, viewOf } = store;
 
   async function confirmPlacement(placement: Placement): Promise<SpawnOutcome | null> {
@@ -150,7 +151,7 @@ function createPlacementSpawner({ config, listAllSessions, machines, repoClones 
     const budgetRefusal = await refuseByBudget(parent);
     if (budgetRefusal) return budgetRefusal;
     if (parent._destroyed) return { ok: false, status: 409, error: 'this session ended before its child could start, so nothing was spawned' };
-    const placement = openPlacement(store, parent, found.view, request, listAllSessions().map(({ name }) => name));
+    const placement = openPlacement(store, parent, found.view, request, namesTakenUnder({ channelsByChildId, listAllSessions }, parent.id));
     try {
       return await askToSpawn(placement, spawnRequestOf(configuredIntegrationBranch(config) || null, placement, repositoryKey, request));
     } finally {

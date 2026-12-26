@@ -27,6 +27,9 @@ const StoredHeldFor = z.strictObject({
 });
 export type StoredHeldFor = z.infer<typeof StoredHeldFor>;
 
+export const WaitCause = z.enum(['agent-missing', 'home-unpaired']);
+export type WaitCause = z.infer<typeof WaitCause>;
+
 const StoredSpawnedChild = z.strictObject({
   project: ProjectConfig.safeExtend({ id: PlacedChildId, name: z.string().min(1) }),
   agentId: z.string().min(1),
@@ -38,6 +41,7 @@ const StoredSpawnedChild = z.strictObject({
   hadWorktree: z.boolean(),
   ending: z.strictObject({ cause: z.enum(['exited', 'operator', 'parent-closed', 'parent-ended']), isSettled: z.boolean() }).nullable(),
   reportPhase: z.enum(['open', 'reported']),
+  toldWaitCause: WaitCause.optional(),
   toParent: StoredMailbox,
   toChild: StoredMailbox,
   heldFor: StoredHeldFor.optional(),

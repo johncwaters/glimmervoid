@@ -20,7 +20,7 @@ const call = async (base, leaf, body) => {
 };
 const hook = (event, payload) => call(hookBase, event.toLowerCase(), { session_id: conversationId, hook_event_name: event, ...payload });
 process.stdin.setRawMode?.(true);
-process.stdin.resume();
+process.stdin.on('data', (text) => fs.appendFileSync(path.join(__dirname, 'typed.log'), JSON.stringify({ conversationId, text: String(text) }) + '\\n'));
 setInterval(() => {}, 1000);
 (async () => {
   const transcriptFolder = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'restartable');
@@ -31,7 +31,7 @@ setInterval(() => {}, 1000);
   await hook('SessionStart', { source: resumedId ? 'resume' : 'startup' });
   if (resumedId) return;
   await hook('UserPromptSubmit', { prompt });
-  if (prompt.includes('then stop')) await hook('Stop', { last_assistant_message: 'stopped' });
+  if (prompt.includes('then stop') || fs.existsSync(path.join(__dirname, 'finish-turns'))) await hook('Stop', { last_assistant_message: 'stopped' });
   if (!prompt.includes('then quit')) return;
   await call(process.env.GLIMMERVOID_AGENT_URL, 'send', { words: ['final report'] });
   process.exit(0);
@@ -45,14 +45,22 @@ interface ClaudeLaunch {
   prompt: string;
 }
 
-function installRestartableClaude(binFolder: string): () => ClaudeLaunch[] {
+interface TypedText {
+  conversationId: string;
+  text: string;
+}
+
+function logReader<Entry>(logPath: string): () => Entry[] {
+  return () => (fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').trim().split('\n').map((line): Entry => JSON.parse(line)) : []);
+}
+
+function installRestartableClaude(binFolder: string): { launches: () => ClaudeLaunch[]; typed: () => TypedText[] } {
   fs.mkdirSync(binFolder, { recursive: true });
   const scriptPath = path.join(binFolder, 'restartable-claude.cjs');
   fs.writeFileSync(scriptPath, RESTARTABLE_CLAUDE);
   fs.writeFileSync(path.join(binFolder, 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${scriptPath}' "$@"\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(binFolder, 'claude.cmd'), '@node "%~dp0restartable-claude.cjs" %*\r\n');
-  const launchLogPath = path.join(binFolder, 'launches.log');
-  return () => (fs.existsSync(launchLogPath) ? fs.readFileSync(launchLogPath, 'utf8').trim().split('\n').map((line): ClaudeLaunch => JSON.parse(line)) : []);
+  return { launches: logReader<ClaudeLaunch>(path.join(binFolder, 'launches.log')), typed: logReader<TypedText>(path.join(binFolder, 'typed.log')) };
 }
 
 export { installRestartableClaude };

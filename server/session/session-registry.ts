@@ -50,6 +50,7 @@ interface SessionRegistryDependencies {
   reconcileSessionWorktrees: (input: ReconcileWorktreesOptions) => void;
   carryWorktreeAcrossRecreate: (oldSession: Session | null, newSession: Session, currentSessionFor?: (id: string) => Session | null) => unknown;
   restoreSpawnedChildren?: () => RestoredSpawnedChildren<Session>;
+  relinkWaitingChildren?: (parent: Session) => void;
   ensureProjectIds: (projects: RegistryProject[]) => boolean;
   resolveAgentId: (agent: AgentId) => string;
   agentFingerprintOf?: (agentId: string) => string | null;
@@ -194,8 +195,7 @@ function createSessionRegistry(dependencies: SessionRegistryDependencies): Sessi
   }
 
   function getProjectPathById(projectId: string): string | null {
-    const project = config.projects.find((candidate) => candidate.id === projectId);
-    return project ? project.path : null;
+    return config.projects.find((candidate) => candidate.id === projectId)?.path ?? null;
   }
 
   function getProjectNameById(projectId: string): string | null {
@@ -300,6 +300,7 @@ function createSessionRegistry(dependencies: SessionRegistryDependencies): Sessi
       sessions.set(project.id, newSession);
       captureAgentFingerprint(project);
       dependencies.wireSessionEvents(newSession);
+      dependencies.relinkWaitingChildren?.(newSession);
       newSession.adoptChatOutbox(carriedChatOutbox);
       newSession.setAgentDoneLines(carriedAgentDoneLines);
       dependencies.carryWorktreeAcrossRecreate(oldSession, newSession, getSession);

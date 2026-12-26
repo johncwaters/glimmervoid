@@ -5,6 +5,7 @@ import type { AgentRefusalReply, AgentReplyOf } from '../core/agent-api-core.ts'
 import type { AgentChannel } from '../core/child-channel-core.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import type { ChildChannels } from './child-channels.ts';
+import { createWaitingChildClosing } from './waiting-child-close.ts';
 
 type ChildAnswer = AgentAnswerRequest extends infer Request ? (Request extends unknown ? Omit<Request, 'child'> : never) : never;
 
@@ -12,9 +13,19 @@ function refusal(status: number, error: string): AgentRefusalReply {
   return { status, body: { ok: false, error } };
 }
 
-function createChildRequests({ agentSessions, childIdsToDiscard }: AgentApiRuntime, { liveSessionOf, noteEndCause, post }: ChildChannels) {
-  function sendToLiveChild({ childId, childName }: AgentChannel, text: string): AgentReplyOf<'send'> {
-    if (!liveSessionOf(childId)) return refusal(409, `${childName} has ended, so nothing was sent`);
+function createChildRequests(runtime: AgentApiRuntime, channels: ChildChannels) {
+  const { agentSessions, childIdsToDiscard, childRecord } = runtime;
+  const { liveSessionOf, noteEndCause, post } = channels;
+  const closeWaitingChild = createWaitingChildClosing(runtime, channels);
+
+  function whyNothingWasSent({ childId, childName }: AgentChannel): string {
+    const cause = childRecord.hasEnded(childId) ? 'has ended' : 'has not started again since Glimmervoid restarted';
+    return `${childName} ${cause}, so nothing was sent`;
+  }
+
+  function sendToLiveChild(channel: AgentChannel, text: string): AgentReplyOf<'send'> {
+    const { childId } = channel;
+    if (!liveSessionOf(childId)) return refusal(409, whyNothingWasSent(channel));
     post(childId, 'toChild', { author: 'parent', text, at: clock.nowMs(), wakes: true });
     return { status: 200, body: { ok: true } };
   }
@@ -37,10 +48,11 @@ function createChildRequests({ agentSessions, childIdsToDiscard }: AgentApiRunti
     return { status: 200, body: { ok: true } };
   }
 
-  async function closeChild({ childId, childName }: AgentChannel, discard: boolean): Promise<AgentReplyOf<'close'>> {
+  async function closeChild(channel: AgentChannel, discard: boolean): Promise<AgentReplyOf<'close'>> {
+    const { childId, childName } = channel;
     const child = agentSessions.get(childId);
     const alreadyEnded = refusal(409, `${childName} has already ended`);
-    if (!child) return alreadyEnded;
+    if (!child) return childRecord.hasEnded(childId) ? alreadyEnded : closeWaitingChild(channel, discard);
     const worktree = child.getWorktreeCarry();
     if (!discard && worktree && await child.hasUnmergedWork()) return refusal(409, describeUnpushedCloseRefusal(childName, childId, worktree));
     if (agentSessions.get(childId) !== child) return alreadyEnded;
@@ -50,7 +62,7 @@ function createChildRequests({ agentSessions, childIdsToDiscard }: AgentApiRunti
     return { status: 200, body: { ok: true, closed: childId } };
   }
 
-  return { answerChild, closeChild, sendToLiveChild };
+  return { answerChild, closeChild, sendToLiveChild, whyNothingWasSent };
 }
 
 type ChildRequests = ReturnType<typeof createChildRequests>;

@@ -66,7 +66,7 @@ function createAgentApiWiring({
   secrets = null,
   reviewComments = null,
   repoClones = null,
-  wakesFilePath = null, placementRecord = null, spawnedChildRecord = null, memoryFilePath = null,
+  sessionWorktrees = null, wakesFilePath = null, placementRecord = null, spawnedChildRecord = null, memoryFilePath = null,
   fileClaims = null,
   sessionDisplays = null,
   verification = null,
@@ -91,7 +91,7 @@ function createAgentApiWiring({
   };
   const runtime: AgentApiRuntime = {
     config, agentSessions, listAllSessions, listBoardSessions, makeSession, wireSessionEvents, closeSessionDataClients,
-    broadcastControl, spawnGate, sessionDocs, recordLane, memoryAdmission, operatorState, whiteboards, lookupWhy, secrets, reviewComments, repoClones, wakesFilePath, memoryFilePath, placementRecord, spawnedChildRecord, fileClaims, sessionDisplays, verification, machines, linkedHomes, budgetHoldReason, readBudgetHoldReason,
+    broadcastControl, spawnGate, sessionDocs, recordLane, memoryAdmission, operatorState, whiteboards, lookupWhy, secrets, reviewComments, repoClones, sessionWorktrees, wakesFilePath, memoryFilePath, placementRecord, spawnedChildRecord, fileClaims, sessionDisplays, verification, machines, linkedHomes, budgetHoldReason, readBudgetHoldReason,
     logger, setTimeoutFn, clearTimeoutFn, now,
     ...collections, childRecord: createSpawnedChildRecord({ ...collections, spawnedChildRecord, logger }),
   };

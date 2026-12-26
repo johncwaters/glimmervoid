@@ -1801,7 +1801,7 @@ class Session extends EventEmitter {
     const isResumeNoteLaunch = Boolean(spawnResumeSessionId && resumePrompt);
     const isResumeNoteByHook = isResumeNoteLaunch && this._can("resumeNoteByHook") && this._hooks.hasInjection();
     this._promptNotes.armResumeNote(isResumeNoteByHook ? resumePrompt : null);
-    const launchPrompt = isResumeNoteLaunch ? (isResumeNoteByHook ? null : resumePrompt) : this._initialPrompt;
+    const launchPrompt = isResumeNoteLaunch ? (isResumeNoteByHook ? null : resumePrompt) : this._promptNotes.openingPromptFor(this._initialPrompt, spawnResumeSessionId !== null);
     if (launchPrompt) this._driver.terminal?.output.noteInputText(launchPrompt);
     if (!launchPrompt && !this._promptNotes.pendingResumeNote()) this._clock = { ...this._clock, firstTurnSince: null };
     if (isResumeNoteLaunch) this.emit("delivered-input");
