@@ -28,7 +28,7 @@ const EXIT_DEADLINE_MS = 10_000;
 const SERVER_STAND_IN_PATH = path.join(import.meta.dirname, 'helpers', 'keeper-programs.ts');
 const LONGER_THAN_KEPT: PrintingProgram = { name: 'longer than kept', lineCount: 300_000, exitsBy: 'input' };
 const ENDS_AT_ONCE: PrintingProgram = { name: 'ends at once', lineCount: 1, exitsBy: 'itself' };
-const SHIPPED_PROTOCOL = { version: 1, digest: '6d490c18740e7695' };
+const SHIPPED_PROTOCOL = { version: 1, digest: '5e54920e71b3aa9d' };
 const ENDS_WHILE_PAUSED: PrintingProgram = { name: 'ends while paused', lineCount: 95_743, exitsBy: 'itself' };
 
 async function connectOrFail(stateDir: string) {
@@ -181,7 +181,7 @@ test('a server that starts after a killed one ends the programs that one left, e
   await once(killedServer, 'exit');
 
   const dashboardServer = http.createServer();
-  const connection = createTerminalKeeperConnection({ keepersFolder: path.dirname(stateDir), dashboardServer });
+  const connection = createTerminalKeeperConnection({ keepersFolder: path.dirname(stateDir), dashboardServer, agentServer: dashboardServer });
   await listenOnLoopback(dashboardServer, port);
   context.after(() => closeServer(dashboardServer));
   await programEnd;
@@ -211,4 +211,61 @@ test('a program that ends before the server reads its output is heard to end aft
   await Promise.resolve();
   assert.deepEqual(heard, [linesOnTerminal(ENDS_AT_ONCE), `exit ${PROGRAM_EXIT_CODE}`]);
   await keeper.leave();
+});
+
+async function serveAs(context: TestContext, name: string) {
+  const calls: string[] = [];
+  const server = http.createServer((request, response) => {
+    let bodyLength = 0;
+    request.on('data', (bytes: Buffer) => { bodyLength += bytes.length; });
+    request.once('end', () => {
+      const unheardMark = request.headers['x-glimmervoid-unheard'] === undefined ? '' : ' unheard';
+      calls.push(`${request.url} ${bodyLength}${unheardMark}`);
+      response.end(name);
+    });
+  });
+  const port = await listenOnLoopback(server);
+  context.after(async () => { if (server.listening) await closeServer(server); });
+  return { calls, server, port };
+}
+
+async function callAndHangUp(doorPort: number, callPath: string, body = 'body'): Promise<void> {
+  const caller = net.connect(doorPort, '127.0.0.1');
+  caller.end(`POST ${callPath} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
+  caller.resume();
+  await once(caller, 'close', { signal: AbortSignal.timeout(EXIT_DEADLINE_MS) });
+}
+
+test('calls of agents wait for the next server, run once each, and one whose caller gave up runs only when it reports a hook', async (context) => {
+  const stateDir = await createStateDir(context);
+  const programs = await listenForPrograms(context);
+  const keeper = await connectOrFail(stateDir);
+  await startProgram(keeper, programs.port, LONGER_THAN_KEPT);
+  const { doorPort } = keeper;
+  const call = async (callPath: string, body = 'body'): Promise<string> => (await fetch(`http://127.0.0.1:${doorPort}${callPath}`, { method: 'POST', body, signal: AbortSignal.timeout(EXIT_DEADLINE_MS) })).text();
+  const firstServer = await serveAs(context, 'first');
+  keeper.serveAgents(firstServer.port);
+  assert.equal(await call('/agent/one/read'), 'first');
+  firstServer.server.closeAllConnections();
+  await closeServer(firstServer.server);
+  await callAndHangUp(doorPort, '/hook/asked-after-the-server-closed');
+  await keeper.leave();
+
+  await callAndHangUp(doorPort, '/hook/given-up');
+  const largeBody = 'x'.repeat(3 * 1024 * 1024);
+  await callAndHangUp(doorPort, '/agent/given-up/send', largeBody);
+  const refusal = await call('/agent/too-large/show', 'x'.repeat(9 * 1024 * 1024)).catch((error: unknown) => (error instanceof Error && error.name === 'TimeoutError' ? 'waited' : ''));
+  assert.equal(refusal, '', 'a call too large to keep is refused at once');
+  const answers = Promise.all([call('/hook/waits'), call('/agent/two/spawn', largeBody)]);
+  const nextKeeper = await connectOrFail(stateDir);
+  assert.equal(nextKeeper.doorPort, doorPort);
+  const nextServer = await serveAs(context, 'next');
+  nextKeeper.serveAgents(nextServer.port);
+
+  assert.deepEqual(await answers, ['next', 'next']);
+  assert.equal(await call('/agent/three/read'), 'next');
+  assert.deepEqual(firstServer.calls, ['/agent/one/read 4']);
+  assert.deepEqual(nextServer.calls.slice(0, 2), ['/hook/asked-after-the-server-closed 4 unheard', '/hook/given-up 4 unheard']);
+  assert.deepEqual(nextServer.calls.slice(2).toSorted(), [`/agent/two/spawn ${largeBody.length}`, '/agent/three/read 4', '/hook/waits 4'].toSorted());
+  await nextKeeper.leave();
 });

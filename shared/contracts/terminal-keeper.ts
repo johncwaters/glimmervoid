@@ -4,13 +4,15 @@ export const TERMINAL_KEEPER_PROTOCOL_VERSION = 1;
 export const TERMINAL_KEEPER_LOCK_FILE_NAME = 'keeper.lock';
 export const TERMINAL_KEEPER_ADDRESS_FILE_NAME = 'keeper.json';
 
+const Port = z.number().int().min(1).max(65535);
+
 export const TerminalKeeperOfAnyProtocol = z.object({
   protocolVersion: z.number().int().positive(),
   pid: z.number().int().positive(),
 });
 
 export const TerminalKeeperAddress = TerminalKeeperOfAnyProtocol.extend({
-  port: z.number().int().min(1).max(65535),
+  port: Port,
   key: z.string().min(32),
 });
 export type TerminalKeeperAddress = z.infer<typeof TerminalKeeperAddress>;
@@ -56,11 +58,12 @@ export const TerminalKeeperRequest = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('record'), terminalId: TerminalId, handover: z.string() }),
   z.strictObject({ type: z.literal('forget'), terminalId: TerminalId }),
   z.strictObject({ type: z.literal('end-all') }),
+  z.strictObject({ type: z.literal('serve-agents'), port: Port }),
 ]);
 export type TerminalKeeperRequest = z.infer<typeof TerminalKeeperRequest>;
 
 export const TerminalKeeperReport = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('terminals'), terminals: z.array(KeptTerminal) }),
+  z.strictObject({ type: z.literal('terminals'), doorPort: Port, terminals: z.array(KeptTerminal) }),
   z.strictObject({ type: z.literal('spawned'), terminalId: TerminalId, terminalNumber: TerminalNumber, pid: z.number().int() }),
   z.strictObject({ type: z.literal('spawn-failed'), terminalId: TerminalId, reason: z.string() }),
   z.strictObject({ type: z.literal('exited'), terminalId: TerminalId, exit: TerminalExit }),

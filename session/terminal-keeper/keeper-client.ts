@@ -18,10 +18,13 @@ type TerminalLaunch = Omit<Extract<TerminalKeeperRequest, { type: 'spawn' }>, 't
 type TerminalIdentity = Pick<KeptTerminal, 'terminalId' | 'terminalNumber' | 'pid'>;
 type ConnectedTerminal = ReturnType<typeof createKeeperTerminal>;
 type PendingSpawn = { resolve: (terminal: KeeperTerminal) => void; reject: (error: Error) => void };
+type TerminalsReport = Extract<TerminalKeeperReport, { type: 'terminals' }>;
 type SendToKeeper = (message: string | Buffer) => void;
 
 interface TerminalKeeperClient {
   readonly pid: number;
+  readonly doorPort: number;
+  serveAgents(port: number): void;
   spawn(launch: TerminalLaunch): Promise<KeeperTerminal>;
   kept(): readonly KeptTerminal[];
   takeOver(terminalId: string): KeeperTerminal;
@@ -98,7 +101,11 @@ function createPendingSpawns() {
   };
 }
 
-function createClient(socket: WebSocket, pid: number, keptTerminals: readonly KeptTerminal[]): TerminalKeeperClient {
+function requireOpen(socket: WebSocket): void {
+  if (socket.readyState !== WebSocket.OPEN) throw new Error(KEEPER_GONE_MESSAGE);
+}
+
+function createClient(socket: WebSocket, pid: number, { doorPort, terminals: keptTerminals }: TerminalsReport): TerminalKeeperClient {
   const send: SendToKeeper = (message) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(message);
   };
@@ -106,10 +113,6 @@ function createClient(socket: WebSocket, pid: number, keptTerminals: readonly Ke
   const terminals = createConnectedTerminals(send);
   const pendingSpawns = createPendingSpawns();
   let isLeaving = false;
-
-  function requireOpen(): void {
-    if (socket.readyState !== WebSocket.OPEN) throw new Error(KEEPER_GONE_MESSAGE);
-  }
 
   function handleReport(report: TerminalKeeperReport): void {
     if (report.type === 'spawned') pendingSpawns.take(report.terminalId)?.resolve(terminals.connect(report));
@@ -129,8 +132,10 @@ function createClient(socket: WebSocket, pid: number, keptTerminals: readonly Ke
 
   return {
     pid,
+    doorPort,
+    serveAgents: (port) => request({ type: 'serve-agents', port }),
     async spawn(launch) {
-      requireOpen();
+      requireOpen(socket);
       const terminalId = randomUUID();
       const spawnRequest = TerminalKeeperRequest.parse({ type: 'spawn', terminalId, ...launch });
       const spawned = pendingSpawns.add(terminalId);
@@ -139,7 +144,7 @@ function createClient(socket: WebSocket, pid: number, keptTerminals: readonly Ke
     },
     kept: () => keptTerminals,
     takeOver(terminalId) {
-      requireOpen();
+      requireOpen(socket);
       const kept = keptTerminals.find((candidate) => candidate.terminalId === terminalId);
       if (kept === undefined) throw new Error('the terminal keeper holds no such terminal');
       const terminal = terminals.connect(kept);
@@ -209,7 +214,7 @@ async function openClient({ pid, port, key }: TerminalKeeperAddress): Promise<Te
     if (answer === null) throw new Error('the terminal keeper refused the connection');
     const report = TerminalKeeperReport.parse(JSON.parse(String(answer[0])));
     if (report.type !== 'terminals') throw new Error(`the terminal keeper greeted with ${report.type}`);
-    return createClient(socket, pid, report.terminals);
+    return createClient(socket, pid, report);
   } catch (error) {
     socket.terminate();
     throw error;

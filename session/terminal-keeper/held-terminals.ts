@@ -112,7 +112,7 @@ function createHeldTerminals(link: ServerLink) {
     }
   }
 
-  function handleRequest(request: Exclude<TerminalKeeperRequest, { type: 'end-all' }>): void {
+  function handleRequest(request: Exclude<TerminalKeeperRequest, { type: 'end-all' | 'serve-agents' }>): void {
     if (request.type === 'spawn') {
       spawnTerminal(request);
       return;

@@ -70,6 +70,7 @@ interface PtyDriver extends InputReadySessionDriver {
   spawnFunction(): PtySpawn;
   useSpawnFunction(spawn: PtySpawn): void;
   useTerminalKeeper(connect: ConnectToTerminalKeeper | null): void;
+  agentDoorPort(): number | null;
 }
 
 function createPtyDriver(options: PtyDriverOptions): PtyDriver {
@@ -84,6 +85,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
 
   let spawnFunction: PtySpawn = options.spawn || spawnWithNodePty;
   let connectToTerminalKeeper: ConnectToTerminalKeeper | null = null;
+  let agentDoorPort: number | null = null;
 
   function isLive(): boolean {
     return ptyProcess !== null && lifecycle === "live";
@@ -163,7 +165,9 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
       await adapter.trustFolder(port.cwd(), launcher.buildEnv({ prependPathDirs: port.prependPathDirs() }))
         .catch((error: unknown) => console.warn(`[session:${options.sessionName()}] ${errorMessage(error)}`));
     }
+    const terminalHost = await resolveTerminalHost(spawnFunction, launcher.isSandboxed ? null : connectToTerminalKeeper);
     if (isStartSuperseded()) return;
+    agentDoorPort = terminalHost.agentDoorPort;
     const hookInjection = hooks.inject();
     if (hookInjection.refusal) {
       port.abandonSpawn(new Error(hookInjection.refusal));
@@ -202,11 +206,6 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
       shellPolicyReading,
     });
 
-    if (isStartSuperseded()) {
-      hooks.cleanup();
-      return;
-    }
-    const terminalHost = await resolveTerminalHost(spawnFunction, launcher.isSandboxed ? null : connectToTerminalKeeper);
     if (isStartSuperseded()) {
       hooks.cleanup();
       return;
@@ -401,6 +400,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     spawnFunction: () => spawnFunction,
     useSpawnFunction(spawn) { spawnFunction = spawn; },
     useTerminalKeeper(connect) { connectToTerminalKeeper = connect; },
+    agentDoorPort: () => agentDoorPort,
     reopenDetection: options.reopenDetection,
   };
   return driver;

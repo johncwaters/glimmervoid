@@ -19,6 +19,7 @@ import { HELD_HOOK_ROUTES } from '../../shared/contracts/held-hook-routes.ts';
 import { holdOpenerFor } from '../core/held-hook-dispatch-core.ts';
 import { sparseBoardReply, WHITEBOARD_LIMITS } from '../../shared/contracts/whiteboard.ts';
 import type { Session } from '../../session/sessions.ts';
+import { UNHEARD_HOOK_HEADER } from '../../session/core/hook-relay-core.ts';
 import { inTurnNoticeReplyFor, mergeHookAgentReplies, refocusReplyFor, toolHookContextReplyOf } from '../../session/core/refocus-core.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
 import type { PromptTurn, RefocusContext } from '../../session/core/refocus-core.ts';
@@ -748,8 +749,7 @@ function mountAgentIngressRoutes(app: Express, dependencies: AgentIngressDepende
     };
     const abandonedByClaudeCode = new AbortController();
     res.on('close', () => {
-      if (res.writableFinished) return;
-      abandonedByClaudeCode.abort();
+      if (!res.writableFinished) abandonedByClaudeCode.abort();
     });
     const readBody = SILENT_OVERSIZE_HOOK_EVENTS.has(hookEventName)
       ? readCappedBodyOrDrainHead(req, bodyCapBytes, AGENT_OVERSIZE_DRAIN_BYTES)
@@ -777,18 +777,18 @@ function mountAgentIngressRoutes(app: Express, dependencies: AgentIngressDepende
       if (output.status === 200 && isStatuslineEvent(req.params.event)) {
         getUsage().ingestStatusline(payload, req.params.glimmervoidId);
       }
+      const canReply = output.status === 200 && req.headers[UNHEARD_HOOK_HEADER] === undefined;
       const refocusReply = refocusReplyFor({
-        accepted: output.status === 200,
+        accepted: canReply,
         event: req.params.event,
         payload,
         readContext: () => refocusContextFor(req.params.glimmervoidId),
         takePromptSupervision: (turn) => takePromptSupervision(req.params.glimmervoidId, turn),
         takeResumeNote: () => getSession(req.params.glimmervoidId)?.takeResumeNote() ?? null,
       });
-      const isResponseClosed = res.destroyed || res.closed || res.writableEnded || abandonedByClaudeCode.signal.aborted;
-      const isAsyncHook = req.query?.async === '1';
-      const toolHint = output.status === 200 ? toolHookHintReply(req.params.glimmervoidId, req.params.event, payload) : null;
-      const inTurnNotice = output.status === 200 && !isResponseClosed && !isAsyncHook ? inTurnNoticeHookReply(req.params.glimmervoidId, req.params.event, payload) : null;
+      const isResponseClosed = !canReply || res.destroyed || res.closed || res.writableEnded || abandonedByClaudeCode.signal.aborted;
+      const toolHint = canReply ? toolHookHintReply(req.params.glimmervoidId, req.params.event, payload) : null;
+      const inTurnNotice = !isResponseClosed && req.query?.async !== '1' ? inTurnNoticeHookReply(req.params.glimmervoidId, req.params.event, payload) : null;
       const agentReply = mergeHookAgentReplies([refocusReply, toolHint, inTurnNotice]);
       const answer = (decision: Record<string, unknown> | null) => {
         if (res.headersSent || res.writableEnded || res.destroyed) return;
@@ -810,9 +810,9 @@ function mountAgentIngressRoutes(app: Express, dependencies: AgentIngressDepende
           heavyCommandGate.releaseByToolUse(req.params.glimmervoidId, toolUseId);
         }
       }
-      const openHold = output.status === 200 ? holdOpenerFor(eventLower) : null;
+      const openHold = canReply ? holdOpenerFor(eventLower) : null;
       const holdingSession = openHold ? getSession(req.params.glimmervoidId) : null;
-      const heavyCommandClass = output.status === 200 && !isResponseClosed && heavyCommandGate && eventLower === 'pretooluse'
+      const heavyCommandClass = !isResponseClosed && heavyCommandGate && eventLower === 'pretooluse'
         ? classifyHeavyCommand(shellCommandFromHookPayload(payload) ?? '')
         : null;
       const heldDecision = (openHold && holdingSession ? openHold(holdingSession, payload, abandonedByClaudeCode.signal, isPlanGateOn()) : null)

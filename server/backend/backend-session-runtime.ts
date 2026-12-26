@@ -107,7 +107,7 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
     const ownHiddenFolders: string[] = [];
     return { prepareSandbox: sessionSandbox.sandboxFor(sessionTempFolder, ownHiddenFolders) };
   };
-  const terminalKeeper = createTerminalKeeperConnection({ keepersFolder: glimmervoidStatePath('terminal-keeper'), dashboardServer: dependencies.dashboardServer ?? null });
+  const terminalKeeper = createTerminalKeeperConnection({ keepersFolder: glimmervoidStatePath('terminal-keeper'), dashboardServer: dependencies.dashboardServer ?? null, agentServer: agentIngressServer });
   const makeSession = createSessionFactory({
     connectToTerminalKeeper: terminalKeeper.connect,
     isolationForProject,

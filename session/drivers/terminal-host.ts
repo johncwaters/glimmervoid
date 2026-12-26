@@ -38,6 +38,7 @@ interface TerminalLaunch extends AgentCommand {
 }
 
 interface TerminalHost {
+  agentDoorPort: number | null;
   scoped(sessionId: string, command: AgentCommand): { launch: AgentCommand; scopeUnit: string | null };
   spawn(launch: TerminalLaunch): Promise<SessionPty>;
 }
@@ -80,10 +81,10 @@ function scopedBy(scopeHost: SessionScopeHost | null): TerminalHost["scoped"] {
 }
 
 async function resolveTerminalHost(spawn: PtySpawn, connectToTerminalKeeper: ConnectToTerminalKeeper | null): Promise<TerminalHost> {
-  if (spawn !== spawnWithNodePty) return { scoped: scopedBy(null), spawn: async (launch) => spawnHere(spawn, launch) };
+  if (spawn !== spawnWithNodePty) return { agentDoorPort: null, scoped: scopedBy(null), spawn: async (launch) => spawnHere(spawn, launch) };
   const keeper = await connectToTerminalKeeper?.() ?? null;
-  if (keeper === null) return { scoped: scopedBy(await resolveSessionScopeHost()), spawn: async (launch) => spawnHere(spawn, launch) };
-  return { scoped: scopedBy(await resolveKeptSessionScopeHost(keeper.pid)), spawn: (launch) => spawnInKeeper(keeper, launch) };
+  if (keeper === null) return { agentDoorPort: null, scoped: scopedBy(await resolveSessionScopeHost()), spawn: async (launch) => spawnHere(spawn, launch) };
+  return { agentDoorPort: keeper.doorPort, scoped: scopedBy(await resolveKeptSessionScopeHost(keeper.pid)), spawn: (launch) => spawnInKeeper(keeper, launch) };
 }
 
 export { resolveTerminalHost, spawnHere, spawnWithNodePty };

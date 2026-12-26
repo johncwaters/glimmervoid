@@ -139,7 +139,7 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
     const sessionTempFolder = ensureSessionTempFolder(project.id);
     const isolation = dependencies.isolationForProject?.(project, sessionTempFolder) ?? null;
     const prepareSandbox = isolation?.prepareSandbox ?? null;
-    const session = new Session({
+    const session: Session = new Session({
       id: project.id,
       name: project.name,
       customTitle: project.customTitle,
@@ -156,7 +156,7 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       parent: project.parent ?? null,
       bypassHookTrust: project.codexBypassHookTrust === true,
       hookRouter: dependencies.hookRouter,
-      getHookPort: dependencies.getHookPort,
+      getHookPort: () => session._terminal().agentDoorPort() ?? dependencies.getHookPort(),
       gitWorkspace: isMachineShell ? null : dependencies.getGitWorkspace(),
       integrationBranch: project.baseBranch || configuredIntegrationBranch(config),
       worktreeRoot: configuredWorktreeRoot(config, project.path),

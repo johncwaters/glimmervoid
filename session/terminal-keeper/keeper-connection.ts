@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import type { Server } from 'node:http';
 import path from 'node:path';
 import { clock } from '../../shared/clock.ts';
@@ -8,10 +9,27 @@ import type { TerminalKeeperClient } from './keeper-client.ts';
 
 interface TerminalKeeperConnection {
   connect(): Promise<TerminalKeeperClient | null>;
+  doorPort(): number | null;
   stop(): Promise<void>;
 }
 
+interface TerminalKeeperConnectionOptions {
+  keepersFolder: string;
+  dashboardServer: Server | null;
+  agentServer: Server;
+}
+
 const KEEPER_RETRY_MS = 60_000;
+
+function boundPortOf(server: Server | null): number | null {
+  const address = server?.address() ?? null;
+  return address === null || typeof address === 'string' ? null : address.port;
+}
+
+async function listeningPortOf(server: Server): Promise<number> {
+  if (!server.listening) await once(server, 'listening');
+  return boundPortOf(server) ?? Promise.reject(new Error('the agent endpoint has no port'));
+}
 
 async function connectToEmptyKeeper(stateDir: string): Promise<TerminalKeeperClient | null> {
   const place = { stateDir, wrapLaunch: keeperScopeLaunch };
@@ -21,21 +39,29 @@ async function connectToEmptyKeeper(stateDir: string): Promise<TerminalKeeperCli
   return connectTerminalKeeper(place);
 }
 
-function createTerminalKeeperConnection({ keepersFolder, dashboardServer }: { keepersFolder: string; dashboardServer: Server | null }): TerminalKeeperConnection {
+function createTerminalKeeperConnection({ keepersFolder, dashboardServer, agentServer }: TerminalKeeperConnectionOptions): TerminalKeeperConnection {
   let connecting: Promise<TerminalKeeperClient | null> | null = null;
   let endingLeftovers: Promise<void> = Promise.resolve();
   let retryAtMs = 0;
+  let doorPort: number | null = null;
   let isStopped = false;
 
   function stateDirOfBoundPort(): string | null {
-    const address = dashboardServer?.address() ?? null;
-    return address === null || typeof address === 'string' ? null : path.join(keepersFolder, String(address.port));
+    const port = boundPortOf(dashboardServer);
+    return port === null ? null : path.join(keepersFolder, String(port));
   }
 
   async function open(stateDir: string): Promise<TerminalKeeperClient | null> {
     const client = await connectToEmptyKeeper(stateDir);
-    client?.onClose(() => { connecting = null; });
-    if (client !== null) return client;
+    if (client !== null) {
+      client.onClose(() => {
+        connecting = null;
+        doorPort = null;
+      });
+      client.serveAgents(await listeningPortOf(agentServer));
+      doorPort = client.doorPort;
+      return client;
+    }
     connecting = null;
     retryAtMs = clock.nowMs() + KEEPER_RETRY_MS;
     return null;
@@ -61,6 +87,7 @@ function createTerminalKeeperConnection({ keepersFolder, dashboardServer }: { ke
 
   return {
     connect,
+    doorPort: () => doorPort,
     async stop() {
       dashboardServer?.off('listening', endLeftoversOnListen);
       await endingLeftovers;

@@ -725,6 +725,11 @@ test('hook route formats in-turn channel notices per adapter, skips subagents an
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(pendingNoticeById.get('claude-child'), noticeLine, 'an abandoned hook request never consumes the unread notice');
 
+    await fetch(`${baseUrl}/hook/claude-child/PostToolUse`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-glimmervoid-unheard': '1' }, body: JSON.stringify({ tool_name: 'Bash' }),
+    });
+    assert.equal(pendingNoticeById.get('claude-child'), noticeLine, 'a report the terminal keeper passes on for a caller that left never consumes the unread notice');
+
     const subagentReply = await agentReplyOf(await fetch(`${baseUrl}/hook/claude-child/PostToolUse`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent_id: 'sub-1', tool_name: 'Bash' }),
     }));

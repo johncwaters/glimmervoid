@@ -13,6 +13,7 @@ const PRETOOLUSE_HOLD_TIMEOUT_MS = 30_000;
 
 const EVENT_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 const HOOK_PATH_PREFIX = "/hook/";
+const UNHEARD_HOOK_HEADER = "x-glimmervoid-unheard";
 
 interface RelayPostVerdict {
   post: boolean;
@@ -89,7 +90,9 @@ function decideRelayPost(
 }
 
 export {
+  HOOK_PATH_PREFIX,
   HOOK_URL_ENV,
+  UNHEARD_HOOK_HEADER,
   UNREAD_FLAG_ENV,
   MAX_PAYLOAD_BYTES,
   MAX_RESPONSE_BYTES,

@@ -9,6 +9,7 @@ import {
 } from '../../shared/contracts/terminal-keeper.ts';
 import type { TerminalKeeperAddress } from '../../shared/contracts/terminal-keeper.ts';
 import { errorMessage } from '../../shared/text.ts';
+import { createAgentDoor } from './agent-door.ts';
 import { createHeldTerminals } from './held-terminals.ts';
 
 const LOOPBACK_HOST = '127.0.0.1';
@@ -28,6 +29,13 @@ function parseJson(text: string): unknown {
   } catch {
     return null;
   }
+}
+
+function readRequest(message: Buffer): TerminalKeeperRequest | null {
+  const request = TerminalKeeperRequest.safeParse(parseJson(message.toString('utf8')));
+  if (request.success) return request.data;
+  console.warn('[terminal-keeper] ignored a request it does not know');
+  return null;
 }
 
 function isSameKey(offeredKey: string, expectedKey: string): boolean {
@@ -68,6 +76,8 @@ function listenForServers({ key, stopping }: KeeperOptions, onServer: (connectio
 
 function createTerminalKeeper({ key, stopping }: KeeperOptions) {
   let server: WebSocket | null = null;
+  let doorPort = 0;
+  const agentDoor = createAgentDoor();
   const sendToServer = (message: string | Buffer): void => {
     if (server?.readyState === WebSocket.OPEN) server.send(message);
   };
@@ -78,22 +88,24 @@ function createTerminalKeeper({ key, stopping }: KeeperOptions) {
       terminals.handleTerminalBytes(message);
       return;
     }
-    const request = TerminalKeeperRequest.safeParse(parseJson(message.toString('utf8')));
-    if (!request.success) {
-      console.warn('[terminal-keeper] ignored a request it does not know');
-      return;
-    }
-    if (request.data.type === 'end-all') {
+    const request = readRequest(message);
+    if (request === null) return;
+    if (request.type === 'end-all') {
       stopping.abort();
       return;
     }
-    terminals.handleRequest(request.data);
+    if (request.type === 'serve-agents') {
+      agentDoor.setServer(request.port);
+      return;
+    }
+    terminals.handleRequest(request);
   }
 
   function serve(connection: WebSocket): void {
     connection.on('error', (error) => console.warn(`[terminal-keeper] connection failed: ${error.message}`));
     server?.close(REPLACED_CLOSE_CODE, 'another server connected');
     server = connection;
+    agentDoor.setServer(null);
     terminals.detachAll();
     connection.on('message', (message: Buffer, isBinary: boolean) => {
       if (server !== connection) return;
@@ -106,20 +118,27 @@ function createTerminalKeeper({ key, stopping }: KeeperOptions) {
     connection.on('close', () => {
       if (server !== connection) return;
       server = null;
+      agentDoor.setServer(null);
       terminals.detachAll();
       if (terminals.isEmpty()) stopping.abort();
     });
-    sendToServer(JSON.stringify({ type: 'terminals', terminals: terminals.describeAll() }));
+    sendToServer(JSON.stringify({ type: 'terminals', doorPort, terminals: terminals.describeAll() }));
   }
 
   const listener = listenForServers({ key, stopping }, serve);
 
+  async function listen(): Promise<number> {
+    doorPort = await agentDoor.listen();
+    return listener.listen();
+  }
+
   async function close(): Promise<void> {
     await terminals.endAll();
+    agentDoor.close();
     listener.close();
   }
 
-  return { listen: listener.listen, close };
+  return { listen, close };
 }
 
 async function serveUntilStopped(stateDir: string): Promise<void> {
