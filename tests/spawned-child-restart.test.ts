@@ -198,7 +198,11 @@ test('agents keep running through a server restart, and what they do meanwhile r
   fs.writeFileSync(finishSignal, '');
   await waitFor(() => fs.existsSync(`${finishSignal}.seen`), 'an agent finishes its turn with no server', AGENT_DEADLINE_MS);
 
+  process.kill(keeperPid(), 'SIGSTOP');
   const after = await boot({ isOnNewPort: true });
+  sessionOf(after, 'lead').deliver('typed before the agents are back', { when: 'ready', submit: true });
+  const sentEarly = await post(after, sessionOf(after, 'lead'), 'send', { words: ['worker agent', 'sent before the agents are back'] }).finally(() => process.kill(keeperPid(), 'SIGCONT'));
+  assert.equal(sentEarly.ok, true, JSON.stringify(sentEarly));
   await waitFor(() => ids.every((id) => sessionOf(after, id).hasLivePty), 'every agent is back', 3000);
   const [returnedLead, returnedWorker, returnedFinisher] = ids.map((id) => sessionOf(after, id));
   assert.deepEqual(pidsOf(after), pidsBefore);
@@ -208,7 +212,7 @@ test('agents keep running through a server restart, and what they do meanwhile r
   await waitFor(() => returnedFinisher.isBetweenTurns(), 'the turn end reported while no server ran is applied', AGENT_DEADLINE_MS);
   assert.match(returnedFinisher._output.snapshot().data, /restartable claude[\s\S]*finished alone/);
   assert.equal(returnedWorker.pendingResumeNote(), null);
-  assert.deepEqual(await readAll(after, returnedWorker), ['also write docs']);
+  assert.deepEqual(await readAll(after, returnedWorker), ['also write docs', 'sent before the agents are back']);
   returnedWorker.write('typed after the restart');
   await waitFor(() => typed().some(({ conversationId, text }) => conversationId === returnedWorker.resumeSessionId && text.includes('typed after the restart')), 'typing reaches the same agent', AGENT_DEADLINE_MS);
   assert.equal(launches().length, launchCount, 'no agent was launched again');

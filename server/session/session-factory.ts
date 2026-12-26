@@ -1,4 +1,4 @@
-import type { ConnectToTerminalKeeper } from '../../session/drivers/terminal-host.ts';
+import type { TerminalKeeperAccess } from '../../session/drivers/terminal-host.ts';
 import type { ResolvedHookTool } from '../../session/core/hook-tools.ts';
 import { sessionUploadsDirectory } from '../uploads-wiring.ts';
 import { glimmervoidStatePath } from '../glimmervoid-state.ts';
@@ -50,7 +50,7 @@ interface SessionFactoryDependencies {
   ghShimDir?: ShimPathSource | null;
   hostSigningKeys?: Pick<HostSigningKeyStore, 'gitEnvFor' | 'agentSigningNote'> | null;
   homeDir?: string;
-  connectToTerminalKeeper?: ConnectToTerminalKeeper;
+  terminalKeeper?: TerminalKeeperAccess;
   getPackAgentLaunch?: () => PackAgentLaunch | null;
   getSecretsBroker?: () => Pick<SecretsBroker, 'holdForLaunch' | 'deniedLaunchNames'> | null;
   isolationForProject?: ((project: ProjectEntry, sessionTempFolder: string | null) => SessionIsolation | null) | null;
@@ -182,7 +182,7 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       prependPathDirs: [...ghShimDirsForSpawn(), ...(overrides.prependPathDirs ?? [])],
       spawnEnv: sessionTempFolder ? { CLAUDE_CODE_TMPDIR: sessionTempFolder, ...(overrides.spawnEnv ?? {}) } : overrides.spawnEnv,
     });
-    keepThroughRestarts(session, dependencies.connectToTerminalKeeper ?? null);
+    keepThroughRestarts(session, dependencies.terminalKeeper ?? null);
     session.setRecorder(createRecorder(project.name, { ...(config.capture || {}), baseDir: glimmervoidStatePath('recordings') }));
     return session;
   };

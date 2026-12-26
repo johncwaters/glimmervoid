@@ -1,15 +1,18 @@
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { runCommandSafely } from "../server/child-process-safe.ts";
+import { execFileSync, runCommandSafely } from "../server/child-process-safe.ts";
 import { clock } from "../shared/clock.ts";
+import { errorMessage } from "../shared/text.ts";
 import {
   RESOURCE_CAP_FILES,
   SESSION_SCOPE_COMMAND,
   SESSION_SCOPE_SLICE,
   cappedResourcesOf,
   cgroupPathOf,
+  isRestartJobListed,
   keeperScopeCommand,
   keeperScopeUnitOf,
   sessionScopeProbeArgs,
@@ -36,6 +39,7 @@ interface SessionScopeVerdict {
 
 let sessionScopeVerdict: Promise<SessionScopeVerdict> | null = null;
 let hasLoggedScopesOff = false;
+let terminalKeeperPid: number | null = null;
 
 async function probeGraphicalSession(): Promise<GraphicalSessionState> {
   const probe = await runCommandSafely("systemctl", ["--user", "is-active", "graphical-session.target"], {
@@ -109,6 +113,30 @@ async function keeperScopeLaunch(launchCommand: readonly string[]): Promise<read
   return keeperScopeCommand(randomBytes(4).toString("hex"), launchCommand);
 }
 
+function noteTerminalKeeper(keeperPid: number): void {
+  terminalKeeperPid = keeperPid;
+}
+
+function isServiceRestartingSync(): boolean {
+  if (process.platform !== "linux" || terminalKeeperPid === null) return false;
+  try {
+    const keeperCgroupPath = cgroupPathOf(readFileSync(`/proc/${terminalKeeperPid}/cgroup`, "utf8"));
+    if (keeperCgroupPath === null || keeperScopeUnitOf(keeperCgroupPath) === null) return false;
+    const cgroupPath = cgroupPathOf(readFileSync("/proc/self/cgroup", "utf8"));
+    const serverUnit = cgroupPath === null ? null : userServiceUnitOf(cgroupPath);
+    if (serverUnit === null) return false;
+    const listedJobs = execFileSync("systemctl", ["--user", "list-jobs", "--no-legend", "--plain", serverUnit], {
+      env: { ...withoutSessionBus(process.env), SYSTEMD_COLORS: "0" },
+      encoding: "utf8",
+      timeout: PROBE_TIMEOUT_MS,
+    });
+    return isRestartJobListed(listedJobs, serverUnit);
+  } catch (error) {
+    console.warn(`[session-scope] could not ask systemd whether this is a restart, so agents end: ${errorMessage(error)}`);
+    return false;
+  }
+}
+
 async function stopSessionScope(unitName: string): Promise<void> {
   await runCommandSafely("systemctl", ["--user", "stop", unitName], {
     cwd: os.homedir(),
@@ -118,5 +146,5 @@ async function stopSessionScope(unitName: string): Promise<void> {
   });
 }
 
-export { keeperScopeLaunch, probeGraphicalSession, resolveKeptSessionScopeHost, resolveSessionScopeHost, stopSessionScope };
+export { isServiceRestartingSync, keeperScopeLaunch, noteTerminalKeeper, probeGraphicalSession, resolveKeptSessionScopeHost, resolveSessionScopeHost, stopSessionScope };
 export type { SessionScopeHost };

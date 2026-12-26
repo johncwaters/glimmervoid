@@ -48,6 +48,13 @@ function userServiceUnitOf(cgroupPath: string): string | null {
   return leaf;
 }
 
+function isRestartJobListed(listedJobs: string, unitName: string): boolean {
+  return listedJobs.split("\n").some((line) => {
+    const [, jobUnit, jobType] = line.trim().split(/\s+/);
+    return jobUnit === unitName && jobType === "restart";
+  });
+}
+
 function keeperScopeUnitOf(cgroupPath: string): string | null {
   const leaf = cgroupPath.split("/").at(-1) ?? "";
   return leaf.startsWith(KEEPER_SCOPE_PREFIX) && leaf.endsWith(".scope") ? leaf : null;
@@ -86,6 +93,7 @@ export {
   SESSION_SCOPE_SLICE,
   cappedResourcesOf,
   cgroupPathOf,
+  isRestartJobListed,
   keeperScopeCommand,
   keeperScopeUnitOf,
   scopedLaunch,

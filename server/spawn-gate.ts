@@ -22,6 +22,7 @@ interface SerialQueueRunOptions {
 
 interface SerialQueue {
   run<T>(fn: () => T | Promise<T>, options?: SerialQueueRunOptions): Promise<T>;
+  holdUntil(released: Promise<void>): void;
   idle(): Promise<void>;
 }
 
@@ -48,10 +49,7 @@ function createSerialQueue(): SerialQueue {
       started = true;
       return fn();
     });
-    tail = result.then(
-      () => undefined,
-      () => undefined,
-    );
+    tail = result.then(() => undefined, () => undefined);
     const { admissionTimeoutMs, signal } = options;
     if (admissionTimeoutMs === undefined && signal === undefined) return result;
     return new Promise<T>((resolve, reject) => {
@@ -75,7 +73,7 @@ function createSerialQueue(): SerialQueue {
     });
   }
 
-  return { run, idle: () => tail };
+  return { run, holdUntil: (released) => { tail = tail.then(() => released); }, idle: () => tail };
 }
 
 function createKeyedSerialQueue(): KeyedSerialQueue {
@@ -273,7 +271,7 @@ function createSpawnGate({ memoryAdmission = null, kind = 'session' }: { memoryA
     return result;
   }
 
-  return { run, idle: queue.idle };
+  return { ...queue, run };
 }
 
 type HeavyCommandClass = 'typecheck' | 'test' | 'browser-test' | 'build' | 'install' | 'lint';

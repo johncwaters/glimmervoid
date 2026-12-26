@@ -1,7 +1,7 @@
 import { AGENT_LAUNCH_VERSION, SESSION_HANDOVER_VERSION, SessionHandover } from '../shared/contracts/session-handover.ts';
 import { CHILD_NEWS_TURN_EVENT } from '../shared/glimmervoid-lines.ts';
 import { STATES } from '../shared/states.ts';
-import type { ConnectToTerminalKeeper } from './drivers/terminal-host.ts';
+import type { TerminalKeeperAccess } from './drivers/terminal-host.ts';
 import { TAKEN_OVER_EVENT } from './core/state-machine.ts';
 import { notifyCycleOf } from './session-notify-cycle.ts';
 import type { Session } from './sessions.ts';
@@ -72,8 +72,8 @@ function handoverOf(session: Session): SessionHandover {
   };
 }
 
-function keepThroughRestarts(session: Session, connectToTerminalKeeper: ConnectToTerminalKeeper | null): void {
-  session._terminal().useTerminalKeeper(connectToTerminalKeeper);
+function keepThroughRestarts(session: Session, terminalKeeper: TerminalKeeperAccess | null): void {
+  session._terminal().useTerminalKeeper(terminalKeeper);
   let recordedHandover = NO_HANDOVER;
   let isRecordDue = false;
   const recordIfChanged = (): void => {
@@ -113,7 +113,7 @@ function readHandover(recorded: string): SessionHandover | null {
 }
 
 function canTakeOver(session: Session, handover: SessionHandover): boolean {
-  const isWaitingToStart = session.state === STATES.DORMANT && session._startPending === null && !session._destroyed;
+  const isWaitingToStart = session.state === STATES.DORMANT && !session._destroyed;
   return isWaitingToStart && !session._launch.isSandboxed && session.agentId === handover.agentId && session.path === handover.path
     && session.dangerouslySkipPermissions === handover.dangerouslySkipPermissions;
 }
@@ -169,6 +169,7 @@ function restoreState(session: Session, handover: SessionHandover): void {
 }
 
 function takeOver(session: Session, handover: SessionHandover, terminal: KeeperTerminal, agentDoorPort: number): void {
+  session._startGeneration += 1;
   restoreCredentials(session, handover);
   restoreState(session, handover);
   if (session.worktreeDir) session.worktreeLifecycle.startWatching();

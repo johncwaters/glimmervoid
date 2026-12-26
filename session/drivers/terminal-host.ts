@@ -44,7 +44,10 @@ interface TerminalHost {
   spawn(launch: TerminalLaunch): Promise<SessionPty>;
 }
 
-type ConnectToTerminalKeeper = () => Promise<TerminalKeeperClient | null>;
+interface TerminalKeeperAccess {
+  connect(): Promise<TerminalKeeperClient | null>;
+  pendingTakeover(): Promise<void> | null;
+}
 
 const TERMINAL_NAME = "xterm-256color";
 
@@ -81,12 +84,12 @@ function scopedBy(scopeHost: SessionScopeHost | null): TerminalHost["scoped"] {
   };
 }
 
-async function resolveTerminalHost(spawn: PtySpawn, connectToTerminalKeeper: ConnectToTerminalKeeper | null): Promise<TerminalHost> {
+async function resolveTerminalHost(spawn: PtySpawn, terminalKeeper: TerminalKeeperAccess | null): Promise<TerminalHost> {
   if (spawn !== spawnWithNodePty) return { agentDoorPort: null, scoped: scopedBy(null), spawn: async (launch) => spawnHere(spawn, launch) };
-  const keeper = await connectToTerminalKeeper?.() ?? null;
+  const keeper = await terminalKeeper?.connect() ?? null;
   if (keeper === null) return { agentDoorPort: null, scoped: scopedBy(await resolveSessionScopeHost()), spawn: async (launch) => spawnHere(spawn, launch) };
   return { agentDoorPort: keeper.doorPort, scoped: scopedBy(await resolveKeptSessionScopeHost(keeper.pid)), spawn: (launch) => spawnInKeeper(keeper, launch) };
 }
 
 export { resolveTerminalHost, spawnHere, spawnWithNodePty };
-export type { ConnectToTerminalKeeper, PtySpawn, SessionPty };
+export type { TerminalKeeperAccess, PtySpawn, SessionPty };

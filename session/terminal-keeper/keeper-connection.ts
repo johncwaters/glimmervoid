@@ -4,18 +4,24 @@ import path from 'node:path';
 import { clock } from '../../shared/clock.ts';
 import { HOME_OWNER_KEEPER_FOLDER_NAME } from '../../shared/contracts/terminal-keeper.ts';
 import { errorMessage } from '../../shared/text.ts';
-import { keeperScopeLaunch } from '../systemd-user.ts';
+import { keeperScopeLaunch, noteTerminalKeeper } from '../systemd-user.ts';
 import { connectTerminalKeeper, isTerminalKeeperRunning } from './keeper-client.ts';
 import type { TerminalKeeperClient } from './keeper-client.ts';
 import { takeOverKept } from './take-over-kept.ts';
 import type { Session } from '../sessions.ts';
 
+interface KeeperStop {
+  keepsAgents: boolean;
+  sessionsReaped?: Promise<unknown>;
+}
+
 interface TerminalKeeperConnection {
   connect(): Promise<TerminalKeeperClient | null>;
   doorPort(): number | null;
+  pendingTakeover(): Promise<void> | null;
   takeOverRunning(sessionById: ReadonlyMap<string, Session>): Promise<void>;
   holdAgents(): Promise<void>;
-  stop(options?: { keepsAgents: boolean }): Promise<void>;
+  stop(options?: KeeperStop): Promise<void>;
 }
 
 interface TerminalKeeperConnectionOptions {
@@ -37,12 +43,26 @@ async function listeningPortOf(server: Server): Promise<number> {
   return boundPortOf(server) ?? Promise.reject(new Error('the agent endpoint has no port'));
 }
 
+async function holdCallsOf(agentServer: Server, client: TerminalKeeperClient | null): Promise<void> {
+  agentServer.prependListener('request', (_call, answer) => { answer.setHeader('Connection', 'close'); });
+  const held = client?.holdAgents();
+  agentServer.closeIdleConnections();
+  await held;
+}
+
+function createTakeoverWait() {
+  const settled = new AbortController();
+  const untilSettled = once(settled.signal, 'abort').then(() => {});
+  return { settle: () => settled.abort(), pending: () => (settled.signal.aborted ? null : untilSettled) };
+}
+
 function createTerminalKeeperConnection({ keepersFolder, ownsHome, dashboardServer, agentServer }: TerminalKeeperConnectionOptions): TerminalKeeperConnection {
   let connecting: Promise<TerminalKeeperClient | null> | null = null;
   let sessionsToTakeOver: ReadonlyMap<string, Session> = new Map();
   let retryAtMs = 0;
   let doorPort: number | null = null;
   let isStopped = false;
+  const takeover = createTakeoverWait();
 
   function stateDirOnceListening(): string | null {
     const port = boundPortOf(dashboardServer);
@@ -53,6 +73,7 @@ function createTerminalKeeperConnection({ keepersFolder, ownsHome, dashboardServ
   async function open(stateDir: string): Promise<TerminalKeeperClient | null> {
     const client = await connectTerminalKeeper({ stateDir, wrapLaunch: keeperScopeLaunch });
     if (client !== null) {
+      noteTerminalKeeper(client.pid);
       client.onClose(() => {
         connecting = null;
         doorPort = null;
@@ -82,26 +103,28 @@ function createTerminalKeeperConnection({ keepersFolder, ownsHome, dashboardServ
       if (stateDir !== null && await isTerminalKeeperRunning(stateDir)) await connect();
     } catch (error) {
       console.warn(`[terminal-keeper] could not look for one left running: ${errorMessage(error)}`);
+    } finally {
+      takeover.settle();
     }
   }
 
   return {
     connect,
     doorPort: () => doorPort,
+    pendingTakeover: () => (dashboardServer === null ? null : takeover.pending()),
     takeOverRunning,
     async holdAgents() {
       if (doorPort === null) return;
-      const client = await connecting;
-      agentServer.prependListener('request', (_call, answer) => { answer.setHeader('Connection', 'close'); });
-      const held = client?.holdAgents();
-      agentServer.closeIdleConnections();
-      await held;
+      await holdCallsOf(agentServer, await connecting);
     },
-    async stop({ keepsAgents } = { keepsAgents: false }) {
+    async stop({ keepsAgents, sessionsReaped } = { keepsAgents: false }) {
       isStopped = true;
+      takeover.settle();
       const client = await connecting;
-      if (keepsAgents) await client?.leave();
-      if (!keepsAgents) await client?.endAll();
+      if (keepsAgents) return client?.leave();
+      client?.endWithServer();
+      await sessionsReaped;
+      await client?.endAll();
     },
   };
 }

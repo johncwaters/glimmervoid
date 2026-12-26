@@ -21,7 +21,7 @@ import type { SessionOutputOptions } from "../session-output.ts";
 import { signalWindowChangeBelow } from "../window-change-signal.ts";
 import type { AgentStart, AgentStartPort, DriverEvent, DriverLaunch, DriverListener, InputReadySessionDriver } from "./driver.ts";
 import { resolveTerminalHost, spawnHere, spawnWithNodePty } from "./terminal-host.ts";
-import type { ConnectToTerminalKeeper, PtySpawn, SessionPty } from "./terminal-host.ts";
+import type { TerminalKeeperAccess, PtySpawn, SessionPty } from "./terminal-host.ts";
 
 type PtyLifecycle = "idle" | "live" | "exited";
 
@@ -79,7 +79,8 @@ interface PtyDriver extends InputReadySessionDriver {
   resetForStart(): void;
   spawnFunction(): PtySpawn;
   useSpawnFunction(spawn: PtySpawn): void;
-  useTerminalKeeper(connect: ConnectToTerminalKeeper | null): void;
+  useTerminalKeeper(terminalKeeper: TerminalKeeperAccess | null): void;
+  pendingTakeover(): Promise<void> | null;
   agentDoorPort(): number | null;
 }
 
@@ -119,7 +120,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
   let inputReadyFallbackTimer: NodeJS.Timeout | null = null;
 
   let spawnFunction: PtySpawn = options.spawn || spawnWithNodePty;
-  let connectToTerminalKeeper: ConnectToTerminalKeeper | null = null;
+  let terminalKeeper: TerminalKeeperAccess | null = null;
   let agentDoorPort: number | null = null;
 
   function isLive(): boolean {
@@ -177,7 +178,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
       await adapter.trustFolder(port.cwd(), launcher.buildEnv({ prependPathDirs: port.prependPathDirs() }))
         .catch((error: unknown) => console.warn(`[session:${options.sessionName()}] ${errorMessage(error)}`));
     }
-    const terminalHost = await resolveTerminalHost(spawnFunction, launcher.isSandboxed ? null : connectToTerminalKeeper);
+    const terminalHost = await resolveTerminalHost(spawnFunction, launcher.isSandboxed ? null : terminalKeeper);
     if (isStartSuperseded()) return;
     agentDoorPort = terminalHost.agentDoorPort;
     const hookInjection = hooks.inject();
@@ -396,10 +397,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     adoptProcess(process) { ptyProcess = process; },
     setLive(isLiveNow) { lifecycle = isLiveNow ? "live" : "exited"; },
     liveHandle: () => (ptyProcess ? { pid: ptyProcess.pid, scopeUnit } : null),
-    forget() {
-      ptyProcess = null;
-      scopeUnit = null;
-    },
+    forget() { ptyProcess = null; scopeUnit = null; },
     markExited() { lifecycle = "exited"; },
     streamOutput,
     handleOutput,
@@ -431,7 +429,8 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     },
     spawnFunction: () => spawnFunction,
     useSpawnFunction(spawn) { spawnFunction = spawn; },
-    useTerminalKeeper(connect) { connectToTerminalKeeper = connect; },
+    useTerminalKeeper(access) { terminalKeeper = access; },
+    pendingTakeover: () => terminalKeeper?.pendingTakeover() ?? null,
     agentDoorPort: () => agentDoorPort,
     reopenDetection: options.reopenDetection,
   };

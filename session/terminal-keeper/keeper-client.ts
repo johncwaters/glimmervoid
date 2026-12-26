@@ -31,6 +31,7 @@ interface TerminalKeeperClient {
   takeOver(terminalId: string): KeeperTerminal;
   end(terminalId: string): Promise<void>;
   leave(): Promise<void>;
+  endWithServer(): void;
   endAll(): Promise<void>;
   onClose(listener: () => void): void;
 }
@@ -126,6 +127,16 @@ function createAgentHold(socket: WebSocket, request: (message: TerminalKeeperReq
   };
 }
 
+function createStopRequests(socket: WebSocket, request: (message: TerminalKeeperRequest) => void) {
+  return {
+    endWithServer: () => request({ type: 'end-with-server' }),
+    async endAll(): Promise<void> {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      await closedAfter(socket, () => request({ type: 'end-all' }));
+    },
+  };
+}
+
 function createClient(socket: WebSocket, pid: number, { doorPort, terminals: keptTerminals }: TerminalsReport): TerminalKeeperClient {
   const send: SendToKeeper = (message) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(message);
@@ -190,10 +201,7 @@ function createClient(socket: WebSocket, pid: number, { doorPort, terminals: kep
       isLeaving = true;
       await closedAfter(socket, () => socket.close());
     },
-    async endAll() {
-      if (socket.readyState !== WebSocket.OPEN) return;
-      await closedAfter(socket, () => request({ type: 'end-all' }));
-    },
+    ...createStopRequests(socket, request),
     onClose: (listener) => { socket.once('close', listener); },
   };
 }

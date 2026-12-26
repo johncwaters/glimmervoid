@@ -1707,8 +1707,8 @@ class Session extends EventEmitter {
       this._driver.forget();
     }
 
-    const pendingReaps = this._reaper.awaitPendingReaps();
-    if (pendingReaps) await pendingReaps;
+    const beforeStart = [this._terminal().pendingTakeover(), this._reaper.awaitPendingReaps()].filter((pending) => pending !== null);
+    if (beforeStart.length > 0) await Promise.all(beforeStart);
     if (this._destroyed || this._startGeneration !== startGeneration) {
       this._launch.clearApprovedLaunches();
       return;

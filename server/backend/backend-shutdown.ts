@@ -48,7 +48,7 @@ interface BackendShutdownDependencies {
   traceWiring?: Stoppable | null;
   uploadsWiring?: Stoppable | null;
   sessionDisplays?: Stoppable | null;
-  terminalKeeper?: { stop: (options: ShutdownOptions) => Promise<void> } | null;
+  terminalKeeper?: { stop: (options: ShutdownOptions & { sessionsReaped: Promise<unknown> }) => Promise<void> } | null;
   sessionsKeptThroughRestart?: () => Session[];
   previewUpgrades?: Stoppable | null;
   machines?: Stoppable | null;
@@ -122,8 +122,7 @@ function stopRecovering({ cancelAutoResume, sessionsKeptThroughRestart }: Backen
 function addTerminalKeeperStopper(stoppers: ReturnType<typeof createStopperCollector>, { terminalKeeper }: BackendShutdownDependencies, pendingReaps: readonly Promise<unknown>[], options?: ShutdownOptions): void {
   if (!terminalKeeper) return;
   const keepsAgents = options?.keepsAgents ?? false;
-  if (keepsAgents) stoppers.add('terminal-keeper', () => terminalKeeper.stop({ keepsAgents }));
-  if (!keepsAgents) addStopperAfterReaps(stoppers, 'terminal-keeper', pendingReaps, () => terminalKeeper.stop({ keepsAgents }));
+  stoppers.add('terminal-keeper', () => terminalKeeper.stop({ keepsAgents, sessionsReaped: Promise.allSettled([...pendingReaps]) }));
 }
 
 function createBackendShutdown(dependencies: BackendShutdownDependencies): (options?: ShutdownOptions) => ShutdownOutcome {

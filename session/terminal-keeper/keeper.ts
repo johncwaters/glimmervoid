@@ -16,11 +16,17 @@ const LOOPBACK_HOST = '127.0.0.1';
 const KEY_BYTES = 32;
 const MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
 const REPLACED_CLOSE_CODE = 4002;
+const SERVER_ABSENCE_LIMIT_MS = 600_000;
 const REFUSAL = 'HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n';
 
 interface KeeperOptions {
   key: string;
   stopping: AbortController;
+}
+
+interface KeeperLaunch {
+  stateDir: string | null;
+  absenceLimitMs?: number;
 }
 
 function parseJson(text: string): unknown {
@@ -74,54 +80,79 @@ function listenForServers({ key, stopping }: KeeperOptions, onServer: (connectio
   return { listen, close };
 }
 
-function createTerminalKeeper({ key, stopping }: KeeperOptions) {
+function watchServerAbsence(limitMs: number, stopping: AbortController) {
+  let currentLimit: AbortSignal | null = null;
+
+  return {
+    begin(): void {
+      const limit = AbortSignal.timeout(limitMs);
+      currentLimit = limit;
+      limit.addEventListener('abort', () => {
+        if (currentLimit !== limit) return;
+        console.warn(`[terminal-keeper] no server for ${limitMs / 1000} seconds, ending its programs`);
+        stopping.abort();
+      });
+    },
+    end(): void {
+      currentLimit = null;
+    },
+  };
+}
+
+function runLoggingFailure(handleMessage: () => void): void {
+  try {
+    handleMessage();
+  } catch (error) {
+    console.warn(`[terminal-keeper] a request failed: ${errorMessage(error)}`);
+  }
+}
+
+function createTerminalKeeper({ key, stopping, absenceLimitMs }: KeeperOptions & { absenceLimitMs: number }) {
   let server: WebSocket | null = null;
+  let isServerStoppingForGood = false;
   let doorPort = 0;
   const agentDoor = createAgentDoor();
   const sendToServer = (message: string | Buffer): void => {
     if (server?.readyState === WebSocket.OPEN) server.send(message);
   };
   const terminals = createHeldTerminals({ report: (message) => sendToServer(JSON.stringify(message)), sendBytes: sendToServer });
-
-  async function holdAgents(): Promise<void> {
-    await agentDoor.hold();
-    sendToServer(JSON.stringify({ type: 'agents-held' }));
-  }
+  const absence = watchServerAbsence(absenceLimitMs, stopping);
 
   function receive(message: Buffer, isBinary: boolean): void {
     if (isBinary) { terminals.handleTerminalBytes(message); return; }
     const request = readRequest(message);
     if (request === null) return;
     if (request.type === 'end-all') { stopping.abort(); return; }
+    if (request.type === 'end-with-server') { isServerStoppingForGood = true; return; }
     if (request.type === 'serve-agents') { agentDoor.setServer(request.port); return; }
     if (request.type === 'hold-agents') {
-      holdAgents().catch((error: unknown) => console.warn(`[terminal-keeper] calls could not be held: ${errorMessage(error)}`));
+      agentDoor.hold().then(() => sendToServer(JSON.stringify({ type: 'agents-held' })))
+        .catch((error: unknown) => console.warn(`[terminal-keeper] calls could not be held: ${errorMessage(error)}`));
       return;
     }
     terminals.handleRequest(request);
+  }
+
+  function noteServerGone(): void {
+    server = null;
+    agentDoor.setServer(null);
+    terminals.detachAll();
+    if (isServerStoppingForGood || terminals.isEmpty()) stopping.abort();
+    absence.begin();
   }
 
   function serve(connection: WebSocket): void {
     connection.on('error', (error) => console.warn(`[terminal-keeper] connection failed: ${error.message}`));
     server?.close(REPLACED_CLOSE_CODE, 'another server connected');
     server = connection;
+    isServerStoppingForGood = false;
+    absence.end();
     agentDoor.setServer(null);
     terminals.detachAll();
     connection.on('message', (message: Buffer, isBinary: boolean) => {
-      if (server !== connection) return;
-      try {
-        receive(message, isBinary);
-      } catch (error) {
-        console.warn(`[terminal-keeper] a request failed: ${errorMessage(error)}`);
-      }
+      if (server === connection) runLoggingFailure(() => receive(message, isBinary));
     });
-    connection.on('close', () => {
-      if (server !== connection) return;
-      server = null;
-      agentDoor.setServer(null);
-      terminals.detachAll();
-      if (terminals.isEmpty()) stopping.abort();
-    });
+    connection.on('close', () => { if (server === connection) noteServerGone(); });
     sendToServer(JSON.stringify({ type: 'terminals', doorPort, terminals: terminals.describeAll() }));
   }
 
@@ -129,6 +160,7 @@ function createTerminalKeeper({ key, stopping }: KeeperOptions) {
 
   async function listen(): Promise<number> {
     doorPort = await agentDoor.listen();
+    absence.begin();
     return listener.listen();
   }
 
@@ -141,14 +173,14 @@ function createTerminalKeeper({ key, stopping }: KeeperOptions) {
   return { listen, close };
 }
 
-async function serveUntilStopped(stateDir: string): Promise<void> {
+async function serveUntilStopped(stateDir: string, absenceLimitMs: number): Promise<void> {
   const stopping = new AbortController();
   const stop = (): void => stopping.abort();
   const stopped = once(stopping.signal, 'abort');
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
   const key = crypto.randomBytes(KEY_BYTES).toString('base64url');
-  const keeper = createTerminalKeeper({ key, stopping });
+  const keeper = createTerminalKeeper({ key, stopping, absenceLimitMs });
   const port = await keeper.listen();
   const addressPath = path.join(stateDir, TERMINAL_KEEPER_ADDRESS_FILE_NAME);
   const address = JSON.stringify({ protocolVersion: TERMINAL_KEEPER_PROTOCOL_VERSION, pid: process.pid, port, key } satisfies TerminalKeeperAddress);
@@ -159,7 +191,7 @@ async function serveUntilStopped(stateDir: string): Promise<void> {
   await keeper.close();
 }
 
-async function runTerminalKeeperCli({ stateDir }: { stateDir: string | null }): Promise<number> {
+async function runTerminalKeeperCli({ stateDir, absenceLimitMs = SERVER_ABSENCE_LIMIT_MS }: KeeperLaunch): Promise<number> {
   if (stateDir === null) {
     console.error('terminal-keeper: --state must name the folder of the keeper');
     return 1;
@@ -170,7 +202,7 @@ async function runTerminalKeeperCli({ stateDir }: { stateDir: string | null }): 
     console.error('terminal-keeper: kernel file locks are unavailable');
     return 1;
   }
-  await serveUntilStopped(stateDir);
+  await serveUntilStopped(stateDir, absenceLimitMs);
   return 0;
 }
 

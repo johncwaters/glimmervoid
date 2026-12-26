@@ -26,9 +26,11 @@ import { digestOf } from './helpers/wire-shape-digest.ts';
 const KEEPER_STOP_DEADLINE_MS = 10_000;
 const EXIT_DEADLINE_MS = 10_000;
 const SERVER_STAND_IN_PATH = path.join(import.meta.dirname, 'helpers', 'keeper-programs.ts');
+const IMPATIENT_KEEPER_PATH = path.join(import.meta.dirname, 'helpers', 'impatient-keeper.ts');
+const SHORT_ABSENCE_LIMIT_MS = 2000;
 const LONGER_THAN_KEPT: PrintingProgram = { name: 'longer than kept', lineCount: 300_000, exitsBy: 'input' };
 const ENDS_AT_ONCE: PrintingProgram = { name: 'ends at once', lineCount: 1, exitsBy: 'itself' };
-const SHIPPED_PROTOCOL = { version: 1, digest: '38e51041685409b7' };
+const SHIPPED_PROTOCOL = { version: 1, digest: 'ad9219f9fc3f8f5e' };
 const ENDS_WHILE_PAUSED: PrintingProgram = { name: 'ends while paused', lineCount: 95_743, exitsBy: 'itself' };
 
 async function connectOrFail(stateDir: string) {
@@ -188,6 +190,35 @@ test('a server that starts after a killed one ends the programs that one left, e
   await programEnd;
   await connection.stop();
   assert.ok(await hasKeeperStopped(stateDir), 'a stop leaves no keeper behind');
+});
+
+test('programs outlive their server only for a while, and not at all when it said it stops for good', async (context) => {
+  const stateDir = await createStateDir(context);
+  const programs = await listenForPrograms(context);
+  const impatientKeeper = spawn(process.execPath, [IMPATIENT_KEEPER_PATH, stateDir, String(SHORT_ABSENCE_LIMIT_MS)], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await once(impatientKeeper.stdout, 'data');
+  impatientKeeper.stdout.destroy();
+  const firstServer = await connectOrFail(stateDir);
+  await startProgram(firstServer, programs.port, LONGER_THAN_KEPT);
+  const [, orphan] = await programs.nextProgram();
+  const orphanEnd = once(orphan, 'close', { signal: AbortSignal.timeout(EXIT_DEADLINE_MS) });
+  await firstServer.leave();
+  const nextServer = await connectOrFail(stateDir);
+  await once(AbortSignal.timeout(SHORT_ABSENCE_LIMIT_MS + 500), 'abort');
+  assert.deepEqual(nextServer.kept().map(({ exit }) => exit), [null]);
+  assert.equal(orphan.destroyed, false, 'a server that is back in time keeps the program');
+  await nextServer.leave();
+  await orphanEnd;
+  assert.ok(await hasKeeperStopped(stateDir), 'a keeper no server returns to stops');
+
+  const stoppingServer = await connectOrFail(stateDir);
+  await startProgram(stoppingServer, programs.port, LONGER_THAN_KEPT);
+  const [, left] = await programs.nextProgram();
+  const leftEnd = once(left, 'close', { signal: AbortSignal.timeout(EXIT_DEADLINE_MS) });
+  stoppingServer.endWithServer();
+  await stoppingServer.leave();
+  await leftEnd;
+  assert.ok(await hasKeeperStopped(stateDir), 'a server cut off while it stops leaves nothing running');
 });
 
 test('a program that ends before the server reads its output is heard to end after that output', async (context) => {

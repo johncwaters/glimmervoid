@@ -33,6 +33,7 @@ interface RegistryGitWorkspace {
 
 interface RegistrySpawnGate {
   run: (callback: () => unknown, options?: { isStillWanted?: () => boolean; claimant?: Session }) => Promise<unknown>;
+  holdUntil?: (released: Promise<void>) => void;
 }
 
 interface SessionRegistryDependencies {
@@ -205,13 +206,39 @@ async function recoverSessions(dependencies: SessionRegistryDependencies, restor
   if (config.autoResume !== false) restored.deliverUnread();
 }
 
+function createBootRecovery(dependencies: SessionRegistryDependencies, readRestored: () => RestoredSpawnedChildren<Session>) {
+  const { httpServer, logger, spawnGate } = dependencies;
+  const cancelled = new AbortController();
+  const settled = new AbortController();
+
+  function recover(): void {
+    recoverSessions(dependencies, readRestored(), cancelled.signal)
+      .catch((error: unknown) => logger.warn(`[boot] sessions could not be recovered: ${errorMessage(error)}`))
+      .finally(() => settled.abort());
+  }
+
+  return {
+    holdStarts(): void {
+      spawnGate.holdUntil?.(new Promise((resolve) => { settled.signal.addEventListener('abort', () => resolve(), { once: true }); }));
+    },
+    recoverOnceListening(): void {
+      if (httpServer.listening) recover();
+      if (!httpServer.listening) httpServer.once('listening', recover);
+    },
+    cancel(): void {
+      cancelled.abort();
+      settled.abort();
+      httpServer.off('listening', recover);
+    },
+  };
+}
+
 function createSessionRegistry(dependencies: SessionRegistryDependencies): SessionRegistry {
   const { sessions, config } = dependencies;
   const agentFingerprintOf = dependencies.agentFingerprintOf ?? (() => null);
   const capturedAgentFingerprints = new Map<string, string | null>();
-  let pendingAutoResumeOnListening: (() => void) | null = null;
-  const recovery = new AbortController();
   let restored: RestoredSpawnedChildren<Session> = { projects: [], sessionsById: new Map(), finishEndings: () => {}, deliverUnread: () => {} };
+  const bootRecovery = createBootRecovery(dependencies, () => restored);
 
   function captureAgentFingerprint(project: RegistryProject): void {
     capturedAgentFingerprints.set(project.id, agentFingerprintOf(dependencies.resolveAgentId(project.agent)));
@@ -230,29 +257,8 @@ function createSessionRegistry(dependencies: SessionRegistryDependencies): Sessi
     return project ? project.name : null;
   }
 
-
-  function startAutoResume(): void {
-    pendingAutoResumeOnListening = null;
-    recoverSessions(dependencies, restored, recovery.signal).catch((error: unknown) => dependencies.logger.warn(`[boot] sessions could not be recovered: ${errorMessage(error)}`));
-  }
-
-  function scheduleAutoResume(): void {
-    if (dependencies.httpServer.listening) {
-      startAutoResume();
-      return;
-    }
-    pendingAutoResumeOnListening = startAutoResume;
-    dependencies.httpServer.once('listening', pendingAutoResumeOnListening);
-  }
-
-  function cancelAutoResume(): void {
-    recovery.abort();
-    if (!pendingAutoResumeOnListening) return;
-    dependencies.httpServer.off('listening', pendingAutoResumeOnListening);
-    pendingAutoResumeOnListening = null;
-  }
-
   function initialize(): void {
+    bootRecovery.holdStarts();
     for (const project of config.projects) {
       const session = dependencies.makeSession(project, config);
       sessions.set(project.id, session);
@@ -271,7 +277,7 @@ function createSessionRegistry(dependencies: SessionRegistryDependencies): Sessi
       dependencies.logger.warn(`[worktree] worktree reconcile failed: ${errorMessage(error)}`);
     }
     restored.finishEndings();
-    scheduleAutoResume();
+    bootRecovery.recoverOnceListening();
   }
 
   function teardownSession(id: string, logLabel: string): boolean {
@@ -383,7 +389,7 @@ function createSessionRegistry(dependencies: SessionRegistryDependencies): Sessi
 
   return {
     applyConfigReload,
-    cancelAutoResume,
+    cancelAutoResume: bootRecovery.cancel,
     getProjectNameById,
     getProjectPathById,
     getSession,

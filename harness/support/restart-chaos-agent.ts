@@ -56,7 +56,7 @@ function runAgent(): void {
   const { conversationId, remember, ordersLeft } = openConversation(isResumed ? words[words.indexOf('--resume') + 1] : null);
   const launchPrompt = words.includes('--') ? words.at(-1) ?? '' : '';
   const hookBase = hookBaseOf(words[words.indexOf('--settings') + 1]);
-  const note = (step: AgentStep['step'], text: string) => fs.appendFileSync(logPath, `${JSON.stringify({ sessionId, conversationId, step, text } satisfies AgentStep)}\n`);
+  const note = (step: AgentStep['step'], text: string) => fs.appendFileSync(logPath, `${JSON.stringify({ sessionId, conversationId, step, text, pid: process.pid } satisfies AgentStep)}\n`);
   const hook = (event: string, payload: object = {}) => postTo(hookBase, event.toLowerCase(), { session_id: conversationId, hook_event_name: event, ...payload });
 
   const readMessages = async (): Promise<void> => {

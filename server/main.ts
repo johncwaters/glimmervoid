@@ -14,6 +14,8 @@ import { placeDesktopIconOnFirstStart } from './desktop-shortcut.ts';
 import { sweepOrphanedHostScratch } from './host-scratch.ts';
 import { createHostUrlOpener } from './host-url-opener.ts';
 import { registerBootPackAgents } from './packs/register-boot-pack-agents.ts';
+import { isServiceRestartingSync } from '../session/systemd-user.ts';
+import { errorMessage } from '../shared/text.ts';
 
 const bind = decideBindHost({
   envHost: process.env.GLIMMERVOID_HOST,
@@ -136,9 +138,17 @@ function exitWithClearedTerminalTitle(code?: number): never {
   process.exit(code);
 }
 
+async function shutDownOn(signal: string): Promise<void> {
+  const keepsAgents = signal === 'SIGTERM' && isServiceRestartingSync();
+  console.log(`\n${signal} received - ${keepsAgents ? 'restarting, agents keep running' : 'shutting down'}...`);
+  await requestShutdown({ keepsAgents });
+}
+
 function handleShutdownSignal(signal: string): void {
-  console.log(`\n${signal} received - shutting down...`);
-  void requestShutdown();
+  shutDownOn(signal).catch((error: unknown) => {
+    console.error(`Shutdown failed: ${errorMessage(error)}`);
+    exitWithClearedTerminalTitle(1);
+  });
 }
 
 process.on('SIGINT', () => handleShutdownSignal('SIGINT'));

@@ -97,7 +97,7 @@ Add another agent with a pack: its `agentClis` section names each agent's `id`, 
 - **Phone layout.** Board, terminal and review screens, attention first, with a terminal that resizes around the keyboard.
 - **Sane YOLO.** It runs in every session and lane whose agent supports it, refusing commands like `git reset --hard` and `git push --force` and reads of credentials such as SSH keys and `.env` files. It catches accidents; it is not a sandbox.
 - **Usage.** Tokens and estimated cost from local Claude Code, Codex and Antigravity CLI transcripts, with optional budgets.
-- **Auto-resume.** Sessions live when Glimmervoid stopped come back with their conversation resumed.
+- **Restarts.** Agents keep working while Glimmervoid restarts or crashes, and through most updates. After a stop, or an update that cannot keep them, their sessions come back with the conversation resumed.
 - **Remote access** (opt-in). Reach the dashboard from another device through single-use pairing links.
 - **Radar** (opt-in). Watches PostHog error tracking, pings Telegram on a spike, regression or new issue, and sends an agent to investigate. Optional auto-fix leaves a local branch; a pull request opens only after you approve it.
 - **Team PR review** (opt-in). Drafts a review of each open pull request from a GitHub team in a guarded agent, optionally with your own review skill. Nothing posts until you choose Approve or Comment.
@@ -178,7 +178,7 @@ A linked machine is a Linux machine you own or rent that runs your agent session
 2. In **Settings**, find **Remote host setup** and choose **Set up remote host**. A session starts that installs Glimmervoid on the machine over ssh, runs it as a headless service behind its Tailscale address and links it. It asks you for the ssh target and hands you the logins to do yourself.
 3. The machine appears under **Machines** in the session list, and Add Session can start sessions on it.
 
-`glimmervoid machine list` shows each linked machine with its state and version. When a machine is behind, its line says so and has an **Update** button, which starts a session that brings it to your build. The restart interrupts the sessions running there, so the session asks you first. `glimmervoid machine remove <name>` unlinks a machine.
+`glimmervoid machine list` shows each linked machine with its state and version. When a machine is behind, its line says so and has an **Update** button, which starts a session that brings it to your build. The restart can interrupt the sessions running there, so the session asks you first. `glimmervoid machine remove <name>` unlinks a machine.
 
 To link one by hand, set up [remote access](#remote-access) on it, run `glimmervoid pair` there, then run `glimmervoid machine add <name> https://<publicHost> <pairing link>` here. Set `GLIMMERVOID_HEADLESS=1` in its service to serve no dashboard, and turn its `checkForUpdates` setting off so it never restarts onto a version you did not choose. Leave `GLIMMERVOID_HEADLESS` unset on a machine you also sit at.
 
@@ -207,6 +207,8 @@ loginctl enable-linger "$USER"
 ```
 
 The unit's `PATH` must reach `node`, `glimmervoid` and your agent CLIs. With nvm, set `Environment=PATH=...` or use absolute paths in `ExecStart`. For a source checkout, use `ExecStart=/usr/bin/env node dist/server/index.js` with `WorkingDirectory=` set to the checkout.
+
+`systemctl --user restart glimmervoid` leaves the agents running, and `systemctl --user stop glimmervoid` ends them. Agents also end when no server comes back within 10 minutes. A sandboxed session is always cut off and resumed.
 
 `secrets.env` is optional. Put `GLIMMERVOID_POSTHOG_API_KEY` and `GLIMMERVOID_TELEGRAM_BOT_TOKEN` there to keep them out of `config.json`.
 

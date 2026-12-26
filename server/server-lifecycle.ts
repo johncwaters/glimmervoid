@@ -40,7 +40,7 @@ interface LifecycleOptions {
 }
 
 interface Lifecycle {
-  requestShutdown(): Promise<void>;
+  requestShutdown(options?: { keepsAgents: boolean }): Promise<void>;
   requestRestart(): Promise<void>;
 }
 
@@ -117,10 +117,10 @@ function createLifecycle({
     log(`[lifecycle] before handoff exceeded ${BEFORE_HAND_OFF_CAP_MS}ms - handing off anyway`);
   }
 
-  async function requestShutdown(): Promise<void> {
+  async function requestShutdown({ keepsAgents } = { keepsAgents: false }): Promise<void> {
     if (requested) return;
     requested = true;
-    await awaitTeardown(await shutdown({ keepsAgents: false }), { capMs, warn: log });
+    await awaitTeardown(await shutdown({ keepsAgents }), { capMs, warn: log });
     closeExtraServers(extraServers);
     await prepareHandOffOnce();
     let exited = false;

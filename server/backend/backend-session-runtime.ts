@@ -105,7 +105,7 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
   };
   const terminalKeeper = createTerminalKeeperConnection({ keepersFolder: glimmervoidStatePath('terminal-keeper'), ownsHome, dashboardServer: dependencies.dashboardServer ?? null, agentServer: agentIngressServer });
   const makeSession = createSessionFactory({
-    connectToTerminalKeeper: terminalKeeper.connect,
+    terminalKeeper,
     isolationForProject,
     getPackAgentLaunch: packSessionFiles.launch,
     getSecretsBroker: dependencies.getSecretsBroker,

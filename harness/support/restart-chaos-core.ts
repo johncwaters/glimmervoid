@@ -20,6 +20,7 @@ const AgentStep = z.strictObject({
   conversationId: z.string(),
   step: z.enum(['launched', 'prompted', 'read', 'reporting', 'reported', 'stopped', 'failed']),
   text: z.string(),
+  pid: z.number().int().positive(),
 });
 type AgentStep = z.infer<typeof AgentStep>;
 
@@ -39,6 +40,8 @@ interface RoundOutcome {
   order: string;
   isAnswered: boolean;
   signal: ChaosRound['signal'];
+  killedMachine: MachineRole;
+  relaunchedIds: readonly string[];
   listedNames: readonly string[];
   steps: readonly AgentStep[];
   leadId: string;
@@ -94,9 +97,18 @@ function brokenClosePromises({ childName, isAnswered, listedNames }: RoundOutcom
 
 const BROKEN_PROMISES_BY_VERB = Object.freeze({ spawn: brokenSpawnPromises, send: brokenSendPromises, close: brokenClosePromises });
 
+function brokenCrashPromises(verb: ChaosRound['verb'], { childId, signal, killedMachine, relaunchedIds, leadId }: RoundOutcome): string[] {
+  if (signal !== 'SIGKILL') return [];
+  const wasChildSettled = verb !== 'spawn';
+  return [
+    ...(killedMachine === 'home' && relaunchedIds.includes(leadId) ? ['a crash launched the lead again'] : []),
+    ...(wasChildSettled && childId !== null && relaunchedIds.includes(childId) ? ['a crash launched the session again'] : []),
+  ];
+}
+
 function brokenPromises(verb: ChaosRound['verb'], outcome: RoundOutcome): string[] {
   const returnedNames = outcome.listedNames.filter((name) => name !== outcome.childName);
-  return [...BROKEN_PROMISES_BY_VERB[verb](outcome), ...returnedNames.map((name) => `${name} is listed again, though an earlier round closed it`)];
+  return [...BROKEN_PROMISES_BY_VERB[verb](outcome), ...brokenCrashPromises(verb, outcome), ...returnedNames.map((name) => `${name} is listed again, though an earlier round closed it`)];
 }
 
 export { AgentStep, brokenPromises, describeRound, ORDER_PREFIX, planRound, reportOf };

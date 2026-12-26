@@ -92,7 +92,12 @@ function killWithItsGroup(keptProcess: KeptProcess): void {
     keptProcess.kill();
     return;
   }
-  process.kill(-keptProcess.pid, 'SIGKILL');
+  try {
+    process.kill(-keptProcess.pid, 'SIGKILL');
+  } catch (error) {
+    const isAlreadyGone = error instanceof Error && 'code' in error && error.code === 'ESRCH';
+    if (!isAlreadyGone) throw error;
+  }
 }
 
 function createKeptTerminal({ terminalId, terminalNumber, process: keptProcess, onOutput, onExit }: KeptTerminalOptions) {

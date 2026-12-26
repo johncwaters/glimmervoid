@@ -61,6 +61,7 @@ export const TerminalKeeperRequest = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('forget'), terminalId: TerminalId }),
   z.strictObject({ type: z.literal('end'), terminalId: TerminalId }),
   z.strictObject({ type: z.literal('end-all') }),
+  z.strictObject({ type: z.literal('end-with-server') }),
   z.strictObject({ type: z.literal('serve-agents'), port: Port }),
   z.strictObject({ type: z.literal('hold-agents') }),
 ]);
