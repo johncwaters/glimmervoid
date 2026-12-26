@@ -210,6 +210,11 @@ function sendQueuedInput(ui: SessionUi) {
   scheduleInputAckTimer(ui);
 }
 
+function scrollOverflowingContainerToBottom(termWrap: HTMLElement | undefined) {
+  if (!termWrap) return;
+  if (termWrap.scrollHeight > termWrap.clientHeight) termWrap.scrollTop = termWrap.scrollHeight;
+}
+
 function sendTerminalInput(ui: SessionUi | null | undefined, inputBytes: string | null | undefined) {
   if (!ui || inputBytes == null || inputBytes === '') return false;
   const queue = ui._inputQueue;
@@ -220,6 +225,7 @@ function sendTerminalInput(ui: SessionUi | null | undefined, inputBytes: string 
     showTerminalNotice(ui, 'keys', 'error', DROPPED_KEYS_TEXT);
     return false;
   }
+  scrollOverflowingContainerToBottom(ui.termWrap);
   const isSocketLive = !isInputHeldForWakeCheck && ui.dataWs?.readyState === WebSocket.OPEN;
   if (isSocketLive) {
     sendQueuedInput(ui);
@@ -233,6 +239,11 @@ function sendTerminalInput(ui: SessionUi | null | undefined, inputBytes: string 
   }
   scheduleTerminalDraftPersist(ui, true);
   return true;
+}
+
+function scrollTerminalToBottom(termWrap: HTMLElement, term: Terminal) {
+  term.scrollToBottom();
+  scrollOverflowingContainerToBottom(termWrap);
 }
 
 function wireSoftKeyboardInput(termWrap: HTMLElement, term: Terminal, ui: SessionUi) {
@@ -282,7 +293,7 @@ function wireSoftKeyboardInput(termWrap: HTMLElement, term: Terminal, ui: Sessio
     alreadySentText = textarea.value;
     if (bytes === '') return false;
     sendTerminalInput(ui, bytes);
-    term.scrollToBottom();
+    scrollTerminalToBottom(termWrap, term);
     return true;
   };
 
@@ -343,7 +354,7 @@ function wireSoftKeyboardInput(termWrap: HTMLElement, term: Terminal, ui: Sessio
     const deletion = bytesForBackwardDeletion(event.inputType);
     if (deletion === '') return;
     sendTerminalInput(ui, deletion);
-    term.scrollToBottom();
+    scrollTerminalToBottom(termWrap, term);
   });
 }
 

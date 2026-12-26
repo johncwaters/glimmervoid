@@ -1,13 +1,14 @@
-import { For, createUniqueId, onCleanup } from 'solid-js';
+import { For, createSignal, createUniqueId, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { OperatorActionOf } from '#shared/contracts/control-messages.ts';
 import { isEmbedded } from '../embed/embed-frame.ts';
 import type { ArrowKeyId, MobileKey, StickyModifierState } from '../mobile-keys.ts';
 import { ALT_SLOT, ARROW_KEY_IDS, ARROWS_SLOT, arrowSlide, CONTROL_SLOT, isClipboardKey, isUploadKey, mobileKeyBytes, MOBILE_KEYS, MORE_SHEET_SLOTS, MORE_SLOT, STRIP_SLOTS } from '../mobile-keys.ts';
-import { createLineIcon, KEYBOARD_ICON_PATH } from '../svg-dom.ts';
+import { createLineIcon, KEYBOARD_ICON_PATH, PANE_TOGGLE_ICON_PATHS } from '../svg-dom.ts';
 import { mountIsland } from '../ui/island.ts';
 import { Pressable } from '../ui/Pressable.tsx';
 import type { createSyncedSignal } from '../ui/store-signal.ts';
+import { isKeyboardChromeExpanded, onKeyboardChromeChange, toggleKeyboardChrome } from '../visible-viewport.ts';
 
 const REPEAT_START_DELAY_MS = 400;
 const HOLD_REPEAT_INTERVAL_MS = 60;
@@ -242,6 +243,26 @@ function MoreKey(props: { strip: KeyStripProps; moreSheetId: string }): JSX.Elem
   );
 }
 
+function ChromeKey(props: { countPress: KeyStripActions['countPress'] }): JSX.Element {
+  const [isChromeExpanded, setIsChromeExpanded] = createSignal(isKeyboardChromeExpanded());
+  onCleanup(onKeyboardChromeChange(setIsChromeExpanded));
+  return (
+    <Pressable
+      class="phone-key phone-key-chrome"
+      data-key="chrome"
+      aria-label="Toggle chrome"
+      aria-pressed={isChromeExpanded() ? 'true' : 'false'}
+      onPointerDown={keepTerminalFocus}
+      onClick={() => {
+        props.countPress('chrome');
+        toggleKeyboardChrome();
+      }}
+    >
+      {createLineIcon(isChromeExpanded() ? PANE_TOGGLE_ICON_PATHS.left.collapse : PANE_TOGGLE_ICON_PATHS.left.expand, '1.5')}
+    </Pressable>
+  );
+}
+
 function KeyStrip(props: KeyStripProps): JSX.Element {
   const moreSheetId = `phone-key-more-sheet-${createUniqueId()}`;
   let filePicker: HTMLInputElement | undefined;
@@ -274,6 +295,7 @@ function KeyStrip(props: KeyStripProps): JSX.Element {
       </div>
       <div class="phone-key-strip" role="toolbar" aria-label="Terminal keys">
         <For each={STRIP_SLOTS}>{(slotId) => (slotId === MORE_SLOT ? <MoreKey strip={props} moreSheetId={moreSheetId} /> : <SlotKeys slotId={slotId} strip={props} onPressKey={pressRowKey} />)}</For>
+        <ChromeKey countPress={props.actions.countPress} />
         <Pressable
           class="phone-key phone-key-keyboard"
           data-key="keyboard"

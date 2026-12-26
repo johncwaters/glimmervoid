@@ -300,13 +300,13 @@ async function assertTipWaitsWithKeyboardOpen(page: Page, keyboardHeightPx: numb
   assert.ok(viewport, 'the page has a viewport');
   await focusTerminalTextarea(page);
   await page.setViewportSize({ width: viewport.width, height: heightWithKeyboardUp(viewport.height, keyboardHeightPx) });
-  await page.locator('#phone-shell[data-keyboard="open"]').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
+  await page.locator('html[data-keyboard="open"]').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
   await showTipNoticeUnseen(page);
   await page.waitForTimeout(QUIET_AFTER_RELEASE_MS);
   assert.equal(await page.locator(TIP_NOTICE).isVisible(), false, 'a tip waits unseen while the keyboard is open');
   assert.equal(await tipSeenCountOf(page), 0, 'a tip behind the keyboard is not counted as seen');
   await page.setViewportSize(viewport);
-  await page.locator('#phone-shell:not([data-keyboard])').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
+  await page.locator('html:not([data-keyboard])').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
   await page.locator(TIP_NOTICE).waitFor({ state: 'visible', timeout: CONTEXT_TIMEOUT_MS });
   await page.waitForFunction(() => window.harnessTipSeenCount === 1, undefined, { timeout: CONTEXT_TIMEOUT_MS });
   await dismissTipNotice(page);

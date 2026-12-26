@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Collapsible typing chrome on foldables and tablets.** When the soft keyboard opens on a touch screen wider than 768px, Glimmervoid now collapses the left rail and session header by default to give the terminal more room, with a toggle button on the touch key strip to expand or re-collapse chrome while typing.
 - **Answer Display choices, compare panes, and sketch layouts directly in Focus.** Choices in Display are now clickable (or triggered with keys 1-6 while focused in Display), side-by-side compare panes include Pick buttons, and a feedback bar below Display adds Neither, Diagnose, and Pivot moves that send structured replies straight to the session. A new Sketch button in the Display header opens a freehand drawing pad that uploads your sketch as a PNG into the session. Linked machines must all run this version: the link protocol changed.
 
 - **Estimated hourly model cost in Add Session.** The model picker shows each model's estimated `$/hr` from your local active turn history (falling back to list price times your average hourly token mix for models you have not run yet).

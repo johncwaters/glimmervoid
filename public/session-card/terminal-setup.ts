@@ -1,6 +1,6 @@
 import { currentTerminalFontFamily } from '../mono-font.ts';
 import type { SessionUi } from './card-registry.ts';
-import { isPhoneLayout } from '../form-factor.ts';
+import { usesSoftKeyboard } from '../form-factor.ts';
 import { canClaimTerminalKey, currentNextAttentionKeyCode, SHORTCUT_PLATFORM } from '../shortcuts.ts';
 import { escapesFocusedTerminal, resolveDashboardShortcut } from '../shortcuts-core.ts';
 import { getTerminalTheme } from '../theme.ts';
@@ -46,12 +46,12 @@ function isViewerEngagedAt(card: HTMLElement) {
     isDocumentFocused: document.hasFocus(),
     hasFocusInsideCard: activeElement instanceof Node && card.contains(activeElement),
     hasWindowBlurredSinceFocus: _hasWindowBlurredSinceFocus,
-    isPhoneLayout: isPhoneLayout(),
+    isPhoneLayout: usesSoftKeyboard(),
   });
 }
 
 function setupTerminal(termWrap: HTMLElement, ui: SessionUi, xtermRuntime: XtermRuntime) {
-  const fontSize = window.matchMedia?.(MOBILE_WIDTH_QUERY).matches ? MOBILE_FONT_SIZE : DESKTOP_FONT_SIZE;
+  const fontSize = (usesSoftKeyboard() || window.matchMedia?.(MOBILE_WIDTH_QUERY).matches) ? MOBILE_FONT_SIZE : DESKTOP_FONT_SIZE;
   const term = new xtermRuntime.Terminal({
     cursorBlink: false,
     fontSize,

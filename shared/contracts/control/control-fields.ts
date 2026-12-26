@@ -236,7 +236,7 @@ export const OPERATOR_ACTIONS_BY_SURFACE = Object.freeze({
   onboarding: ['rescan', 'add-root-typed', 'add-root-suggested', 'clone-url', 'clone-github', 'create-repository', 'add-session', 'start-session'],
   reviews: ['merge', 'keep-mergeable', 'merge-when-ready', 'pr-flow-dismiss', 'pr-flow-fix-local', 'pr-flow-undo', 'pr-flow-save-rule', 'pr-flow-approve', 'pr-flow-run'],
   star: ['shown', 'open', 'dismiss'],
-  'phone-keys': ['more', 'esc', 'left', 'up', 'down', 'right', 'arrow-pad', 'enter', 'attach', 'keyboard', 'alt', 'ctrl', 'tab', 'shift-tab', 'slash', 'pipe', 'tilde', 'dash', 'q', 'paste', 'select', 'copy-screen', 'copy-output'],
+  'phone-keys': ['more', 'esc', 'left', 'up', 'down', 'right', 'arrow-pad', 'enter', 'attach', 'chrome', 'keyboard', 'alt', 'ctrl', 'tab', 'shift-tab', 'slash', 'pipe', 'tilde', 'dash', 'q', 'paste', 'select', 'copy-screen', 'copy-output'],
 } as const);
 export const ONBOARDING_STEPS = Object.freeze(['agent', 'repo_roots', 'first_session'] as const);
 export const ONBOARDING_STEP_STATES = Object.freeze(['current', 'done'] as const);

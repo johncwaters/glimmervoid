@@ -240,7 +240,11 @@ html[data-arrow-pad] .phone-key-arrow { display: none; }
 }
 html[data-layout="phone"] .phone-keys .cassette-key-lamp { background: var(--state-waiting); }
 html[data-layout="phone"] .more-view { padding-top: env(safe-area-inset-top); }
-html[data-layout="phone"] .phone-shell[data-keyboard="open"] :is(.phone-keys, .phone-notice-slot, .phone-terminal-bar:not(:focus-within)) { display: none; }
+html[data-layout="phone"][data-keyboard="open"] .phone-shell :is(.phone-keys, .phone-notice-slot, .phone-terminal-bar:not(:focus-within)) { display: none; }
+html:not([data-layout="phone"])[data-keyboard="open"]:not([data-keyboard-chrome="expanded"]) :is(.rail, .focus-rail-resizer, .pane-header:not(:focus-within)) { display: none; }
+html:not([data-layout="phone"])[data-keyboard="open"] .focus-center > .phone-key-block > .phone-key-strip { padding: 2px 8px; }
+.phone-key.phone-key-chrome { display: none; }
+html:not([data-layout="phone"])[data-keyboard="open"] .focus-center > .phone-key-block .phone-key-chrome { display: inline-flex; }
 .terminal-wrap .terminal-select-mirror {
   position: absolute;
   z-index: 5;

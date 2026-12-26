@@ -4,6 +4,7 @@ import { uiState } from './ui-state-core.ts';
 const coarsePointerQuery = window.matchMedia?.(COARSE_POINTER_QUERY);
 const narrowWidthQuery = window.matchMedia?.(PHONE_NARROW_QUERY);
 const anyCoarsePointerQuery = window.matchMedia?.(ANY_COARSE_POINTER_QUERY);
+const softKeyboardListeners = new Set<() => void>();
 
 function evaluateLayout() {
   return decideLayout({
@@ -33,7 +34,10 @@ export function initFormFactor() {
   stampLayout(initialLayout);
   uiState.dispatch('setLayout', initialLayout);
 
-  const reevaluate = () => uiState.dispatch('setLayout', evaluateLayout());
+  const reevaluate = () => {
+    uiState.dispatch('setLayout', evaluateLayout());
+    for (const listener of softKeyboardListeners) listener();
+  };
   coarsePointerQuery?.addEventListener?.('change', reevaluate);
   narrowWidthQuery?.addEventListener?.('change', reevaluate);
   anyCoarsePointerQuery?.addEventListener?.('change', () => stampTouchInput(uiState.snapshot().layout));
@@ -46,6 +50,13 @@ export function isPhoneLayout() {
 
 export function usesSoftKeyboard() {
   return isPhoneLayout() || !!coarsePointerQuery?.matches;
+}
+
+export function onSoftKeyboardChange(notify: () => void) {
+  softKeyboardListeners.add(notify);
+  return () => {
+    softKeyboardListeners.delete(notify);
+  };
 }
 
 export function onLayoutChange(notify: (layout: string) => void) {

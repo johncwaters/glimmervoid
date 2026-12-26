@@ -180,10 +180,9 @@ export async function setFitMeasurement({ sessionId, registryUrl, available }: R
 }
 
 export function readLayout(): LayoutReading {
-  const shell = document.querySelector('#phone-shell');
   return {
     layout: document.documentElement.dataset.layout ?? null,
-    keyboard: shell ? shell.getAttribute('data-keyboard') : null,
+    keyboard: document.documentElement.getAttribute('data-keyboard'),
     appReady: document.body.classList.contains('app-ready'),
   };
 }

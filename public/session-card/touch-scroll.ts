@@ -37,6 +37,16 @@ function findTouch(touchList: TouchList, identifier: number) {
   return null;
 }
 
+function panOverflowingContainer(termWrap: HTMLElement, deltaYPx: number): boolean {
+  const maxScrollTop = termWrap.scrollHeight - termWrap.clientHeight;
+  if (maxScrollTop <= 0) return false;
+  const previousScrollTop = termWrap.scrollTop;
+  const nextScrollTop = Math.max(0, Math.min(maxScrollTop, previousScrollTop - deltaYPx));
+  if (nextScrollTop === previousScrollTop) return false;
+  termWrap.scrollTop = nextScrollTop;
+  return termWrap.scrollTop !== previousScrollTop;
+}
+
 const DOUBLE_TAP_WINDOW_MS = 300;
 const DOUBLE_TAP_SLOP_PX = 30;
 
@@ -215,16 +225,14 @@ export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, { onStill
 
     if (event.cancelable) event.preventDefault();
 
-    pendingPx += touch.clientY - lastY;
+    const deltaYPx = touch.clientY - lastY;
     lastY = touch.clientY;
+    if (panOverflowingContainer(termWrap, deltaYPx)) { velocitySamples = []; pendingPx = 0; return; }
+    pendingPx += deltaYPx;
     velocitySamples = pushVelocitySample(velocitySamples, touch.clientY, event.timeStamp);
 
     const sendsToApplication = routesToApplication();
-    const { scrollLines, remainderPx } = scrollLinesForDrag(
-      pendingPx,
-      measureCellHeight(),
-      sendsToApplication ? MAX_WHEEL_ROWS_PER_STEP : undefined,
-    );
+    const { scrollLines, remainderPx } = scrollLinesForDrag(pendingPx, measureCellHeight(), sendsToApplication ? MAX_WHEEL_ROWS_PER_STEP : undefined);
     pendingPx = remainderPx;
     if (scrollLines === 0) return;
     if (sendsToApplication) {

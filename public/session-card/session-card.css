@@ -498,6 +498,11 @@ body:not([data-server-unreachable]) .terminal-unreachable-notice,
   background-color: var(--bg-terminal);
 }
 
+.session-card[data-grid="following"] .terminal-wrap {
+  overflow-y: auto;
+  padding-right: var(--scrollbar-lane);
+}
+
 .session-card[data-grid="following"] .terminal-wrap .xterm {
   height: auto;
   width: max-content;

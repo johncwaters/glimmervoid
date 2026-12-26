@@ -63,36 +63,9 @@ const shellView = createSyncedSignal<PhoneShellView>({
 let hooks: PhoneShellHooks = {};
 let active = false;
 let isBoardStale = false;
-const SOFT_KEYBOARD_OPEN_DELTA_PX = 120;
-let keyboardClosedBaselineHeightPx = 0;
-let baselineViewportWidthPx = 0;
 let pushedHistoryDepth = 0;
 let urlAwaitingOwnHistoryPop: string | null = null;
 let pendingRestoreScreenId: string | null = null;
-
-function resetSoftKeyboardBaseline() {
-  keyboardClosedBaselineHeightPx = 0;
-  baselineViewportWidthPx = 0;
-}
-
-function syncSoftKeyboardOpen() {
-  const viewport = window.visualViewport;
-  if (!shellEl) return;
-  if (!active || !viewport) {
-    shellEl.removeAttribute('data-keyboard');
-    return;
-  }
-  if (viewport.width !== baselineViewportWidthPx) {
-    baselineViewportWidthPx = viewport.width;
-    keyboardClosedBaselineHeightPx = 0;
-  }
-  keyboardClosedBaselineHeightPx = Math.max(keyboardClosedBaselineHeightPx, viewport.height);
-  if (keyboardClosedBaselineHeightPx - viewport.height > SOFT_KEYBOARD_OPEN_DELTA_PX) {
-    shellEl.dataset.keyboard = 'open';
-    return;
-  }
-  shellEl.removeAttribute('data-keyboard');
-}
 
 function isScreenUnavailable(screenId: string) {
   return shellView.peek().unavailableIds.includes(screenId);
@@ -133,7 +106,6 @@ function build() {
   pageBarSlotById = slots.barSlotById;
   document.body.appendChild(shellEl);
 
-  window.visualViewport?.addEventListener('resize', syncSoftKeyboardOpen);
   window.addEventListener('popstate', onPopState);
 }
 
@@ -379,7 +351,6 @@ export function activatePhoneShell({ sessionId, linkedScreenId }: { sessionId?: 
     adoptElement(panel.el, mountElById.get(panel.id));
     panel.el.hidden = false;
   }
-  syncSoftKeyboardOpen();
   if (sessionId) terminalScreen.show(sessionId);
   const startScreen = adoptInheritedHistory();
   refreshPhoneBoard();
@@ -405,8 +376,6 @@ export function deactivatePhoneShell() {
   for (const control of (hooks.headerControls || [])) releaseElement(control);
   releaseElement(hooks.noticeStack);
   shellEl.hidden = true;
-  shellEl.removeAttribute('data-keyboard');
-  resetSoftKeyboardBaseline();
   if (pushedHistoryDepth > 0) history.go(-pushedHistoryDepth);
   pushedHistoryDepth = 0;
   urlAwaitingOwnHistoryPop = null;

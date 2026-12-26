@@ -32,7 +32,7 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/page-frame-theme.ts': { el: 0, addEventListener: 1 },
     'public/page-registry.ts': { el: 0, addEventListener: 1 },
     'public/phone/board-row-reorder.ts': { el: 0, addEventListener: 7 },
-    'public/phone/phone-shell.ts': { el: 0, addEventListener: 2 },
+    'public/phone/phone-shell.ts': { el: 0, addEventListener: 1 },
     'public/phone/terminal-key-bar.ts': { el: 0, addEventListener: 3 },
     'public/phone/terminal-screen.ts': { el: 0, addEventListener: 1 },
     'public/review/ReviewReader.tsx': { el: 0, addEventListener: 3 },
