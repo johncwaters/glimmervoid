@@ -1,111 +1,27 @@
 import './helpers/isolate-home.ts';
 import test from 'node:test';
-import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 
-import { createBackend } from '../server/backend/backend.ts';
 import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
-import { registerBootPackAgents } from '../server/packs/register-boot-pack-agents.ts';
-import { setCustomAgents } from '../session/adapters/index.ts';
 import type { Session } from '../session/sessions.ts';
 import { AgentReadReply } from '../shared/contracts/session.ts';
 import { STATES } from '../shared/states.ts';
-import { installApprovedAgentPack } from './helpers/approved-agent-pack.ts';
 import { closeSocket, dashboardClient, openRecordingSocket } from './helpers/dashboard-ws.ts';
 import { git } from './helpers/git-fixture.ts';
-import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
-import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
 import type { Backend } from './helpers/lanes.ts';
 import { installRestartableClaude } from './helpers/restartable-claude.ts';
-import { isolateTranscriptHomes } from './helpers/transcript-homes.ts';
+import { AGENT_DEADLINE_MS, PACK_AGENT_ID, post, restartableServer, sessionOf, workingLead } from './helpers/restartable-server.ts';
 import { waitFor } from './helpers/wait-for.ts';
 
-const AGENT_DEADLINE_MS = 8_000;
-const PACK_AGENT_ID = 'packed-agent';
-
-const sessionOf = (backend: Backend, id: string): Session => backend.getSession(id) ?? assert.fail(`${id} is not on the server`);
-const post = async (backend: Backend, session: Session, verb: string, body: object) => {
-  const reply = await fetch(`${await agentIngressBase(backend)}/agent/${session.id}/${verb}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session.agentToken}` }, body: JSON.stringify(body) });
-  return reply.json();
-};
 const readAll = async (backend: Backend, session: Session): Promise<string[]> => AgentReadReply.parse(await post(backend, session, 'read', {})).channels.flatMap(({ entries }) => entries.map(({ text }) => text));
 
 const recordFolder = () => glimmervoidStatePath('spawned-children');
 const recordText = () => (fs.existsSync(recordFolder()) ? fs.readdirSync(recordFolder()).map((fileName) => fs.readFileSync(path.join(recordFolder(), fileName), 'utf8')).join('\n') : '');
 
-async function restartableServer(testContext: TestContext) {
-  const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-child-restart-')));
-  const projectPath = path.join(folder, 'project');
-  fs.mkdirSync(projectPath);
-  git(['init', '-q', '-b', 'main'], projectPath);
-  git(['commit', '-q', '--allow-empty', '-m', 'first'], projectPath);
-  const configPath = path.join(folder, 'config.json');
-  const editConfig = (edit: (config: Record<string, unknown>) => void) => {
-    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-    edit(config);
-    fs.writeFileSync(configPath, JSON.stringify(config));
-  };
-  fs.writeFileSync(configPath, JSON.stringify({ checkForUpdates: false, sessionMemoryReserveMB: 0, projects: [{ id: 'lead', name: 'lead', path: projectPath }], repoRoots: [] }));
-  const previousEnvironment = { GLIMMERVOID_CONFIG: process.env.GLIMMERVOID_CONFIG, PATH: process.env.PATH };
-  const restoreTranscriptHomes = isolateTranscriptHomes(folder);
-  const { launches, typed } = installRestartableClaude(path.join(folder, 'bin'));
-  const removeAgentPack = await installApprovedAgentPack('packed', { id: PACK_AGENT_ID, label: 'Packed', command: 'node', args: ['-e', 'setInterval(() => {}, 1000)'] });
-  process.env.GLIMMERVOID_CONFIG = configPath;
-  process.env.PATH = [path.join(folder, 'bin'), process.env.PATH].join(path.delimiter);
-
-  let livePort = 0;
-  let live: { backend: Backend; server: http.Server } | null = null;
-  const stop = async () => {
-    if (live === null) return;
-    const { backend, server } = live;
-    live = null;
-    await settleBackendShutdown(backend);
-    server.closeAllConnections();
-    await closeServer(server);
-  };
-  const boot = async (): Promise<Backend> => {
-    setCustomAgents([]);
-    await registerBootPackAgents();
-    const server = http.createServer();
-    const backend = createBackend(server, { staticDir: null });
-    server.on('request', backend.app);
-    live = { backend, server };
-    livePort = await listenOnLoopback(server);
-    return backend;
-  };
-  testContext.after(async () => {
-    await stop();
-    removeAgentPack();
-    setCustomAgents([]);
-    restoreTranscriptHomes();
-    for (const [name, value] of Object.entries(previousEnvironment)) {
-      if (value === undefined) delete process.env[name];
-      if (value !== undefined) process.env[name] = value;
-    }
-    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
-  });
-
-  return { folder, editConfig, launches, typed, removeAgentPack, boot, stop, port: () => livePort };
-}
-
-async function workingLead(backend: Backend) {
-  const lead = sessionOf(backend, 'lead');
-  await lead.start();
-  await waitFor(() => lead.state === STATES.RUNNING, 'the lead is mid-turn', AGENT_DEADLINE_MS);
-  const spawnChild = async (name: string, prompt: string, agent?: string): Promise<string> => {
-    const spawned = await post(backend, lead, 'spawn', { name, prompt, agent });
-    assert.equal(spawned.ok, true, JSON.stringify(spawned));
-    return spawned.sessionId;
-  };
-  return { lead, spawnChild };
-}
-
 test('spawned sessions come back after a server restart with their parent, worktree, conversation and unread messages', async (testContext) => {
-  const { folder, editConfig, launches, boot, stop, port } = await restartableServer(testContext);
+  const { folder, editConfig, launches, boot, stop, port } = await restartableServer(testContext, installRestartableClaude);
   const launchOf = (conversationId: string | null, isResumed: boolean) => launches().findIndex((launch) => launch.conversationId === conversationId && launch.isResumed === isResumed);
 
   const before = await boot();
@@ -180,7 +96,7 @@ test('spawned sessions come back after a server restart with their parent, workt
 });
 
 test('after a restart a message starts a stopped session from its brief, and a missing agent is reported once and keeps its session until it is closed', async (testContext) => {
-  const { folder, editConfig, launches, typed, removeAgentPack, boot, stop } = await restartableServer(testContext);
+  const { folder, editConfig, launches, typed, removeAgentPack, boot, stop } = await restartableServer(testContext, installRestartableClaude);
   const before = await boot();
   const { spawnChild } = await workingLead(before);
   const unsavedId = await spawnChild('unsaved', 'Build with no transcript');

@@ -18,7 +18,11 @@ import type { SessionState } from '../shared/states.ts';
 import { replayThroughSession } from './helpers/session-replay.ts';
 import { BUILT_IN_AGENTS } from '../session/adapters/index.ts';
 import { Session } from '../session/sessions.ts';
+import { installCapturedAgents } from './helpers/captured-agents.ts';
 import { capturingPty } from './helpers/fake-pty.ts';
+import type { Backend } from './helpers/lanes.ts';
+import { PACK_AGENT_ID, restartableServer, sessionOf, spawnUnder } from './helpers/restartable-server.ts';
+import { waitFor } from './helpers/wait-for.ts';
 
 type FirstClassAgent = 'claude-code' | 'codex' | 'antigravity';
 type MatrixAgent = FirstClassAgent;
@@ -404,6 +408,14 @@ test('every first-class v2 recording sits in a parity row or a test that asserts
   assert.deepEqual(unplacedFixtures, []);
 });
 
+function testOnEachAgent(name: string, fixtureByAgent: AgentFixtureMap<ConversationFixture | UnproducibleScenario>, run: (agent: FirstClassAgent, fixture: ConversationFixture) => void): void {
+  for (const agent of FIRST_CLASS_AGENTS) {
+    const fixture = fixtureByAgent[agent];
+    if ('unproducible' in fixture) test(`${name} on ${agent}`, { skip: fixture.unproducible }, () => {});
+    if (!('unproducible' in fixture)) test(`${name} on ${agent}`, () => run(agent, fixture));
+  }
+}
+
 function convertedConversation(agent: MatrixAgent, fixture: ConversationFixture): unknown[] {
   const lines = fs.readFileSync(path.join(CONVERSATION_FIXTURE_DIRECTORY, fixture.file), 'utf8').split('\n').filter((line) => line.length > 0);
   const transcriptSource = transcriptSourceOf(agent);
@@ -411,37 +423,21 @@ function convertedConversation(agent: MatrixAgent, fixture: ConversationFixture)
   assert.fail(`${agent} has no conversation source`);
 }
 
-for (const agent of MATRIX_AGENTS) {
-  const fixture = CONVERSATION_FIXTURE_BY_AGENT[agent];
-  if (fixture === undefined) continue;
-  if ('unproducible' in fixture) {
-    if (isFirstClassAgent(agent)) test(`conversation records on ${agent}`, { skip: fixture.unproducible }, () => {});
-    continue;
-  }
-  test(`conversation records on ${agent}`, () => {
-    const records = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record));
-    const kinds = new Set(records.map((record) => record.kind));
-    for (const kind of REQUIRED_CONVERSATION_KINDS) assert.ok(kinds.has(kind), `${agent} produced no ${kind} record`);
-    const toolCallIds = new Set(records.flatMap((record) => record.kind === 'tool_call' ? [record.toolUseId] : []));
-    assert.ok(records.some((record) => record.kind === 'tool_result' && toolCallIds.has(record.toolUseId)), `${agent} paired no tool_result to a tool_call`);
-  });
-}
+testOnEachAgent('conversation records', CONVERSATION_FIXTURE_BY_AGENT, (agent, fixture) => {
+  const records = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record));
+  const kinds = new Set(records.map((record) => record.kind));
+  for (const kind of REQUIRED_CONVERSATION_KINDS) assert.ok(kinds.has(kind), `${agent} produced no ${kind} record`);
+  const toolCallIds = new Set(records.flatMap((record) => record.kind === 'tool_call' ? [record.toolUseId] : []));
+  assert.ok(records.some((record) => record.kind === 'tool_result' && toolCallIds.has(record.toolUseId)), `${agent} paired no tool_result to a tool_call`);
+});
 
-for (const agent of MATRIX_AGENTS) {
-  const fixture = IMAGE_RESULT_FIXTURE_BY_AGENT[agent];
-  if (fixture === undefined) continue;
-  if ('unproducible' in fixture) {
-    if (isFirstClassAgent(agent)) test(`tool-result images on ${agent}`, { skip: fixture.unproducible }, () => {});
-    continue;
-  }
-  test(`tool-result images on ${agent}`, () => {
-    const records = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record));
-    const imageResults = records.filter((record) => record.kind === 'tool_result' && (record.images?.length ?? 0) > 0);
-    assert.ok(imageResults.length > 0, `${agent} produced no tool_result with images`);
-    assert.ok(records.every((record) => record.kind !== 'tool_result' || !record.content.includes('base64')), `${agent} left image bytes in a tool_result body`);
-    assert.ok(records.some((record) => record.kind === 'attachments' && record.fromTranscript === true), `${agent} dropped the image pasted into its prompt`);
-  });
-}
+testOnEachAgent('tool-result images', IMAGE_RESULT_FIXTURE_BY_AGENT, (agent, fixture) => {
+  const records = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record));
+  const imageResults = records.filter((record) => record.kind === 'tool_result' && (record.images?.length ?? 0) > 0);
+  assert.ok(imageResults.length > 0, `${agent} produced no tool_result with images`);
+  assert.ok(records.every((record) => record.kind !== 'tool_result' || !record.content.includes('base64')), `${agent} left image bytes in a tool_result body`);
+  assert.ok(records.some((record) => record.kind === 'attachments' && record.fromTranscript === true), `${agent} dropped the image pasted into its prompt`);
+});
 
 const SLASH_COMMAND_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': { file: 'claude-commands.jsonl', vendorSessionId: 'd086de86-7fcd-40b7-8b9c-fe3b3857e5cd' },
@@ -449,25 +445,17 @@ const SLASH_COMMAND_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | Unpr
   antigravity: { unproducible: 'None of the 265 USER_INPUT steps in the 141 Antigravity transcripts on the capture host holds a slash command, and no step type (GENERIC, PLANNER_RESPONSE, USER_INPUT, SYSTEM_MESSAGE, EPHEMERAL_MESSAGE, CHECKPOINT) records one' },
 };
 
-for (const agent of MATRIX_AGENTS) {
-  const fixture = SLASH_COMMAND_FIXTURE_BY_AGENT[agent];
-  if (fixture === undefined) continue;
-  if ('unproducible' in fixture) {
-    if (isFirstClassAgent(agent)) test(`typed slash commands on ${agent}`, { skip: fixture.unproducible }, () => {});
-    continue;
-  }
-  test(`typed slash commands on ${agent}`, () => {
-    const records = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record));
-    assert.ok(records.some((record) => record.kind === 'expansion' && record.text.includes('<command-name>/login</command-name>')), `${agent} dropped the typed command`);
-    assert.ok(records.some((record) => record.kind === 'command-output' && record.text === 'Login interrupted'), `${agent} dropped the command output`);
-    assert.ok(records.some((record) => record.kind === 'command-output' && record.text === 'Login successful'), `${agent} dropped the output of a command written as a system line`);
-    assert.equal(records.filter((record) => record.kind === 'expansion' && record.text.includes('<command-name>/login</command-name>')).length, 2, `${agent} dropped a /login written as a user or system line`);
-    const quotedTagPrompt = JSON.stringify({ type: 'user', uuid: 'quoted-tag', sessionId: fixture.vendorSessionId, timestamp: '2026-10-30T13:56:00.000Z', message: { role: 'user', content: 'Why does Chat drop this line? <command-name>/clear</command-name>' } });
-    const quotedRecords = transcriptSourceOf(agent)?.recordsFromLine(quotedTagPrompt, { vendorSessionId: fixture.vendorSessionId, now: 0 }) ?? [];
-    assert.deepEqual(quotedRecords.map((record) => record.kind), ['prompt'], `${agent} read a prompt quoting a command tag as a typed command`);
-    assert.ok(records.every((record) => record.kind !== 'prompt' && record.kind !== 'raw'), `${agent} turned a command line into a prompt or raw record`);
-  });
-}
+testOnEachAgent('typed slash commands', SLASH_COMMAND_FIXTURE_BY_AGENT, (agent, fixture) => {
+  const records = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record));
+  assert.ok(records.some((record) => record.kind === 'expansion' && record.text.includes('<command-name>/login</command-name>')), `${agent} dropped the typed command`);
+  assert.ok(records.some((record) => record.kind === 'command-output' && record.text === 'Login interrupted'), `${agent} dropped the command output`);
+  assert.ok(records.some((record) => record.kind === 'command-output' && record.text === 'Login successful'), `${agent} dropped the output of a command written as a system line`);
+  assert.equal(records.filter((record) => record.kind === 'expansion' && record.text.includes('<command-name>/login</command-name>')).length, 2, `${agent} dropped a /login written as a user or system line`);
+  const quotedTagPrompt = JSON.stringify({ type: 'user', uuid: 'quoted-tag', sessionId: fixture.vendorSessionId, timestamp: '2026-10-30T13:56:00.000Z', message: { role: 'user', content: 'Why does Chat drop this line? <command-name>/clear</command-name>' } });
+  const quotedRecords = transcriptSourceOf(agent)?.recordsFromLine(quotedTagPrompt, { vendorSessionId: fixture.vendorSessionId, now: 0 }) ?? [];
+  assert.deepEqual(quotedRecords.map((record) => record.kind), ['prompt'], `${agent} read a prompt quoting a command tag as a typed command`);
+  assert.ok(records.every((record) => record.kind !== 'prompt' && record.kind !== 'raw'), `${agent} turned a command line into a prompt or raw record`);
+});
 
 const COMPACTION_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': { file: 'claude-system-events.jsonl', vendorSessionId: 'd20d65c5-7daf-4816-98db-8b99bd535ae6' },
@@ -475,18 +463,10 @@ const COMPACTION_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | Unprodu
   antigravity: { file: 'antigravity-compaction.jsonl', vendorSessionId: '509ff452-883c-4f61-95c9-ddc2042dddec' },
 };
 
-for (const agent of MATRIX_AGENTS) {
-  const fixture = COMPACTION_FIXTURE_BY_AGENT[agent];
-  if (fixture === undefined) continue;
-  if ('unproducible' in fixture) {
-    if (isFirstClassAgent(agent)) test(`compaction on ${agent}`, { skip: fixture.unproducible }, () => {});
-    continue;
-  }
-  test(`compaction on ${agent}`, () => {
-    const records = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record));
-    assert.ok(records.some((record) => record.kind === 'compaction'), `${agent} dropped the compaction`);
-  });
-}
+testOnEachAgent('compaction', COMPACTION_FIXTURE_BY_AGENT, (agent, fixture) => {
+  const records = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record));
+  assert.ok(records.some((record) => record.kind === 'compaction'), `${agent} dropped the compaction`);
+});
 
 const AGENT_ERROR_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': { file: 'claude-system-events.jsonl', vendorSessionId: 'd20d65c5-7daf-4816-98db-8b99bd535ae6' },
@@ -494,21 +474,13 @@ const AGENT_ERROR_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | Unprod
   antigravity: { unproducible: 'Antigravity transcripts never record an API error or retry step; a turn that fails reports its error only in the Stop hook payload, which tests/trace-wiring.test.ts replays' },
 };
 
-for (const agent of MATRIX_AGENTS) {
-  const fixture = AGENT_ERROR_FIXTURE_BY_AGENT[agent];
-  if (fixture === undefined) continue;
-  if ('unproducible' in fixture) {
-    if (isFirstClassAgent(agent)) test(`agent API errors and retries on ${agent}`, { skip: fixture.unproducible }, () => {});
-    continue;
-  }
-  test(`agent API errors and retries on ${agent}`, () => {
-    const records = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record));
-    const errors = records.filter((record) => record.kind === 'agent-error');
-    assert.ok(errors.some((record) => record.retryInMs !== null && record.attempt !== null), `${agent} dropped the retry`);
-    assert.ok(errors.some((record) => record.retryInMs === null && record.text.startsWith('API Error')), `${agent} dropped the API error reply`);
-    assert.ok(records.every((record) => record.kind !== 'assistant'), `${agent} showed an API error as a reply`);
-  });
-}
+testOnEachAgent('agent API errors and retries', AGENT_ERROR_FIXTURE_BY_AGENT, (agent, fixture) => {
+  const records = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record));
+  const errors = records.filter((record) => record.kind === 'agent-error');
+  assert.ok(errors.some((record) => record.retryInMs !== null && record.attempt !== null), `${agent} dropped the retry`);
+  assert.ok(errors.some((record) => record.retryInMs === null && record.text.startsWith('API Error')), `${agent} dropped the API error reply`);
+  assert.ok(records.every((record) => record.kind !== 'assistant'), `${agent} showed an API error as a reply`);
+});
 
 const HOOK_MESSAGE_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': { file: 'claude-hooks.jsonl', vendorSessionId: 'f0fa2e5d-c713-410b-bbca-9c6c549345f6' },
@@ -516,19 +488,11 @@ const HOOK_MESSAGE_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | Unpro
   antigravity: { unproducible: 'None of the 141 Antigravity transcripts on the capture host records a hook step' },
 };
 
-for (const agent of MATRIX_AGENTS) {
-  const fixture = HOOK_MESSAGE_FIXTURE_BY_AGENT[agent];
-  if (fixture === undefined) continue;
-  if ('unproducible' in fixture) {
-    if (isFirstClassAgent(agent)) test(`hook messages on ${agent}`, { skip: fixture.unproducible }, () => {});
-    continue;
-  }
-  test(`hook messages on ${agent}`, () => {
-    const hookMessages = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record)).filter((record) => record.kind === 'hook-message');
-    assert.deepEqual(hookMessages.map((record) => [record.hookEvent, record.toolName, record.isError]), [['Stop', null, false], ['PostToolUse', 'Edit', true], ['Stop', null, true]]);
-    assert.ok(hookMessages.every((record) => record.text.length > 0), `${agent} dropped a hook message text`);
-  });
-}
+testOnEachAgent('hook messages', HOOK_MESSAGE_FIXTURE_BY_AGENT, (agent, fixture) => {
+  const hookMessages = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record)).filter((record) => record.kind === 'hook-message');
+  assert.deepEqual(hookMessages.map((record) => [record.hookEvent, record.toolName, record.isError]), [['Stop', null, false], ['PostToolUse', 'Edit', true], ['Stop', null, true]]);
+  assert.ok(hookMessages.every((record) => record.text.length > 0), `${agent} dropped a hook message text`);
+});
 
 const PERMISSION_MODE_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': { file: 'claude-permission-mode.jsonl', vendorSessionId: '46110dc0-886a-4d0d-ba14-24fa6ee56690' },
@@ -536,18 +500,10 @@ const PERMISSION_MODE_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | Un
   antigravity: { unproducible: 'Antigravity transcript steps carry no permission mode field' },
 };
 
-for (const agent of MATRIX_AGENTS) {
-  const fixture = PERMISSION_MODE_FIXTURE_BY_AGENT[agent];
-  if (fixture === undefined) continue;
-  if ('unproducible' in fixture) {
-    if (isFirstClassAgent(agent)) test(`permission mode on ${agent}`, { skip: fixture.unproducible }, () => {});
-    continue;
-  }
-  test(`permission mode on ${agent}`, () => {
-    const records = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record));
-    assert.deepEqual(records.map((record) => (record.kind === 'permission-mode' ? record.mode : record.kind)), ['plan']);
-  });
-}
+testOnEachAgent('permission mode', PERMISSION_MODE_FIXTURE_BY_AGENT, (agent, fixture) => {
+  const records = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record));
+  assert.deepEqual(records.map((record) => (record.kind === 'permission-mode' ? record.mode : record.kind)), ['plan']);
+});
 
 function parsedUsageEntries(agent: MatrixAgent, fixture: ConversationFixture): UsageEntry[] {
   const fixturePath = path.join(CONVERSATION_FIXTURE_DIRECTORY, fixture.file);
@@ -592,22 +548,14 @@ test('usage parsing covers every first-class agent', () => {
   }
 });
 
-for (const agent of MATRIX_AGENTS) {
-  const fixture = SPILLED_OUTPUT_FIXTURE_BY_AGENT[agent];
-  if (fixture === undefined) continue;
-  if ('unproducible' in fixture) {
-    if (isFirstClassAgent(agent)) test(`a spilled tool output keeps what the tool printed, not the save-to-file wrapper, on ${agent}`, { skip: fixture.unproducible }, () => {});
-    continue;
-  }
-  test(`a spilled tool output keeps what the tool printed, not the save-to-file wrapper, on ${agent}`, () => {
-    const toolResults = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record)).flatMap((record) => record.kind === 'tool_result' ? [record] : []);
-    assert.equal(toolResults.length, 1, `${agent} produced no tool_result from its spilled output`);
-    const [toolResult] = toolResults;
-    assert.doesNotMatch(toolResult?.content ?? '', SPILL_WRAPPER_TEXT);
-    assert.match(toolResult?.content ?? '', /\d+\r?\n\d+\r?\n/);
-    assert.equal(toolResult?.truncated, true);
-  });
-}
+testOnEachAgent('a spilled tool output keeps what the tool printed, not the save-to-file wrapper,', SPILLED_OUTPUT_FIXTURE_BY_AGENT, (agent, fixture) => {
+  const toolResults = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record)).flatMap((record) => record.kind === 'tool_result' ? [record] : []);
+  assert.equal(toolResults.length, 1, `${agent} produced no tool_result from its spilled output`);
+  const [toolResult] = toolResults;
+  assert.doesNotMatch(toolResult?.content ?? '', SPILL_WRAPPER_TEXT);
+  assert.match(toolResult?.content ?? '', /\d+\r?\n\d+\r?\n/);
+  assert.equal(toolResult?.truncated, true);
+});
 
 for (const agent of ['codex', 'antigravity']) {
   test(`a pack cannot put a worker on ${agent}, which has no proven way to hold an unattended run to reading the web and GitHub`, () => {
@@ -616,3 +564,34 @@ for (const agent of ['codex', 'antigravity']) {
     assert.equal(PackWorkers.safeParse([{ ...worker, agent }]).success, false);
   });
 }
+
+const RESTARTED_AGENTS = [
+  { agent: 'claude-code', commandName: 'claude', version: '2.1.0 (Claude Code)', resumeFlag: '--resume' },
+  { agent: 'codex', commandName: 'codex', version: 'codex-cli 0.174.0', resumeFlag: 'resume' },
+  { agent: 'antigravity', commandName: 'agy', version: '1.5.9', resumeFlag: '--conversation' },
+].map((restarted) => ({ ...restarted, fixturePath: path.join(FIXTURE_DIRECTORY, `v2-${restarted.agent}-resume-continue.jsonl`) }));
+
+const EVERY_AGENT_DEADLINE_MS = 30_000;
+
+test('a session spawned on any first-class agent opens its captured conversation and finishes its turn after a server restart', async (t) => {
+  assert.deepEqual(RESTARTED_AGENTS.map(({ agent }) => agent), [...FIRST_CLASS_AGENTS]);
+  const { launches, boot, stop } = await restartableServer(t, (binFolder) => installCapturedAgents(binFolder, RESTARTED_AGENTS), PACK_AGENT_ID);
+  const before = await boot();
+  const lead = sessionOf(before, 'lead');
+  await lead.start();
+  const childIdByAgent = new Map<string, string>();
+  for (const { agent } of RESTARTED_AGENTS) childIdByAgent.set(agent, await spawnUnder(before, lead, { name: agent, prompt: 'Build the index', agent }));
+  const stateOf = (backend: Backend, agent: string) => sessionOf(backend, childIdByAgent.get(agent) ?? agent).state;
+  await waitFor(() => RESTARTED_AGENTS.every(({ agent }) => stateOf(before, agent) === STATES.RUNNING) && launches().length === RESTARTED_AGENTS.length, 'every agent is mid-turn', EVERY_AGENT_DEADLINE_MS);
+  await stop();
+
+  const after = await boot();
+  await waitFor(() => RESTARTED_AGENTS.every(({ agent }) => stateOf(after, agent) === STATES.COMPLETE) && launches().length === 2 * RESTARTED_AGENTS.length, 'every agent finished its turn after the restart', EVERY_AGENT_DEADLINE_MS);
+  for (const { agent, resumeFlag } of RESTARTED_AGENTS) {
+    const [first, second] = launches().filter((launch) => launch.agent === agent);
+    assert.ok(!first.words.includes(resumeFlag), `${agent} starts a new conversation first`);
+    assert.equal(second.words[second.words.indexOf(resumeFlag) + 1], first.conversationId, `${agent} opens the conversation it had`);
+    assert.match(second.told.join('\n'), /Glimmervoid restarted while you were working/, `${agent} is told to carry on`);
+    assert.deepEqual([...first.unwiredEvents, ...second.unwiredEvents], [], `${agent} reports every captured event through a hook its launch installed`);
+  }
+});
