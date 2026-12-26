@@ -75,9 +75,12 @@ export function DisplayReplyShell(props: DisplayReplyShellProps): JSX.Element {
   const isDelivering = () => replyState().phase === 'delivering';
   const showNeither = () => displayHasInteractiveOptions(props.display);
 
+  let detachKeyListener: (() => void) | null = null;
+  onCleanup(() => { detachKeyListener?.(); detachKeyListener = null; });
   const attachKeyListener = (host: HTMLElement): void => {
+    detachKeyListener?.();
     host.addEventListener('keydown', onKeyDown);
-    onCleanup(() => host.removeEventListener('keydown', onKeyDown));
+    detachKeyListener = () => host.removeEventListener('keydown', onKeyDown);
   };
 
   return (

@@ -2,12 +2,13 @@ import type { JSX } from '@solidjs/web';
 import { Match, Show, Switch, createContext, createEffect, onCleanup, useContext } from 'solid-js';
 import { displayHasPickablePage } from '#shared/contracts/session-displays.ts';
 import { displayViewCountsOf } from '../state/collections/session-displays.ts';
-import { BACK_ICON_PATH, CLOSE_ICON_PATH, FORWARD_ICON_PATH, PICK_ELEMENT_ICON_PATH, createLineIcon } from '../svg-dom.ts';
+import { BACK_ICON_PATH, CLOSE_ICON_PATH, FORWARD_ICON_PATH, PICK_ELEMENT_ICON_PATH, SKETCH_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { Button, OutlineIconButton } from '../ui/Button.tsx';
 import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
 import type { DisplayPagePickerBridge } from './display-page-frame.ts';
+import type { DisplaySketchBridge } from './display-sketch-bridge.ts';
 import type { PickedDisplayElement, PickerState } from './display-pane-core.ts';
 import { displayOfItem, pickerBarKeyAction } from './display-pane-core.ts';
 import { showDisplayView, shownDisplayItemOf } from './shown-display.ts';
@@ -21,6 +22,7 @@ export function useDisplayPicker(): DisplayPagePickerBridge | null {
 interface DisplayPaneTrailProps {
   sessionId: string | null;
   picker: DisplayPagePickerBridge;
+  sketch: DisplaySketchBridge;
   onClose: () => void;
 }
 
@@ -36,6 +38,7 @@ function DisplayViewSteps(props: { sessionId: string }): JSX.Element {
 }
 
 export function DisplayPaneTrail(props: DisplayPaneTrailProps): JSX.Element {
+  const hasDisplay = () => props.sessionId !== null && shownDisplayItemOf(props.sessionId)?.kind === 'display';
   const hasPages = () => {
     if (props.sessionId === null) return false;
     const item = shownDisplayItemOf(props.sessionId);
@@ -43,6 +46,17 @@ export function DisplayPaneTrail(props: DisplayPaneTrailProps): JSX.Element {
   };
   return (
     <>
+      <Show when={hasDisplay()}>
+        <OutlineIconButton
+          size="small"
+          label="Sketch"
+          icon={createLineIcon(SKETCH_ICON_PATH, '1.5')}
+          action="toggle-display-sketch"
+          states={['idle', 'pressed']}
+          state={props.sketch.state().phase === 'closed' ? 'idle' : 'pressed'}
+          onClick={() => props.sketch.toggle()}
+        />
+      </Show>
       <Show when={hasPages()}>
         <OutlineIconButton
           size="small"

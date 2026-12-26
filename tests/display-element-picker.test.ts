@@ -19,6 +19,11 @@ import {
   reducePickerState,
   reduceReplyState,
 } from '../public/focus-view/display-pane-core.ts';
+import {
+  INITIAL_SKETCH_STATE,
+  canvasPointFromClient,
+  reduceSketchState,
+} from '../public/focus-view/display-sketch-core.ts';
 import { createBackendHttpApp } from '../server/backend/backend-http.ts';
 import { DISPLAY_ELEMENT_PICKER_SCRIPT } from '../server/core/display-element-picker-core.ts';
 import { previewBasePath } from '../server/core/preview-proxy-core.ts';
@@ -329,6 +334,21 @@ test('picker state reducer and key actions enforce idle, picking, picked, and de
   assert.equal(displayHasInteractiveOptions(null), false);
   assert.deepEqual(choiceOptionForDigitKey(sampleDisplay, '2'), { index: 2, label: 'Beta' });
   assert.equal(choiceOptionForDigitKey(sampleDisplay, '9'), null);
+
+  let sketch = reduceSketchState(INITIAL_SKETCH_STATE, { type: 'toggle' });
+  assert.equal(sketch.phase, 'open');
+  sketch = reduceSketchState(sketch, { type: 'add-stroke', stroke: [{ x: 10, y: 20 }] });
+  assert.equal(sketch.strokes.length, 1);
+  sketch = reduceSketchState(sketch, { type: 'submit' });
+  assert.equal(sketch.phase, 'uploading');
+  sketch = reduceSketchState(sketch, { type: 'failed', error: 'offline' });
+  assert.equal(sketch.phase, 'open');
+  assert.equal(sketch.error, 'offline');
+  sketch = reduceSketchState(sketch, { type: 'undo' });
+  assert.equal(sketch.strokes.length, 0);
+  sketch = reduceSketchState(sketch, { type: 'close' });
+  assert.equal(sketch.phase, 'closed');
+  assert.deepEqual(canvasPointFromClient({ left: 10, top: 20, width: 320, height: 140 }, 170, 90), { x: 320, y: 140 });
 });
 
 test('session-display-reply-deliver formats and delivers choice, compare, neither, diagnose, and pivot replies', async (t) => {

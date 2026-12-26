@@ -183,4 +183,7 @@ html[data-layout="phone"] .display-tree-item:has(> .display-detail) { --tree-row
 .display-reply-shell { display: flex; flex-direction: column; gap: 12px; min-width: 0; outline: none; }
 .display-reply-bar { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border-dim); }
 .display-reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.display-sketch-pad { gap: 8px; }
+.display-sketch-canvas { display: block; width: 100%; height: auto; aspect-ratio: 640 / 280; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text-head); cursor: crosshair; touch-action: none; }
+.display-sketch-tools { display: flex; flex: none; gap: 6px; }
 :is(.display-picker-snippet, .display-picker-status)[hidden] { display: none; }

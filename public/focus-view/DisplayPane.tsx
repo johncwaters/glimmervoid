@@ -11,6 +11,9 @@ import { createDisplayDocEditor } from './display-doc-editor.ts';
 import { DisplayView } from './DisplayElements.tsx';
 import { DisplayPaneTrail, DisplayPickerShell } from './DisplayElementPickerBar.tsx';
 import { DisplayReplyShell } from './DisplayReplyBar.tsx';
+import { DisplaySketchPad } from './DisplaySketchPad.tsx';
+import { createDisplaySketchBridge } from './display-sketch-bridge.ts';
+import type { DisplaySketchBridge } from './display-sketch-bridge.ts';
 import { createDisplayPickerBridge } from './display-page-frame.ts';
 import type { DisplayPagePickerBridge } from './display-page-frame.ts';
 import { displayOfItem, docOfItem, paneItemOf } from './display-pane-core.ts';
@@ -35,14 +38,16 @@ function DocCard(props: { doc: SessionDoc; onEdit: () => void }): JSX.Element {
   );
 }
 
-function DisplayPaneContent(props: { sessionId: string | null; onEditDoc: () => void; picker: DisplayPagePickerBridge }): JSX.Element {
+function DisplayPaneContent(props: { sessionId: string | null; onEditDoc: () => void; picker: DisplayPagePickerBridge; sketch: DisplaySketchBridge }): JSX.Element {
   const paneItems = () => {
     if (props.sessionId === null) return [];
     const paneItem = paneItemOf(displayOf(props.sessionId), sessionDocsOf(props.sessionId), displayClosedAtOf(props.sessionId));
     return paneItem === null ? [] : [paneItem];
   };
+  const resetKey = () => `${props.sessionId ?? ''}:${paneItems()[0]?.key ?? ''}`;
   return (
-    <DisplayPickerShell resetKey={`${props.sessionId ?? ''}:${paneItems()[0]?.key ?? ''}`} picker={props.picker}>
+    <DisplayPickerShell resetKey={resetKey()} picker={props.picker}>
+      <DisplaySketchPad bridge={props.sketch} resetKey={resetKey()} />
       <For each={paneItems()} keyed={(item) => item.key}>
         {(item) => (
           <Switch>
@@ -106,7 +111,8 @@ function openDocPaneHost(body: HTMLElement, onClosed: (closedBy: DisplayDocClose
 export function mountDisplayPane(slots: DisplayPaneSlots, readSessionId: () => string | null, actions: DisplayPaneActions): { syncDocEditor: () => void } {
   const { syncDocEditor, editShownDoc, closeDocEditorThen } = createDisplayDocEditor((onClosed) => openDocPaneHost(slots.body, onClosed), readSessionId, actions.onClose);
   const picker = createDisplayPickerBridge(readSessionId);
-  mountIsland(slots.trailSlot, () => <DisplayPaneTrail sessionId={readSessionId()} picker={picker} onClose={() => closeDocEditorThen(() => { picker.reset(); actions.onClose(); })} />);
-  mountIsland(slots.body, () => <DisplayPaneContent sessionId={readSessionId()} onEditDoc={editShownDoc} picker={picker} />);
+  const sketch = createDisplaySketchBridge(readSessionId);
+  mountIsland(slots.trailSlot, () => <DisplayPaneTrail sessionId={readSessionId()} picker={picker} sketch={sketch} onClose={() => closeDocEditorThen(() => { picker.reset(); sketch.reset(); actions.onClose(); })} />);
+  mountIsland(slots.body, () => <DisplayPaneContent sessionId={readSessionId()} onEditDoc={editShownDoc} picker={picker} sketch={sketch} />);
   return { syncDocEditor };
 }
