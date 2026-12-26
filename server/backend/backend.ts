@@ -40,7 +40,7 @@ import { createPreviewUpgrades, probePreview } from '../preview-proxy.ts';
 import { createBackendWebSockets } from './backend-websockets.ts';
 import { attachTransferConnections } from './transfer-socket.ts';
 import type { ControlBroadcast } from './backend-websockets.ts';
-import { createBackendShutdown } from './backend-shutdown.ts';
+import { createBackendShutdown, type ShutdownOptions } from './backend-shutdown.ts';
 import { createBoardPackPreviews } from '../packs/pack-preview-server.ts';
 import { createBackendTrust } from './backend-trust.ts';
 import { createSessionEventWiring, persistSessionField } from '../session/session-event-wiring.ts';
@@ -648,7 +648,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     gitWorkspaceSync,
     reconcileSessionWorktrees,
     carryWorktreeAcrossRecreate,
-    ensureProjectIds, restoreSpawnedChildren: agentApi.spawnedChildren.restore, relinkWaitingChildren: agentApi.spawnedChildren.relinkWaiting,
+    ensureProjectIds, restoreSpawnedChildren: agentApi.spawnedChildren.restore, relinkWaitingChildren: agentApi.spawnedChildren.relinkWaiting, takeOverRunningAgents: terminalKeeper.takeOverRunning,
     resolveAgentId: (agent: string | null | undefined) => {
       const adapter = resolveAdapter(agent);
       if (!adapter) throw new Error('Default agent adapter is unavailable');
@@ -857,7 +857,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   let shouldReleaseHomeLockOnShutdown = true;
   const remoteListenerPortFile = createRemoteListenerPortFile(port);
   const stopBackend = createBackendShutdown({
-    terminalKeeper, configStore, savedPlacementsSettled: agentApi.placedChildren.savedPlacementsSettled, savedSpawnedChildrenSettled: agentApi.spawnedChildren.settle,
+    terminalKeeper, sessionsKeptThroughRestart: () => [...sessions.values(), ...agentSessions.values()], configStore, savedPlacementsSettled: agentApi.placedChildren.savedPlacementsSettled, savedSpawnedChildrenSettled: agentApi.spawnedChildren.settle,
     bootWork,
     ownedPaths: laneAssembly.ownedPaths,
     cancelAutoResume: sessionRegistry.cancelAutoResume,
@@ -907,9 +907,9 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     dataWss,
     transferWss,
   });
-  const shutdown = () => {
+  const shutdown = (shutdownOptions?: ShutdownOptions) => {
     httpServer.off('listening', updateHomeLockPortOnListen);
-    const outcome = stopBackend();
+    const outcome = stopBackend(shutdownOptions);
     if (shouldReleaseHomeLockOnShutdown) homeLock.release();
     return outcome;
   };
@@ -931,10 +931,10 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   watcherLink.registerProbeSource(laneAssembly.posthog.probeSource);
   laneAssembly.posthog.onProbesMayHaveChanged(watcherLink.probesMayHaveChanged);
   const { requestShutdown, requestRestart } = createLifecycle({
-    shutdown: () => {
+    shutdown: async (shutdownOptions) => {
       shouldReleaseHomeLockOnShutdown = false;
-      httpServer.off('listening', updateHomeLockPortOnListen);
-      return stopBackend();
+      if (shutdownOptions.keepsAgents) await terminalKeeper.holdAgents();
+      return shutdown(shutdownOptions);
     },
     httpServer,
     extraServers: lifecycleServers,
@@ -1046,8 +1046,8 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   return {
     shutdown,
     watcherLink,
-    requestShutdown,
-    requestRestart,
+    requestShutdown, requestRestart,
+    holdAgents: terminalKeeper.holdAgents,
     handOffStagedUpdate: updateApply.handOffStagedUpdate,
     port,
     hookPort: getHookPort,

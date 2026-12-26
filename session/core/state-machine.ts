@@ -23,6 +23,8 @@ type GuardTable = Record<string, (session: GuardSession, detail?: unknown) => bo
 type StateHookTable = Partial<Record<SessionState, (session: HookSession) => void>>;
 
 const QUIET_FINISH_EVENT = "quiet_finish";
+const TAKEN_OVER_EVENT = "taken_over";
+const QUIET_ARRIVAL_EVENTS: ReadonlySet<string | undefined> = new Set([QUIET_FINISH_EVENT, TAKEN_OVER_EVENT]);
 
 const TRANSITIONS: TransitionTable = Object.freeze({
   [STATES.DORMANT]: {
@@ -193,4 +195,4 @@ function createTransitionQueue(): TransitionQueue {
 }
 
 export type { StateClock };
-export { QUIET_FINISH_EVENT, TRANSITIONS, GUARDS, ENTRY_HOOKS, UNSEEN_OUTCOME_ON_ENTRY, createStateClock, createTransitionQueue, nextStateClock };
+export { QUIET_ARRIVAL_EVENTS, QUIET_FINISH_EVENT, TAKEN_OVER_EVENT, TRANSITIONS, GUARDS, ENTRY_HOOKS, UNSEEN_OUTCOME_ON_ENTRY, createStateClock, createTransitionQueue, nextStateClock };

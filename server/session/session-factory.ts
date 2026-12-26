@@ -23,6 +23,7 @@ import { hasGhOutside } from '../ssh-signing.ts';
 import type { GlimmervoidConfig, ProjectEntry } from '../config-store.ts';
 import { configuredIntegrationBranch, configuredWorktreeRoot } from '../core/integration-branch-core.ts';
 import { machineSkipsPermissionsByDefault, projectSkipsPermissions } from './core/session-registry-core.ts';
+import { keepThroughRestarts } from '../../session/session-takeover.ts';
 import { ensureSessionTempFolder } from '../session-temp/session-temp.ts';
 import type { PackAgentLaunch } from '../../session/core/pack-session-core.ts';
 import { resolveUsageConfig } from '../usage/usage-wiring.ts';
@@ -181,7 +182,7 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       prependPathDirs: [...ghShimDirsForSpawn(), ...(overrides.prependPathDirs ?? [])],
       spawnEnv: sessionTempFolder ? { CLAUDE_CODE_TMPDIR: sessionTempFolder, ...(overrides.spawnEnv ?? {}) } : overrides.spawnEnv,
     });
-    session._terminal().useTerminalKeeper(dependencies.connectToTerminalKeeper ?? null);
+    keepThroughRestarts(session, dependencies.connectToTerminalKeeper ?? null);
     session.setRecorder(createRecorder(project.name, { ...(config.capture || {}), baseDir: glimmervoidStatePath('recordings') }));
     return session;
   };

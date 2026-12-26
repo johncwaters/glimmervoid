@@ -83,19 +83,19 @@ function createTerminalKeeper({ key, stopping }: KeeperOptions) {
   };
   const terminals = createHeldTerminals({ report: (message) => sendToServer(JSON.stringify(message)), sendBytes: sendToServer });
 
+  async function holdAgents(): Promise<void> {
+    await agentDoor.hold();
+    sendToServer(JSON.stringify({ type: 'agents-held' }));
+  }
+
   function receive(message: Buffer, isBinary: boolean): void {
-    if (isBinary) {
-      terminals.handleTerminalBytes(message);
-      return;
-    }
+    if (isBinary) { terminals.handleTerminalBytes(message); return; }
     const request = readRequest(message);
     if (request === null) return;
-    if (request.type === 'end-all') {
-      stopping.abort();
-      return;
-    }
-    if (request.type === 'serve-agents') {
-      agentDoor.setServer(request.port);
+    if (request.type === 'end-all') { stopping.abort(); return; }
+    if (request.type === 'serve-agents') { agentDoor.setServer(request.port); return; }
+    if (request.type === 'hold-agents') {
+      holdAgents().catch((error: unknown) => console.warn(`[terminal-keeper] calls could not be held: ${errorMessage(error)}`));
       return;
     }
     terminals.handleRequest(request);

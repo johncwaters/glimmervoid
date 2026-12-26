@@ -3,10 +3,11 @@ import { encodeTerminalBytes } from '../../shared/contracts/terminal-keeper.ts';
 import type { TerminalKeeperRequest } from '../../shared/contracts/terminal-keeper.ts';
 
 type ProcessExit = { exitCode: number; signal?: number };
+type OutputListener = (output: string, isReadBefore: boolean) => void;
 
 interface KeeperTerminal {
   readonly pid: number;
-  onData(listener: (output: string) => void): void;
+  onData(listener: OutputListener): void;
   onExit(listener: (exit: ProcessExit) => void): void;
   write(input: string): void;
   resize(columns: number, rows: number): void;
@@ -17,21 +18,28 @@ interface KeeperTerminalOptions {
   pid: number;
   terminalId: string;
   terminalNumber: number;
+  readUpToOffset: number;
   request: (message: TerminalKeeperRequest) => void;
   sendBytes: (message: Buffer) => void;
 }
 
-function createKeeperTerminal({ pid, terminalId, terminalNumber, request, sendBytes }: KeeperTerminalOptions) {
+function createKeeperTerminal({ pid, terminalId, terminalNumber, readUpToOffset, request, sendBytes }: KeeperTerminalOptions) {
   const decoder = new StringDecoder('utf8');
-  const outputListeners = new Set<(output: string) => void>();
+  const outputListeners = new Set<OutputListener>();
   const exitListeners = new Set<(exit: ProcessExit) => void>();
   let outputBeforeListener: { offset: number; bytes: Buffer }[] = [];
   let exit: ProcessExit | null = null;
   let isExitDelivered = false;
 
-  function deliverOutput(offset: number, bytes: Buffer): void {
+  function tellListeners(bytes: Buffer, isReadBefore: boolean): void {
     const text = decoder.write(bytes);
-    if (text !== '') for (const listener of outputListeners) listener(text);
+    if (text !== '') for (const listener of outputListeners) listener(text, isReadBefore);
+  }
+
+  function deliverOutput(offset: number, bytes: Buffer): void {
+    const readBeforeLength = Math.min(Math.max(0, readUpToOffset - offset), bytes.length);
+    tellListeners(bytes.subarray(0, readBeforeLength), true);
+    tellListeners(bytes.subarray(readBeforeLength), false);
     sendBytes(encodeTerminalBytes({ kind: 'read-up-to', terminalNumber, offset: offset + bytes.length }));
   }
 

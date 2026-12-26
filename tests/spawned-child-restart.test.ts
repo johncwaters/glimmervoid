@@ -1,22 +1,30 @@
 import './helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from '../server/child-process-safe.ts';
 
+import { buildHookSettings } from '../detection/settings-injector.ts';
 import { hasHelperStoppedWithin } from '../server/detached-helper.ts';
 import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
+import { getAdapter } from '../session/adapters/index.ts';
+import { notifyCycleOf } from '../session/session-notify-cycle.ts';
 import type { Session } from '../session/sessions.ts';
 import { AgentReadReply } from '../shared/contracts/session.ts';
-import { TERMINAL_KEEPER_ADDRESS_FILE_NAME, TERMINAL_KEEPER_LOCK_FILE_NAME, TerminalKeeperAddress } from '../shared/contracts/terminal-keeper.ts';
+import { AGENT_LAUNCH_VERSION, SESSION_HANDOVER_VERSION, SessionHandover } from '../shared/contracts/session-handover.ts';
+import { HOME_OWNER_KEEPER_FOLDER_NAME, TERMINAL_KEEPER_ADDRESS_FILE_NAME, TERMINAL_KEEPER_LOCK_FILE_NAME, TerminalKeeperAddress } from '../shared/contracts/terminal-keeper.ts';
+import { CHILD_NEWS_TURN_EVENT } from '../shared/glimmervoid-lines.ts';
 import { STATES } from '../shared/states.ts';
 import { closeSocket, dashboardClient, openRecordingSocket } from './helpers/dashboard-ws.ts';
 import { git } from './helpers/git-fixture.ts';
+import { agentIngressBase } from './helpers/lanes.ts';
 import type { Backend } from './helpers/lanes.ts';
 import { installRestartableClaude } from './helpers/restartable-claude.ts';
 import { AGENT_DEADLINE_MS, PACK_AGENT_ID, post, restartableServer, sessionOf, workingLead } from './helpers/restartable-server.ts';
 import { waitFor } from './helpers/wait-for.ts';
+import { digestOf } from './helpers/wire-shape-digest.ts';
 
 const readAll = async (backend: Backend, session: Session): Promise<string[]> => AgentReadReply.parse(await post(backend, session, 'read', {})).channels.flatMap(({ entries }) => entries.map(({ text }) => text));
 
@@ -24,8 +32,34 @@ const recordFolder = () => glimmervoidStatePath('spawned-children');
 const recordText = () => (fs.existsSync(recordFolder()) ? fs.readdirSync(recordFolder()).map((fileName) => fs.readFileSync(path.join(recordFolder(), fileName), 'utf8')).join('\n') : '');
 
 const keepersFolder = () => glimmervoidStatePath('terminal-keeper');
-const keeperPidOn = (port: number): number => TerminalKeeperAddress.parse(JSON.parse(fs.readFileSync(path.join(keepersFolder(), String(port), TERMINAL_KEEPER_ADDRESS_FILE_NAME), 'utf8'))).pid;
+const keeperFolder = () => path.join(keepersFolder(), HOME_OWNER_KEEPER_FOLDER_NAME);
+const keeperPid = (): number => TerminalKeeperAddress.parse(JSON.parse(fs.readFileSync(path.join(keeperFolder(), TERMINAL_KEEPER_ADDRESS_FILE_NAME), 'utf8'))).pid;
 const parentPidOf = (pid = 0): number => Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' }));
+
+const SHIPPED_HANDOVER = { version: 1, digest: 'c4a333c854f2012c' };
+const SHIPPED_LAUNCH = { version: 1, digest: '2101db404dca21e4' };
+
+const reportHook = async (backend: Backend, session: Session, event: string, payload: object): Promise<void> => {
+  const reply = await fetch(`${await agentIngressBase(backend)}/hook/${session.id}/${event}?t=${session._hooks.handover().token}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: session.resumeSessionId, ...payload }) });
+  assert.equal(reply.status, 200, `${event} is taken`);
+};
+
+function unrepeatedFactsOf(session: Session) {
+  const { launchedBackgroundTasks, serviceShellIds } = session.backgroundTracking.inspectWork();
+  const prompt = session.terminalPrompt.current();
+  return {
+    tasks: [...launchedBackgroundTasks.keys()], services: [...serviceShellIds], usageLimit: session._usageLimit,
+    prompt: prompt && { ...prompt, promptId: '' }, openAsks: session.terminalPrompt.openAsks(), notifyCycle: notifyCycleOf(session).record(),
+  };
+}
+
+function agentLaunchDigest(variableNames: readonly string[]): string {
+  const claudeSettings = JSON.stringify(buildHookSettings({ port: 1, glimmervoidId: 'session', token: 'token', observeToolCalls: true, planLimits: true }));
+  const agentNames = [...new Set(variableNames)].filter((name) => /^GLIMMERVOID_(?!TEST_|HOME$|CONFIG$|TELEMETRY$)/.test(name)).toSorted();
+  const antigravityHooks = getAdapter('antigravity')?.hooks?.describeInstalledHooks?.({ hookTools: [], observeToolCalls: true });
+  const launchText = JSON.stringify([claudeSettings, getAdapter('codex')?.hooks?.injection, antigravityHooks, agentNames]).replaceAll(path.dirname(import.meta.dirname), '');
+  return createHash('sha256').update(launchText).digest('hex').slice(0, 16);
+}
 
 async function whileUnwritable<Outcome>(act: () => Promise<Outcome>): Promise<Outcome> {
   const asidePath = `${recordFolder()}.aside`;
@@ -77,10 +111,9 @@ test('spawned sessions come back after a server restart with their parent, workt
   assert.equal((await post(before, lead, 'send', { words: ['worker agent', 'also write docs'] })).ok, true);
   await waitFor(() => recordText().includes('"isSettled": true'), 'the end of the ender is recorded', AGENT_DEADLINE_MS);
   const idlerConversationId = idler.resumeSessionId;
-  const keeperPid = keeperPidOn(port());
-  assert.equal(parentPidOf(worker._liveAgentHandle()?.pid), keeperPid, 'the keeper holds the terminal of a session');
+  assert.equal(parentPidOf(worker._liveAgentHandle()?.pid), keeperPid(), 'the keeper holds the terminal of a session');
   await stop();
-  assert.ok(await hasHelperStoppedWithin(path.join(keepersFolder(), String(port()), TERMINAL_KEEPER_LOCK_FILE_NAME), AGENT_DEADLINE_MS), 'a stop leaves no keeper behind');
+  assert.ok(await hasHelperStoppedWithin(path.join(keeperFolder(), TERMINAL_KEEPER_LOCK_FILE_NAME), AGENT_DEADLINE_MS), 'a stop leaves no keeper behind');
 
   const after = await boot();
   const returnedWorker = sessionOf(after, workerId);
@@ -133,6 +166,57 @@ test('spawned sessions come back after a server restart with their parent, workt
   assert.ok(fs.existsSync(path.join(workerFolder, 'half-done.txt')), 'its unsaved work stays on disk');
   await stop();
   assert.equal(recordText(), '');
+});
+
+test('agents keep running through a server restart, and what they do meanwhile reaches the next server', async (testContext) => {
+  const { folder, launches, typed, boot, stop } = await restartableServer(testContext, installRestartableClaude);
+  const before = await boot();
+  const { lead, spawnChild } = await workingLead(before);
+  const workerId = await spawnChild('worker', 'Build the index');
+  const finisherId = await spawnChild('finisher', 'Build the docs');
+  const askerId = await spawnChild('asker', 'Build the site');
+  const ids = ['lead', workerId, finisherId, askerId];
+  await waitFor(() => ids.every((id) => sessionOf(before, id).state === STATES.RUNNING && sessionOf(before, id).resumeSessionId !== null), 'every agent is mid-turn', AGENT_DEADLINE_MS);
+  const pidsOf = (backend: Backend) => ids.map((id) => sessionOf(backend, id)._liveAgentHandle()?.pid);
+  const pidsBefore = pidsOf(before);
+  const launchCount = launches().length;
+  const finisherConversationId = sessionOf(before, finisherId).resumeSessionId;
+  assert.equal((await post(before, lead, 'send', { words: ['worker agent', 'also write docs'] })).ok, true);
+  const worker = sessionOf(before, workerId);
+  await reportHook(before, worker, 'posttooluse', { tool_name: 'Bash', tool_input: { command: 'npm run dev' }, tool_response: { backgroundTaskId: 'dev-server' } });
+  await reportHook(before, worker, 'posttooluse', { tool_name: 'Bash', tool_input: { command: 'npm run build' }, tool_response: { backgroundTaskId: 'build' } });
+  worker._setUsageLimit({ resetsAtMs: Date.now() + 3_600_000, window: 'five_hour' });
+  worker.emit(CHILD_NEWS_TURN_EVENT);
+  const asker = sessionOf(before, askerId);
+  await reportHook(before, asker, 'permissionrequest', { tool_name: 'Bash', tool_input: { command: 'npm publish' } });
+  await waitFor(() => asker.terminalPrompt.current() !== null, 'the asker waits for an answer', AGENT_DEADLINE_MS);
+  const factsBefore = [worker, asker].map(unrepeatedFactsOf);
+  assert.deepEqual([factsBefore[0].tasks, factsBefore[0].services, factsBefore[0].notifyCycle.phase], [['build'], ['dev-server'], 'news-running']);
+
+  await stop({ keepsAgents: true });
+  const finishSignal = path.join(folder, 'bin', `finish-${finisherConversationId}`);
+  fs.writeFileSync(finishSignal, '');
+  await waitFor(() => fs.existsSync(`${finishSignal}.seen`), 'an agent finishes its turn with no server', AGENT_DEADLINE_MS);
+
+  const after = await boot({ isOnNewPort: true });
+  await waitFor(() => ids.every((id) => sessionOf(after, id).hasLivePty), 'every agent is back', 3000);
+  const [returnedLead, returnedWorker, returnedFinisher] = ids.map((id) => sessionOf(after, id));
+  assert.deepEqual(pidsOf(after), pidsBefore);
+  assert.deepEqual([workerId, askerId].map((id) => unrepeatedFactsOf(sessionOf(after, id))), factsBefore, 'what no hook or screen reports again is handed over');
+  assert.equal(sessionOf(after, askerId).state, STATES.WAITING);
+  assert.deepEqual([returnedLead.state, returnedWorker.state, returnedWorker.parent?.sessionId], [STATES.RUNNING, STATES.RUNNING, 'lead']);
+  await waitFor(() => returnedFinisher.isBetweenTurns(), 'the turn end reported while no server ran is applied', AGENT_DEADLINE_MS);
+  assert.match(returnedFinisher._output.snapshot().data, /restartable claude[\s\S]*finished alone/);
+  assert.equal(returnedWorker.pendingResumeNote(), null);
+  assert.deepEqual(await readAll(after, returnedWorker), ['also write docs']);
+  returnedWorker.write('typed after the restart');
+  await waitFor(() => typed().some(({ conversationId, text }) => conversationId === returnedWorker.resumeSessionId && text.includes('typed after the restart')), 'typing reaches the same agent', AGENT_DEADLINE_MS);
+  assert.equal(launches().length, launchCount, 'no agent was launched again');
+  assert.deepEqual({ version: SESSION_HANDOVER_VERSION, digest: digestOf(SessionHandover) }, SHIPPED_HANDOVER, 'a changed handover raises SESSION_HANDOVER_VERSION, or a newer server misreads what an older one left');
+  assert.deepEqual({ version: AGENT_LAUNCH_VERSION, digest: agentLaunchDigest(launches()[0].variableNames) }, SHIPPED_LAUNCH, 'a changed hook, relay or variable raises AGENT_LAUNCH_VERSION, or an agent an older server started keeps calling what is gone');
+
+  await stop();
+  assert.ok(await hasHelperStoppedWithin(path.join(keeperFolder(), TERMINAL_KEEPER_LOCK_FILE_NAME), AGENT_DEADLINE_MS), 'a stop still ends every agent');
 });
 
 test('after a restart a message starts a stopped session from its brief, and a missing agent is reported once and keeps its session until it is closed', async (testContext) => {

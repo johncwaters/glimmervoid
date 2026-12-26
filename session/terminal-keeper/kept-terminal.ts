@@ -84,7 +84,7 @@ function pauseWhileUnread(keptProcess: KeptProcess, output: ByteRing) {
   }
 
   readLastOutputBeforeTheTerminalCloses();
-  return { pauseWhenFull, readUpTo };
+  return { pauseWhenFull, readUpTo, readUpToOffset: () => readUpToOffset };
 }
 
 function killWithItsGroup(keptProcess: KeptProcess): void {
@@ -115,7 +115,10 @@ function createKeptTerminal({ terminalId, terminalNumber, process: keptProcess, 
   });
 
   function describe(): KeptTerminal {
-    return { terminalId, terminalNumber, pid: keptProcess.pid, handover, firstOffset: output.firstOffset(), endOffset: output.endOffset(), exit };
+    return {
+      terminalId, terminalNumber, pid: keptProcess.pid, handover, exit,
+      firstOffset: output.firstOffset(), readUpToOffset: reading.readUpToOffset(), endOffset: output.endOffset(),
+    };
   }
 
   return {

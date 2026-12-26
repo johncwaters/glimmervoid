@@ -1,7 +1,7 @@
 import { hasNotifyMessage, notifyMessageOf } from '../../notifications/core/notify-copy-core.ts';
-import { GLIMMERVOID_CYCLE_SILENT_REASON, createNotifyGate, decideAcknowledge, explainNotification, nextGlimmervoidCyclePhase } from '../../session/core/notify-gate.ts';
-import type { GlimmervoidCycleEvent, GlimmervoidCyclePhase } from '../../session/core/notify-gate.ts';
-import { QUIET_FINISH_EVENT } from '../../session/core/state-machine.ts';
+import { GLIMMERVOID_CYCLE_SILENT_REASON, decideAcknowledge, explainNotification } from '../../session/core/notify-gate.ts';
+import { notifyCycleOf } from '../../session/session-notify-cycle.ts';
+import { QUIET_ARRIVAL_EVENTS, QUIET_FINISH_EVENT } from '../../session/core/state-machine.ts';
 import type { PlanGate } from '../../shared/contracts/plan-gate.ts';
 import type { TerminalPrompt } from '../../shared/contracts/terminal-prompt.ts';
 import { isPlanGateEnabled } from '../../session/core/plan-gate-core.ts';
@@ -117,13 +117,8 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
     dependencies.starHint?.attachSession(session);
     let pendingPromptKind: string | null = null;
     let pendingAgentNote: string | null = null;
-    const notifyGate = createNotifyGate();
-    let glimmervoidCyclePhase: GlimmervoidCyclePhase = 'operator';
-    let unseenOutcomeBeforeGlimmervoidCycle: UnseenOutcome | null = null;
-    const moveGlimmervoidCycle = (event: GlimmervoidCycleEvent): void => {
-      glimmervoidCyclePhase = nextGlimmervoidCyclePhase(glimmervoidCyclePhase, event);
-      if (glimmervoidCyclePhase === 'operator') unseenOutcomeBeforeGlimmervoidCycle = null;
-    };
+    const notifyCycle = notifyCycleOf(session);
+    const notifyGate = notifyCycle.gate;
     const isOperatorAttended = session.attentionOwner === 'operator';
     let isAcknowledgeDeferredForCompaction = false;
     let isCompacting = false;
@@ -274,7 +269,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       event: string;
       detail: { signal?: string | null; isIdleCompactionActivity?: boolean } | null;
     }) => {
-      if ((to === STATES.IDLE || to === STATES.COMPLETE) && event !== QUIET_FINISH_EVENT) {
+      if ((to === STATES.IDLE || to === STATES.COMPLETE) && !QUIET_ARRIVAL_EVENTS.has(event)) {
         dependencies.taskTitleRefiner?.onTurnEnd(session);
         void settleUnrecordedChatPromptsOnceDrained(session.takenChatEntryIds());
       }
@@ -308,19 +303,19 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       if (isAcknowledgeDeferredForCompaction) armCompactionConfirm();
       if (acknowledgeDecision.shouldAcknowledge) dependencies.notificationManager.acknowledge(session.id);
 
-      if (to === STATES.INITIALIZING || to === STATES.WAITING) moveGlimmervoidCycle('cycle-cleared');
+      if (to === STATES.INITIALIZING || to === STATES.WAITING) notifyCycle.move('cycle-cleared');
       const { category, reason } = explainNotification(
         to,
         notifyGate,
         event,
-        { signal: detail?.signal ?? undefined, hookSeen: session.hookSeen, attentionOwner: session.attentionOwner, isMachineShell: session.agentId === SHELL_AGENT_ID, isGlimmervoidCycle: glimmervoidCyclePhase !== 'operator' },
+        { signal: detail?.signal ?? undefined, hookSeen: session.hookSeen, attentionOwner: session.attentionOwner, isMachineShell: session.agentId === SHELL_AGENT_ID, isGlimmervoidCycle: !notifyCycle.isOperatorDriven() },
       );
-      if (reason === 'cycle-reset-user-driven') moveGlimmervoidCycle('cycle-start');
-      const isQuietChildNewsComplete = to === STATES.COMPLETE && reason === GLIMMERVOID_CYCLE_SILENT_REASON && glimmervoidCyclePhase !== 'operator';
-      const shouldSettleQuietFinish = isQuietChildNewsComplete && unseenOutcomeBeforeGlimmervoidCycle === null;
+      if (reason === 'cycle-reset-user-driven') notifyCycle.move('cycle-start');
+      const isQuietChildNewsComplete = to === STATES.COMPLETE && reason === GLIMMERVOID_CYCLE_SILENT_REASON && !notifyCycle.isOperatorDriven();
+      const shouldSettleQuietFinish = isQuietChildNewsComplete && notifyCycle.unseenOutcomeBefore() === null;
       if (isQuietChildNewsComplete) {
-        moveGlimmervoidCycle('quiet-finish');
-        session._setUnseenOutcome(unseenOutcomeBeforeGlimmervoidCycle);
+        notifyCycle.move('quiet-finish');
+        session._setUnseenOutcome(notifyCycle.unseenOutcomeBefore());
       }
       session.recordNotifyDecision({
         ts: clock.nowMs(),
@@ -358,21 +353,18 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       markTurnWorking();
       pendingAgentNote = null;
       if (!isSelfWake) notifyGate.reset();
-      if (!isSelfWake) moveGlimmervoidCycle('cycle-start');
+      if (!isSelfWake) notifyCycle.move('cycle-start');
       releaseDeferredAcknowledge();
       if (!isSelfWake) dependencies.notificationManager.acknowledge(session.id);
     });
     session.on('waiting-input-acknowledged', () => dependencies.notificationManager.acknowledge(session.id));
     session.on('operator-input', () => {
       dependencies.notificationManager.noteOperatorActivity();
-      if (glimmervoidCyclePhase === 'operator') return;
-      moveGlimmervoidCycle('cycle-cleared');
+      if (notifyCycle.isOperatorDriven()) return;
+      notifyCycle.move('cycle-cleared');
       notifyGate.reset();
     });
-    session.on(CHILD_NEWS_TURN_EVENT, () => {
-      unseenOutcomeBeforeGlimmervoidCycle ??= session.unseenOutcome;
-      moveGlimmervoidCycle('news-delivered');
-    });
+    session.on(CHILD_NEWS_TURN_EVENT, () => notifyCycle.noteNewsDelivered(session.unseenOutcome));
     session.on('prompt-kind-change', ({ pendingPromptKind: nextKind, isCompacting: isNowCompacting }: { pendingPromptKind: string | null; isCompacting: boolean }) => {
       pendingPromptKind = nextKind;
       isCompacting = isNowCompacting;
@@ -392,7 +384,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
     session.on('usage-limit-change', ({ usageLimit }: { usageLimit: UsageLimit | null }) => noteStatus({ usageLimit }));
     session.on('unseen-outcome-change', ({ unseenOutcome }: { unseenOutcome: UnseenOutcome | null }) => {
       noteStatus({ unseenOutcome });
-      if (unseenOutcome === null) unseenOutcomeBeforeGlimmervoidCycle = null;
+      if (unseenOutcome === null) notifyCycle.forgetUnseenOutcome();
     });
 
     session.on('account-change', ({ accountId }: { accountId: string | null }) => noteStatus({ accountId }));

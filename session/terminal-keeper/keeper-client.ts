@@ -15,7 +15,7 @@ import { createKeeperTerminal } from './keeper-terminal.ts';
 import type { KeeperTerminal, ProcessExit } from './keeper-terminal.ts';
 
 type TerminalLaunch = Omit<Extract<TerminalKeeperRequest, { type: 'spawn' }>, 'type' | 'terminalId'>;
-type TerminalIdentity = Pick<KeptTerminal, 'terminalId' | 'terminalNumber' | 'pid'>;
+type TerminalIdentity = Pick<KeptTerminal, 'terminalId' | 'terminalNumber' | 'pid'> & Partial<Pick<KeptTerminal, 'readUpToOffset'>>;
 type ConnectedTerminal = ReturnType<typeof createKeeperTerminal>;
 type PendingSpawn = { resolve: (terminal: KeeperTerminal) => void; reject: (error: Error) => void };
 type TerminalsReport = Extract<TerminalKeeperReport, { type: 'terminals' }>;
@@ -25,9 +25,11 @@ interface TerminalKeeperClient {
   readonly pid: number;
   readonly doorPort: number;
   serveAgents(port: number): void;
+  holdAgents(): Promise<void>;
   spawn(launch: TerminalLaunch): Promise<KeeperTerminal>;
   kept(): readonly KeptTerminal[];
   takeOver(terminalId: string): KeeperTerminal;
+  end(terminalId: string): Promise<void>;
   leave(): Promise<void>;
   endAll(): Promise<void>;
   onClose(listener: () => void): void;
@@ -54,8 +56,8 @@ function createConnectedTerminals(send: SendToKeeper) {
   const connectedById = new Map<string, ConnectedTerminal>();
   const connectedByNumber = new Map<number, ConnectedTerminal>();
 
-  function connect({ terminalId, terminalNumber, pid }: TerminalIdentity): KeeperTerminal {
-    const connected = createKeeperTerminal({ pid, terminalId, terminalNumber, request: (message) => send(JSON.stringify(message)), sendBytes: send });
+  function connect({ terminalId, terminalNumber, pid, readUpToOffset = 0 }: TerminalIdentity): KeeperTerminal {
+    const connected = createKeeperTerminal({ pid, terminalId, terminalNumber, readUpToOffset, request: (message) => send(JSON.stringify(message)), sendBytes: send });
     connectedById.set(terminalId, connected);
     connectedByNumber.set(terminalNumber, connected);
     connected.terminal.onExit(() => {
@@ -105,6 +107,25 @@ function requireOpen(socket: WebSocket): void {
   if (socket.readyState !== WebSocket.OPEN) throw new Error(KEEPER_GONE_MESSAGE);
 }
 
+async function closedAfter(socket: WebSocket, act: () => void): Promise<void> {
+  const closed = once(socket, 'close');
+  act();
+  await closed;
+}
+
+function createAgentHold(socket: WebSocket, request: (message: TerminalKeeperRequest) => void) {
+  let noteHeld = (): void => {};
+  return {
+    noteHeld: () => noteHeld(),
+    async hold(): Promise<void> {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      const held = new Promise<void>((resolve) => { noteHeld = resolve; });
+      request({ type: 'hold-agents' });
+      await held;
+    },
+  };
+}
+
 function createClient(socket: WebSocket, pid: number, { doorPort, terminals: keptTerminals }: TerminalsReport): TerminalKeeperClient {
   const send: SendToKeeper = (message) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(message);
@@ -113,10 +134,12 @@ function createClient(socket: WebSocket, pid: number, { doorPort, terminals: kep
   const terminals = createConnectedTerminals(send);
   const pendingSpawns = createPendingSpawns();
   let isLeaving = false;
+  const agentHold = createAgentHold(socket, request);
 
   function handleReport(report: TerminalKeeperReport): void {
     if (report.type === 'spawned') pendingSpawns.take(report.terminalId)?.resolve(terminals.connect(report));
     if (report.type === 'spawn-failed') pendingSpawns.take(report.terminalId)?.reject(new Error(report.reason));
+    if (report.type === 'agents-held') agentHold.noteHeld();
     if (report.type === 'exited') terminals.receiveExit(report.terminalId, processExitOf(report.exit));
   }
 
@@ -127,13 +150,24 @@ function createClient(socket: WebSocket, pid: number, { doorPort, terminals: kep
   socket.on('error', (error) => console.warn(`[terminal-keeper] connection failed: ${error.message}`));
   socket.on('close', () => {
     pendingSpawns.rejectAll(KEEPER_GONE_MESSAGE);
+    agentHold.noteHeld();
     if (!isLeaving) terminals.endAll(KEEPER_GONE_EXIT);
   });
+
+  function takeOver(terminalId: string): KeeperTerminal {
+    requireOpen(socket);
+    const kept = keptTerminals.find((candidate) => candidate.terminalId === terminalId);
+    if (kept === undefined) throw new Error('the terminal keeper holds no such terminal');
+    const terminal = terminals.connect(kept);
+    request({ type: 'attach', terminalId });
+    return terminal;
+  }
 
   return {
     pid,
     doorPort,
     serveAgents: (port) => request({ type: 'serve-agents', port }),
+    holdAgents: agentHold.hold,
     async spawn(launch) {
       requireOpen(socket);
       const terminalId = randomUUID();
@@ -143,26 +177,22 @@ function createClient(socket: WebSocket, pid: number, { doorPort, terminals: kep
       return spawned;
     },
     kept: () => keptTerminals,
-    takeOver(terminalId) {
-      requireOpen(socket);
-      const kept = keptTerminals.find((candidate) => candidate.terminalId === terminalId);
-      if (kept === undefined) throw new Error('the terminal keeper holds no such terminal');
-      const terminal = terminals.connect(kept);
-      request({ type: 'attach', terminalId });
-      return terminal;
+    takeOver,
+    async end(terminalId) {
+      const terminal = takeOver(terminalId);
+      const ended = new Promise<void>((resolve) => { terminal.onExit(() => resolve()); });
+      terminal.onData(() => {});
+      request({ type: 'end', terminalId });
+      await ended;
     },
     async leave() {
       if (socket.readyState === WebSocket.CLOSED) return;
       isLeaving = true;
-      const closed = once(socket, 'close');
-      socket.close();
-      await closed;
+      await closedAfter(socket, () => socket.close());
     },
     async endAll() {
       if (socket.readyState !== WebSocket.OPEN) return;
-      const closed = once(socket, 'close');
-      request({ type: 'end-all' });
-      await closed;
+      await closedAfter(socket, () => request({ type: 'end-all' }));
     },
     onClose: (listener) => { socket.once('close', listener); },
   };

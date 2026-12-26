@@ -56,7 +56,17 @@ interface PtyDriverOptions extends Omit<SessionOutputOptions, "hasLivePty"> {
   reopenDetection: () => void;
 }
 
+interface TakenOverTerminal {
+  agentDoorPort: number;
+  scopeUnit: string | null;
+  size: { cols: number; rows: number };
+}
+
 interface PtyDriver extends InputReadySessionDriver {
+  canOutliveServer(): boolean;
+  recordHandover(handover: string): void;
+  takeOver(terminal: SessionPty, from: TakenOverTerminal): void;
+  leaveRunning(): void;
   readonly output: ReturnType<typeof createSessionOutput>;
   readonly process: SessionPty | null;
   readonly isMarkedLive: boolean;
@@ -71,6 +81,31 @@ interface PtyDriver extends InputReadySessionDriver {
   useSpawnFunction(spawn: PtySpawn): void;
   useTerminalKeeper(connect: ConnectToTerminalKeeper | null): void;
   agentDoorPort(): number | null;
+}
+
+function guardInputSocket(spawned: SessionPty, sessionId: string): void {
+  try {
+    spawned._agent?.inSocket?.on("error", (error) => {
+      console.warn(`[session ${sessionId}] pty input socket error (ignored): ${error.message}`);
+    });
+  } catch {
+
+  }
+}
+
+const LAUNCHED_BY_AN_EARLIER_SERVER_MS = 0;
+
+function logEarlyExit(sessionId: string, output: PtyDriver["output"], exit: Omit<Parameters<typeof describeEarlyExit>[0], "output">): void {
+  const earlyExit = describeEarlyExit({ ...exit, output: output.since(Math.max(0, output.stats().total - EXIT_OUTPUT_READ_CHARS)).data });
+  if (earlyExit) console.warn(`[session ${sessionId}] ${earlyExit}`);
+}
+
+async function redrawScreen(terminal: SessionPty, output: PtyDriver["output"]): Promise<void> {
+  const { cols, rows } = output.ptySize();
+  terminal.resize(cols, Math.max(1, rows - 1));
+  await signalWindowChangeBelow(terminal.pid);
+  const current = output.ptySize();
+  terminal.resize(current.cols, current.rows);
 }
 
 function createPtyDriver(options: PtyDriverOptions): PtyDriver {
@@ -107,16 +142,6 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     options.onSocketFailure();
   }
 
-  function guardInputSocket(): void {
-    try {
-      ptyProcess?._agent?.inSocket?.on("error", (error) => {
-        console.warn(`[session ${options.sessionId}] pty input socket error (ignored): ${error.message}`);
-      });
-    } catch {
-
-    }
-  }
-
   function guardUnixSocket(): void {
     if (options.platform() === "win32") return;
     try {
@@ -130,29 +155,16 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     superviseProcess(spawnHere(spawnFunction, { ...launch, size: output.ptySize() }), launch.scopeUnit);
   }
 
-  function superviseProcess(spawned: SessionPty, spawnedScopeUnit: string | null): void {
+  function superviseProcess(spawned: SessionPty, spawnedScopeUnit: string | null, launchedAtMs = clock.nowMs()): void {
     ptyProcess = spawned;
     scopeUnit = spawnedScopeUnit;
     lifecycle = "live";
-    guardInputSocket();
+    guardInputSocket(spawned, options.sessionId);
     guardUnixSocket();
-    const launchedAtMs = clock.nowMs();
     spawned.onExit(({ exitCode, signal }) => {
-      logEarlyExit({ exitCode, signal, aliveMs: clock.nowMs() - launchedAtMs, wasStopRequested: lifecycle === "exited" });
+      logEarlyExit(options.sessionId, output, { agentId: options.startPort.agentId(), exitCode, signal, aliveMs: clock.nowMs() - launchedAtMs, wasStopRequested: lifecycle === "exited" });
       emit({ kind: "exit", exitCode, signal });
     });
-  }
-
-  function logEarlyExit({ exitCode, signal, aliveMs, wasStopRequested }: { exitCode: number; signal: number | undefined; aliveMs: number; wasStopRequested: boolean }): void {
-    const earlyExit = describeEarlyExit({
-      agentId: options.startPort.agentId(),
-      aliveMs,
-      exitCode,
-      signal,
-      wasStopRequested,
-      output: output.since(Math.max(0, output.stats().total - EXIT_OUTPUT_READ_CHARS)).data,
-    });
-    if (earlyExit) console.warn(`[session ${options.sessionId}] ${earlyExit}`);
   }
 
   async function startAgent({ isStartSuperseded, resumePrompt, launchArgs }: AgentStart): Promise<void> {
@@ -256,7 +268,15 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
   }
 
   function streamOutput(): void {
-    ptyProcess?.onData((data) => handleOutput(data));
+    ptyProcess?.onData((outputText, isReadBefore) => (isReadBefore ? showOutput(outputText) : handleOutput(outputText)));
+  }
+
+  function takeOver(terminal: SessionPty, { agentDoorPort: doorPort, scopeUnit: runningScopeUnit, size }: TakenOverTerminal): void {
+    agentDoorPort = doorPort;
+    output.rememberSize(size.cols, size.rows);
+    superviseProcess(terminal, runningScopeUnit, LAUNCHED_BY_AN_EARLIER_SERVER_MS);
+    streamOutput();
+    redrawScreen(terminal, output).catch((error: unknown) => console.warn(`[session ${options.sessionId}] the screen was not redrawn: ${errorMessage(error)}`));
   }
 
   function cancelInputReadyFallback(): void {
@@ -315,8 +335,13 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     scanForInputReady(data);
     options.feedTitle(data);
     answerColorQueries(data);
-    output.push(data);
-    emit({ kind: "output", data });
+    showOutput(data);
+  }
+
+  function showOutput(outputText: string): void {
+    if (options.isDestroyed()) return;
+    output.push(outputText);
+    emit({ kind: "output", data: outputText });
   }
 
   function write(text: string): boolean {
@@ -378,6 +403,13 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     markExited() { lifecycle = "exited"; },
     streamOutput,
     handleOutput,
+    canOutliveServer: () => isLive() && ptyProcess?.record !== undefined,
+    recordHandover: (handover) => ptyProcess?.record?.(handover),
+    takeOver,
+    leaveRunning() {
+      ptyProcess = null;
+      lifecycle = "idle";
+    },
     write,
     writeRaw,
     resize,

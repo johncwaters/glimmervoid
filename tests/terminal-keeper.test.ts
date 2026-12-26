@@ -28,7 +28,7 @@ const EXIT_DEADLINE_MS = 10_000;
 const SERVER_STAND_IN_PATH = path.join(import.meta.dirname, 'helpers', 'keeper-programs.ts');
 const LONGER_THAN_KEPT: PrintingProgram = { name: 'longer than kept', lineCount: 300_000, exitsBy: 'input' };
 const ENDS_AT_ONCE: PrintingProgram = { name: 'ends at once', lineCount: 1, exitsBy: 'itself' };
-const SHIPPED_PROTOCOL = { version: 1, digest: '5e54920e71b3aa9d' };
+const SHIPPED_PROTOCOL = { version: 1, digest: '38e51041685409b7' };
 const ENDS_WHILE_PAUSED: PrintingProgram = { name: 'ends while paused', lineCount: 95_743, exitsBy: 'itself' };
 
 async function connectOrFail(stateDir: string) {
@@ -181,9 +181,10 @@ test('a server that starts after a killed one ends the programs that one left, e
   await once(killedServer, 'exit');
 
   const dashboardServer = http.createServer();
-  const connection = createTerminalKeeperConnection({ keepersFolder: path.dirname(stateDir), dashboardServer, agentServer: dashboardServer });
+  const connection = createTerminalKeeperConnection({ keepersFolder: path.dirname(stateDir), ownsHome: false, dashboardServer, agentServer: dashboardServer });
   await listenOnLoopback(dashboardServer, port);
   context.after(() => closeServer(dashboardServer));
+  await connection.takeOverRunning(new Map());
   await programEnd;
   await connection.stop();
   assert.ok(await hasKeeperStopped(stateDir), 'a stop leaves no keeper behind');
@@ -246,6 +247,23 @@ test('calls of agents wait for the next server, run once each, and one whose cal
   const firstServer = await serveAs(context, 'first');
   keeper.serveAgents(firstServer.port);
   assert.equal(await call('/agent/one/read'), 'first');
+  const slowServer = http.createServer();
+  const slowPort = await listenOnLoopback(slowServer);
+  keeper.serveAgents(slowPort);
+  const slowRequest = once(slowServer, 'request') as Promise<[http.IncomingMessage, http.ServerResponse]>;
+  const slowAnswer = call('/hook/running-at-the-restart');
+  const [, slowResponse] = await slowRequest;
+  let isHeld = false;
+  const held = keeper.holdAgents().then(() => { isHeld = true; });
+  const answerAfterHold = call('/hook/asked-while-held');
+  await call('/agent/refused-at-once/show', 'x'.repeat(9 * 1024 * 1024)).catch(() => '');
+  assert.equal(isHeld, false, 'agents are held once the running call is answered');
+  slowResponse.setHeader('connection', 'close').end('slow');
+  assert.equal(await slowAnswer, 'slow');
+  await held;
+  keeper.serveAgents(firstServer.port);
+  assert.equal(await answerAfterHold, 'first', 'a call made while agents are held waits for the next server');
+  await closeServer(slowServer);
   firstServer.server.closeAllConnections();
   await closeServer(firstServer.server);
   await callAndHangUp(doorPort, '/hook/asked-after-the-server-closed');
@@ -264,7 +282,7 @@ test('calls of agents wait for the next server, run once each, and one whose cal
 
   assert.deepEqual(await answers, ['next', 'next']);
   assert.equal(await call('/agent/three/read'), 'next');
-  assert.deepEqual(firstServer.calls, ['/agent/one/read 4']);
+  assert.deepEqual(firstServer.calls, ['/agent/one/read 4', '/hook/asked-while-held 4']);
   assert.deepEqual(nextServer.calls.slice(0, 2), ['/hook/asked-after-the-server-closed 4 unheard', '/hook/given-up 4 unheard']);
   assert.deepEqual(nextServer.calls.slice(2).toSorted(), [`/agent/two/spawn ${largeBody.length}`, '/agent/three/read 4', '/hook/waits 4'].toSorted());
   await nextKeeper.leave();

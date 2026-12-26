@@ -21,10 +21,9 @@ function removeAgent(map: TimestampMap, agentId: string | null | undefined): boo
 function pruneAgents(map: TimestampMap, now: number, ttlMs = DEFAULT_AGENT_TTL_MS): number {
   let removed = 0;
   for (const [id, ts] of map) {
-    if (now - ts >= ttlMs) {
-      map.delete(id);
-      removed++;
-    }
+    if (now - ts < ttlMs) continue;
+    map.delete(id);
+    removed++;
   }
   return removed;
 }
@@ -321,6 +320,7 @@ interface TaskRegistryInspection {
   idleTeammateNames: TimestampMap;
   declaredTeammateIds: Set<string>;
   launchedBackgroundTasks: TimestampMap;
+  serviceShellIds: Set<string>;
   undeliveredTaskExpiries: TimestampMap;
 }
 
@@ -463,8 +463,7 @@ function createTaskRegistry({
     noteAgentStop(agentId) {
       if (!agentId) return 'ignored';
       finishWork(countedAgents, agentId, 'subagent', now());
-      const changed = removeAgent(countedAgents, agentId);
-      if (changed) {
+      if (removeAgent(countedAgents, agentId)) {
         observedAgentIdsThisTurn.add(agentId);
         return 'removed';
       }
@@ -681,6 +680,7 @@ function createTaskRegistry({
         idleTeammateNames: new Map(idleTeammateNames),
         declaredTeammateIds: new Set(declaredTeammateIds),
         launchedBackgroundTasks: new Map(launchedBackgroundTasks),
+        serviceShellIds: new Set(serviceShellIds),
         undeliveredTaskExpiries: new Map(undeliveredTaskExpiries),
       };
     },
@@ -688,4 +688,4 @@ function createTaskRegistry({
 }
 
 export { backgroundTaskChanges, extractBackgroundTasks, isServiceShellLaunch, msUntilNextDrain, createTaskRegistry, DEFAULT_AGENT_TTL_MS, DEFAULT_SHELL_TASK_TTL_MS, DEFAULT_TEAMMATE_TASK_TTL_MS };
-export type { DeclaredEntry, LateFinish, TaskRegistryBreakdown };
+export type { DeclaredEntry, LateFinish, TaskRegistryBreakdown, TaskRegistryInspection };

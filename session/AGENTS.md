@@ -11,6 +11,7 @@ The session domain: the stateful Session class (lifecycle, timers, hook ingestio
 | `session-background-tracking.ts` | Stateful background-work, readiness-gate, and scheduled-wakeup collaborator |
 | `screen-keeper.ts` | One headless xterm per live session (serialize addon via `createRequire`), owned by `session-output.ts` so the keeper and the ring see the same bytes; pure resize ordering in `core/screen-keeper-core.ts` |
 | `drivers/` | `driver.ts` is the seam a session runs an agent through; `create-driver.ts` builds the PTY driver; `pty-driver.ts` owns the PTY, its paste path, resize and screen keeper; `terminal-host.ts` starts it in the terminal keeper, or here when no keeper runs |
+| `session-takeover.ts` | What a restarted server needs to go on with an agent that kept running; the record's shape is `shared/contracts/session-handover.ts` |
 | `terminal-keeper/` | The process that holds terminals while the server restarts, and the server's client for it |
 | `session-recorder.ts` | Always-on JSONL recorder of PTY data + signals; feeds `detection/replay.ts` |
 | `hook-relay.ts` | Standalone command-hook relay (every non-Claude agent, plus Claude's SessionStart): stdin envelope to the local hook ingress, always exit 0; never required by the server (decisions in `core/hook-relay-core.ts`) |
@@ -36,6 +37,7 @@ The session domain: the stateful Session class (lifecycle, timers, hook ingestio
 
 - The Claude session id is captured from WHICHEVER main-agent hook arrives: SessionStart does not reliably fire, and keying it there left boot auto-resume dead in production.
 - It persists at HOOK time, not shutdown, which makes a hard kill lossless. Shutdown never writes config, since `wasActive` surviving IS the resume signal.
+- A session fact that a hook or the agent's screen will not report again goes into the handover record, or the next server never learns it: a kept agent gets no fresh start to rebuild it from.
 - Boot skips a session idle past `AUTO_RESUME_IDLE_CUTOFF_MS`. Its `lastWorkedAt` moves only when a turn starts or ends (or is first seeded), never on a boot resume that has one, or an idle tab never ages out.
 - Spawned sessions live outside the config, so each keeps its own file in `spawned-children`. A `server_stopped` teardown must never settle one: treating shutdown as the parent ending deleted every child's worktree, messages and conversation link. Restore them before the machine link listens: a home gives up on any session it placed that the first list leaves out.
 - No captured id means dormant; never guess with `--continue`. A stale id fails the session, flipping `wasActive` false, so there is no retry loop.

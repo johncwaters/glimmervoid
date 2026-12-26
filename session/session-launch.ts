@@ -94,6 +94,12 @@ interface SessionLaunchOptions {
   port: LaunchPort;
 }
 
+interface AccountInUse {
+  id: string | null;
+  sinceMs: number | null;
+  folder: string | null;
+}
+
 interface SessionLaunch {
   readonly accountIdInUse: string | null;
   readonly accountInUseSinceMs: number | null;
@@ -116,6 +122,7 @@ interface SessionLaunch {
   resolvePackMcpLaunch(cwd: string): Promise<PackMcpLaunchHold>;
   acceptApprovedPackMcpLaunch(launch: PackMcpLaunch): void;
   clearApprovedLaunches(): void;
+  takeOverAccount(account: AccountInUse): void;
   prepareAccountAndPacks(isCleanHome: boolean, packMcpLaunch: PackMcpLaunch, isSuperseded: () => boolean): Promise<string | null>;
   resolveResumeSessionId(configuredId: string | null, transcriptPath: string | null, env: SpawnEnv): { resumeSessionId: string | null; checkedTranscriptPaths: string[] };
   sandboxedCommand(command: SpawnCommand, env: SpawnEnv, launchSetEnvNames: readonly string[], isSuperseded: () => boolean): Promise<{ file: string; args: string[]; env: SpawnEnv } | null>;
@@ -284,6 +291,14 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
     return sandboxRefusal;
   }
 
+  function takeOverAccount({ id: accountId, sinceMs, folder }: AccountInUse): void {
+    const homeEnvName = adapter.accountHomeProfile?.homeEnvName ?? adapter.accountHomeEnvName;
+    accountIdInUse = accountId;
+    accountInUseSinceMs = sinceMs;
+    accountFolder = folder;
+    accountEnv = folder !== null && homeEnvName ? { [homeEnvName]: folder } : {};
+  }
+
   async function prepareAccountAndPacks(isCleanHome: boolean, packMcpLaunch: PackMcpLaunch, isSuperseded: () => boolean): Promise<string | null> {
     if (adapter.unavailableReason) return adapter.unavailableReason;
     packLaunch = !isCleanHome ? port.getPackAgentLaunch() : null;
@@ -375,6 +390,7 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
     resolvePackMcpLaunch,
     acceptApprovedPackMcpLaunch: (launch) => { approvedPackMcpLaunch = launch; },
     clearApprovedLaunches,
+    takeOverAccount,
     prepareAccountAndPacks,
     resolveResumeSessionId,
     sandboxedCommand,

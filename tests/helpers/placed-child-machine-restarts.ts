@@ -9,7 +9,7 @@ import { PlacedChildId } from '../../shared/contracts/machines.ts';
 import { AgentReadReply } from '../../shared/contracts/session.ts';
 import { SpawnedChildFile } from '../../shared/contracts/spawned-children.ts';
 import { LINK_DEADLINE_MS } from './machine-frames.ts';
-import { editConfig, listMachines, mintPairingLink, pairingsOf, remoteUrl, runMachine, startDesktopProcess, stopDesktopProcess } from './machine-pair.ts';
+import { editConfig, endTerminalKeeper, listMachines, mintPairingLink, pairingsOf, remoteUrl, runMachine, startDesktopProcess, stopDesktopProcess } from './machine-pair.ts';
 import type { LinkedPair } from './machine-pair.ts';
 import { installFakeClaude, QUESTION, readUntil, restartWithParent, runningParent, verbsOf, waitDescribing } from './placed-children.ts';
 import { waitFor } from './wait-for.ts';
@@ -69,6 +69,7 @@ function linkedDesktop(testContext: TestContext, pair: LinkedPair) {
     },
     restart: async (stopSignal: 'SIGKILL' | 'SIGTERM', whileStopped: () => void = () => {}) => {
       await stopDesktopProcess(pair.desktopProcess, stopSignal);
+      if (stopSignal === 'SIGKILL') await endTerminalKeeper(pair.desktop);
       whileStopped();
       pair.desktopProcess = await startDesktopProcess(pair.desktop);
     },
@@ -86,15 +87,15 @@ function withFullMailbox({ version, child }: SpawnedChildFile): SpawnedChildFile
 }
 
 function registerMachineRestartTests(linkedPair: () => LinkedPair): void {
-  test('a child on a machine outlives two crashes that lose its last report, and neither repeats, drops nor hides a message', async (testContext) => {
+  test('a child on a machine outlives two power cuts that lose its last report, and neither repeats, drops nor hides a message', async (testContext) => {
     const pair = linkedPair();
-    const { agentLog, countOf, records, restart, resumedCountOf, say, spawnIdle, waitUntilListed } = linkedDesktop(testContext, pair);
+    const { agentLog, countOf, records, restart, resumedCountOf, say, spawnIdle, waitUntilLinked, waitUntilListed } = linkedDesktop(testContext, pair);
     const post = verbsOf(runningParent(pair, testContext).parent, pair);
     const { childId, conversationId } = await spawnIdle(post, 'steady');
     const recordBeforeLastReport = withFullMailbox(records.read(childId));
     await say('heard but never saved');
     await readUntil(post, 'steady agent', agentLog, (text) => text.includes('heard but never saved'));
-    for (const [resumedCount, report] of [[1, 'said after one crash'], [2, 'said after two crashes']] as const) {
+    for (const [resumedCount, report] of [[1, 'said after one power cut'], [2, 'said after two power cuts']] as const) {
       await restart('SIGKILL', () => records.write(childId, recordBeforeLastReport));
       await waitUntilListed(childId, true);
       await waitFor(() => resumedCountOf(conversationId) === resumedCount, 'its conversation is resumed', LINK_DEADLINE_MS);
@@ -116,7 +117,8 @@ function registerMachineRestartTests(linkedPair: () => LinkedPair): void {
     assert.ok(!JSON.stringify((await post('sessions', {})).body).includes(childId), 'an answered close leaves the list at once');
     await restart('SIGKILL');
     await waitFor(() => records.pathOf(childId) === null, 'the closed child leaves no record', LINK_DEADLINE_MS);
-    assert.ok(!fs.existsSync(worktreePath), 'a crash does not undo the discard');
+    assert.ok(!fs.existsSync(worktreePath), 'a power cut does not undo the discard');
+    await waitUntilLinked();
   });
 
   test('a child that ended while its home was away, on a machine that then restarted, still delivers its last words and how it ended', async (testContext) => {

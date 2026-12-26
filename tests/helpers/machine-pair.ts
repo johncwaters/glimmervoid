@@ -17,7 +17,7 @@ import { createPairingsStore } from '../../server/pairings-store.ts';
 import { isTerminalKeeperRunning } from '../../session/terminal-keeper/keeper-client.ts';
 import { MACHINE_LINK_PROTOCOL_VERSION, MachineListReply } from '../../shared/contracts/machines.ts';
 import type { MachineChildFrame, MachineFeedFrame, ListedMachine, MachineInfo, SessionSummary } from '../../shared/contracts/machines.ts';
-import { TERMINAL_KEEPER_ADDRESS_FILE_NAME, TERMINAL_KEEPER_LOCK_FILE_NAME, TerminalKeeperAddress } from '../../shared/contracts/terminal-keeper.ts';
+import { HOME_OWNER_KEEPER_FOLDER_NAME, TERMINAL_KEEPER_ADDRESS_FILE_NAME, TERMINAL_KEEPER_LOCK_FILE_NAME, TerminalKeeperAddress } from '../../shared/contracts/terminal-keeper.ts';
 import { closeServer, listenOnLoopback, reserveFreePort } from './http-server.ts';
 import type { Backend } from './lanes.ts';
 import { waitFor } from './wait-for.ts';
@@ -93,11 +93,12 @@ async function stopDesktopProcess(child: ChildProcess, stopSignal: 'SIGKILL' | '
   await exited;
 }
 
-async function endTerminalKeeper({ folder, localPort }: Machine): Promise<void> {
-  const stateDir = path.join(folder, 'terminal-keeper', String(localPort));
+async function endTerminalKeeper({ folder }: Pick<Machine, 'folder'>): Promise<void> {
+  const stateDir = path.join(folder, 'terminal-keeper', HOME_OWNER_KEEPER_FOLDER_NAME);
   if (!await isTerminalKeeperRunning(stateDir)) return;
-  const { pid } = TerminalKeeperAddress.parse(JSON.parse(fs.readFileSync(path.join(stateDir, TERMINAL_KEEPER_ADDRESS_FILE_NAME), 'utf8')));
-  process.kill(pid, 'SIGTERM');
+  const addressPath = path.join(stateDir, TERMINAL_KEEPER_ADDRESS_FILE_NAME);
+  const hasStartedStopping = !fs.existsSync(addressPath);
+  if (!hasStartedStopping) process.kill(TerminalKeeperAddress.parse(JSON.parse(fs.readFileSync(addressPath, 'utf8'))).pid, 'SIGTERM');
   assert.ok(await hasHelperStoppedWithin(path.join(stateDir, TERMINAL_KEEPER_LOCK_FILE_NAME), KEEPER_STOP_DEADLINE_MS), 'a killed machine leaves no keeper behind');
 }
 

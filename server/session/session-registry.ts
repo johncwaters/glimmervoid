@@ -15,6 +15,7 @@ import type { SessionWorktree, WorktreeArgs } from '../git/git-workspace.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { removeSessionTempFolder } from '../session-temp/session-temp.ts';
 import { releaseEveryUnheldAgentHomeSecrets } from '../../session/agent-home.ts';
+import { sweepOrphans } from '../../detection/settings-injector.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
 import { clock } from '../../shared/clock.ts';
 
@@ -51,6 +52,7 @@ interface SessionRegistryDependencies {
   carryWorktreeAcrossRecreate: (oldSession: Session | null, newSession: Session, currentSessionFor?: (id: string) => Session | null) => unknown;
   restoreSpawnedChildren?: () => RestoredSpawnedChildren<Session>;
   relinkWaitingChildren?: (parent: Session) => void;
+  takeOverRunningAgents?: (sessionById: ReadonlyMap<string, Session>) => Promise<void>;
   ensureProjectIds: (projects: RegistryProject[]) => boolean;
   resolveAgentId: (agent: AgentId) => string;
   agentFingerprintOf?: (agentId: string) => string | null;
@@ -179,11 +181,36 @@ function reconcileSessionWorktrees({
   }
 }
 
+function removeLeftovers({ config, logger }: SessionRegistryDependencies, keptSessionIds: readonly string[]): void {
+  try {
+    sweepOrphans(undefined, undefined, keptSessionIds);
+  } catch (error) {
+    logger.warn(`[hooks] old hook folders were not swept: ${errorMessage(error)}`);
+  }
+  releaseEveryUnheldAgentHomeSecrets(process.env, (config.agentAccounts ?? []).flatMap((account) => {
+    const profile = getAdapter(account.agent)?.accountHomeProfile;
+    return profile ? [{ profile, folder: account.folder }] : [];
+  }));
+}
+
+async function recoverSessions(dependencies: SessionRegistryDependencies, restored: RestoredSpawnedChildren<Session>, cancelled: AbortSignal): Promise<void> {
+  const { config, logger, spawnGate } = dependencies;
+  const sessionById = new Map([...dependencies.sessions, ...restored.sessionsById]);
+  await dependencies.takeOverRunningAgents?.(sessionById);
+  if (cancelled.aborted) return;
+  const keptSessionIds = [...sessionById.values()].filter((session) => session.hasLivePty).map((session) => session.id);
+  removeLeftovers(dependencies, keptSessionIds);
+  const projects = [...config.projects, ...restored.projects].filter((project) => !keptSessionIds.includes(project.id));
+  void runAutoResume(sessionById, { ...config, projects }, spawnGate, logger);
+  if (config.autoResume !== false) restored.deliverUnread();
+}
+
 function createSessionRegistry(dependencies: SessionRegistryDependencies): SessionRegistry {
   const { sessions, config } = dependencies;
   const agentFingerprintOf = dependencies.agentFingerprintOf ?? (() => null);
   const capturedAgentFingerprints = new Map<string, string | null>();
   let pendingAutoResumeOnListening: (() => void) | null = null;
+  const recovery = new AbortController();
   let restored: RestoredSpawnedChildren<Session> = { projects: [], sessionsById: new Map(), finishEndings: () => {}, deliverUnread: () => {} };
 
   function captureAgentFingerprint(project: RegistryProject): void {
@@ -203,14 +230,10 @@ function createSessionRegistry(dependencies: SessionRegistryDependencies): Sessi
     return project ? project.name : null;
   }
 
+
   function startAutoResume(): void {
     pendingAutoResumeOnListening = null;
-    releaseEveryUnheldAgentHomeSecrets(process.env, (config.agentAccounts ?? []).flatMap((account) => {
-      const profile = getAdapter(account.agent)?.accountHomeProfile;
-      return profile ? [{ profile, folder: account.folder }] : [];
-    }));
-    void runAutoResume(new Map([...sessions, ...restored.sessionsById]), { ...config, projects: [...config.projects, ...restored.projects] }, dependencies.spawnGate, dependencies.logger);
-    if (config.autoResume !== false) restored.deliverUnread();
+    recoverSessions(dependencies, restored, recovery.signal).catch((error: unknown) => dependencies.logger.warn(`[boot] sessions could not be recovered: ${errorMessage(error)}`));
   }
 
   function scheduleAutoResume(): void {
@@ -223,6 +246,7 @@ function createSessionRegistry(dependencies: SessionRegistryDependencies): Sessi
   }
 
   function cancelAutoResume(): void {
+    recovery.abort();
     if (!pendingAutoResumeOnListening) return;
     dependencies.httpServer.off('listening', pendingAutoResumeOnListening);
     pendingAutoResumeOnListening = null;

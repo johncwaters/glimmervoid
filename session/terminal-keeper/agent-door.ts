@@ -11,6 +11,7 @@ const HOOK_REPORT_START = `POST ${HOOK_PATH_PREFIX}`;
 const LINE_END = '\r\n';
 const REFUSAL = ['HTTP/1.1 503 Service Unavailable', 'Connection: close', 'Content-Length: 0', '', ''].join(LINE_END);
 const UNHEARD_ANSWER_TIMEOUT_MS = 1500;
+const OPEN_CALLS_GRACE_MS = 1000;
 
 interface WaitingCall {
   caller: Socket;
@@ -111,9 +112,32 @@ async function forwardCall(call: WaitingCall, upstream: Socket, patience: Promis
   join(call.caller, upstream);
 }
 
+function createOpenCalls() {
+  const upstreams = new Set<Socket>();
+
+  return {
+    add(upstream: Socket): void {
+      upstreams.add(upstream);
+      upstream.once('close', () => upstreams.delete(upstream));
+    },
+    async finish(): Promise<void> {
+      const allClosed = Promise.all([...upstreams].map((upstream) => new Promise<void>((resolve) => { upstream.once('close', () => resolve()); })));
+      await Promise.race([allClosed, once(AbortSignal.timeout(OPEN_CALLS_GRACE_MS), 'abort')]);
+    },
+  };
+}
+
+async function listenOnFreePort(listener: net.Server): Promise<number> {
+  await once(listener.listen(0, LOOPBACK_HOST), 'listening');
+  const address = listener.address();
+  if (address === null || typeof address === 'string') throw new Error('the agent door has no port');
+  return address.port;
+}
+
 function createAgentDoor() {
   const waitingCalls = createWaitingCalls();
   const callers = new Set<Socket>();
+  const openCalls = createOpenCalls();
   let serverPort: number | null = null;
   let isForwarding = false;
 
@@ -124,10 +148,11 @@ function createAgentDoor() {
       const upstream = await connectToServer(triedPort);
       if (upstream === null && serverPort === triedPort) return;
       if (upstream === null) continue;
-      if (!waitingCalls.has(call)) {
+      if (!waitingCalls.has(call) || serverPort !== triedPort) {
         upstream.destroy();
         continue;
       }
+      openCalls.add(upstream);
       waitingCalls.release(call);
       await forwardCall(call, upstream, patience);
     }
@@ -154,15 +179,14 @@ function createAgentDoor() {
   });
 
   return {
-    async listen(): Promise<number> {
-      await once(listener.listen(0, LOOPBACK_HOST), 'listening');
-      const address = listener.address();
-      if (address === null || typeof address === 'string') throw new Error('the agent door has no port');
-      return address.port;
-    },
+    listen: () => listenOnFreePort(listener),
     setServer(port: number | null): void {
       serverPort = port;
       forwardWaitingCalls();
+    },
+    async hold(): Promise<void> {
+      serverPort = null;
+      await openCalls.finish();
     },
     close(): void {
       serverPort = null;

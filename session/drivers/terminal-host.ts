@@ -12,10 +12,11 @@ import type { TerminalKeeperClient } from "../terminal-keeper/keeper-client.ts";
 
 interface SessionPty {
   readonly pid: number;
-  onData(listener: (data: string) => void): unknown;
+  onData(listener: (data: string, isReadBefore?: boolean) => void): unknown;
   onExit(listener: (event: { exitCode: number; signal?: number }) => void): unknown;
   write(data: string): void;
   resize(columns: number, rows: number): void;
+  record?(handover: string): void;
   _agent?: { inSocket?: { on: (event: string, listener: (error: Error) => void) => unknown } };
   on?: (event: string, listener: (error: Error) => void) => unknown;
 }

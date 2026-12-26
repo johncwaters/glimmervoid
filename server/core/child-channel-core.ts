@@ -10,6 +10,7 @@ import { shellQuote } from '../../shared/text.ts';
 import { relayNewsLine, SIBLING_MESSAGE_LINE } from '../../shared/glimmervoid-lines.ts';
 import { maskSecrets, maskSecretStrings } from '../../shared/secret-patterns.ts';
 import { parseClaudePermissionRequest } from '../../session/core/claude-approval-core.ts';
+import { TAKEN_OVER_EVENT } from '../../session/core/state-machine.ts';
 
 const MAX_UNREAD_ENTRIES_PER_SIDE = 50;
 const READ_PAGE_CHARS = 8000;
@@ -316,7 +317,7 @@ function buildChildEndEntry({ childName, cause, childState, reportPhase, doneSta
 }
 
 function shouldPostStopNote(from: SessionState, to: SessionState, event?: string): boolean {
-  if (isCompactionRestoreEvent(event)) return false;
+  if (isCompactionRestoreEvent(event) || event === TAKEN_OVER_EVENT) return false;
   if (to === STATES.DORMANT) return !STARTUP_STATES.includes(from) && !ENDED_STATES.includes(from);
   if (!TURN_END_STATES.includes(to)) return false;
   return !TURN_END_STATES.includes(from) && !STARTUP_STATES.includes(from);

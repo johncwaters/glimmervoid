@@ -22,10 +22,18 @@ interface SessionTerminalPromptOptions {
   port: TerminalPromptPort;
 }
 
+interface OpenTerminalAsks {
+  calls: readonly ClaudePermissionRequest[];
+  hasUnreadablePrompt: boolean;
+  isAnswerable: boolean;
+}
+
 interface SessionTerminalPrompt {
   current(): TerminalPrompt | null;
   announce(): void;
   noteAsked(payload: unknown): void;
+  openAsks(): OpenTerminalAsks;
+  restoreOpenAsks(asks: OpenTerminalAsks): void;
   noteHookEvent(event: string, payload: Record<string, unknown>): void;
   noteOperatorKeystroke(): void;
   noteWaitingLeft(cause: string): void;
@@ -77,6 +85,15 @@ function doesEndAgentStep(event: string, payload: Record<string, unknown>): bool
   return event === 'stop' || event === 'stopfailure' || event === 'subagentstop';
 }
 
+function isCall(call: ClaudePermissionRequest | null, { toolName, toolInput, agentKey }: ClaudePermissionRequest): boolean {
+  return call !== null && call.agentKey === agentKey && isSameToolCall(call, { tool_name: toolName, tool_input: toolInput });
+}
+
+function isResultOf(call: ClaudePermissionRequest, payload: Record<string, unknown>, answerKeys: TerminalPromptKeys | null): boolean {
+  if (call.toolName !== answerKeys?.questionToolName) return isSameToolCall(call, payload);
+  return !answerKeys.doesAgentWorkWhileAsking && payload.tool_name === call.toolName;
+}
+
 export function createSessionTerminalPrompt({ keys, port }: SessionTerminalPromptOptions): SessionTerminalPrompt {
   let openCalls: readonly ClaudePermissionRequest[] = [];
   let isUnreadablePromptOpen = false;
@@ -91,10 +108,6 @@ export function createSessionTerminalPrompt({ keys, port }: SessionTerminalPromp
     if (next === answerablePrompt) return;
     answerablePrompt = next;
     announce();
-  }
-
-  function isCall(call: ClaudePermissionRequest | null, { toolName, toolInput, agentKey }: ClaudePermissionRequest): boolean {
-    return call !== null && call.agentKey === agentKey && isSameToolCall(call, { tool_name: toolName, tool_input: toolInput });
   }
 
   function noteUnreadablePrompt(payload: unknown): void {
@@ -115,10 +128,10 @@ export function createSessionTerminalPrompt({ keys, port }: SessionTerminalPromp
     setPrompt(isOnlyPrompt && answerKeys ? promptOf(answerKeys, request) : null);
   }
 
-  function isResultOf(call: ClaudePermissionRequest, payload: Record<string, unknown>): boolean {
-    const answerKeys = keys();
-    if (call.toolName !== answerKeys?.questionToolName) return isSameToolCall(call, payload);
-    return !answerKeys.doesAgentWorkWhileAsking && payload.tool_name === call.toolName;
+  function restoreOpenAsks({ calls, hasUnreadablePrompt, isAnswerable }: OpenTerminalAsks): void {
+    isUnreadablePromptOpen = hasUnreadablePrompt;
+    for (const { toolName, toolInput, agentKey } of calls) noteAsked({ tool_name: toolName, tool_input: toolInput, agent_id: agentKey === MAIN_AGENT_KEY ? null : agentKey });
+    if (!isAnswerable) setPrompt(null);
   }
 
   function settleCallsOf(event: string, payload: Record<string, unknown>): void {
@@ -127,7 +140,7 @@ export function createSessionTerminalPrompt({ keys, port }: SessionTerminalPromp
     if (doesEndAgentStep(event, payload)) openCalls = openCalls.filter((call) => call.agentKey !== agentKey);
     if (doesEndAllWork(event, payload) || (agentKey === MAIN_AGENT_KEY && doesEndAgentStep(event, payload))) isUnreadablePromptOpen = false;
     if (!TOOL_RESULT_HOOK_EVENTS.has(event)) return;
-    openCalls = openCalls.filter((call) => call.agentKey !== agentKey || !isResultOf(call, payload));
+    openCalls = openCalls.filter((call) => call.agentKey !== agentKey || !isResultOf(call, payload, keys()));
   }
 
   function noteHookEvent(event: string, payload: Record<string, unknown>): void {
@@ -174,6 +187,8 @@ export function createSessionTerminalPrompt({ keys, port }: SessionTerminalPromp
     current,
     announce,
     noteAsked,
+    openAsks: () => ({ calls: openCalls, hasUnreadablePrompt: isUnreadablePromptOpen, isAnswerable: answerablePrompt !== null }),
+    restoreOpenAsks,
     noteHookEvent,
     noteOperatorKeystroke: () => {
       interruptionCount += 1;

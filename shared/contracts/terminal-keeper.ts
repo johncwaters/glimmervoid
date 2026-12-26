@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const TERMINAL_KEEPER_PROTOCOL_VERSION = 1;
 export const TERMINAL_KEEPER_LOCK_FILE_NAME = 'keeper.lock';
 export const TERMINAL_KEEPER_ADDRESS_FILE_NAME = 'keeper.json';
+export const HOME_OWNER_KEEPER_FOLDER_NAME = 'home-owner';
 
 const Port = z.number().int().min(1).max(65535);
 
@@ -32,6 +33,7 @@ export const KeptTerminal = z.strictObject({
   pid: z.number().int(),
   handover: z.string(),
   firstOffset: Offset,
+  readUpToOffset: Offset,
   endOffset: Offset,
   exit: TerminalExit.nullable(),
 });
@@ -57,8 +59,10 @@ export const TerminalKeeperRequest = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('resize'), terminalId: TerminalId, cols: Columns, rows: Rows }),
   z.strictObject({ type: z.literal('record'), terminalId: TerminalId, handover: z.string() }),
   z.strictObject({ type: z.literal('forget'), terminalId: TerminalId }),
+  z.strictObject({ type: z.literal('end'), terminalId: TerminalId }),
   z.strictObject({ type: z.literal('end-all') }),
   z.strictObject({ type: z.literal('serve-agents'), port: Port }),
+  z.strictObject({ type: z.literal('hold-agents') }),
 ]);
 export type TerminalKeeperRequest = z.infer<typeof TerminalKeeperRequest>;
 
@@ -67,6 +71,7 @@ export const TerminalKeeperReport = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('spawned'), terminalId: TerminalId, terminalNumber: TerminalNumber, pid: z.number().int() }),
   z.strictObject({ type: z.literal('spawn-failed'), terminalId: TerminalId, reason: z.string() }),
   z.strictObject({ type: z.literal('exited'), terminalId: TerminalId, exit: TerminalExit }),
+  z.strictObject({ type: z.literal('agents-held') }),
 ]);
 export type TerminalKeeperReport = z.infer<typeof TerminalKeeperReport>;
 

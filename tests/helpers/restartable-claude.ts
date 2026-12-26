@@ -21,12 +21,18 @@ const call = async (base, leaf, body) => {
 const hook = (event, payload) => call(hookBase, event.toLowerCase(), { session_id: conversationId, hook_event_name: event, ...payload });
 process.stdin.setRawMode?.(true);
 process.stdin.on('data', (text) => fs.appendFileSync(path.join(__dirname, 'typed.log'), JSON.stringify({ conversationId, text: String(text) }) + '\\n'));
-setInterval(() => {}, 1000);
+const finishSignal = path.join(__dirname, 'finish-' + conversationId);
+setInterval(() => {
+  if (!fs.existsSync(finishSignal)) return;
+  fs.renameSync(finishSignal, finishSignal + '.seen');
+  console.log('finished alone');
+  hook('Stop', { last_assistant_message: 'finished alone' });
+}, 100);
 (async () => {
   const transcriptFolder = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'restartable');
   fs.mkdirSync(transcriptFolder, { recursive: true });
   if (!prompt.includes('no transcript')) fs.appendFileSync(path.join(transcriptFolder, conversationId + '.jsonl'), '');
-  fs.appendFileSync(path.join(__dirname, 'launches.log'), JSON.stringify({ cwd: process.cwd(), conversationId, isResumed: resumedId !== null, prompt }) + '\\n');
+  fs.appendFileSync(path.join(__dirname, 'launches.log'), JSON.stringify({ cwd: process.cwd(), conversationId, isResumed: resumedId !== null, prompt, variableNames: Object.keys(process.env) }) + '\\n');
   console.log('restartable claude');
   await hook('SessionStart', { source: resumedId ? 'resume' : 'startup' });
   if (resumedId) return;
@@ -43,6 +49,7 @@ interface ClaudeLaunch {
   conversationId: string;
   isResumed: boolean;
   prompt: string;
+  variableNames: string[];
 }
 
 interface TypedText {

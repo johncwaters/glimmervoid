@@ -46,6 +46,7 @@ const MACHINES: OwnedMachine[] = [
     writes: [/\.state\s*=[^=]/, /\[\s*["'`]state["'`]\s*\]\s*=[^=]/, /\.state\s*(?:\?\?|\|\||&&)=/, /\bObject\.assign\([^)]*\bstate\b/],
     allowedOffenders: new Map([
       ['session/sessions.ts', { writeCount: 2, reason: 'the constructor seeds DORMANT and transition applies the target the table names' }],
+      ['session/session-takeover.ts', { writeCount: 1, reason: 'a restarted server restores the state its running agent already had, which no transition describes' }],
     ]),
   },
 ];

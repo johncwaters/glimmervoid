@@ -1,5 +1,7 @@
 import { createStopperCollector } from '../core/shutdown-core.ts';
 import type { StopperEntry } from '../core/shutdown-core.ts';
+import { leaveAgentsRunning } from '../../session/session-takeover.ts';
+import type { Session } from '../../session/sessions.ts';
 import type { SessionEndCause } from '../../shared/contracts/telemetry.ts';
 
 interface ShutdownSession {
@@ -9,6 +11,10 @@ interface ShutdownSession {
 
 interface Stoppable {
   stop: () => unknown;
+}
+
+interface ShutdownOptions {
+  keepsAgents: boolean;
 }
 
 interface BackendShutdownDependencies {
@@ -42,7 +48,8 @@ interface BackendShutdownDependencies {
   traceWiring?: Stoppable | null;
   uploadsWiring?: Stoppable | null;
   sessionDisplays?: Stoppable | null;
-  terminalKeeper?: Stoppable | null;
+  terminalKeeper?: { stop: (options: ShutdownOptions) => Promise<void> } | null;
+  sessionsKeptThroughRestart?: () => Session[];
   previewUpgrades?: Stoppable | null;
   machines?: Stoppable | null;
   whiteboards?: { stopFollowingLinkedFolders: () => void; close: () => Promise<void> } | null;
@@ -107,14 +114,26 @@ function addSavedStateStoppers(stoppers: ReturnType<typeof createStopperCollecto
   if (configStore) stoppers.add('config-store', () => configStore.idle());
 }
 
-function createBackendShutdown(dependencies: BackendShutdownDependencies): () => ShutdownOutcome {
+function stopRecovering({ cancelAutoResume, sessionsKeptThroughRestart }: BackendShutdownDependencies, options?: ShutdownOptions): void {
+  cancelAutoResume();
+  if (options?.keepsAgents) leaveAgentsRunning(sessionsKeptThroughRestart?.() ?? []);
+}
+
+function addTerminalKeeperStopper(stoppers: ReturnType<typeof createStopperCollector>, { terminalKeeper }: BackendShutdownDependencies, pendingReaps: readonly Promise<unknown>[], options?: ShutdownOptions): void {
+  if (!terminalKeeper) return;
+  const keepsAgents = options?.keepsAgents ?? false;
+  if (keepsAgents) stoppers.add('terminal-keeper', () => terminalKeeper.stop({ keepsAgents }));
+  if (!keepsAgents) addStopperAfterReaps(stoppers, 'terminal-keeper', pendingReaps, () => terminalKeeper.stop({ keepsAgents }));
+}
+
+function createBackendShutdown(dependencies: BackendShutdownDependencies): (options?: ShutdownOptions) => ShutdownOutcome {
   let isShuttingDown = false;
 
-  return function shutdown(): ShutdownOutcome {
+  return function shutdown(options?: ShutdownOptions): ShutdownOutcome {
     if (isShuttingDown) return { reaps: [], stoppers: [] };
     isShuttingDown = true;
     const stoppers = createStopperCollector();
-    dependencies.cancelAutoResume();
+    stopRecovering(dependencies, options);
     dependencies.cancelPostTurnLeftoverCleanup?.();
     stoppers.add('health', () => dependencies.health.stop());
     const stopConfigWatch = dependencies.getStopConfigWatch();
@@ -162,7 +181,7 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
       addStopperAfterReaps(stoppers, 'whiteboards', pendingReaps, () => whiteboards.close());
     }
 
-    addStopperAfterReaps(stoppers, 'terminal-keeper', pendingReaps, () => dependencies.terminalKeeper?.stop());
+    addTerminalKeeperStopper(stoppers, dependencies, pendingReaps, options);
     stoppers.add('phone-alerts', () => dependencies.phoneAlerts.idle());
     destroySessions([dependencies.taskTitleSessions ?? new Map()], pendingReaps);
     addOptionalStopper(stoppers, 'outcomes', dependencies.outcomes);
@@ -181,3 +200,4 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
 }
 
 export { createBackendShutdown };
+export type { ShutdownOptions };

@@ -1,7 +1,7 @@
 import { isCompactionRestoreEvent } from '../../shared/compaction-restore-events.ts';
 import { STATES } from '../../shared/states.ts';
-import type { AttentionOwner } from '../../shared/contracts/session.ts';
-import { QUIET_FINISH_EVENT } from './state-machine.ts';
+import type { AttentionOwner, UnseenOutcome } from '../../shared/contracts/session.ts';
+import { QUIET_ARRIVAL_EVENTS, TAKEN_OVER_EVENT } from './state-machine.ts';
 
 const GLIMMERVOID_CYCLE_SILENT_REASON = 'glimmervoid-cycle-silent';
 
@@ -21,6 +21,8 @@ function nextGlimmervoidCyclePhase(phase: GlimmervoidCyclePhase, event: Glimmerv
 interface NotifyGate {
   reset(): void;
   fire(category?: string | null): boolean;
+  firedCategories(): string[];
+  restoreFired(categories: readonly string[]): void;
 }
 
 interface NotifyOptions {
@@ -50,7 +52,55 @@ function createNotifyGate(): NotifyGate {
     return true;
   }
 
-  return { reset, fire };
+  return {
+    reset,
+    fire,
+    firedCategories: () => [...fired],
+    restoreFired(categories) {
+      reset();
+      for (const category of categories) fired.add(category);
+    },
+  };
+}
+
+interface NotifyCycleRecord {
+  phase: GlimmervoidCyclePhase;
+  unseenOutcomeBefore: UnseenOutcome | null;
+  firedCategories: string[];
+}
+
+function createNotifyCycle() {
+  const gate = createNotifyGate();
+  let phase: GlimmervoidCyclePhase = 'operator';
+  let unseenOutcomeBefore: UnseenOutcome | null = null;
+
+  function move(event: GlimmervoidCycleEvent): void {
+    phase = nextGlimmervoidCyclePhase(phase, event);
+    if (phase === 'operator') unseenOutcomeBefore = null;
+  }
+
+  return {
+    gate,
+    move,
+    isOperatorDriven: () => phase === 'operator',
+    unseenOutcomeBefore: () => unseenOutcomeBefore,
+    forgetUnseenOutcome: () => { unseenOutcomeBefore = null; },
+    noteNewsDelivered(unseenOutcome: UnseenOutcome | null): void {
+      unseenOutcomeBefore ??= unseenOutcome;
+      move('news-delivered');
+    },
+    record: (): NotifyCycleRecord => ({ phase, unseenOutcomeBefore, firedCategories: gate.firedCategories() }),
+    restore(recorded: NotifyCycleRecord): void {
+      phase = recorded.phase;
+      unseenOutcomeBefore = recorded.unseenOutcomeBefore;
+      gate.restoreFired(recorded.firedCategories);
+    },
+  };
+}
+
+function restoredSilentlyReason(event: string | undefined): string | null {
+  if (isCompactionRestoreEvent(event)) return 'compaction-restored-silently';
+  return event === TAKEN_OVER_EVENT ? 'taken-over-silently' : null;
 }
 
 function explainNotification(
@@ -59,7 +109,8 @@ function explainNotification(
   event?: string,
   opts?: NotifyOptions | null,
 ): NotifyDecision {
-  if (isCompactionRestoreEvent(event)) return { category: null, reason: 'compaction-restored-silently' };
+  const restoredReason = restoredSilentlyReason(event);
+  if (restoredReason !== null) return { category: null, reason: restoredReason };
   if (to === STATES.INITIALIZING) {
     gate.reset();
     return { category: null, reason: 'cycle-reset-restart' };
@@ -104,9 +155,8 @@ function decideAcknowledge(
 ): AcknowledgeDecision {
   const isLeavingNotifiedState = NOTIFIED_STATES.has(from);
   if (isLeavingNotifiedState && isIdleCompactionActivity) return { shouldAcknowledge: false, isAcknowledgeDeferred: true };
-  if (isCompactionRestoreEvent(event) || event === QUIET_FINISH_EVENT) return { shouldAcknowledge: false, isAcknowledgeDeferred: false };
+  if (isCompactionRestoreEvent(event) || QUIET_ARRIVAL_EVENTS.has(event)) return { shouldAcknowledge: false, isAcknowledgeDeferred: false };
   return { shouldAcknowledge: isLeavingNotifiedState || isAcknowledgeDeferred, isAcknowledgeDeferred: false };
 }
 
-export { GLIMMERVOID_CYCLE_SILENT_REASON, createNotifyGate, decideAcknowledge, explainNotification, nextGlimmervoidCyclePhase };
-export type { GlimmervoidCycleEvent, GlimmervoidCyclePhase };
+export { GLIMMERVOID_CYCLE_SILENT_REASON, createNotifyCycle, createNotifyGate, decideAcknowledge, explainNotification };

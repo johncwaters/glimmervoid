@@ -436,8 +436,8 @@ test('createBackend defers boot auto-resume until the HTTP listener has a hook p
     });
 
     const port = await listenOnLoopback(server);
-    assert.ok(isPicked.forBootResume, 'boot auto-resume picks the session once the listener is bound');
     await firstSpawn;
+    assert.ok(isPicked.forBootResume, 'boot auto-resume picks the session once the listener is bound');
     assert.equal(calls.length, 1, 'boot auto-resume spawns the picked session once');
 
     const settingsIndex = calls[0].args.indexOf('--settings');
@@ -493,7 +493,7 @@ test('createBackend shutdown removes pending boot listeners before listen', asyn
   try {
     const listenersBeforeBackend = server.listenerCount('listening');
     live.backend = createBackend(server, { staticDir: null });
-    assert.equal(server.listenerCount('listening'), listenersBeforeBackend + 5);
+    assert.equal(server.listenerCount('listening'), listenersBeforeBackend + 4);
     await settleBackendShutdown(live.backend);
     live.backend = null;
     assert.equal(server.listenerCount('listening'), listenersBeforeBackend);

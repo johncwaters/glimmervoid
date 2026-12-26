@@ -112,7 +112,7 @@ function createHeldTerminals(link: ServerLink) {
     }
   }
 
-  function handleRequest(request: Exclude<TerminalKeeperRequest, { type: 'end-all' | 'serve-agents' }>): void {
+  function handleRequest(request: Exclude<TerminalKeeperRequest, { type: 'end-all' | 'serve-agents' | 'hold-agents' }>): void {
     if (request.type === 'spawn') {
       spawnTerminal(request);
       return;
@@ -123,6 +123,7 @@ function createHeldTerminals(link: ServerLink) {
     if (request.type === 'resize') terminal.resize(request.cols, request.rows);
     if (request.type === 'record') terminal.record(request.handover);
     if (request.type === 'forget') attached.forget(terminal);
+    if (request.type === 'end') terminal.end().catch((error: unknown) => console.warn(`[terminal-keeper] could not end a program: ${errorMessage(error)}`));
   }
 
   function handleTerminalBytes(message: Buffer): void {

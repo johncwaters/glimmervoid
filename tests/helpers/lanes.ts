@@ -9,8 +9,9 @@ function usageLane(backend: Backend): UsageLane {
   return backend.getLane('usage');
 }
 
-async function settleBackendShutdown(backend: Backend): Promise<void> {
-  const settled = backend.shutdown();
+async function settleBackendShutdown(backend: Backend, options?: Parameters<Backend['shutdown']>[0]): Promise<void> {
+  if (options?.keepsAgents) await backend.holdAgents();
+  const settled = backend.shutdown(options);
   await Promise.allSettled([...settled.reaps, ...settled.stoppers.map((entry) => entry.promise)]);
 }
 

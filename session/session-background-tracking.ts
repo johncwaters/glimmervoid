@@ -1,5 +1,7 @@
 import { isRecord } from "../shared/coerce.ts";
 import * as agentTracker from "./core/agent-tracker.ts";
+import { launchedBackgroundTask } from "./core/background-launch-core.ts";
+import type { LaunchedBackgroundTask } from "./core/background-launch-core.ts";
 import { decideGateRelease } from "./core/gate-release.ts";
 import type { WorkExpiredWhileHeld } from "./core/gate-release.ts";
 import { mapSignalToEvent } from "./core/status-mapper.ts";
@@ -63,6 +65,7 @@ interface SessionBackgroundTracking {
   applyBackgroundTasks(payload: unknown): void;
   clearBgDeclared(): void;
   trackTaskLifecycle(raw: HookSignal): void;
+  noteTaskLaunched(launchedTask: LaunchedBackgroundTask): void;
   noteTaskNotificationsDelivered(prompt: unknown): void;
   trackSubagent(raw: HookSignal): void;
   activeAgentCount(): number;
@@ -83,26 +86,8 @@ interface SessionBackgroundTracking {
   agentBreakdown(): TaskRegistryBreakdown;
   heldReady(): GateHeldReady | null;
   lastActivitySeq(): number;
-  wakeups(): WakeupMap;
+  inspectWork(): agentTracker.TaskRegistryInspection & { wakeups: WakeupMap };
   isBackgroundAgentDetectionEnabled(): boolean;
-}
-
-function isNotifiedToSubagentOnly(payload: HookPayload): boolean {
-  return typeof payload.agent_id === "string" && payload.agent_id !== "";
-}
-
-function launchedBackgroundTask(payload: HookPayload): { taskId: string; isService: boolean } | null {
-  if (isNotifiedToSubagentOnly(payload)) return null;
-  const toolResponse = payload.tool_response;
-  if (!isRecord(toolResponse)) return null;
-  const backgroundTaskId = toolResponse.backgroundTaskId;
-  if (typeof backgroundTaskId !== "string" || !backgroundTaskId) return null;
-  const toolInput = isRecord(payload.tool_input) ? payload.tool_input : null;
-  const isService = agentTracker.isServiceShellLaunch({
-    command: toolInput?.command,
-    description: toolInput?.description,
-  });
-  return { taskId: backgroundTaskId, isService };
 }
 
 function createSessionBackgroundTracking({
@@ -338,9 +323,7 @@ function createSessionBackgroundTracking({
       tasks.noteTaskCompleted({ taskId, name });
       return;
     }
-
-    if (!name) return;
-    tasks.noteTeammateIdle(name, clock.nowMs());
+    if (name) tasks.noteTeammateIdle(name, clock.nowMs());
   }
 
   function noteTaskNotificationsDelivered(prompt: unknown): void {
@@ -508,6 +491,7 @@ function createSessionBackgroundTracking({
     applyBackgroundTasks,
     clearBgDeclared,
     trackTaskLifecycle,
+    noteTaskLaunched: ({ taskId, isService }) => withAgentCount(() => tasks.noteBackgroundTaskLaunched(taskId, isService)),
     noteTaskNotificationsDelivered,
     trackSubagent,
     activeAgentCount,
@@ -528,7 +512,7 @@ function createSessionBackgroundTracking({
     agentBreakdown: () => agentBreakdown,
     heldReady: () => gateHeldReady,
     lastActivitySeq: () => lastActivitySeq,
-    wakeups: () => wakeups,
+    inspectWork: () => ({ ...tasks.inspect(), wakeups }),
     isBackgroundAgentDetectionEnabled: () => detectBackgroundAgents,
   };
 }

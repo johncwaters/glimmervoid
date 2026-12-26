@@ -2,7 +2,7 @@ import { errorMessage, isMissingFileError } from "../shared/text.ts";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { writeSessionSettings, generateToken, unreadNoticeFlagPath } from "../detection/settings-injector.ts";
+import { sessionSettingsHandle, writeSessionSettings, generateToken, unreadNoticeFlagPath } from "../detection/settings-injector.ts";
 import type { HookRegistration, HookSignal } from "../detection/hook-source.ts";
 import type { ModelSelection } from "../shared/contracts/agent-models.ts";
 import { HOOK_URL_ENV, UNREAD_FLAG_ENV } from "./core/hook-relay-core.ts";
@@ -13,6 +13,7 @@ import { hookLaunch } from "../server/runtime-paths.ts";
 import { packHookUserHooks } from "./core/pack-hook-core.ts";
 import type { UserHook } from "./core/user-hooks-core.ts";
 import type { DecisionEntry } from "./core/decision-log.ts";
+import { holdAgentHome, releaseAgentHome } from "./agent-home.ts";
 import { hookProfileOf, reportedSessionIdOf } from "./adapters/index.ts";
 import { createConversationOwnership } from "./core/conversation-ownership.ts";
 import type { ConversationOwnership } from "./core/conversation-ownership.ts";
@@ -82,7 +83,18 @@ interface SessionHookOptions {
 
 type SaneYoloState = "inactive" | "pending" | "active";
 
+interface HookHandover {
+  token: string | null;
+  hasSettings: boolean;
+  generatedHome: string | null;
+  arePromptKeysRebound: boolean;
+  isSaneYoloActive: boolean;
+}
+
 interface SessionHookLifecycle {
+  handover(): HookHandover;
+  takeOver(handover: HookHandover, conversationId: string | null): void;
+  leaveInPlace(): void;
   prepare(): Promise<void>;
   inject(): HookInjectionResult;
   cleanup(): void;
@@ -110,6 +122,38 @@ function payloadEnricherFor(adapter: AgentAdapter, agentEnv: () => Record<string
   };
 }
 
+function findProjectAgentConfig(
+  startFolder: string,
+  candidates: readonly ProjectConfigCandidate[],
+  userConfigFolders: readonly string[],
+  isMatchingConfig: ((contents: string) => boolean) | undefined,
+): string | null {
+  const resolvedUserConfigFolders = new Set(userConfigFolders.map((folder) => path.resolve(folder)));
+  let directory = startFolder;
+  for (let depth = 0; depth < MAX_PROJECT_CONFIG_DEPTH; depth += 1) {
+    for (const { relPath, presenceIsHit } of candidates) {
+      const candidate = path.join(directory, relPath);
+      if (resolvedUserConfigFolders.has(path.resolve(path.dirname(candidate)))) continue;
+      if (presenceIsHit) {
+        if (fs.existsSync(candidate)) return candidate;
+        continue;
+      }
+      let contents: string | null = null;
+      try {
+        contents = fs.readFileSync(candidate, "utf8");
+      } catch (error) {
+        if (!isMissingFileError(error)) return candidate;
+        continue;
+      }
+      if (typeof isMatchingConfig === "function" && isMatchingConfig(contents)) return candidate;
+    }
+    const parent = path.dirname(directory);
+    if (parent === directory) return null;
+    directory = parent;
+  }
+  return null;
+}
+
 function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLifecycle {
   let token: string | null = null;
   let conversationOwnership: ConversationOwnership | null = null;
@@ -118,10 +162,32 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
   let saneYoloState: SaneYoloState = "inactive";
   let promptKeyOrigin: "default" | "rebound" = "default";
   let heldGeneratedHome: { releaseHome: (home: string) => void; home: string } | null = null;
+  let isLeftInPlace = false;
 
-  function startConversationOwnership(): ConversationOwnership {
-    conversationOwnership = createConversationOwnership();
-    return conversationOwnership;
+  function register(router: HookRouterPort, sessionToken: string): ConversationOwnership {
+    token = sessionToken;
+    const ownership = createConversationOwnership();
+    conversationOwnership = ownership;
+    router.register(options.id, {
+      token: sessionToken,
+      onSignal: options.ingestSignal,
+      onEvent: options.observeHook,
+      hooks: hookProfileOf(options.adapter),
+      enrichPayload: payloadEnricherFor(options.adapter, options.agentEnv, ownership),
+    });
+    return ownership;
+  }
+
+  function takeOver(handover: HookHandover, conversationId: string | null): void {
+    promptKeyOrigin = handover.arePromptKeysRebound ? "rebound" : "default";
+    saneYoloState = handover.isSaneYoloActive ? "active" : "inactive";
+    if (handover.token === null || !options.hookRouter) return;
+    const ownership = register(options.hookRouter, handover.token);
+    if (conversationId !== null) ownership.claim(conversationId);
+    if (handover.hasSettings) settingsHandle = sessionSettingsHandle(options.id, handover.token, options.hooksBaseDir);
+    if (handover.generatedHome === null || hookProfileOf(options.adapter)?.injection?.kind !== "argv-config") return;
+    holdAgentHome(handover.generatedHome);
+    heldGeneratedHome = { releaseHome: releaseAgentHome, home: handover.generatedHome };
   }
 
   function saneYoloTool(): ResolvedHookTool | undefined {
@@ -143,6 +209,7 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
   }
 
   function cleanup(): void {
+    if (isLeftInPlace) return;
     if (saneYoloState === "pending") saneYoloState = "inactive";
     releaseGeneratedHome();
     void fsp.unlink(unreadNoticeFlagPath(options.id)).catch(() => {});
@@ -157,48 +224,17 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
     token = null;
   }
 
-  function findProjectAgentConfig(
-    candidates: readonly ProjectConfigCandidate[],
-    userConfigFolders: readonly string[],
-    isMatchingConfig: ((contents: string) => boolean) | undefined,
-  ): string | null {
-    const resolvedUserConfigFolders = new Set(userConfigFolders.map((folder) => path.resolve(folder)));
-    let directory = options.effectiveCwd();
-    for (let depth = 0; depth < MAX_PROJECT_CONFIG_DEPTH; depth += 1) {
-      for (const { relPath, presenceIsHit } of candidates) {
-        const candidate = path.join(directory, relPath);
-        if (resolvedUserConfigFolders.has(path.resolve(path.dirname(candidate)))) continue;
-        if (presenceIsHit) {
-          if (fs.existsSync(candidate)) return candidate;
-          continue;
-        }
-        let contents: string | null = null;
-        try {
-          contents = fs.readFileSync(candidate, "utf8");
-        } catch (error) {
-          if (!isMissingFileError(error)) return candidate;
-          continue;
-        }
-        if (typeof isMatchingConfig === "function" && isMatchingConfig(contents)) return candidate;
-      }
-      const parent = path.dirname(directory);
-      if (parent === directory) return null;
-      directory = parent;
-    }
-    return null;
-  }
-
   function doesProjectRebindPromptKeys(injection: ArgvConfigInjection): boolean {
     if (!injection.mayRebindPromptKeys) return false;
     const readableCandidates = injection.projectConfigCandidates.filter(({ presenceIsHit }) => !presenceIsHit);
-    return findProjectAgentConfig(readableCandidates, injection.userConfigFolders(options.agentEnv()), injection.mayRebindPromptKeys) !== null;
+    return findProjectAgentConfig(options.effectiveCwd(), readableCandidates, injection.userConfigFolders(options.agentEnv()), injection.mayRebindPromptKeys) !== null;
   }
 
   function decideTrustBypass(injection: ArgvConfigInjection): boolean {
     if (!options.bypassHookTrust) return false;
     const candidates = injection.projectConfigCandidates;
     if (!Array.isArray(candidates) || candidates.length === 0) return true;
-    const found = findProjectAgentConfig(candidates, injection.userConfigFolders(options.agentEnv()), injection.mayContributeHooks);
+    const found = findProjectAgentConfig(options.effectiveCwd(), candidates, injection.userConfigFolders(options.agentEnv()), injection.mayContributeHooks);
     if (!found) return true;
     console.warn(`[session:${options.name}] hook-trust bypass refused: ${found} could contribute hooks Glimmervoid did not write - falling back to OSC title only`);
     options.recordDecision({ kind: "hook-trust", ts: clock.nowMs(), decision: "bypass-refused", reason: "project agent config could contribute hooks" });
@@ -214,14 +250,7 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
     const nextToken = generateToken();
     const hookUrl = `http://127.0.0.1:${port}/hook/${encodeURIComponent(options.id)}?t=${encodeURIComponent(nextToken)}`;
     try {
-      token = nextToken;
-      options.hookRouter.register(options.id, {
-        token,
-        onSignal: options.ingestSignal,
-        onEvent: options.observeHook,
-        hooks: hookProfileOf(options.adapter),
-        enrichPayload: payloadEnricherFor(options.adapter, options.agentEnv, startConversationOwnership()),
-      });
+      register(options.hookRouter, nextToken);
       return { args, env: { [HOOK_URL_ENV]: hookUrl, [UNREAD_FLAG_ENV]: unreadNoticeFlagPath(options.id), ...hookToolEnv(isSaneYoloActive) }, isSaneYoloActive };
     } catch (error) {
       console.warn(`[session:${options.name}] hook injection failed: ${errorMessage(error)} - falling back to OSC title only`);
@@ -289,6 +318,7 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
 
   function injectHomeRelayHooks(port: number, injection: HomeHooksFileInjection): HookInjectionResult {
     const contributingConfig = findProjectAgentConfig(
+      options.effectiveCwd(),
       injection.projectConfigCandidates,
       injection.userConfigFolders(options.agentEnv()),
       injection.mayContributeHooks,
@@ -329,7 +359,7 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
     const prepared = injection.prepareHome(process.env, { listenerPort: port, folderTrustRoot: options.folderTrustRoot(), sessionFolder: options.effectiveCwd(), isCleanHome: options.isCleanHome ?? false, accountFolder: options.accountFolder(), packSkillDirs: options.packSkillDirs?.() ?? [], hasPackHooks: (options.packHookFiles?.() ?? []).length > 0, modelSelection: options.modelSelection?.() ?? null, isSandboxed: options.isOsSandboxed ?? false, packServers: options.packMcpServers(), sharedPackServers: options.sharedPackMcpServers() });
     if ("refusal" in prepared) return { ...NO_HOOK_INJECTION, refusal: `${options.agentId} cannot start: ${prepared.refusal}` };
     heldGeneratedHome = { releaseHome: injection.releaseHome, home: prepared.home };
-    const hooksOffConfig = findProjectAgentConfig(injection.projectConfigCandidates, injection.userConfigFolders(options.agentEnv()), injection.mayTurnHooksOff);
+    const hooksOffConfig = findProjectAgentConfig(options.effectiveCwd(), injection.projectConfigCandidates, injection.userConfigFolders(options.agentEnv()), injection.mayTurnHooksOff);
     if (hooksOffConfig) {
       console.warn(`[session:${options.name}] ${hooksOffConfig} turns ${options.agentId} hooks off, so Sane YOLO and hook status are off for this session`);
       options.recordDecision({ kind: "hook-trust", ts: clock.nowMs(), decision: "hooks-off-by-project", reason: "project agent config turns hooks off" });
@@ -407,14 +437,7 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
         ],
       });
       settingsHandle = nextSettingsHandle;
-      token = nextSettingsHandle.token;
-      options.hookRouter.register(options.id, {
-        token,
-        onSignal: options.ingestSignal,
-        onEvent: options.observeHook,
-        hooks: hookProfileOf(options.adapter),
-        enrichPayload: payloadEnricherFor(options.adapter, options.agentEnv, startConversationOwnership()),
-      });
+      register(options.hookRouter, nextSettingsHandle.token);
       const isSaneYoloActive = saneYoloTool() !== undefined;
       return { args: buildSettingsArgs(nextSettingsHandle.settingsPath), env: hookToolEnv(isSaneYoloActive), isSaneYoloActive };
     } catch (error) {
@@ -425,6 +448,12 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
   }
 
   return {
+    handover: () => ({
+      token, hasSettings: settingsHandle !== null, generatedHome: heldGeneratedHome?.home ?? null,
+      arePromptKeysRebound: promptKeyOrigin === "rebound", isSaneYoloActive: saneYoloState === "active",
+    }),
+    takeOver,
+    leaveInPlace: () => { isLeftInPlace = true; },
     prepare,
     inject,
     cleanup,

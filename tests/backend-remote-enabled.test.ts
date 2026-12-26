@@ -140,6 +140,7 @@ test.after(async () => {
   if (!booted.context) return;
   const { backend, localServer, remoteServer, restoreEnvironment, tmpDir } = booted.context;
   await settleBackendShutdown(backend);
+  await endTerminalKeeper({ folder: path.dirname(glimmervoidStatePath('terminal-keeper')) });
   for (const server of [localServer, remoteServer]) {
     server.closeAllConnections();
     await closeServer(server);

@@ -26,7 +26,7 @@ type RespawnedProcess = Pick<ChildProcess, 'unref' | 'once'>;
 type RespawnFn = (file: string, args: string[], options: SpawnOptions) => RespawnedProcess;
 
 interface LifecycleOptions {
-  shutdown: () => unknown;
+  shutdown: (options: { keepsAgents: boolean }) => unknown;
   httpServer: { close: (callback: () => void) => void };
   extraServers?: ClosableServer[];
   onRestart?: (() => void) | null;
@@ -120,7 +120,7 @@ function createLifecycle({
   async function requestShutdown(): Promise<void> {
     if (requested) return;
     requested = true;
-    await awaitTeardown(shutdown(), { capMs, warn: log });
+    await awaitTeardown(await shutdown({ keepsAgents: false }), { capMs, warn: log });
     closeExtraServers(extraServers);
     await prepareHandOffOnce();
     let exited = false;
@@ -139,7 +139,7 @@ function createLifecycle({
   async function requestRestart(): Promise<void> {
     if (requested) return;
     requested = true;
-    await awaitTeardown(shutdown(), { capMs, warn: log });
+    await awaitTeardown(await shutdown({ keepsAgents: true }), { capMs, warn: log });
     closeExtraServers(extraServers);
     await prepareHandOffOnce();
 

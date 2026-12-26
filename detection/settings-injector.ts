@@ -297,18 +297,12 @@ function describeInstalledClaudeHooks(flags: InstalledHookFlags): InstalledHooks
   return { version: null, isBestEffort: false, hooks };
 }
 
-function writeSessionSettings({ glimmervoidId, token, baseDir = defaultBaseDir(), ...rest }: WriteSessionSettingsOptions) {
-  const tok = token || generateToken();
+function sessionSettingsHandle(glimmervoidId: string, token: string, baseDir: string = defaultBaseDir()) {
   const dir = path.join(baseDir, safePathSegment(glimmervoidId));
-  ensureOwnedDir(baseDir, DIR_MODE);
-  ensureOwnedDir(dir, DIR_MODE);
-  const settingsPath = path.join(dir, 'settings.json');
-  const settings = buildHookSettings({ ...rest, glimmervoidId, token: tok });
-  writeJsonAtomicSync(settingsPath, settings, { mode: FILE_MODE, enforceMode: true });
   return {
-    settingsPath,
+    settingsPath: path.join(dir, 'settings.json'),
     dir,
-    token: tok,
+    token,
     cleanup() {
       try {
         fs.rmSync(dir, { recursive: true, force: true });
@@ -318,7 +312,17 @@ function writeSessionSettings({ glimmervoidId, token, baseDir = defaultBaseDir()
   };
 }
 
-function sweepOrphans(baseDir: string = defaultBaseDir(), maxAgeMs: number = 24 * 60 * 60 * 1000): number {
+function writeSessionSettings({ glimmervoidId, token, baseDir = defaultBaseDir(), ...rest }: WriteSessionSettingsOptions) {
+  const tok = token || generateToken();
+  const handle = sessionSettingsHandle(glimmervoidId, tok, baseDir);
+  ensureOwnedDir(baseDir, DIR_MODE);
+  ensureOwnedDir(handle.dir, DIR_MODE);
+  const settings = buildHookSettings({ ...rest, glimmervoidId, token: tok });
+  writeJsonAtomicSync(handle.settingsPath, settings, { mode: FILE_MODE, enforceMode: true });
+  return handle;
+}
+
+function sweepOrphans(baseDir: string = defaultBaseDir(), maxAgeMs: number = 24 * 60 * 60 * 1000, keptSessionIds: readonly string[] = []): number {
   let baseStat: fs.Stats;
   try {
     baseStat = fs.lstatSync(baseDir);
@@ -337,9 +341,10 @@ function sweepOrphans(baseDir: string = defaultBaseDir(), maxAgeMs: number = 24 
     return 0;
   }
   const cutoff = clock.nowMs() - maxAgeMs;
+  const keptFolderNames = new Set(keptSessionIds.map(safePathSegment));
   let removed = 0;
   for (const ent of entries) {
-    if (!ent.isDirectory()) continue;
+    if (!ent.isDirectory() || keptFolderNames.has(ent.name)) continue;
     const p = path.join(baseDir, ent.name);
     try {
       if (fs.statSync(p).mtimeMs < cutoff) {
@@ -352,4 +357,4 @@ function sweepOrphans(baseDir: string = defaultBaseDir(), maxAgeMs: number = 24 
   return removed;
 }
 
-export { buildHookSettings, describeInstalledClaudeHooks, writeSessionSettings, sweepOrphans, generateToken, unreadNoticeFlagPath, HOOK_EVENTS, DEFAULT_TIMEOUT_SEC, COMMAND_HOOK_RELAY_LAUNCH };
+export { buildHookSettings, describeInstalledClaudeHooks, sessionSettingsHandle, writeSessionSettings, sweepOrphans, generateToken, unreadNoticeFlagPath, HOOK_EVENTS, DEFAULT_TIMEOUT_SEC, COMMAND_HOOK_RELAY_LAUNCH };

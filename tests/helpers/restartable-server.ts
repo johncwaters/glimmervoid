@@ -60,22 +60,22 @@ async function restartableServer<Agents>(testContext: TestContext, installAgents
 
   let livePort = 0;
   let live: { backend: Backend; server: http.Server } | null = null;
-  const stop = async () => {
+  const stop = async (options?: Parameters<Backend['shutdown']>[0]) => {
     if (live === null) return;
     const { backend, server } = live;
     live = null;
-    await settleBackendShutdown(backend);
+    await settleBackendShutdown(backend, options);
     server.closeAllConnections();
     await closeServer(server);
   };
-  const boot = async (): Promise<Backend> => {
+  const boot = async ({ isOnNewPort = false } = {}): Promise<Backend> => {
     setCustomAgents([]);
     await registerBootPackAgents();
     const server = http.createServer();
     const backend = createBackend(server, { staticDir: null });
     server.on('request', backend.app);
     live = { backend, server };
-    livePort = await listenOnLoopback(server, livePort);
+    livePort = await listenOnLoopback(server, isOnNewPort ? 0 : livePort);
     return backend;
   };
   testContext.after(async () => {

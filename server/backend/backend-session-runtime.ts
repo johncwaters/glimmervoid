@@ -1,7 +1,6 @@
 import http from 'node:http';
 import type { Server } from 'node:http';
 import { HookRouter } from '../../detection/hook-source.ts';
-import { sweepOrphans } from '../../detection/settings-injector.ts';
 import { hooksForProject } from '../../session/core/user-hooks-core.ts';
 import type { GitWorkspace } from '../../session/worktree/worktree-lifecycle-context.ts';
 import type { ControlBroadcast } from './backend-websockets.ts';
@@ -52,9 +51,6 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
     if (!address || typeof address !== 'object' || !address.port) return null;
     return address.port;
   };
-  try {
-    sweepOrphans();
-  } catch {}
 
   const cliLaunch = selfLaunch('cli');
   const shimBinDir = glimmervoidStatePath('bin');
@@ -107,7 +103,7 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
     const ownHiddenFolders: string[] = [];
     return { prepareSandbox: sessionSandbox.sandboxFor(sessionTempFolder, ownHiddenFolders) };
   };
-  const terminalKeeper = createTerminalKeeperConnection({ keepersFolder: glimmervoidStatePath('terminal-keeper'), dashboardServer: dependencies.dashboardServer ?? null, agentServer: agentIngressServer });
+  const terminalKeeper = createTerminalKeeperConnection({ keepersFolder: glimmervoidStatePath('terminal-keeper'), ownsHome, dashboardServer: dependencies.dashboardServer ?? null, agentServer: agentIngressServer });
   const makeSession = createSessionFactory({
     connectToTerminalKeeper: terminalKeeper.connect,
     isolationForProject,
