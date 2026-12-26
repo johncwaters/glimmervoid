@@ -290,9 +290,9 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     const sibling = findSiblingOf(session, target);
     if (!sibling.ok) return refusal(404, sibling.error);
     if (placedChildren.isPlaced(sibling.channel.childId)) return refusal(409, `${sibling.channel.childName} runs on another machine, where only your parent can message it; ask your parent to pass this on`);
+    const limit = channels.checkSiblingSend(session, sibling.channel.childId, text); if (!limit.ok) return refusal(429, limit.reason);
     const reply = await sendToLiveChild(sibling.channel, `${session.name} (${session.id}): ${text}`, 'sibling');
-    if (reply.body.ok) noteAgentMessage(session, sibling.channel.childId, 'toSibling');
-    return reply;
+    if (reply.body.ok) { limit.commit(); noteAgentMessage(session, sibling.channel.childId, 'toSibling'); } return reply;
   }
 
   function send(session: Session, { words, to }: AgentSendRequest): AgentReplyOf<'send'> | Promise<AgentReplyOf<'send'>> {

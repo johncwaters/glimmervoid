@@ -132,4 +132,4 @@ function glimmervoidNoteEntry(text: string, at: number, wakes: boolean, stopReas
   return { author: 'glimmervoid', text, at, wakes, ...(stopReason === undefined ? {} : { stopReason }) };
 }
 
-export { buildLinkEndEntry, clearLinkEndedRun, glimmervoidNoteEntry, recheckTurnEndDoneStatus, resolveExitDoneStatus, resolveLinkStateStop, snapshotLinkEndedRun };
+export { buildLinkEndEntry, clearLinkEndedRun, evaluateLinkDoneStatus, glimmervoidNoteEntry, recheckTurnEndDoneStatus, resolveExitDoneStatus, resolveLinkStateStop, snapshotLinkEndedRun };
