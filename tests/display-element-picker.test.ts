@@ -12,8 +12,12 @@ import vm from 'node:vm';
 
 import {
   INITIAL_PICKER_STATE,
+  INITIAL_REPLY_STATE,
+  choiceOptionForDigitKey,
+  displayHasInteractiveOptions,
   pickerBarKeyAction,
   reducePickerState,
+  reduceReplyState,
 } from '../public/focus-view/display-pane-core.ts';
 import { createBackendHttpApp } from '../server/backend/backend-http.ts';
 import { DISPLAY_ELEMENT_PICKER_SCRIPT } from '../server/core/display-element-picker-core.ts';
@@ -305,6 +309,26 @@ test('picker state reducer and key actions enforce idle, picking, picked, and de
   assert.equal(pickerBarKeyAction('Enter', false), 'send');
   assert.equal(pickerBarKeyAction('Enter', true), null);
   assert.equal(displayHasPickablePage(null), false);
+
+  let replyState = reduceReplyState(INITIAL_REPLY_STATE, { type: 'submit' });
+  assert.equal(replyState.phase, 'delivering');
+  replyState = reduceReplyState(replyState, { type: 'failed', error: 'busy' });
+  assert.equal(replyState.phase, 'idle');
+  assert.equal(replyState.error, 'busy');
+  replyState = reduceReplyState(replyState, { type: 'reset' });
+  assert.equal(replyState.error, '');
+  const sampleDisplay = {
+    title: 'Pick',
+    root: 'c',
+    postedAt: 1,
+    elements: {
+      c: { type: 'choices' as const, options: [{ label: 'Alpha' }, { label: 'Beta' }] },
+    },
+  };
+  assert.equal(displayHasInteractiveOptions(sampleDisplay), true);
+  assert.equal(displayHasInteractiveOptions(null), false);
+  assert.deepEqual(choiceOptionForDigitKey(sampleDisplay, '2'), { index: 2, label: 'Beta' });
+  assert.equal(choiceOptionForDigitKey(sampleDisplay, '9'), null);
 });
 
 test('session-display-reply-deliver formats and delivers choice, compare, neither, diagnose, and pivot replies', async (t) => {

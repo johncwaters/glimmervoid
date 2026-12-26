@@ -269,3 +269,48 @@ export function pickerBarKeyAction(key: string, shiftKey: boolean): 'cancel' | '
   if (key === 'Enter' && !shiftKey) return 'send';
   return null;
 }
+
+type ReplyPhase = 'idle' | 'delivering';
+
+export interface DisplayReplyState {
+  phase: ReplyPhase;
+  error: string;
+}
+
+export const INITIAL_REPLY_STATE: DisplayReplyState = Object.freeze({
+  phase: 'idle',
+  error: '',
+});
+
+type DisplayReplyEvent =
+  | { type: 'submit' }
+  | { type: 'delivered' }
+  | { type: 'failed'; error: string }
+  | { type: 'reset' };
+
+export function reduceReplyState(state: DisplayReplyState, event: DisplayReplyEvent): DisplayReplyState {
+  switch (event.type) {
+    case 'submit':
+      return state.phase === 'idle' ? { phase: 'delivering', error: '' } : state;
+    case 'delivered':
+    case 'reset':
+      return INITIAL_REPLY_STATE;
+    case 'failed':
+      return { phase: 'idle', error: event.error };
+  }
+}
+
+export function displayHasInteractiveOptions(display: SessionDisplay | null): boolean {
+  if (display === null) return false;
+  return Object.values(display.elements).some((element) => element.type === 'choices' || element.type === 'compare');
+}
+
+export function choiceOptionForDigitKey(display: SessionDisplay | null, key: string): { index: number; label: string } | null {
+  if (display === null || !/^[1-6]$/.test(key)) return null;
+  const choiceIndex = Number(key);
+  const choicesElement = Object.values(display.elements).find((element) => element.type === 'choices');
+  if (choicesElement === undefined || choicesElement.type !== 'choices') return null;
+  const option = choicesElement.options[choiceIndex - 1];
+  if (option === undefined) return null;
+  return { index: choiceIndex, label: option.label };
+}

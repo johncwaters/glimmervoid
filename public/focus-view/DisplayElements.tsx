@@ -5,6 +5,7 @@ import { parseUnifiedDiff } from '#shared/unified-diff.ts';
 import { mountPatchDiff } from '../review/diff-view.ts';
 import { HOME_SERVER } from '../server-url.ts';
 import { CopyButton } from '../ui/CopyButton.tsx';
+import { Button } from '../ui/Button.tsx';
 import { Disclosure } from '../ui/Disclosure.tsx';
 import { Meter } from '../ui/Meter.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
@@ -12,6 +13,7 @@ import { QrCode } from '../ui/QrCode.tsx';
 import { Tabs } from '../ui/Tabs.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { useDisplayPicker } from './DisplayElementPickerBar.tsx';
+import { useDisplayReply } from './DisplayReplyBar.tsx';
 import { GalleryView, PictureView } from './DisplayPictures.tsx';
 import { mountDisplayPage } from './display-page-frame.ts';
 import type { FittedHeight } from './display-page-frame.ts';
@@ -131,12 +133,25 @@ function LineChartView(props: { element: ElementOf<'line-chart'> }): JSX.Element
 type TreeNode = ElementOf<'tree'>['nodes'][number];
 
 function CompareView(props: { elements: ElementsById; element: ElementOf<'compare'> }): JSX.Element {
+  const reply = useDisplayReply();
   return (
     <div class="display-compare">
       <For each={props.element.children}>
         {(childId, sideIndex) => (
           <section class="display-compare-side" data-tone={props.element.tones?.[sideIndex()] ?? 'neutral'} aria-label={props.element.labels[sideIndex()]}>
-            <h4 class="display-compare-label">{props.element.labels[sideIndex()]}</h4>
+            <div class="display-compare-head">
+              <h4 class="display-compare-label">{props.element.labels[sideIndex()]}</h4>
+              <Show when={reply !== null}>
+                <Button
+                  variant="quiet"
+                  size="small"
+                  label="Pick"
+                  action="pick-display-compare"
+                  disabled={reply?.state().phase === 'delivering'}
+                  onClick={() => reply?.send({ kind: 'compare', label: props.element.labels[sideIndex()] ?? '' })}
+                />
+              </Show>
+            </div>
             <ElementView elements={props.elements} elementId={childId} />
           </section>
         )}
@@ -230,16 +245,36 @@ function QrView(props: { element: ElementOf<'qr'> }): JSX.Element {
 }
 
 function ChoicesView(props: { element: ElementOf<'choices'> }): JSX.Element {
+  const reply = useDisplayReply();
   return (
     <ol class="display-choices">
       <For each={props.element.options}>
         {(option, optionIndex) => (
-          <li class="display-choice" data-recommended={option.recommended ? '' : undefined}>
-            <span class="display-choice-number">{optionIndex() + 1}</span>
-            <span class="display-choice-label">{option.label}<Tag text={option.recommended ? 'Recommended' : ''} tone="accent" /></span>
-            <span class="display-choice-cost">{option.cost ?? ''}</span>
-            <span class="display-choice-detail" hidden={option.detail === undefined}><LinkedText text={option.detail ?? ''} /></span>
-          </li>
+          <Show
+            when={reply !== null}
+            fallback={(
+              <li class="display-choice" data-recommended={option.recommended ? '' : undefined}>
+                <span class="display-choice-number">{optionIndex() + 1}</span>
+                <span class="display-choice-label">{option.label}<Tag text={option.recommended ? 'Recommended' : ''} tone="accent" /></span>
+                <span class="display-choice-cost">{option.cost ?? ''}</span>
+                <span class="display-choice-detail" hidden={option.detail === undefined}><LinkedText text={option.detail ?? ''} /></span>
+              </li>
+            )}
+          >
+            <li class="display-choice display-choice-item" data-recommended={option.recommended ? '' : undefined}>
+              <Pressable
+                class="display-choice-button"
+                data-action="pick-display-choice"
+                disabled={reply?.state().phase === 'delivering'}
+                onClick={() => reply?.send({ kind: 'choice', index: optionIndex() + 1, label: option.label })}
+              >
+                <span class="display-choice-number">{optionIndex() + 1}</span>
+                <span class="display-choice-label">{option.label}<Tag text={option.recommended ? 'Recommended' : ''} tone="accent" /></span>
+                <span class="display-choice-cost">{option.cost ?? ''}</span>
+              </Pressable>
+              <span class="display-choice-detail" hidden={option.detail === undefined}><LinkedText text={option.detail ?? ''} /></span>
+            </li>
+          </Show>
         )}
       </For>
     </ol>

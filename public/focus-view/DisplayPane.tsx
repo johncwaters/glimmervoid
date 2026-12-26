@@ -10,6 +10,7 @@ import type { DisplayDocClosedBy, DisplayDocHost } from './display-doc-editor.ts
 import { createDisplayDocEditor } from './display-doc-editor.ts';
 import { DisplayView } from './DisplayElements.tsx';
 import { DisplayPaneTrail, DisplayPickerShell } from './DisplayElementPickerBar.tsx';
+import { DisplayReplyShell } from './DisplayReplyBar.tsx';
 import { createDisplayPickerBridge } from './display-page-frame.ts';
 import type { DisplayPagePickerBridge } from './display-page-frame.ts';
 import { displayOfItem, docOfItem, paneItemOf } from './display-pane-core.ts';
@@ -45,7 +46,13 @@ function DisplayPaneContent(props: { sessionId: string | null; onEditDoc: () => 
       <For each={paneItems()} keyed={(item) => item.key}>
         {(item) => (
           <Switch>
-            <Match when={displayOfItem(item())}>{(display) => <DisplayView display={display()} />}</Match>
+            <Match when={displayOfItem(item())}>
+              {(display) => (
+                <DisplayReplyShell sessionId={props.sessionId} display={display()}>
+                  <DisplayView display={display()} />
+                </DisplayReplyShell>
+              )}
+            </Match>
             <Match when={docOfItem(item())}>{(doc) => <DocCard doc={doc()} onEdit={props.onEditDoc} />}</Match>
           </Switch>
         )}
