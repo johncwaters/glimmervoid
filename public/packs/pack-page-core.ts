@@ -14,7 +14,7 @@ export type PackDetails = { row: PackRow | null; readme: string | null; error: s
 type PackFact = { label: string; text: string };
 type PackThemeChoice = { themeId: string; label: string; swatch: PackThemeSwatch };
 type PackLauncherChoice = { launcherId: string; label: string; detail: string; disabledReason: string | null; lastRun: { text: string; isOk: boolean } | null };
-type PackRemoval = { kind: 'source'; slug: string } | { kind: 'folder'; dir: string };
+type PackRemoval = ({ kind: 'source'; slug: string } | { kind: 'folder'; dir: string }) & { description: string; isDanger: boolean };
 
 export interface PackSetupView {
   settingsRow: PackRow | null;
@@ -30,6 +30,7 @@ export interface PackPageView {
   metaText: string;
   chip: PackChip | null;
   cover: PackCoverView;
+  showCover: boolean;
   description: string | null;
   problems: readonly string[];
   readError: string | null;
@@ -39,6 +40,8 @@ export interface PackPageView {
   readState: 'reading' | 'read' | 'failed';
   grantSummary: string | null;
   hasPanel: boolean;
+  hasHeaderActions: boolean;
+  sessionsNote: string | null;
   setup: PackSetupView | null;
   grantSections: readonly PackGrantSection[];
   facts: readonly PackFact[];
@@ -54,6 +57,8 @@ export const PACK_TRUST_LINE = 'This approves exactly the files listed here. Any
 const CHANGED_FILES_TEXT = 'The files changed, so this pack is still off. Check them again, then approve.';
 const EARLIER_FILES_TEXT = 'The source went back to files you approved before, so those are on. Check them here.';
 const NEW_WARNING_TEXT = 'This pack is still off: it has a warning it did not have before. Read it, then approve.';
+const SOURCE_REMOVAL_DESCRIPTION = 'Turns this pack off. You can install it again from your sources.';
+const FOLDER_REMOVAL_DESCRIPTION = 'Deletes this folder and every file in it from your machine.';
 const SESSIONS_NOTE = 'New sessions pick this pack up. Sessions already running keep what they started with.';
 const GRANT_SUMMARY_BY_TITLE: Readonly<Record<string, string>> = {
   'Runs on this machine': 'runs commands on this machine',
@@ -126,15 +131,33 @@ function launcherChoicesOf(row: PackRow, status: PacksStatus): PackLauncherChoic
   });
 }
 
-function setupOf(row: PackRow, status: PacksStatus): PackSetupView | null {
+function sessionsNoteOf(row: PackRow): string | null {
   const isInUse = row.missingRequires.length === 0;
   const reachesSessions = row.agent !== null || row.mcpServers.length > 0 || row.hooks.length > 0;
+  return isInUse && reachesSessions ? SESSIONS_NOTE : null;
+}
+
+function pageSessionsNoteOf(installedRow: PackRow | null, step: PackPageView['step']): string | null {
+  return installedRow !== null && step === 'use' ? sessionsNoteOf(installedRow) : null;
+}
+
+function shouldShowCover(cover: PackCoverView, setup: PackSetupView | null): boolean {
+  if (cover.kind === 'image') return true;
+  return cover.kind === 'themes' && (setup?.themes.length ?? 0) === 0;
+}
+
+function hasHeaderActionsOf(step: PackPageView['step'], hasPanel: boolean): boolean {
+  return step === 'install' || step === 'approve' || (step === 'use' && hasPanel);
+}
+
+function setupOf(row: PackRow, status: PacksStatus): PackSetupView | null {
+  const isInUse = row.missingRequires.length === 0;
   const setup: PackSetupView = {
     settingsRow: row.settings.length === 0 ? null : row,
     settingsKey: row.settings.length === 0 ? null : `fingerprint ${row.fingerprint ?? 'none'}`,
     themes: isInUse ? row.themes.map((theme) => ({ themeId: `${row.name}/${theme.id}`, label: theme.label, swatch: theme.swatch })) : [],
     launchers: launcherChoicesOf(row, status),
-    sessionsNote: isInUse && reachesSessions ? SESSIONS_NOTE : null,
+    sessionsNote: sessionsNoteOf(row),
   };
   const hasSetup = setup.settingsKey !== null || setup.themes.length > 0 || setup.launchers.length > 0 || setup.sessionsNote !== null;
   return hasSetup ? setup : null;
@@ -154,8 +177,8 @@ function factsOf(row: PackRow | null, offer: PackOffer | null): PackFact[] {
 }
 
 function removalOf(installedRow: PackRow | null, offer: PackOffer | null): PackRemoval | null {
-  if (offer?.pack.isEnabled) return { kind: 'source', slug: offer.source.slug };
-  return installedRow?.isPlacedByHand ? { kind: 'folder', dir: installedRow.dir } : null;
+  if (offer?.pack.isEnabled) return { kind: 'source', slug: offer.source.slug, description: SOURCE_REMOVAL_DESCRIPTION, isDanger: false };
+  return installedRow?.isPlacedByHand ? { kind: 'folder', dir: installedRow.dir, description: FOLDER_REMOVAL_DESCRIPTION, isDanger: true } : null;
 }
 
 export function installHoldReason(installedRow: PackRow, shown: Pick<PackPageView, 'fingerprint' | 'warnings'>): string | null {
@@ -175,18 +198,22 @@ export function packPageViewOf(status: PacksStatus, target: PackPageTarget, deta
   const step = stepOf(installedRow, details);
   const grantSections = row === null ? [] : packGrantSections(row);
   const iconUrl = status.panels.find((panel) => panel.pack === target.packName && panel.iconUrl !== null)?.iconUrl ?? offer?.pack.iconDataUrl ?? null;
+  const hasPanel = status.panels.some((panel) => panel.pack === target.packName);
+  const setup = installedRow !== null && step === 'use' ? setupOf(installedRow, status) : null;
+  const cover = packCoverOf({
+    packName: target.packName,
+    previewUrl: installedRow?.previewUrl ?? offer?.pack.previewUrl ?? null,
+    swatches: row?.themes.map((theme) => theme.swatch) ?? offer?.pack.themeSwatches ?? [],
+    iconUrl,
+    glyphPath: glyphPathOf(kinds),
+  });
   return {
     packName: target.packName,
     sourceSlug: offer?.source.slug ?? null,
     metaText: metaLineOf([...kinds, version === null ? null : `v${version}`]),
     chip: installedRow === null ? null : packChipOf(installedRow),
-    cover: packCoverOf({
-      packName: target.packName,
-      previewUrl: installedRow?.previewUrl ?? offer?.pack.previewUrl ?? null,
-      swatches: row?.themes.map((theme) => theme.swatch) ?? offer?.pack.themeSwatches ?? [],
-      iconUrl,
-      glyphPath: glyphPathOf(kinds),
-    }),
+    cover,
+    showCover: shouldShowCover(cover, setup),
     description: row?.description ?? offer?.pack.description ?? null,
     problems: row === null ? [] : packProblemsOf(row),
     readError: details?.error ?? null,
@@ -195,8 +222,10 @@ export function packPageViewOf(status: PacksStatus, target: PackPageTarget, deta
     fingerprint: row?.fingerprint ?? null,
     readState: readStateOf(details),
     grantSummary: grantSummaryOf(grantSections),
-    hasPanel: status.panels.some((panel) => panel.pack === target.packName),
-    setup: installedRow !== null && step === 'use' ? setupOf(installedRow, status) : null,
+    hasPanel,
+    hasHeaderActions: hasHeaderActionsOf(step, hasPanel),
+    sessionsNote: pageSessionsNoteOf(installedRow, step),
+    setup,
     grantSections,
     facts: factsOf(row, offer),
     files: row?.files ?? [],
