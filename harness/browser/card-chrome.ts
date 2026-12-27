@@ -361,12 +361,14 @@ async function verifySecretRequest({ page, faults, sessionId, shotPrefix }: Card
   page.on('console', recordConsole);
   await shortenSaveTimeout(page);
   await ingestFrame(page, { type: 'session-secret-request', id: sessionId, card: SECRET_CARD });
-  const request = page.locator(`.session-card[data-id="${sessionId}"] .secret-request`);
+  const isPhone = await page.locator('#phone-key-display').isVisible();
+  if (isPhone) await page.locator('#phone-key-display').click();
+  const request = page.locator(`${isPhone ? '.phone-screen[data-screen="display"]' : '#focus-pane-display'} .secret-request`);
   const field = request.locator('.secret-request-field-input');
   const allowOnce = request.getByRole('button', { name: 'Allow once' });
   const choices = request.locator('.secret-request-actions button');
-  await page.screenshot({ path: `${shotPrefix}--secret-idle.png` });
   assert.match(await request.innerText(), /Agent wants HARNESS_KEY[\s\S]*the age file[\s\S]*to run the smoke check/);
+  await page.screenshot({ path: `${shotPrefix}--secret-idle.png` });
   assert.equal(await field.getAttribute('type'), 'password');
   await allowOnce.click();
   await request.locator('.ui-error-line', { hasText: 'Type a value for HARNESS_KEY first.' }).waitFor({ timeout: CHROME_TIMEOUT_MS });
@@ -412,7 +414,7 @@ async function verifySecretRequest({ page, faults, sessionId, shotPrefix }: Card
   assert.deepEqual(await readStatusRow(), { ...statusRowBefore, text: 'Waiting for the server' }, 'a pending choice says so in the status row and moves nothing');
   assert.deepEqual(await choices.evaluateAll((buttons) => buttons.map((choice) => (choice as HTMLButtonElement).disabled)), [true, true, true], 'the three choices stay disabled while a value is saved');
   await page.screenshot({ path: `${shotPrefix}--secret-saving.png` });
-  await page.getByText('The server did not answer within 600 s.').first().waitFor({ timeout: SHORTENED_SAVE_TIMEOUT_MS + CHROME_TIMEOUT_MS });
+  await page.getByText(isPhone ? 'The server did not answer in time' : 'The server did not answer within 600 s.').first().waitFor({ timeout: SHORTENED_SAVE_TIMEOUT_MS + CHROME_TIMEOUT_MS });
   await page.waitForTimeout(SETTLE_MS);
   await page.screenshot({ path: `${shotPrefix}--secret-timeout.png` });
   assert.deepEqual(await readStatusRow(), statusRowBefore, 'a save that timed out brings the row text back');
@@ -437,17 +439,11 @@ async function verifySecretRequest({ page, faults, sessionId, shotPrefix }: Card
     lifecycle.createSessionCard?.(id, 'rebuilt', ui?.currentState, {});
   }, { id: sessionId, urls: MODULE_URLS });
   await page.waitForTimeout(SETTLE_MS);
-  assert.deepEqual(await page.evaluate(async ({ id, urls }) => {
-    const { sessionUIs } = await import(urls.registry) as { sessionUIs: Map<string, { card: HTMLElement }> };
-    return [...sessionUIs.get(id)?.card.querySelectorAll<HTMLInputElement>('.secret-request-field-input') ?? []].map((input) => input.value);
-  }, { id: sessionId, urls: MODULE_URLS }), [SECRET_MARKER], 'a rebuilt session card keeps the typed value');
+  assert.equal(await field.inputValue(), SECRET_MARKER, 'a rebuilt session card keeps the typed value');
   await ingestFrame(page, { type: 'session-secret-request', id: sessionId, card: null });
   assert.equal(await page.locator('.secret-request').count(), 0, 'the card leaves with its request');
   await ingestFrame(page, { type: 'session-secret-request', id: sessionId, card: SECRET_CARD });
-  assert.equal(await page.evaluate(async ({ id, urls }) => {
-    const { sessionUIs } = await import(urls.registry) as { sessionUIs: Map<string, { card: HTMLElement }> };
-    return sessionUIs.get(id)?.card.querySelector<HTMLInputElement>('.secret-request-field-input')?.value;
-  }, { id: sessionId, urls: MODULE_URLS }), '', 'a later request starts with an empty field');
+  assert.equal(await field.inputValue(), '', 'a later request starts with an empty field');
   page.off('console', recordConsole);
 }
 
@@ -461,16 +457,16 @@ function watchTerminalInput(page: Page): Promise<void> {
     Reflect.set(window, '__cardChromeTerminalInput', sentInputs);
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function recordAndSend(frame) {
-      const input = typeof frame === 'string' ? /^\{"type":"input","data":(".*")\}$/.exec(frame)?.[1] : undefined;
-      if (input) sentInputs.push(String(JSON.parse(input)));
       send.call(this, frame);
+      if (typeof frame !== 'string') return;
+      let parsed: unknown = null;
+      try { parsed = JSON.parse(frame); } catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+      if (parsed && typeof parsed === 'object' && 'type' in parsed && parsed.type === 'input' && 'data' in parsed && typeof parsed.data === 'string') sentInputs.push(parsed.data);
     };
   });
 }
 
-function terminalInput(page: Page): Promise<string[]> {
-  return page.evaluate(() => Reflect.get(window, '__cardChromeTerminalInput') as string[]);
-}
+const terminalInput = (page: Page): Promise<string[]> => page.evaluate(() => Reflect.get(window, '__cardChromeTerminalInput') as string[]);
 
 async function typedTerminalInput(page: Page): Promise<string[]> {
   return (await terminalInput(page)).filter((data) => /^[\x20-\x7e\r]+$/.test(data));
