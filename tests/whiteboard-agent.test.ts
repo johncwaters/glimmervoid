@@ -1613,7 +1613,9 @@ test('a board the operator attached beside a session stays attached across a res
 
   const afterRestart = await restartWhiteboardWiring(beforeRestart, { boardsRoot, projectOf: () => project });
   await afterRestart.loaded;
-  assert.match(String(afterRestart.takeBoardNotice(agent.id)), new RegExp(`opened board "Beside plan" \\(${boardId}\\) beside this session`));
+  assert.equal(afterRestart.takeBoardNotice(agent.id), null, 'opening a board beside a session sends no proactive board hint');
+  await afterRestart.handleOperator.put(boardId, z.array(Op).parse([{ op: 'add', element: { kind: 'box', id: 'edit', title: 'Edit', place: { at: { x: 40, y: 40 } } } }]));
+  assert.match(String(afterRestart.takeBoardNotice(agent.id)), new RegExp(`Board "Beside plan" \\(${boardId}\\) changed since your last read`));
   assert.equal((await afterRestart.handleAgent(agent, { sub: 'new', title: 'second' })).status, 409);
   await afterRestart.handleOperator.detach(boardId, agent.id);
 

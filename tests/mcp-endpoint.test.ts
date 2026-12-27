@@ -131,6 +131,16 @@ test('a session without its own worktree lists every grouped tool but push and r
   assert.match(sessionTool.inputSchema.properties.agent.description, /claude-code, codex/);
   const showTool = tools.find((tool: { name: string }) => tool.name === 'show');
   assert.equal(showTool.inputSchema.properties.action, undefined);
+  const listedTools: readonly unknown[] = Array.isArray(listed.tools) ? listed.tools : [];
+  const alwaysLoadOf = (name: string): unknown => {
+    const match = listedTools.find(
+      (entry): entry is { name?: unknown; _meta?: Record<string, unknown> } => typeof entry === 'object' && entry !== null && 'name' in entry && entry.name === name,
+    );
+    return match?._meta?.['anthropic/alwaysLoad'];
+  };
+  assert.equal(alwaysLoadOf('show'), false);
+  assert.equal(alwaysLoadOf('whiteboard'), false);
+  assert.equal(alwaysLoadOf('display'), true);
 
   const listedWakes = await resultOf(await callMcp('tools/call', { name: 'wake', arguments: { action: 'list' } }, credential));
   assert.notEqual(listedWakes.isError, true, JSON.stringify(listedWakes));
@@ -178,6 +188,9 @@ test('memory keeps a note for later sessions of the project, fenced as untrusted
   const { credential } = bootedBackend();
   const initialized = await resultOf(await callMcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } }, credential));
   assert.match(String(initialized.instructions), /The operator's rules for every session:\n- Run the targeted tests before claiming done\./);
+  assert.equal(typeof initialized.instructions, 'string');
+  const instructions = typeof initialized.instructions === 'string' ? initialized.instructions : '';
+  assert.doesNotMatch(instructions, /\bwhiteboard\b|Use the whiteboard or show/i);
 
   const written = await resultOf(await callMcp('tools/call', { name: 'memory', arguments: { action: 'write', key: 'test-command', text: 'npm run test:files -- <files>' } }, credential));
   assert.notEqual(written.isError, true, JSON.stringify(written));

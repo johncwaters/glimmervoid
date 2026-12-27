@@ -1,6 +1,6 @@
 import { unrefTimer } from '../shared/timer-deps.ts';
 import { hintFor, promptHintsFor, SUPERVISION_LINE, toolHookFactsOf } from './core/session-routes.ts';
-import type { CommandHint, HintedCommand, PromptHint } from './core/session-routes.ts';
+import type { CommandHint, HintedCommand, HintId, PromptHint } from './core/session-routes.ts';
 import type { AgentCommand } from '../shared/contracts/session.ts';
 
 type CommandNoteOutcome = 'shown' | 'followed' | 'ran';
@@ -49,6 +49,17 @@ function createComebackPrompts() {
   };
 }
 
+function recordCommandHint(
+  shownHintCommands: Set<HintedCommand>,
+  command: HintedCommand,
+  outcome: 'shown' | 'followed',
+  onCommandNote: SessionPromptNotesPort['onCommandNote'],
+): void {
+  if (outcome === 'shown' && shownHintCommands.has(command)) return;
+  if (outcome === 'shown') shownHintCommands.add(command);
+  onCommandNote(command, outcome);
+}
+
 function createSessionPromptNotes(port: SessionPromptNotesPort): SessionPromptNotes {
   let pendingSupervisionLine: string | null = null;
   let pendingPackContextLines: readonly string[] = [];
@@ -56,7 +67,7 @@ function createSessionPromptNotes(port: SessionPromptNotesPort): SessionPromptNo
   let resumeNoteAwaitingTurn: string | null = null;
   let fallbackTimer: NodeJS.Timeout | null = null;
   const comebackPrompts = createComebackPrompts();
-  const hintedCommands = new Set<HintedCommand>();
+  const hintedIds = new Set<HintId>();
   const shownHintCommands = new Set<HintedCommand>();
   const ranCommands = new Set<string>();
   let queuedCommandHints: PromptHint[] = [];
@@ -67,10 +78,7 @@ function createSessionPromptNotes(port: SessionPromptNotesPort): SessionPromptNo
     fallbackTimer = null;
   }
 
-  function noteCommandHint(command: HintedCommand, outcome: 'shown' | 'followed'): void {
-    if (outcome === 'shown') shownHintCommands.add(command);
-    port.onCommandNote(command, outcome);
-  }
+  const noteCommandHint = (command: HintedCommand, outcome: 'shown' | 'followed') => recordCommandHint(shownHintCommands, command, outcome, port.onCommandNote);
 
   function armSupervision(canRunHelpCommand: boolean, packContextLines: readonly string[]): void {
     pendingSupervisionLine = canRunHelpCommand ? SUPERVISION_LINE : null;
@@ -112,9 +120,9 @@ function createSessionPromptNotes(port: SessionPromptNotesPort): SessionPromptNo
   function takeCommandHint(event: string, payload: Record<string, unknown>, answers: (command: HintedCommand) => boolean): CommandHint | null {
     const facts = toolHookFactsOf(event, payload);
     if (facts === null) return null;
-    const hint = hintFor(facts, { answers, hintedCommands, ranCommands });
+    const hint = hintFor(facts, { answers, hintedIds, ranCommands });
     if (hint === null) return null;
-    hintedCommands.add(hint.command);
+    hintedIds.add(hint.id);
     if (!port.canUseToolHookContext()) {
       queuedCommandHints.push(hint);
       return null;
@@ -124,8 +132,8 @@ function createSessionPromptNotes(port: SessionPromptNotesPort): SessionPromptNo
   }
 
   function queuePromptHint(prompt: unknown): void {
-    for (const hint of promptHintsFor(prompt, { hintedCommands, ranCommands })) {
-      hintedCommands.add(hint.command);
+    for (const hint of promptHintsFor(prompt, { hintedIds, ranCommands })) {
+      hintedIds.add(hint.id);
       queuedCommandHints.push(hint);
     }
   }
@@ -141,7 +149,7 @@ function createSessionPromptNotes(port: SessionPromptNotesPort): SessionPromptNo
   }
 
   function forgetHints(): void {
-    hintedCommands.clear();
+    hintedIds.clear();
     shownHintCommands.clear();
     ranCommands.clear();
     queuedCommandHints = [];

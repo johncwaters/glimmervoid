@@ -224,8 +224,8 @@ test('Antigravity enriches subagent metadata, transcript path, PR refresh, and c
   });
   const writeFacts = toolHookFactsOf('PostToolUse', writePayload);
   assert.ok(writeFacts);
-  const hintGate = { answers: () => true, hintedCommands: new Set<string>(), ranCommands: new Set<string>() };
-  assert.equal(hintFor(writeFacts, hintGate)?.command, 'show');
+  const hintGate = { answers: () => true, hintedIds: new Set<string>(), ranCommands: new Set<string>() };
+  assert.equal(hintFor(writeFacts, hintGate)?.command, 'display');
 
   const subagentToolPayload = enrich('PostToolUse', {
     conversationId: 'parent-1',

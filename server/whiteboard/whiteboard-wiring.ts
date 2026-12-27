@@ -34,7 +34,7 @@ import type { PlanStep } from '../../shared/whiteboard-plan-core.ts';
 import { DEVICE_NAMES } from '../../shared/whiteboard-devices.ts';
 import { ICON_NAMES } from '../../shared/whiteboard-icons.ts';
 import {
-  attachedBoardNoticeLineFor, upgradedBoardRecord, changesForReader, unreadChangeRefusalOf, shownCardUpdateRefusalOf, changedSinceRefusalOf, connectSession, disconnectSession, boardNoticeFor, markRead, agentPutRefusalOf, unlinkedBoardIdsInChoiceOrder, globalBoardIdOf, globalBoardIdsInJoinOrder, habitWarningsOf, EMPTY_BOARD_ORIGIN, ownShownCardIdsOf, pickShowBoardId, recordPut, resolveBoardRef, shownBoxOp, summarizeBoard, isFiledFor, isListedFor, isSameProject,
+  upgradedBoardRecord, changesForReader, unreadChangeRefusalOf, shownCardUpdateRefusalOf, changedSinceRefusalOf, connectSession, disconnectSession, boardNoticeFor, markRead, agentPutRefusalOf, unlinkedBoardIdsInChoiceOrder, globalBoardIdOf, globalBoardIdsInJoinOrder, habitWarningsOf, EMPTY_BOARD_ORIGIN, ownShownCardIdsOf, pickShowBoardId, recordPut, resolveBoardRef, shownBoxOp, summarizeBoard, isFiledFor, isListedFor, isSameProject,
 } from '../core/whiteboard-store-core.ts';
 import type { ShownCard } from '../core/whiteboard-store-core.ts';
 import { BOARD_LAYOUT_CHECK_ID, VERIFICATION_OUTPUT_TAIL_BYTES } from '../../shared/contracts/verification.ts';
@@ -245,7 +245,6 @@ interface WhiteboardPort {
   stopFollowingLinkedFolders(): void;
   close(): Promise<void>;
   takeBoardNotice(sessionId: string): string | null;
-  isConnected(sessionId: string): boolean;
   snapshotMessage(): UnsentServerMessageOf<'whiteboards-snapshot'>;
   tiles: Pick<BoardTileService, 'view' | 'forget' | 'operatorViewOf'>;
   layouts: WhiteboardLayouts;
@@ -358,7 +357,6 @@ function createWhiteboardWiring({
     warn: (message, fields) => logger.warn(`[whiteboard] ${message} ${JSON.stringify(fields)}`),
   });
   const attachmentWriteQueue = createSerialQueue();
-  const announcedAttachedBoardIdBySessionId = new Map<string, string>();
   const deletedBoardIds = new Set<string>();
   const writeQueue = createKeyedSerialQueue();
   const globalBoardQueue = createSerialQueue();
@@ -1366,10 +1364,7 @@ function createWhiteboardWiring({
   }
 
   function clearAttachment(boardId: string, sessionId: string): Promise<boolean> {
-    if (attachedBoardIdBySessionId.get(sessionId) === boardId) {
-      attachedBoardIdBySessionId.delete(sessionId);
-      announcedAttachedBoardIdBySessionId.delete(sessionId);
-    }
+    if (attachedBoardIdBySessionId.get(sessionId) === boardId) attachedBoardIdBySessionId.delete(sessionId);
     return persistAttachments();
   }
 
@@ -1391,7 +1386,6 @@ function createWhiteboardWiring({
     const isLatestAttachmentAction = latestAttachmentTicketBySessionId.get(sessionId) === ticket;
     if (reply.status !== 200 || !isStillConnected || !isLatestAttachmentAction) return reply;
     attachedBoardIdBySessionId.set(sessionId, boardId);
-    announcedAttachedBoardIdBySessionId.delete(sessionId);
     const isSaved = await persistAttachments();
     if (!isSaved) return refusal(500, 'the board is beside this session, but saving that failed, so it is no longer beside it after a restart; try again');
     return reply;
@@ -1412,13 +1406,6 @@ function createWhiteboardWiring({
     const record = attachedBoardId === undefined ? undefined : recordsByBoardId.get(attachedBoardId);
     if (!record || !(sessionId in record.cursorBySessionId)) return null;
     return record;
-  }
-
-  function takeAttachedBoardLine(sessionId: string): string | null {
-    const attached = attachedRecordOf(sessionId);
-    if (!attached || announcedAttachedBoardIdBySessionId.get(sessionId) === attached.board.id) return null;
-    announcedAttachedBoardIdBySessionId.set(sessionId, attached.board.id);
-    return attachedBoardNoticeLineFor(attached.board);
   }
 
   async function disconnectBoard(boardId: string, sessionId: string): Promise<WhiteboardReply> {
@@ -1552,7 +1539,6 @@ function createWhiteboardWiring({
     for (const sessionId of closedAttachedSessionIds) attachedBoardIdBySessionId.delete(sessionId);
     if (closedAttachedSessionIds.length > 0) await persistAttachments();
     for (const sessionId of [...latestAttachmentTicketBySessionId.keys()].filter(isClosedSession)) latestAttachmentTicketBySessionId.delete(sessionId);
-    for (const sessionId of [...announcedAttachedBoardIdBySessionId.keys()].filter(isClosedSession)) announcedAttachedBoardIdBySessionId.delete(sessionId);
     const closedConnectionsPerBoard = [...recordsByBoardId].map(([boardId, record]) => ({ boardId, closedSessionIds: Object.keys(record.cursorBySessionId).filter(isClosedSession) }));
     await Promise.all(closedConnectionsPerBoard
       .filter(({ closedSessionIds }) => closedSessionIds.length > 0)
@@ -1636,17 +1622,12 @@ function createWhiteboardWiring({
     return forgetClosedSessions((connectedSessionId) => connectedSessionId === sessionId);
   }
 
-  function isConnected(sessionId: string): boolean {
-    return [...recordsByBoardId.values()].some((record) => sessionId in record.cursorBySessionId);
-  }
-
   function takeBoardNotice(sessionId: string): string | null {
     const announcedVersionByBoardId = announcedVersionByBoardIdBySessionId.get(sessionId) ?? new Map<string, number>();
     announcedVersionByBoardIdBySessionId.set(sessionId, announcedVersionByBoardId);
     const notice = boardNoticeFor([...recordsByBoardId.values()], sessionId, announcedVersionByBoardId);
     for (const { boardId, version } of notice?.announced ?? []) announcedVersionByBoardId.set(boardId, version);
-    const lines = [takeAttachedBoardLine(sessionId), notice?.text ?? null].filter((line) => line !== null);
-    return lines.length === 0 ? null : lines.join('\n');
+    return notice?.text ?? null;
   }
 
   async function attachMedia(caller: WhiteboardCaller, requestedPath: string): Promise<WhiteboardReply> {
@@ -2129,7 +2110,7 @@ function createWhiteboardWiring({
     operatorViewOf: tiles.operatorViewOf,
   };
 
-  return { loaded, assets, handleAgent, layoutChecksOf, layoutFreshnessOf, putWithoutReadCheck, boardOf: loadedBoardOf, boxRectsOf, readPlanBoard, handleOperator, retitleProvisionalBoard, forgetSession, forgetClosedSessions, fileUnfiledBoards, followLinkedFolders, stopFollowingLinkedFolders, close, takeBoardNotice, isConnected, snapshotMessage, tiles: tilesOnFirstUse, layouts };
+  return { loaded, assets, handleAgent, layoutChecksOf, layoutFreshnessOf, putWithoutReadCheck, boardOf: loadedBoardOf, boxRectsOf, readPlanBoard, handleOperator, retitleProvisionalBoard, forgetSession, forgetClosedSessions, fileUnfiledBoards, followLinkedFolders, stopFollowingLinkedFolders, close, takeBoardNotice, snapshotMessage, tiles: tilesOnFirstUse, layouts };
 }
 
 export { createWhiteboardWiring, WHITEBOARDS_FOLDER_NAME };

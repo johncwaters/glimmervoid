@@ -264,9 +264,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       const session = getSessionAny(glimmervoidId);
       const replyShape = session?.promptContextReply() ?? null;
       if (!session || !replyShape) return null;
-      const isConnectedToBoard = whiteboards.isConnected(glimmervoidId);
-      const mayRun = (command: HintedCommand) => (agentApi?.refuseRole(session, command) ?? null) === null;
-      const keepsHint = (command: HintedCommand) => mayRun(command) && !(command === 'whiteboard' && isConnectedToBoard);
+      const keepsHint = (command: HintedCommand) => (agentApi?.refuseRole(session, command) ?? null) === null;
       const promptMessages = [...session.takePromptNotes(keepsHint), whiteboards.takeBoardNotice(glimmervoidId), opensTurn && (agentApi?.refuseRole(session, 'display') ?? null) === null ? DISPLAY_EXPLAIN_LINE : null];
       const deliverable = promptMessages.filter((promptMessage) => promptMessage !== null);
       return deliverable.length === 0 ? null : promptContextReplyOf(replyShape, deliverable.join('\n\n'));

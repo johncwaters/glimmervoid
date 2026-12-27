@@ -19,9 +19,11 @@ import codexAdapter from '../session/adapters/codex.ts';
 import { codexHookPlanFor } from '../session/core/codex-version-core.ts';
 import { Readable } from 'node:stream';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
+import { closeSocket, dashboardClient, openRecordingSocket, waitForMessage } from './helpers/dashboard-ws.ts';
 import type { Backend } from './helpers/lanes.ts';
 import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
 import type { UserPromptSubmitHookResponse } from '../shared/contracts/refocus.ts';
+import type { AgentNote } from '../shared/contracts/hooks.ts';
 import { CONVERSATION_PERMISSION_HOOK_EVENT, REQUEST_USER_INPUT_TOOL_NAME } from '../shared/contracts/session.ts';
 import { DISPLAY_EXPLAIN_LINE } from '../mcp/core/instructions.ts';
 
@@ -493,15 +495,15 @@ test('a tool hook names a Glimmervoid command once per conversation to the main 
   const firstReply = await postToolHook('PostToolUse', screenshotCall);
   assert.deepEqual(firstReply.hookSpecificOutput, {
     hookEventName: 'PostToolUse',
-    additionalContext: "Glimmervoid: in Focus, a screenshot or a picture of something you made (slides, a clip) goes in the Display pane as a display image element, and an HTML page, mockup or component to try as a display page element. In Focus the glimmervoid show tool puts the file itself on a whiteboard only when the operator asks for the board; never publish a Claude artifact, Claude doc or other hosted page, or ask the operator to open the file, unless the operator names that place.",
+    additionalContext: 'Glimmervoid: a screenshot or a picture of something you made (slides, a clip) goes in the Display pane as a display image element, and an HTML page, mockup or component to try as a display page element; never publish a Claude artifact, Claude doc or other hosted page, or ask the operator to open the file, unless the operator names that place.',
   });
   assert.equal((await postToolHook('PostToolUse', screenshotCall)).hookSpecificOutput, undefined);
-  ctx().session.noteCommandRan('show');
-  ctx().session.noteCommandRan('show');
-  assert.deepEqual(commandNotes, ['show shown', 'show ran', 'show followed']);
+  ctx().session.noteCommandRan('display');
+  ctx().session.noteCommandRan('display');
+  assert.deepEqual(commandNotes, ['display shown', 'display ran', 'display followed']);
   ctx().session.noteCommandRan('push');
   ctx().session.noteCommandRan('push');
-  assert.deepEqual(commandNotes, ['show shown', 'show ran', 'show followed', 'push ran']);
+  assert.deepEqual(commandNotes, ['display shown', 'display ran', 'display followed', 'push ran']);
   const failedPush = { tool_name: 'Bash', tool_input: { command: 'git push origin HEAD' }, error: 'Exit code 1' };
   assert.equal((await postToolHook('PostToolUseFailure', failedPush)).hookSpecificOutput, undefined);
   const handMadeWorktree = { tool_name: 'Bash', tool_input: { command: 'git -c core.autocrlf=false -C "/Users/me/my projects/dotfiles" worktree add ../.glimmervoid-worktrees/dotfiles-fix -b fix/thing' } };
@@ -519,6 +521,9 @@ test('a tool hook names a Glimmervoid command once per conversation to the main 
     GLIMMERVOID_HOOK_URL: `${base}/hook/${SESSION_ID}?t=${encodeURIComponent(token)}`,
   }, { write: (text: string) => { relayedToCodex += text; } });
   assert.deepEqual(JSON.parse(relayedToCodex), { hookSpecificOutput: firstReply.hookSpecificOutput }, 'a cleared conversation gets the hint again, and the command relay hands it to Codex');
+  await postToolHook('SessionStart', { source: 'clear', session_id: codexEchoCall?.session_id });
+  ctx().session.noteCommandRan('display');
+  assert.equal((await postToolHook('PostToolUse', screenshotCall)).hookSpecificOutput, undefined, 'running display suppresses the file display hint');
 });
 
 async function postedHookReply(sessionId: string, event: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -548,26 +553,63 @@ test('an Antigravity agent that starts a subagent gets the spawn hint with its n
   assert.deepEqual(commandNotes, ['spawn ran', 'spawn shown']);
 });
 
-test('a prompt asking for a drawing or the board gets its hint once, and a background task notification naming the board gets none', async () => {
+test('a prompt asking for a drawing gets the display hint once even when naming a board, and board prompts get no board or show hints', async () => {
   const codexSession = ctx().backend.getSession(CODEX_SESSION_ID);
   assert.ok(codexSession);
   codexSession._hooks.inject();
   const contextOf = async (prompt: unknown) => (await postedHookReply(CODEX_SESSION_ID, 'UserPromptSubmit', { prompt }) as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput?.additionalContext;
   const commandNotes: string[] = [];
   codexSession.on('command-note', ({ command, outcome }: { command: string; outcome: string }) => commandNotes.push(`${command} ${outcome}`));
-  const diagramPrompt = [{ type: 'text', text: 'create a graph showing how state can transition' }];
+  const talkPrompt = [{ type: 'text', text: "use the board to create a brief 'talk' or explanation of the architecture for my team" }];
+  assert.equal(await contextOf(talkPrompt), DISPLAY_EXPLAIN_LINE, 'a board talk prompt gets no whiteboard or show hint');
+  assert.equal(await contextOf([{ type: 'text', text: 'open the whiteboard and plan this' }]), DISPLAY_EXPLAIN_LINE, 'a whiteboard prompt gets no board hint');
+  const boardNotification = '<task-notification>\n<status>completed</status>\n<result>draw it on the whiteboard</result>\n</task-notification>';
+  assert.equal(await contextOf([{ type: 'text', text: boardNotification }]), DISPLAY_EXPLAIN_LINE, 'a background task notification is not an operator request');
+  const diagramPrompt = [{ type: 'text', text: 'create a graph on the board showing how state can transition' }];
   const diagramReply = String(await contextOf(diagramPrompt));
   assert.match(diagramReply, /in the Display pane with display, as a flow/);
   assert.doesNotMatch(diagramReply, /whiteboard/);
   assert.equal(await contextOf(diagramPrompt), DISPLAY_EXPLAIN_LINE);
-  const boardNotification = '<task-notification>\n<status>completed</status>\n<result>draw it on the whiteboard</result>\n</task-notification>';
-  assert.equal(await contextOf([{ type: 'text', text: boardNotification }]), DISPLAY_EXPLAIN_LINE, 'a background task notification is not an operator request');
-  const talkPrompt = [{ type: 'text', text: "use the board to create a brief 'talk' or explanation of the architecture for my team" }];
-  const talkReply = String(await contextOf(talkPrompt));
-  assert.match(talkReply, /never publish a Claude artifact/);
-  assert.match(talkReply, /only when the operator asks you to use the board, glimmervoid whiteboard new <title>/);
-  assert.equal(await contextOf(talkPrompt), DISPLAY_EXPLAIN_LINE);
-  assert.deepEqual(commandNotes, ['display shown', 'show shown', 'whiteboard shown']);
+  const fileAfterDrawing = await postedHookReply(CODEX_SESSION_ID, 'PostToolUse', { tool_name: 'Write', tool_input: { file_path: '/tmp/diagram.html' } });
+  assert.match(String((fileAfterDrawing.hookSpecificOutput as { additionalContext?: string } | undefined)?.additionalContext ?? ''), /Display pane as a display image element/, 'display drawing hint does not suppress display file hint before display runs');
+  assert.deepEqual(commandNotes, ['display shown']);
+  await postedHookReply(CODEX_SESSION_ID, 'SessionStart', { source: 'clear' });
+  const fileFirst = await postedHookReply(CODEX_SESSION_ID, 'PostToolUse', { tool_name: 'Write', tool_input: { file_path: '/tmp/shot.png' } });
+  assert.match(String((fileFirst.hookSpecificOutput as { additionalContext?: string } | undefined)?.additionalContext ?? ''), /Display pane as a display image element/);
+  const drawingAfterFile = String(await contextOf([{ type: 'text', text: 'draw a flowchart of the auth pipeline' }]));
+  assert.match(drawingAfterFile, /in the Display pane with display, as a flow/, 'display file hint does not suppress display drawing hint before display runs');
+  codexSession.noteCommandRan('display');
+  assert.deepEqual(commandNotes, ['display shown', 'display shown', 'display ran', 'display followed']);
+  const antigravitySession = ctx().backend.getSession(ANTIGRAVITY_SESSION_ID);
+  assert.ok(antigravitySession);
+  await postedHookReply(ANTIGRAVITY_SESSION_ID, 'SessionStart', { conversationId: 'agy-hint-conv', source: 'clear' });
+  await postedHookReply(ANTIGRAVITY_SESSION_ID, 'PostToolUse', { conversationId: 'agy-hint-conv', toolCall: { name: 'write_file', args: { Path: '/tmp/card.html' } } });
+  const agyReply = await postedHookReply(ANTIGRAVITY_SESSION_ID, 'PreInvocation', { conversationId: 'agy-hint-conv', invocationNum: 0, lastUserInput: 'draw a diagram of the pipeline' }) as { injectSteps?: { userMessage?: string }[] };
+  const agyContext = agyReply.injectSteps?.[0]?.userMessage ?? '';
+  assert.match(agyContext, /Display pane as a display image element/);
+  assert.match(agyContext, /in the Display pane with display, as a flow/);
+});
+
+test('hooks-report agentNotes omits board and show hints and attached-board notice while keeping Display hints and Board changes', async () => {
+  const client = await dashboardClient(boundPort(ctx().server));
+  const socket = await openRecordingSocket<{ type?: string; requestId?: string; agentNotes?: AgentNote[] }>(client);
+  try {
+    socket.ws.send(JSON.stringify({ type: 'request-hooks-report', requestId: 'hooks-notes-check' }));
+    const report = await waitForMessage(socket, (frame) => frame.type === 'hooks-report' && frame.requestId === 'hooks-notes-check', 'the hooks report');
+    const notes = report.agentNotes ?? [];
+    const names = notes.map((note) => note.name);
+    assert.ok(names.includes('display file hint'));
+    assert.ok(names.includes('display drawing hint'));
+    assert.ok(names.includes('Board changes'));
+    assert.equal(names.includes('whiteboard hint'), false);
+    assert.equal(names.includes('show hint'), false);
+    assert.equal(names.includes('Board beside the session'), false);
+    for (const note of notes.filter((entry) => entry.name !== 'Board changes')) {
+      assert.doesNotMatch(note.text, /\bwhiteboard\b|glimmervoid show/i, `${note.name} mentions no board hint`);
+    }
+  } finally {
+    await closeSocket(socket.ws);
+  }
 });
 
 test('a Claude conversation gets the Glimmervoid start line with its first prompt after /clear, once, whatever its launch arguments', async () => {

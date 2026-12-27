@@ -481,18 +481,6 @@ const BOARD_CONTEXT_NOTE: AgentNote = {
   isTemplate: true,
 };
 
-function attachedBoardNoticeLineFor({ title, id }: Pick<Board, 'title' | 'id'>): string {
-  return `The operator opened board "${title}" (${id}) beside this session. When this work needs a diagram or plan, draw it there with whiteboard get ${id} and whiteboard put rather than whiteboard new.`;
-}
-
-const ATTACHED_BOARD_NOTE: AgentNote = {
-  name: 'Board beside the session',
-  carriedBy: 'UserPromptSubmit',
-  firesWhen: 'the operator opened a board beside the session that it was not yet told about',
-  text: attachedBoardNoticeLineFor({ title: '<title>', id: '<board id>' }),
-  isTemplate: true,
-};
-
 function boardNoticeFor(records: readonly BoardRecord[], sessionId: string, announcedVersionByBoardId: ReadonlyMap<string, number>): BoardNotice | null {
   const announced = records.flatMap((record) => {
     const newestUnreadVersion = changesForReader(record, sessionId).at(-1)?.version;
@@ -804,4 +792,4 @@ function habitWarningsOf(boardAfter: Board, ops: readonly Op[]): string[] {
 
 export { agentPutRefusalOf, EMPTY_BOARD_ORIGIN, unlinkedBoardIdsInChoiceOrder, globalBoardIdOf, globalBoardIdsInJoinOrder, habitWarningsOf, ownShownCardIdsOf, pickShowBoardId, shownBoxOp };
 export type { ShownCard };
-export { ATTACHED_BOARD_NOTE, attachedBoardNoticeLineFor, BOARD_CONTEXT_NOTE, upgradedBoardRecord, changesForReader, unreadChangeRefusalOf, shownCardUpdateRefusalOf, changedSinceRefusalOf, connectSession, disconnectSession, boardNoticeFor, isFiledFor, isListedFor, isSameProject, markRead, recordPut, resolveBoardRef, summarizeBoard };
+export { BOARD_CONTEXT_NOTE, upgradedBoardRecord, changesForReader, unreadChangeRefusalOf, shownCardUpdateRefusalOf, changedSinceRefusalOf, connectSession, disconnectSession, boardNoticeFor, isFiledFor, isListedFor, isSameProject, markRead, recordPut, resolveBoardRef, summarizeBoard };

@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Score Studio pack.** Edit MIDI notes, audition chords and loop a video alongside the original sheet music in Display. Each save keeps a MIDI file and a list of changes with your project.
 
+### Removed
+
+- **Proactive board hints for agents.** Agents no longer receive prompt hints, tool-hook hints, attached-board notices, MCP instructions, or upfront tool schemas nudging them to use the whiteboard. Display remains the default, while the board tools and unread change notices for boards already in use stay available when you ask for a board.
+
 ## [0.76.0] - 2026-12-26
 
 ### Added

@@ -13,7 +13,7 @@ import { routeAgentNotes } from '../../../session/core/session-routes.ts';
 import { REFOCUS_NOTE } from '../../../session/core/refocus-core.ts';
 import { HOST_SIGNING_NOTE } from '../../core/commit-signing-core.ts';
 import { DISPLAY_EXPLAIN_NOTE } from '../../../mcp/core/instructions.ts';
-import { ATTACHED_BOARD_NOTE, BOARD_CONTEXT_NOTE } from '../../core/whiteboard-store-core.ts';
+import { BOARD_CONTEXT_NOTE } from '../../core/whiteboard-store-core.ts';
 import { cachedAgentResolvability, DEFAULT_AGENT_ID, describeAgentResolvability, getAdapter, hasUnscannedAgent, isAgentScanDue, isAgentScanRunning, listAgentIds, onAgentScanEnded, rescanAgentCommands, scanAgentCommands } from '../../../session/adapters/index.ts';
 import type { ResolvedHookTool } from '../../../session/core/hook-tools.ts';
 import type { InstalledHookFlags } from '../../../session/core/user-hooks-core.ts';
@@ -517,7 +517,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
       ts: clock.nowMs(),
       hooks: readStoredHooks(config.hooks),
       builtinByAgent: builtinHookGroups(),
-      agentNotes: [...routeAgentNotes(), BOARD_CONTEXT_NOTE, ATTACHED_BOARD_NOTE, DISPLAY_EXPLAIN_NOTE, REFOCUS_NOTE, HOST_SIGNING_NOTE],
+      agentNotes: [...routeAgentNotes(), BOARD_CONTEXT_NOTE, DISPLAY_EXPLAIN_NOTE, REFOCUS_NOTE, HOST_SIGNING_NOTE],
       events: HOOK_EVENT_CATALOG,
       projects: hooksReportProjects(),
 
