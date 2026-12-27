@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Usage header and Limits heading clarify scan vs. limit freshness.** The Usage header now reads `Transcripts scanned <age>` and the Limits heading carries the hint `updated when an agent runs a turn`, making it clear that Refresh rescans local transcripts while plan limit cards update as agents report turns.
+
 ### Added
 
 - **Score Studio pack.** Edit MIDI notes, audition chords and loop a video alongside the original sheet music in Display. Each save keeps a MIDI file and a list of changes with your project.

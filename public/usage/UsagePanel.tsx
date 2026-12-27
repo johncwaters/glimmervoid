@@ -42,7 +42,7 @@ function UsagePanel(props: { state: UsagePanelState; actions: UsagePanelActions 
       <UsageHeader scanTs={view.scanTs} nowMs={nowMs()} refresh={props.state.refresh.read()} onRefresh={props.actions.refreshReport} />
       <Show when={view.unavailableText === null} fallback={<Message tone="error" text={view.unavailableText} />}>
         <section class="usage-section">
-          <SectionHeading level={2} title="Limits" />
+          <SectionHeading level={2} title="Limits" hint="updated when an agent runs a turn" />
           <LimitLegend />
           <Show when={view.limitCards.length > 0} fallback={<EmptyState text={NO_LIMITS_TEXT} />}>
             <div class="usage-limits-grid">

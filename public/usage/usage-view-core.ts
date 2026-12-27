@@ -367,7 +367,7 @@ export function agoTextAt(stampMs: number | null | undefined, now: number): stri
 
 export function scanAgeText(scanTs: number | null, now: number): string {
   if (scanTs === null || scanTs <= 0) return '';
-  return `Scanned ${agoTextAt(scanTs, now)}`;
+  return `Transcripts scanned ${agoTextAt(scanTs, now)}`;
 }
 
 export function reportedText(reportedAtMs: number, isStale: boolean, now: number): string {

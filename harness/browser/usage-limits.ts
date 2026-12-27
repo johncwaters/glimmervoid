@@ -124,6 +124,12 @@ export async function verifyUsageLimitsSteady(page: Page, captureDirectory: stri
     ...limitFrames({ vendor: 'codex', accountId: null, fiveHourPct: 5, sevenDayPct: 8 }, now),
   ]);
   await page.locator(`${CARD}:has(.usage-limit-window)`).nth(1).waitFor({ timeout: ARRIVAL_TIMEOUT_MS });
+  await page.locator('#view-usage .ui-page-header-meta').filter({ hasText: /^Transcripts scanned / }).waitFor({ timeout: ARRIVAL_TIMEOUT_MS });
+  assert.equal(
+    await page.locator('#view-usage .usage-section .ui-section-heading-hint').first().innerText(),
+    'updated when an agent runs a turn',
+    'the Limits heading explains that limit cards refresh on agent turns',
+  );
   const namesBefore = await readCardNames(page);
   const markedCount = await markStripNodes(page);
   assert.ok(markedCount > 0, 'the limit cards draw their charts');
