@@ -707,13 +707,12 @@ export async function verifyTouchDesktopKeyBar(page: Page, shotPrefix: string): 
   await page.waitForTimeout(QUIET_AFTER_RELEASE_MS);
   assert.deepEqual(await sentInputs(page), ['\t'], 'two quick taps send one Tab and a single tap sends nothing');
 
-  const keyboardHeightPx = 300;
-  const visibleHeightPx = await page.evaluate((keyboardPx) => {
-    const visibleHeight = window.innerHeight - keyboardPx;
+  const visibleHeightPx = await page.evaluate(() => {
+    const visibleHeight = window.innerHeight - 300;
     Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => visibleHeight });
     window.visualViewport?.dispatchEvent(new Event('resize'));
     return visibleHeight;
-  }, keyboardHeightPx);
+  });
   await page.waitForFunction((limitPx) => ['.focus-center > .phone-key-block', '.focus-center .xterm-screen'].every((selector) => {
     const box = document.querySelector(selector)?.getBoundingClientRect();
     return box !== undefined && box.height > 0 && box.bottom <= limitPx;
@@ -723,5 +722,6 @@ export async function verifyTouchDesktopKeyBar(page: Page, shotPrefix: string): 
     if (window.visualViewport) Reflect.deleteProperty(window.visualViewport, 'height');
     window.visualViewport?.dispatchEvent(new Event('resize'));
   });
-  return 'keys under Focus reach the session, sticky Ctrl included, in one thin row, a long press selects the word under the finger, two quick taps send Tab, and the bar and terminal stay above the soft keyboard';
+  await page.waitForFunction(() => ['#app-body', '.rail'].every((selector) => Math.abs((document.querySelector(selector)?.getBoundingClientRect().height ?? 0) - window.innerHeight) <= 2) && (document.querySelector('.focus-center .xterm-screen')?.getBoundingClientRect().height ?? 0) > 100, undefined, { timeout: CONTEXT_TIMEOUT_MS });
+  return 'keys under Focus reach the session, sticky Ctrl included, in one thin row, a long press selects the word under the finger, two quick taps send Tab, and the bar and terminal stay above the soft keyboard and recover full height on dismiss';
 }

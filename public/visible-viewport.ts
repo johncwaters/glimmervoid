@@ -46,6 +46,9 @@ function syncSoftKeyboardOpen(viewport: VisualViewport): void {
     setKeyboardChromeExpanded(false);
     return;
   }
+  if (!Number.isFinite(viewport.height) || viewport.height <= 0 || !Number.isFinite(viewport.width) || viewport.width <= 0) {
+    return;
+  }
   if (viewport.width !== baselineViewportWidthPx) {
     baselineViewportWidthPx = viewport.width;
     keyboardClosedBaselineHeightPx = 0;
@@ -64,15 +67,35 @@ function syncSoftKeyboardOpen(viewport: VisualViewport): void {
 export function trackVisibleViewport(): void {
   const viewport = window.visualViewport;
   if (!viewport) return;
+  let pendingResyncFrameId: number | null = null;
   const publishVisibleArea = (): void => {
     const heightWithoutPinchZoomPx = viewport.height * viewport.scale;
+    if (!Number.isFinite(heightWithoutPinchZoomPx) || heightWithoutPinchZoomPx <= 0) return;
     document.documentElement.style.setProperty('--visible-height', `${heightWithoutPinchZoomPx}px`);
     const isPinchZoomed = viewport.scale > 1.01;
     if (isPinchZoomed) return;
+    const wasKeyboardOpen = isSoftKeyboardCurrentlyOpen;
     syncSoftKeyboardOpen(viewport);
+    if (wasKeyboardOpen && !isSoftKeyboardCurrentlyOpen && (window.scrollY !== 0 || window.scrollX !== 0)) {
+      window.scrollTo(0, 0);
+    }
     document.documentElement.style.setProperty('--visible-top', `${viewport.offsetTop}px`);
   };
-  for (const viewportChange of ['resize', 'scroll']) viewport.addEventListener(viewportChange, publishVisibleArea);
+  const scheduleVisibleAreaResync = (): void => {
+    if (pendingResyncFrameId !== null) return;
+    pendingResyncFrameId = requestAnimationFrame(() => {
+      pendingResyncFrameId = null;
+      publishVisibleArea();
+    });
+  };
+  const listeners: ReadonlyArray<readonly [EventTarget, string, EventListener]> = [
+    [viewport, 'resize', publishVisibleArea],
+    [viewport, 'scroll', publishVisibleArea],
+    [window, 'resize', publishVisibleArea],
+    [window, 'orientationchange', publishVisibleArea],
+    [document, 'focusout', scheduleVisibleAreaResync],
+  ];
+  for (const [target, eventName, handler] of listeners) target.addEventListener(eventName, handler);
   onSoftKeyboardChange(() => syncSoftKeyboardOpen(viewport));
   publishVisibleArea();
 }

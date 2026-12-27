@@ -58,7 +58,14 @@
     }
 
     .app-shell { display: none; }
-    html:not([data-layout="phone"]) .app-ready .app-shell { display: contents; }
+    html:not([data-layout="phone"]) .app-ready .app-shell {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-height: 0;
+      width: 100%;
+      height: 100%;
+    }
     .app-ready:not(.app-revealed) .app-shell > * { visibility: hidden; }
 
     .loading-screen {

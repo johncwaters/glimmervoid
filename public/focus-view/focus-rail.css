@@ -3,7 +3,7 @@
 .focus-view { display: flex; flex: 1 1 auto; min-height: 0; }
 .focus-view[hidden] { display: none; }
 
-.focus-rail-host { display: contents; }
+.focus-rail-host { display: flex; flex-direction: row; flex: none; min-height: 0; }
 
 .rail {
   flex: 0 0 var(--rail-width, clamp(280px, 35vw, 320px));
