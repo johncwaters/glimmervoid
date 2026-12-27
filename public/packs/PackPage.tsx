@@ -155,13 +155,12 @@ function PackPageAlerts(props: { view: PackPageView }): JSX.Element {
 function PackPageBody(props: { view: PackPageView; isBusy: boolean; onRemove: () => void }): JSX.Element {
   const readmeNode = createMemo(() => (props.view.readme ? packMarkdown(props.view.readme) : null));
   const bodyKey = createMemo(() => (props.view.readState !== 'reading' || props.view.step !== 'install' ? props.view.packName : false));
-  const standaloneSessionsNote = createMemo(() => (props.view.setup?.sessionsNote ? null : props.view.sessionsNote));
   return (
     <Show keyed when={bodyKey()} fallback={<div class="pack-page-loading"><EmptyState text={READING_PACK_TEXT} /></div>}>
       <Show when={props.view.grantSections.length > 0}>
         <section class="pack-page-section" aria-label="What it can do">
           <SectionHeading title="What it can do" level={2} tone="strong" />
-          <Show when={standaloneSessionsNote()}>{(note) => <p class="pack-page-section-note">{note()}</p>}</Show>
+          <Show when={props.view.sessionsNote}>{(note) => <p class="pack-page-section-note">{note()}</p>}</Show>
           <PackGrants sections={props.view.grantSections} />
           <Show when={props.view.step === 'use' && props.view.warnings.length > 0}>
             <div class="pack-page-warnings">

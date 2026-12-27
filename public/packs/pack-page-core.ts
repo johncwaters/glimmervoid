@@ -21,7 +21,6 @@ export interface PackSetupView {
   settingsKey: string | null;
   themes: readonly PackThemeChoice[];
   launchers: readonly PackLauncherChoice[];
-  sessionsNote: string | null;
 }
 
 export interface PackPageView {
@@ -157,9 +156,8 @@ function setupOf(row: PackRow, status: PacksStatus): PackSetupView | null {
     settingsKey: row.settings.length === 0 ? null : `fingerprint ${row.fingerprint ?? 'none'}`,
     themes: isInUse ? row.themes.map((theme) => ({ themeId: `${row.name}/${theme.id}`, label: theme.label, swatch: theme.swatch })) : [],
     launchers: launcherChoicesOf(row, status),
-    sessionsNote: sessionsNoteOf(row),
   };
-  const hasSetup = setup.settingsKey !== null || setup.themes.length > 0 || setup.launchers.length > 0 || setup.sessionsNote !== null;
+  const hasSetup = setup.settingsKey !== null || setup.themes.length > 0 || setup.launchers.length > 0;
   return hasSetup ? setup : null;
 }
 
