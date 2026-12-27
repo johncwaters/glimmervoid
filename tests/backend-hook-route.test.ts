@@ -542,7 +542,7 @@ test('an Antigravity agent that starts a subagent gets the spawn hint with its n
   const antigravitySession = ctx().backend.getSession(ANTIGRAVITY_SESSION_ID);
   assert.ok(antigravitySession);
   antigravitySession._hooks.inject();
-  const injectedMessageOf = (reply: Record<string, unknown>) => (reply as { injectSteps?: { userMessage?: string }[] }).injectSteps?.[0]?.userMessage;
+  const injectedMessageOf = (reply: Record<string, unknown>) => (reply as { injectSteps?: { systemMessage?: { systemMessage?: string } }[] }).injectSteps?.[0]?.systemMessage?.systemMessage;
   const commandNotes: string[] = [];
   antigravitySession.on('command-note', ({ command, outcome }: { command: string; outcome: string }) => commandNotes.push(`${command} ${outcome}`));
   assert.deepEqual(await postedHookReply(ANTIGRAVITY_SESSION_ID, 'PostToolUse', { tool_name: 'Agent', tool_input: { prompt: 'look around' } }), {});
@@ -584,10 +584,12 @@ test('a prompt asking for a drawing gets the display hint once even when naming 
   assert.ok(antigravitySession);
   await postedHookReply(ANTIGRAVITY_SESSION_ID, 'SessionStart', { conversationId: 'agy-hint-conv', source: 'clear' });
   await postedHookReply(ANTIGRAVITY_SESSION_ID, 'PostToolUse', { conversationId: 'agy-hint-conv', toolCall: { name: 'write_file', args: { Path: '/tmp/card.html' } } });
-  const agyReply = await postedHookReply(ANTIGRAVITY_SESSION_ID, 'PreInvocation', { conversationId: 'agy-hint-conv', invocationNum: 0, lastUserInput: 'draw a diagram of the pipeline' }) as { injectSteps?: { userMessage?: string }[] };
-  const agyContext = agyReply.injectSteps?.[0]?.userMessage ?? '';
+  const agyReply = await postedHookReply(ANTIGRAVITY_SESSION_ID, 'PreInvocation', { conversationId: 'agy-hint-conv', invocationNum: 0, lastUserInput: 'draw a diagram of the pipeline' }) as { injectSteps?: { systemMessage?: { systemMessage?: string } }[] };
+  const agyContext = agyReply.injectSteps?.[0]?.systemMessage?.systemMessage ?? '';
   assert.match(agyContext, /Display pane as a display image element/);
   assert.match(agyContext, /in the Display pane with display, as a flow/);
+  const agyWakeReply = await postedHookReply(ANTIGRAVITY_SESSION_ID, 'PreInvocation', { conversationId: 'agy-hint-conv', invocationNum: 0, lastUserInput: 'draw a diagram of the pipeline' });
+  assert.deepEqual(agyWakeReply, {}, 'a background wakeup with unchanged lastUserInput does not re-emit the Display reminder');
 });
 
 test('hooks-report agentNotes omits board and show hints and attached-board notice while keeping Display hints and Board changes', async () => {
@@ -786,7 +788,7 @@ test('hook route formats in-turn channel notices per adapter, skips subagents an
     await relayHook(['PreInvocation'], Readable.from([Buffer.from(JSON.stringify({ invocationNum: 0 }), 'utf8')]), {
       GLIMMERVOID_HOOK_URL: `${baseUrl}/hook/agy-child?t=ok`,
     }, { write: (text: string) => { relayedMidTurn += text; } });
-    assert.deepEqual(JSON.parse(relayedMidTurn), { injectSteps: [{ userMessage: noticeLine }] });
+    assert.deepEqual(JSON.parse(relayedMidTurn), { injectSteps: [{ systemMessage: { systemMessage: noticeLine } }] });
 
     pendingNoticeById.set('claude-child', noticeLine);
     const oversizeSubagent = JSON.stringify({ tool_name: 'Read', tool_response: 'x'.repeat(200 * 1024), agent_id: 'sub-late' });

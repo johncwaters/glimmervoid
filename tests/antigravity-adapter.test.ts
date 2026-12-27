@@ -70,16 +70,17 @@ test('an agy spawn from a checkout names the installed glimmervoid relay in the 
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(pluginFolder, 'mcp_config.json'), 'utf8')).mcpServers.glimmervoid, { command: installedRelay, args: ['__run', 'mcp-bridge'] });
 });
 
-test('a prompt note reaches agy as a PreInvocation injectSteps user message the relay prints, and only the first invocation of a turn opens it', () => {
+test('a prompt note reaches agy as a PreInvocation injectSteps system message the relay prints, and only a new operator prompt opens a turn', () => {
   assert.equal(antigravity.promptContextReply, 'inject-steps');
   const opensTurnByInvocation: boolean[] = [];
-  const replyAt = (invocationNum: number) => refocusReplyFor({ accepted: true, event: 'PreInvocation', payload: { invocationNum }, readContext: () => ({ taskTitle: null }), takePromptSupervision: ({ opensTurn }) => {
+  const replyFor = (payload: Record<string, unknown>) => refocusReplyFor({ accepted: true, event: 'PreInvocation', payload, readContext: () => ({ taskTitle: null }), takePromptSupervision: ({ opensTurn }) => {
     opensTurnByInvocation.push(opensTurn);
     return promptContextReplyOf('inject-steps', 'board note');
   } });
-  assert.deepEqual(JSON.parse(relayedHookContextOutput('userpromptsubmit', JSON.stringify(replyAt(0))) ?? 'null'), { injectSteps: [{ userMessage: 'board note' }] });
-  replyAt(2);
-  assert.deepEqual(opensTurnByInvocation, [true, false]);
+  assert.deepEqual(JSON.parse(relayedHookContextOutput('userpromptsubmit', JSON.stringify(replyFor({ invocationNum: 0, prompt: 'hello' }))) ?? 'null'), { injectSteps: [{ systemMessage: { systemMessage: 'board note' } }] });
+  replyFor({ invocationNum: 0 });
+  replyFor({ invocationNum: 2 });
+  assert.deepEqual(opensTurnByInvocation, [true, false, false]);
 });
 
 test('an agy session records each new operator prompt once for auto-naming and skips wakeups and injected steps', async (testContext) => {

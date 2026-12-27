@@ -50,12 +50,13 @@ const PROMPT_CONTEXT_EVENTS: ReadonlySet<string> = new Set(['userpromptsubmit', 
 
 function promptContextReplyOf(shape: PromptContextReply, text: string): UserPromptSubmitHookResponse {
   if (shape === 'message') return { message: text };
-  if (shape === 'inject-steps') return { injectSteps: [{ userMessage: text }] };
+  if (shape === 'inject-steps') return { injectSteps: [{ systemMessage: { systemMessage: text } }] };
   return { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } };
 }
 
 function opensTurn(eventLower: string, payload: Record<string, unknown>): boolean {
-  return eventLower !== 'preinvocation' || payload.invocationNum === 0;
+  if (eventLower !== 'preinvocation') return true;
+  return payload.invocationNum === 0 && typeof payload.prompt === 'string' && payload.prompt.length > 0;
 }
 
 function promptSupervisionReply(takePromptSupervision: ((turn: PromptTurn) => UserPromptSubmitHookResponse | null) | undefined, turn: PromptTurn): UserPromptSubmitHookResponse | null {
