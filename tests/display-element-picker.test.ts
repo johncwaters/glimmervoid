@@ -317,6 +317,10 @@ test('picker state reducer and key actions enforce idle, picking, picked, and de
 
   let replyState = reduceReplyState(INITIAL_REPLY_STATE, { type: 'submit' });
   assert.equal(replyState.phase, 'delivering');
+  replyState = reduceReplyState(replyState, { type: 'delivered' });
+  assert.equal(replyState.phase, 'delivered');
+  replyState = reduceReplyState(replyState, { type: 'submit' });
+  assert.equal(replyState.phase, 'delivering');
   replyState = reduceReplyState(replyState, { type: 'failed', error: 'busy' });
   assert.equal(replyState.phase, 'idle');
   assert.equal(replyState.error, 'busy');
@@ -351,15 +355,13 @@ test('picker state reducer and key actions enforce idle, picking, picked, and de
   assert.deepEqual(canvasPointFromClient({ left: 10, top: 20, width: 320, height: 140 }, 170, 90), { x: 320, y: 140 });
 });
 
-test('session-display-reply-deliver formats and delivers choice, compare, neither, diagnose, and pivot replies', async (t) => {
+test('session-display-reply-deliver formats and delivers choice, compare, and neither replies', async (t) => {
   const fixture = await createDeliverFixture({ startLive: true });
   t.after(fixture.cleanup);
 
   const cases: readonly { payload: Record<string, unknown>; expected: RegExp }[] = [
     { payload: { kind: 'choice', index: 2, label: 'Compact layout' }, expected: /Display reply \(choice 2\): Compact layout/ },
     { payload: { kind: 'compare', label: 'Roomy density' }, expected: /Display reply \(compare\): Prefer Roomy density/ },
-    { payload: { kind: 'diagnose' }, expected: /3 to 5 side-by-side compare pairs/ },
-    { payload: { kind: 'pivot' }, expected: /Leave this local minimum/ },
     { payload: { kind: 'neither' }, expected: /None of these options work/ },
   ];
 

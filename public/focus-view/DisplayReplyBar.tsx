@@ -4,8 +4,9 @@ import type { DisplayReplyKind, SessionDisplay } from '#shared/contracts/session
 import sessionDisplayReplyDeliverAction from '../state/actions/session-display-reply-deliver.ts';
 import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
+import { Tag } from '../ui/Tag.tsx';
 import type { DisplayReplyState } from './display-pane-core.ts';
-import { INITIAL_REPLY_STATE, choiceOptionForDigitKey, displayHasInteractiveOptions, reduceReplyState } from './display-pane-core.ts';
+import { INITIAL_REPLY_STATE, choiceOptionForDigitKey, displayHasInteractiveOptions, reduceReplyState, tagToneOf } from './display-pane-core.ts';
 
 interface DisplayReplyPayload {
   kind: DisplayReplyKind;
@@ -73,23 +74,30 @@ export function DisplayReplyShell(props: DisplayReplyShellProps): JSX.Element {
   };
 
   const isDelivering = () => replyState().phase === 'delivering';
+  const isDelivered = () => replyState().phase === 'delivered';
   const showNeither = () => displayHasInteractiveOptions(props.display);
+  const showBar = () => showNeither() || isDelivering() || isDelivered() || replyState().error.length > 0;
 
   return (
     <DisplayReplyContext value={{ state: replyState, send }}>
       <div class="display-reply-shell" role="application" aria-label="Display" tabindex={-1} onKeyDown={onKeyDown}>
         {props.children}
-        <section class="display-reply-bar" aria-label="Display feedback">
-          <div class="display-reply-actions">
+        <Show when={showBar()}>
+          <section class="display-reply-bar" aria-label="Display feedback">
             <Show when={showNeither()}>
-              <Button variant="secondary" size="small" label="Neither" action="display-reply-neither" disabled={isDelivering()} onClick={() => send({ kind: 'neither' })} />
+              <div class="display-reply-actions">
+                <Button variant="secondary" size="small" label="Neither" action="display-reply-neither" disabled={isDelivering()} onClick={() => send({ kind: 'neither' })} />
+              </div>
             </Show>
-            <Button variant="secondary" size="small" label="Diagnose" action="display-reply-diagnose" disabled={isDelivering()} onClick={() => send({ kind: 'diagnose' })} />
-            <Button variant="secondary" size="small" label="Pivot" action="display-reply-pivot" disabled={isDelivering()} onClick={() => send({ kind: 'pivot' })} />
-          </div>
-          <p class="display-picker-status" hidden={!isDelivering()}>Delivering to session</p>
-          <ErrorLine text={replyState().error} />
-        </section>
+            <p class="display-picker-status" hidden={!isDelivering()}>Sending to agent</p>
+            <Show when={isDelivered()}>
+              <div class="display-choice-answered">
+                <Tag text="Sent to agent" tone={tagToneOf('good')} />
+              </div>
+            </Show>
+            <ErrorLine text={replyState().error} />
+          </section>
+        </Show>
       </div>
     </DisplayReplyContext>
   );

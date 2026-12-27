@@ -270,7 +270,7 @@ export function pickerBarKeyAction(key: string, shiftKey: boolean): 'cancel' | '
   return null;
 }
 
-type ReplyPhase = 'idle' | 'delivering';
+type ReplyPhase = 'idle' | 'delivering' | 'delivered';
 
 export interface DisplayReplyState {
   phase: ReplyPhase;
@@ -291,8 +291,9 @@ type DisplayReplyEvent =
 export function reduceReplyState(state: DisplayReplyState, event: DisplayReplyEvent): DisplayReplyState {
   switch (event.type) {
     case 'submit':
-      return state.phase === 'idle' ? { phase: 'delivering', error: '' } : state;
+      return state.phase !== 'delivering' ? { phase: 'delivering', error: '' } : state;
     case 'delivered':
+      return { phase: 'delivered', error: '' };
     case 'reset':
       return INITIAL_REPLY_STATE;
     case 'failed':

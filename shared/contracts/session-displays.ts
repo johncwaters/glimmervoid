@@ -426,7 +426,7 @@ export const DisplayPickerSelector = z.string().trim().min(1).max(DISPLAY_PICKER
 export const DisplayPickerTextSnippet = z.string().max(DISPLAY_PICKER_LIMITS.textSnippetChars).regex(NO_NON_NEWLINE_CONTROL_CHARS);
 export const DisplayPickerNote = z.string().max(DISPLAY_PICKER_LIMITS.noteChars);
 
-export const DisplayReplyKind = z.enum(['choice', 'compare', 'neither', 'diagnose', 'pivot']);
+export const DisplayReplyKind = z.enum(['choice', 'compare', 'neither']);
 export type DisplayReplyKind = z.infer<typeof DisplayReplyKind>;
 export const DisplayReplyIndex = z.number().int().min(1).max(DISPLAY_LIMITS.choices);
 

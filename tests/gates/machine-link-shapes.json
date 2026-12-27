@@ -1,5 +1,5 @@
 {
-  "protocol": 12,
+  "protocol": 13,
   "digestByShape": {
     "to-machine list-start-picks": "c96c54a80936f30a",
     "to-machine restart": "82c48c2afe2292bf",
@@ -34,7 +34,7 @@
     "to-machine session-display-close": "dd565f765a61572e",
     "to-machine session-display-reopen": "4a91d1a54aa4f7b4",
     "to-machine session-display-pick-deliver": "670de2b8b295da32",
-    "to-machine session-display-reply-deliver": "c331859efddaaad9",
+    "to-machine session-display-reply-deliver": "718a125fe64ae661",
     "to-machine session-display-answer": "3631d853e86cca75",
     "to-machine get-settings": "24c1887bf01f26ea",
     "to-machine get-agent-accounts": "37cc029e914c221e",

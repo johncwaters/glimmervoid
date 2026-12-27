@@ -278,8 +278,6 @@ const DISPLAY_REPLY_LABEL_MAX_CHARS = 80;
 
 const DISPLAY_REPLY_COACHING_BY_KIND = Object.freeze({
   neither: 'Display reply (neither): None of these options work. Propose a different direction.',
-  diagnose: 'Display reply (diagnose): I dislike this direction and cannot say why. Show 3 to 5 side-by-side compare pairs in Display, each varying one dimension in opposite directions (layout, density, color, typography, motion, copy tone), naming the dimension in each label.',
-  pivot: 'Display reply (pivot): Leave this local minimum. Drop visual polish and zoom out to rough structural alternatives with a different layout or interaction metaphor.',
 });
 
 function formatReplyHeadline(input: DisplayReplyDeliveryInput, deliveredValues: readonly string[]): string {
@@ -293,10 +291,6 @@ function formatReplyHeadline(input: DisplayReplyDeliveryInput, deliveredValues: 
       return cleanLabel.length > 0 ? `Display reply (compare): Prefer ${cleanLabel}` : 'Display reply (compare)';
     case 'neither':
       return DISPLAY_REPLY_COACHING_BY_KIND.neither;
-    case 'diagnose':
-      return DISPLAY_REPLY_COACHING_BY_KIND.diagnose;
-    case 'pivot':
-      return DISPLAY_REPLY_COACHING_BY_KIND.pivot;
   }
 }
 
