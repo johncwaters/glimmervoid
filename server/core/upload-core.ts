@@ -16,7 +16,7 @@ const CHAT_UPLOAD_MARKER = '-chat';
 
 const CHAT_UPLOAD_NAME_RE = /-chat(\.[a-z0-9]{1,16})?$/;
 
-const CHAT_UPLOAD_RETAIN_MS = 7 * 24 * 60 * 60 * 1000;
+const CHAT_UPLOAD_RETAIN_MS = 24 * 60 * 60 * 1000;
 
 const UPLOAD_STAMP_RE = /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z/;
 

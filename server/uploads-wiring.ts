@@ -10,7 +10,7 @@ import type { ClearIntervalFn, SetIntervalFn } from '../shared/timer-deps.ts';
 const RETIRED_SHOWN_FOLDER_NAME = 'shown';
 const RETIRED_SHOWN_INDEX_FILENAME = 'index.json';
 const RETIRED_SHOWN_STORE_FILE_RE = /^(index\.json(\.[0-9a-f]{8}\.tmp)?|\.incoming-[0-9a-f]{16}|\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-[0-9a-f]{8}\.(png|jpg|gif|webp|svg|mp4|webm|html)(\.thumb\.webp)?)$/;
-const UPLOAD_RETAIN_DAYS = 7;
+const UPLOAD_RETAIN_DAYS = 1;
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 function isMissingOrNotEmpty(error: NodeJS.ErrnoException): boolean {
