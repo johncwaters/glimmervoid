@@ -114,7 +114,7 @@ function createSpawnedChildRecord({ channelsByChildId, childIdsToDiscard, linksB
 
   function noteEnding(childId: string, ending: NonNullable<StoredSpawnedChild['ending']>): void {
     const recorded = recordedByChildId.get(childId);
-    if (recorded === undefined) return;
+    if (recorded === undefined || (recorded.ending?.isSettled && !ending.isSettled)) return;
     recorded.ending = childIdsToDiscard.has(childId) ? { ...ending, isDiscardRequested: true } : ending;
     noteChannelChanged(childId);
   }
