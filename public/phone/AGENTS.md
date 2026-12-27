@@ -26,7 +26,7 @@ Views opened from More have no phone-only module: each screen is a mount contain
 - One "needs you" rule. The Board and the desktop rail head render the same `{n} NEED YOU` readout, so the predicate and the wording live once in `../attention-core.ts`. Seen is server state: showing a session sends `dismiss` through `markSessionSeen`, so never keep a client-side seen flag here.
 - Row clocks ride the shared tick (`session-card/session-tick.ts` `onSessionTick`), never a timer of their own.
 - History: one entry per level above the Board (the screen, with More under a view opened from it, then a nested level such as a Settings section), reconciled by `syncPhoneHistory`, and only while the phone shell is active. A level without its own entry makes a mobile swipe-back (Safari, Chrome on Android) slide the page away and then redraw it, because the app has to intercept and re-push. Desktop must never touch history.
-- Soft keyboard: the shell is sized from `window.visualViewport`, so the keyboard resizes the terminal instead of covering it; the card's existing ResizeObserver then refits cols/rows.
+- Soft keyboard: the shell is sized from `window.visualViewport`; opening the keyboard hides only `.phone-keys` and `.phone-notice-slot` (keeping `.phone-terminal-bar` steady on phone and `.rail`/`.pane-header` steady on touch desktop/foldables), while the session card retains its pre-keyboard PTY rows at unchanged cols and pans `.xterm` to the active cursor row.
 - Every function reachable on desktop must be reachable here or its absence justified. A desktop mechanism that has no touch meaning gets the correct touch-native one (inline rename retargets to the Terminal top bar's name via `ui.renameTargetEl`), never a dead affordance.
 
 ## Dependencies

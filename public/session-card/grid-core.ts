@@ -209,7 +209,7 @@ export function decideGridActions({
   isSoftKeyboardOpen = false,
 }: GridDecisionInput): GridActions {
   const needsResize = !!authoritative && !isSameGrid(authoritative, applied);
-  const claimable = resolveClaimableGrid(proposal, retainedClaim ?? lastClaim, isSoftKeyboardOpen);
+  const claimable = resolveClaimableGrid(proposal, retainedClaim ?? lastClaim ?? authoritative, isSoftKeyboardOpen);
   const isClaimOwed = isActiveViewer && !!claimable && !isSameGrid(claimable, lastClaim);
   return {
     resizeTo: needsResize ? authoritative : null,

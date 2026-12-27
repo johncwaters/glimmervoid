@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Steady session layout and simplified chrome on phones and touch tablets.** Opening and closing the soft keyboard no longer hides the phone session bar, collapses the Focus rail or session header on foldables and tablets, or resizes the PTY row count when column width is unchanged, eliminating blank-screen redraw flashes while panning the terminal smoothly to the active cursor row. Stray viewport scroll resets immediately, dismissing the keyboard or leaving a session blurs stale terminal focus so the keyboard button state stays accurate, and the phone key strip renders as a quiet borderless rail with a tighter single-line session header.
 - **Success messages and passing checks now use the theme's Complete color instead of Exited.** Vault connection tests, notification test messages, board status confirmations, passing Changes checks, and completed onboarding steps previously read the Exited session color (`--state-done`), which rendered pink/reddish beside a blue checkmark in Rainbow Unicorns and cyan or grey in other themes. They now match the checkmark in `--state-complete` across every theme.
 
 ### Removed

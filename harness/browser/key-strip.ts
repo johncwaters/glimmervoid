@@ -19,6 +19,7 @@ const WOBBLE_MS = 900;
 const SLOWEST_SLIDE_MAX_ARROWS = 5;
 const HOLD_LONG_ENOUGH_TO_REPEAT_MS = 700;
 const QUIET_AFTER_RELEASE_MS = 1000;
+const GRID_SETTLE_HOLD_MS = 600;
 const TERMINAL_STEADY_SELECTORS = ['.phone-terminal-bar', '.phone-card-slot', keyStrip, '.phone-keys'];
 const WORKING_STATES: string[] = [STATES.INITIALIZING, STATES.STARTING, STATES.RUNNING];
 const ROW_KEY_IDS = ['esc', 'more', 'left', 'up', 'down', 'right', 'enter', 'attach', 'keyboard'];
@@ -69,18 +70,10 @@ async function toggleMoreSheet(page: Page, isOpen: boolean) {
   await page.locator('.phone-key-more').click();
   await page.locator('.phone-key-more-sheet').waitFor({ state: isOpen ? 'visible' : 'hidden' });
 }
-
-async function isMoreKeyLit(page: Page) {
-  return await page.locator('.phone-key-more').getAttribute('data-modifier-held') !== null;
-}
-
-async function rowKeyIds(page: Page) {
-  return page.locator(`${keyStrip} > [data-key]`).evaluateAll((keys) => keys.map((key) => (key as HTMLElement).dataset.key));
-}
-
+const isMoreKeyLit = (page: Page) => page.locator('.phone-key-more').getAttribute('data-modifier-held').then((value) => value !== null);
+const rowKeyIds = (page: Page) => page.locator(`${keyStrip} > [data-key]`).evaluateAll((keys) => keys.map((key) => (key as HTMLElement).dataset.key));
 async function assertRowFitsWithoutScroll(page: Page) {
-  const overflowPx = await page.locator(keyStrip).evaluate((row) => row.scrollWidth - row.clientWidth);
-  assert.equal(overflowPx, 0, 'the key strip fits its row without scrolling');
+  assert.equal(await page.locator(keyStrip).evaluate((row) => row.scrollWidth - row.clientWidth), 0, 'the key strip fits its row without scrolling');
 }
 
 async function assertElementsDoNotOverlap(page: Page, firstSelector: string, secondSelector: string, description: string) {
@@ -95,34 +88,43 @@ async function assertElementsDoNotOverlap(page: Page, firstSelector: string, sec
   assert.ok(isClear, `${description} (${JSON.stringify(firstBox)} vs ${JSON.stringify(secondBox)})`);
 }
 
-interface ShownGrid { proposedRows: number | null; termRows: number | null; ptyRows: number | null; dataGrid: string | null; statusRows: number | null }
+interface ShownGrid { proposedCols: number | null; proposedRows: number | null; termRows: number | null; ptyCols: number | null; ptyRows: number | null; dataGrid: string | null; statusRows: number | null }
 
-async function waitForShownGrid(page: Page, isReady: (grid: ShownGrid) => boolean): Promise<ShownGrid> {
+async function waitForShownGrid(page: Page, isReady: (grid: ShownGrid) => boolean, cardSelector = '.phone-card-slot .session-card'): Promise<ShownGrid> {
   const deadline = Date.now() + CONTEXT_TIMEOUT_MS;
-  let grid = await readShownGrid(page);
+  let grid = await readShownGrid(page, cardSelector);
   while (!isReady(grid)) {
     assert.ok(Date.now() < deadline, `the shown terminal grid settles (${JSON.stringify(grid)})`);
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-    grid = await readShownGrid(page);
+    grid = await readShownGrid(page, cardSelector);
   }
   return grid;
 }
 
-async function waitForSettledShownGrid(page: Page): Promise<ShownGrid> {
-  return waitForShownGrid(page, (grid) => grid.dataGrid === 'exact' && grid.proposedRows !== null && grid.proposedRows === grid.termRows && grid.termRows === grid.ptyRows && grid.ptyRows === grid.statusRows);
+function waitForSettledShownGrid(page: Page, cardSelector = '.phone-card-slot .session-card'): Promise<ShownGrid> {
+  return waitForShownGrid(page, (grid) => grid.dataGrid === 'exact' && grid.proposedCols !== null && grid.proposedCols === grid.ptyCols && grid.proposedRows !== null && grid.proposedRows === grid.termRows && grid.termRows === grid.ptyRows && grid.ptyRows === grid.statusRows, cardSelector);
 }
 
-async function readShownGrid(page: Page): Promise<ShownGrid> {
-  const sessionId = await page.locator('.phone-card-slot .session-card').first().getAttribute('data-id') ?? '';
+async function readShownGrid(page: Page, cardSelector = '.phone-card-slot .session-card'): Promise<ShownGrid> {
+  const sessionId = await page.locator(cardSelector).first().getAttribute('data-id') ?? '';
   const reading = await page.evaluate(readGrid, { sessionId, registryUrl: CARD_REGISTRY_URL });
-  const statusRow = reading?.lines.map(parseStatusRow).filter((row) => row !== null).at(-1) ?? null;
-  return {
-    proposedRows: reading?.proposedRows ?? null,
-    termRows: reading?.rows ?? null,
-    ptyRows: reading?.ptySize?.rows ?? null,
-    dataGrid: reading?.dataGrid ?? null,
-    statusRows: statusRow?.rows ?? null,
-  };
+  if (!reading) return { proposedCols: null, proposedRows: null, termRows: null, ptyCols: null, ptyRows: null, dataGrid: null, statusRows: null };
+  const statusRow = reading.lines.map(parseStatusRow).filter((row) => row !== null).at(-1) ?? null;
+  return { proposedCols: reading.proposedCols, proposedRows: reading.proposedRows, termRows: reading.rows, ptyCols: reading.ptySize?.cols ?? null, ptyRows: reading.ptySize?.rows ?? null, dataGrid: reading.dataGrid, statusRows: statusRow?.rows ?? null };
+}
+
+async function assertPtyGridSteady(page: Page, cardSelector: string, expected: ShownGrid, message: string): Promise<void> {
+  await page.evaluate((holdMs) => new Promise<void>((resolve) => {
+    let firstFrameMs: number | null = null;
+    const onFrame = (frameMs: number) => {
+      if (firstFrameMs === null) firstFrameMs = frameMs;
+      if (frameMs - firstFrameMs >= holdMs) { resolve(); return; }
+      requestAnimationFrame(onFrame);
+    };
+    requestAnimationFrame(onFrame);
+  }), GRID_SETTLE_HOLD_MS);
+  const current = await readShownGrid(page, cardSelector);
+  assert.deepEqual({ cols: current.ptyCols, rows: current.ptyRows, dataGrid: current.dataGrid }, { cols: expected.ptyCols, rows: expected.ptyRows, dataGrid: 'exact' }, message);
 }
 
 async function modifierState(page: Page, slotId: string) {
@@ -265,15 +267,8 @@ async function applyThemeReturningPrevious(page: Page, themeId: string): Promise
   }, { themeModuleUrl: '/theme.ts', shownThemeId: themeId });
 }
 
-async function showTipAndOrdinaryNotice(page: Page) {
-  await showTipNotice(page);
-  await showOrdinaryNotice(page);
-}
-
-async function dismissTipAndOrdinaryNotice(page: Page) {
-  await dismissOrdinaryNotice(page);
-  await dismissTipNotice(page);
-}
+const showTipAndOrdinaryNotice = async (page: Page) => { await showTipNotice(page); await showOrdinaryNotice(page); };
+const dismissTipAndOrdinaryNotice = async (page: Page) => { await dismissOrdinaryNotice(page); await dismissTipNotice(page); };
 
 async function assertNoticesMoveNothingOn(page: Page, steadySelectors: readonly string[], place: string) {
   await assertNothingMovesWhile(page, place, 'an ordinary notice', steadySelectors, () => showOrdinaryNotice(page), () => dismissOrdinaryNotice(page));
@@ -298,15 +293,24 @@ async function assertNoticesMoveNothingAtEveryPhoneSize(page: Page, steadySelect
 async function assertTipWaitsWithKeyboardOpen(page: Page, keyboardHeightPx: number) {
   const viewport = page.viewportSize();
   assert.ok(viewport, 'the page has a viewport');
+  const gridBeforeKeyboard = await waitForSettledShownGrid(page);
+  const barBeforeKeyboard = await steadyBoxesOf(page, ['.phone-terminal-bar']);
   await focusTerminalTextarea(page);
   await page.setViewportSize({ width: viewport.width, height: heightWithKeyboardUp(viewport.height, keyboardHeightPx) });
   await page.locator('html[data-keyboard="open"]').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
+  assert.deepEqual(await steadyBoxesOf(page, ['.phone-terminal-bar']), barBeforeKeyboard, 'the phone session top bar stays fixed when the soft keyboard opens');
+  assert.equal(await page.locator('.phone-key-keyboard').getAttribute('aria-pressed'), 'true', 'the keyboard button lights up while the soft keyboard is open');
   await showTipNoticeUnseen(page);
   await page.waitForTimeout(QUIET_AFTER_RELEASE_MS);
+  await assertPtyGridSteady(page, '.phone-card-slot .session-card', gridBeforeKeyboard, 'opening the soft keyboard keeps claimed PTY cols and rows steady');
   assert.equal(await page.locator(TIP_NOTICE).isVisible(), false, 'a tip waits unseen while the keyboard is open');
   assert.equal(await tipSeenCountOf(page), 0, 'a tip behind the keyboard is not counted as seen');
   await page.setViewportSize(viewport);
   await page.locator('html:not([data-keyboard])').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
+  assert.deepEqual(await steadyBoxesOf(page, ['.phone-terminal-bar']), barBeforeKeyboard, 'the phone session top bar stays fixed when the soft keyboard closes');
+  assert.equal(await page.locator('.phone-key-keyboard').getAttribute('aria-pressed'), 'false', 'dismissing the soft keyboard turns off the keyboard button pressed state');
+  assert.equal(await page.locator(terminalTextarea).evaluate((element) => element === document.activeElement), false, 'dismissing the soft keyboard blurs the terminal textarea');
+  await assertPtyGridSteady(page, '.phone-card-slot .session-card', gridBeforeKeyboard, 'closing the soft keyboard keeps claimed PTY cols and rows steady');
   await page.locator(TIP_NOTICE).waitFor({ state: 'visible', timeout: CONTEXT_TIMEOUT_MS });
   await page.waitForFunction(() => window.harnessTipSeenCount === 1, undefined, { timeout: CONTEXT_TIMEOUT_MS });
   await dismissTipNotice(page);
@@ -324,26 +328,14 @@ export async function focusTerminalTextarea(page: Page) {
   await page.locator('.phone-card-slot .terminal-wrap').click();
   await page.waitForFunction((selector) => document.activeElement === document.querySelector(selector), terminalTextarea);
 }
-
-async function keyboardHintsOf(page: Page) {
-  return page.locator(terminalTextarea).evaluate((textarea) => ({
-    autocorrect: textarea.getAttribute('autocorrect'),
-    autocapitalize: textarea.getAttribute('autocapitalize'),
-    spellcheck: (textarea as HTMLTextAreaElement).spellcheck,
-  }));
-}
-
-export async function keyboardTextOf(page: Page) {
-  return page.locator(terminalTextarea).evaluate((textarea) => (textarea as HTMLTextAreaElement).value);
-}
-
+const keyboardHintsOf = (page: Page) => page.locator(terminalTextarea).evaluate((textarea) => ({ autocorrect: textarea.getAttribute('autocorrect'), autocapitalize: textarea.getAttribute('autocapitalize'), spellcheck: (textarea as HTMLTextAreaElement).spellcheck }));
+export const keyboardTextOf = (page: Page) => page.locator(terminalTextarea).evaluate((textarea) => (textarea as HTMLTextAreaElement).value);
 async function replaceTypedTextAsAutocorrect(page: Page, correctedText: string) {
   await page.locator(terminalTextarea).evaluate((textarea, nextText) => {
     (textarea as HTMLTextAreaElement).value = nextText;
     textarea.dispatchEvent(new InputEvent('input', { inputType: 'insertReplacementText', bubbles: true }));
   }, correctedText);
 }
-
 async function blurAndRefocusTerminal(page: Page) {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await focusTerminalTextarea(page);
@@ -584,10 +576,18 @@ async function selectMirrorWordAt(page: Page, point: ScreenPoint) {
   }, point);
 }
 
-async function releaseTouch(touch: CDPSession) {
-  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+const releaseTouch = (touch: CDPSession) => touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+const selectedText = (page: Page) => page.evaluate(() => document.getSelection()?.toString() ?? '');
+async function clearSelection(page: Page) {
+  await page.evaluate(() => document.getSelection()?.removeAllRanges());
+  await page.locator(selectionMirror).waitFor({ state: 'detached', timeout: CONTEXT_TIMEOUT_MS });
 }
-
+async function openSelectSheetText(page: Page) {
+  await page.locator('.phone-key-more').click();
+  await page.locator('.phone-key-more-sheet [data-key="select"]').click();
+  await page.locator(selectSheet).waitFor({ timeout: CONTEXT_TIMEOUT_MS });
+  return page.locator(`${selectSheet} pre`).textContent().then((text) => text ?? '');
+}
 async function assertSelectionUnderFinger(page: Page, point: ScreenPoint, what: string) {
   const selectedBox = await page.evaluate(() => {
     const box = document.getSelection()?.getRangeAt(0).getBoundingClientRect();
@@ -595,22 +595,6 @@ async function assertSelectionUnderFinger(page: Page, point: ScreenPoint, what: 
   });
   const isUnderFinger = !!selectedBox && selectedBox.left <= point.x && selectedBox.right >= point.x && selectedBox.top <= point.y && selectedBox.bottom >= point.y;
   assert.ok(isUnderFinger, `${what} sits under the finger (${JSON.stringify(selectedBox)} around ${JSON.stringify(point)})`);
-}
-
-async function selectedText(page: Page) {
-  return page.evaluate(() => document.getSelection()?.toString() ?? '');
-}
-
-async function clearSelection(page: Page) {
-  await page.evaluate(() => document.getSelection()?.removeAllRanges());
-  await page.locator(selectionMirror).waitFor({ state: 'detached', timeout: CONTEXT_TIMEOUT_MS });
-}
-
-async function openSelectSheetText(page: Page) {
-  await page.locator('.phone-key-more').click();
-  await page.locator('.phone-key-more-sheet [data-key="select"]').click();
-  await page.locator(selectSheet).waitFor({ timeout: CONTEXT_TIMEOUT_MS });
-  return page.locator(`${selectSheet} pre`).textContent().then((text) => text ?? '');
 }
 
 export async function verifyTouchSelectCopy(page: Page, typeCommand: (command: string) => Promise<void>): Promise<string> {
@@ -670,6 +654,34 @@ async function typeOnSoftKeyboard(page: Page, character: string): Promise<void> 
   await cdp.detach();
 }
 
+async function verifyTouchDesktopKeyboardSteadiness(page: Page, shotPrefix: string): Promise<void> {
+  const focusCardSelector = '.focus-center .session-card';
+  const chromeBefore = await steadyBoxesOf(page, ['.rail', '.pane-header']);
+  const gridBefore = await waitForSettledShownGrid(page, focusCardSelector);
+  const visibleHeightPx = await page.evaluate(() => {
+    const visibleHeight = window.innerHeight - 300;
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => visibleHeight });
+    window.visualViewport?.dispatchEvent(new Event('resize'));
+    return visibleHeight;
+  });
+  await page.locator('html[data-keyboard="open"]').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
+  await page.waitForFunction((limitPx) => ['.focus-center > .phone-key-block', '.focus-center .terminal-wrap'].every((selector) => {
+    const box = document.querySelector(selector)?.getBoundingClientRect();
+    return box !== undefined && box.height > 0 && box.bottom <= limitPx;
+  }), visibleHeightPx, { timeout: CONTEXT_TIMEOUT_MS });
+  const chromeWithKeyboard = await steadyBoxesOf(page, ['.rail', '.pane-header']);
+  assert.deepEqual({ x: chromeWithKeyboard['.rail']?.x, width: chromeWithKeyboard['.rail']?.width }, { x: chromeBefore['.rail']?.x, width: chromeBefore['.rail']?.width }, 'the Focus rail stays steady in width when the soft keyboard opens on a touch tablet');
+  assert.deepEqual(chromeWithKeyboard['.pane-header'], chromeBefore['.pane-header'], 'the Focus session header stays fixed when the soft keyboard opens on a touch tablet');
+  await assertPtyGridSteady(page, focusCardSelector, gridBefore, 'touch tablet keeps claimed PTY cols and rows steady when the soft keyboard opens');
+  await page.screenshot({ path: `${shotPrefix}--keyboard-up.png` });
+  await page.evaluate(() => {
+    if (window.visualViewport) Reflect.deleteProperty(window.visualViewport, 'height');
+    window.visualViewport?.dispatchEvent(new Event('resize'));
+  });
+  await page.waitForFunction(() => ['#app-body', '.rail'].every((selector) => Math.abs((document.querySelector(selector)?.getBoundingClientRect().height ?? 0) - window.innerHeight) <= 2) && (document.querySelector('.focus-center .terminal-wrap')?.getBoundingClientRect().height ?? 0) > 100, undefined, { timeout: CONTEXT_TIMEOUT_MS });
+  await assertPtyGridSteady(page, focusCardSelector, gridBefore, 'touch tablet keeps claimed PTY cols and rows steady after dismissing the soft keyboard');
+}
+
 export async function verifyTouchDesktopKeyBar(page: Page, shotPrefix: string): Promise<string> {
   const focusKeyBar = page.locator('.focus-center > .phone-key-block');
   await focusKeyBar.waitFor({ timeout: CONTEXT_TIMEOUT_MS });
@@ -687,10 +699,8 @@ export async function verifyTouchDesktopKeyBar(page: Page, shotPrefix: string): 
   await typeOnSoftKeyboard(page, 'd');
   await page.waitForTimeout(QUIET_AFTER_RELEASE_MS);
   assert.deepEqual(await sentInputs(page), [ARROW_RIGHT_BYTES, '\x01', '\x02', 'd'], 'a tapped arrow and a held Ctrl reach the shown session, and a soft keyboard letter under Ctrl is not typed as well');
-
   const barBox = await focusKeyBar.locator('.phone-key-strip').boundingBox();
   assert.ok(barBox && barBox.height <= 42, `the key bar is one thin row (${barBox?.height}px)`);
-
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const touch = await page.context().newCDPSession(page);
   const screenText = await waitForScreenText(page, 'cols=');
@@ -706,22 +716,6 @@ export async function verifyTouchDesktopKeyBar(page: Page, shotPrefix: string): 
   await page.touchscreen.tap(digitsPoint.x, digitsPoint.y);
   await page.waitForTimeout(QUIET_AFTER_RELEASE_MS);
   assert.deepEqual(await sentInputs(page), ['\t'], 'two quick taps send one Tab and a single tap sends nothing');
-
-  const visibleHeightPx = await page.evaluate(() => {
-    const visibleHeight = window.innerHeight - 300;
-    Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => visibleHeight });
-    window.visualViewport?.dispatchEvent(new Event('resize'));
-    return visibleHeight;
-  });
-  await page.waitForFunction((limitPx) => ['.focus-center > .phone-key-block', '.focus-center .xterm-screen'].every((selector) => {
-    const box = document.querySelector(selector)?.getBoundingClientRect();
-    return box !== undefined && box.height > 0 && box.bottom <= limitPx;
-  }), visibleHeightPx, { timeout: CONTEXT_TIMEOUT_MS });
-  await page.screenshot({ path: `${shotPrefix}--keyboard-up.png` });
-  await page.evaluate(() => {
-    if (window.visualViewport) Reflect.deleteProperty(window.visualViewport, 'height');
-    window.visualViewport?.dispatchEvent(new Event('resize'));
-  });
-  await page.waitForFunction(() => ['#app-body', '.rail'].every((selector) => Math.abs((document.querySelector(selector)?.getBoundingClientRect().height ?? 0) - window.innerHeight) <= 2) && (document.querySelector('.focus-center .xterm-screen')?.getBoundingClientRect().height ?? 0) > 100, undefined, { timeout: CONTEXT_TIMEOUT_MS });
-  return 'keys under Focus reach the session, sticky Ctrl included, in one thin row, a long press selects the word under the finger, two quick taps send Tab, and the bar and terminal stay above the soft keyboard and recover full height on dismiss';
+  await verifyTouchDesktopKeyboardSteadiness(page, shotPrefix);
+  return 'keys under Focus reach the session, sticky Ctrl included, in one thin row, a long press selects the word under the finger, two quick taps send Tab, and the rail, header, bar, and terminal PTY stay steady across soft keyboard open and dismiss';
 }
