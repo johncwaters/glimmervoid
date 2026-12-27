@@ -21,7 +21,7 @@ function defaultRecordingsDir(): string {
 }
 
 const DEFAULT_MAX_FILE_SIZE = 50 * 1024 * 1024;
-const DEFAULT_RETAIN_DAYS = 7;
+const DEFAULT_RETAIN_DAYS = 1;
 const DEFAULT_RETAIN_FILES = 20;
 const DEFAULT_RETAIN_BYTES = 64 * 1024 * 1024;
 

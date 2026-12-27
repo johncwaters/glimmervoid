@@ -20,7 +20,7 @@ import { createTraceSubagentCapture } from './trace/trace-subagent-capture.ts';
 import { createTraceSessionBinding } from './trace/trace-session-binding.ts';
 import { clock } from '../shared/clock.ts';
 
-const TRACE_RETAIN_DAYS = 7;
+const TRACE_RETAIN_DAYS = 1;
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 interface TraceWiringOptions {
@@ -31,6 +31,7 @@ interface TraceWiringOptions {
   setIntervalFn?: SetIntervalFn;
   clearIntervalFn?: ClearIntervalFn;
   maxRememberedSubagents?: number;
+  liveSessionIds?: () => Set<string>;
 }
 
 async function pruneTraceFiles({
@@ -59,7 +60,7 @@ function createTraceWiring({
   nowFn = clock.nowMs,
   setIntervalFn = DEFAULT_TIMER_FNS.setIntervalFn,
   clearIntervalFn = DEFAULT_TIMER_FNS.clearIntervalFn,
-  maxRememberedSubagents = MAX_REMEMBERED_SUBAGENTS,
+  maxRememberedSubagents = MAX_REMEMBERED_SUBAGENTS, liveSessionIds,
 }: TraceWiringOptions = {}) {
   const traceDirectory = glimmervoidStatePath('traces', stateRoot);
   const emitter = new EventEmitter();
@@ -106,7 +107,7 @@ function createTraceWiring({
     await pruneTraceFiles({
       traceDirectory,
       now: nowFn(),
-      isBoundSessionId: (glimmervoidSessionId) => bindingByGlimmervoidSessionId.has(glimmervoidSessionId),
+      isBoundSessionId: (glimmervoidSessionId) => bindingByGlimmervoidSessionId.has(glimmervoidSessionId) || (liveSessionIds?.().has(glimmervoidSessionId) ?? false),
     });
   }
 

@@ -373,13 +373,9 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     }),
   });
 
-  const traceWiring = createTraceWiring({
-    logger,
-    debug: () => configStore.getSettings().debugMode === true,
-  });
-  const uploadsWiring = createUploadsWiring({
-    liveSessionIds: () => new Set(allLiveSessions().map((session) => session.id)),
-  });
+  const liveSessionIds = () => new Set(allLiveSessions().map((session) => session.id));
+  const traceWiring = createTraceWiring({ logger, debug: () => configStore.getSettings().debugMode === true, liveSessionIds });
+  const uploadsWiring = createUploadsWiring({ liveSessionIds });
   const traceChangeBroadcast = createTraceChangeBroadcast({ source: traceWiring, broadcast: broadcastControl });
   traceWiring.on('trace-appended', ({ id, opensOperatorTurn, usageLimit, transcriptPath }) => {
     if (transcriptPath !== null && allLiveSessions().some((session) => session.id === id && session.agentId === 'claude-code')) usage.nudgeSession(transcriptPath);

@@ -15,7 +15,7 @@ const SESSION_TEMP_FOLDERS: readonly string[] = Object.freeze([SESSION_TEMP_FOLD
 const ABSENT_OR_NOT_EMPTY_CODES: ReadonlySet<string> = new Set(['ENOENT', 'ENOTEMPTY', 'EEXIST']);
 const SESSION_TEMP_LOCK_FOLDER = 'session-temp-locks';
 const SESSION_ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const SESSION_TEMP_RETAIN_DAYS = 7;
+const SESSION_TEMP_RETAIN_DAYS = 1;
 const homeDirBySessionId = new Map<string, string>();
 
 function sessionTempLockFolder(glimmervoidHome: string): string {

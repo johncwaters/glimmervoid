@@ -111,7 +111,7 @@
 
 ### Session Temp Folders
 
-- `fs-native-extensions` (`fcntl` OFD, `flock`, `LockFileEx`) marks a session temp folder in use, because Node core has no file lock and the kernel drops one when its holder dies, which a pid record cannot tell from pid reuse. A load failure leaves folders to the 7-day age gate (`server/session-temp/session-temp-locks.ts`).
+- `fs-native-extensions` (`fcntl` OFD, `flock`, `LockFileEx`) marks a session temp folder in use, because Node core has no file lock and the kernel drops one when its holder dies, which a pid record cannot tell from pid reuse. A load failure leaves folders to the 1-day age gate (`server/session-temp/session-temp-locks.ts`).
 
 ### Telemetry
 
