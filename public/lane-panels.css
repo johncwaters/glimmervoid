@@ -1,4 +1,9 @@
 :has(> .action-status-icon):not([hidden]) { display: inline-flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.action-status { font-size: var(--type-meta); color: var(--text-muted); }
+.action-status[data-tone="ok"],
+.action-status[data-tone="ok"] > .action-status-text { color: var(--state-complete); }
+.action-status[data-tone="error"],
+.action-status[data-tone="error"] > .action-status-text { color: var(--state-failed); }
 .action-status-icon { flex: 0 0 12px; display: grid; place-items: center; width: 12px; height: 1lh; }
 [data-tone="busy"] > .action-status-icon { color: var(--state-running); }
 [data-tone="ok"] > .action-status-icon { color: var(--state-complete); }

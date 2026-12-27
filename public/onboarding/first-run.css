@@ -124,7 +124,7 @@ html:has(:is(.focus-empty, .phone-empty) > .first-run-checklist:not([hidden])) [
 }
 
 .first-run-step[data-state="done"] .first-run-step-icon {
-  color: var(--state-done);
+  color: var(--state-complete);
 }
 
 .first-run-step[data-state="current"] .first-run-step-icon {

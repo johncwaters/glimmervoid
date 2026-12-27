@@ -5,9 +5,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { applyTheme, getThemeList } from '../../public/theme.ts';
 import { SETTINGS_REGISTRY } from '../../shared/settings/registry.ts';
+import { styleRulesOf } from '../helpers/css-rules.ts';
 import { stubGlobalForTest } from '../helpers/frontend-global-stub.ts';
 
-const colorBible = fs.readFileSync(path.join(import.meta.dirname, '../../brand-bible/color.yaml'), 'utf8').replace(/\r\n/g, '\n');
+const REPO_ROOT = path.join(import.meta.dirname, '../..');
+const colorBible = fs.readFileSync(path.join(REPO_ROOT, 'brand-bible/color.yaml'), 'utf8').replace(/\r\n/g, '\n');
 
 interface BibleTheme {
   label: string;
@@ -91,6 +93,67 @@ function contrastRatio(foreground: string, background: string): number {
   return (Math.max(foregroundLuminance, backgroundLuminance) + 0.05) / (Math.min(foregroundLuminance, backgroundLuminance) + 0.05);
 }
 
+const ALLOWED_STATE_DONE_CSS = new Map<string, readonly { selector: RegExp; declaration: RegExp }[]>([
+  ['public/style.css', [{ selector: /^:root$/, declaration: /^--state-done(?:-bg)?:/ }]],
+  ['public/tailwind.css', [{ selector: /^@theme$/, declaration: /^--color-state-done:\s*var\(--state-done\)$/ }]],
+  ['public/session-row.css', [{ selector: /\[data-state="DONE"\]/, declaration: /^--(?:focus-)?st:\s*var\(--state-done\)$/ }]],
+  ['public/review/review-reader.css', [{ selector: /^\.review-diff-body$/, declaration: /^--diffs-token-string(?:-expression)?:\s*var\(--state-done\)$/ }]],
+  ['public/trace-panel.css', [{ selector: /^\.trace-row\[data-kind="assistant"\] \.trace-kind$/, declaration: /^--trace-chip-color:\s*var\(--state-done\)$/ }]],
+]);
+
+function cssStateDoneOffenders(relativePath: string, stylesheet: string): string[] {
+  const allowed = ALLOWED_STATE_DONE_CSS.get(relativePath) ?? [];
+  return styleRulesOf(stylesheet).flatMap((rule) => {
+    const leafSelector = rule.selectorChain.at(-1) ?? '';
+    return rule.declarations
+      .filter((declaration) => /state-done\b/.test(declaration) && !allowed.some((entry) => entry.selector.test(leafSelector) && entry.declaration.test(declaration)))
+      .map((declaration) => `${relativePath}: ${leafSelector} { ${declaration} }`);
+  });
+}
+
+function sourceStateDoneOffenders(relativePath: string, source: string): string[] {
+  const withoutStylesAndComments = source.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
+  if (!/state-done\b/.test(withoutStylesAndComments)) return [];
+  if (relativePath !== 'public/agent-account-colour.ts') return [`${relativePath}: references state-done outside allowlist`];
+  return withoutStylesAndComments
+    .split('\n')
+    .filter((line) => /state-done\b/.test(line) && line.trim() !== "'var(--state-done)',")
+    .map((line) => `${relativePath}: ${line.trim()}`);
+}
+
+function hasCssDeclaration(relativePath: string, selectorMatch: RegExp, declarationMatch: RegExp): boolean {
+  const raw = fs.readFileSync(path.join(REPO_ROOT, relativePath), 'utf8');
+  const stylesheets = relativePath.endsWith('.html') ? [...raw.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((match) => match[1]) : [raw];
+  return stylesheets.some((stylesheet) => styleRulesOf(stylesheet).some((rule) => {
+    const selectors = (rule.selectorChain.at(-1) ?? '').split(',').map((part) => part.trim());
+    return selectors.some((selector) => selectorMatch.test(selector)) && rule.declarations.some((declaration) => declarationMatch.test(declaration));
+  }));
+}
+
+function assertSuccessSurfacesUseCompleteColor(): void {
+  const offenders: string[] = [];
+  for (const relativePath of fs.globSync('{public,examples/packs}/**/*.css', { cwd: REPO_ROOT }).sort()) {
+    offenders.push(...cssStateDoneOffenders(relativePath, fs.readFileSync(path.join(REPO_ROOT, relativePath), 'utf8')));
+  }
+  for (const relativePath of fs.globSync('{public,examples/packs}/**/*.{ts,tsx,js,mjs,html}', { cwd: REPO_ROOT }).sort()) {
+    const raw = fs.readFileSync(path.join(REPO_ROOT, relativePath), 'utf8');
+    if (relativePath.endsWith('.html')) {
+      for (const match of raw.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) offenders.push(...cssStateDoneOffenders(relativePath, match[1]));
+    }
+    offenders.push(...sourceStateDoneOffenders(relativePath, raw));
+  }
+  assert.deepEqual(offenders, [], `Only allowlisted Exited/syntax sites may reference state-done; success surfaces must use --state-complete:\n  ${offenders.join('\n  ')}`);
+  assert.equal(hasCssDeclaration('public/lane-panels.css', /^\.action-status\[data-tone="ok"\]$/, /^color:\s*var\(--state-complete\)$/), true, 'public/lane-panels.css must color .action-status[data-tone="ok"] with --state-complete');
+  assert.equal(hasCssDeclaration('public/lane-panels.css', /^\[data-tone="ok"\] > \.action-status-icon$/, /^color:\s*var\(--state-complete\)$/), true, 'public/lane-panels.css must color ok icon with --state-complete');
+  assert.equal(hasCssDeclaration('public/lane-panels.css', /^\.action-status\[data-tone="error"\]$/, /^color:\s*var\(--state-failed\)$/), true, 'public/lane-panels.css must color .action-status[data-tone="error"] with --state-failed');
+  assert.equal(hasCssDeclaration('public/review/review-reader.css', /^\.review-reader-check\[data-status="pass"\] \.review-check-status$/, /^color:\s*var\(--state-complete\)$/), true, 'public/review/review-reader.css must color passing checks with --state-complete');
+  assert.equal(hasCssDeclaration('public/onboarding/first-run.css', /^\.first-run-step\[data-state="done"\] \.first-run-step-icon$/, /^color:\s*var\(--state-complete\)$/), true, 'public/onboarding/first-run.css must color completed onboarding step icon with --state-complete');
+  assert.equal(hasCssDeclaration('examples/packs/pr-table/panel/index.html', /^:root$/, /^--good:\s*var\(--state-complete\b/), true, 'examples/packs/pr-table/panel/index.html must define --good with --state-complete');
+  const actionStatusSource = fs.readFileSync(path.join(REPO_ROOT, 'public/ui/ActionStatusLine.tsx'), 'utf8');
+  assert.match(actionStatusSource, /class=\{withActionStatusClass\(props\.class\)\}/, 'ActionStatusLine must attach action-status via withActionStatusClass');
+  assert.match(actionStatusSource, /element\.className = withActionStatusClass\(className\)/, 'createActionStatusElement must attach action-status via withActionStatusClass');
+}
+
 function captureAppliedThemeColors(context: test.TestContext): (themeId: string) => Map<string, string> {
   const colors = new Map<string, string>();
   stubGlobalForTest(context, 'document', { documentElement: { dataset: {}, style: { setProperty: (name: string, value: string) => colors.set(name, value) } } });
@@ -151,4 +214,5 @@ test('every theme ships exactly the colors, label and contrast the brand bible d
       assert.ok(ratio >= pair.minContrast, `${shippedTheme.id}: ${pair.foreground} on ${pair.background} is ${ratio.toFixed(2)}, bible needs ${pair.minContrast}`);
     }
   }
+  assertSuccessSurfacesUseCompleteColor();
 });

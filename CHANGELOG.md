@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Score Studio pack.** Edit MIDI notes, audition chords and loop a video alongside the original sheet music in Display. Each save keeps a MIDI file and a list of changes with your project.
 
+### Fixed
+
+- **Success messages and passing checks now use the theme's Complete color instead of Exited.** Vault connection tests, notification test messages, board status confirmations, passing Changes checks, and completed onboarding steps previously read the Exited session color (`--state-done`), which rendered pink/reddish beside a blue checkmark in Rainbow Unicorns and cyan or grey in other themes. They now match the checkmark in `--state-complete` across every theme.
+
 ### Removed
 
 - **Proactive board hints for agents.** Agents no longer receive prompt hints, tool-hook hints, attached-board notices, MCP instructions, or upfront tool schemas nudging them to use the whiteboard. Display remains the default, while the board tools and unread change notices for boards already in use stay available when you ask for a board.

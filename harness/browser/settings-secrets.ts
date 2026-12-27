@@ -209,8 +209,8 @@ async function statusReads(page: Page, text: string, tone: string): Promise<void
   assert.equal(await vaultTest(page).status.getAttribute('data-tone'), tone, text);
 }
 
-async function statusColor(page: Page): Promise<string> {
-  return vaultTest(page).status.evaluate((element) => `${getComputedStyle(element).color} ${getComputedStyle(element).fontSize}`);
+async function statusColor(page: Page, expectedToken: '--state-complete' | '--state-failed'): Promise<{ text: string; icon: string; expected: string }> {
+  return vaultTest(page).status.evaluate((element, tokenName) => { const hexColor = getComputedStyle(document.documentElement).getPropertyValue(tokenName).trim().replace(/^#/, ''); const icon = element.querySelector('.action-status-icon'); return { text: getComputedStyle(element).color, icon: icon ? getComputedStyle(icon).color : '', expected: `rgb(${Number.parseInt(hexColor.slice(0, 2), 16)}, ${Number.parseInt(hexColor.slice(2, 4), 16)}, ${Number.parseInt(hexColor.slice(4, 6), 16)})` }; }, expectedToken);
 }
 
 async function markerHolders(page: Page): Promise<string[]> {
@@ -263,7 +263,7 @@ async function verifyVaultTest(page: Page, faults: ControlFaultController, shotP
   assert.equal(await button.isDisabled(), true, 'a rebuilt row keeps the button disabled');
   await page.screenshot({ path: `${shotPrefix}--vault-test-busy.png` });
   await statusReads(page, 'Made-up source answered.', 'ok');
-  const colors = { ok: await statusColor(page), error: '' };
+  const colors = { ok: await statusColor(page, '--state-complete'), error: { text: '', icon: '', expected: '' } };
   assert.equal(await details.count(), 0, 'no details block for an empty detail');
   assert.equal(await button.isDisabled(), false);
   await page.screenshot({ path: `${shotPrefix}--vault-test-ok.png` });
@@ -271,7 +271,7 @@ async function verifyVaultTest(page: Page, faults: ControlFaultController, shotP
   reply = { ok: false, message: 'Made-up source refused.', detail: DETAIL_MARKER };
   await button.click();
   await statusReads(page, 'Made-up source refused.', 'error');
-  colors.error = await statusColor(page);
+  colors.error = await statusColor(page, '--state-failed');
   assert.deepEqual(await markerHolders(page), ['details']);
   await details.locator('summary').click();
   assert.equal(await details.locator('pre').textContent(), DETAIL_MARKER);
@@ -280,7 +280,7 @@ async function verifyVaultTest(page: Page, faults: ControlFaultController, shotP
   await rebuildVaultRow(page);
   await statusReads(page, 'Made-up source refused.', 'error');
   assert.equal(await details.locator('pre').textContent(), DETAIL_MARKER, 'a rebuilt row keeps the detail');
-  assert.notEqual(colors.ok, colors.error, 'the tones read apart');
+  assert.deepEqual([colors.ok.text, colors.ok.icon, colors.error.text, colors.error.icon], [colors.ok.expected, colors.ok.expected, colors.error.expected, colors.error.expected], 'ok matches --state-complete and error matches --state-failed');
   faults.clearStubbedReplies();
   faults.failRequestType(VAULT_TEST_REQUEST, 'Made-up request failure');
   await button.click();

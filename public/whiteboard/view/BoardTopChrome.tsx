@@ -3,12 +3,12 @@ import type { JSX } from '@solidjs/web';
 import { WHITEBOARD_LIMITS } from '#shared/contracts/whiteboard.ts';
 import type { ActionStatusTone } from '../../action-status.ts';
 import { createLineIcon, UNDO_ICON_PATH } from '../../svg-dom.ts';
+import { ActionStatusLine } from '../../ui/ActionStatusLine.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { Pressable } from '../../ui/Pressable.tsx';
 import { labelIconPressable } from '../../ui/pressable.ts';
 import { CREDENTIAL_OPT_OUT_ATTRIBUTES } from '../../ui/text-input-core.ts';
 import { BoardMenu } from './BoardMenu.tsx';
-import { BoardStatusLine } from './BoardStatusLine.tsx';
 
 const FIT_ICON_PATH = 'M2.5 6V2.5H6 M10 2.5h3.5V6 M13.5 10v3.5H10 M6 13.5H2.5V10';
 
@@ -152,7 +152,7 @@ export function BoardTopChrome(props: BoardTopChromeProps): JSX.Element {
         >
           {props.link ? `${props.link.path}: ${props.link.text}` : ''}
         </Pressable>
-        <BoardStatusLine tone={props.status.tone} text={props.status.text} />
+        <ActionStatusLine class="wb-status" tone={props.status.tone} text={props.status.text} />
       </div>
       <div
         ref={(element) => props.onRefs({ viewIsland: element })}

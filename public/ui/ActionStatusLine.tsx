@@ -19,12 +19,6 @@ interface ActionStatusLineProps {
   role?: 'status' | 'alert';
 }
 
-const TONE_CLASS: Readonly<Record<ActionStatusTone, string>> = {
-  busy: 'text-text-muted',
-  ok: 'text-state-done',
-  error: 'text-state-failed',
-};
-
 const ICON_BY_TONE: Readonly<Record<ActionStatusTone, StatusIcon>> = {
   busy: 'working',
   ok: 'complete',
@@ -48,10 +42,16 @@ function clearActionStatusElement(element: HTMLElement): void {
   delete element.dataset.tone;
 }
 
+function withActionStatusClass(className: string): string {
+  const trimmed = className.trim();
+  if (trimmed === '') return 'action-status';
+  return trimmed.split(/\s+/).includes('action-status') ? trimmed : `action-status ${trimmed}`;
+}
+
 export function ActionStatusLine(props: ActionStatusLineProps): JSX.Element {
   return (
     <p
-      class={props.class}
+      class={withActionStatusClass(props.class)}
       id={props.id}
       role={props.role ?? 'status'}
       data-tone={props.text && props.tone ? props.tone : undefined}
@@ -100,13 +100,12 @@ export function paintActionStatusElement(element: HTMLElement, tone: ActionStatu
 
 export function createActionStatusElement(className = 'action-status'): ActionStatus {
   const element = (<p role="status" hidden />) as HTMLParagraphElement;
-  element.className = className;
+  element.className = withActionStatusClass(className);
   const clear = (): void => {
     element.hidden = true;
     clearActionStatusElement(element);
   };
   const show = (tone: ActionStatusTone, text: string): void => {
-    element.className = `${className} text-meta ${TONE_CLASS[tone]}`;
     paintActionStatusElement(element, tone, text);
     element.hidden = !text;
   };
