@@ -30,7 +30,7 @@ if (!bind.allowed) {
 const isHeadless = process.env.GLIMMERVOID_HEADLESS === '1';
 const HEADLESS_ANSWER = 'This Glimmervoid runs headless and serves no dashboard. Open its sessions from the Glimmervoid it is linked to.';
 
-const server = http.createServer();
+const server = http.createServer({ requestTimeout: 0, headersTimeout: 60_000 });
 
 const isFirstStart = decideConfigPath({ env: process.env, homeDir: glimmervoidHomeDir() }, (candidate) => fs.existsSync(candidate)).path === null;
 

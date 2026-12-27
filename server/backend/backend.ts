@@ -1083,7 +1083,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 type Backend = ReturnType<typeof createBackend>;
 
 async function startBackendLinks(backend: Backend): Promise<Server> {
-  const remoteServer = http.createServer();
+  const remoteServer = http.createServer({ requestTimeout: 0, headersTimeout: 60_000 });
   backend.remote.attach(remoteServer);
   await new Promise<void>((resolve, reject) => {
     remoteServer.once('error', reject);

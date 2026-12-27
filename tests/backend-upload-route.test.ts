@@ -252,7 +252,7 @@ function postChunkedUpload(sessionId: string, totalBytes: number): Promise<{ sta
   });
 }
 
-function postDeclaredUploadAndKeepSending(sessionId: string, totalBytes: number): Promise<{ statusLine: string; socketError: string | null }> {
+function postDeclaredUploadAndKeepSending(sessionId: string, declaredBytes: number, sendBytes: number = 4 * 1024 * 1024): Promise<{ statusLine: string; socketError: string | null }> {
   return new Promise((resolve) => {
     const socket = net.connect(boundPort(ctx().server), '127.0.0.1');
     const chunk = Buffer.alloc(1024 * 1024, 0x41);
@@ -262,7 +262,7 @@ function postDeclaredUploadAndKeepSending(sessionId: string, totalBytes: number)
     socket.on('close', () => resolve({ statusLine: responseText.split('\r\n')[0] ?? '', socketError }));
     socket.once('data', async (firstResponseBytes: Buffer) => {
       responseText = firstResponseBytes.toString('utf8');
-      for (let bytesSent = 0; bytesSent < totalBytes && !socket.destroyed; bytesSent += chunk.length) {
+      for (let bytesSent = 0; bytesSent < sendBytes && !socket.destroyed; bytesSent += chunk.length) {
         if (!socket.write(chunk)) await new Promise((resolveDrain) => socket.once('drain', resolveDrain));
         await new Promise((resolveTick) => setTimeout(resolveTick, 5));
       }
@@ -272,21 +272,47 @@ function postDeclaredUploadAndKeepSending(sessionId: string, totalBytes: number)
       `POST /upload/${sessionId} HTTP/1.1\r\n`
       + 'Host: 127.0.0.1\r\n'
       + 'content-type: image/png\r\n'
-      + `content-length: ${totalBytes}\r\n\r\n`,
+      + `content-length: ${declaredBytes}\r\n\r\n`,
     );
   });
 }
 
-test('a body past the 15MB cap gets its 413 reason instead of a reset, declared or chunked', async () => {
+function postDeclaredOverCap(sessionId: string, declaredBytes: number): Promise<{ status: number; body: unknown }> {
+  return new Promise((resolve, reject) => {
+    const request = http.request({
+      host: '127.0.0.1', port: boundPort(ctx().server), method: 'POST', path: `/upload/${sessionId}`,
+      headers: { 'content-type': 'image/png', 'content-length': declaredBytes },
+    }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.on('end', () => resolve({ status: response.statusCode ?? 0, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) }));
+    });
+    request.on('error', reject);
+    request.write(Buffer.alloc(1024, 0x41));
+  });
+}
+
+test('a 16MB file past the old 15MB cap uploads and pastes its path', async () => {
+  attachFakePty();
+  const sixteenMb = 16 * 1024 * 1024;
+  const uploaded = await postChunkedUpload(SESSION_ID, sixteenMb);
+  assert.equal(uploaded.status, 200);
+  const body = uploaded.body as { ok?: boolean; path?: unknown };
+  assert.equal(body.ok, true);
+  assert.equal(typeof body.path, 'string');
+  if (typeof body.path !== 'string') return;
+  assert.equal(fs.statSync(body.path).size, sixteenMb);
+  assert.deepEqual(ptyWrites, [`\x1b[200~${body.path} \x1b[201~`]);
+  fs.rmSync(body.path, { force: true });
+});
+
+test('a body past the 200MB cap gets its 413 reason instead of a reset, declared or chunked', async () => {
   attachFakePty();
   const before = listUploads(SESSION_ID).length;
-  const overCapReply = { error: 'file is larger than 15mb' };
+  const overCapReply = { error: 'file is larger than 200mb' };
 
-  const declared = await fetch(`${ctx().base}/upload/${SESSION_ID}`, {
-    method: 'POST', body: Buffer.alloc(MAX_UPLOAD_BYTES + 1024, 0x41), headers: { 'content-type': 'image/png' },
-  });
-  assert.equal(declared.status, 413);
-  assert.deepEqual(await declared.json(), overCapReply);
+  const declared = await postDeclaredOverCap(SESSION_ID, MAX_UPLOAD_BYTES + 1024);
+  assert.deepEqual(declared, { status: 413, body: overCapReply });
 
   const chunked = await postChunkedUpload(SESSION_ID, MAX_UPLOAD_BYTES + 4 * 1024 * 1024);
   assert.deepEqual(chunked, { status: 413, body: overCapReply });
@@ -386,9 +412,10 @@ test('an upload over the transfer socket is delivered once, with the same cap an
   fs.rmSync(savedPath, { force: true });
 
   const before = listUploads(SESSION_ID).length;
-  const overCapChunks = Array.from({ length: 300 }, () => Buffer.alloc(64 * 1024, 0x41));
+  const overCapChunk = Buffer.alloc(64 * 1024, 0x41);
+  const overCapChunks = Array.from({ length: 32 }, () => overCapChunk);
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const overCap = await transferOf(client, uploadRequestOf(300 * 64 * 1024), overCapChunks);
+    const overCap = await transferOf(client, uploadRequestOf(MAX_UPLOAD_BYTES + 64 * 1024), overCapChunks);
     assert.equal(overCap.closeCode, 1000, 'a refusal sent while the file still streams is delivered, not lost');
     assert.equal(JSON.parse(overCap.frames[0] ?? '').status, 413);
   }

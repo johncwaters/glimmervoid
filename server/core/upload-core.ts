@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { UPLOAD_FILENAME_PATTERN } from '../../shared/contracts/session.ts';
+import { SHOWN_FILE_CAP_BYTES, UPLOAD_FILENAME_PATTERN } from '../../shared/contracts/session.ts';
 
 const IMAGE_EXTENSION_BY_MIME: Readonly<Record<string, string>> = Object.freeze({
   'image/png': '.png',
@@ -8,7 +8,7 @@ const IMAGE_EXTENSION_BY_MIME: Readonly<Record<string, string>> = Object.freeze(
   'image/gif': '.gif',
 });
 
-const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = SHOWN_FILE_CAP_BYTES;
 
 const UPLOAD_RETAIN_FILES = 20;
 

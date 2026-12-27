@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Session file uploads now allow up to 200 MB.** Dropping, pasting, or picking a file from the phone key strip now accepts files up to 200 MB instead of 15 MB, matching the board and shown-file limit so screen recordings and larger files upload without being refused.
 - **Agents hand off editing work to a session of its own.** An agent now spawns a Glimmervoid child for work that edits files or runs long, so you can watch, message or stop it on its own card, and keeps a quick search or lookup inside its own subagent, which costs no extra worktree or process.
 - **Settings fits on one screen.** Its list drops from 27 entries to 13 pages under Dashboard, Agents, Connections and Machine. Small topics are now headings on the page they belong to: Telegram and Slack on Notifications, Dictation on Voice and camera, My pull requests on GitHub, and Updates, Privacy and About on System, the page that was Server. Worktrees, Session review and Plan approval are rows on Sessions, background job accounts are on Accounts, and Sane YOLO is now called Permissions and also holds the extra fetch domains. No setting changed its value or its key in `config.json`, and links to a setting that moved open its new place.
 - **Settings explains itself in fewer words.** Long descriptions are cut to what you need to choose, and the camera list and debug view show only while camera gestures are on.
