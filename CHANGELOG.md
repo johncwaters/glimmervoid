@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Display notes match the choices above them.** Optional notes, form fields and action buttons now use the same height as a single-line choice.
 - **Session uploads prune after 24 hours.** Dead sessions' `uploads/` folders (and chat uploads) now expire after 24 hours instead of 7 days, reclaiming disk space sooner while still leaving a recovery window.
 - **Pack detail pages match Settings.** Opening a pack now puts its name, status, and description at the top of one centered column ahead of any preview image, with no blank action bar on idle installed packs. Themes, pack settings, and session launchers sit in unboxed Settings sections, with pack settings and session launchers laid out as divided rows that stack cleanly on narrow windows and phones. Blocked launchers keep their schedule and repository details visible above a warning message, and the README loads at the bottom so controls above stay put.
 - **Clearer Display choices and read-only comparisons.** Structured Display choice options now render with radio or checkbox indicators, interactive borders, and distinct selected vs. recommended styling so they read as tappable controls on phone and desktop. Answered choices, confirmations, checklists, forms, and one-click replies now explicitly confirm they were sent to the agent. Side-by-side `compare` views are read-only without unsolicited Pick or Neither buttons and stack full-width on phone.

@@ -95,7 +95,6 @@ function ChoiceControls(props: { canWriteNote: boolean; note: string; isSending:
       <div class="display-choice-controls">
         <Show when={props.canWriteNote}>
           <TextInput
-            size="small"
             class="display-choice-note-input"
             label="Optional note"
             placeholder="Optional note"
@@ -105,7 +104,7 @@ function ChoiceControls(props: { canWriteNote: boolean; note: string; isSending:
             onKeyDown={handleNoteKeyDown}
           />
         </Show>
-        <Button variant="primary" size="small" label="Send to agent" action="submit-display-answer" disabled={props.isSubmitDisabled} onClick={props.onSubmit} />
+        <Button variant="primary" label="Send to agent" action="submit-display-answer" disabled={props.isSubmitDisabled} onClick={props.onSubmit} />
         <span class="display-picker-status" hidden={!props.isSending}>Sending to agent</span>
       </div>
       <p class="display-choice-error" hidden={props.errorText.length === 0}>{props.errorText}</p>

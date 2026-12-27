@@ -127,7 +127,6 @@ function ConfirmControls(props: {
       <div class="display-confirm-controls">
         <Show when={props.element.allowNote === true}>
           <TextInput
-            size="small"
             class="display-choice-note-input"
             label="Optional note"
             placeholder="Optional note"
@@ -138,8 +137,8 @@ function ConfirmControls(props: {
           />
         </Show>
         <div class="display-confirm-actions">
-          <Button variant="secondary" size="small" label={props.element.cancelLabel ?? 'Cancel'} action="cancel-display-confirm" disabled={props.isSending} onClick={() => props.onDecide(false)} />
-          <Button variant={props.element.tone === 'bad' ? 'danger' : 'primary'} size="small" label={props.element.confirmLabel} action="accept-display-confirm" disabled={props.isSending} onClick={() => props.onDecide(true)} />
+          <Button variant="secondary" label={props.element.cancelLabel ?? 'Cancel'} action="cancel-display-confirm" disabled={props.isSending} onClick={() => props.onDecide(false)} />
+          <Button variant={props.element.tone === 'bad' ? 'danger' : 'primary'} label={props.element.confirmLabel} action="accept-display-confirm" disabled={props.isSending} onClick={() => props.onDecide(true)} />
         </div>
       </div>
       <p class="display-choice-error" hidden={props.errorText.length === 0}>{props.errorText}</p>
@@ -260,7 +259,7 @@ function DisplayChecklistView(props: { sessionId: string | null; elementId: stri
       </Show>
       <Show when={isInteractive()}>
         <div class="display-choice-controls">
-          <Button variant="primary" size="small" label="Send to agent" action="submit-display-checklist" disabled={isSending()} onClick={submitChecklist} />
+          <Button variant="primary" label="Send to agent" action="submit-display-checklist" disabled={isSending()} onClick={submitChecklist} />
           <span class="display-picker-status" hidden={!isSending()}>Sending to agent</span>
         </div>
         <p class="display-choice-error" hidden={submission().error.length === 0}>{submission().error}</p>
@@ -286,19 +285,19 @@ function FormFieldControl(props: { field: DisplayFormField; value: FormFieldValu
       <Match when={props.field.kind === 'select'}>
         <div class="display-form-field">
           <span class="display-form-label">{props.field.label}</span>
-          <Select size="small" label={props.field.label} options={(props.field.options ?? []).map((option) => ({ value: option, label: option }))} value={typeof props.value === 'string' ? props.value : ''} disabled={props.isSending} onChange={(value) => props.onChange(value)} />
+          <Select label={props.field.label} options={(props.field.options ?? []).map((option) => ({ value: option, label: option }))} value={typeof props.value === 'string' ? props.value : ''} disabled={props.isSending} onChange={(value) => props.onChange(value)} />
         </div>
       </Match>
       <Match when={props.field.kind === 'number'}>
         <div class="display-form-field">
           <span class="display-form-label">{props.field.label}</span>
-          <TextInput size="small" type="number" label={props.field.label} min={props.field.min === undefined ? undefined : String(props.field.min)} max={props.field.max === undefined ? undefined : String(props.field.max)} value={typeof props.value === 'number' || typeof props.value === 'string' ? String(props.value) : ''} disabled={props.isSending} onInput={(value) => props.onChange(value)} onKeyDown={handleKeyDown} />
+          <TextInput type="number" label={props.field.label} min={props.field.min === undefined ? undefined : String(props.field.min)} max={props.field.max === undefined ? undefined : String(props.field.max)} value={typeof props.value === 'number' || typeof props.value === 'string' ? String(props.value) : ''} disabled={props.isSending} onInput={(value) => props.onChange(value)} onKeyDown={handleKeyDown} />
         </div>
       </Match>
       <Match when={props.field.kind === 'text'}>
         <div class="display-form-field">
           <span class="display-form-label">{props.field.label}</span>
-          <TextInput size="small" label={props.field.label} placeholder={props.field.placeholder} value={typeof props.value === 'string' ? props.value : ''} disabled={props.isSending} onInput={(value) => props.onChange(value)} onKeyDown={handleKeyDown} />
+          <TextInput label={props.field.label} placeholder={props.field.placeholder} value={typeof props.value === 'string' ? props.value : ''} disabled={props.isSending} onInput={(value) => props.onChange(value)} onKeyDown={handleKeyDown} />
         </div>
       </Match>
     </Switch>
@@ -358,7 +357,7 @@ function DisplayFormView(props: { sessionId: string | null; elementId: string; e
               </For>
             </div>
             <div class="display-choice-controls">
-              <Button variant="primary" size="small" label={props.element.submitLabel ?? 'Send to agent'} action="submit-display-form" disabled={isSending()} onClick={submitForm} />
+              <Button variant="primary" label={props.element.submitLabel ?? 'Send to agent'} action="submit-display-form" disabled={isSending()} onClick={submitForm} />
               <span class="display-picker-status" hidden={!isSending()}>Sending to agent</span>
             </div>
             <p class="display-choice-error" hidden={submission().error.length === 0}>{submission().error}</p>
