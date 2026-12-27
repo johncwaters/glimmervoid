@@ -107,13 +107,22 @@ export function repaintSketchCanvas(canvas: HTMLCanvasElement, strokes: readonly
   if (activeStroke !== null) drawStroke(context, activeStroke);
 }
 
-export function bindSketchCanvas(canvas: HTMLCanvasElement, bridge: DisplaySketchBridge): { detach: () => void; readActive: () => SketchStroke | null } {
+export function createSketchPointerHandlers(
+  readCanvas: () => HTMLCanvasElement | null,
+  bridge: DisplaySketchBridge,
+): {
+  readActive: () => SketchStroke | null;
+  onPointerDown: (event: PointerEvent) => void;
+  onPointerMove: (event: PointerEvent) => void;
+  onPointerUp: (event: PointerEvent) => void;
+  onPointerCancel: (event: PointerEvent) => void;
+} {
   let activePoints: SketchPoint[] | null = null;
   let activePointerId: number | null = null;
-  repaintSketchCanvas(canvas, bridge.state().strokes, null);
 
   const onPointerDown = (event: PointerEvent): void => {
-    if (bridge.state().phase !== 'open' || event.button !== 0 || activePointerId !== null) return;
+    const canvas = readCanvas();
+    if (canvas === null || bridge.state().phase !== 'open' || event.button !== 0 || activePointerId !== null) return;
     activePointerId = event.pointerId;
     canvas.setPointerCapture(event.pointerId);
     activePoints = [canvasPointFromClient(canvas.getBoundingClientRect(), event.clientX, event.clientY)];
@@ -121,7 +130,8 @@ export function bindSketchCanvas(canvas: HTMLCanvasElement, bridge: DisplaySketc
   };
 
   const onPointerMove = (event: PointerEvent): void => {
-    if (activePoints === null || event.pointerId !== activePointerId) return;
+    const canvas = readCanvas();
+    if (canvas === null || activePoints === null || event.pointerId !== activePointerId) return;
     activePoints.push(canvasPointFromClient(canvas.getBoundingClientRect(), event.clientX, event.clientY));
     repaintSketchCanvas(canvas, bridge.state().strokes, activePoints);
   };
@@ -134,17 +144,11 @@ export function bindSketchCanvas(canvas: HTMLCanvasElement, bridge: DisplaySketc
     bridge.addStroke(completed);
   };
 
-  canvas.addEventListener('pointerdown', onPointerDown);
-  canvas.addEventListener('pointermove', onPointerMove);
-  canvas.addEventListener('pointerup', finishStroke);
-  canvas.addEventListener('pointercancel', finishStroke);
   return {
     readActive: () => activePoints,
-    detach: () => {
-      canvas.removeEventListener('pointerdown', onPointerDown);
-      canvas.removeEventListener('pointermove', onPointerMove);
-      canvas.removeEventListener('pointerup', finishStroke);
-      canvas.removeEventListener('pointercancel', finishStroke);
-    },
+    onPointerDown,
+    onPointerMove,
+    onPointerUp: finishStroke,
+    onPointerCancel: finishStroke,
   };
 }

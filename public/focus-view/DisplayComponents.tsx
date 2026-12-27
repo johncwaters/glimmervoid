@@ -15,6 +15,10 @@ import { displayCellText, tagToneOf } from './display-pane-core.ts';
 
 type FormFieldValue = string | number | boolean;
 
+type SubmissionState = { phase: 'idle' | 'sending'; error: string };
+
+const IDLE_SUBMISSION: SubmissionState = { phase: 'idle', error: '' };
+
 function sendSubmission(
   input: { sessionId: string; elementId: string; submission: DisplaySubmission },
   onDone: (errorMessage: string) => void,
@@ -145,19 +149,18 @@ function ConfirmControls(props: {
 
 function DisplayConfirmView(props: { sessionId: string | null; elementId: string; element: DisplayConfirm }): JSX.Element {
   const [note, setNote] = createSignal('');
-  const [isSending, setIsSending] = createSignal(false);
-  const [errorText, setErrorText] = createSignal('');
+  const [submission, setSubmission] = createSignal<SubmissionState>(IDLE_SUBMISSION);
   const isInteractive = () => props.sessionId !== null && props.element.outcome === undefined;
+  const isSending = () => submission().phase === 'sending';
 
   const decide = (isConfirmed: boolean): void => {
     const sessionId = props.sessionId;
     if (!isInteractive() || sessionId === null || isSending()) return;
-    setIsSending(true);
-    setErrorText('');
+    setSubmission({ phase: 'sending', error: '' });
     const trimmedNote = note().trim();
     sendSubmission(
       { sessionId, elementId: props.elementId, submission: { kind: 'confirm', confirmed: isConfirmed, ...(trimmedNote.length > 0 ? { note: trimmedNote } : {}) } },
-      (message) => { setIsSending(false); setErrorText(message); },
+      (message) => { setSubmission({ phase: 'idle', error: message }); },
     );
   };
 
@@ -177,7 +180,7 @@ function DisplayConfirmView(props: { sessionId: string | null; elementId: string
         )}
       </Show>
       <Show when={isInteractive()}>
-        <ConfirmControls element={props.element} note={note()} isSending={isSending()} errorText={errorText()} onNoteInput={setNote} onDecide={decide} />
+        <ConfirmControls element={props.element} note={note()} isSending={isSending()} errorText={submission().error} onNoteInput={setNote} onDecide={decide} />
       </Show>
     </section>
   );
@@ -212,26 +215,25 @@ function DisplayChecklistView(props: { sessionId: string | null; elementId: stri
   const [checkedIds, setCheckedIds] = createSignal<string[]>(
     props.element.items.filter((item) => item.status === 'done').map((item) => item.id),
   );
-  const [isSending, setIsSending] = createSignal(false);
-  const [errorText, setErrorText] = createSignal('');
+  const [submission, setSubmission] = createSignal<SubmissionState>(IDLE_SUBMISSION);
 
   const isInteractive = () => props.element.interactive === true && props.sessionId !== null && props.element.submission === undefined;
+  const isSending = () => submission().phase === 'sending';
   const doneCount = () => (isInteractive() ? checkedIds().length : props.element.items.filter((item) => item.status === 'done').length);
   const totalCount = () => props.element.items.length;
 
   const toggleItem = (itemId: string, isChecked: boolean): void => {
-    setErrorText('');
+    setSubmission(IDLE_SUBMISSION);
     setCheckedIds((current) => (isChecked ? [...new Set([...current, itemId])] : current.filter((id) => id !== itemId)));
   };
 
   const submitChecklist = (): void => {
     const sessionId = props.sessionId;
     if (!isInteractive() || sessionId === null || isSending()) return;
-    setIsSending(true);
-    setErrorText('');
+    setSubmission({ phase: 'sending', error: '' });
     sendSubmission(
       { sessionId, elementId: props.elementId, submission: { kind: 'checklist', checkedIds: checkedIds() } },
-      (message) => { setIsSending(false); setErrorText(message); },
+      (message) => { setSubmission({ phase: 'idle', error: message }); },
     );
   };
 
@@ -248,10 +250,10 @@ function DisplayChecklistView(props: { sessionId: string | null; elementId: stri
         </For>
       </ul>
       <Show when={props.element.submission}>
-        {(submission) => (
+        {(submitted) => (
           <div class="display-choice-answered">
             <Tag text="Submitted" tone={tagToneOf('good')} />
-            <span class="display-choice-answered-text">{submission().checkedIds.length}/{totalCount()} checked</span>
+            <span class="display-choice-answered-text">{submitted().checkedIds.length}/{totalCount()} checked</span>
           </div>
         )}
       </Show>
@@ -259,7 +261,7 @@ function DisplayChecklistView(props: { sessionId: string | null; elementId: stri
         <div class="display-choice-controls">
           <Button variant="primary" size="small" label="Send" action="submit-display-checklist" disabled={isSending()} onClick={submitChecklist} />
         </div>
-        <p class="display-choice-error" hidden={errorText().length === 0}>{errorText()}</p>
+        <p class="display-choice-error" hidden={submission().error.length === 0}>{submission().error}</p>
       </Show>
     </section>
   );
@@ -321,23 +323,22 @@ function FormSubmittedSummary(props: { fields: readonly DisplayFormField[]; valu
 
 function DisplayFormView(props: { sessionId: string | null; elementId: string; element: DisplayForm }): JSX.Element {
   const [draft, setDraft] = createSignal<Record<string, FormFieldValue>>(initialFormValuesOf(props.element.fields));
-  const [isSending, setIsSending] = createSignal(false);
-  const [errorText, setErrorText] = createSignal('');
+  const [submission, setSubmission] = createSignal<SubmissionState>(IDLE_SUBMISSION);
   const isInteractive = () => props.sessionId !== null && props.element.submission === undefined;
+  const isSending = () => submission().phase === 'sending';
 
   const updateField = (name: string, value: FormFieldValue): void => {
-    setErrorText('');
+    setSubmission(IDLE_SUBMISSION);
     setDraft((current) => ({ ...current, [name]: value }));
   };
 
   const submitForm = (): void => {
     const sessionId = props.sessionId;
     if (!isInteractive() || sessionId === null || isSending()) return;
-    setIsSending(true);
-    setErrorText('');
+    setSubmission({ phase: 'sending', error: '' });
     sendSubmission(
       { sessionId, elementId: props.elementId, submission: { kind: 'form', values: serializedFormValues(props.element.fields, draft()) } },
-      (message) => { setIsSending(false); setErrorText(message); },
+      (message) => { setSubmission({ phase: 'idle', error: message }); },
     );
   };
 
@@ -357,11 +358,11 @@ function DisplayFormView(props: { sessionId: string | null; elementId: string; e
             <div class="display-choice-controls">
               <Button variant="primary" size="small" label={props.element.submitLabel ?? 'Send'} action="submit-display-form" disabled={isSending()} onClick={submitForm} />
             </div>
-            <p class="display-choice-error" hidden={errorText().length === 0}>{errorText()}</p>
+            <p class="display-choice-error" hidden={submission().error.length === 0}>{submission().error}</p>
           </Show>
         )}
       >
-        {(submission) => <FormSubmittedSummary fields={props.element.fields} values={submission().values} />}
+        {(submitted) => <FormSubmittedSummary fields={props.element.fields} values={submitted().values} />}
       </Show>
     </section>
   );

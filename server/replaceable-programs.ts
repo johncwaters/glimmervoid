@@ -16,15 +16,36 @@ interface SetAsideProgram {
   partialPath: string;
 }
 
+const TRANSIENT_RENAME_CODES = new Set(['EBUSY', 'EPERM', 'EACCES']);
+const RENAME_MAX_ATTEMPTS = 12;
+const RENAME_BASE_DELAY_MS = 50;
+
+function isTransientRenameError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return false;
+  return typeof error.code === 'string' && TRANSIENT_RENAME_CODES.has(error.code);
+}
+
+async function renameWithRetry(fromPath: string, toPath: string): Promise<void> {
+  for (let attempt = 1; attempt <= RENAME_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      await fs.promises.rename(fromPath, toPath);
+      return;
+    } catch (error) {
+      if (!isTransientRenameError(error) || attempt === RENAME_MAX_ATTEMPTS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, RENAME_BASE_DELAY_MS * attempt));
+    }
+  }
+}
+
 async function setAside(programPath: string, runId: string): Promise<SetAsideProgram> {
   const freshPath = `${programPath}.fresh-${runId}`;
   const runningPath = `${programPath}.running-${runId}`;
   await fs.promises.copyFile(programPath, freshPath);
-  await fs.promises.rename(programPath, runningPath);
+  await renameWithRetry(programPath, runningPath);
   try {
-    await fs.promises.rename(freshPath, programPath);
+    await renameWithRetry(freshPath, programPath);
   } catch (error) {
-    await fs.promises.rename(runningPath, programPath);
+    await renameWithRetry(runningPath, programPath);
     throw error;
   }
   return { programPath, runningPath, partialPath: `${programPath}.partial-${runId}` };
@@ -32,8 +53,8 @@ async function setAside(programPath: string, runId: string): Promise<SetAsidePro
 
 async function putBack({ programPath, runningPath, partialPath }: SetAsideProgram): Promise<void> {
   await fs.promises.access(runningPath);
-  await fs.promises.rename(programPath, partialPath).catch(() => {});
-  await fs.promises.rename(runningPath, programPath);
+  await renameWithRetry(programPath, partialPath).catch(() => {});
+  await renameWithRetry(runningPath, programPath);
 }
 
 async function makeProgramsReplaceable(folder: string): Promise<ReplaceablePrograms> {

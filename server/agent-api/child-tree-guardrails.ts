@@ -9,7 +9,7 @@ import type { AgentApiRuntime, ChannelLink } from './agent-api-context.ts';
 import { evaluateLinkDoneStatus } from './child-done-check.ts';
 import type { ChildParent } from './home-parent.ts';
 
-export interface GuardrailSession {
+interface GuardrailSession {
   id: string;
   name: string;
   state: SessionState;
@@ -19,7 +19,7 @@ export interface GuardrailSession {
   worktreeSignature(): string | null;
 }
 
-export interface GuardrailLink {
+interface GuardrailLink {
   parent: ChildParent | GuardrailSession;
   child: GuardrailSession;
   hasRequestedDone: boolean;
@@ -27,7 +27,7 @@ export interface GuardrailLink {
   staleDoneRun: VerificationRun | null;
 }
 
-export interface GuardrailVerification {
+interface GuardrailVerification {
   latestRun(sessionId: string): VerificationRun | null;
   isSessionSandboxOn(): boolean;
 }
@@ -42,7 +42,7 @@ interface GuardrailDeps {
   postRecoveryNote: (childId: string, text: string) => void;
 }
 
-export type SiblingSendGuardOutcome =
+type SiblingSendGuardOutcome =
   | { ok: true; commit: () => void }
   | { ok: false; reason: string };
 
@@ -129,4 +129,3 @@ export function createChildTreeGuardrails(deps: GuardrailDeps) {
   return { trackChild, untrackChild, checkSiblingSend, checkParentTree };
 }
 
-export type ChildTreeGuardrails = ReturnType<typeof createChildTreeGuardrails>;

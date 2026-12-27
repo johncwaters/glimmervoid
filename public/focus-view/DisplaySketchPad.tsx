@@ -3,8 +3,7 @@ import { Show, createEffect, onCleanup } from 'solid-js';
 import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
 import type { DisplaySketchBridge } from './display-sketch-bridge.ts';
-import { bindSketchCanvas, repaintSketchCanvas } from './display-sketch-bridge.ts';
-import type { SketchStroke } from './display-sketch-core.ts';
+import { createSketchPointerHandlers, repaintSketchCanvas } from './display-sketch-bridge.ts';
 import { SKETCH_CANVAS_HEIGHT, SKETCH_CANVAS_WIDTH } from './display-sketch-core.ts';
 
 interface SketchCanvasProps {
@@ -14,26 +13,23 @@ interface SketchCanvasProps {
 
 function SketchCanvas(props: SketchCanvasProps): JSX.Element {
   let canvasElement: HTMLCanvasElement | null = null;
-  let binding: { detach: () => void; readActive: () => SketchStroke | null } | null = null;
+  const pointer = createSketchPointerHandlers(() => canvasElement, props.bridge);
 
   onCleanup(() => {
-    binding?.detach();
-    binding = null;
     canvasElement = null;
     props.onCanvasReady(null);
   });
 
   const attachCanvas = (canvas: HTMLCanvasElement): void => {
-    binding?.detach();
     canvasElement = canvas;
     props.onCanvasReady(canvas);
-    binding = bindSketchCanvas(canvas, props.bridge);
+    repaintSketchCanvas(canvas, props.bridge.state().strokes, pointer.readActive());
   };
 
   createEffect(
     () => props.bridge.state().strokes,
     (strokes) => {
-      if (canvasElement !== null) repaintSketchCanvas(canvasElement, strokes, binding?.readActive() ?? null);
+      if (canvasElement !== null) repaintSketchCanvas(canvasElement, strokes, pointer.readActive());
     },
   );
 
@@ -44,6 +40,10 @@ function SketchCanvas(props: SketchCanvasProps): JSX.Element {
       height={SKETCH_CANVAS_HEIGHT}
       aria-label="Freehand layout sketch canvas"
       ref={attachCanvas}
+      onPointerDown={pointer.onPointerDown}
+      onPointerMove={pointer.onPointerMove}
+      onPointerUp={pointer.onPointerUp}
+      onPointerCancel={pointer.onPointerCancel}
     />
   );
 }

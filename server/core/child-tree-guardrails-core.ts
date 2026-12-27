@@ -1,10 +1,10 @@
 import { STATES } from '../../shared/states.ts';
 import type { SessionState } from '../../shared/states.ts';
 
-export const SIBLING_SEND_WINDOW_MS = 10 * 60 * 1000;
-export const SIBLING_SEND_MAX = 6;
-export const SIBLING_DEDUPE_WINDOW_MS = 60 * 1000;
-export const IDLE_TREE_RECOVERY_COOLDOWN_MS = 15 * 60 * 1000;
+const SIBLING_SEND_WINDOW_MS = 10 * 60 * 1000;
+const SIBLING_SEND_MAX = 6;
+const SIBLING_DEDUPE_WINDOW_MS = 60 * 1000;
+const IDLE_TREE_RECOVERY_COOLDOWN_MS = 15 * 60 * 1000;
 
 const SETTLED_STATES: ReadonlySet<SessionState> = new Set([STATES.IDLE, STATES.COMPLETE, STATES.WAITING]);
 
@@ -14,7 +14,7 @@ export interface SiblingSendRecord {
   at: number;
 }
 
-export type SiblingSendCheck =
+type SiblingSendCheck =
   | { ok: true; nextHistory: SiblingSendRecord[] }
   | { ok: false; reason: string };
 
@@ -25,7 +25,7 @@ export interface IdleTreeChildSummary {
   hasUnfinishedDone: boolean;
 }
 
-export interface IdleTreeDeadlockInput {
+interface IdleTreeDeadlockInput {
   parentState: SessionState;
   parentHasWakingUnread: boolean;
   children: readonly IdleTreeChildSummary[];

@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web';
-import { Show, createContext, createEffect, createSignal, onCleanup, useContext } from 'solid-js';
+import { Show, createContext, createEffect, createSignal, useContext } from 'solid-js';
 import type { DisplayReplyKind, SessionDisplay } from '#shared/contracts/session-displays.ts';
 import sessionDisplayReplyDeliverAction from '../state/actions/session-display-reply-deliver.ts';
 import { ErrorLine } from '../ui/ActionStatusLine.tsx';
@@ -75,17 +75,9 @@ export function DisplayReplyShell(props: DisplayReplyShellProps): JSX.Element {
   const isDelivering = () => replyState().phase === 'delivering';
   const showNeither = () => displayHasInteractiveOptions(props.display);
 
-  let detachKeyListener: (() => void) | null = null;
-  onCleanup(() => { detachKeyListener?.(); detachKeyListener = null; });
-  const attachKeyListener = (host: HTMLElement): void => {
-    detachKeyListener?.();
-    host.addEventListener('keydown', onKeyDown);
-    detachKeyListener = () => host.removeEventListener('keydown', onKeyDown);
-  };
-
   return (
     <DisplayReplyContext value={{ state: replyState, send }}>
-      <div class="display-reply-shell" tabindex={-1} ref={attachKeyListener}>
+      <div class="display-reply-shell" role="application" aria-label="Display" tabindex={-1} onKeyDown={onKeyDown}>
         {props.children}
         <section class="display-reply-bar" aria-label="Display feedback">
           <div class="display-reply-actions">

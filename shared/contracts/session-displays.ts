@@ -166,12 +166,11 @@ const DISPLAY_CHOICES_BASE_SHAPE = {
 
 export const DisplayAnswerChoices = z.array(DisplayLabel).min(1).max(DISPLAY_LIMITS.choices);
 export const DisplayAnswerNote = z.string().max(2000);
-export const DisplayChoiceAnswer = z.strictObject({
+const DisplayChoiceAnswer = z.strictObject({
   choices: DisplayAnswerChoices,
   note: DisplayAnswerNote.optional(),
   answeredAt: z.number().finite(),
 });
-export type DisplayChoiceAnswer = z.infer<typeof DisplayChoiceAnswer>;
 
 const DisplayChoicesRequest = z.strictObject(DISPLAY_CHOICES_BASE_SHAPE);
 const DisplayChoices = z.strictObject({ ...DISPLAY_CHOICES_BASE_SHAPE, answer: DisplayChoiceAnswer.optional() });
