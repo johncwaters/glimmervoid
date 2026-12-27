@@ -158,7 +158,7 @@ async function verifyDetailKeepsInputAcrossPacksChange(page: Page): Promise<Pack
         const changedDescription = 'Settings probe after the change';
         ingestControlMessage(statusWithProbe(changedDescription) as ServerMessage);
         const changeError = await waitForCondition(
-          () => document.querySelector('.pack-page .pack-page-description')?.textContent === changedDescription,
+          () => document.querySelector('.pack-page .ui-page-header-description')?.textContent === changedDescription,
           2000,
           'the pack page to show the changed description',
         );
@@ -465,7 +465,7 @@ async function verifyPageReturnsToItsCard(page: Page): Promise<PacksCheckResult>
   const readListScrollTop = () => page.evaluate(() => document.querySelector('.packs-content')?.closest('.view-panel')?.scrollTop ?? -1);
   const scrollTopBefore = await readListScrollTop();
   await lastCard.click();
-  await page.locator('.pack-page-name', { hasText: packName ?? '' }).waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('.pack-page .ui-page-header-title', { hasText: packName ?? '' }).waitFor({ state: 'visible', timeout: 5000 });
   if (await page.locator('.packs-list').isVisible()) return { ok: false, detail: 'the Packs list stays visible under an open pack page' };
   const nestedScrollBoxes = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.pack-page *')]
     .filter((element) => ['auto', 'scroll'].includes(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight)

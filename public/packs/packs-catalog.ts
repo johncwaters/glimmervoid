@@ -100,7 +100,7 @@ function showListOrPage(): void {
   }
   lastOpenedPackName = target.packName;
   scroller.scrollTop = 0;
-  catalogHost?.querySelector<HTMLElement>('.pack-page-name')?.focus({ preventScroll: true });
+  catalogHost?.querySelector<HTMLElement>('.pack-page .ui-page-header-title')?.focus({ preventScroll: true });
 }
 
 onPackPageChanged(showListOrPage);

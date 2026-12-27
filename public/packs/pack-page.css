@@ -113,6 +113,13 @@
     margin-block-end: 12px;
   }
 
+  .pack-page .ui-page-header-row { flex-wrap: wrap; }
+
+  .pack-page .ui-page-header-title {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
   .pack-page-back { align-self: flex-start; }
 
   .pack-page-back .line-icon {

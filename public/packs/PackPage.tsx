@@ -8,6 +8,8 @@ import { Button } from '../ui/Button.tsx';
 import { Disclosure } from '../ui/Disclosure.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { Message } from '../ui/Message.tsx';
+import { PageHeader } from '../ui/PageHeader.tsx';
+import { SectionHeading } from '../ui/SectionHeading.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { PackCover } from './PackCover.tsx';
 import { PackGrants } from './PackGrants.tsx';
@@ -18,6 +20,8 @@ import { LOADING_PACKS_TEXT } from './packs-catalog-core.ts';
 import type { PackPageView } from './pack-page-core.ts';
 
 const READING_PACK_TEXT = 'Loading pack files.';
+const PANEL_ACTION_TITLE = 'Dashboard panel';
+const PANEL_ACTION_COPY = "Open this pack's view or pin it from More.";
 
 export interface PackPageActions {
   back: () => void;
@@ -40,103 +44,170 @@ export interface PackPageProps {
   actions: PackPageActions;
 }
 
+function PackPageActionBar(props: {
+  view: PackPageView;
+  status: { tone: 'busy' | 'error' | null; text: string };
+  isBusy: boolean;
+  actions: PackPageActions;
+}): JSX.Element {
+  const showButtons = createMemo(() => props.view.hasHeaderActions && (props.view.readState !== 'reading' || props.view.step !== 'install'));
+  const showBar = createMemo(() => showButtons() || props.view.readState === 'failed' || props.status.text !== '');
+  const isApprovalCopy = createMemo(() => (props.view.readState !== 'reading' || props.view.step !== 'install') && (props.view.step === 'install' || props.view.step === 'approve'));
+  const isActionDisabled = createMemo(() => props.view.readState !== 'read' || props.view.fingerprint === null || props.isBusy);
+  return (
+    <Show when={showBar()}>
+      <div class="pack-page-action-bar">
+        <Show when={isApprovalCopy()}>
+          <div class="pack-page-action-copy">
+            <Show when={props.view.grantSummary}>{(summary) => <p class="pack-page-action-summary">{summary()}</p>}</Show>
+            <p>{PACK_TRUST_LINE}</p>
+          </div>
+        </Show>
+        <Show when={props.view.step === 'use' && props.view.hasPanel}>
+          <div class="pack-page-action-copy">
+            <p class="pack-page-action-summary">{PANEL_ACTION_TITLE}</p>
+            <p>{PANEL_ACTION_COPY}</p>
+          </div>
+        </Show>
+        <Show when={showButtons()}>
+          <div class="pack-page-actions">
+            <Show when={props.view.step === 'install'}>
+              <Button variant="primary" label="Install" action="pack-install" disabled={isActionDisabled()} onClick={() => props.actions.install()} />
+            </Show>
+            <Show when={props.view.step === 'approve'}>
+              <Button variant="quiet" label="Dismiss" action="pack-dismiss" disabled={props.isBusy} onClick={() => props.actions.dismiss()} />
+              <Button variant="primary" label="Approve" action="pack-approve" disabled={isActionDisabled()} onClick={() => props.actions.approve()} />
+            </Show>
+            <Show when={props.view.step === 'use' && props.view.hasPanel}>
+              <Button variant="primary" label="Open panel" action="pack-open-panel" onClick={() => props.actions.openPanel()} />
+            </Show>
+          </div>
+        </Show>
+        <div class="pack-page-status">
+          <ActionStatusLine class="pack-page-status-text" tone={props.status.tone} text={props.status.text} />
+          <Show when={props.view.readState === 'failed'}>
+            <Button variant="secondary" size="small" label="Read files" action="pack-read-files" onClick={() => props.actions.readAgain()} />
+          </Show>
+        </div>
+      </div>
+    </Show>
+  );
+}
+
+function PackPageDetailsSection(props: { view: PackPageView; isBusy: boolean; onRemove: () => void }): JSX.Element {
+  return (
+    <section class="pack-page-section" aria-label="Details">
+      <SectionHeading title="Details" level={2} tone="strong" />
+      <Show when={props.view.facts.length > 0}>
+        <dl class="pack-page-facts">
+          <For each={props.view.facts} keyed={(fact) => fact.label}>
+            {(fact) => (
+              <div class="pack-page-fact">
+                <dt>{fact().label}</dt>
+                <dd>{fact().text}</dd>
+              </div>
+            )}
+          </For>
+        </dl>
+      </Show>
+      <Show when={props.view.files.length > 0}>
+        <div class="pack-page-files-row">
+          <Disclosure
+            class="pack-page-fold"
+            summary="Files"
+            body={<ul class="pack-page-files"><For each={props.view.files}>{(file) => <li>{file}</li>}</For></ul>}
+          />
+        </div>
+      </Show>
+      <Show when={props.view.removal}>
+        {(removal) => (
+          <div class="pack-page-row pack-page-row-action">
+            <div class="pack-page-row-text">
+              <p class="pack-page-row-title">Remove pack</p>
+              <p class="pack-page-row-detail">{removal().description}</p>
+            </div>
+            <div class="pack-page-row-control">
+              <Button variant={removal().isDanger ? 'danger' : 'secondary'} label="Remove" action="pack-remove" disabled={props.isBusy} onClick={() => props.onRemove()} />
+            </div>
+          </div>
+        )}
+      </Show>
+    </section>
+  );
+}
+
+function PackPageAlerts(props: { view: PackPageView }): JSX.Element {
+  const showPreWarnings = createMemo(() => props.view.step === 'install' || props.view.step === 'approve');
+  const hasAlerts = createMemo(() => (props.view.readState !== 'reading' || props.view.step !== 'install')
+    && (props.view.problems.length > 0 || (showPreWarnings() && props.view.warnings.length > 0)));
+  return (
+    <Show when={hasAlerts()}>
+      <div class="pack-page-alerts">
+        <For each={props.view.problems} keyed={false}>{(problem) => <Message tone="error" text={problem()} />}</For>
+        <Show when={showPreWarnings()}>
+          <For each={props.view.warnings} keyed={false}>{(warning) => <Message tone="warning" text={warning()} />}</For>
+        </Show>
+      </div>
+    </Show>
+  );
+}
+
+function PackPageBody(props: { view: PackPageView; isBusy: boolean; onRemove: () => void }): JSX.Element {
+  const readmeNode = createMemo(() => (props.view.readme ? packMarkdown(props.view.readme) : null));
+  const bodyKey = createMemo(() => (props.view.readState !== 'reading' || props.view.step !== 'install' ? props.view.packName : false));
+  const standaloneSessionsNote = createMemo(() => (props.view.setup?.sessionsNote ? null : props.view.sessionsNote));
+  return (
+    <Show keyed when={bodyKey()} fallback={<div class="pack-page-loading"><EmptyState text={READING_PACK_TEXT} /></div>}>
+      <Show when={props.view.grantSections.length > 0}>
+        <section class="pack-page-section" aria-label="What it can do">
+          <SectionHeading title="What it can do" level={2} tone="strong" />
+          <Show when={standaloneSessionsNote()}>{(note) => <p class="pack-page-section-note">{note()}</p>}</Show>
+          <PackGrants sections={props.view.grantSections} />
+          <Show when={props.view.step === 'use' && props.view.warnings.length > 0}>
+            <div class="pack-page-warnings">
+              <For each={props.view.warnings} keyed={false}>{(warning) => <Message tone="warning" text={warning()} />}</For>
+            </div>
+          </Show>
+        </section>
+      </Show>
+      <PackPageDetailsSection view={props.view} isBusy={props.isBusy} onRemove={props.onRemove} />
+      <Show when={readmeNode()}>
+        {(node) => (
+          <section class="pack-page-section pack-page-readme" aria-label="About">
+            <SectionHeading title="About" level={2} tone="strong" />
+            {node()}
+          </section>
+        )}
+      </Show>
+    </Show>
+  );
+}
+
 export function PackPage(props: PackPageProps): JSX.Element {
   const isBusy = createMemo(() => props.status().tone === 'busy');
-  const readmeNode = createMemo(() => {
-    const readme = props.view()?.readme;
-    return readme ? packMarkdown(readme) : null;
-  });
   return (
     <div class="pack-page">
-      <Button variant="quiet" size="small" label="All packs" class="pack-page-back" icon={createLineIcon(BACK_ICON_PATH, '1.5')} action="back-to-packs" onClick={() => props.actions.back()} />
+      <div class="pack-page-nav">
+        <Button variant="secondary" size="small" label="All packs" class="pack-page-back" icon={createLineIcon(BACK_ICON_PATH, '1.5')} action="back-to-packs" onClick={() => props.actions.back()} />
+      </div>
       <Show when={props.view()} fallback={<EmptyState text={props.isWaiting() ? LOADING_PACKS_TEXT : 'No pack with this name is installed or offered by your sources.'} />}>
         {(view) => (
           <>
-            <header class="pack-page-head">
+            <PageHeader
+              title={view().packName}
+              description={view().description ?? undefined}
+              actions={view().chip ? <Tag text={view().chip?.text ?? ''} tone={view().chip?.tone} /> : undefined}
+            />
+            <Show when={view().metaText}>{(meta) => <p class="pack-page-meta-bar">{meta()}</p>}</Show>
+            <PackPageAlerts view={view()} />
+            <PackPageActionBar view={view()} status={props.status()} isBusy={isBusy()} actions={props.actions} />
+            <Show when={view().showCover}>
               <div class="pack-page-cover"><PackCover cover={view().cover} /></div>
-              <div class="pack-page-intro">
-                <div class="pack-page-name-line">
-                  <h1 class="pack-page-name" tabindex={-1}>{view().packName}</h1>
-                  <Show when={view().chip}>{(chip) => <Tag text={chip().text} tone={chip().tone} shape="pill" />}</Show>
-                </div>
-                <p class="pack-page-meta">{view().metaText}</p>
-                <Show when={view().description}>{(description) => <p class="pack-page-description">{description()}</p>}</Show>
-                <Show when={view().readState !== 'reading' || view().step !== 'install'}>
-                  <For each={view().problems} keyed={false}>{(problem) => <Message tone="error" text={problem()} />}</For>
-                  <Show when={view().step === 'install' || view().step === 'approve'}>
-                    <For each={view().warnings} keyed={false}>{(warning) => <Message tone="warning" text={warning()} />}</For>
-                  </Show>
-                </Show>
-                <div class="pack-page-act">
-                  <div class="pack-page-actions">
-                    <Show when={view().readState !== 'reading' || view().step !== 'install'} fallback={<p class="pack-page-note">{READING_PACK_TEXT}</p>}>
-                      <Show when={view().step === 'install'}>
-                        <Button variant="primary" label="Install" action="pack-install" disabled={view().readState !== 'read' || view().fingerprint === null || isBusy()} onClick={() => props.actions.install()} />
-                      </Show>
-                      <Show when={view().step === 'approve'}>
-                        <Button variant="primary" label="Approve" action="pack-approve" disabled={view().readState !== 'read' || view().fingerprint === null || isBusy()} onClick={() => props.actions.approve()} />
-                        <Button variant="quiet" label="Dismiss" action="pack-dismiss" disabled={isBusy()} onClick={() => props.actions.dismiss()} />
-                      </Show>
-                      <Show when={view().step === 'use' && view().hasPanel}>
-                        <Button variant="primary" label="Open panel" action="pack-open-panel" onClick={() => props.actions.openPanel()} />
-                      </Show>
-                    </Show>
-                  </div>
-                  <div class="pack-page-status">
-                    <ActionStatusLine class="pack-page-status-text" tone={props.status().tone} text={props.status().text} />
-                    <Show when={view().readState === 'failed'}>
-                      <Button variant="secondary" size="small" label="Read files" action="pack-read-files" onClick={() => props.actions.readAgain()} />
-                    </Show>
-                  </div>
-                </div>
-                <Show when={view().readState !== 'reading' && (view().step === 'install' || view().step === 'approve')}>
-                  <Show when={view().grantSummary}>{(summary) => <p class="pack-page-note">{summary()}</p>}</Show>
-                  <p class="pack-page-trust">{PACK_TRUST_LINE}</p>
-                </Show>
-              </div>
-            </header>
+            </Show>
             <Show when={view().setup}>
               {(setup) => <PackSetup setup={setup()} shownThemeId={props.shownThemeId()} isBusy={isBusy()} requestSettings={props.requestSettings} onTheme={props.actions.chooseTheme} onLaunch={props.actions.launch} />}
             </Show>
-            <Show keyed when={view().readState !== 'reading' && view().step}>
-              <div class="pack-page-body" data-has-readme={view().readme === null ? undefined : ''}>
-                <div class="pack-page-side">
-                  <Show when={view().grantSections.length > 0}>
-                    <section aria-label="What it can do">
-                      <h2 class="pack-page-section-title">What it can do</h2>
-                      <PackGrants sections={view().grantSections} />
-                      <Show when={view().step === 'use'}>
-                        <For each={view().warnings} keyed={false}>{(warning) => <Message tone="warning" text={warning()} />}</For>
-                      </Show>
-                    </section>
-                  </Show>
-                  <section aria-label="Details">
-                    <h2 class="pack-page-section-title">Details</h2>
-                    <dl class="pack-page-facts">
-                      <For each={view().facts} keyed={(fact) => fact.label}>
-                        {(fact) => (
-                          <div class="pack-page-fact">
-                            <dt>{fact().label}</dt>
-                            <dd>{fact().text}</dd>
-                          </div>
-                        )}
-                      </For>
-                    </dl>
-                    <Show when={view().files.length > 0}>
-                      <Disclosure
-                        class="pack-page-fold"
-                        summary="Files"
-                        body={<ul class="pack-page-files"><For each={view().files}>{(file) => <li>{file}</li>}</For></ul>}
-                      />
-                    </Show>
-                    <Show when={view().removal}>
-                      <Button variant="secondary" size="small" label="Remove" class="pack-page-remove" action="pack-remove" disabled={isBusy()} onClick={() => props.actions.remove()} />
-                    </Show>
-                  </section>
-                </div>
-                <Show when={readmeNode()}>{(node) => <section class="pack-page-readme" aria-label="About">{node()}</section>}</Show>
-              </div>
-            </Show>
+            <PackPageBody view={view()} isBusy={isBusy()} onRemove={props.actions.remove} />
           </>
         )}
       </Show>
