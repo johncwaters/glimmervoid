@@ -16,8 +16,22 @@ export function onUploadEnded(listener: () => void): void {
   uploadEndListeners.add(listener);
 }
 
+type UploadAttemptResult = { ok: true } | { ok: false; error: string };
+
 export async function uploadFileToSession(sessionId: string, file: File): Promise<boolean> {
   return (await uploadFilesToSession(sessionId, [file])).length > 0;
+}
+
+export async function uploadLargePasteFile(sessionId: string, file: File): Promise<UploadAttemptResult> {
+  clearHeaderError(UPLOAD_ERROR_SOURCE, sessionId);
+  const upload = { sessionId };
+  runningUploads.add(upload);
+  try {
+    return await attemptFileUpload(sessionId, file, 'paste');
+  } finally {
+    runningUploads.delete(upload);
+    for (const listener of uploadEndListeners) listener();
+  }
 }
 
 export async function uploadFilesToSession(sessionId: string, files: readonly File[]): Promise<File[]> {
@@ -27,7 +41,7 @@ export async function uploadFilesToSession(sessionId: string, files: readonly Fi
   const uploadedFiles: File[] = [];
   try {
     for (const file of files) {
-      if (await attemptFileUpload(sessionId, file)) uploadedFiles.push(file);
+      if ((await attemptFileUpload(sessionId, file, 'drop')).ok) uploadedFiles.push(file);
     }
   } finally {
     runningUploads.delete(upload);
@@ -36,25 +50,32 @@ export async function uploadFilesToSession(sessionId: string, files: readonly Fi
   return uploadedFiles;
 }
 
-async function attemptFileUpload(sessionId: string, file: File): Promise<boolean> {
+async function attemptFileUpload(sessionId: string, file: File, source: 'drop' | 'paste'): Promise<UploadAttemptResult> {
   const outcome = await transferOverSocket(
     { kind: 'upload', sessionId, encodedFileName: encodeURIComponent(file.name), contentType: file.type, sizeBytes: file.size },
     { server: serverOfSession(sessionId), silenceLimitMs: UPLOAD_SILENCE_LIMIT_MS, file },
   );
   if (outcome.kind === 'lost') {
-    reportHeaderError({ source: UPLOAD_ERROR_SOURCE, sessionId, message: `The connection dropped before the server confirmed ${file.name}. If its path is not in the terminal, drop the file again.` });
-    return false;
+    const message = source === 'paste'
+      ? 'The connection dropped before the server confirmed the pasted text. If its path is not in the terminal, paste again.'
+      : `The connection dropped before the server confirmed ${file.name}. If its path is not in the terminal, drop the file again.`;
+    reportHeaderError({ source: UPLOAD_ERROR_SOURCE, sessionId, message });
+    return { ok: false, error: message };
   }
-  if (outcome.status === 200) return true;
-  reportHeaderError({ source: UPLOAD_ERROR_SOURCE, sessionId, message: uploadErrorText(outcome.status, await outcome.body.text(), file.name) });
-  return false;
+  if (outcome.status === 200) return { ok: true };
+  const message = uploadErrorText(outcome.status, await outcome.body.text(), file.name, source);
+  reportHeaderError({ source: UPLOAD_ERROR_SOURCE, sessionId, message });
+  return { ok: false, error: message };
 }
 
-function uploadErrorText(status: number, replyText: string, fileName: string): string {
+function uploadErrorText(status: number, replyText: string, fileName: string, source: 'drop' | 'paste'): string {
+  const subject = source === 'paste' ? 'The pasted text' : fileName;
+  const retryPhrase = source === 'paste' ? 'paste again' : 'drop the file again';
+  const retrySentence = source === 'paste' ? 'Paste again' : 'Drop the file again';
   try {
     const body = JSON.parse(replyText) as { error?: unknown } | null;
-    if (body && typeof body.error === 'string') return `${fileName} was not uploaded: ${body.error.replace(/\.$/, '')}. Fix that, then drop the file again.`;
+    if (body && typeof body.error === 'string') return `${subject} was not uploaded: ${body.error.replace(/\.$/, '')}. Fix that, then ${retryPhrase}.`;
   } catch {
   }
-  return `${fileName} was not uploaded (HTTP ${status}). Drop the file again, or check the Glimmervoid terminal for errors.`;
+  return `${subject} was not uploaded (HTTP ${status}). ${retrySentence}, or check the Glimmervoid terminal for errors.`;
 }

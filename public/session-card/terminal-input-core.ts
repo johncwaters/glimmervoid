@@ -168,6 +168,23 @@ export function stripBracketedPaste(inputBytes: string): string {
   return inputBytes;
 }
 
+export function unwrapTerminalPaste(inputBytes: string): string {
+  return stripBracketedPaste(inputBytes).replace(/\r\n|\r/g, '\n');
+}
+
+const SUBMIT_ONLY_BYTES_RE = /^[\r\n \t]+$/;
+
+export function isSubmitOnlyQueuedInput(entries: readonly Pick<QueuedTerminalInput, 'bytes'>[]): boolean {
+  return entries.length > 0 && entries.every((entry) => SUBMIT_ONLY_BYTES_RE.test(entry.bytes));
+}
+
+export function dropUnsentSubmitOnlyEntries(state: TerminalInputQueueState): boolean {
+  const unsentEntries = state.entries.filter((entry) => entry.sentOnSocketId === null);
+  if (!isSubmitOnlyQueuedInput(unsentEntries)) return false;
+  state.entries = state.entries.filter((entry) => entry.sentOnSocketId !== null);
+  return true;
+}
+
 export function formatLargePasteNotice(byteLength: number): string {
   const sizeLabel = byteLength >= 1024 * 1024
     ? `${(byteLength / (1024 * 1024)).toFixed(1)} MB`

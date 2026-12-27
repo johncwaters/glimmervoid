@@ -14,9 +14,15 @@ import {
   LARGE_PASTE_MIME_TYPE,
   LARGE_PASTE_THRESHOLD_CHARS,
   MAX_TERMINAL_INPUT_CHUNK_CHARS,
+  createTerminalInputQueue,
+  dropUnsentSubmitOnlyEntries,
+  enqueueTerminalInput,
   formatLargePasteNotice,
   isOversizedPasteText,
+  isSubmitOnlyQueuedInput,
   stripBracketedPaste,
+  takeUnsentEntries,
+  unwrapTerminalPaste,
 } from '../public/session-card/terminal-input-core.ts';
 import { createBackend } from '../server/backend/backend.ts';
 import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
@@ -53,6 +59,37 @@ test('stripBracketedPaste unwraps only complete bracketed paste envelopes', () =
   assert.equal(stripBracketedPaste(html), html);
   assert.equal(stripBracketedPaste(`${BRACKETED_PASTE_START}${html}`), `${BRACKETED_PASTE_START}${html}`);
   assert.equal(stripBracketedPaste(`${html}${BRACKETED_PASTE_END}`), `${html}${BRACKETED_PASTE_END}`);
+});
+
+test('unwrapTerminalPaste unwraps bracketed paste and restores LF line endings from xterm CR output', () => {
+  assert.equal(
+    unwrapTerminalPaste(`${BRACKETED_PASTE_START}<div>\r  <p>one</p>\r\n  <p>two</p>\r</div>${BRACKETED_PASTE_END}`),
+    '<div>\n  <p>one</p>\n  <p>two</p>\n</div>',
+  );
+  assert.equal(unwrapTerminalPaste('line1\rline2\rline3'), 'line1\nline2\nline3');
+});
+
+test('isSubmitOnlyQueuedInput distinguishes bare Enter presses from typed follow-up text', () => {
+  assert.equal(isSubmitOnlyQueuedInput([]), false);
+  assert.equal(isSubmitOnlyQueuedInput([{ bytes: '\r' }]), true);
+  assert.equal(isSubmitOnlyQueuedInput([{ bytes: ' ' }, { bytes: '\r\n' }]), true);
+  assert.equal(isSubmitOnlyQueuedInput([{ bytes: 'explain this' }, { bytes: '\r' }]), false);
+});
+
+test('dropUnsentSubmitOnlyEntries drops held Enter while preserving already-sent unacked pre-paste input', () => {
+  const queue = createTerminalInputQueue('client-1');
+  enqueueTerminalInput(queue, 'review this: ', 16);
+  takeUnsentEntries(queue, 1);
+  enqueueTerminalInput(queue, '\r', 16);
+
+  assert.equal(dropUnsentSubmitOnlyEntries(queue), true);
+  assert.deepEqual(queue.entries.map((entry) => entry.bytes), ['review this: ']);
+  assert.equal(queue.entries[0].sentOnSocketId, 1);
+
+  enqueueTerminalInput(queue, 'more context', 16);
+  enqueueTerminalInput(queue, '\r', 16);
+  assert.equal(dropUnsentSubmitOnlyEntries(queue), false);
+  assert.deepEqual(queue.entries.map((entry) => entry.bytes), ['review this: ', 'more context', '\r']);
 });
 
 test('formatLargePasteNotice reports KB and MB sizes cleanly', () => {
