@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Fuzzy repository search in New Session.** Typing a partial, non-contiguous, multi-word, or slightly misspelled query (such as `watch`, `espwatch`, or `wtach` for `johncwaters/esp32-watch`) now finds and ranks matching local and GitHub repositories across the New Session project and workspace pickers.
 - **Vault secret prompts now open in the Display pane.** When an agent asks for a vault secret, the approval prompt is pinned at the top of the Display pane (on both Focus desktop and Phone Display) instead of covering the top of the terminal, keeping any existing Display view intact underneath until you allow or deny.
 - **Premade `kv`, `confirm`, `checklist`, and `form` components in Display.** Agents can now show copyable key-value metadata rows (`kv`), atomic approval gates with consequences and optional notes (`confirm`), status or interactive check-off lists (`checklist`), and structured input forms (`form`) directly in the Display pane; interactive submissions lock on first send and deliver secret-masked responses straight to the session. Linked machines must all run this version: the link protocol changed to 12.
 - **Collapsible typing chrome on foldables and tablets.** When the soft keyboard opens on a touch screen wider than 768px, Glimmervoid now collapses the left rail and session header by default to give the terminal more room, with a toggle button on the touch key strip to expand or re-collapse chrome while typing.
