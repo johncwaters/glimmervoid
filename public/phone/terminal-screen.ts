@@ -23,6 +23,14 @@ function returnToCard(adopted: HTMLElement | null, borrowingSlot: HTMLElement) {
   if (adopted.parentElement === borrowingSlot) adopted.remove();
 }
 
+function unviewSession(sessionId: string | null) {
+  if (!sessionId) return;
+  const ui = sessionUIs.get(sessionId);
+  ui?.menu.close();
+  ui?.term?.blur();
+  setTerminalActiveViewer(ui, sessionId, false);
+}
+
 export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
   const chrome = createSyncedSignal<TerminalChromeState>({ shownSession: null });
   const keyBar = createTerminalKeyBar(() => shownId);
@@ -134,10 +142,7 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
   }
 
   function unview() {
-    const currentId = shownId;
-    if (!currentId) return;
-    sessionUIs.get(currentId)?.menu.close();
-    setTerminalActiveViewer(sessionUIs.get(currentId), currentId, false);
+    unviewSession(shownId);
   }
 
   function reveal() {

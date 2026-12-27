@@ -1,85 +1,90 @@
 import { onSoftKeyboardChange, usesSoftKeyboard } from './form-factor.ts';
 
 const SOFT_KEYBOARD_OPEN_DELTA_PX = 120;
+const VIEWPORT_WIDTH_TOLERANCE_PX = 2;
+
+type SoftKeyboardPhase = 'closed' | 'open';
+type SoftKeyboardCloseReason = 'dismiss' | 'reset';
 
 let keyboardClosedBaselineHeightPx = 0;
 let baselineViewportWidthPx = 0;
-let isSoftKeyboardCurrentlyOpen = false;
-let isChromeExpanded = false;
-const chromeChangeListeners = new Set<(isExpanded: boolean) => void>();
+let softKeyboardPhase: SoftKeyboardPhase = 'closed';
+const softKeyboardOpenListeners = new Set<(isOpen: boolean) => void>();
 
-function setKeyboardChromeExpanded(isExpanded: boolean): void {
-  if (isChromeExpanded === isExpanded) return;
-  isChromeExpanded = isExpanded;
-  if (isExpanded) {
-    document.documentElement.dataset.keyboardChrome = 'expanded';
+function blurTerminalTextarea(): void {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active.classList.contains('xterm-helper-textarea')) active.blur();
+}
+
+function setSoftKeyboardPhase(nextPhase: SoftKeyboardPhase, closeReason: SoftKeyboardCloseReason = 'dismiss'): void {
+  if (softKeyboardPhase === nextPhase) return;
+  const wasOpen = softKeyboardPhase === 'open';
+  softKeyboardPhase = nextPhase;
+  if (nextPhase === 'open') {
+    document.documentElement.dataset.keyboard = 'open';
   }
-  if (!isExpanded) {
-    delete document.documentElement.dataset.keyboardChrome;
+  if (nextPhase === 'closed') {
+    delete document.documentElement.dataset.keyboard;
+    if (wasOpen && closeReason === 'dismiss') blurTerminalTextarea();
   }
-  for (const listener of chromeChangeListeners) listener(isExpanded);
+  for (const listener of softKeyboardOpenListeners) listener(nextPhase === 'open');
 }
 
-export function isKeyboardChromeExpanded(): boolean {
-  return isChromeExpanded;
+export function isSoftKeyboardOpen(): boolean {
+  return softKeyboardPhase === 'open';
 }
 
-export function toggleKeyboardChrome(): boolean {
-  if (!isSoftKeyboardCurrentlyOpen) return false;
-  setKeyboardChromeExpanded(!isChromeExpanded);
-  return isChromeExpanded;
-}
-
-export function onKeyboardChromeChange(listener: (isExpanded: boolean) => void): () => void {
-  chromeChangeListeners.add(listener);
+export function onSoftKeyboardOpenChange(listener: (isOpen: boolean) => void): () => void {
+  softKeyboardOpenListeners.add(listener);
   return () => {
-    chromeChangeListeners.delete(listener);
+    softKeyboardOpenListeners.delete(listener);
   };
 }
 
 function syncSoftKeyboardOpen(viewport: VisualViewport): void {
   if (!usesSoftKeyboard()) {
-    isSoftKeyboardCurrentlyOpen = false;
     keyboardClosedBaselineHeightPx = 0;
     baselineViewportWidthPx = 0;
-    delete document.documentElement.dataset.keyboard;
-    setKeyboardChromeExpanded(false);
+    setSoftKeyboardPhase('closed', 'reset');
     return;
   }
-  if (!Number.isFinite(viewport.height) || viewport.height <= 0 || !Number.isFinite(viewport.width) || viewport.width <= 0) {
+  const layoutWidthPx = Math.round(viewport.width * viewport.scale);
+  const layoutHeightPx = viewport.height * viewport.scale;
+  if (!Number.isFinite(layoutHeightPx) || layoutHeightPx <= 0 || !Number.isFinite(layoutWidthPx) || layoutWidthPx <= 0) {
     return;
   }
-  if (viewport.width !== baselineViewportWidthPx) {
-    baselineViewportWidthPx = viewport.width;
-    keyboardClosedBaselineHeightPx = 0;
-  }
-  keyboardClosedBaselineHeightPx = Math.max(keyboardClosedBaselineHeightPx, viewport.height);
-  const isNowOpen = keyboardClosedBaselineHeightPx - viewport.height > SOFT_KEYBOARD_OPEN_DELTA_PX;
-  isSoftKeyboardCurrentlyOpen = isNowOpen;
-  if (isNowOpen) {
-    document.documentElement.dataset.keyboard = 'open';
+  if (Math.abs(layoutWidthPx - baselineViewportWidthPx) > VIEWPORT_WIDTH_TOLERANCE_PX) {
+    baselineViewportWidthPx = layoutWidthPx;
+    keyboardClosedBaselineHeightPx = layoutHeightPx;
+    setSoftKeyboardPhase('closed', 'reset');
     return;
   }
-  delete document.documentElement.dataset.keyboard;
-  setKeyboardChromeExpanded(false);
+  keyboardClosedBaselineHeightPx = Math.max(keyboardClosedBaselineHeightPx, layoutHeightPx);
+  const nextPhase: SoftKeyboardPhase = keyboardClosedBaselineHeightPx - layoutHeightPx > SOFT_KEYBOARD_OPEN_DELTA_PX ? 'open' : 'closed';
+  setSoftKeyboardPhase(nextPhase, 'dismiss');
 }
 
 export function trackVisibleViewport(): void {
   const viewport = window.visualViewport;
   if (!viewport) return;
   let pendingResyncFrameId: number | null = null;
+  let lastPublishedHeightPx = -1;
+  let lastPublishedTopPx = -1;
   const publishVisibleArea = (): void => {
     const heightWithoutPinchZoomPx = viewport.height * viewport.scale;
     if (!Number.isFinite(heightWithoutPinchZoomPx) || heightWithoutPinchZoomPx <= 0) return;
-    document.documentElement.style.setProperty('--visible-height', `${heightWithoutPinchZoomPx}px`);
+    if (heightWithoutPinchZoomPx !== lastPublishedHeightPx) {
+      lastPublishedHeightPx = heightWithoutPinchZoomPx;
+      document.documentElement.style.setProperty('--visible-height', `${heightWithoutPinchZoomPx}px`);
+    }
     const isPinchZoomed = viewport.scale > 1.01;
     if (isPinchZoomed) return;
-    const wasKeyboardOpen = isSoftKeyboardCurrentlyOpen;
+    if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
     syncSoftKeyboardOpen(viewport);
-    if (wasKeyboardOpen && !isSoftKeyboardCurrentlyOpen && (window.scrollY !== 0 || window.scrollX !== 0)) {
-      window.scrollTo(0, 0);
+    if (viewport.offsetTop !== lastPublishedTopPx) {
+      lastPublishedTopPx = viewport.offsetTop;
+      document.documentElement.style.setProperty('--visible-top', `${viewport.offsetTop}px`);
     }
-    document.documentElement.style.setProperty('--visible-top', `${viewport.offsetTop}px`);
   };
   const scheduleVisibleAreaResync = (): void => {
     if (pendingResyncFrameId !== null) return;

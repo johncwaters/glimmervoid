@@ -1,4 +1,5 @@
 import { clearHeaderError, reportHeaderError } from '../action-status.ts';
+import { onSoftKeyboardChange, usesSoftKeyboard } from '../form-factor.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { sessionUIs } from '../session-card/card-registry.ts';
 import { openSelectSheet } from '../session-card/SelectSheet.tsx';
@@ -7,9 +8,24 @@ import { sendTerminalInput } from '../session-card/terminal-input.ts';
 import { showTerminalNotice } from '../session-card/terminal-notices.ts';
 import { NOT_CONNECTED_TEXT } from '../updates-view-core.ts';
 import type { TerminalTextAction } from '../mobile-keys.ts';
+import { isSoftKeyboardOpen, onSoftKeyboardOpenChange } from '../visible-viewport.ts';
 import { createMobileKeyStrip } from './mobile-key-strip.ts';
 
 const KEYS_ERROR_SOURCE = 'Terminal keys';
+
+function isSoftKeyboardTracked(): boolean {
+  return usesSoftKeyboard() && window.visualViewport != null;
+}
+
+function isKeyboardPressed(isFocused: boolean): boolean {
+  return isSoftKeyboardTracked() ? isSoftKeyboardOpen() : isFocused;
+}
+
+function focusedEditableElement(): HTMLElement | null {
+  const focused = document.activeElement;
+  if (!(focused instanceof HTMLElement)) return null;
+  return focused.isContentEditable || focused.matches('input, textarea') ? focused : null;
+}
 
 interface TerminalKeyBar {
   element: HTMLElement;
@@ -19,7 +35,6 @@ interface TerminalKeyBar {
 }
 
 export function createTerminalKeyBar(shownSessionId: () => string | null): TerminalKeyBar {
-  const terminalHosts: HTMLElement[] = [];
   const { element, takeModifiedCharacter, setKeyboardOpen } = createMobileKeyStrip({
     send: sendToTerminal,
     getSessionId: shownSessionId,
@@ -93,28 +108,22 @@ export function createTerminalKeyBar(shownSessionId: () => string | null): Termi
     shownUi()?.term?.focus();
   }
 
-  function focusedCardTextField(): HTMLElement | null {
-    const focused = document.activeElement;
-    if (!(focused instanceof HTMLElement) || !terminalHosts.some((host) => host.contains(focused)) || isTerminalFocused()) return null;
-    return focused.isContentEditable || focused.matches('input, textarea') ? focused : null;
-  }
-
   function toggleKeyboard(): void {
-    if (isTerminalFocused()) {
-      shownUi()?.term?.blur();
+    const editable = focusedEditableElement();
+    if (editable && !isTerminalFocused()) {
+      editable.blur();
       return;
     }
-    const cardTextField = focusedCardTextField();
-    if (cardTextField) {
-      cardTextField.blur();
+    if (isTerminalFocused() && (!isSoftKeyboardTracked() || isSoftKeyboardOpen())) {
+      shownUi()?.term?.blur();
       return;
     }
     focusTerminal();
   }
 
-  function syncKeyboardOpen(): void {
-    setKeyboardOpen(isTerminalFocused());
-  }
+  function syncKeyboardOpen(): void { setKeyboardOpen(isKeyboardPressed(isTerminalFocused())); }
+  onSoftKeyboardOpenChange(syncKeyboardOpen);
+  onSoftKeyboardChange(syncKeyboardOpen);
 
   function isTypedIntoTerminal(event: Event): boolean {
     const textarea = shownUi()?.term?.textarea;
@@ -130,7 +139,6 @@ export function createTerminalKeyBar(shownSessionId: () => string | null): Termi
   }
 
   function listenIn(terminalHost: HTMLElement): void {
-    terminalHosts.push(terminalHost);
     for (const focusChange of ['focusin', 'focusout']) {
       terminalHost.addEventListener(focusChange, () => { queueMicrotask(syncKeyboardOpen); });
     }
