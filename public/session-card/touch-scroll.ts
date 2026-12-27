@@ -54,9 +54,50 @@ interface TerminalTouchHandlers {
   onStillHold: () => void;
   onScrollSentAsArrowKeys: () => void;
   onDoubleTap: () => void;
+  onPan?: (deltaYPx: number) => boolean;
+  onWheelDispatch?: (dispatch: () => void) => void;
 }
 
-export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, { onStillHold, onScrollSentAsArrowKeys, onDoubleTap }: TerminalTouchHandlers) {
+interface WheelDispatchRequest {
+  term: Terminal;
+  scrollLines: number;
+  clientX: number;
+  clientY: number;
+  onScrollSentAsArrowKeys: () => void;
+  onWheelDispatch?: (dispatch: () => void) => void;
+}
+
+function dispatchTerminalWheelNotches({
+  term,
+  scrollLines,
+  clientX,
+  clientY,
+  onScrollSentAsArrowKeys,
+  onWheelDispatch,
+}: WheelDispatchRequest): void {
+  const deltaY = scrollLines < 0 ? -1 : 1;
+  const isMouseTrackedByApplication = (term.modes?.mouseTrackingMode ?? 'none') !== 'none';
+  if (!isMouseTrackedByApplication) onScrollSentAsArrowKeys();
+  const sendNotches = () => {
+    for (let notch = 0; notch < Math.abs(scrollLines); notch++) {
+      term.element?.dispatchEvent(new WheelEvent('wheel', {
+        deltaY,
+        deltaMode: DOM_DELTA_LINE,
+        clientX,
+        clientY,
+        bubbles: true,
+        cancelable: true,
+      }));
+    }
+  };
+  if (onWheelDispatch) {
+    onWheelDispatch(sendNotches);
+    return;
+  }
+  sendNotches();
+}
+
+export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, { onStillHold, onScrollSentAsArrowKeys, onDoubleTap, onPan, onWheelDispatch }: TerminalTouchHandlers) {
   if (hasNativeTouchScroll(term)) return;
 
   let activeTouchId: number | null = null;
@@ -123,22 +164,6 @@ export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, { onStill
     if (Math.hypot(lastX - firstTap.x, lastY - firstTap.y) > DOUBLE_TAP_SLOP_PX) return false;
     previousTap = null;
     return true;
-  };
-
-  const dispatchWheelNotches = (scrollLines: number, clientX: number, clientY: number) => {
-    const deltaY = scrollLines < 0 ? -1 : 1;
-    const isMouseTrackedByApplication = (term.modes?.mouseTrackingMode ?? 'none') !== 'none';
-    if (!isMouseTrackedByApplication) onScrollSentAsArrowKeys();
-    for (let notch = 0; notch < Math.abs(scrollLines); notch++) {
-      term.element?.dispatchEvent(new WheelEvent('wheel', {
-        deltaY,
-        deltaMode: DOM_DELTA_LINE,
-        clientX,
-        clientY,
-        bubbles: true,
-        cancelable: true,
-      }));
-    }
   };
 
   const runInertiaFrame = () => {
@@ -227,7 +252,7 @@ export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, { onStill
 
     const deltaYPx = touch.clientY - lastY;
     lastY = touch.clientY;
-    if (panOverflowingContainer(termWrap, deltaYPx)) { velocitySamples = []; pendingPx = 0; return; }
+    if (panOverflowingContainer(termWrap, deltaYPx) || onPan?.(deltaYPx) === true) { velocitySamples = []; pendingPx = 0; return; }
     pendingPx += deltaYPx;
     velocitySamples = pushVelocitySample(velocitySamples, touch.clientY, event.timeStamp);
 
@@ -236,7 +261,7 @@ export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, { onStill
     pendingPx = remainderPx;
     if (scrollLines === 0) return;
     if (sendsToApplication) {
-      dispatchWheelNotches(scrollLines, touch.clientX, touch.clientY);
+      dispatchTerminalWheelNotches({ term, scrollLines, clientX: touch.clientX, clientY: touch.clientY, onScrollSentAsArrowKeys, onWheelDispatch });
       return;
     }
     term.scrollLines(scrollLines);

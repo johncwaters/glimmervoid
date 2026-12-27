@@ -25,13 +25,11 @@ import { createSvgShape } from '../svg-dom.ts';
 import { onSessionTick } from './session-tick.ts';
 import { CONNECTION_LOST_TEXT, isScrolledAwayFromLatest, refreshJumpToLatest } from './terminal-notices.ts';
 import { cleanupTerminalInput, handleTerminalInputAck, isInputHeldForWakeCheck, resetTerminalInputInFlight, sendQueuedInput } from './terminal-input.ts';
+import { panTerminalOnSnapshotDrain } from './terminal-pan.ts';
 
 let nextDataSocketId = 0;
-
 const deepHistoryLinesFromBottomBySessionUi = new WeakMap<SessionUi, number>();
-
 const restoredLinesFromBottomBySessionUi = new WeakMap<SessionUi, number>();
-
 const sessionUisWithDeepHistory = new WeakSet<SessionUi>();
 
 const sessionUisReattachingQuietly = new WeakSet<SessionUi>();
@@ -102,7 +100,7 @@ function finishSnapshotDrain(ui: SessionUi, term: Terminal) {
   const { scrollTarget } = existing;
   clearSnapshotDrain(ui);
   if (typeof scrollTarget === 'number') term.scrollToLine(Math.max(0, term.buffer.active.length - scrollTarget));
-  if (scrollTarget === 'bottom') term.scrollToBottom();
+  if (scrollTarget === 'bottom') panTerminalOnSnapshotDrain(ui.termWrap, term);
   term.refresh(0, term.rows - 1);
   refreshJumpToLatest(ui, term);
 }

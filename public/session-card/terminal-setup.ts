@@ -1,6 +1,9 @@
+import type { Terminal } from '@xterm/xterm';
 import { currentTerminalFontFamily } from '../mono-font.ts';
 import type { SessionUi } from './card-registry.ts';
+import { sessionUIs } from './card-registry.ts';
 import { usesSoftKeyboard } from '../form-factor.ts';
+import { isSoftKeyboardOpen, onSoftKeyboardOpenChange } from '../visible-viewport.ts';
 import { canClaimTerminalKey, currentNextAttentionKeyCode, SHORTCUT_PLATFORM } from '../shortcuts.ts';
 import { escapesFocusedTerminal, resolveDashboardShortcut } from '../shortcuts-core.ts';
 import { getTerminalTheme } from '../theme.ts';
@@ -15,6 +18,7 @@ import { reacquireWebglIfStale, releaseWebgl, tryLoadWebGL } from './webgl-pool.
 import type { XtermRuntime } from './xterm-runtime.ts';
 import { buildTerminalNotices, copyAgentClipboardText, decodeOsc52Payload, offerClipboardCopy, refreshJumpToLatest, reportClipboardFailure } from './terminal-notices.ts';
 import { sendTerminalInput, wireSoftKeyboardInput } from './terminal-input.ts';
+import { panTerminalByTouchDelta, panTerminalToCursor, panTerminalToCursorIfFollowing, resetTerminalPan, runWithWheelPanSuppressed } from './terminal-pan.ts';
 import { ensureConnectingOverlay, isSnapshotDraining } from './terminal-data-socket.ts';
 
 function isDashboardShortcutInActiveView(ev: KeyboardEvent) {
@@ -38,6 +42,69 @@ let _hasWindowBlurredSinceFocus = false;
 
 window.addEventListener('blur', () => { _hasWindowBlurredSinceFocus = true; });
 window.addEventListener('focus', () => { _hasWindowBlurredSinceFocus = false; });
+
+onSoftKeyboardOpenChange((isOpen) => {
+  requestAnimationFrame(() => {
+    for (const ui of sessionUIs.values()) {
+      if (isOpen) {
+        if (ui.term && ui._isActiveViewer?.() && isSoftKeyboardOpen()) panTerminalToCursor(ui.termWrap, ui.term);
+        continue;
+      }
+      resetTerminalPan(ui.termWrap);
+      if (ui.term && ui._isActiveViewer?.()) ui._syncGrid?.();
+    }
+  });
+});
+
+function wireTerminalKeyHandler(term: Terminal, ui: SessionUi): void {
+  term.attachCustomKeyEventHandler((event) => {
+    if (event.shiftKey && event.key === 'Enter') {
+      if (event.type === 'keydown') sendTerminalInput(ui, '\x1b\r');
+      return false;
+    }
+    if (event.type !== 'keydown') return true;
+    if (isDashboardShortcutInActiveView(event)) return false;
+    const isCtrl = event.ctrlKey || event.metaKey;
+    if (isCtrl && event.key === 'c' && term.hasSelection()) {
+      setTimeout(() => term.clearSelection(), 0);
+      return false;
+    }
+    if (isCtrl && event.key === 'v') return false;
+    if (isCtrl && event.key === 'Backspace') {
+      sendTerminalInput(ui, '\x1b\x7f');
+      return false;
+    }
+    return true;
+  });
+}
+
+function wireTerminalOscHandlers(term: Terminal, ui: SessionUi): void {
+  term.parser.registerOscHandler(52, (data) => {
+    const semi = data.indexOf(';');
+    if (semi < 0) return true;
+    const payload = data.slice(semi + 1);
+    if (payload === '' || payload === '?') return true;
+    let text: string;
+    try {
+      text = decodeOsc52Payload(payload);
+    } catch (error) {
+      reportClipboardFailure(ui, 'osc52 decode', error);
+      return true;
+    }
+    const hasActivation = document.hasFocus()
+      && navigator.userActivation?.isActive !== false;
+    if (!hasActivation) {
+      offerClipboardCopy(ui, text);
+      return true;
+    }
+    copyAgentClipboardText(ui, text);
+    return true;
+  });
+
+  for (const colorQuerySlot of [10, 11]) {
+    term.parser.registerOscHandler(colorQuerySlot, (data) => data.split(';').includes('?'));
+  }
+}
 
 function isViewerEngagedAt(card: HTMLElement) {
   const activeElement = document.activeElement;
@@ -67,7 +134,7 @@ function setupTerminal(termWrap: HTMLElement, ui: SessionUi, xtermRuntime: Xterm
   term.unicode.activeVersion = '11';
   ensureConnectingOverlay(termWrap);
   term.open(termWrap);
-  buildTerminalNotices(termWrap, ui, term);
+  buildTerminalNotices(termWrap, ui, term, () => panTerminalToCursor(termWrap, term));
   const linkPopup = createTerminalLinkPopup(term, ui);
   term.options.linkHandler = osc8LinkHandler(term, linkPopup);
   registerUrlLinkProvider(term, linkPopup);
@@ -80,6 +147,7 @@ function setupTerminal(termWrap: HTMLElement, ui: SessionUi, xtermRuntime: Xterm
   let settleTimerId: ReturnType<typeof setTimeout> | null = null;
   let isActiveViewer = false;
   let lastClaim: TerminalGrid | null = null;
+  let preKeyboardClaim: TerminalGrid | null = null;
   let owedClaim: TerminalGrid | null = null;
 
   function cancelSettle() {
@@ -103,6 +171,8 @@ function setupTerminal(termWrap: HTMLElement, ui: SessionUi, xtermRuntime: Xterm
     if (ui.dataWs?.readyState !== WebSocket.OPEN) return false;
     ui.dataWs.send(JSON.stringify({ type: 'claim', cols: grid.cols, rows: grid.rows }));
     lastClaim = grid;
+    if (!isSoftKeyboardOpen()) preKeyboardClaim = grid;
+    if (isSoftKeyboardOpen() && preKeyboardClaim && preKeyboardClaim.cols !== grid.cols) preKeyboardClaim = null;
     owedClaim = null;
     const following = isFollowingGrid({ authoritative: ui.ptySize ?? null, isActiveViewer, lastClaim });
     ui.card.dataset.grid = following ? 'following' : 'exact';
@@ -134,6 +204,8 @@ function setupTerminal(termWrap: HTMLElement, ui: SessionUi, xtermRuntime: Xterm
       isActiveViewer,
       isDataWsOpen: ui.dataWs?.readyState === WebSocket.OPEN,
       lastClaim,
+      retainedClaim: preKeyboardClaim,
+      isSoftKeyboardOpen: isSoftKeyboardOpen(),
     });
     if (actions.resizeTo) liveTerm.resize(actions.resizeTo.cols, actions.resizeTo.rows);
     ui.card.dataset.grid = actions.isFollowing ? 'following' : 'exact';
@@ -171,6 +243,7 @@ function setupTerminal(termWrap: HTMLElement, ui: SessionUi, xtermRuntime: Xterm
       gridRafId = null;
       if (isSelectionMirrorShown(termWrap)) return;
       syncGrid();
+      if (isSoftKeyboardOpen()) panTerminalToCursorIfFollowing(termWrap, term);
     });
   });
   resizeObserver.observe(termWrap);
@@ -189,7 +262,14 @@ function setupTerminal(termWrap: HTMLElement, ui: SessionUi, xtermRuntime: Xterm
     isActiveViewer = isActive;
     cancelSettle();
     owedClaim = null;
-    if (isActive) reacquireWebglIfStale(ui);
+    if (!isActive) {
+      preKeyboardClaim = null;
+      resetTerminalPan(termWrap);
+    }
+    if (isActive) {
+      reacquireWebglIfStale(ui);
+      if (isSoftKeyboardOpen()) requestAnimationFrame(() => { if (ui.term && isSoftKeyboardOpen()) panTerminalToCursor(termWrap, ui.term); });
+    }
     syncGrid({ isActivationEdge: true });
   };
   ui.card.addEventListener('focusin', () => {
@@ -213,60 +293,17 @@ function setupTerminal(termWrap: HTMLElement, ui: SessionUi, xtermRuntime: Xterm
   term.onWriteParsed(() => {
     if (isSnapshotDraining(ui)) return;
     refreshJumpToLatest(ui, term, { hasNewOutput: true });
+    if (isSoftKeyboardOpen()) panTerminalToCursorIfFollowing(termWrap, term);
   });
 
-  term.parser.registerOscHandler(52, (data) => {
-    const semi = data.indexOf(';');
-    if (semi < 0) return true;
-    const payload = data.slice(semi + 1);
-    if (payload === '' || payload === '?') return true;
-    let text: string;
-    try {
-      text = decodeOsc52Payload(payload);
-    } catch (err) {
-      reportClipboardFailure(ui, 'osc52 decode', err);
-      return true;
-    }
-    const hasActivation = document.hasFocus()
-      && navigator.userActivation?.isActive !== false;
-    if (!hasActivation) {
-      offerClipboardCopy(ui, text);
-      return true;
-    }
-    copyAgentClipboardText(ui, text);
-    return true;
-  });
-
-  for (const colorQuerySlot of [10, 11]) {
-    term.parser.registerOscHandler(colorQuerySlot, (data) => data.split(';').includes('?'));
-  }
-
-  term.attachCustomKeyEventHandler((ev) => {
-    if (ev.shiftKey && ev.key === 'Enter') {
-      if (ev.type === 'keydown') sendTerminalInput(ui, '\x1b\r');
-      return false;
-    }
-    if (ev.type !== 'keydown') return true;
-    if (isDashboardShortcutInActiveView(ev)) return false;
-    const ctrl = ev.ctrlKey || ev.metaKey;
-    if (ctrl && ev.key === 'c' && term.hasSelection()) {
-      setTimeout(() => term.clearSelection(), 0);
-      return false;
-    }
-    if (ctrl && ev.key === 'v') {
-      return false;
-    }
-    if (ctrl && ev.key === 'Backspace') {
-      sendTerminalInput(ui, '\x1b\x7f');
-      return false;
-    }
-    return true;
-  });
-
+  wireTerminalOscHandlers(term, ui);
+  wireTerminalKeyHandler(term, ui);
   wireSoftKeyboardInput(termWrap, term, ui);
   wireTouchScroll(termWrap, term, {
     onStillHold: () => showSelectionMirror(term, termWrap, () => ui._syncGrid?.()),
     onScrollSentAsArrowKeys: () => ui._resetSoftKeyboardBuffer?.(),
+    onPan: (deltaYPx) => panTerminalByTouchDelta(termWrap, term, deltaYPx),
+    onWheelDispatch: runWithWheelPanSuppressed,
     onDoubleTap: () => {
       ui._resetSoftKeyboardBuffer?.();
       sendTerminalInput(ui, mobileKeyBytes('tab'));

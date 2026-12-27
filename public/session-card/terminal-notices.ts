@@ -125,7 +125,7 @@ function copyOfferedClipboardText(ui: SessionUi) {
   copyTextToClipboard(ui, text, 'osc52 write', 'Copied to the clipboard.');
 }
 
-function buildTerminalNotices(termWrap: HTMLElement, ui: SessionUi, term: Terminal) {
+function buildTerminalNotices(termWrap: HTMLElement, ui: SessionUi, term: Terminal, onJumpToLatest?: () => void) {
   const status = createActionStatus('terminal-notice');
   const clipboardPrompt = el('div', 'terminal-clipboard-prompt');
   clipboardPrompt.hidden = true;
@@ -140,6 +140,7 @@ function buildTerminalNotices(termWrap: HTMLElement, ui: SessionUi, term: Termin
   jumpToLatest.hidden = true;
   jumpToLatest.append(button({ variant: 'secondary', label: 'Jump to latest', onClick: () => {
     term.scrollToBottom();
+    onJumpToLatest?.();
     term.focus();
   } }), el('span', 'terminal-jump-latest-new-output'));
 

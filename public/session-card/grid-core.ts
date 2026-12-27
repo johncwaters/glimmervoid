@@ -23,6 +23,16 @@ interface GridDecisionInput {
   isActiveViewer: boolean;
   isDataWsOpen: boolean;
   lastClaim: TerminalGrid | null;
+  retainedClaim?: TerminalGrid | null;
+  isSoftKeyboardOpen?: boolean;
+}
+
+interface CursorScrollInput {
+  row: number;
+  totalRows: number;
+  scrollHeight: number;
+  clientHeight: number;
+  currentScrollTop: number;
 }
 
 interface GridActions {
@@ -149,6 +159,45 @@ export function retainGridClaimForReconnect({ isActiveViewer, lastClaim, owedCla
   return owedClaim ?? lastClaim;
 }
 
+const CURSOR_BOTTOM_MARGIN_ROWS = 1;
+
+function resolveClaimableGrid(
+  proposal: TerminalGrid | null,
+  anchorClaim: TerminalGrid | null,
+  isSoftKeyboardOpen: boolean,
+): TerminalGrid | null {
+  const rawClaimable = isUsableGrid(proposal) ? clampGridToContract(proposal) : null;
+  if (!isSoftKeyboardOpen || !rawClaimable || !anchorClaim) return rawClaimable;
+  if (rawClaimable.cols === anchorClaim.cols && rawClaimable.rows < anchorClaim.rows) return anchorClaim;
+  return rawClaimable;
+}
+
+export function targetScrollTopForRow({
+  row,
+  totalRows,
+  scrollHeight,
+  clientHeight,
+  currentScrollTop,
+}: CursorScrollInput): number {
+  if (!Number.isFinite(scrollHeight) || !Number.isFinite(clientHeight) || !Number.isFinite(totalRows)) return 0;
+  if (totalRows <= 0 || scrollHeight <= clientHeight) return 0;
+  const maxScrollTop = scrollHeight - clientHeight;
+  const safeRow = Number.isFinite(row) ? row : 0;
+  const clampedRow = Math.min(Math.max(safeRow, 0), totalRows - 1);
+  const rowHeightPx = scrollHeight / totalRows;
+  const rowTopPx = clampedRow * rowHeightPx;
+  const rowBottomPx = Math.min(scrollHeight, (clampedRow + 1 + CURSOR_BOTTOM_MARGIN_ROWS) * rowHeightPx);
+  const safeCurrent = Number.isFinite(currentScrollTop) ? currentScrollTop : 0;
+  const clampedCurrent = Math.min(Math.max(safeCurrent, 0), maxScrollTop);
+  if (rowBottomPx > clampedCurrent + clientHeight) {
+    return Math.max(0, Math.min(maxScrollTop, Math.floor(rowTopPx), Math.ceil(rowBottomPx - clientHeight)));
+  }
+  if (rowTopPx < clampedCurrent) {
+    return Math.max(0, Math.floor(rowTopPx));
+  }
+  return clampedCurrent;
+}
+
 export function decideGridActions({
   authoritative,
   applied,
@@ -156,9 +205,11 @@ export function decideGridActions({
   isActiveViewer,
   isDataWsOpen,
   lastClaim,
+  retainedClaim = null,
+  isSoftKeyboardOpen = false,
 }: GridDecisionInput): GridActions {
   const needsResize = !!authoritative && !isSameGrid(authoritative, applied);
-  const claimable = isUsableGrid(proposal) ? clampGridToContract(proposal) : null;
+  const claimable = resolveClaimableGrid(proposal, retainedClaim ?? lastClaim, isSoftKeyboardOpen);
   const isClaimOwed = isActiveViewer && !!claimable && !isSameGrid(claimable, lastClaim);
   return {
     resizeTo: needsResize ? authoritative : null,

@@ -4,6 +4,7 @@ import type { SessionUi } from './card-registry.ts';
 import { usesSoftKeyboard } from '../form-factor.ts';
 import { SHELL_AGENT_ID } from './agent-core.ts';
 import { bytesForBackwardDeletion, bytesForSoftKeyboardEdit, isImeProcessingKeydown, isPlainTypedKey, isTypedInputType } from './ime-core.ts';
+import { panTerminalToCursor, shouldPanOnTerminalInput } from './terminal-pan.ts';
 import { renderScheduler } from '../render-scheduler.ts';
 import { uploadFilesToSession } from '../session-upload.ts';
 import { getTerminalDraft, setTerminalDraft } from '../ui-prefs.ts';
@@ -210,11 +211,6 @@ function sendQueuedInput(ui: SessionUi) {
   scheduleInputAckTimer(ui);
 }
 
-function scrollOverflowingContainerToBottom(termWrap: HTMLElement | undefined) {
-  if (!termWrap) return;
-  if (termWrap.scrollHeight > termWrap.clientHeight) termWrap.scrollTop = termWrap.scrollHeight;
-}
-
 function sendTerminalInput(ui: SessionUi | null | undefined, inputBytes: string | null | undefined) {
   if (!ui || inputBytes == null || inputBytes === '') return false;
   const queue = ui._inputQueue;
@@ -225,7 +221,7 @@ function sendTerminalInput(ui: SessionUi | null | undefined, inputBytes: string 
     showTerminalNotice(ui, 'keys', 'error', DROPPED_KEYS_TEXT);
     return false;
   }
-  scrollOverflowingContainerToBottom(ui.termWrap);
+  if (shouldPanOnTerminalInput(inputBytes)) panTerminalToCursor(ui.termWrap, ui.term);
   const isSocketLive = !isInputHeldForWakeCheck && ui.dataWs?.readyState === WebSocket.OPEN;
   if (isSocketLive) {
     sendQueuedInput(ui);
@@ -243,7 +239,7 @@ function sendTerminalInput(ui: SessionUi | null | undefined, inputBytes: string 
 
 function scrollTerminalToBottom(termWrap: HTMLElement, term: Terminal) {
   term.scrollToBottom();
-  scrollOverflowingContainerToBottom(termWrap);
+  panTerminalToCursor(termWrap, term);
 }
 
 function wireSoftKeyboardInput(termWrap: HTMLElement, term: Terminal, ui: SessionUi) {
