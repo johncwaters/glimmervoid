@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Score Studio</title>
+<link rel="stylesheet" href="./components/studio.css">
+<script type="module" src="./start.mjs"></script>
+</head>
+<body style="margin:0;background:#0b0c13;color:white">
+<p role="status" style="position:absolute;z-index:4;left:12px;background:#12141f;padding:8px">Opening score...</p>
+<main class="score-studio" tabindex="-1" style="max-width:1440px;margin:auto">
+<video playsinline preload="auto" src="./movie"><track kind="captions" label="Captions" srclang="en"></video>
+<div class="paper" hidden></div>
+<div class="studio-controls"></div>
+</main>
+</body>
+</html>

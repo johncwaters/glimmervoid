@@ -1,0 +1,9 @@
+{
+  "$schema": "https://glimmervoid.dev/schema/pack.v1.json",
+  "name": "score-studio",
+  "version": 1,
+  "preview": "preview.webp",
+  "description": "Play video alongside an editable MIDI piano roll and linked sheet music in Display. Audition chords and keep versioned drafts with the project.",
+  "requires": { "env": [], "programs": ["node"] },
+  "agent": { "skills": ["skills/open-score"] }
+}

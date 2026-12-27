@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Score Studio pack.** Edit MIDI notes, audition chords and loop a video alongside the original sheet music in Display. Each save keeps a MIDI file and a list of changes with your project.
+
 ## [0.76.0] - 2026-12-26
 
 ### Added

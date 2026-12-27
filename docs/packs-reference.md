@@ -929,5 +929,6 @@ The other examples, by the sections they use:
 - [`plan-usage`](../examples/packs/plan-usage/): `ui`
 - [`posthog-community`](../examples/packs/posthog-community/): `requires`, `ui`, `settings`, `jobs`, `engine`, `workers`
 - [`pr-table`](../examples/packs/pr-table/): `ui`
+- [`score-studio`](../examples/packs/score-studio/): `requires`, `agent`
 - [`session-board`](../examples/packs/session-board/): `ui`
 - [`ship`](../examples/packs/ship/): `requires`, `agent`, `hooks`
