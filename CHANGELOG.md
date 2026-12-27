@@ -7,13 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.76.0] - 2026-12-26
+
 ### Added
 
 - **Vault secret prompts now open in the Display pane.** When an agent asks for a vault secret, the approval prompt is pinned at the top of the Display pane (on both Focus desktop and Phone Display) instead of covering the top of the terminal, keeping any existing Display view intact underneath until you allow or deny.
 - **Premade `kv`, `confirm`, `checklist`, and `form` components in Display.** Agents can now show copyable key-value metadata rows (`kv`), atomic approval gates with consequences and optional notes (`confirm`), status or interactive check-off lists (`checklist`), and structured input forms (`form`) directly in the Display pane; interactive submissions lock on first send and deliver secret-masked responses straight to the session. Linked machines must all run this version: the link protocol changed to 12.
 - **Collapsible typing chrome on foldables and tablets.** When the soft keyboard opens on a touch screen wider than 768px, Glimmervoid now collapses the left rail and session header by default to give the terminal more room, with a toggle button on the touch key strip to expand or re-collapse chrome while typing.
 - **Answer Display choices, compare panes, and sketch layouts directly in Focus.** Choices in Display are now clickable (or triggered with keys 1-6 while focused in Display), side-by-side compare panes include Pick buttons, and a feedback bar below Display adds Neither, Diagnose, and Pivot moves that send structured replies straight to the session. A new Sketch button in the Display header opens a freehand drawing pad that uploads your sketch as a PNG into the session. Linked machines must all run this version: the link protocol changed.
-
 - **Estimated hourly model cost in Add Session.** The model picker shows each model's estimated `$/hr` from your local active turn history (falling back to list price times your average hourly token mix for models you have not run yet).
 - **Interactive question choices in Display.** Agents can show a `choices` card with a prompt, standalone context, optional note input, and single or multi-select options; submitting an answer locks the card and sends your choice straight to the session. Linked machines must all run this version: the link protocol changed to 11.
 - **Sibling message rate limits and idle-team deadlock recovery.** Spawned sibling sessions are capped at 6 messages per 10 minutes with 60-second duplicate suppression, and when a parent and all of its live children settle idle or waiting with unfinished done checks, Glimmervoid wakes the parent once with a summary of each child's state.
