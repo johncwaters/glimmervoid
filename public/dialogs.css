@@ -24,9 +24,20 @@
   overscroll-behavior: contain;
 }
 
-html[data-layout="phone"] .dialog-overlay {
+html:is([data-layout="phone"], [data-keyboard="open"]) .dialog-overlay {
   align-items: flex-start;
   padding-top: max(16px, env(safe-area-inset-top));
+}
+
+html[data-keyboard="open"] .dialog-overlay {
+  top: var(--visible-top, 0px);
+  bottom: auto;
+  height: var(--visible-height, 100dvh);
+  padding-bottom: 16px;
+}
+
+html[data-keyboard="open"] .dialog {
+  max-height: calc(var(--visible-height, 100dvh) - max(16px, env(safe-area-inset-top)) - 16px);
 }
 
 .dialog {
@@ -61,9 +72,13 @@ dialog.dialog::backdrop {
   animation: dialogFadeIn 150ms ease;
 }
 
-html[data-layout="phone"] dialog.dialog {
+html:is([data-layout="phone"], [data-keyboard="open"]) dialog.dialog {
   margin-top: max(16px, env(safe-area-inset-top));
   margin-bottom: auto;
+}
+
+html[data-keyboard="open"] dialog.dialog {
+  margin-top: max(calc(var(--visible-top, 0px) + 16px), env(safe-area-inset-top));
 }
 
 .dialog-title {

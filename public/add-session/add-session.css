@@ -79,11 +79,18 @@ html[data-layout="phone"] .add-session-dialog {
   max-height: 92dvh;
   border-bottom: 0;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  padding-bottom: 0;
   animation: addSessionSheetIn 200ms ease;
 }
 
-html[data-layout="phone"] .add-session-dialog .dialog-actions {
+html[data-layout="phone"][data-keyboard="open"] .add-session-dialog {
+  max-height: calc(var(--visible-height, 100dvh) - max(16px, env(safe-area-inset-top)));
+}
+
+html:is([data-layout="phone"], [data-keyboard="open"]) .add-session-dialog {
+  padding-bottom: 0;
+}
+
+html:is([data-layout="phone"], [data-keyboard="open"]) .add-session-dialog .dialog-actions {
   position: sticky;
   bottom: 0;
   margin: 0 -24px;
