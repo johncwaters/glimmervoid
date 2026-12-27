@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Display forms open reliably in development.** A field with a calculated value could freeze the dashboard before you could type.
+
 - **Display notes match the choices above them.** Optional notes, form fields and action buttons now use the same height as a single-line choice.
 - **Session uploads, traces, temp fallbacks, and recordings prune after 24 hours.** Dead sessions' `uploads/` folders, chat uploads, session traces, unlocked `sane-yolo-temp/` leftovers, and session recordings now expire after 24 hours instead of 7 days, reclaiming disk space sooner while still leaving a recovery window.
 - **Pack detail pages match Settings.** Opening a pack now puts its name, status, and description at the top of one centered column ahead of any preview image, with no blank action bar on idle installed packs. Themes, pack settings, and session launchers sit in unboxed Settings sections, with pack settings and session launchers laid out as divided rows that stack cleanly on narrow windows and phones. Blocked launchers keep their schedule and repository details visible above a warning message, and the README loads at the bottom so controls above stay put.

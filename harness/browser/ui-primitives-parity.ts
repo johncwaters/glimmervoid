@@ -13,6 +13,7 @@ type SolidComponentFn = (props: Record<string, unknown>) => unknown;
 
 const MODULE_URLS = {
   island: '/ui/island.ts',
+  solid: '/@id/solid-js',
   svgDom: '/svg-dom.ts',
   pressable: '/ui/pressable.ts',
   pressableSolid: '/ui/Pressable.tsx',
@@ -356,23 +357,55 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       disclosureHost.remove();
     }
 
+    const { createMemo, createSignal, flush } = await import(urls.solid) as typeof import('solid-js');
+    const textFields = [['input', modules.TextInput], ['textarea', modules.TextArea]] as const;
+    const inspectMounted = <T extends Element>(render: () => unknown, selector: string, check: (element: T | null) => string | null): string | null => {
+      const host = document.createElement('div');
+      document.body.append(host);
+      let dispose: (() => void) | null = null;
+      try {
+        dispose = modules.mountIsland(host, () => render() as never);
+        return check(host.querySelector<T>(selector));
+      } finally {
+        dispose?.();
+        host.remove();
+      }
+    };
+    for (const [selector, field] of textFields) {
+      const [draft, setDraft] = createSignal('initial');
+      let derived: (() => string) | undefined;
+      let refValue: string | undefined;
+      const keys: string[] = [];
+      const failure = inspectMounted<HTMLInputElement | HTMLTextAreaElement>(
+        () => field({
+          label: selector,
+          onKeyDown: (event: KeyboardEvent) => keys.push(`${event.key}:${event.isComposing}:${event.shiftKey}`),
+          get value() {
+            derived ??= createMemo(() => draft().toUpperCase());
+            return derived();
+          },
+          ref: (element: HTMLInputElement | HTMLTextAreaElement) => { refValue = element.value; },
+        }),
+        selector,
+        (element) => {
+          if (refValue !== 'INITIAL') return `${selector}: ref missed the initial derived value`;
+          setDraft('updated');
+          flush();
+          if (element?.value !== 'UPDATED') return `${selector}: derived value stopped syncing`;
+          for (const key of [{ key: 'Enter' }, { key: 'Enter', isComposing: true }, { key: 'Escape', shiftKey: true }]) {
+            element.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }));
+          }
+          const expected = ['Enter:false:false', 'Enter:true:false', 'Escape:false:true'];
+          return JSON.stringify(keys) === JSON.stringify(expected) ? null : `${selector}: unexpected key events ${JSON.stringify(keys)}`;
+        },
+      );
+      if (failure) return { ok: false, detail: failure };
+    }
     const fixedValueFailure = (() => {
       const docsLink = modules.linkButton({ variant: 'secondary', label: 'Docs', href: 'https://example.com', size: 'small' });
       if (docsLink.tagName !== 'A' || docsLink.getAttribute('target') !== '_blank' || docsLink.getAttribute('rel') !== 'noopener') {
         return `button/link: a link button opens in a new tab without the opener, got ${docsLink.outerHTML}`;
       }
-      const inspectMounted = <T extends Element>(render: () => unknown, selector: string, check: (element: T | null) => string | null): string | null => {
-        const host = document.createElement('div');
-        document.body.append(host);
-        let dispose: (() => void) | null = null;
-        try {
-          dispose = modules.mountIsland(host, () => render() as never);
-          return check(host.querySelector<T>(selector));
-        } finally {
-          dispose?.();
-          host.remove();
-        }
-      };
       const passwordManagerOptOut: Record<string, string> = { autocomplete: 'off', 'data-bwignore': '', 'data-1p-ignore': '', 'data-lpignore': 'true', 'data-form-type': 'other' };
       const hostFieldFailure = inspectMounted<HTMLInputElement>(
         () => modules.TextInput({ id: 'host-in', value: 'localhost', placeholder: 'Host', label: 'Host name', size: 'small' }),
@@ -465,47 +498,7 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
     })();
     if (tipReportFailure) return { ok: false, detail: tipReportFailure };
 
-    const pressKeysOn = (field: HTMLInputElement | HTMLTextAreaElement, entries: string[]): string[] => {
-      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
-      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', shiftKey: true, bubbles: true, cancelable: true }));
-      return entries;
-    };
-    const textFieldKeydownCases = [
-      {
-        name: 'text-input/keydown',
-        renderSolid: (onKeyDown: (event: KeyboardEvent) => void) => modules.TextInput({ value: 'draft', label: 'Rename', onKeyDown }),
-      },
-      {
-        name: 'text-input/textarea-keydown',
-        renderSolid: (onKeyDown: (event: KeyboardEvent) => void) => modules.TextArea({ value: 'notes', label: 'Notes', onKeyDown }),
-      },
-    ];
-    for (const keydownCase of textFieldKeydownCases) {
-      const solidEntries: string[] = [];
-      const recordInto = (entries: string[]) => (event: Event) => {
-        if (!(event instanceof KeyboardEvent)) return;
-        entries.push(`${event.key}:${event.isComposing}:${event.shiftKey}`);
-      };
-      const solidHost = document.createElement('div');
-      document.body.append(solidHost);
-      let dispose: (() => void) | null = null;
-      let solidResult: string[] = [];
-      try {
-        dispose = modules.mountIsland(solidHost, () => keydownCase.renderSolid(recordInto(solidEntries)) as never);
-        const solidField = solidHost.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
-        solidResult = solidField ? pressKeysOn(solidField, solidEntries) : [];
-      } finally {
-        dispose?.();
-        solidHost.remove();
-      }
-      const expectedEntries = ['Enter:false:false', 'Enter:true:false', 'Escape:false:true'];
-      if (JSON.stringify(solidResult) !== JSON.stringify(expectedEntries)) {
-        return { ok: false, detail: `${keydownCase.name}: keydown mismatch\n  expected: ${JSON.stringify(expectedEntries)}\n  solid:    ${JSON.stringify(solidResult)}` };
-      }
-    }
-
-    return { ok: true, detail: `${cases.length} UI primitive parity cases and ${textFieldKeydownCases.length} keydown checks matched` };
+    return { ok: true, detail: `${cases.length} UI primitive parity cases and ${textFields.length} value and keydown checks matched` };
   }, MODULE_URLS);
 
   return staticResult;

@@ -33,8 +33,20 @@ type TextAreaProps = TextFieldEventProps & {
   ref?: (element: HTMLTextAreaElement) => void;
 };
 
+function createFieldValue(props: TextFieldCoreOptions, field: () => HTMLInputElement | HTMLTextAreaElement | null) {
+  const committedValue = createMemo(() => props.value);
+  createEffect(
+    () => ({ element: field(), value: committedValue() }),
+    ({ element, value }) => {
+      if (element && value !== undefined && element.value !== value) element.value = value;
+    },
+  );
+  return committedValue;
+}
+
 export function TextInput(props: TextInputProps): JSX.Element {
   const [inputElement, setInputElement] = createSignal<HTMLInputElement | null>(null);
+  const committedValue = createFieldValue(props, inputElement);
   const descriptor = createMemo(() => textInputDescriptor({
     id: props.id,
     placeholder: props.placeholder,
@@ -54,20 +66,13 @@ export function TextInput(props: TextInputProps): JSX.Element {
     },
   );
 
-  createEffect(
-    () => ({ element: inputElement(), value: props.value }),
-    ({ element, value }) => {
-      if (!element || value === undefined) return;
-      if (element.value !== value) element.value = value;
-    },
-  );
-
   return (
     <input
       ref={(element) => {
         setInputElement(element);
         element.spellcheck = descriptor().spellcheck;
-        if (props.value !== undefined) element.value = props.value;
+        const value = committedValue();
+        if (value !== undefined) element.value = value;
         props.ref?.(element);
       }}
       class={props.class ? `${descriptor().className} ${props.class}` : descriptor().className}
@@ -100,6 +105,7 @@ export function TextInput(props: TextInputProps): JSX.Element {
 
 export function TextArea(props: TextAreaProps): JSX.Element {
   const [areaElement, setAreaElement] = createSignal<HTMLTextAreaElement | null>(null);
+  const committedValue = createFieldValue(props, areaElement);
   const descriptor = createMemo(() => textAreaDescriptor({
     id: props.id,
     placeholder: props.placeholder,
@@ -122,21 +128,14 @@ export function TextArea(props: TextAreaProps): JSX.Element {
     },
   );
 
-  createEffect(
-    () => ({ element: areaElement(), value: props.value }),
-    ({ element, value }) => {
-      if (!element || value === undefined) return;
-      if (element.value !== value) element.value = value;
-    },
-  );
-
   return (
     <textarea
       ref={(element) => {
         setAreaElement(element);
         const spellcheck = descriptor().spellcheck;
         if (spellcheck !== undefined) element.spellcheck = spellcheck;
-        if (props.value !== undefined) element.value = props.value;
+        const value = committedValue();
+        if (value !== undefined) element.value = value;
         props.ref?.(element);
       }}
       class={props.class ? `${descriptor().className} ${props.class}` : descriptor().className}
