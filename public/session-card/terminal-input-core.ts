@@ -150,6 +150,31 @@ export function localEchoSequenceFor(inputBytes: string): string {
   return parts.join('');
 }
 
+export const MAX_TERMINAL_INPUT_CHUNK_CHARS = 16384;
+export const BRACKETED_PASTE_START = '\x1b[200~';
+export const BRACKETED_PASTE_END = '\x1b[201~';
+export const LARGE_PASTE_THRESHOLD_CHARS = MAX_TERMINAL_INPUT_CHUNK_CHARS - BRACKETED_PASTE_START.length - BRACKETED_PASTE_END.length;
+export const LARGE_PASTE_FILENAME = 'pasted.txt';
+export const LARGE_PASTE_MIME_TYPE = 'text/plain';
+
+export function isOversizedPasteText(text: string): boolean {
+  return text.length > LARGE_PASTE_THRESHOLD_CHARS;
+}
+
+export function stripBracketedPaste(inputBytes: string): string {
+  if (inputBytes.startsWith(BRACKETED_PASTE_START) && inputBytes.endsWith(BRACKETED_PASTE_END)) {
+    return inputBytes.slice(BRACKETED_PASTE_START.length, inputBytes.length - BRACKETED_PASTE_END.length);
+  }
+  return inputBytes;
+}
+
+export function formatLargePasteNotice(byteLength: number): string {
+  const sizeLabel = byteLength >= 1024 * 1024
+    ? `${(byteLength / (1024 * 1024)).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(byteLength / 1024))} KB`;
+  return `Large paste (${sizeLabel}) saved to a file and inserted as a path.`;
+}
+
 export function prepareRestoredDraftInput(draftText: string): string {
   let end = draftText.length;
   while (end > 0 && (draftText[end - 1] === '\r' || draftText[end - 1] === '\n')) end -= 1;

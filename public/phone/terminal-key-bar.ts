@@ -4,7 +4,7 @@ import type { SessionUi } from '../session-card/card-registry.ts';
 import { sessionUIs } from '../session-card/card-registry.ts';
 import { openSelectSheet } from '../session-card/SelectSheet.tsx';
 import { copyLastOutput, copyScreen } from '../session-card/touch-select.ts';
-import { sendTerminalInput } from '../session-card/terminal-input.ts';
+import { pasteTerminalText, sendTerminalInput } from '../session-card/terminal-input.ts';
 import { showTerminalNotice } from '../session-card/terminal-notices.ts';
 import { NOT_CONNECTED_TEXT } from '../updates-view-core.ts';
 import type { TerminalTextAction } from '../mobile-keys.ts';
@@ -96,7 +96,7 @@ export function createTerminalKeyBar(shownSessionId: () => string | null): Termi
       return;
     }
     ui._resetSoftKeyboardBuffer?.();
-    ui.term.paste(text);
+    pasteTerminalText(ui, text);
   }
 
   function isTerminalFocused(): boolean {

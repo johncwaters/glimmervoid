@@ -6,23 +6,27 @@ import { SHELL_AGENT_ID } from './agent-core.ts';
 import { bytesForBackwardDeletion, bytesForSoftKeyboardEdit, isImeProcessingKeydown, isPlainTypedKey, isTypedInputType } from './ime-core.ts';
 import { panTerminalToCursor, shouldPanOnTerminalInput } from './terminal-pan.ts';
 import { renderScheduler } from '../render-scheduler.ts';
-import { uploadFilesToSession } from '../session-upload.ts';
+import { uploadFileToSession, uploadFilesToSession } from '../session-upload.ts';
 import { getTerminalDraft, setTerminalDraft } from '../ui-prefs.ts';
 import {
+  LARGE_PASTE_FILENAME,
+  LARGE_PASTE_MIME_TYPE,
+  MAX_TERMINAL_INPUT_CHUNK_CHARS,
   acknowledgeTerminalInput,
   createTerminalInputQueue,
   enqueueTerminalInput,
+  formatLargePasteNotice,
+  isOversizedPasteText,
   localEchoSequenceFor,
   prepareRestoredDraftInput,
   renderHeldInputPreview,
   resetInFlightEntries,
+  stripBracketedPaste,
   takeUnsentEntries,
 } from './terminal-input-core.ts';
 import { clearTerminalNotice, showTerminalNotice } from './terminal-notices.ts';
 
 const INPUT_QUEUE_MAX = 1024;
-
-const MAX_TERMINAL_INPUT_CHUNK_CHARS = 16384;
 
 const INPUT_ACK_TIMEOUT_MS = 2500;
 
@@ -39,6 +43,7 @@ let isInputHeldForWakeCheck = false;
 const ackTimerBySessionUi = new WeakMap<SessionUi, ReturnType<typeof setTimeout>>();
 const draftSaveTimerBySessionUi = new WeakMap<SessionUi, ReturnType<typeof setTimeout>>();
 const sessionIdBySessionUi = new WeakMap<SessionUi, string>();
+const uiByTermWrap = new WeakMap<HTMLElement, SessionUi>();
 const recoveredDraftBySessionUi = new WeakMap<SessionUi, string>();
 const dirtyDraftSessionUis = new Set<SessionUi>();
 
@@ -140,6 +145,7 @@ function initTerminalInputQueue(ui: SessionUi, sessionId: string): void {
   cancelDraftSaveTimer(ui);
   setHasHeldInput(ui, false);
   sessionIdBySessionUi.set(ui, sessionId);
+  uiByTermWrap.set(ui.termWrap, ui);
   dirtyDraftSessionUis.delete(ui);
   ui._inputQueue = createTerminalInputQueue(createInputClientId());
   const savedDraft = getTerminalDraft(sessionId, ui.server);
@@ -211,8 +217,44 @@ function sendQueuedInput(ui: SessionUi) {
   scheduleInputAckTimer(ui);
 }
 
+function startLargePasteUpload(ui: SessionUi | undefined, sessionId: string, text: string): void {
+  const file = new File([text], LARGE_PASTE_FILENAME, { type: LARGE_PASTE_MIME_TYPE });
+  if (ui) showTerminalNotice(ui, 'clipboard', 'busy', 'Saving large paste to a file...');
+  uploadFileToSession(sessionId, file).then(
+    (uploaded) => {
+      if (!ui) return;
+      if (uploaded) {
+        showTerminalNotice(ui, 'clipboard', 'ok', formatLargePasteNotice(file.size));
+        return;
+      }
+      clearTerminalNotice(ui, 'clipboard');
+    },
+    (error: unknown) => {
+      console.error('[paste:upload]', error);
+      if (ui) clearTerminalNotice(ui, 'clipboard');
+    },
+  );
+}
+
+function pasteTerminalText(ui: SessionUi, text: string): boolean {
+  const sessionId = sessionIdBySessionUi.get(ui);
+  if (sessionId && isOversizedPasteText(text)) {
+    startLargePasteUpload(ui, sessionId, text);
+    return true;
+  }
+  if (!ui.term) return false;
+  ui.term.paste(text);
+  return true;
+}
+
 function sendTerminalInput(ui: SessionUi | null | undefined, inputBytes: string | null | undefined) {
   if (!ui || inputBytes == null || inputBytes === '') return false;
+  if (inputBytes.length > MAX_TERMINAL_INPUT_CHUNK_CHARS) {
+    const sessionId = sessionIdBySessionUi.get(ui);
+    if (!sessionId) return false;
+    startLargePasteUpload(ui, sessionId, stripBracketedPaste(inputBytes));
+    return true;
+  }
   const queue = ui._inputQueue;
   if (!queue) return false;
   enqueueRecoveredDraftIfAny(ui);
@@ -375,11 +417,19 @@ function carriesFiles(transfer: DataTransfer | null): transfer is DataTransfer {
 function wireFileTransfer(termWrap: HTMLElement, sessionId: string, signal: AbortSignal) {
   termWrap.addEventListener('paste', (event) => {
     const clipboard = event.clipboardData;
-    if (!clipboard || clipboard.files.length === 0) return;
-    if (clipboard.getData('text/plain') !== '') return;
+    if (!clipboard) return;
+    const plainText = clipboard.getData('text/plain');
+    if (plainText === '') {
+      if (clipboard.files.length === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void uploadFilesToSession(sessionId, Array.from(clipboard.files));
+      return;
+    }
+    if (!isOversizedPasteText(plainText)) return;
     event.preventDefault();
     event.stopPropagation();
-    void uploadFilesToSession(sessionId, Array.from(clipboard.files));
+    startLargePasteUpload(uiByTermWrap.get(termWrap), sessionId, plainText);
   }, { capture: true, signal });
 
   termWrap.addEventListener('dragover', (event) => {
@@ -413,6 +463,7 @@ export {
   handleTerminalInputAck,
   initTerminalInputQueue,
   isInputHeldForWakeCheck,
+  pasteTerminalText,
   resetTerminalInputInFlight,
   sendQueuedInput,
   sendTerminalInput,
