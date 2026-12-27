@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Clearer Display choices and read-only comparisons.** Structured Display choice options now render with radio or checkbox indicators, interactive borders, and distinct selected vs. recommended styling so they read as tappable controls on phone and desktop. Answered choices, confirmations, checklists, forms, and one-click replies now explicitly confirm they were sent to the agent. Side-by-side `compare` views are read-only without unsolicited Pick or Neither buttons and stack full-width on phone.
 - **Usage header and Limits heading clarify scan vs. limit freshness.** The Usage header now reads `Transcripts scanned <age>` and the Limits heading carries the hint `updated when an agent runs a turn`, making it clear that Refresh rescans local transcripts while plan limit cards update as agents report turns.
 
 ### Added
@@ -21,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Diagnose and Pivot Display buttons.** Removed the Diagnose and Pivot buttons from the Display reply bar (and their wire reply kinds); the bar hides when no feedback actions or delivery status apply. Linked machines must all run this version: the link protocol changed to 13.
 - **Proactive board hints for agents.** Agents no longer receive prompt hints, tool-hook hints, attached-board notices, MCP instructions, or upfront tool schemas nudging them to use the whiteboard. Display remains the default, while the board tools and unread change notices for boards already in use stay available when you ask for a board.
 
 ## [0.76.0] - 2026-12-26

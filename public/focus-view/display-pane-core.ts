@@ -303,7 +303,7 @@ export function reduceReplyState(state: DisplayReplyState, event: DisplayReplyEv
 
 export function displayHasInteractiveOptions(display: SessionDisplay | null): boolean {
   if (display === null) return false;
-  return Object.values(display.elements).some((element) => (element.type === 'choices' && !isStructuredChoicesElement(element)) || element.type === 'compare');
+  return Object.values(display.elements).some((element) => element.type === 'choices' && !isStructuredChoicesElement(element));
 }
 
 export function choiceOptionForDigitKey(display: SessionDisplay | null, key: string): { index: number; label: string } | null {

@@ -4,6 +4,7 @@ import { isStructuredChoicesElement } from '#shared/contracts/session-displays.t
 import type { DisplayElement } from '#shared/contracts/session-displays.ts';
 import sessionDisplayAnswerAction from '../state/actions/session-display-answer.ts';
 import { Button } from '../ui/Button.tsx';
+import { Pressable } from '../ui/Pressable.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
 import { tagToneOf, textRunsOf } from './display-pane-core.ts';
@@ -43,33 +44,41 @@ function sendChoiceAnswer(
 function AnsweredSummary(props: { answer: NonNullable<ChoicesElement['answer']> }): JSX.Element {
   return (
     <div class="display-choice-answered">
-      <Tag text="Answered" tone={tagToneOf('good')} />
+      <Tag text="Sent to agent" tone={tagToneOf('good')} />
       <span class="display-choice-answered-text">{props.answer.choices.join(', ')}</span>
       <Show when={props.answer.note}>{(note) => <span class="display-choice-answered-note">{note()}</span>}</Show>
     </div>
   );
 }
 
-function ChoiceRow(props: { option: ChoiceOption; index: number; isInteractive: boolean; isPicked: boolean; onToggle: () => void }): JSX.Element {
-  const handleKeyDown = (event: KeyboardEvent): void => {
-    if (!props.isInteractive) return;
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    props.onToggle();
-  };
+function ChoiceRow(props: {
+  option: ChoiceOption;
+  isInteractive: boolean;
+  isMultiple: boolean;
+  isPicked: boolean;
+  isAnswered: boolean;
+  isSending: boolean;
+  onToggle: () => void;
+}): JSX.Element {
   return (
     <li
       class="display-choice"
-      tabindex={props.isInteractive ? 0 : undefined}
       data-recommended={props.option.recommended ? '' : undefined}
       data-interactive={props.isInteractive ? '' : undefined}
       data-selected={props.isPicked ? '' : undefined}
-      onClick={props.onToggle}
-      onKeyDown={handleKeyDown}
+      data-muted={props.isAnswered && !props.isPicked ? '' : undefined}
     >
-      <span class="display-choice-number">{props.index + 1}</span>
-      <span class="display-choice-label">{props.option.label}<Tag text={props.option.recommended ? 'Recommended' : ''} tone="accent" /></span>
-      <span class="display-choice-cost">{props.option.cost ?? ''}</span>
+      <Pressable
+        class="display-choice-trigger"
+        role={props.isMultiple ? 'checkbox' : 'radio'}
+        aria-checked={props.isPicked ? 'true' : 'false'}
+        disabled={!props.isInteractive || props.isSending}
+        onClick={props.onToggle}
+      >
+        <span class="display-choice-indicator" data-kind={props.isMultiple ? 'checkbox' : 'radio'} aria-hidden="true" />
+        <span class="display-choice-label">{props.option.label}<Tag text={props.option.recommended ? 'Recommended' : ''} tone="accent" /></span>
+        <span class="display-choice-cost">{props.option.cost ?? ''}</span>
+      </Pressable>
       <span class="display-choice-detail" hidden={props.option.detail === undefined}><ChoiceLinkedText text={props.option.detail ?? ''} /></span>
     </li>
   );
@@ -96,7 +105,8 @@ function ChoiceControls(props: { canWriteNote: boolean; note: string; isSending:
             onKeyDown={handleNoteKeyDown}
           />
         </Show>
-        <Button variant="primary" size="small" label="Send" action="submit-display-answer" disabled={props.isSubmitDisabled} onClick={props.onSubmit} />
+        <Button variant="primary" size="small" label="Send to agent" action="submit-display-answer" disabled={props.isSubmitDisabled} onClick={props.onSubmit} />
+        <span class="display-picker-status" hidden={!props.isSending}>Sending to agent</span>
       </div>
       <p class="display-choice-error" hidden={props.errorText.length === 0}>{props.errorText}</p>
     </>
@@ -134,12 +144,14 @@ export function DisplayChoices(props: { sessionId: string | null; elementId: str
       <Show when={props.element.context}>{(context) => <p class="display-choice-context"><ChoiceLinkedText text={context()} /></p>}</Show>
       <ol class="display-choices">
         <For each={props.element.options}>
-          {(option, optionIndex) => (
+          {(option) => (
             <ChoiceRow
               option={option}
-              index={optionIndex()}
               isInteractive={isInteractive()}
+              isMultiple={props.element.allowMultiple === true}
               isPicked={props.element.answer?.choices.includes(option.label) ?? selected().includes(option.label)}
+              isAnswered={props.element.answer !== undefined}
+              isSending={isSending()}
               onToggle={() => toggleOption(option.label)}
             />
           )}

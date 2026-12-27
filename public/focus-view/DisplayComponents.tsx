@@ -175,6 +175,7 @@ function DisplayConfirmView(props: { sessionId: string | null; elementId: string
         {(outcome) => (
           <div class="display-choice-answered">
             <Tag text={outcome().confirmed ? props.element.confirmLabel : (props.element.cancelLabel ?? 'Cancelled')} tone={outcome().confirmed ? tagToneOf('good') : 'neutral'} />
+            <span class="display-choice-answered-text">Sent to agent</span>
             <Show when={outcome().note}>{(savedNote) => <span class="display-choice-answered-note">{savedNote()}</span>}</Show>
           </div>
         )}
@@ -252,14 +253,15 @@ function DisplayChecklistView(props: { sessionId: string | null; elementId: stri
       <Show when={props.element.submission}>
         {(submitted) => (
           <div class="display-choice-answered">
-            <Tag text="Submitted" tone={tagToneOf('good')} />
+            <Tag text="Sent to agent" tone={tagToneOf('good')} />
             <span class="display-choice-answered-text">{submitted().checkedIds.length}/{totalCount()} checked</span>
           </div>
         )}
       </Show>
       <Show when={isInteractive()}>
         <div class="display-choice-controls">
-          <Button variant="primary" size="small" label="Send" action="submit-display-checklist" disabled={isSending()} onClick={submitChecklist} />
+          <Button variant="primary" size="small" label="Send to agent" action="submit-display-checklist" disabled={isSending()} onClick={submitChecklist} />
+          <span class="display-picker-status" hidden={!isSending()}>Sending to agent</span>
         </div>
         <p class="display-choice-error" hidden={submission().error.length === 0}>{submission().error}</p>
       </Show>
@@ -316,7 +318,7 @@ function FormSubmittedSummary(props: { fields: readonly DisplayFormField[]; valu
           )}
         </For>
       </dl>
-      <div class="display-choice-answered"><Tag text="Submitted" tone={tagToneOf('good')} /></div>
+      <div class="display-choice-answered"><Tag text="Sent to agent" tone={tagToneOf('good')} /></div>
     </>
   );
 }
@@ -356,7 +358,8 @@ function DisplayFormView(props: { sessionId: string | null; elementId: string; e
               </For>
             </div>
             <div class="display-choice-controls">
-              <Button variant="primary" size="small" label={props.element.submitLabel ?? 'Send'} action="submit-display-form" disabled={isSending()} onClick={submitForm} />
+              <Button variant="primary" size="small" label={props.element.submitLabel ?? 'Send to agent'} action="submit-display-form" disabled={isSending()} onClick={submitForm} />
+              <span class="display-picker-status" hidden={!isSending()}>Sending to agent</span>
             </div>
             <p class="display-choice-error" hidden={submission().error.length === 0}>{submission().error}</p>
           </Show>

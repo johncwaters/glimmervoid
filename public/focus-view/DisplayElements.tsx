@@ -6,7 +6,6 @@ import { parseUnifiedDiff } from '#shared/unified-diff.ts';
 import { mountPatchDiff } from '../review/diff-view.ts';
 import { HOME_SERVER } from '../server-url.ts';
 import { CopyButton } from '../ui/CopyButton.tsx';
-import { Button } from '../ui/Button.tsx';
 import { Disclosure } from '../ui/Disclosure.tsx';
 import { Meter } from '../ui/Meter.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
@@ -136,7 +135,6 @@ function LineChartView(props: { element: ElementOf<'line-chart'> }): JSX.Element
 type TreeNode = ElementOf<'tree'>['nodes'][number];
 
 function CompareView(props: { sessionId: string | null; elements: ElementsById; element: ElementOf<'compare'> }): JSX.Element {
-  const reply = useDisplayReply();
   return (
     <div class="display-compare">
       <For each={props.element.children}>
@@ -144,16 +142,6 @@ function CompareView(props: { sessionId: string | null; elements: ElementsById; 
           <section class="display-compare-side" data-tone={props.element.tones?.[sideIndex()] ?? 'neutral'} aria-label={props.element.labels[sideIndex()]}>
             <div class="display-compare-head">
               <h4 class="display-compare-label">{props.element.labels[sideIndex()]}</h4>
-              <Show when={reply !== null}>
-                <Button
-                  variant="quiet"
-                  size="small"
-                  label="Pick"
-                  action="pick-display-compare"
-                  disabled={reply?.state().phase === 'delivering'}
-                  onClick={() => reply?.send({ kind: 'compare', label: props.element.labels[sideIndex()] ?? '' })}
-                />
-              </Show>
             </div>
             <ElementView sessionId={props.sessionId} elements={props.elements} elementId={childId} />
           </section>
