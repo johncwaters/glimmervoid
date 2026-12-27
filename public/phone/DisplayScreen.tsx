@@ -1,7 +1,7 @@
 import type { JSX } from '@solidjs/web';
 import { Show, onCleanup } from 'solid-js';
 import { mountDisplayPane } from '../focus-view/DisplayPane.tsx';
-import { closeShownDisplay, hasHiddenDisplay, showDisplayView, shownDisplayItemOf } from '../focus-view/shown-display.ts';
+import { closeShownDisplay, hasDisplayPaneContent, hasHiddenDisplay, showDisplayView } from '../focus-view/shown-display.ts';
 import { createQuietVoidBackdrop } from '../onboarding/QuietVoidBackdrop.tsx';
 import { findSessionUi, sessionName } from '../session-card/card-registry.ts';
 import { Button } from '../ui/Button.tsx';
@@ -57,7 +57,7 @@ function NoDisplay(props: { sessionId: string | null }): JSX.Element {
 function DisplayScreen(props: { slots: Partial<DisplayScreenSlots> }): JSX.Element {
   const isNothingShown = () => {
     const session = shownSession.read();
-    return session === null || shownDisplayItemOf(session.id) === null;
+    return session === null || !hasDisplayPaneContent(session.id);
   };
   return (
     <>

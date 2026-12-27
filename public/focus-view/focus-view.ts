@@ -35,10 +35,8 @@ import { mountFocusCenter } from './FocusCenter.tsx';
 import { createTerminalKeyBar } from '../phone/terminal-key-bar.ts';
 import { mountBoardPaneControls } from './BoardPaneControls.tsx';
 import { mountDisplayPane } from './DisplayPane.tsx';
-import { onSessionDisplaysApplied } from '../state/collections/session-displays.ts';
-import { onSessionDocsApplied } from '../state/collections/session-docs.ts';
 import { mountDisplayReopenButton } from './DisplayReopenButton.tsx';
-import { closeShownDisplay, shownDisplayItemOf } from './shown-display.ts';
+import { closeShownDisplay, hasDisplayPaneContent, onDisplayPaneContentApplied } from './shown-display.ts';
 import { isSameCenterFacts, type FocusCenterFacts } from './focus-center-core.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
@@ -470,7 +468,7 @@ function sessionPanesOf(sessionId: string): Pane[] {
 }
 
 function isDisplayShown(sessionId: string): boolean {
-  return shownDisplayItemOf(sessionId) !== null;
+  return hasDisplayPaneContent(sessionId);
 }
 
 function closeFocusedDisplay() {
@@ -488,8 +486,7 @@ function noteDisplayMessage() {
   syncDisplayDocEditor();
 }
 
-onSessionDisplaysApplied(noteDisplayMessage);
-onSessionDocsApplied(noteDisplayMessage);
+onDisplayPaneContentApplied(noteDisplayMessage);
 
 export function toggleShellFocus(): boolean {
   const hostId = focusedSessionWithShell();

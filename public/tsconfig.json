@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.public.json",
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    "**/*.d.ts"
+  ],
+  "exclude": [
+    "node_modules/**"
+  ]
+}

@@ -69,14 +69,16 @@ export function DisplayPaneTrail(props: DisplayPaneTrailProps): JSX.Element {
         />
       </Show>
       <Show when={props.sessionId}>{(sessionId) => <DisplayViewSteps sessionId={sessionId()} />}</Show>
-      <Button
-        variant="icon"
-        size="small"
-        label="Close display"
-        icon={createLineIcon(CLOSE_ICON_PATH, '1.5')}
-        action="close-session-display"
-        onClick={() => props.onClose()}
-      />
+      <Show when={props.sessionId !== null && shownDisplayItemOf(props.sessionId) !== null}>
+        <Button
+          variant="icon"
+          size="small"
+          label="Close display"
+          icon={createLineIcon(CLOSE_ICON_PATH, '1.5')}
+          action="close-session-display"
+          onClick={() => props.onClose()}
+        />
+      </Show>
     </>
   );
 }

@@ -35,7 +35,7 @@ function wireSecretsBroker({ broker, findSession, broadcastControl, warn = conso
     const session = findSession(sessionId);
     if (!session) return;
     forgetOnTeardown(session);
-    session.raiseAttention('secret', `asks for ${newNames.join(', ')}: allow or deny on this session's card`);
+    session.raiseAttention('secret', `asks for ${newNames.join(', ')}: allow or deny in Display`);
   });
   broker.events.on('delivered', (sessionId: string) => {
     const session = findSession(sessionId);

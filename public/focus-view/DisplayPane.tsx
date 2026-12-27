@@ -4,6 +4,7 @@ import type { SessionDoc } from '#shared/contracts/session.ts';
 import type { DocCloseCause } from '../doc-editor/doc-editor.ts';
 import { displayClosedAtOf, displayOf } from '../state/collections/session-displays.ts';
 import { sessionDocsOf } from '../state/collections/session-docs.ts';
+import { SessionSecretRequest } from '../session-card/SecretRequest.tsx';
 import { Button } from '../ui/Button.tsx';
 import { mountIsland } from '../ui/island.ts';
 import type { DisplayDocClosedBy, DisplayDocHost } from './display-doc-editor.ts';
@@ -47,6 +48,7 @@ function DisplayPaneContent(props: { sessionId: string | null; onEditDoc: () => 
   const resetKey = () => `${props.sessionId ?? ''}:${paneItems()[0]?.key ?? ''}`;
   return (
     <DisplayPickerShell resetKey={resetKey()} picker={props.picker}>
+      <SessionSecretRequest sessionId={props.sessionId} />
       <DisplaySketchPad bridge={props.sketch} resetKey={resetKey()} />
       <For each={paneItems()} keyed={(item) => item.key}>
         {(item) => (
