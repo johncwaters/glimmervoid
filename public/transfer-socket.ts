@@ -2,10 +2,22 @@ import { TRANSFER_CHUNK_BYTES, TRANSFER_COMPLETE_CLOSE_CODE, TRANSFER_PATH, Tran
 import type { TransferRequest } from '#shared/contracts/transfer-messages.ts';
 import { HOME_SERVER, serverSocketUrl } from './server-url.ts';
 import type { ServerKey } from './server-url.ts';
-import { loadPageToken, withPageToken } from './ws-token.ts';
+import { clearPageToken, loadPageToken, withPageToken } from './ws-token.ts';
 
 const MAX_UNSENT_BYTES = 1024 * 1024;
 const PROGRESS_CHECK_MS = 50;
+const HANDSHAKE_DEADLINE_MS = 15_000;
+
+function isTransferTimedOut({ hasEverOpened, startedAtMs, lastProgressAtMs, silenceLimitMs, nowMs }: {
+  hasEverOpened: boolean;
+  startedAtMs: number;
+  lastProgressAtMs: number;
+  silenceLimitMs: number;
+  nowMs: number;
+}): boolean {
+  if (!hasEverOpened && nowMs - startedAtMs > HANDSHAKE_DEADLINE_MS) return true;
+  return nowMs - lastProgressAtMs > silenceLimitMs;
+}
 
 type TransferOutcome = { kind: 'answered'; status: number; body: Blob } | { kind: 'lost' };
 
@@ -31,8 +43,10 @@ function runTransfer(request: TransferRequest, { server = HOME_SERVER, silenceLi
     let reply: TransferReply | null = null;
     let sentBytes = 0;
     let isReadingFile = false;
+    let hasEverOpened = false;
     let lastUnsentBytes = 0;
-    let lastProgressAtMs = performance.now();
+    const startedAtMs = performance.now();
+    let lastProgressAtMs = startedAtMs;
 
     const noteProgress = (): void => { lastProgressAtMs = performance.now(); };
     const finish = (outcome: TransferOutcome): void => {
@@ -41,46 +55,43 @@ function runTransfer(request: TransferRequest, { server = HOME_SERVER, silenceLi
       resolve(outcome);
     };
     const giveUp = (): void => finish({ kind: 'lost' });
-
     const sendFileChunks = async (): Promise<void> => {
       if (!file || isReadingFile) return;
       isReadingFile = true;
-      while (sentBytes < file.size && socket.readyState === WebSocket.OPEN && socket.bufferedAmount < MAX_UNSENT_BYTES && reply === null) {
+      while (sentBytes < file.size && !signal?.aborted && socket.readyState === WebSocket.OPEN && socket.bufferedAmount < MAX_UNSENT_BYTES && reply === null) {
         const chunk = await file.slice(sentBytes, sentBytes + TRANSFER_CHUNK_BYTES).arrayBuffer();
+        if (signal?.aborted || socket.readyState !== WebSocket.OPEN || reply !== null) {
+          isReadingFile = false;
+          if (signal?.aborted) giveUp();
+          return;
+        }
         socket.send(chunk);
         sentBytes += chunk.byteLength;
+        noteProgress();
       }
       isReadingFile = false;
     };
     const checkProgress = (): void => {
       if (socket.bufferedAmount < lastUnsentBytes) noteProgress();
       lastUnsentBytes = socket.bufferedAmount;
-      if (signal?.aborted || performance.now() - lastProgressAtMs > silenceLimitMs) {
-        giveUp();
-        return;
-      }
+      if (signal?.aborted || isTransferTimedOut({ hasEverOpened, startedAtMs, lastProgressAtMs, silenceLimitMs, nowMs: performance.now() })) { giveUp(); return; }
       if (socket.readyState === WebSocket.OPEN) sendFileChunks().catch(giveUp);
     };
     const progressTimer = window.setInterval(checkProgress, PROGRESS_CHECK_MS);
-
     socket.onopen = () => {
+      hasEverOpened = true;
       noteProgress();
       socket.send(JSON.stringify(request));
       sendFileChunks().catch(giveUp);
     };
     socket.onmessage = (event: MessageEvent<string | ArrayBuffer>) => {
       noteProgress();
-      if (typeof event.data === 'string') {
-        reply = parseTransferFrame(TransferReply, event.data);
-        return;
-      }
+      if (typeof event.data === 'string') { reply = parseTransferFrame(TransferReply, event.data); return; }
       receivedChunks.push(event.data);
     };
     socket.onclose = (event) => {
-      if (reply === null || event.code !== TRANSFER_COMPLETE_CLOSE_CODE) {
-        giveUp();
-        return;
-      }
+      if (!hasEverOpened) clearPageToken(server);
+      if (reply === null || event.code !== TRANSFER_COMPLETE_CLOSE_CODE) { giveUp(); return; }
       finish({ kind: 'answered', status: reply.status, body: new Blob(receivedChunks, { type: reply.contentType }) });
     };
   });

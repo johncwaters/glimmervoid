@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Request, Response } from 'express';
 import type { Session } from '../../../session/sessions.ts';
 import { clock } from '../../../shared/clock.ts';
-import { MAX_UPLOAD_BYTES, exceedsUploadCap, planUploadRetention } from '../../core/upload-core.ts';
+import { MAX_UPLOAD_BYTES, exceedsUploadCap, formatDeliveredUploadPath, planUploadRetention } from '../../core/upload-core.ts';
 
 async function sweepSessionUploads(dir: string, justWritten: string, sess: Session): Promise<void> {
   let entries: string[] | null = null;
@@ -103,7 +103,7 @@ function receiveUpload({ req, res, sess, dir, filename, savedPath, logger }: {
       answer(failure.status, { error: failure.error });
       return;
     }
-    if (!sess.deliver(`${savedPath} `, { when: 'now', submit: false }).ok) {
+    if (!sess.deliver(`${formatDeliveredUploadPath(savedPath)} `, { when: 'now', submit: false }).ok) {
       logger.warn(`[upload] session ${sess.id} refused: session has no live terminal, after ${outcome.sizeBytes} bytes`);
       answer(409, { error: 'session has no live terminal' });
       fsp.unlink(savedPath).catch(() => {});

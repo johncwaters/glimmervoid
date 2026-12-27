@@ -293,6 +293,14 @@ function sessionSandboxFor(dependencies: SessionSandboxDependencies, sessionTemp
   };
 }
 
+async function ensureUploadFolders(glimmervoidHome: string, stateRoot: string): Promise<string> {
+  await Promise.all([
+    fsp.mkdir(path.join(glimmervoidHome, 'uploads'), { recursive: true, mode: 0o700 }),
+    fsp.mkdir(path.join(stateRoot, 'uploads'), { recursive: true, mode: 0o700 }),
+  ]);
+  return stateRoot;
+}
+
 async function launchWithin(dependencies: SessionSandboxDependencies, sessionTempFolder: string, hiddenFolders: readonly string[], facts: SandboxLaunchFacts, tools: SandboxTools, ingressPort: number, credentialProxy: HeldCredentialProxy): ReturnType<PrepareSandbox> {
   const trustEnv = await writeProxyTrustFiles(sessionTempFolder, await dependencies.proxyCertificatePem(), facts.env);
   const loginEntries = await modelLoginEntriesOf(dependencies, facts.accountFolder);
@@ -301,7 +309,7 @@ async function launchWithin(dependencies: SessionSandboxDependencies, sessionTem
   const settings = buildSrtSettings({
     homeDir: os.homedir(),
     glimmervoidHome: dependencies.glimmervoidHome,
-    stateRoot: glimmervoidStateRootOf({ configPath: dependencies.configPath, glimmervoidHome: dependencies.glimmervoidHome }),
+    stateRoot: await ensureUploadFolders(dependencies.glimmervoidHome, glimmervoidStateRootOf({ configPath: dependencies.configPath, glimmervoidHome: dependencies.glimmervoidHome })),
     secretPaths: [...secretPathsOf({ glimmervoidHome: dependencies.glimmervoidHome, configPath: dependencies.configPath }), ...hiddenLoginEntries, ...sessionBusFilesToHide()],
     agent: facts.agent,
     accountFolder: facts.accountFolder,

@@ -17,13 +17,13 @@ import type { LinkedPr, SessionPrLinks } from "../shared/contracts/my-prs.ts";
 import type { PromptContextReply } from "../shared/contracts/refocus.ts";
 import { mergeSessionPrLink, seedSessionPrLinks, withManualPrLink, withoutPrLink, withoutReleasedPrLink } from "./core/session-pr-links-core.ts";
 import type { TaskTitleRefinementResult, TaskTitleSources } from "./core/task-title-core.ts";
-import { createSessionTaskTitle } from "./session-task-title.ts";
-import type { SessionTaskTitleController } from "./session-task-title.ts";
+import { createSessionTaskTitle, type SessionTaskTitleController } from "./session-task-title.ts";
 import { createSessionPromptNotes } from "./session-prompt-notes.ts";
 import type { SessionPromptNotes } from "./session-prompt-notes.ts";
 import path from "node:path";
 import { EventEmitter } from "node:events";
 import { execFile } from "../server/child-process-safe.ts";
+import { formatDeliveredUploadPath } from "../server/core/upload-core.ts";
 import type { PtyDriver, PtySpawn, SessionPty } from "./drivers/pty-driver.ts";
 import { createSessionDriver } from "./drivers/create-driver.ts";
 import type { DriverEvent, InputReadySessionDriver } from "./drivers/driver.ts";
@@ -2081,7 +2081,7 @@ class Session extends EventEmitter {
   chatAttachmentPrefixOf(entry: ChatOutboxEntry): string | null {
     const uploadsDirectory = this._chatUploadsDirectory;
     if (entry.attachments.length === 0 || uploadsDirectory === null) return null;
-    return entry.attachments.map((fileName) => path.join(uploadsDirectory, fileName)).join(" ");
+    return entry.attachments.map((fileName) => formatDeliveredUploadPath(path.join(uploadsDirectory, fileName))).join(" ");
   }
 
   deliverChatEntry(entry: ChatOutboxEntry, onSettled: DeliverOptions["onSettled"]): { ok: boolean; reason?: string } {

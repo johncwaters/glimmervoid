@@ -63,6 +63,7 @@ function createUploadsWiring({
   }
   async function start(): Promise<void> {
     if (timer) return;
+    await fs.promises.mkdir(uploadsRoot, { recursive: true, mode: 0o700 });
     await prune();
     timer = setIntervalFn(() => { void prune(); }, PRUNE_INTERVAL_MS);
     unrefTimer(timer);

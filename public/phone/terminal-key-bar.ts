@@ -89,8 +89,8 @@ export function createTerminalKeyBar(shownSessionId: () => string | null): Termi
     copyLastOutput(ui);
   }
 
-  function pasteText(text: string): void {
-    const ui = shownUi();
+  function pasteText(text: string, targetSessionId?: string | null): void {
+    const ui = (targetSessionId ? sessionUIs.get(targetSessionId) : shownUi()) ?? null;
     if (!ui?.term) {
       reportProblem(NOT_CONNECTED_TEXT);
       return;

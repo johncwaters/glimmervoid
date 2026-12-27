@@ -122,7 +122,7 @@ function createTerminalComposer(port: TerminalComposerPort) {
     stopFromChat,
     noteInput,
     noteWritten,
-    noteDraft: drainOnceTypingPauses,
+    noteDraft: () => { port.output()?.noteOperatorKeystrokes("a"); drainOnceTypingPauses(); },
     terminalHold,
     noteStateChange,
     isStopping: () => stopReleaseTimer !== null,

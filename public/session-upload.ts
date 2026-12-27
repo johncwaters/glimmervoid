@@ -22,12 +22,11 @@ export async function uploadFileToSession(sessionId: string, file: File): Promis
   return (await uploadFilesToSession(sessionId, [file])).length > 0;
 }
 
-export async function uploadLargePasteFile(sessionId: string, file: File): Promise<UploadAttemptResult> {
-  clearHeaderError(UPLOAD_ERROR_SOURCE, sessionId);
+export async function uploadLargePasteFile(sessionId: string, file: File, signal?: AbortSignal): Promise<UploadAttemptResult> {
   const upload = { sessionId };
   runningUploads.add(upload);
   try {
-    return await attemptFileUpload(sessionId, file, 'paste');
+    return await attemptFileUpload(sessionId, file, 'paste', signal);
   } finally {
     runningUploads.delete(upload);
     for (const listener of uploadEndListeners) listener();
@@ -50,21 +49,21 @@ export async function uploadFilesToSession(sessionId: string, files: readonly Fi
   return uploadedFiles;
 }
 
-async function attemptFileUpload(sessionId: string, file: File, source: 'drop' | 'paste'): Promise<UploadAttemptResult> {
+async function attemptFileUpload(sessionId: string, file: File, source: 'drop' | 'paste', signal?: AbortSignal): Promise<UploadAttemptResult> {
   const outcome = await transferOverSocket(
     { kind: 'upload', sessionId, encodedFileName: encodeURIComponent(file.name), contentType: file.type, sizeBytes: file.size },
-    { server: serverOfSession(sessionId), silenceLimitMs: UPLOAD_SILENCE_LIMIT_MS, file },
+    { server: serverOfSession(sessionId), silenceLimitMs: UPLOAD_SILENCE_LIMIT_MS, file, ...(signal ? { signal } : {}) },
   );
   if (outcome.kind === 'lost') {
     const message = source === 'paste'
       ? 'The connection dropped before the server confirmed the pasted text. If its path is not in the terminal, paste again.'
       : `The connection dropped before the server confirmed ${file.name}. If its path is not in the terminal, drop the file again.`;
-    reportHeaderError({ source: UPLOAD_ERROR_SOURCE, sessionId, message });
+    if (source === 'drop' && !signal?.aborted) reportHeaderError({ source: UPLOAD_ERROR_SOURCE, sessionId, message });
     return { ok: false, error: message };
   }
   if (outcome.status === 200) return { ok: true };
   const message = uploadErrorText(outcome.status, await outcome.body.text(), file.name, source);
-  reportHeaderError({ source: UPLOAD_ERROR_SOURCE, sessionId, message });
+  if (source === 'drop' && !signal?.aborted) reportHeaderError({ source: UPLOAD_ERROR_SOURCE, sessionId, message });
   return { ok: false, error: message };
 }
 

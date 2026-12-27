@@ -10,6 +10,7 @@ type TerminalNoticeKind = 'keys' | 'clipboard';
 interface TerminalNotices {
   status: ActionStatus;
   shownKind: TerminalNoticeKind | null;
+  heldKeysBusyText: string | null;
   clearTimerId: ReturnType<typeof setTimeout> | null;
   clipboardPrompt: HTMLElement;
   pendingClipboardText: string | null;
@@ -31,6 +32,7 @@ const CLIPBOARD_UNAVAILABLE_TEXT = 'The clipboard is unavailable in this browser
 function showTerminalNotice(ui: SessionUi, kind: TerminalNoticeKind, tone: ActionStatusTone, text: string) {
   const notices = terminalNoticesBySessionUi.get(ui);
   if (!notices) return;
+  if (kind === 'keys') notices.heldKeysBusyText = tone === 'busy' ? text : null;
   if (notices.clearTimerId !== null) clearTimeout(notices.clearTimerId);
   notices.clearTimerId = null;
   notices.shownKind = kind;
@@ -41,9 +43,16 @@ function showTerminalNotice(ui: SessionUi, kind: TerminalNoticeKind, tone: Actio
 
 function clearTerminalNotice(ui: SessionUi, kind: TerminalNoticeKind) {
   const notices = terminalNoticesBySessionUi.get(ui);
-  if (!notices || notices.shownKind !== kind) return;
+  if (!notices) return;
+  if (kind === 'keys') notices.heldKeysBusyText = null;
+  if (notices.shownKind !== kind) return;
   if (notices.clearTimerId !== null) clearTimeout(notices.clearTimerId);
   notices.clearTimerId = null;
+  if (kind === 'clipboard' && ui.card.dataset.hasHeldInput === 'true' && notices.heldKeysBusyText !== null) {
+    notices.shownKind = 'keys';
+    notices.status.show('busy', notices.heldKeysBusyText);
+    return;
+  }
   notices.shownKind = null;
   notices.status.clear();
 }
@@ -149,7 +158,7 @@ function buildTerminalNotices(termWrap: HTMLElement, ui: SessionUi, term: Termin
   dropZone.append(el('span', 'terminal-drop-zone-label', 'Drop to upload to this session'));
 
   termWrap.append(noticeStack, jumpToLatest, dropZone);
-  terminalNoticesBySessionUi.set(ui, { status, shownKind: null, clearTimerId: null, clipboardPrompt, pendingClipboardText: null, jumpToLatest });
+  terminalNoticesBySessionUi.set(ui, { status, shownKind: null, heldKeysBusyText: null, clearTimerId: null, clipboardPrompt, pendingClipboardText: null, jumpToLatest });
 }
 
 export { CONNECTION_LOST_TEXT, buildTerminalNotices, clearTerminalNotice, copyAgentClipboardText, copyTextToClipboard, decodeOsc52Payload, isScrolledAwayFromLatest, offerClipboardCopy, refreshJumpToLatest, reportClipboardFailure, showTerminalNotice };

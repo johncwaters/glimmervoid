@@ -180,9 +180,44 @@ export function isSubmitOnlyQueuedInput(entries: readonly Pick<QueuedTerminalInp
 
 export function dropUnsentSubmitOnlyEntries(state: TerminalInputQueueState): boolean {
   const unsentEntries = state.entries.filter((entry) => entry.sentOnSocketId === null);
-  if (!isSubmitOnlyQueuedInput(unsentEntries)) return false;
+  if (!isSubmitOnlyQueuedInput(unsentEntries) && renderHeldInputPreview(unsentEntries).trim() !== '') return false;
+  if (unsentEntries.length === 0) return false;
   state.entries = state.entries.filter((entry) => entry.sentOnSocketId !== null);
   return true;
+}
+
+function stripBareSubmitBytes(bytes: string): string {
+  let output = '';
+  let index = 0;
+  while (index < bytes.length) {
+    const char = bytes[index];
+    if (char === '\x1b' && (bytes[index + 1] === '\r' || bytes[index + 1] === '\n')) {
+      output += char + bytes[index + 1];
+      index += 2;
+      continue;
+    }
+    if (char !== '\r' && char !== '\n') output += char;
+    index += 1;
+  }
+  return output;
+}
+
+export function stripTrailingSubmitFromUnsentEntries(state: TerminalInputQueueState): boolean {
+  if (dropUnsentSubmitOnlyEntries(state)) return true;
+  let didStrip = false;
+  for (let index = state.entries.length - 1; index >= 0; index -= 1) {
+    const entry = state.entries[index];
+    if (entry.sentOnSocketId !== null) continue;
+    const stripped = stripBareSubmitBytes(entry.bytes);
+    if (stripped === entry.bytes) continue;
+    didStrip = true;
+    if (stripped === '') {
+      state.entries.splice(index, 1);
+      continue;
+    }
+    entry.bytes = stripped;
+  }
+  return didStrip;
 }
 
 export function formatLargePasteNotice(byteLength: number): string {

@@ -30,7 +30,7 @@ interface MobileKeyStripOptions {
   getSessionId?: () => string | null | undefined;
   reportProblem: (text: string) => void;
   toggleKeyboard: () => void;
-  pasteText: (text: string) => void;
+  pasteText: (text: string, targetSessionId?: string | null) => void;
   runTextAction: (action: TerminalTextAction) => void;
 }
 
@@ -89,7 +89,7 @@ export function createMobileKeyStrip({ send, getSessionId, reportProblem, toggle
 
   function pressKey(key: Readonly<MobileKey>) {
     if (isClipboardKey(key)) {
-      pasteFromClipboard(pasteText, reportProblem);
+      pasteFromClipboard(pasteText, reportProblem, getSessionId?.() ?? null);
       return;
     }
     const textAction = terminalTextActionOf(key);
@@ -133,7 +133,11 @@ export function createMobileKeyStrip({ send, getSessionId, reportProblem, toggle
 
 const PASTE_PERMISSION_TEXT = 'Paste needs clipboard permission.';
 
-function pasteFromClipboard(pasteText: (text: string) => void, reportProblem: (text: string) => void) {
+function pasteFromClipboard(
+  pasteText: (text: string, targetSessionId?: string | null) => void,
+  reportProblem: (text: string) => void,
+  targetSessionId: string | null,
+) {
   let read: Promise<string> | null | undefined = null;
   try {
     read = navigator.clipboard?.readText?.();
@@ -146,6 +150,6 @@ function pasteFromClipboard(pasteText: (text: string) => void, reportProblem: (t
     return;
   }
   read
-    .then((text) => { if (text) pasteText(text); })
+    .then((text) => { if (text) pasteText(text, targetSessionId); })
     .catch(() => reportProblem(PASTE_PERMISSION_TEXT));
 }

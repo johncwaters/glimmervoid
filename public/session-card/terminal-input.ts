@@ -12,17 +12,17 @@ import {
   MAX_TERMINAL_INPUT_CHUNK_CHARS,
   acknowledgeTerminalInput,
   createTerminalInputQueue,
-  dropUnsentSubmitOnlyEntries,
   enqueueTerminalInput,
   isOversizedPasteText,
   localEchoSequenceFor,
   prepareRestoredDraftInput,
   renderHeldInputPreview,
   resetInFlightEntries,
+  stripTrailingSubmitFromUnsentEntries,
   takeUnsentEntries,
   unwrapTerminalPaste,
 } from './terminal-input-core.ts';
-import { clearInFlightLargePastes, hasInFlightLargePaste, startLargePasteUpload } from './terminal-large-paste.ts';
+import { cancelInFlightLargePastes, clearInFlightLargePastes, hasInFlightLargePaste, startLargePasteUpload } from './terminal-large-paste.ts';
 import { clearTerminalNotice, showTerminalNotice } from './terminal-notices.ts';
 
 const INPUT_QUEUE_MAX = 1024;
@@ -126,7 +126,7 @@ function scheduleInputAckTimer(ui: SessionUi): void {
   ackTimerBySessionUi.set(ui, setTimeout(() => {
     ackTimerBySessionUi.delete(ui);
     const queue = ui._inputQueue;
-    if (!queue?.entries.length) return;
+    if (!queue?.entries.length || hasInFlightLargePaste(ui) || !queue.entries.some((entry) => entry.sentOnSocketId !== null)) return;
     if (ui.dataWs?.readyState !== WebSocket.OPEN) return;
     setHasHeldInput(ui, true);
     showTerminalNotice(ui, 'keys', 'busy', HELD_KEYS_TEXT);
@@ -222,58 +222,67 @@ function sendQueuedInput(ui: SessionUi) {
 
 function flushAfterLargePaste(ui: SessionUi, hasFailure: boolean): void {
   const queue = ui._inputQueue;
-  if (hasFailure && queue && dropUnsentSubmitOnlyEntries(queue)) {
-    if (queue.entries.length === 0) {
-      cancelInputAckTimer(ui);
-      setHasHeldInput(ui, false);
-    }
-    persistTerminalDraftNow(ui);
-    return;
-  }
-  sendQueuedInput(ui);
+  if (!queue) return;
+  if (hasFailure) stripTrailingSubmitFromUnsentEntries(queue);
+  if (queue.entries.length === 0) { cancelInputAckTimer(ui); setHasHeldInput(ui, false); persistTerminalDraftNow(ui); return; }
+  if (queue.entries.some((entry) => entry.sentOnSocketId === null)) { sendQueuedInput(ui); return; }
+  persistTerminalDraftNow(ui);
+  if (ui.dataWs?.readyState === WebSocket.OPEN && !isInputHeldForWakeCheck) scheduleInputAckTimer(ui);
+}
+
+function beginLargePasteUpload(ui: SessionUi | undefined, sessionId: string, text: string): void {
+  if (ui) cancelInputAckTimer(ui);
+  startLargePasteUpload({ ui, sessionId, text, onBatchFinished: flushAfterLargePaste });
 }
 
 function pasteTerminalText(ui: SessionUi, text: string): boolean {
   const sessionId = sessionIdBySessionUi.get(ui);
-  if (sessionId && isOversizedPasteText(text)) {
-    startLargePasteUpload({ ui, sessionId, text, onBatchFinished: flushAfterLargePaste });
-    return true;
-  }
+  if (sessionId && ui.agent !== SHELL_AGENT_ID && isOversizedPasteText(text)) { beginLargePasteUpload(ui, sessionId, text); return true; }
   if (!ui.term) return false;
   ui.term.paste(text);
   return true;
 }
 
-function sendTerminalInput(ui: SessionUi | null | undefined, inputBytes: string | null | undefined) {
-  if (!ui || inputBytes == null || inputBytes === '') return false;
-  if (inputBytes.length > MAX_TERMINAL_INPUT_CHUNK_CHARS) {
-    const sessionId = sessionIdBySessionUi.get(ui);
-    if (!sessionId) return false;
-    startLargePasteUpload({ ui, sessionId, text: unwrapTerminalPaste(inputBytes), onBatchFinished: flushAfterLargePaste });
-    return true;
-  }
+function enqueueTerminalChunk(ui: SessionUi, inputBytes: string): boolean {
   const queue = ui._inputQueue;
   if (!queue) return false;
   enqueueRecoveredDraftIfAny(ui);
-  const queued = enqueueTerminalInput(queue, inputBytes, INPUT_QUEUE_MAX);
-  if (!queued.accepted) {
-    showTerminalNotice(ui, 'keys', 'error', DROPPED_KEYS_TEXT);
-    return false;
-  }
+  if (!enqueueTerminalInput(queue, inputBytes, INPUT_QUEUE_MAX).accepted) { showTerminalNotice(ui, 'keys', 'error', DROPPED_KEYS_TEXT); return false; }
   if (shouldPanOnTerminalInput(inputBytes)) panTerminalToCursor(ui.termWrap, ui.term);
-  const isSocketLive = !isInputHeldForWakeCheck && !hasInFlightLargePaste(ui) && ui.dataWs?.readyState === WebSocket.OPEN;
-  if (isSocketLive) {
-    sendQueuedInput(ui);
-    scheduleTerminalDraftPersist(ui, false);
-    return true;
-  }
-  if (ui.dataWs?.readyState !== WebSocket.OPEN) {
-    setHasHeldInput(ui, true);
-    showTerminalNotice(ui, 'keys', 'busy', HELD_KEYS_TEXT);
-    echoLocallyIfOffline(ui, inputBytes);
-  }
+  if (!isInputHeldForWakeCheck && !hasInFlightLargePaste(ui) && ui.dataWs?.readyState === WebSocket.OPEN) { sendQueuedInput(ui); scheduleTerminalDraftPersist(ui, false); return true; }
+  if (ui.dataWs?.readyState !== WebSocket.OPEN) { setHasHeldInput(ui, true); showTerminalNotice(ui, 'keys', 'busy', HELD_KEYS_TEXT); echoLocallyIfOffline(ui, inputBytes); }
   scheduleTerminalDraftPersist(ui, true);
   return true;
+}
+
+function cancelLargePasteOnInterrupt(ui: SessionUi): boolean {
+  if (!hasInFlightLargePaste(ui)) return false;
+  const queue = ui._inputQueue;
+  if (queue) {
+    queue.entries = queue.entries.filter((entry) => entry.sentOnSocketId !== null);
+    if (queue.entries.length === 0) { setHasHeldInput(ui, false); clearTerminalNotice(ui, 'keys'); }
+    persistTerminalDraftNow(ui);
+  }
+  cancelInFlightLargePastes(ui);
+  if (queue?.entries.length && ui.dataWs?.readyState === WebSocket.OPEN && !isInputHeldForWakeCheck) scheduleInputAckTimer(ui);
+  return true;
+}
+
+function sendTerminalInput(ui: SessionUi | null | undefined, inputBytes: string | null | undefined) {
+  if (!ui || inputBytes == null || inputBytes === '') return false;
+  if (inputBytes === '\x03' && cancelLargePasteOnInterrupt(ui)) return true;
+  if (inputBytes.length > MAX_TERMINAL_INPUT_CHUNK_CHARS) {
+    ui._resetSoftKeyboardBuffer?.();
+    if (ui.agent !== SHELL_AGENT_ID) {
+      const sessionId = sessionIdBySessionUi.get(ui);
+      if (!sessionId) return false;
+      beginLargePasteUpload(ui, sessionId, unwrapTerminalPaste(inputBytes));
+      return true;
+    }
+    for (const chunk of splitTerminalInputChunks(inputBytes)) if (!enqueueTerminalChunk(ui, chunk)) return false;
+    return true;
+  }
+  return enqueueTerminalChunk(ui, inputBytes);
 }
 
 function scrollTerminalToBottom(termWrap: HTMLElement, term: Terminal) {
@@ -416,17 +425,20 @@ function wireFileTransfer(termWrap: HTMLElement, sessionId: string, signal: Abor
     const clipboard = event.clipboardData;
     if (!clipboard) return;
     const plainText = clipboard.getData('text/plain');
+    const ui = uiByTermWrap.get(termWrap);
     if (plainText === '') {
       if (clipboard.files.length === 0) return;
       event.preventDefault();
       event.stopPropagation();
+      ui?._resetSoftKeyboardBuffer?.();
       void uploadFilesToSession(sessionId, Array.from(clipboard.files));
       return;
     }
-    if (!isOversizedPasteText(plainText)) return;
+    if (ui?.agent === SHELL_AGENT_ID || !isOversizedPasteText(plainText)) return;
     event.preventDefault();
     event.stopPropagation();
-    startLargePasteUpload({ ui: uiByTermWrap.get(termWrap), sessionId, text: plainText, onBatchFinished: flushAfterLargePaste });
+    ui?._resetSoftKeyboardBuffer?.();
+    beginLargePasteUpload(ui, sessionId, plainText);
   }, { capture: true, signal });
 
   termWrap.addEventListener('dragover', (event) => {

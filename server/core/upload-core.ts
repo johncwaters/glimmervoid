@@ -121,4 +121,16 @@ function imageMimeForUploadFilename(name: string): string | null {
   return imageEntry ? imageEntry[0] : null;
 }
 
-export { MAX_UPLOAD_BYTES, buildUploadFilename, decideUploadType, exceedsUploadCap, imageMimeForUploadFilename, isSafePathSegment, planUploadRetention };
+const WIN32_PATH_NEEDS_QUOTES_RE = /[\s"^&|<>()%]/;
+const POSIX_PATH_NEEDS_QUOTES_RE = /[\s"'`$&|;<>()\\*?[\]#~=%]/;
+
+function formatDeliveredUploadPath(savedPath: string, platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') {
+    if (!WIN32_PATH_NEEDS_QUOTES_RE.test(savedPath)) return savedPath;
+    return `"${savedPath.replace(/"/g, '\\"')}"`;
+  }
+  if (!POSIX_PATH_NEEDS_QUOTES_RE.test(savedPath)) return savedPath;
+  return `'${savedPath.replace(/'/g, "'\\''")}'`;
+}
+
+export { MAX_UPLOAD_BYTES, buildUploadFilename, decideUploadType, exceedsUploadCap, formatDeliveredUploadPath, imageMimeForUploadFilename, isSafePathSegment, planUploadRetention };

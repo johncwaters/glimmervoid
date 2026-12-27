@@ -21,9 +21,11 @@ import {
   isOversizedPasteText,
   isSubmitOnlyQueuedInput,
   stripBracketedPaste,
+  stripTrailingSubmitFromUnsentEntries,
   takeUnsentEntries,
   unwrapTerminalPaste,
 } from '../public/session-card/terminal-input-core.ts';
+import { formatDeliveredUploadPath } from '../server/core/upload-core.ts';
 import { createBackend } from '../server/backend/backend.ts';
 import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
 import type { Session } from '../session/sessions.ts';
@@ -90,6 +92,40 @@ test('dropUnsentSubmitOnlyEntries drops held Enter while preserving already-sent
   enqueueTerminalInput(queue, '\r', 16);
   assert.equal(dropUnsentSubmitOnlyEntries(queue), false);
   assert.deepEqual(queue.entries.map((entry) => entry.bytes), ['review this: ', 'more context', '\r']);
+});
+
+test('stripTrailingSubmitFromUnsentEntries keeps follow-up text unsubmitted and drops net-empty backspace+Enter', () => {
+  const followUpQueue = createTerminalInputQueue('client-2');
+  enqueueTerminalInput(followUpQueue, 'explain this\r', 16);
+  assert.equal(stripTrailingSubmitFromUnsentEntries(followUpQueue), true);
+  assert.deepEqual(followUpQueue.entries.map((entry) => entry.bytes), ['explain this']);
+
+  const netEmptyQueue = createTerminalInputQueue('client-3');
+  enqueueTerminalInput(netEmptyQueue, 'x', 16);
+  enqueueTerminalInput(netEmptyQueue, '\x7f', 16);
+  enqueueTerminalInput(netEmptyQueue, '\r', 16);
+  assert.equal(stripTrailingSubmitFromUnsentEntries(netEmptyQueue), true);
+  assert.deepEqual(netEmptyQueue.entries, []);
+
+  const trailingSpaceQueue = createTerminalInputQueue('client-4');
+  enqueueTerminalInput(trailingSpaceQueue, 'review this', 16);
+  enqueueTerminalInput(trailingSpaceQueue, '\r', 16);
+  enqueueTerminalInput(trailingSpaceQueue, ' ', 16);
+  assert.equal(stripTrailingSubmitFromUnsentEntries(trailingSpaceQueue), true);
+  assert.deepEqual(trailingSpaceQueue.entries.map((entry) => entry.bytes), ['review this', ' ']);
+
+  const altEnterQueue = createTerminalInputQueue('client-5');
+  enqueueTerminalInput(altEnterQueue, 'line 1', 16);
+  enqueueTerminalInput(altEnterQueue, '\x1b\r', 16);
+  assert.equal(stripTrailingSubmitFromUnsentEntries(altEnterQueue), false);
+  assert.deepEqual(altEnterQueue.entries.map((entry) => entry.bytes), ['line 1', '\x1b\r']);
+});
+
+test('formatDeliveredUploadPath quotes paths containing spaces without altering normal paths', () => {
+  assert.equal(formatDeliveredUploadPath('/home/user/.glimmervoid/uploads/a/file.txt', 'linux'), '/home/user/.glimmervoid/uploads/a/file.txt');
+  assert.equal(formatDeliveredUploadPath('/Users/Jane Doe/.glimmervoid/uploads/a/file.txt', 'darwin'), "'/Users/Jane Doe/.glimmervoid/uploads/a/file.txt'");
+  assert.equal(formatDeliveredUploadPath('C:\\Users\\Jane\\.glimmervoid\\uploads\\a\\file.txt', 'win32'), 'C:\\Users\\Jane\\.glimmervoid\\uploads\\a\\file.txt');
+  assert.equal(formatDeliveredUploadPath('C:\\Users\\Jane Doe\\.glimmervoid\\uploads\\a\\file.txt', 'win32'), '"C:\\Users\\Jane Doe\\.glimmervoid\\uploads\\a\\file.txt"');
 });
 
 test('formatLargePasteNotice reports KB and MB sizes cleanly', () => {
