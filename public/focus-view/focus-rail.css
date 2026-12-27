@@ -6,7 +6,8 @@
 .focus-rail-host { display: flex; flex-direction: row; flex: none; min-height: 0; }
 
 .rail {
-  flex: 0 0 var(--rail-width, clamp(280px, 35vw, 320px));
+  flex: none;
+  width: var(--rail-width, clamp(280px, 35vw, 320px));
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -88,7 +89,7 @@
 .rail-brand .connection-label { overflow: hidden; text-overflow: ellipsis; }
 .rail-toggle { flex: none; }
 
-.app-body[data-rail-collapsed] .rail { flex-basis: 52px; }
+.app-body[data-rail-collapsed] .rail { width: 52px; }
 .app-body[data-rail-collapsed] .focus-rail { --rail-inset-block: 8px; --rail-inset-inline: 6px; gap: 4px; align-items: center; overflow-x: hidden; }
 .app-body[data-rail-collapsed] :is(.focus-rail-resizer, .rail-unsplit-slot) { display: none; }
 .app-body[data-rail-collapsed] .rail-header { flex-direction: column; justify-content: center; gap: 4px; height: auto; padding: 8px 0 6px; }

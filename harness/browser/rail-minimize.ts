@@ -66,7 +66,12 @@ async function isCollapsed(page: Page): Promise<boolean> {
 }
 
 async function railWidth(page: Page): Promise<number> {
-  return page.evaluate(() => document.querySelector('.rail')?.getBoundingClientRect().width ?? 0);
+  const { rail, host } = await page.evaluate(() => ({
+    rail: document.querySelector('.rail')?.getBoundingClientRect().width ?? 0,
+    host: document.getElementById('focus-rail-host')?.getBoundingClientRect().width ?? 0,
+  }));
+  assert.ok(Math.abs(host - rail) <= 1, `rail host width (${host}px) should match rail width (${rail}px)`);
+  return rail;
 }
 
 async function stripRects(page: Page): Promise<string> {
