@@ -106,7 +106,7 @@ export const MACHINE_ACCOUNTS: SettingsSection = {
   id: 'machine-accounts',
   level: 'machine',
   title: 'Accounts',
-  description: 'Each account is its own login. Settings, skills, plugins, MCP servers and conversations are shared between them.',
+  description: 'Each account is its own login. The default account is the one new sessions start under. Settings, skills, plugins, MCP servers and conversations are shared between them.',
   legacyIds: ['accounts', 'lanes-background-jobs'],
   settings: [
     {
@@ -221,20 +221,15 @@ export const MACHINE_DICTATION: SettingsSection = {
   settings: [
     {
       id: 'dictation-engine', path: 'dictationEngine', title: 'Dictation engine',
+      legacyIds: [{ sectionId: 'machine-dictation', settingId: 'whisper-engine' }],
       description: 'Browser uses the on-device recognition of Chrome, Edge or Firefox. Whisper runs on this machine, and your audio goes nowhere else.',
-      control: 'select', presentation: 'segmented', options: capitalizedOptions(DictationEngine.options), keywords: ['voice', 'speech', 'whisper', 'microphone', 'transcribe', 'stt'], defaultValue: 'browser', ...MACHINE_NOW,
+      control: 'select', presentation: 'segmented', options: capitalizedOptions(DictationEngine.options), keywords: ['voice', 'speech', 'whisper', 'microphone', 'transcribe', 'stt', 'install', 'download', 'test'], defaultValue: 'browser', ...MACHINE_NOW,
     },
     {
       id: 'dictation-whisper-model', path: 'dictationWhisperModel', title: 'Whisper model',
       description: 'Larger models hear more accurately and take longer. English models hear English only.',
       control: 'select', options: WhisperModel.options.map((model) => ({ value: model, label: WHISPER_MODEL_LABELS[model] })), keywords: ['voice', 'speech', 'whisper', 'language', 'accuracy'], defaultValue: DEFAULT_WHISPER_MODEL,
       visibleWhen: { path: 'dictationEngine', equals: 'whisper' }, ...MACHINE_NOW,
-    },
-    {
-      id: 'whisper-engine', path: 'status:speech-engine', title: 'Whisper',
-      description: 'Download the engine and the chosen model, then try them with your microphone.',
-      control: 'readonly', keywords: ['voice', 'speech', 'whisper', 'install', 'download', 'test', 'microphone'],
-      status: 'speech-engine', visibleWhen: { path: 'dictationEngine', equals: 'whisper' }, ...READOUT,
     },
   ],
 };

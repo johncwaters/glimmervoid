@@ -22,12 +22,12 @@ export const LANES_POSTHOG: SettingsSection = {
     },
     {
       id: 'posthog-api-key', path: 'posthog.apiKey', title: 'Personal API key',
-      description: 'Personal API key with read access to your projects.',
+      description: 'Used by investigations to read error details and projects.',
       control: 'password', keywords: ['credential', 'token'], defaultValue: '', visibleWhen: POSTHOG_ENABLED, ...MACHINE_NOW,
     },
     {
-      id: 'posthog-read-api-key', path: 'posthog.readApiKey', title: 'Read-only API key for the watcher',
-      description: 'Personal API key with read scopes only. The watcher uses it to notice new errors, so Radar stops polling on a timer.',
+      id: 'posthog-read-api-key', path: 'posthog.readApiKey', title: 'Watcher read-only API key',
+      description: 'Optional read-only key so the watcher pushes new errors instead of polling.',
       control: 'password', keywords: ['credential', 'token', 'watcher', 'read access'], defaultValue: '', visibleWhen: POSTHOG_ENABLED, ...MACHINE_NOW,
     },
     {

@@ -10,6 +10,7 @@ import { SettingsRowHeading } from './SettingsRowHeading.tsx';
 import { buildStatusSlot } from './SettingsStatusSlot.tsx';
 import { fieldErrorById, onSettingsStateChanged, saveStatusById, sectionOfSetting, settingsPayload, storedValue } from './settings-panel-state.ts';
 import { rowDisplayOf, rowRefreshOf } from './settings-view-core.ts';
+import { isLeadReadoutSetting } from './settings-status-core.ts';
 import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { Message } from '../ui/Message.tsx';
 
@@ -45,31 +46,25 @@ function SettingsRow(props: SettingsRowProps): JSX.Element {
   });
   return (
     <>
-      <div class="settings-view-setting-text">
-        <SettingsRowHeading setting={props.setting} section={section} showExperimentalTag={display().showExperimentalTag} />
-        <p class="settings-view-setting-description">{props.setting.description}</p>
-        <Show when={display().chips.length > 0}>
-          <div class="settings-view-chips">
-            <For each={display().chips}>{(chip) => <Tag text={chip.text} tone={chip.kind === 'scope' ? 'neutral' : 'muted'} />}</For>
-          </div>
-        </Show>
-      </div>
+      <Show when={!isLeadReadoutSetting(props.setting.id)}>
+        <div class="settings-view-setting-text">
+          <SettingsRowHeading setting={props.setting} section={section} showExperimentalTag={display().showExperimentalTag} />
+          <p class="settings-view-setting-description">{props.setting.description}</p>
+          <Show when={display().chips.length > 0}>
+            <div class="settings-view-chips">
+              <For each={display().chips}>{(chip) => <Tag text={chip.text} tone={chip.kind === 'scope' ? 'neutral' : 'muted'} />}</For>
+            </div>
+          </Show>
+        </div>
+      </Show>
       <div class="settings-view-setting-control">
         <SettingsControl setting={props.setting} version={version.read} rebuild={rebuild.read} resetGeneration={resetGeneration.read} />
         <Show when={!display().isReadout}>
-          <SettingsControlFoot
-            setting={props.setting}
-            isIdle={display().isFootIdle}
-            canReset={display().canReset}
-            saveStatusText={display().saveStatusText}
-            saveStatusTone={display().saveStatusTone}
-          />
+          <SettingsControlFoot setting={props.setting} isIdle={display().isFootIdle} canReset={display().canReset} saveStatusText={display().saveStatusText} saveStatusTone={display().saveStatusTone} />
         </Show>
         <Show when={display().fieldError}>{(fieldError) => <ErrorLine text={fieldError()} />}</Show>
       </div>
-      <Show when={display().showDangerWarning}>
-        <Message tone="warning" text={props.setting.warning} />
-      </Show>
+      <Show when={display().showDangerWarning}><Message tone="warning" text={props.setting.warning} /></Show>
       {statusSlot()}
     </>
   );
@@ -77,7 +72,12 @@ function SettingsRow(props: SettingsRowProps): JSX.Element {
 
 export function SettingsRowArticle(props: SettingsRowProps): JSX.Element {
   return (
-    <article class="settings-view-setting" data-setting-id={props.setting.id} data-readout={props.setting.control === 'readonly' ? 'true' : undefined}>
+    <article
+      class="settings-view-setting"
+      id={isLeadReadoutSetting(props.setting.id) ? props.setting.id : undefined}
+      data-setting-id={props.setting.id}
+      data-readout={props.setting.control === 'readonly' ? 'true' : undefined}
+    >
       <SettingsRow setting={props.setting} />
     </article>
   );

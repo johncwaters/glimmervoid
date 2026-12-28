@@ -273,6 +273,7 @@ test('the alias and moved-setting tables come from the legacy ids and resolve to
   assert.deepEqual(SETTINGS_MOVED_SETTINGS, {
     'browser-appearance': { 'alert-sounds-enabled': 'browser-notifications', 'alert-sound': 'browser-notifications', 'desktop-notifications': 'browser-notifications' },
     'browser-shortcuts': { 'next-attention-key': 'browser-notifications' },
+    'machine-dictation': { 'whisper-engine': 'machine-dictation' },
     'machine-privacy': { 'lanes-fetch-domains': 'machine-safety' },
     'machine-safety': { 'branch-gc-delete-unmerged': 'machine-sessions' },
     'machine-sessions': { 'remote-setup': 'machine-server' },

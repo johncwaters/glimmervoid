@@ -7,14 +7,17 @@ import { VaultConnection } from '../secrets/VaultConnection.tsx';
 import { Button } from '../ui/Button.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { Message } from '../ui/Message.tsx';
+import { Tag } from '../ui/Tag.tsx';
 import { SettingsPushDelivery } from './SettingsPushDelivery.tsx';
 import { SettingsReadoutLines } from './SettingsReadoutLines.tsx';
+import { SettingsSpeechEngine } from './SettingsSpeechEngine.tsx';
 import { SettingsTelegramDelivery } from './SettingsTelegramDelivery.tsx';
 import { SettingsTelemetryData } from './SettingsTelemetryData.tsx';
 import { readUsageStatusLines } from './settings-panel-bridge.ts';
 import { refreshRowOrPage } from './settings-panel-navigation.ts';
 import { settingsPayload } from './settings-panel-state.ts';
 import { statusSlotKindOf } from './settings-view-core.ts';
+import { isSlackConfigured, posthogStatusTagsOf } from './settings-status-core.ts';
 
 function mountedSlot(className: string, render: () => JSX.Element): HTMLElement {
   const host = el('div', className);
@@ -83,6 +86,32 @@ export function buildStatusSlot(setting: SettingsSetting): HTMLElement | null {
       return mountedSlot('settings-view-status-slot settings-telemetry-data', () => SettingsTelemetryData());
     case 'telegram-delivery':
       return mountedSlot('settings-view-status-slot settings-telegram-delivery', () => SettingsTelegramDelivery());
+    case 'slack-delivery':
+      return mountedSlot('settings-view-status-slot settings-telegram-delivery', () => {
+        const isConfigured = isSlackConfigured(settingsPayload);
+        return (
+          <>
+            <div class="settings-telegram-test">
+              <Tag text={isConfigured ? 'Configured' : 'Not configured'} tone={isConfigured ? 'accent' : 'muted'} />
+            </div>
+            <Show when={slot.envWarningText !== ''}>
+              <Message tone="warning" text={slot.envWarningText} />
+            </Show>
+          </>
+        );
+      });
+    case 'speech-engine':
+      return mountedSlot('settings-view-status-slot', () => SettingsSpeechEngine());
+    case 'posthog-status':
+      return mountedSlot('settings-view-status-slot', () => {
+        const tags = posthogStatusTagsOf(settingsPayload);
+        return (
+          <div class="settings-telegram-test">
+            <Tag text={tags.monitoring.text} tone={tags.monitoring.tone} />
+            <Tag text={tags.watcher.text} tone={tags.watcher.tone} />
+          </div>
+        );
+      });
     case 'vault-connection':
       return mountedSlot('settings-view-status-slot settings-vault-connection', () => VaultConnection());
     case 'secret-env':

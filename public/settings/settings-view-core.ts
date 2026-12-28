@@ -1,6 +1,7 @@
 import type { SpeechEngineStatus, SpeechInstallTrouble } from '#shared/contracts/speech.ts';
 import { DeliveryFailure, TelegramDeliveryStatus } from '#shared/contracts/control-messages.ts';
 import type { UpdateJournal } from '#shared/contracts/update-journal.ts';
+import { isPosthogEnabled } from './settings-status-core.ts';
 import { WorkflowsSettings } from '#shared/contracts/workflows.ts';
 import type { WorkflowRule } from '#shared/contracts/workflows.ts';
 import type { SettingsRange } from '#shared/settings-ranges.ts';
@@ -857,7 +858,6 @@ type ReadoutKind =
   | 'remote-setup'
   | 'update-actions'
   | 'workflows'
-  | 'speech-engine'
   | 'unavailable';
 
 export const READOUT_HOST_CLASS_BY_KIND: Readonly<Record<ReadoutKind, string>> = Object.freeze({
@@ -868,7 +868,6 @@ export const READOUT_HOST_CLASS_BY_KIND: Readonly<Record<ReadoutKind, string>> =
   'remote-setup': 'settings-view-status-block',
   'update-actions': 'settings-view-status-block settings-update-status',
   workflows: 'settings-view-status-block',
-  'speech-engine': 'settings-view-status-block',
   unavailable: 'settings-readonly',
 });
 
@@ -880,7 +879,7 @@ const READOUT_KIND_BY_STATUS: Readonly<Record<SettingsStatusTag, ReadoutKind>> =
   'remote-setup': 'remote-setup',
   'update-actions': 'update-actions',
   workflows: 'workflows',
-  'speech-engine': 'speech-engine',
+  'speech-engine': 'unavailable',
   'telegram-delivery': 'unavailable',
   'usage-last-report': 'unavailable',
   'vault-connection': 'unavailable',
@@ -897,26 +896,24 @@ type StatusSlotKind =
   | 'push-delivery'
   | 'telemetry-enabled'
   | 'telegram-delivery'
+  | 'slack-delivery'
+  | 'speech-engine'
+  | 'posthog-status'
   | 'vault-connection'
   | 'secret-env';
 
-export function statusSlotKindOf(
-  setting: SettingsSetting,
-  payload: SettingsPayload,
-): { kind: StatusSlotKind; envWarningText: string } {
+const STATUS_SLOT_BY_ID: Readonly<Record<string, StatusSlotKind>> = { 'desktop-notifications': 'desktop-notifications', 'push-notifications': 'push-delivery', 'telemetry-enabled': 'telemetry-enabled' };
+const STATUS_SLOT_BY_STATUS: Readonly<Partial<Record<SettingsStatusTag, StatusSlotKind>>> = { 'usage-last-report': 'usage-last-report', 'telegram-delivery': 'telegram-delivery', 'vault-connection': 'vault-connection' };
+export function statusSlotKindOf(setting: SettingsSetting, payload: SettingsPayload): { kind: StatusSlotKind; envWarningText: string } {
   if (setting.control === 'readonly') return { kind: 'none', envWarningText: '' };
-  if (setting.status === 'usage-last-report') return { kind: 'usage-last-report', envWarningText: '' };
-  if (setting.id === 'desktop-notifications') return { kind: 'desktop-notifications', envWarningText: '' };
-  if (setting.id === 'push-notifications') return { kind: 'push-delivery', envWarningText: '' };
-  if (setting.id === 'telemetry-enabled') return { kind: 'telemetry-enabled', envWarningText: '' };
-  if (setting.status === 'telegram-delivery') return { kind: 'telegram-delivery', envWarningText: '' };
-  if (setting.status === 'vault-connection') return { kind: 'vault-connection', envWarningText: '' };
+  const directKind = (setting.status ? STATUS_SLOT_BY_STATUS[setting.status] : undefined) ?? STATUS_SLOT_BY_ID[setting.id];
+  if (directKind) return { kind: directKind, envWarningText: '' };
+  if (setting.id === 'dictation-engine' && payload.dictationEngine === 'whisper') return { kind: 'speech-engine', envWarningText: '' };
+  if (setting.id === 'posthog-enabled' && isPosthogEnabled(payload)) return { kind: 'posthog-status', envWarningText: '' };
   const environmentSource = secretEnvironmentSource(setting, payload);
-  if (!environmentSource) return { kind: 'none', envWarningText: '' };
-  return {
-    kind: 'secret-env',
-    envWarningText: `Supplied by ${environmentSource}. Change the server environment and restart to replace this credential.`,
-  };
+  const envWarningText = environmentSource ? `Supplied by ${environmentSource}. Change the server environment and restart to replace this credential.` : '';
+  if (setting.id === 'slack-webhook-url') return { kind: 'slack-delivery', envWarningText };
+  return envWarningText ? { kind: 'secret-env', envWarningText } : { kind: 'none', envWarningText: '' };
 }
 
 interface WorkflowRuleFeedback {

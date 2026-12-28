@@ -7,7 +7,6 @@ import { mountIsland } from '../ui/island.ts';
 import { SettingsAccounts } from './SettingsAccounts.tsx';
 import { SettingsLaneAccounts } from './SettingsLaneAccounts.tsx';
 import { SettingsPairPhone } from './SettingsPairPhone.tsx';
-import { SettingsSpeechEngine } from './SettingsSpeechEngine.tsx';
 import { SettingsServerPower } from './SettingsServerPower.tsx';
 import { SettingsUpdateStatus } from './SettingsUpdateStatus.tsx';
 import { SettingsWorkflowRules } from './SettingsWorkflowRules.tsx';
@@ -29,8 +28,6 @@ function readoutContentOf(kind: ReturnType<typeof readoutKindOf>): JSX.Element {
       return <SettingsUpdateStatus />;
     case 'workflows':
       return <SettingsWorkflowRules />;
-    case 'speech-engine':
-      return <SettingsSpeechEngine />;
     case 'unavailable':
       return 'Not available';
   }
