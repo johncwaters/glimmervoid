@@ -409,7 +409,7 @@ function createConfigStore({
       loopGuard: pickBlock('loopGuard', config.loopGuard),
       slack: pickBlock('slack', config.slack),
       sessionReview: pickBlock('sessionReview', config.sessionReview),
-      planGate: pickBlock('planGate', config.planGate),
+      planGate: pickBlock('planGate', config.planGate), director: pickBlock('director', config.director),
       agentRules: pickBlock('agentRules', config.agentRules),
       reactions: pickBlock('reactions', config.reactions),
     };
@@ -456,17 +456,11 @@ function createConfigStore({
     if (newConfig.telegram != null) config.telegram = newConfig.telegram;
     if (newConfig.telemetry != null) config.telemetry = newConfig.telemetry;
     if (newConfig.vault != null) config.vault = { ...config.vault, ...newConfig.vault };
-    if (newConfig.slack == null) delete config.slack;
-    if (newConfig.slack != null) config.slack = newConfig.slack;
-    if (newConfig.sessionReview == null) delete config.sessionReview;
-    if (newConfig.sessionReview != null) config.sessionReview = newConfig.sessionReview;
-    if (newConfig.planGate == null) delete config.planGate;
-    if (newConfig.planGate != null) config.planGate = newConfig.planGate;
-    if (newConfig.agentRules == null) delete config.agentRules;
-    if (newConfig.agentRules != null) config.agentRules = newConfig.agentRules;
+    for (const blockKey of ['slack', 'sessionReview', 'planGate', 'director', 'agentRules', 'loopGuard'] as const) {
+      if (newConfig[blockKey] == null) delete config[blockKey];
+      if (newConfig[blockKey] != null) config[blockKey] = newConfig[blockKey];
+    }
     applyHandEditedBlocks(newConfig);
-    if (newConfig.loopGuard == null) delete config.loopGuard;
-    if (newConfig.loopGuard != null) config.loopGuard = newConfig.loopGuard;
     if (newConfig.workflows == null) delete config.workflows;
     if (newConfig.workflows != null) config.workflows = newConfig.workflows;
     if (newConfig.coder == null) delete config.coder;

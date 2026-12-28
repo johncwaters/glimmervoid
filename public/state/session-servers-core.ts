@@ -18,6 +18,8 @@ const RECEIVER_BY_MESSAGE_TYPE = {
   'cancel-wake': 'session-server',
   'debug-state': 'session-server',
   'delete-hook': 'home',
+  'director-lesson': 'home',
+  'director-reset-session': 'home',
   'dismiss': 'session-server',
   'force-restart': 'session-server',
   'get-workspace-repos': 'session-server',

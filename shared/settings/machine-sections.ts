@@ -1,5 +1,17 @@
 import { DEFAULT_WHISPER_MODEL, DictationEngine, WHISPER_MODEL_LABELS, WhisperModel } from '../contracts/speech.ts';
-import { LOOP_GUARD_ON_STUCK, LOOP_GUARD_TURNS_RANGE, SKIP_PERMISSIONS_BY_DEFAULT, USAGE_BUDGET_RANGE } from '../settings-ranges.ts';
+import {
+  DIRECTOR_COOLDOWN_SECONDS_RANGE,
+  DIRECTOR_LEARNING_GOAL_RANGE,
+  DIRECTOR_MAX_NUDGES_RANGE,
+  DIRECTOR_MODES,
+  DIRECTOR_SCOPES,
+  DIRECTOR_USAGE_THRESHOLD_RANGE,
+  LOOP_GUARD_ON_STUCK,
+  LOOP_GUARD_TURNS_RANGE,
+  SKIP_PERMISSIONS_BY_DEFAULT,
+  USAGE_BUDGET_RANGE,
+} from '../settings-ranges.ts';
+import { DIRECTOR_DEFAULTS } from '../contracts/director.ts';
 import { MACHINE_NOW, MACHINE_NEW_SESSIONS, READOUT, TURNS, USD, capitalizedOptions } from './registry-fields.ts';
 import type { SettingsSection } from './registry-fields.ts';
 
@@ -98,6 +110,61 @@ export const MACHINE_SESSIONS: SettingsSection = {
       id: 'hidden-agents', path: 'hiddenAgents', title: 'Agents in Add Session',
       description: 'Agents the Add Session picker offers. The default agent always stays.',
       control: 'agent-visibility', keywords: ['agents', 'picker', 'hide', 'show', 'add session', 'antigravity', 'codex', 'claude'], defaultValue: [], ...MACHINE_NOW,
+    },
+    {
+      id: 'director-enabled', path: 'director.enabled', title: 'Director mode supervisor',
+      description: 'Opt-in supervisor that watches stopped sessions, learns working rules, and proposes or sends obvious next steps.',
+      control: 'toggle', keywords: ['director', 'supervisor', 'autonomous', 'learning', 'nudge', 'lessons'], defaultValue: DIRECTOR_DEFAULTS.enabled, ...MACHINE_NOW,
+    },
+    {
+      id: 'director-mode', path: 'director.mode', title: 'Director mode',
+      description: 'Learning asks before sending until calibrated; Autonomous sends unmistakable next steps directly.',
+      control: 'select', options: capitalizedOptions(DIRECTOR_MODES), keywords: ['director', 'learning', 'autonomous'], defaultValue: DIRECTOR_DEFAULTS.mode,
+      visibleWhen: { path: 'director.enabled', isSet: true }, ...MACHINE_NOW,
+    },
+    {
+      id: 'director-scope', path: 'director.scope', title: 'Director session scope',
+      description: 'Which interactive sessions Director watches when they stop. Ephemeral lanes and shell sessions are always excluded.',
+      control: 'select', options: capitalizedOptions(DIRECTOR_SCOPES), keywords: ['director', 'scope', 'pinned', 'selected'], defaultValue: DIRECTOR_DEFAULTS.scope,
+      visibleWhen: { path: 'director.enabled', isSet: true }, ...MACHINE_NOW,
+    },
+    {
+      id: 'director-pinned-sessions', path: 'director.pinnedSessionIds', title: 'Director pinned sessions',
+      description: 'Session ids Director watches when scope is Pinned.',
+      control: 'list', keywords: ['director', 'pinned', 'sessions', 'filter'], defaultValue: [...DIRECTOR_DEFAULTS.pinnedSessionIds],
+      listPlaceholder: 'Session id', listEmptyText: 'No pinned sessions configured.',
+      visibleWhen: [{ path: 'director.enabled', isSet: true }, { path: 'director.scope', equals: 'pinned' }], ...MACHINE_NOW,
+    },
+    {
+      id: 'director-selected-projects', path: 'director.selectedProjects', title: 'Director selected projects',
+      description: 'Project paths or session ids Director watches when scope is Selected.',
+      control: 'list', keywords: ['director', 'projects', 'filter'], defaultValue: [...DIRECTOR_DEFAULTS.selectedProjects],
+      listPlaceholder: 'Project path or session id', listEmptyText: 'No projects selected.',
+      visibleWhen: [{ path: 'director.enabled', isSet: true }, { path: 'director.scope', equals: 'selected' }], ...MACHINE_NOW,
+    },
+    {
+      id: 'director-learning-goal', path: 'director.learningGoal', title: 'Director learning goal',
+      description: 'Approved proposals required before Learning mode graduates to Autonomous mode.',
+      control: 'number', range: DIRECTOR_LEARNING_GOAL_RANGE, unit: { label: 'approvals', storedPerDisplay: 1 }, keywords: ['director', 'learning', 'goal', 'ramp'], defaultValue: DIRECTOR_DEFAULTS.learningGoal,
+      visibleWhen: { path: 'director.enabled', isSet: true }, ...MACHINE_NOW,
+    },
+    {
+      id: 'director-usage-threshold', path: 'director.usageThresholdPercent', title: 'Director usage guard threshold',
+      description: 'Pause Director supervision when active account usage reaches this percentage.',
+      control: 'number', range: DIRECTOR_USAGE_THRESHOLD_RANGE, unit: { label: '%', storedPerDisplay: 1 }, keywords: ['director', 'usage', 'guard', 'limit', 'quota'], defaultValue: DIRECTOR_DEFAULTS.usageThresholdPercent,
+      visibleWhen: { path: 'director.enabled', isSet: true }, ...MACHINE_NOW,
+    },
+    {
+      id: 'director-max-nudges', path: 'director.maxNudgesPerSession', title: 'Director max nudges per session',
+      description: 'Maximum automatic follow-ups Director may send to one session before waiting for operator input.',
+      control: 'number', range: DIRECTOR_MAX_NUDGES_RANGE, unit: { label: 'nudges', storedPerDisplay: 1 }, keywords: ['director', 'loop', 'cap', 'retry'], defaultValue: DIRECTOR_DEFAULTS.maxNudgesPerSession,
+      visibleWhen: { path: 'director.enabled', isSet: true }, ...MACHINE_NOW,
+    },
+    {
+      id: 'director-cooldown', path: 'director.cooldownSeconds', title: 'Director cooldown',
+      description: 'Minimum wait between Director actions on the same session.',
+      control: 'number', range: DIRECTOR_COOLDOWN_SECONDS_RANGE, unit: { label: 'seconds', storedPerDisplay: 1 }, keywords: ['director', 'cooldown', 'throttle'], defaultValue: DIRECTOR_DEFAULTS.cooldownSeconds,
+      visibleWhen: { path: 'director.enabled', isSet: true }, ...MACHINE_NOW,
     },
   ],
 };

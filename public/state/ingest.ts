@@ -15,6 +15,7 @@ const COLLECTION_SOURCE = {
   'agent-accounts': 'home-only',
   'board-tiles': 'home-only',
   'client-trust': 'home-only',
+  director: 'home-only',
   'github-prs': 'home-only',
   hooks: 'home-only',
   machines: 'home-only',

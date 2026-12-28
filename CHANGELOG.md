@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Lite performance mode** in Settings > Appearance pauses Nox and flying animals and reduces animations in Usage and Focus. Turn it off to restore your previous choices.
+- **Opt-in Director mode supervisor.** Enable Director in Settings > Sessions to supervise stopped sessions (all, pinned, or selected projects), scan recent session traces into checkable general or per-project working rules with cache-friendly delta hashing, start in Learning mode with inline Focus and Settings approval controls until calibrated, and graduate to Autonomous follow-up nudging guarded by account usage thresholds, `WAITING` and pending-paste refusals, recursion exclusion, and per-session nudge/cooldown caps.
 
 ### Changed
 

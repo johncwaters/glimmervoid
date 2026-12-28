@@ -61,6 +61,7 @@ interface SessionEventDependencies {
   traceWiring?: { attachSession: (session: Session) => void; drainSession: (sessionId: string) => Promise<void> } | null;
   verification?: { attachSession: (session: Session) => void } | null;
   loopGuard?: { attachSession: (session: Session) => void } | null;
+  director?: { attachSession: (session: Session) => void } | null;
   reactions?: { attachSession: (session: Session) => void } | null;
   starHint?: { attachSession: (session: Session) => void } | null;
   commitSessions?: Pick<CommitSessions, 'noteHeadChange'> | null;
@@ -111,7 +112,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       session.settleUnrecordedChatPrompts(endedTurnEntryIds);
     };
     dependencies.verification?.attachSession(session);
-    dependencies.loopGuard?.attachSession(session);
+    dependencies.loopGuard?.attachSession(session); dependencies.director?.attachSession(session);
     dependencies.reactions?.attachSession(session);
     dependencies.taskTitleRefiner?.attachSession(session);
     dependencies.starHint?.attachSession(session);

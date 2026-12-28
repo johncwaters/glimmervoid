@@ -52,6 +52,8 @@ import type { CommitSigning } from './commit-signing.ts';
 import type { HostReadyReader } from './ready-host.ts';
 import { createGithubHandlers } from './control/handlers/github-handlers.ts';
 import { createInspectHandlers } from './control/handlers/inspect-handlers.ts';
+import { createDirectorHandlers } from './control/handlers/director-handlers.ts';
+import type { DirectorWiring } from './director/director-wiring.ts';
 import { createLaneHandlers } from './control/handlers/lane-handlers.ts';
 import { createPushHandlers } from './control/handlers/push-handlers.ts';
 import { createRadarHandlers } from './control/handlers/radar-handlers.ts';
@@ -167,6 +169,7 @@ interface ControlHandlerDeps {
   mintPhonePairingLink?: (() => PhonePairingOutcome) | null;
   starHint?: Pick<StarHintWiring, 'settleStar' | 'pendingHintMessages'> | null;
   machines?: Pick<MachineWiring, 'snapshotMessage' | 'framePathFor' | 'wakeMachine'> | null;
+  director?: Pick<DirectorWiring, 'getSnapshot' | 'decideProposal' | 'scanLessons' | 'mutateLesson' | 'resetSession'> | null;
 }
 
 function describeDroppedClientMessage(msg: Record<string, unknown> | null, error: z.ZodError): string {
@@ -215,7 +218,7 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
     createPushHandlers(context, deps),
     createWhiteboardHandlers(context, deps),
     createReviewHandlers(context, deps),
-    createInspectHandlers(context, deps),
+    createInspectHandlers(context, deps), createDirectorHandlers(context, deps),
   ]);
 
   function buildSnapshot() {

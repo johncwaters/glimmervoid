@@ -72,7 +72,7 @@ import type { AgentIngressDependencies } from './backend-http.ts';
 import { decideWasActiveFlip, machineSkipsPermissionsByDefault, shouldStartAfterModify } from '../session/core/session-registry-core.ts';
 import { createBackendHealth, resolveHeadroomReader } from './backend-health.ts';
 import { createBackendNotifications } from './backend-notifications.ts';
-import { createBackendControl } from './backend-control.ts';
+import { createBackendControl } from './backend-control.ts'; import { createBackendDirector } from '../director/director-backend.ts';
 import { createBackendUpdateCheck } from './backend-update.ts';
 import { normalizeUpdateChannel } from '../core/update-core.ts';
 import { sendInstallReport } from '../install-report.ts';
@@ -586,19 +586,9 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   });
 
   let flushPendingSessionStatus: () => void = () => {};
+  const director = createBackendDirector({ config, configStore, sessions, agentSessions, directorSessions: laneAssembly.taskTitleSessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane, readPlanLimits: () => usage.getAccountPlanLimitsMessages(), traceWiring, broadcastControl, logger: console });
   const wireSessionStatusEvents = createSessionEventWiring({
-    configStore, spawnedChildren: agentApi.spawnedChildren,
-    config,
-    recordLane,
-    usage,
-    broadcastControl,
-    phoneAlerts,
-    notificationManager,
-    attachSessionPrLink,
-    traceWiring,
-    verification,
-    loopGuard,
-    reactions,
+    configStore, spawnedChildren: agentApi.spawnedChildren, config, recordLane, usage, broadcastControl, phoneAlerts, notificationManager, attachSessionPrLink, traceWiring, verification, loopGuard, director, reactions,
     commitSessions: createCommitSessions({
       storeRoot: glimmervoidStatePath(COMMIT_SESSIONS_FOLDER_NAME),
       logger: console,
@@ -698,12 +688,8 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   }
 
   function applySettingsReload(newConfig: GlimmervoidConfig): void {
-    configStore.applySettings(newConfig);
-    telemetry.applyConfig();
-    updateCheck.applySettings();
-    notifications.applySettings();
-    laneAssembly.restartServiceLanes();
-    watcherLink.credentialsMayHaveChanged();
+    configStore.applySettings(newConfig); telemetry.applyConfig(); updateCheck.applySettings();
+    notifications.applySettings(); laneAssembly.restartServiceLanes(); director.notifyConfigChanged(); watcherLink.credentialsMayHaveChanged();
   }
 
   function downloadUpdateOnceListening() {
@@ -859,7 +845,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     starHint: laneAssembly.starHint,
     speechEngine,
     usage,
-    verification: { stop: () => Promise.all([verification.stop(), heavyCommandGate.stop()]) },
+    verification: { stop: () => Promise.all([verification.stop(), heavyCommandGate.stop(), director.stop()]) },
     traceWiring,
     uploadsWiring,
     sessionDisplays,
@@ -984,7 +970,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     whiteboards,
     reviews,
     verification,
-    sessionReview: laneAssembly.sessionReview,
+    sessionReview: laneAssembly.sessionReview, director,
     serverBuild: () => serverBuild,
     telemetry,
     logger: console,

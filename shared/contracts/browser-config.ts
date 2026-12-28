@@ -9,6 +9,7 @@ import type { SettingsRange } from '../settings-ranges.ts';
 import { USAGE_BUDGET_KEYS } from '../usage-config.ts';
 import { WorkflowsSettings } from './workflows.ts';
 import { PrFlowsSettings } from './pr-flows.ts';
+import { DirectorSettings } from './director.ts';
 
 export const SplitBoardPair = z.object({ sessionId: z.string(), boardId: z.string() });
 export type SplitBoardPair = z.infer<typeof SplitBoardPair>;
@@ -252,6 +253,7 @@ const createBrowserConfigShape = (isAbsolutePath: (directory: string) => boolean
   slack: SlackSettings,
   sessionReview: SessionReviewSettings,
   planGate: PlanGateSettings,
+  director: DirectorSettings,
   agentRules: AgentRulesSettings,
   reactions: ReactionsSettings,
   telemetry: TelemetrySettings,

@@ -12,6 +12,7 @@ import { systemClientVariants, systemServerVariants } from './control/system-mes
 import { packClientVariants, packServerVariants } from './control/pack-messages.ts';
 import { pushClientVariants, pushServerVariants } from './control/push-messages.ts';
 import { reviewClientVariants, reviewServerVariants } from './control/review-messages.ts';
+import { directorClientVariants, directorServerVariants } from './control/director-messages.ts';
 
 export {
   CHANGES_POLL_INTERVAL_MS,
@@ -76,6 +77,7 @@ const clientVariants = [
   ...packClientVariants,
   ...pushClientVariants,
   ...reviewClientVariants,
+  ...directorClientVariants,
   ...idOnlyClientVariants,
 ] as const;
 
@@ -94,6 +96,7 @@ const serverVariants = [
   ...packServerVariants,
   ...pushServerVariants,
   ...reviewServerVariants,
+  ...directorServerVariants,
 ] as const;
 
 export const ServerMessage = z.discriminatedUnion('type', serverVariants);

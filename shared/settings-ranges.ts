@@ -38,6 +38,13 @@ export const USAGE_BUDGET_RANGE = POSITIVE_NUMBER_RANGE;
 
 export const WORKFLOWS_MAX_CONCURRENT_SESSIONS_RANGE = Object.freeze({ min: 1, max: 5 });
 
+export const DIRECTOR_MODES = Object.freeze(['learning', 'autonomous'] as const);
+export const DIRECTOR_SCOPES = Object.freeze(['all', 'pinned', 'selected'] as const);
+export const DIRECTOR_LEARNING_GOAL_RANGE = Object.freeze({ min: 1, max: 50 });
+export const DIRECTOR_USAGE_THRESHOLD_RANGE = Object.freeze({ min: 10, max: 100 });
+export const DIRECTOR_MAX_NUDGES_RANGE = Object.freeze({ min: 1, max: 20 });
+export const DIRECTOR_COOLDOWN_SECONDS_RANGE = Object.freeze({ min: 10, max: 3600 });
+
 export const VIEW_KEYS_MAX = 2;
 export const PHONE_VIEW_KEYS_MAX = 1;
 export const VIEW_KEYS_DEFAULT: readonly string[] = Object.freeze(['usage']);
@@ -55,4 +62,8 @@ export const SETTINGS_RANGES = Object.freeze({
   USAGE_BUDGET_RANGE,
   USAGE_RETAIN_DAYS_RANGE,
   WORKFLOWS_MAX_CONCURRENT_SESSIONS_RANGE,
+  DIRECTOR_LEARNING_GOAL_RANGE,
+  DIRECTOR_USAGE_THRESHOLD_RANGE,
+  DIRECTOR_MAX_NUDGES_RANGE,
+  DIRECTOR_COOLDOWN_SECONDS_RANGE,
 });

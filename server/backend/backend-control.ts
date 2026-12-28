@@ -117,6 +117,7 @@ interface BackendControlDependencies {
   reviews: ReviewPort;
   verification: Pick<VerificationWiring, 'shownRun'>;
   sessionReview: Pick<SessionReviewWiring, 'latest' | 'conflictError' | 'run'>;
+  director?: ControlHandlerDeps['director'];
   serverBuild: () => string;
   telemetry: Pick<Telemetry, 'capture' | 'captureException' | 'captureClientError' | 'requestDataDeletion'>;
   logger: Pick<Console, 'warn'>;
@@ -223,7 +224,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     whiteboards: dependencies.whiteboards,
     reviews: dependencies.reviews,
     verification: dependencies.verification,
-    sessionReview: dependencies.sessionReview,
+    sessionReview: dependencies.sessionReview, director: dependencies.director ?? null,
     agentAccounts: dependencies.agentAccounts,
     remoteSetup: dependencies.remoteSetup,
     mintPhonePairingLink: dependencies.mintPhonePairingLink,

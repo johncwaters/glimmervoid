@@ -23,6 +23,7 @@ import { SectionHeading } from '../ui/SectionHeading.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { Tag } from '../ui/Tag.tsx';
 import { HooksPage } from './HooksPage.tsx';
+import { DirectorPanel } from './DirectorPanel.tsx';
 import { SettingsFileOnlyDetails } from './SettingsSearchResults.tsx';
 import { SettingsRowArticle } from './SettingsRow.tsx';
 import { ExperimentalTag } from './SettingsRowHeading.tsx';
@@ -53,6 +54,7 @@ const PAGE_LEADS: Readonly<Record<string, () => JSX.Element>> = {
 };
 const PAGE_TAILS: Readonly<Record<string, () => JSX.Element>> = {
   [VAULT_PAGE_ID]: SecretsPage,
+  'machine-sessions': DirectorPanel,
 };
 
 function GithubLead(): JSX.Element {

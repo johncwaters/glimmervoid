@@ -307,6 +307,8 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'pack-settings-result', requestId: 'pack-3', ok: true, settings: { manager: 'age', valuesByKey: { FORUM_HOST: 'forum.example' }, secretStateByKey: { FORUM_TOKEN: 'found' }, missingKeys: [] } },
   { type: 'pack-session-send-result', requestId: 'pack-3', ok: false, error: 'No live session s9', appliedSeq: 1 },
   { type: 'pack-source-result', requestId: 'pack-4', ok: true, text: 'Added the pack source example.test-team-packs', error: null, appliedSeq: 1 },
+  { type: 'director-state', snapshot: { enabled: false, mode: 'learning', scope: 'all', approvalsCount: 0, learningGoal: 5, usageThresholdPercent: 85, usageGuardPaused: false, usageGuardReason: null, scanning: false, lastScanAt: null, lessons: [], proposals: [], sessionNudgeCounts: {} } },
+  { type: 'director-action-result', requestId: 'dir-1', ok: true, appliedSeq: 1 },
 ];
 
 test('real server payloads round-trip through every server contract variant', () => {

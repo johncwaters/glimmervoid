@@ -57,6 +57,15 @@ Where sessions start, when they wait for you, and what is cleaned up after them.
 | `linkPreviews` | Link page previews | `true` | Fetch a page from this machine to show its title and icon when you rest the pointer on its link. |
 | `branchGc.deleteUnmerged` | Delete unmerged branches | `false` | Also delete stale remote branches with no proof they were merged. |
 | `hiddenAgents` | Agents in Add Session | `[]` | Agents the Add Session picker offers. The default agent always stays. |
+| `director.enabled` | Director mode supervisor | `false` | Opt-in supervisor that watches stopped sessions, learns working rules, and proposes or sends obvious next steps. |
+| `director.mode` | Director mode | `"learning"` | Learning asks before sending until calibrated; Autonomous sends unmistakable next steps directly. |
+| `director.scope` | Director session scope | `"all"` | Which interactive sessions Director watches when they stop. Ephemeral lanes and shell sessions are always excluded. |
+| `director.pinnedSessionIds` | Director pinned sessions | `[]` | Session ids Director watches when scope is Pinned. |
+| `director.selectedProjects` | Director selected projects | `[]` | Project paths or session ids Director watches when scope is Selected. |
+| `director.learningGoal` | Director learning goal | `5` | Approved proposals required before Learning mode graduates to Autonomous mode. |
+| `director.usageThresholdPercent` | Director usage guard threshold | `85` | Pause Director supervision when active account usage reaches this percentage. |
+| `director.maxNudgesPerSession` | Director max nudges per session | `3` | Maximum automatic follow-ups Director may send to one session before waiting for operator input. |
+| `director.cooldownSeconds` | Director cooldown | `120` | Minimum wait between Director actions on the same session. |
 | `autoResume` | Auto-resume sessions on startup | `true` | Resume sessions that were live when Glimmervoid last stopped or crashed. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
 | `spawnedSessionsMax` | Spawned sessions per session | `3` | Most sessions one session should have spawned and live at once; a spawn past it still starts, and its reply recommends queueing work until one finishes. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
 | `viewTabOrder` | View order | `[]` | Order of the dashboard views, set by dragging rows in More. **File-only.** Set by dragging rows in More. |

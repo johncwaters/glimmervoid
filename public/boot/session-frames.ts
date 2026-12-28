@@ -1,5 +1,6 @@
 import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import { setSessionPlanGate } from '../plan/PlanGatePanel.tsx';
+import { syncDirectorProposals } from '../director/DirectorProposalPanel.tsx';
 import { STATES } from '#shared/states.ts';
 import { SessionState } from '#shared/contracts/session.ts';
 import { clearHeaderError, clearHeaderErrorsForSession, reportHeaderError } from '../action-status.ts';
@@ -108,6 +109,7 @@ function paintSnapshotCards(rows: ServerMessageOf<'snapshot'>['sessions'], origi
     setSessionUnseenOutcome(s.id, s.unseenOutcome);
 
   }
+  syncDirectorProposals();
 }
 
 function handleMachineSnapshot(rows: ServerMessageOf<'snapshot'>['sessions'], origin: MessageOrigin) {
