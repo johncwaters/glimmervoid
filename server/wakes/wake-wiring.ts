@@ -1,6 +1,6 @@
 import type { Session } from '../../session/sessions.ts';
-import { StoredWakeFile } from '../../shared/contracts/wakes.ts';
-import type { AgentWakeRequest, Wake, WakeKind, WakeOrigin, WakeStoreFile, WakeView } from '../../shared/contracts/wakes.ts';
+import { parseStoredWakeFile } from '../../shared/contracts/wakes.ts';
+import type { AgentWakeRequest, DeliveredWakeEntry, Wake, WakeKind, WakeOrigin, WakeStoreFile, WakeView } from '../../shared/contracts/wakes.ts';
 import { MAX_ALARMS } from '../../shared/contracts/watcher-link.ts';
 import type { Alarm } from '../../shared/contracts/watcher-link.ts';
 import { clock } from '../../shared/clock.ts';
@@ -61,9 +61,23 @@ function recordDeliveredEvents(cache: Map<string, DeliveredSourceEvents>, key: s
   if (oldestKey !== undefined) cache.delete(oldestKey);
 }
 
-function purgeSessionDeliveredEvents(cache: Map<string, DeliveredSourceEvents>, sessionId: string): void {
-  const prefix = `${sessionId}:`;
-  for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
+function purgeSessionDeliveredEvents(cache: Map<string, DeliveredSourceEvents>, sessionId: string): boolean {
+  const before = cache.size;
+  for (const [key, entry] of cache) {
+    if (entry.sessionId === sessionId) cache.delete(key);
+  }
+  return cache.size !== before;
+}
+
+function replaceWakeInList(list: readonly Wake[], updated: Wake): Wake[] {
+  return list.flatMap((wake) => {
+    if (wake.id !== updated.id || wake.sessionId !== updated.sessionId) return [wake];
+    return KEPT_STATUSES.has(updated.status) ? [updated] : [];
+  });
+}
+
+function withoutWake(list: readonly Wake[], wake: Wake): Wake[] {
+  return list.filter((stored) => stored.id !== wake.id || stored.sessionId !== wake.sessionId);
 }
 
 function isResumableState(state: Session['state']): boolean {
@@ -80,39 +94,85 @@ function earliestPendingDueAt(wakes: readonly Wake[], resumingWakeIds: ReadonlyS
   return earliest;
 }
 
-function didSessionStart(session: Session): boolean {
-  return !isResumableState(session.state) && session.state !== STATES.FAILED;
+function adoptDeliveredCache(cache: Map<string, DeliveredWakeEntry>, recentDelivered: readonly DeliveredWakeEntry[] | undefined, removedSessionIds: ReadonlySet<string>): void {
+  for (const entry of recentDelivered ?? []) {
+    if (!removedSessionIds.has(entry.sessionId)) recordDeliveredEvents(cache, wakeKeyOf(entry.sessionId, entry.wakeId), entry);
+  }
 }
 
-async function launchAsleepSession(session: Session, resumePrompt: string): Promise<boolean> {
+function createRemovalTracker() {
+  const inFlightCount = new Map<string, number>();
+  const removed = new Set<string>();
+  let phase: 'loading' | 'loaded' = 'loading';
+  return {
+    isLoaded(): boolean { return phase === 'loaded'; },
+    markLoaded() {
+      phase = 'loaded';
+      for (const sessionId of [...removed]) if (!inFlightCount.has(sessionId)) removed.delete(sessionId);
+    },
+    markRemoved(sessionId: string) { if (phase === 'loading' || inFlightCount.has(sessionId)) removed.add(sessionId); },
+    isRemoved(sessionId: string): boolean { return removed.has(sessionId); },
+    snapshot(): ReadonlySet<string> { return removed; },
+    track<Outcome>(sessionId: string, run: () => Promise<Outcome>): Promise<Outcome> {
+      inFlightCount.set(sessionId, (inFlightCount.get(sessionId) ?? 0) + 1);
+      return run().finally(() => {
+        const remaining = (inFlightCount.get(sessionId) ?? 1) - 1;
+        if (remaining > 0) { inFlightCount.set(sessionId, remaining); return; }
+        inFlightCount.delete(sessionId);
+        if (phase === 'loaded') removed.delete(sessionId);
+      });
+    },
+  };
+}
+
+function didSessionStart(session: Session): boolean {
+  return !session._destroyed && !isResumableState(session.state) && session.state !== STATES.FAILED;
+}
+
+function isSessionTeardownPending(session: Session): boolean {
+  return typeof session._teardownPending === 'function' && session._teardownPending();
+}
+
+async function launchAsleepSession(session: Session, resumePrompt: string): Promise<'launched' | 'teardown-pending' | 'failed'> {
   if (session.state !== STATES.DONE) {
     await session.start({ resumePrompt });
-    return true;
+    return 'launched';
   }
+  if (isSessionTeardownPending(session)) return 'teardown-pending';
   session.holdResumePromptForNextStart(resumePrompt);
   if (!session.restart()) {
     session.holdResumePromptForNextStart(null);
-    return false;
+    return isSessionTeardownPending(session) || session._destroyed ? 'teardown-pending' : 'failed';
   }
   await session._startPending;
-  return true;
+  return 'launched';
 }
 
 async function startAsleepSession(wake: Wake, session: Session, isStillWanted: () => boolean): Promise<ResumeOutcome> {
   if (!isStillWanted()) return 'not-wanted';
   const resumePrompt = describeWakeLine(wake, FIRE_TIME_FORMAT.hourMinuteOf);
   let hasDeliveredInput = false;
-  const hadConversation = Boolean(session._resumeSessionId);
   const noteDelivered = () => { hasDeliveredInput = true; };
   session.once('delivered-input', noteDelivered);
-  let didLaunch = false;
+  let launchOutcome: 'launched' | 'teardown-pending' | 'failed' = 'failed';
   try {
-    didLaunch = await launchAsleepSession(session, resumePrompt);
+    launchOutcome = await launchAsleepSession(session, resumePrompt);
   } finally {
     session.off('delivered-input', noteDelivered);
   }
-  if (!didLaunch || !didSessionStart(session)) return 'start-failed';
-  return hasDeliveredInput || hadConversation ? 'started-delivered' : 'started-from-brief';
+  if (launchOutcome === 'teardown-pending' || session._destroyed) return 'not-wanted';
+  if (launchOutcome === 'failed' || !didSessionStart(session)) return 'start-failed';
+  if (session.state === STATES.INITIALIZING) return 'started-from-brief';
+  return hasDeliveredInput ? 'started-delivered' : 'started-from-brief';
+}
+
+function recentDeliveredListOf(cache: ReadonlyMap<string, DeliveredWakeEntry>): DeliveredWakeEntry[] | undefined {
+  return cache.size === 0 ? undefined : [...cache.values()];
+}
+
+function anchorWakeGrace(wake: Wake, anchorMs: number, nowMs: number): Wake {
+  const clampedAnchor = Math.min(anchorMs, nowMs);
+  return wake.nextFireAt < clampedAnchor ? { ...wake, nextFireAt: clampedAnchor } : wake;
 }
 
 function refusal(status: number, error: string): AgentRefusalReply {
@@ -123,41 +183,39 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = 
   let wakes: Wake[] = [];
   let lastWakeNumber = 0;
   let timer: TimerHandle | null = null;
-  let isLoaded = false;
+  let persistRetryTimer: TimerHandle | null = null;
   const recheckAtById = new Map<string, number>();
   let lastBudgetHeldAtMs = Number.NEGATIVE_INFINITY;
   const budgetHeldWakeIds = new Set<string>();
   const lastRateLimitedAtMsBySessionId = new Map<string, number>();
   const activeWakeIds = new Set<string>();
+  const removals = createRemovalTracker();
   const deliveredByWakeKey = new Map<string, DeliveredSourceEvents>();
   const watchedSessions = new WeakSet<Session>();
   const alarmListeners = new Set<() => void>();
   let announcedAlarmsDigest = '[]';
 
   const store = createJsonStateStore<WakeStoreFile>({
-    name: 'wakes',
-    filePath,
-    parse: (raw) => StoredWakeFile.safeParse(raw).data ?? null,
+    name: 'wakes', filePath, parse: parseStoredWakeFile,
     adopt: (loaded) => {
-      wakes = loaded?.wakes ?? [];
+      wakes = (loaded?.wakes ?? []).filter((wake) => !removals.isRemoved(wake.sessionId));
       lastWakeNumber = loaded?.lastWakeNumber ?? 0;
-      isLoaded = true;
-      noteAlarmsMayHaveChanged();
-      armTimer();
+      adoptDeliveredCache(deliveredByWakeKey, loaded?.recentDelivered, removals.snapshot());
+      removals.markLoaded(); noteAlarmsMayHaveChanged(); armTimer();
       for (const sessionId of sessionIdsWithPendingWakes()) announce(sessionId);
     },
     warn: (message, fields) => logger.warn(`[wakes] ${message} ${JSON.stringify(fields)}`),
   });
 
   async function persist(): Promise<boolean> {
-    const file: WakeStoreFile = { version: STORE_VERSION, lastWakeNumber, wakes: wakes.filter((wake) => KEPT_STATUSES.has(wake.status)) };
-    const isWritten = await store.write(file, () => `${JSON.stringify(file, null, 2)}\n`);
-    return isWritten || filePath === null;
+    const recentDelivered = recentDeliveredListOf(deliveredByWakeKey);
+    const file: WakeStoreFile = { version: STORE_VERSION, lastWakeNumber, wakes: wakes.filter((wake) => KEPT_STATUSES.has(wake.status)), ...(recentDelivered ? { recentDelivered } : {}) };
+    return (await store.write(file, () => `${JSON.stringify(file, null, 2)}\n`)) || filePath === null;
   }
 
   async function persistUntilWritten(): Promise<void> {
-    if (await persist()) return;
-    unrefTimer(setTimeoutFn(() => void persistUntilWritten(), WAKE_RECHECK_MS));
+    if (await persist() || persistRetryTimer !== null) return;
+    persistRetryTimer = unrefTimer(setTimeoutFn(() => { persistRetryTimer = null; void persistUntilWritten(); }, WAKE_RECHECK_MS));
   }
 
   function pendingWakesOf(sessionId: string): Wake[] {
@@ -181,12 +239,7 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = 
     return [...sessionIdsWithPendingWakes()].map((sessionId) => ({ sessionId, wakes: pendingViewsOf(sessionId) }));
   }
 
-  function replaceWake(updated: Wake): void {
-    wakes = wakes.flatMap((wake) => {
-      if (wake.id !== updated.id) return [wake];
-      return KEPT_STATUSES.has(updated.status) ? [updated] : [];
-    });
-  }
+  const replaceWake = (updated: Wake) => { wakes = replaceWakeInList(wakes, updated); };
 
   function alarms(): Alarm[] {
     return alarmsOf(wakes, MAX_ALARMS);
@@ -216,10 +269,11 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = 
   }
 
   function cancelWakesOf(sessionId: string): void {
-    purgeSessionDeliveredEvents(deliveredByWakeKey, sessionId);
+    removals.markRemoved(sessionId);
+    const didPurgeDelivered = purgeSessionDeliveredEvents(deliveredByWakeKey, sessionId);
     const before = wakes.length;
     wakes = wakes.filter((wake) => wake.sessionId !== sessionId);
-    if (wakes.length === before) return;
+    if (wakes.length === before && !didPurgeDelivered) return;
     void persistUntilWritten(); noteAlarmsMayHaveChanged(); armTimer();
   }
 
@@ -243,29 +297,27 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = 
     return wakes.find((stored) => stored.id === wakeId && stored.status === 'pending');
   }
 
-  function settleWake(wake: Wake, settled: Wake): void {
-    recheckAtById.delete(wake.id);
-    replaceWake(settled);
-    void persistUntilWritten();
-    noteAlarmsMayHaveChanged();
-    announce(wake.sessionId);
+  function settleWake(wake: Wake, settled: Wake, { shouldPersist = true }: { shouldPersist?: boolean } = {}): void {
+    recheckAtById.delete(wake.id); replaceWake(settled);
+    if (shouldPersist) void persistUntilWritten();
+    noteAlarmsMayHaveChanged(); announce(wake.sessionId);
   }
 
   function settleDelivery(wakeId: string, isSubmitted: boolean): void {
     const wake = pendingWakeById(wakeId);
-    if (wake && !isSubmitted && wake.schedule.kind === 'source' && wake.schedule.pendingEvents.length > 0) { recheckAtById.set(wake.id, now() + WAKE_RECHECK_MS); armTimer(); return; }
-    if (wake && isSubmitted && wake.schedule.kind === 'source' && wake.schedule.pendingEvents.length > 0) recordDeliveredEvents(deliveredByWakeKey, wakeKeyOf(wake.sessionId, wake.id), { source: `${wake.schedule.pack}/${wake.schedule.job}`, events: wake.schedule.pendingEvents });
-    if (wake) settleWake(wake, isSubmitted ? afterFire(wake, now(), limits) : afterSkipped(wake, 'failed', now(), limits));
+    if (wake && !isSubmitted) { recheckAtById.set(wake.id, now() + WAKE_RECHECK_MS); armTimer(); return; }
+    if (wake && wake.schedule.kind === 'source' && wake.schedule.pendingEvents.length > 0) recordDeliveredEvents(deliveredByWakeKey, wakeKeyOf(wake.sessionId, wake.id), { sessionId: wake.sessionId, wakeId: wake.id, source: `${wake.schedule.pack}/${wake.schedule.job}`, events: wake.schedule.pendingEvents });
+    if (wake) settleWake(wake, afterFire(wake, now(), limits));
     evaluateSoon();
   }
 
   function failWake(wake: Wake, session: Session, cause: WakeFailureCause): void {
-    settleWake(wake, cause === 'source-removed' ? { ...wake, status: 'failed' } : afterSkipped(wake, 'failed', now(), limits));
+    settleWake(wake, { ...wake, status: 'failed' });
     session.raiseAttention('wake-failed', describeWakeFailedNote(wake, cause));
   }
 
   async function runResume(wake: Wake, session: Session): Promise<ResumeOutcome> {
-    const isStillWanted = () => !session._destroyed && isResumableState(session.state) && pendingWakeById(wake.id) !== undefined && now() - wake.nextFireAt <= limits.missedGraceMs;
+    const isStillWanted = () => !session._destroyed && isResumableState(session.state) && session._startPending === null && !isSessionTeardownPending(session) && pendingWakeById(wake.id) !== undefined && now() - wake.nextFireAt <= limits.missedGraceMs;
     const startTask = () => startAsleepSession(wake, session, isStillWanted);
     try {
       const outcome = await (spawnGate ? spawnGate.run(startTask, { isStillWanted, claimant: session }) : startTask());
@@ -299,7 +351,7 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = 
       budgetHeldWakeIds.add(wake.id);
       return;
     }
-    const graceAnchoredWake = wake.nextFireAt < lastBudgetHeldAtMs ? { ...wake, nextFireAt: lastBudgetHeldAtMs } : wake;
+    const graceAnchoredWake = anchorWakeGrace(wake, lastBudgetHeldAtMs, nowMs);
     const session = findLiveSession(wake.sessionId);
     if (!session) {
       if (nowMs - graceAnchoredWake.nextFireAt > limits.missedGraceMs) { settleWake(wake, afterSkipped(wake, 'missed', nowMs, limits)); return; }
@@ -307,13 +359,13 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = 
       return;
     }
     watchSession(session);
-    if (maybePollDueSource(wake, session, { wakeSources, activeWakeIds, pendingWakeById, failWake, settleWake, evaluateSoon, armTimer, now, logger })) return;
+    if (maybePollDueSource(wake, session, { wakeSources, activeWakeIds, recheckAtById, limits, pendingWakeById, failWake, settleWake, evaluateSoon, armTimer, now, logger })) return;
     const rateLimitResetsAtMs = session.isWaitingOnRateLimit ? session._usageLimit?.resetsAtMs ?? null : null;
-    if (rateLimitResetsAtMs !== null && rateLimitResetsAtMs > nowMs) lastRateLimitedAtMsBySessionId.set(session.id, nowMs);
-    const lastRateLimitedAtMs = lastRateLimitedAtMsBySessionId.get(session.id) ?? Number.NEGATIVE_INFINITY;
-    const limitAnchoredWake = graceAnchoredWake.nextFireAt < lastRateLimitedAtMs ? { ...graceAnchoredWake, nextFireAt: lastRateLimitedAtMs } : graceAnchoredWake;
+    if (session.isWaitingOnRateLimit && (rateLimitResetsAtMs === null || rateLimitResetsAtMs > nowMs)) lastRateLimitedAtMsBySessionId.set(session.id, nowMs);
+    const limitAnchor = Math.max(lastRateLimitedAtMsBySessionId.get(session.id) ?? Number.NEGATIVE_INFINITY, rateLimitResetsAtMs ?? Number.NEGATIVE_INFINITY);
+    const limitAnchoredWake = anchorWakeGrace(graceAnchoredWake, limitAnchor, nowMs);
     const decision = decideDueWake(limitAnchoredWake, {
-      nowMs, sessionState: session.state, isBetweenTurns: session.isBetweenTurns(), isWaitingOnRateLimit: session.isWaitingOnRateLimit, rateLimitResetsAtMs, hasConversationId: Boolean(session._resumeSessionId), isSpawnedChild: session.parent !== null, isDelivering: wakeLines.isWakeLineInFlight(session), msSinceOperatorInput: wakeLines.msSinceOperatorInputOf(session), hasOperatorDraft: wakeLines.hasOperatorDraftOf(session),
+      nowMs, sessionState: session.state, isBetweenTurns: session.isBetweenTurns(), isWaitingOnRateLimit: session.isWaitingOnRateLimit, rateLimitResetsAtMs, hasConversationId: Boolean(session._resumeSessionId), isSpawnedChild: session.parent !== null, isTeardownPending: isSessionTeardownPending(session), isDelivering: wakeLines.isWakeLineInFlight(session), msSinceOperatorInput: wakeLines.msSinceOperatorInputOf(session), hasOperatorDraft: wakeLines.hasOperatorDraftOf(session),
     }, limits);
     switch (decision.kind) {
       case 'wait': recheckAtById.set(wake.id, decision.untilMs); return;
@@ -331,75 +383,72 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = 
     armTimer();
   }
 
-  async function schedule(session: Session, kind: Exclude<WakeKind, 'source'>, when: string, text: string, caller: AgentWakeCaller = {}): Promise<AgentReplyOf<'wake'>> {
-    await store.load();
-    const setAt = now();
-    const parsed = parseWakeWhen(kind, when, setAt, clock.timezone(), limits);
-    return parsed.ok ? addWake(session, { schedule: parsed.schedule, setAt, nextFireAt: parsed.nextFireAt }, text, caller.origin ?? 'agent', caller.setByName) : refusal(400, parsed.reason);
+  function schedule(session: Session, kind: Exclude<WakeKind, 'source'>, when: string, text: string, caller: AgentWakeCaller = {}): Promise<AgentReplyOf<'wake'>> {
+    return removals.track(session.id, async () => {
+      await store.load(); const setAt = now();
+      const parsed = parseWakeWhen(kind, when, setAt, clock.timezone(), limits);
+      return parsed.ok ? addWake(session, { schedule: parsed.schedule, setAt, nextFireAt: parsed.nextFireAt }, text, caller.origin ?? 'agent', caller.setByName) : refusal(400, parsed.reason);
+    });
   }
 
-  async function scheduleOnSource(session: Session, request: Extract<AgentWakeRequest, { sub: 'on' }>, caller: AgentWakeCaller = {}): Promise<AgentReplyOf<'wake'>> {
-    await store.load();
-    const parts = parseSourceRef(request.source);
-    const found = parts && wakeSources ? wakeSources.findSource(parts.pack, parts.job) : null;
-    if (!found) return refusal(404, `no approved pack wake source ${request.source}; glimmervoid wake sources lists them`);
-    const setAt = now();
-    return addWake(session, { schedule: buildSourceWakeSchedule(found, request), setAt, nextFireAt: setAt }, request.text, caller.origin ?? 'agent', caller.setByName);
+  function scheduleOnSource(session: Session, request: Extract<AgentWakeRequest, { sub: 'on' }>, caller: AgentWakeCaller = {}): Promise<AgentReplyOf<'wake'>> {
+    return removals.track(session.id, async () => {
+      await store.load(); const parts = parseSourceRef(request.source);
+      const found = parts && wakeSources ? wakeSources.findSource(parts.pack, parts.job) : null;
+      if (!found) return refusal(404, `no approved pack wake source ${request.source}; glimmervoid wake sources lists them`);
+      const setAt = now();
+      return addWake(session, { schedule: buildSourceWakeSchedule(found, request), setAt, nextFireAt: setAt }, request.text, caller.origin ?? 'agent', caller.setByName);
+    });
   }
 
   async function addWake(session: Session, candidate: Pick<Wake, 'schedule' | 'setAt' | 'nextFireAt'>, text: string, origin: WakeOrigin, setByName?: string): Promise<AgentReplyOf<'wake'>> {
+    if (session._destroyed || removals.isRemoved(session.id)) return refusal(409, 'this session was removed');
     const timezone = clock.timezone();
     const countedPendingWakes = isAgentManagedOrigin(origin) ? pendingWakesOf(session.id).filter((pending) => isAgentManagedOrigin(pending.origin)) : [];
     const admission = admitWake(countedPendingWakes, candidate, limits);
     if (!admission.ok) return refusal(409, admission.reason);
     const wake: Wake = { id: `w${lastWakeNumber + 1}`, sessionId: session.id, text, status: 'pending', origin, ...(setByName ? { setByName } : {}), ...candidate };
-    lastWakeNumber += 1;
-    wakes = [...wakes, wake];
-    if (!(await persist())) {
-      wakes = wakes.filter((stored) => stored.id !== wake.id);
-      return refusal(503, 'Glimmervoid could not save the wake, so it is not set');
-    }
-    watchSession(session);
-    noteAlarmsMayHaveChanged();
-    armTimer();
-    announce(session.id);
+    lastWakeNumber += 1; activeWakeIds.add(wake.id); wakes = [...wakes, wake];
+    const isSaved = await persist(); activeWakeIds.delete(wake.id);
+    if (!isSaved) { wakes = withoutWake(wakes, wake); return refusal(503, 'Glimmervoid could not save the wake, so it is not set'); }
+    if (session._destroyed || removals.isRemoved(session.id)) { wakes = withoutWake(wakes, wake); await persistUntilWritten(); return refusal(409, 'this session was removed'); }
+    watchSession(session); noteAlarmsMayHaveChanged(); armTimer(); announce(session.id);
     const view = viewOfWake(wake, candidate.setAt, FIRE_TIME_FORMAT);
     return { status: 200, body: { ok: true, wake: view, timezone, note: `wake ${wake.id} set: fires ${view.nextFire}, ${timezone}` } };
   }
 
-  async function cancel(sessionId: string, wakeId: string, canceller: 'agent' | 'operator'): Promise<AgentReplyOf<'wake'>> {
-    await store.load();
-    const wake = pendingWakesOf(sessionId).find((pending) => pending.id === wakeId);
-    if (!wake) return refusal(404, `this session has no pending wake ${wakeId}; glimmervoid wake list shows them`);
-    if (!isAgentManagedOrigin(wake.origin) && canceller === 'agent') return refusal(403, `the operator set wake ${wakeId}, so only the operator can cancel it`);
-    replaceWake({ ...wake, status: 'cancelled' });
-    if (!(await persist())) {
-      wakes = [...wakes, wake];
-      return refusal(503, `Glimmervoid could not save the change, so wake ${wakeId} is still set`);
-    }
-    deliveredByWakeKey.delete(wakeKeyOf(sessionId, wakeId)); recheckAtById.delete(wakeId);
-    noteAlarmsMayHaveChanged();
-    armTimer();
-    announce(sessionId);
-    return { status: 200, body: { ok: true, cancelled: wakeId } };
+  function cancel(sessionId: string, wakeId: string, canceller: 'agent' | 'operator'): Promise<AgentReplyOf<'wake'>> {
+    return removals.track(sessionId, async () => {
+      await store.load(); const wake = pendingWakesOf(sessionId).find((pending) => pending.id === wakeId);
+      if (!wake) return refusal(404, `this session has no pending wake ${wakeId}; glimmervoid wake list shows them`);
+      if (!isAgentManagedOrigin(wake.origin) && canceller === 'agent') return refusal(403, `the operator set wake ${wakeId}, so only the operator can cancel it`);
+      const deliveredKey = wakeKeyOf(sessionId, wakeId); const previousDelivered = deliveredByWakeKey.get(deliveredKey);
+      deliveredByWakeKey.delete(deliveredKey); replaceWake({ ...wake, status: 'cancelled' });
+      if (!(await persist())) {
+        if (!removals.isRemoved(sessionId)) { wakes = [...wakes, wake]; if (previousDelivered) recordDeliveredEvents(deliveredByWakeKey, deliveredKey, previousDelivered); }
+        return refusal(503, `Glimmervoid could not save the change, so wake ${wakeId} is still set`);
+      }
+      recheckAtById.delete(wakeId); noteAlarmsMayHaveChanged(); armTimer(); announce(sessionId);
+      return { status: 200, body: { ok: true, cancelled: wakeId } };
+    });
   }
 
   async function cancelForOperator(sessionId: string, wakeId: string): Promise<string | null> {
     const reply = await cancel(sessionId, wakeId, 'operator');
     if (reply.body.ok) return null;
-    announce(sessionId);
-    return reply.body.error;
+    announce(sessionId); return reply.body.error;
   }
 
-  async function scheduleAtLimitReset(session: Session, fireAt: number, text: string): Promise<string | null> {
-    await store.load();
-    const pendingResetWake = pendingWakesOf(session.id).find((wake) => wake.origin === 'limit-reset');
-    if (pendingResetWake?.nextFireAt === fireAt) return null;
-    if (pendingResetWake) replaceWake({ ...pendingResetWake, status: 'cancelled' });
-    const reply = await addWake(session, { schedule: { kind: 'at', fireAt }, setAt: now(), nextFireAt: fireAt }, text, 'limit-reset');
-    if (reply.body.ok) return null;
-    if (pendingResetWake) wakes = [...wakes, pendingResetWake];
-    return reply.body.error;
+  function scheduleAtLimitReset(session: Session, fireAt: number, text: string): Promise<string | null> {
+    return removals.track(session.id, async () => {
+      await store.load(); const pendingResetWake = pendingWakesOf(session.id).find((wake) => wake.origin === 'limit-reset');
+      if (pendingResetWake?.nextFireAt === fireAt) return null;
+      if (pendingResetWake) replaceWake({ ...pendingResetWake, status: 'cancelled' });
+      const reply = await addWake(session, { schedule: { kind: 'at', fireAt }, setAt: now(), nextFireAt: fireAt }, text, 'limit-reset');
+      if (reply.body.ok) return null;
+      if (pendingResetWake) wakes = [...wakes, pendingResetWake];
+      return reply.body.error;
+    });
   }
 
   async function list(session: Session): Promise<AgentReplyOf<'wake'>> {
@@ -419,7 +468,7 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = 
   async function start(): Promise<void> {
     await store.load();
     armTimer();
-    if (!isLoaded && filePath !== null) unrefTimer(setTimeoutFn(() => void start(), WAKE_RECHECK_MS));
+    if (!removals.isLoaded() && filePath !== null) unrefTimer(setTimeoutFn(() => void start(), WAKE_RECHECK_MS));
   }
 
   return { alarms, cancelForOperator, handleAgent, scheduleAtLimitReset, onAlarm: evaluateSoon, onAlarmsMayHaveChanged, noteBudgetHoldReleased, pendingWakesBySession, start, watchSession };

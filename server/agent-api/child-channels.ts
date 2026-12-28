@@ -170,7 +170,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     const submittedAt = wakeLineSubmittedAtBySession.get(session);
     if (submittedAt === undefined) return false;
     if (submittedAt === null) return true;
-    if (isWakeLineAwaitingTurnStart(session.isBetweenTurns(), now() - submittedAt)) return true;
+    if (isWakeLineAwaitingTurnStart(session.isBetweenTurns() || session.isWaitingOnRateLimit, now() - submittedAt)) return true;
     releaseWakeLine(session);
     return wakeLineSubmittedAtBySession.has(session);
   }

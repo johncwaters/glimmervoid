@@ -1,6 +1,6 @@
 import type { WakeView } from '#shared/contracts/wakes.ts';
 
-export const WAKES_HINT = 'The session set these with glimmervoid wake. Each one is typed into the session when it comes due.';
+export const WAKES_HINT = 'Scheduled and pack-source wakes for this session. Timed wakes type into the session when due; pack wakes fire when new events arrive.';
 export const WAKES_LIST_LABEL = 'Wakes set for this session';
 
 export interface WakeRow {

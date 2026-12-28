@@ -114,7 +114,6 @@ export function isAutomaticLauncher(launcher: PackLauncher): boolean {
 }
 
 export { EVENTS_PER_SESSION_MAX, LauncherEvent, LauncherEvents, SEEN_EVENT_IDS_MAX } from './pack-events.ts';
-export type { LauncherEvent as LauncherEventType } from './pack-events.ts';
 
 export const PackLaunchers = z.array(PackLauncher).max(16).superRefine((launchers, context) => {
   const seenIds = new Set<string>();

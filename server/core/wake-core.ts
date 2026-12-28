@@ -7,7 +7,7 @@ import type { SourceWakeSchedule, Wake, WakeKind, WakeSchedule, WakeSourceEvent,
 import type { LauncherEvent, PackOnDisk } from '../../shared/contracts/pack.ts';
 import type { Alarm } from '../../shared/contracts/watcher-link.ts';
 import { wakeLine } from '../../shared/glimmervoid-lines.ts';
-import { fencedUntrusted } from '../../shared/lane-report-core.ts';
+import { fencedUntrusted, withoutControlCharacters } from '../../shared/lane-report-core.ts';
 import { eventsForOneSession, rememberedEventIds, unseenEvents } from '../packs/core/launcher-events-core.ts';
 import { packJobsOf } from '../packs/core/pack-core.ts';
 
@@ -27,6 +27,7 @@ interface DueWakeFacts {
   rateLimitResetsAtMs: number | null;
   hasConversationId: boolean;
   isSpawnedChild?: boolean;
+  isTeardownPending?: boolean;
   isDelivering: boolean;
   msSinceOperatorInput: number;
   hasOperatorDraft: boolean;
@@ -89,8 +90,9 @@ function parseDurationMs(when: string): number | null {
 
 function parseInWhen(when: string, nowMs: number): ParsedWhen {
   const delayMs = parseDurationMs(when);
-  if (delayMs === null || delayMs <= 0) return { ok: false, reason: 'in needs a duration such as 30s, 15m, 2h or 1h30m' };
+  if (delayMs === null || delayMs <= 0 || !Number.isFinite(delayMs)) return { ok: false, reason: 'in needs a duration such as 30s, 15m, 2h or 1h30m' };
   const fireAt = nowMs + delayMs;
+  if (!Number.isFinite(fireAt)) return { ok: false, reason: 'in needs a duration within 365d' };
   return { ok: true, schedule: { kind: 'in', fireAt }, nextFireAt: fireAt };
 }
 
@@ -146,18 +148,28 @@ function approvedPackWakeSources(packs: readonly PackOnDisk[]): WakeSourceInfo[]
   }));
 }
 
-function applySourcePoll(schedule: SourceWakeSchedule, printed: readonly LauncherEvent[]): { nextSchedule: SourceWakeSchedule; shouldDeliver: boolean } {
+function sameStringList(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((entry, index) => entry === right[index]);
+}
+
+function applySourcePoll(schedule: SourceWakeSchedule, printed: readonly LauncherEvent[]): { nextSchedule: SourceWakeSchedule; shouldDeliver: boolean; didStateChange: boolean } {
   if (!schedule.seeded) {
     return {
       nextSchedule: { ...schedule, seeded: true, seenEventIds: rememberedEventIds({ seenIds: [], printed, handled: printed }), pendingEvents: [] },
       shouldDeliver: false,
+      didStateChange: true,
     };
   }
-  const batch = eventsForOneSession(unseenEvents(schedule.seenEventIds, printed));
-  if (batch.length === 0) return { nextSchedule: schedule, shouldDeliver: false };
+  const refreshedSeenIds = rememberedEventIds({ seenIds: schedule.seenEventIds, printed, handled: [] });
+  const didRefreshSeen = !sameStringList(refreshedSeenIds, schedule.seenEventIds);
+  const batch = eventsForOneSession(unseenEvents(refreshedSeenIds, printed));
+  if (batch.length === 0) {
+    return { nextSchedule: didRefreshSeen ? { ...schedule, seenEventIds: refreshedSeenIds } : schedule, shouldDeliver: false, didStateChange: didRefreshSeen };
+  }
   return {
-    nextSchedule: { ...schedule, seenEventIds: rememberedEventIds({ seenIds: schedule.seenEventIds, printed, handled: batch }), pendingEvents: batch },
+    nextSchedule: { ...schedule, seenEventIds: refreshedSeenIds, pendingEvents: batch },
     shouldDeliver: true,
+    didStateChange: true,
   };
 }
 
@@ -182,33 +194,54 @@ function unrecoverableSessionCause(sessionState: SessionState, hasConversationId
   return RESTARTABLE_STATES.includes(sessionState) ? 'exited' : null;
 }
 
+function rateLimitHoldUntil(facts: Pick<DueWakeFacts, 'nowMs' | 'isWaitingOnRateLimit' | 'rateLimitResetsAtMs'>): number | null {
+  if (!facts.isWaitingOnRateLimit) return null;
+  if (facts.rateLimitResetsAtMs === null) return facts.nowMs + WAKE_RECHECK_MS;
+  return facts.rateLimitResetsAtMs > facts.nowMs ? Math.min(facts.rateLimitResetsAtMs, facts.nowMs + WAKE_RECHECK_MS) : null;
+}
+
 function decideDueWake(wake: Wake, facts: DueWakeFacts, limits: WakeLimits): DueWakeDecision {
   if (wake.nextFireAt > facts.nowMs) return { kind: 'wait', untilMs: wake.nextFireAt };
-  if (facts.rateLimitResetsAtMs !== null && facts.rateLimitResetsAtMs > facts.nowMs) return { kind: 'wait', untilMs: Math.min(facts.rateLimitResetsAtMs, facts.nowMs + WAKE_RECHECK_MS) };
+  const holdUntil = rateLimitHoldUntil(facts);
+  if (holdUntil !== null) return { kind: 'wait', untilMs: holdUntil };
   if (facts.nowMs - wake.nextFireAt > limits.missedGraceMs) return { kind: 'missed' };
+  if (facts.isTeardownPending === true) return { kind: 'wait', untilMs: facts.nowMs + WAKE_RECHECK_MS };
   const failureCause = unrecoverableSessionCause(facts.sessionState, facts.hasConversationId, facts.isSpawnedChild === true);
   if (failureCause !== null) return { kind: 'failed', cause: failureCause };
   if (facts.sessionState === STATES.DORMANT || facts.sessionState === STATES.DONE) return { kind: 'resume-with-line' };
-  const recheckAt = facts.nowMs + WAKE_RECHECK_MS;
+  const isRateLimitReady = facts.isWaitingOnRateLimit && facts.rateLimitResetsAtMs !== null;
   const decision = decideWake({
-    isRecipientBetweenTurns: facts.isWaitingOnRateLimit || facts.isBetweenTurns,
+    isRecipientBetweenTurns: isRateLimitReady || facts.isBetweenTurns,
     hasUnread: true,
     isWakePending: facts.isDelivering,
     msSinceOperatorInput: facts.msSinceOperatorInput,
     hasOperatorDraft: facts.hasOperatorDraft,
   });
-  if (decision.kind === 'none') return { kind: 'wait', untilMs: recheckAt };
+  if (decision.kind === 'none') return { kind: 'wait', untilMs: facts.nowMs + WAKE_RECHECK_MS };
   if (decision.kind === 'hold') return { kind: 'wait', untilMs: facts.nowMs + decision.retryInMs };
   return { kind: 'type-line' };
 }
 
+function advanceSourcePoll(wake: Wake, nextSchedule: SourceWakeSchedule, nowMs: number, limits: WakeLimits): Wake {
+  const nextFireAt = nowMs + nextSchedule.intervalSeconds * MS_PER_SECOND;
+  if (nextFireAt - wake.setAt > limits.cronExpiryMs) return { ...wake, schedule: nextSchedule, status: 'fired' };
+  return { ...wake, schedule: nextSchedule, nextFireAt, status: 'pending' };
+}
+
 function afterFire(wake: Wake, nowMs: number, limits: WakeLimits): Wake {
   if (wake.schedule.kind === 'source') {
-    const clearedSchedule: SourceWakeSchedule = { ...wake.schedule, pendingEvents: [] };
-    if (wake.schedule.once) return { ...wake, schedule: clearedSchedule, status: 'fired' };
-    const nextFireAt = nowMs + wake.schedule.intervalSeconds * MS_PER_SECOND;
-    if (nextFireAt - wake.setAt > limits.cronExpiryMs) return { ...wake, schedule: clearedSchedule, status: 'fired' };
-    return { ...wake, schedule: clearedSchedule, nextFireAt, status: 'pending' };
+    const delivered = wake.schedule.pendingEvents;
+    const seenEventIds = delivered.length > 0
+      ? rememberedEventIds({ seenIds: wake.schedule.seenEventIds, printed: delivered, handled: delivered })
+      : wake.schedule.seenEventIds;
+    const settledSchedule: SourceWakeSchedule = {
+      ...wake.schedule,
+      seenEventIds,
+      pendingEvents: [],
+      lastDeliveredEvents: delivered.length > 0 ? delivered : wake.schedule.lastDeliveredEvents,
+    };
+    if (wake.schedule.once) return { ...wake, schedule: settledSchedule, status: 'fired' };
+    return advanceSourcePoll(wake, settledSchedule, nowMs, limits);
   }
   if (wake.schedule.kind !== 'cron') return { ...wake, status: 'fired' };
   const nextFireAt = nextCronFireAt(wake.schedule.pattern, wake.schedule.timezone, nowMs);
@@ -218,7 +251,12 @@ function afterFire(wake: Wake, nowMs: number, limits: WakeLimits): Wake {
 
 function afterSkipped(wake: Wake, status: SkippedWakeStatus, nowMs: number, limits: WakeLimits): Wake {
   if (wake.schedule.kind === 'cron') return afterFire(wake, nowMs, limits);
-  if (wake.schedule.kind === 'source' && !wake.schedule.once) return afterFire(wake, nowMs, limits);
+  if (wake.schedule.kind === 'source') {
+    const isUnfiredOneShot = wake.schedule.once && wake.schedule.pendingEvents.length === 0;
+    if (!wake.schedule.once || isUnfiredOneShot) {
+      return advanceSourcePoll(wake, { ...wake.schedule, pendingEvents: [] }, nowMs, limits);
+    }
+  }
   return { ...wake, status };
 }
 
@@ -274,21 +312,26 @@ function wakeSetterOf(wake: Wake): string {
   return wake.setByName ? `parent ${wake.setByName}` : 'your parent';
 }
 
+function singleLineWakeText(text: string): string {
+  return withoutControlCharacters(text).replace(/[\r\n\t]+/g, ' ').trim();
+}
+
 function describeWakeLine(wake: Wake, formatTime: (ms: number) => string): string {
-  if (wake.origin === 'limit-reset') return wakeLine(wake.id, 'the operator chose Continue at reset', wake.text);
+  const safeText = singleLineWakeText(wake.text);
+  if (wake.origin === 'limit-reset') return wakeLine(wake.id, 'the operator chose Continue at reset', safeText);
   if (wake.schedule.kind === 'source') {
     const count = wake.schedule.pendingEvents.length;
     const noun = count === 1 ? 'event' : 'events';
     const sourceName = `${wake.schedule.pack}/${wake.schedule.job}`;
-    return wakeLine(wake.id, `pack ${sourceName}, ${count} new ${noun}`, `${wake.text} Run glimmervoid wake read ${wake.id} to inspect the untrusted event data.`);
+    return wakeLine(wake.id, `pack ${sourceName}, ${count} new ${noun}`, `${safeText} Run glimmervoid wake read ${wake.id} to inspect the untrusted event data.`);
   }
   const cronPart = wake.schedule.kind === 'cron' ? `, cron ${wake.schedule.pattern}` : '';
-  return wakeLine(wake.id, `${wakeSetterOf(wake)} set it at ${formatTime(wake.setAt)}${cronPart}`, wake.text);
+  return wakeLine(wake.id, `${wakeSetterOf(wake)} set it at ${formatTime(wake.setAt)}${cronPart}`, safeText);
 }
 
 function alarmsOf(wakes: readonly Wake[], maxAlarms: number): Alarm[] {
   return wakes
-    .filter((wake) => wake.status === 'pending')
+    .filter((wake) => wake.status === 'pending' && wake.schedule.kind !== 'source')
     .sort((left, right) => left.nextFireAt - right.nextFireAt)
     .slice(0, maxAlarms)
     .map((wake) => ({ id: `wake:${wake.id}`, at: new Date(wake.nextFireAt).toISOString() }));
@@ -314,13 +357,13 @@ function consumeWakeFlag(tokens: readonly string[], cursor: number, canTakeSourc
   const token = tokens[cursor] ?? '';
   if (token === '--child') {
     const value = tokens[cursor + 1];
-    if (!value) return null;
+    if (!value || state.child !== undefined) return null;
     state.child = value;
     return cursor + 2;
   }
   if (canTakeSourceFlags && token === '--input') {
     const raw = tokens[cursor + 1];
-    if (raw === undefined) return null;
+    if (raw === undefined || state.hasInput) return null;
     const parsed = parseJsonArgument(raw);
     if (!parsed.ok) return null;
     state.input = parsed.value;
@@ -334,23 +377,26 @@ function consumeWakeFlag(tokens: readonly string[], cursor: number, canTakeSourc
   return -1;
 }
 
+function hasFreeformPrompt(sub: string): boolean {
+  return sub === 'in' || sub === 'at' || sub === 'cron' || sub === 'on';
+}
+
 function extractWakeFlags(sub: string, tokens: readonly string[]): ExtractedWakeFlags | null {
   const state: ExtractedWakeFlags = { args: [], hasInput: false, isOnce: false };
   const canTakeSourceFlags = sub === 'on';
-  const leadingPositionalCount = sub === 'list' ? 0 : 1;
+  const isPromptSub = hasFreeformPrompt(sub);
   let cursor = 0;
   while (cursor < tokens.length) {
     const token = tokens[cursor] ?? '';
     if (token === '--') { state.args.push(...tokens.slice(cursor + 1)); break; }
-    if (state.args.length <= leadingPositionalCount) {
+    const canParseFlagHere = !isPromptSub || state.args.length <= 1;
+    if (canParseFlagHere) {
       const nextCursor = consumeWakeFlag(tokens, cursor, canTakeSourceFlags, state);
       if (nextCursor === null) return null;
       if (nextCursor >= 0) { cursor = nextCursor; continue; }
     }
-    if (state.args.length >= leadingPositionalCount && sub !== 'list') {
-      state.args.push(...tokens.slice(cursor));
-      break;
-    }
+    if (isPromptSub && state.args.length >= 1) { state.args.push(...tokens.slice(cursor)); break; }
+    if (!isPromptSub && token.startsWith('-')) return null;
     state.args.push(token);
     cursor += 1;
   }
@@ -377,11 +423,43 @@ function parseWakeCliArgs(positionals: readonly string[]): Record<string, unknow
   if (!extracted) return null;
   const childField = extracted.child === undefined ? {} : { child: extracted.child };
   if (sub === 'list') return extracted.args.length === 0 ? { sub, ...childField } : null;
-  if (sub === 'cancel' || sub === 'read') return { sub, wake: extracted.args[0] ?? '', ...childField };
+  if (sub === 'cancel' || sub === 'read') return extracted.args.length === 1 ? { sub, wake: extracted.args[0] ?? '', ...childField } : null;
   if (sub === 'on') return buildOnWakeBody(extracted, childField);
   const [when = '', ...textWords] = extracted.args;
   return { sub, when, text: textWords.join(' ').trim(), ...childField };
 }
 
-export { admitWake, afterFire, alarmsOf, applySourcePoll, approvedPackWakeSources, nextCronFireAt, afterSkipped, decideDueWake, describeWakeFailedNote, describeWakeLine, formatWakeEventsRead, parseSourceRef, parseWakeCliArgs, parseWakeWhen, unrecoverableSessionCause, viewOfWake, DEFAULT_WAKE_LIMITS, WAKE_RECHECK_MS };
+function optionValueStride(token: string, canTakeSourceFlags: boolean): number {
+  if (token === '--child' || (canTakeSourceFlags && token === '--input')) return 2;
+  if (canTakeSourceFlags && token === '--once') return 1;
+  return 0;
+}
+
+function isWakeHelpArgs(verb: string, positionals: readonly string[]): boolean {
+  if (verb !== 'wake') return false;
+  const [sub, ...rest] = positionals;
+  if (!sub) return false;
+  if (sub === '--help' || sub === '-h') return true;
+  const isPromptSub = hasFreeformPrompt(sub);
+  const canTakeSourceFlags = sub === 'on';
+  let nonFlagCount = 0;
+  let cursor = 0;
+  while (cursor < rest.length) {
+    const token = rest[cursor] ?? '';
+    if (token === '--') return false;
+    if (token === '--help' || token === '-h') return true;
+    const stride = optionValueStride(token, canTakeSourceFlags);
+    if (stride > 0) { cursor += stride; continue; }
+    if (isPromptSub && nonFlagCount >= 1) return false;
+    nonFlagCount += 1;
+    cursor += 1;
+  }
+  return false;
+}
+
+function shouldPrintTextReply(verb: string, commandPath: readonly string[], body: Record<string, unknown>): boolean {
+  return (verb === 'whiteboard' && commandPath[1] === 'doc') || (verb === 'wake' && body.sub === 'read');
+}
+
+export { admitWake, advanceSourcePoll, afterFire, alarmsOf, applySourcePoll, approvedPackWakeSources, isWakeHelpArgs, nextCronFireAt, afterSkipped, decideDueWake, describeWakeFailedNote, describeWakeLine, formatWakeEventsRead, parseSourceRef, parseWakeCliArgs, parseWakeWhen, rateLimitHoldUntil, shouldPrintTextReply, unrecoverableSessionCause, viewOfWake, DEFAULT_WAKE_LIMITS, WAKE_RECHECK_MS };
 export type { WakeFailureCause, WakeLimits };

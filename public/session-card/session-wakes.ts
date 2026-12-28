@@ -23,6 +23,7 @@ const WAKE_TIME_FORMAT = {
 };
 
 function wakeTimeText(wake: WakeView): string {
+  if (wake.kind === 'source') return 'watching';
   return describeWakeTime(wake.nextFireAt, clock.nowMs(), WAKE_TIME_FORMAT);
 }
 
@@ -32,8 +33,12 @@ export function hasPendingWakes(sessionId: string): boolean {
 
 export function nextWakeTextOf(sessionId: string): string | null {
   wakeTimesVersion.read();
-  const nextWake = wakesOf(sessionId).at(0);
-  return nextWake ? wakeTimeText(nextWake) : null;
+  const sessionWakes = wakesOf(sessionId);
+  const nextTimedWake = sessionWakes.find((wake) => wake.kind !== 'source');
+  if (nextTimedWake) return wakeTimeText(nextTimedWake);
+  const firstSourceWake = sessionWakes.at(0);
+  if (!firstSourceWake) return null;
+  return firstSourceWake.pattern ? `watching ${firstSourceWake.pattern}` : 'watching';
 }
 
 function cancelWakeKeyOf(sessionId: string, wakeId: string): string {

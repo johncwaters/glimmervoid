@@ -11,5 +11,6 @@ export function describeWakeTime(nextFireAt: number, nowMs: number, format: Wake
   const time = format.hourMinuteOf(nextFireAt);
   if (fireDay === today) return time;
   if (fireDay === format.shiftDayKey(today, 1)) return `tomorrow ${time}`;
-  return `${format.monthDayOf(nextFireAt)} ${time}`;
+  const yearSuffix = fireDay.slice(0, 4) === today.slice(0, 4) ? '' : `, ${fireDay.slice(0, 4)}`;
+  return `${format.monthDayOf(nextFireAt)}${yearSuffix} ${time}`;
 }

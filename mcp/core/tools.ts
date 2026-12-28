@@ -310,8 +310,8 @@ const WHY_TOOL: GroupedTool = {
   actions: { why: routeTo('why', ['target'], { required: ['target'], hints: READS }) },
 };
 
-function subcommandRoute(verb: AgentApiVerb, sub: string, keys: readonly string[], { required = [], hints }: RouteShape): ActionRoute {
-  return { verb, required, accepts: keys, hints, toPayload: (toolArguments) => ({ sub, ...definedEntries(toolArguments, keys) }) };
+function subcommandRoute(verb: AgentApiVerb, sub: string, keys: readonly string[], { required = [], hints, presenter }: RouteShape): ActionRoute {
+  return { verb, required, accepts: keys, hints, ...(presenter ? { presenter } : {}), toPayload: (toolArguments) => ({ sub, ...definedEntries(toolArguments, keys) }) };
 }
 
 const WAKE_TOOL: GroupedTool = {
@@ -334,7 +334,7 @@ const WAKE_TOOL: GroupedTool = {
     cron: subcommandRoute('wake', 'cron', ['when', 'text', 'child'], { required: ['when', 'text'], hints: WRITES }),
     on: subcommandRoute('wake', 'on', ['source', 'input', 'once', 'text', 'child'], { required: ['source', 'text'], hints: WRITES }),
     sources: subcommandRoute('wake', 'sources', [], { hints: READS }),
-    read: subcommandRoute('wake', 'read', ['wake', 'child'], { required: ['wake'], hints: READS }),
+    read: subcommandRoute('wake', 'read', ['wake', 'child'], { required: ['wake'], hints: READS, presenter: 'reply-text' }),
     list: subcommandRoute('wake', 'list', ['child'], { hints: READS }),
     cancel: subcommandRoute('wake', 'cancel', ['wake', 'child'], { required: ['wake'], hints: DESTROYS }),
   },
@@ -423,6 +423,9 @@ function namedList(names: readonly string[]): string {
 const CHILD_TARGETING_ACTIONS: ReadonlySet<string> = new Set(['send', 'read']);
 
 function argumentProblem(callName: string, route: ActionRoute, toolArguments: ToolArguments, context: CallContext): string | null {
+  if (!context.ownsSpawnedSessions && route.verb === 'wake' && toolArguments.child !== undefined) {
+    return 'a spawned session can only manage its own wakes, so drop child';
+  }
   if (!context.ownsSpawnedSessions && CHILD_TARGETING_ACTIONS.has(route.verb) && toolArguments.child !== undefined) {
     return 'this session has no spawned sessions: send and read reach its parent, so drop child';
   }

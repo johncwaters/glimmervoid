@@ -224,10 +224,14 @@ A list, min items 1, max items 8, of:
 |---|---|---|---|---|
 | `jobs[].id` | string, matches `^[a-z0-9][a-z0-9-]{0,39}$` | yes |  | Unique within its list in this pack, and scoped to the pack name so it never clashes with another pack |
 | `jobs[].label` | string, min length 1, max length 40 | yes |  | The name shown to the operator before approving and in a failure warning |
-| `jobs[].schedule` | string, max length 100 |  |  | A cron pattern of five fields in the operator timezone; a run still going when the next one comes due skips that one, and runs never hold up other launchers or jobs. Without one only the pack engine starts the job |
+| `jobs[].schedule` | string, max length 100 |  |  | A cron pattern of five fields in the operator timezone; a run still going when the next one comes due skips that one, and runs never hold up other launchers or jobs. Without one only the pack engine or a wake source starts the job |
 | `jobs[].catchUp` | boolean |  |  | Run once at once when a scheduled run fell while Glimmervoid was down or the host slept; off skips missed runs |
-| `jobs[].command` | array of string, min length 1, max length 1000, min items 1, max items 32 | yes |  | The program and its arguments, run without a shell from the Glimmervoid home folder; an argument may hold {packDir}, the pack's folder. Its environment has the pack settings and the secrets that list job:<id>. It prints one JSON value on stdout, which Glimmervoid saves in the pack store under the key job:<id>, where the pack's panels read it and which panels cannot write. A run the engine starts reads the engine's input as one JSON value on stdin, and its output goes to the engine instead |
+| `jobs[].command` | array of string, min length 1, max length 1000, min items 1, max items 32 | yes |  | The program and its arguments, run without a shell from the Glimmervoid home folder; an argument may hold {packDir}, the pack's folder. Its environment has the pack settings and the secrets that list job:<id>. It prints one JSON value on stdout, which Glimmervoid saves in the pack store under the key job:<id>, where the pack's panels read it and which panels cannot write. A run the engine or a wake starts reads its input as one JSON value on stdin, and its output goes to the caller instead |
 | `jobs[].timeoutSeconds` | integer, min 1, max 600 |  | `60` | Seconds before the run is stopped and counts as failed |
+| `jobs[].wake` | object |  |  | Marks this job as an agent-callable custom wake source; it reads {"wakeId","sessionId","input"} on stdin and prints {"events":[{"id","title","url?","text?"}]} on stdout. Glimmervoid releases after 0.76.0 read it; older ones refuse a manifest that sets it |
+| `jobs[].wake.description` | string, min length 1, max length 300 | yes |  | What events this job watches for, shown to agents listing wake sources and to the operator before approving |
+| `jobs[].wake.inputHint` | string, min length 1, max length 300 |  |  | Example JSON input shape agents pass to wake on, such as {"pr":"owner/repo#42"} |
+| `jobs[].wake.intervalSeconds` | integer, min 30, max 86400 |  | `60` | How often Glimmervoid polls this job for a subscribed session wake, in seconds (30 to 86400) |
 
 ### `engine`
 

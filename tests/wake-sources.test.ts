@@ -1,3 +1,4 @@
+import './helpers/isolate-home.ts';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
@@ -64,12 +65,13 @@ function createFakeTimers(initialNow = BASE_NOW) {
   };
 }
 
-function makeStubSession(options: { id: string; state: SessionState; resumeSessionId: string | null; parent?: object | null }) {
+function makeStubSession(options: { id: string; state: SessionState; resumeSessionId: string | null; parent?: object | null; deliversResumePrompt?: boolean }) {
   const emitter = new EventEmitter();
   const starts: { resumePrompt?: string | null }[] = [];
   const restarts: { heldPrompt: string | null }[] = [];
   const attentions: { kind: string; note: string }[] = [];
   let heldResumePrompt: string | null = null;
+  const shouldDeliverResume = options.deliversResumePrompt ?? Boolean(options.resumeSessionId);
   const stub = Object.assign(emitter, {
     id: options.id,
     name: 'PR Worker',
@@ -89,12 +91,16 @@ function makeStubSession(options: { id: string; state: SessionState; resumeSessi
     async start(startOptions: { resumePrompt?: string | null } = {}) {
       starts.push(startOptions);
       this.state = STATES.RUNNING;
+      if (shouldDeliverResume && startOptions.resumePrompt) emitter.emit('delivered-input');
     },
     restart() {
-      restarts.push({ heldPrompt: heldResumePrompt });
+      const prompt = heldResumePrompt;
+      restarts.push({ heldPrompt: prompt });
       heldResumePrompt = null;
       this.state = STATES.RUNNING;
-      this._startPending = Promise.resolve();
+      this._startPending = Promise.resolve().then(() => {
+        if (shouldDeliverResume && prompt) emitter.emit('delivered-input');
+      });
       return true;
     },
     raiseAttention(kind: string, note: string) {

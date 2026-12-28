@@ -79,6 +79,11 @@ export async function packGuideText({ homeDir, examplePacksDir }: Pick<PackAgent
   ].join('\n');
 }
 
+function jobScheduleLabel(job: PackRow['jobs'][number]): string {
+  if (job.schedule !== null) return `on schedule ${job.schedule}${job.wake === null ? '' : `, wake source (${job.wake.intervalSeconds}s)`}`;
+  return job.wake === null ? 'started by the engine' : `wake source (${job.wake.intervalSeconds}s)`;
+}
+
 function rowLines(row: PackRow): string[] {
   return [
     `${row.name}${row.version === null ? '' : ` v${row.version}`}: ${row.state} at ${row.dir}`,
@@ -87,7 +92,7 @@ function rowLines(row: PackRow): string[] {
     ...row.launchers.map((launcher) => `  launcher ${launcher.id} (${launcher.label}), ${launcher.agent} in ${launcher.project}${launcher.schedule === null ? '' : `, on schedule ${launcher.schedule}`}${launcher.startsOnJob === null ? '' : `, on new events from job ${launcher.startsOnJob}`}`),
     ...(row.engine === null ? [] : [`  engine ${row.engine.command.join(' ')}`]),
     ...row.workers.map((worker) => `  worker ${worker.id} (${worker.label}), ${worker.access}, on ${worker.prompt.path}`),
-    ...row.jobs.map((job) => `  job ${job.id} (${job.label}), ${job.schedule === null ? 'started by the engine' : `on schedule ${job.schedule}`}`),
+    ...row.jobs.map((job) => `  job ${job.id} (${job.label}), ${jobScheduleLabel(job)}`),
     ...row.statusUrls.map((url) => `  status page ${url}`),
     ...(row.agent?.context ? [`  agent context ${row.agent.context.path}`] : []),
     ...(row.agent?.skills ?? []).map((skill) => `  agent skill ${skill.name} (${skill.path})`),

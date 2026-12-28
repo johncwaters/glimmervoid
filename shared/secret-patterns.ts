@@ -119,7 +119,7 @@ export const SECRET_MASK = String.fromCharCode(0x2022).repeat(8);
 const MIN_MASKED_VALUE_LENGTH = 4;
 
 function deliveredValuePieces(deliveredValues: readonly string[]): string[] {
-  const pieces = deliveredValues.flatMap((value) => [value, ...value.split(/\r?\n/)]).map((piece) => piece.trim());
+  const pieces = deliveredValues.flatMap((value) => [value, ...value.split(/\r?\n/).map((line) => line.trim())]);
   return [...new Set(pieces.filter((piece) => piece.length >= MIN_MASKED_VALUE_LENGTH))];
 }
 
@@ -167,12 +167,12 @@ export function deliveredValuePrefixLength(text: string, deliveredValues: readon
   return longestPrefixLength;
 }
 
-function maskRanges(text: string, secretRanges: readonly SecretRange[]): string {
+function maskRanges(text: string, secretRanges: readonly SecretRange[], maskToken = SECRET_MASK): string {
   if (secretRanges.length === 0) return text;
   let maskedText = '';
   let copiedUpTo = 0;
   for (const range of secretRanges) {
-    maskedText += text.slice(copiedUpTo, range.start) + SECRET_MASK;
+    maskedText += text.slice(copiedUpTo, range.start) + maskToken;
     copiedUpTo = range.end;
   }
   return maskedText + text.slice(copiedUpTo);
@@ -182,14 +182,44 @@ export function maskSecrets(text: string, deliveredValues: readonly string[] = [
   return maskRanges(text, mergeOverlapping([...findSecretRanges(text), ...deliveredValueRanges(text, deliveredValues)]));
 }
 
-export function deliveredValueMasker(deliveredValues: readonly string[]): (text: string) => string {
+export function deliveredValueMasker(deliveredValues: readonly string[], maskToken = SECRET_MASK): (text: string) => string {
   const pieces = deliveredValuePieces(deliveredValues);
-  return (text) => maskRanges(text, mergeOverlapping(pieceRanges(text, pieces)));
+  return (text) => maskRanges(text, mergeOverlapping(pieceRanges(text, pieces)), maskToken);
 }
 
-export function maskSecretStrings(value: unknown, deliveredValues: readonly string[] = [], maskText: (text: string) => string = (text) => maskSecrets(text, deliveredValues)): unknown {
-  if (typeof value === 'string') return maskText(value);
-  if (Array.isArray(value)) return value.map((item) => maskSecretStrings(item, deliveredValues, maskText));
-  if (value === null || typeof value !== 'object') return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, maskSecretStrings(item, deliveredValues, maskText)]));
+const MASK_OBJECT_MAX_DEPTH = 64;
+
+type MaskFrame =
+  | { kind: 'array'; source: readonly unknown[]; target: unknown[]; depth: number }
+  | { kind: 'object'; source: Record<string, unknown>; target: Record<string, unknown>; depth: number };
+
+function maskChildValue(entry: unknown, depth: number, maskText: (text: string) => string, maskToken: string, stack: MaskFrame[]): unknown {
+  if (typeof entry === 'string') return maskText(entry);
+  if (entry === null || typeof entry !== 'object') return entry;
+  if (depth >= MASK_OBJECT_MAX_DEPTH) return maskToken;
+  if (Array.isArray(entry)) {
+    const target: unknown[] = [];
+    stack.push({ kind: 'array', source: entry, target, depth });
+    return target;
+  }
+  const target: Record<string, unknown> = {};
+  stack.push({ kind: 'object', source: entry as Record<string, unknown>, target, depth });
+  return target;
+}
+
+export function maskSecretStrings(value: unknown, deliveredValues: readonly string[] = [], maskText: (text: string) => string = (text) => maskSecrets(text, deliveredValues), maskToken = SECRET_MASK): unknown {
+  const stack: MaskFrame[] = [];
+  const root = maskChildValue(value, 0, maskText, maskToken, stack);
+  while (stack.length > 0) {
+    const frame = stack.pop();
+    if (!frame) continue;
+    if (frame.kind === 'array') {
+      for (const element of frame.source) frame.target.push(maskChildValue(element, frame.depth + 1, maskText, maskToken, stack));
+      continue;
+    }
+    for (const [key, entry] of Object.entries(frame.source)) {
+      frame.target[maskText(key)] = maskChildValue(entry, frame.depth + 1, maskText, maskToken, stack);
+    }
+  }
+  return root;
 }

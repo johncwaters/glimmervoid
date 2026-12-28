@@ -5,6 +5,7 @@ import { PACK_SECTION_NAMES, WORKER_RESULT_FILENAME, packSkillNameOf } from '../
 import { UNTRUSTED_PREAMBLE } from '../../../shared/contracts/untrusted-payload.ts';
 import { settingReachesCommand } from '../../../shared/contracts/pack-bridge.ts';
 import { packKindLabels } from '../../../shared/pack-approval.ts';
+import { deliveredValueMasker, maskSecretStrings } from '../../../shared/secret-patterns.ts';
 import type { z } from 'zod';
 import { PackAgent, PackAgentClis, PackEngine, PackHooks, PackJobs, PackLaunchers, PackMcp, PackPrFlows, PackSettings, PackUi, PackWorkers } from '../../../shared/contracts/pack.ts';
 import type { AgentCliDeclaration } from '../../../shared/contracts/agent-cli.ts';
@@ -302,22 +303,14 @@ export function missingSettingKeys(settings: readonly PackSetting[], plainValues
 }
 
 const MASKED_SECRET_TEXT = '[secret]';
-const SHORTEST_MASKED_SECRET_LENGTH = 4;
 
 export function maskSecrets(text: string, secretValues: readonly string[]): string {
-  return [...secretValues]
-    .filter((value) => value.length >= SHORTEST_MASKED_SECRET_LENGTH)
-    .sort((left, right) => right.length - left.length)
-    .reduce((masked, value) => masked.replaceAll(value, MASKED_SECRET_TEXT), text);
+  return deliveredValueMasker(secretValues, MASKED_SECRET_TEXT)(text);
 }
 
 export function maskSecretsInJson(value: unknown, secretValues: readonly string[]): unknown {
   if (secretValues.length === 0 || value === null || value === undefined) return value;
-  return JSON.parse(JSON.stringify(value), (_key, field: unknown) => {
-    if (typeof field === 'string') return maskSecrets(field, secretValues);
-    if (typeof field !== 'object' || field === null || Array.isArray(field)) return field;
-    return Object.fromEntries(Object.entries(field).map(([fieldName, fieldValue]) => [maskSecrets(fieldName, secretValues), fieldValue]));
-  });
+  return maskSecretStrings(value, secretValues, deliveredValueMasker(secretValues, MASKED_SECRET_TEXT), MASKED_SECRET_TEXT);
 }
 
 function settingRows(pack: PackOnDisk): PackRow['settings'] {

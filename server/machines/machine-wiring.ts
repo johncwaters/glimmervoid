@@ -84,7 +84,7 @@ function createMachineWiring({ configStore, build, remoteListenerPort, remoteAut
     alertOf: sessionAlerts.alertOf,
     savedConfigSettled: () => configStore.idle(),
     nextSessionWakeAt: () => {
-      const fireTimes = pendingWakesBySession().flatMap(({ wakes }) => wakes.map((wake) => wake.nextFireAt));
+      const fireTimes = pendingWakesBySession().flatMap(({ wakes }) => wakes.filter((wake) => wake.kind !== 'source').map((wake) => wake.nextFireAt));
       return fireTimes.length === 0 ? null : Math.min(...fireTimes);
     },
     build,

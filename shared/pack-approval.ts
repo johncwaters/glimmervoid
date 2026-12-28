@@ -187,7 +187,11 @@ function steeringWarnings(row: PackRow): string[] {
 }
 
 function eventWarnings(row: PackRow): string[] {
-  if (row.launchers.every((launcher) => launcher.startsOnJob === null)) return [];
+  const hasEventLaunchers = row.launchers.some((launcher) => launcher.startsOnJob !== null);
+  const hasWakeJobs = row.jobs.some((job) => job.wake !== null);
+  if (!hasEventLaunchers && !hasWakeJobs) return [];
+  if (hasEventLaunchers && hasWakeJobs) return ['This pack starts or wakes agents with text its jobs read, which may come from outside, so that text could steer what they do.'];
+  if (hasWakeJobs) return ['This pack lets sessions subscribe to wake-source jobs whose output may come from outside and can wake or resume sleeping sessions, so that text could steer what they do.'];
   return ['This pack starts agents with text its jobs read, which may come from outside, so that text could steer what they do.'];
 }
 

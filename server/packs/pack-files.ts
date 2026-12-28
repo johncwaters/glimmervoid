@@ -158,7 +158,7 @@ function withHookFilesPresent(hooks: PackSection<PackHook[]> | null, filesByPath
 
 function withJobsStarted(jobs: PackSection<PackJob[]> | null, hasEngine: boolean): PackSection<PackJob[]> | null {
   if (jobs === null || !jobs.ok || hasEngine) return jobs;
-  const errors = jobs.value.flatMap((job, index) => (job.schedule === undefined ? [`${PACK_FILE_NAME} jobs.${index}.schedule: ${job.id} has no schedule and the pack has no engine, so nothing would start it`] : []));
+  const errors = jobs.value.flatMap((job, index) => (job.schedule === undefined && job.wake === undefined ? [`${PACK_FILE_NAME} jobs.${index}.schedule: ${job.id} has no schedule, no wake, and the pack has no engine, so nothing would start it`] : []));
   return errors.length === 0 ? jobs : { ok: false, errors };
 }
 

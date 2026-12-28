@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { resolveHookTarget } from '../session/core/hook-relay-core.ts';
 import { formatSessionLimits } from '../session/core/session-routes.ts';
 import { AgentNeedReply } from '../shared/contracts/secrets.ts';
-import { AGENT_URL_ENV, type AgentApiVerb, AgentLimitsReply, AgentStillRunningReply, STILL_RUNNING_VERBS } from '../shared/contracts/session.ts';
+import { AGENT_REPLY_SCHEMAS, AGENT_URL_ENV, type AgentApiVerb, AgentLimitsReply, AgentStillRunningReply, STILL_RUNNING_VERBS } from '../shared/contracts/session.ts';
 import { Op, STEP_STATUSES, WhiteboardAgentReply } from '../shared/contracts/whiteboard.ts';
 import type { Board, BoardChange, BoardReview, Op as BoardOp } from '../shared/contracts/whiteboard.ts';
 import { layoutBoard } from '../shared/whiteboard-layout-core.ts';
@@ -19,7 +19,7 @@ import { parseCommand } from './core/cli-spec-core.ts';
 import type { ParsedCommand } from './core/cli-spec-core.ts';
 import { displayBody } from './core/display-command-core.ts';
 import { parseJsonOrNull } from './core/json-core.ts';
-import { parseWakeCliArgs } from './core/wake-core.ts';
+import { parseWakeCliArgs, isWakeHelpArgs, shouldPrintTextReply } from './core/wake-core.ts';
 import { vaultRouteFor } from './secrets/core/secrets-command-core.ts';
 import { runSecretsCommand } from './secrets/secrets-cli.ts';
 import { needExitCode } from './secrets/core/secrets-broker-core.ts';
@@ -490,18 +490,13 @@ async function runAgentApiCli(args: string[]): Promise<number> {
   if (verb === 'whiteboard' && isLayoutCommand(parsed)) return runLayoutCommand(parsed);
   if (verb === 'need') return runNeedCommand(parsed);
   if (verb === 'secrets') return runSecretsCommand(parsed, (request) => askAgentApi('secrets', request).catch(unreachableReply));
+  if (isWakeHelpArgs(verb, parsed.positionals)) { console.log(AGENT_COMMAND_HELP.wake.summary); return 0; }
   const body = BODY_BUILDERS[verb](parsed);
-  if (!body) {
-    console.error(`glimmervoid ${parsed.commandPath.join(' ')}: ${AGENT_COMMAND_HELP[verb].missingArgumentHint ?? 'those arguments are not understood'}; run it with --help for its usage`);
-    return 1;
-  }
+  if (!body) { console.error(`glimmervoid ${parsed.commandPath.join(' ')}: ${AGENT_COMMAND_HELP[verb].missingArgumentHint ?? 'those arguments are not understood'}; run it with --help for its usage`); return 1; }
   const target = sessionEndpoint(verb);
-  if (!target.ok) {
-    console.error(target.error);
-    return 1;
-  }
+  if (!target.ok) { console.error(target.error); return 1; }
   const reply = await postUntilFinished(verb, { endpoint: target.endpoint, token: target.token, body });
-  if (verb === 'whiteboard' && parsed.commandPath[1] === 'doc' && reply.hasSuccessStatus) return printDocText(reply.text);
+  if (shouldPrintTextReply(verb, parsed.commandPath, body) && reply.hasSuccessStatus) return printReplyText(verb, reply.text);
   console.log(reply.text);
   return reply.hasSuccessStatus && bodySaysOk(reply.text) ? 0 : 1;
 }
@@ -555,13 +550,13 @@ async function runNeedCommand(parsed: ParsedArguments): Promise<number> {
   return needExitCode(Object.fromEntries(reply.results.map((result) => [result.name, result.status])));
 }
 
-function printDocText(replyText: string): number {
-  const docReply = WhiteboardAgentReply.safeParse(parseJsonOrNull(replyText));
-  if (!docReply.success || !('text' in docReply.data)) {
+function printReplyText(verb: AgentApiVerb, replyText: string): number {
+  const parsedReply = AGENT_REPLY_SCHEMAS[verb].safeParse(parseJsonOrNull(replyText));
+  if (!parsedReply.success || typeof parsedReply.data !== 'object' || parsedReply.data === null || !('ok' in parsedReply.data) || parsedReply.data.ok !== true || !('text' in parsedReply.data) || typeof parsedReply.data.text !== 'string') {
     console.log(replyText);
     return 1;
   }
-  process.stdout.write(docReply.data.text);
+  process.stdout.write(parsedReply.data.text);
   return 0;
 }
 

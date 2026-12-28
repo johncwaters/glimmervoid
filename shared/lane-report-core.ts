@@ -51,12 +51,10 @@ function bulletsIn(sectionLines: readonly string[] | null): string[] {
   return items.filter((item) => !NOTHING_TO_LIST.test(item));
 }
 
+const UNSAFE_FENCE_CHARS = /(?:[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]|\p{Cf}|\p{Default_Ignorable_Code_Point})/gu;
+
 function withoutControlCharacters(text: string): string {
-  return Array.from(text, (character) => {
-    const code = character.charCodeAt(0);
-    if (character === '\n' || character === '\t') return character;
-    return code < 32 || code === 127 ? ' ' : character;
-  }).join('');
+  return text.replace(UNSAFE_FENCE_CHARS, ' ');
 }
 
 function fencedUntrusted(label: string, text: string, maxChars: number): string {
