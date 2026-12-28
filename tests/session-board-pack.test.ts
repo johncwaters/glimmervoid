@@ -23,14 +23,22 @@ type DomElement = {
   attributes: Record<string, string>;
   children: DomElement[];
   listeners: Record<string, Array<() => void>>;
+  lastFocusOptions: { preventScroll?: boolean } | null;
   append: (...nodes: DomElement[]) => void;
   replaceChildren: (...nodes: DomElement[]) => void;
   setAttribute: (name: string, value: string) => void;
   addEventListener: (event: string, listener: () => void) => void;
+  focus: (options?: { preventScroll?: boolean }) => void;
   click: () => void;
 };
 
-function makeElement(tagName: string, className = '', textContent = ''): DomElement {
+function makeElement(
+  tagName: string,
+  onFocus: (element: DomElement) => void,
+  onReplaceChildren?: () => void,
+  className = '',
+  textContent = '',
+): DomElement {
   const styleProperties: Record<string, string> = {};
   const style = Object.assign(styleProperties, {
     setProperty(name: string, value: string) {
@@ -46,10 +54,12 @@ function makeElement(tagName: string, className = '', textContent = ''): DomElem
     attributes: {},
     children: [],
     listeners: {},
+    lastFocusOptions: null,
     append(...nodes: DomElement[]) {
       this.children.push(...nodes);
     },
     replaceChildren(...nodes: DomElement[]) {
+      onReplaceChildren?.();
       this.children = [...nodes];
     },
     setAttribute(name: string, value: string) {
@@ -58,6 +68,10 @@ function makeElement(tagName: string, className = '', textContent = ''): DomElem
     addEventListener(event: string, listener: () => void) {
       this.listeners[event] ??= [];
       this.listeners[event].push(listener);
+    },
+    focus(options?: { preventScroll?: boolean }) {
+      this.lastFocusOptions = options ?? {};
+      onFocus(this);
     },
     click() {
       for (const listener of this.listeners.click ?? []) listener();
@@ -107,11 +121,23 @@ function lanesById(board: DomElement): Record<string, { count: string; cards: Do
   return grouped;
 }
 
-test('session-board served panel groups all states into four Kanban lanes, sorts cards, highlights focus, and opens sessions on click', async () => {
+test('session-board served panel groups all states into four Kanban lanes, sorts cards, retains keyboard focus across updates, falls back for blank names, and opens sessions on click', async () => {
   const { pack, html } = await fetchServedPanelHtml();
-  const summary = makeElement('p', 'summary');
-  const board = makeElement('main', 'board');
-  const documentElement = makeElement('html');
+  let activeElement: DomElement | null = null;
+  let iframeHasFocus = true;
+  let focusCallsWhileUnfocused = 0;
+  const setFocused = (element: DomElement) => {
+    if (!iframeHasFocus) focusCallsWhileUnfocused += 1;
+    iframeHasFocus = true;
+    activeElement = element;
+  };
+  const body = makeElement('body', setFocused);
+  activeElement = body;
+  const summary = makeElement('p', setFocused, undefined, 'summary');
+  const board = makeElement('main', setFocused, () => {
+    activeElement = body;
+  }, 'board');
+  const documentElement = makeElement('html', setFocused);
   const outboundMessages: unknown[] = [];
   const messageListeners: Array<(event: { source: unknown; data: unknown }) => void> = [];
   const parentWindow = {
@@ -122,16 +148,23 @@ test('session-board served panel groups all states into four Kanban lanes, sorts
 
   const sandboxDocument = {
     documentElement,
+    body,
+    get activeElement() {
+      return activeElement;
+    },
+    hasFocus() {
+      return iframeHasFocus;
+    },
     getElementById(id: string) {
       if (id === 'summary') return summary;
       if (id === 'board') return board;
       return null;
     },
     createElement(tagName: string) {
-      return makeElement(tagName);
+      return makeElement(tagName, setFocused);
     },
     createTextNode(text: string) {
-      return makeElement('#text', '', text);
+      return makeElement('#text', setFocused, undefined, '', text);
     },
   };
 
@@ -229,8 +262,51 @@ test('session-board served panel groups all states into four Kanban lanes, sorts
   const openButton = focusedCard.children[0];
   assert.equal(openButton.tagName, 'button');
   assert.equal(openButton.attributes['aria-current'], 'true');
+
+  openButton.focus();
+  assert.equal(sandboxDocument.activeElement, openButton);
+  sendFromHost({ v: 1, kind: 'topic', topic: 'attention', data: { waiting: 2, failed: 1, finished: 1 } });
+  assert.equal(summary.textContent, '7 sessions: 2 waiting, 1 failed, 1 finished');
+  assert.equal(sandboxDocument.activeElement, openButton, 'attention update preserves focused button node');
   openButton.click();
   assert.deepEqual(PanelToHost.parse(outboundMessages.at(-1)), { v: 1, kind: 'open', target: { sessionId: 'sample-1' } });
+
+  const movedSessions = sample.sessions.sessions.map((session) =>
+    session.id === 'sample-1' ? { ...session, state: STATES.COMPLETE } : session,
+  );
+  sendFromHost({ v: 1, kind: 'topic', topic: 'sessions', data: { sessions: movedSessions } });
+  const restoredButton = sandboxDocument.activeElement;
+  assert.ok(restoredButton && restoredButton !== openButton);
+  assert.equal(restoredButton.tagName, 'button');
+  assert.equal(restoredButton.dataset.sessionId, 'sample-1');
+  assert.equal(restoredButton.lastFocusOptions?.preventScroll, true);
+  restoredButton.click();
+  assert.deepEqual(PanelToHost.parse(outboundMessages.at(-1)), { v: 1, kind: 'open', target: { sessionId: 'sample-1' } });
+
+  iframeHasFocus = false;
+  sendFromHost({ v: 1, kind: 'topic', topic: 'sessions', data: { sessions: movedSessions } });
+  sendFromHost({ v: 1, kind: 'topic', topic: 'focus', data: { sessionId: 'sample-1', view: 'usage' } });
+  assert.equal(iframeHasFocus, false, 'updates while iframe is unfocused must not steal focus back from parent');
+  assert.equal(focusCallsWhileUnfocused, 0);
+  iframeHasFocus = true;
+
+  sendFromHost({
+    v: 1,
+    kind: 'topic',
+    topic: 'sessions',
+    data: {
+      sessions: [
+        { id: '0', name: '', agent: null, state: STATES.IDLE, stateSinceMs: 3_000, project: null },
+        { id: 'blank-1', name: '   ', agent: null, state: STATES.IDLE, stateSinceMs: 2_000, project: null },
+        { id: '', name: '', agent: null, state: STATES.IDLE, stateSinceMs: 1_000, project: null },
+      ],
+    },
+  });
+  const blankNameCards = lanesById(board).idle.cards;
+  assert.deepEqual(
+    blankNameCards.map((card) => card.children[0].textContent),
+    ['0', 'blank-1', 'Unnamed session'],
+  );
 
   sendFromHost({ v: 1, kind: 'topic', topic: 'sessions', data: { sessions: [] } });
   assert.equal(board.children.length, 1);

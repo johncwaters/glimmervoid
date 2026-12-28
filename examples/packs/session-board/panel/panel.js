@@ -34,6 +34,13 @@ function stateColor(state) {
   return `var(--state-${String(state || '').toLowerCase()}, var(--text-dim))`;
 }
 
+function sessionLabel(session) {
+  const trimmedName = typeof session.name === 'string' ? session.name.trim() : '';
+  if (trimmedName !== '') return trimmedName;
+  const trimmedId = typeof session.id === 'string' ? session.id.trim() : '';
+  return trimmedId !== '' ? trimmedId : 'Unnamed session';
+}
+
 function sinceMsOf(session) {
   return Number.isFinite(session.stateSinceMs) ? session.stateSinceMs : 0;
 }
@@ -58,23 +65,27 @@ function sortLaneSessions(laneId, sessions) {
   return [...sessions].sort(comparator);
 }
 
-function sessionCard(session) {
+function sessionCard(session, focusState) {
   const isFocused = session.id === board.focusedSessionId;
   const card = window.glimmervoid.element('article', isFocused ? 'session focused' : 'session');
   card.dataset.sessionId = session.id;
-  const openButton = window.glimmervoid.element('button', 'name', session.name);
+  const openButton = window.glimmervoid.element('button', 'name', sessionLabel(session));
   openButton.type = 'button';
+  openButton.dataset.sessionId = session.id;
   if (isFocused) openButton.setAttribute('aria-current', 'true');
   openButton.addEventListener('click', () => {
     window.glimmervoid.open?.({ sessionId: session.id });
   });
+  if (focusState.activeSessionId !== null && session.id === focusState.activeSessionId) {
+    focusState.buttonToFocus = openButton;
+  }
   const stateBadge = window.glimmervoid.element('span', 'state', stateLabel(session.state));
   stateBadge.style.color = stateColor(session.state);
   card.append(openButton, stateBadge);
   return card;
 }
 
-function laneColumn(lane, sessions) {
+function laneColumn(lane, sessions, focusState) {
   const column = window.glimmervoid.element('section', 'lane');
   column.dataset.lane = lane.id;
   const header = window.glimmervoid.element('div', 'lane-head');
@@ -88,17 +99,23 @@ function laneColumn(lane, sessions) {
   const cards = window.glimmervoid.element('div', 'lane-cards');
   const laneChildren = sessions.length === 0
     ? [window.glimmervoid.element('p', 'lane-empty', 'No sessions')]
-    : sortLaneSessions(lane.id, sessions).map(sessionCard);
+    : sortLaneSessions(lane.id, sessions).map((session) => sessionCard(session, focusState));
   cards.append(...laneChildren);
   column.append(header, cards);
   return column;
 }
 
-function render() {
+function renderSummary() {
   const attention = board.attention;
   document.getElementById('summary').textContent = attention
     ? `${board.sessions.length} sessions: ${attention.waiting} waiting, ${attention.failed} failed, ${attention.finished} finished`
     : `${board.sessions.length} sessions`;
+}
+
+function renderBoard() {
+  const hasDocumentFocus = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+  const activeSessionId = hasDocumentFocus ? (document.activeElement?.dataset?.sessionId ?? null) : null;
+  const focusState = { activeSessionId, buttonToFocus: null };
   const container = document.getElementById('board');
   if (board.sessions.length === 0) {
     container.replaceChildren(window.glimmervoid.element('p', 'empty', 'No sessions are running.'));
@@ -108,13 +125,28 @@ function render() {
   for (const session of board.sessions) {
     sessionsByLane.get(laneOf(session.state)).push(session);
   }
-  container.replaceChildren(...LANES.map((lane) => laneColumn(lane, sessionsByLane.get(lane.id))));
+  container.replaceChildren(...LANES.map((lane) => laneColumn(lane, sessionsByLane.get(lane.id), focusState)));
+  focusState.buttonToFocus?.focus({ preventScroll: true });
 }
 
 window.glimmervoid.subscribe(['sessions', 'attention', 'focus', 'theme'], (topic, payload) => {
-  if (topic === 'theme') window.glimmervoid.applyTheme(payload);
-  if (topic === 'sessions') board.sessions = payload.sessions;
-  if (topic === 'attention') board.attention = payload;
-  if (topic === 'focus') board.focusedSessionId = payload.sessionId;
-  render();
+  if (topic === 'theme') {
+    window.glimmervoid.applyTheme(payload);
+    return;
+  }
+  if (topic === 'attention') {
+    board.attention = payload;
+    renderSummary();
+    return;
+  }
+  if (topic === 'sessions') {
+    board.sessions = payload.sessions;
+    renderSummary();
+    renderBoard();
+    return;
+  }
+  if (topic === 'focus') {
+    board.focusedSessionId = payload.sessionId;
+    renderBoard();
+  }
 });
