@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Session names match the sidebar.** The CLI, dashboard, and packs now show the current task. Clearing a custom title brings back the automatic title, or the starting name if there is no task yet. Update linked machines together. In packs, read `name` instead of `taskTitle`.
 
+- **Unified GitHub status and real gh CLI accounts in Settings > GitHub and First-run onboarding.** The shared `Ready to commit as you` block now lists every signed-in `gh` account with its host, active/shim source tags, and a mismatch warning when active `gh` differs from the connected Glimmervoid App. Settings > GitHub mounts its App and commit-signing controls directly into that block at the top, removing the duplicate GitHub row, the duplicate git-identity line under Commit signing, and the bottom status block, and renames `Add accounts` to `Manage access`.
 - **Display forms open reliably in development.** A field with a calculated value could freeze the dashboard before you could type.
 
 - **Display notes match the choices above them.** Optional notes, form fields and action buttons now use the same height as a single-line choice.

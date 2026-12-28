@@ -1,7 +1,7 @@
 import type { CommitSigningAction, CommitSigningStatus } from '#shared/contracts/commit-signing.ts';
 import { createActionStatus, requestFailureText } from '../action-status.ts';
 import { sendControlRequest } from '../control-ws.ts';
-import { refreshWhileShown } from '../host-ready/host-ready-changes.ts';
+import { onHostReadyChanged } from '../host-ready/host-ready-changes.ts';
 import { writeClipboardText } from '../dom-helpers.ts';
 import { openExternalUrl } from '../external-link.ts';
 import { openConfirmDialog } from '../session-card/modal.ts';
@@ -21,11 +21,23 @@ type CommitSigningSection = {
   statusElement: HTMLElement;
   press: (control: CommitSigningControl) => void;
   start: () => void;
+  dispose: () => void;
 };
 
-function createCommitSigningSection(): CommitSigningSection {
+function openRemoveSigningKeyDialog(onConfirm: () => void): void {
+  openConfirmDialog({
+    title: 'Remove the signing key?',
+    message: 'This deletes the key on this host and on GitHub. Commits already signed with it stop showing as Verified.',
+    confirmLabel: 'Remove',
+    danger: true,
+    onConfirm,
+  });
+}
+
+function createCommitSigningSection({ isShown }: { isShown: () => boolean }): CommitSigningSection {
   const signing = createSyncedSignal<SigningState>({ status: 'reading', isRequesting: false });
   const requestStatus = createActionStatus('settings-vault-test-status');
+  let stopHostReadyListening = (): void => {};
 
   function showProblem(): void {
     const { problem } = commitSigningViewOf(signing.peek().status);
@@ -38,16 +50,6 @@ function createCommitSigningSection(): CommitSigningSection {
     const copying = publicKey === null ? null : writeClipboardText(publicKey);
     if (copying === null) return requestStatus.show('error', CLIPBOARD_BLOCKED_TEXT);
     await copying.then(() => requestStatus.show('ok', 'Public key copied.'), () => requestStatus.show('error', CLIPBOARD_BLOCKED_TEXT));
-  }
-
-  function confirmRemove(): void {
-    openConfirmDialog({
-      title: 'Remove the signing key?',
-      message: 'This deletes the key on this host and on GitHub. Commits already signed with it stop showing as Verified.',
-      confirmLabel: 'Remove',
-      danger: true,
-      onConfirm: () => { void request('remove'); },
-    });
   }
 
   async function request(action: CommitSigningAction): Promise<void> {
@@ -73,7 +75,7 @@ function createCommitSigningSection(): CommitSigningSection {
     register: () => { void request('register'); },
     'open-github': () => { openExternalUrl(GITHUB_SIGNING_KEY_PAGE); },
     copy: () => { void copyPublicKey(); },
-    remove: confirmRemove,
+    remove: () => { openRemoveSigningKeyDialog(() => { void request('remove'); }); },
   };
 
   return {
@@ -83,9 +85,13 @@ function createCommitSigningSection(): CommitSigningSection {
     press: (control) => { pressByControl[control](); },
     start: () => {
       void request('read');
-      refreshWhileShown(requestStatus.element, () => { if (!signing.peek().isRequesting) void request('read'); });
+      stopHostReadyListening = onHostReadyChanged(() => { if (isShown() && !signing.peek().isRequesting) void request('read'); });
+    },
+    dispose: () => {
+      stopHostReadyListening();
     },
   };
 }
 
 export { createCommitSigningSection };
+export type { CommitSigningSection };

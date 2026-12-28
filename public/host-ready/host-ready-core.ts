@@ -1,4 +1,4 @@
-import type { HostReady, HostReadyFix, HostReadyRow, HostReadyRowId, HostReadyState } from '#shared/contracts/host-ready.ts';
+import type { HostReady, HostReadyFix, HostReadyItem, HostReadyRow, HostReadyRowId, HostReadyState } from '#shared/contracts/host-ready.ts';
 import type { StatusIcon } from '#shared/state-icons.ts';
 
 const FIX_LABELS: Readonly<Record<HostReadyFix, string>> = Object.freeze({
@@ -48,12 +48,24 @@ type HostReadyRowView = {
   title: string;
   stateIcon: StatusIcon;
   stateWord: string;
-  text: string;
+  text: string | null;
+  items: readonly HostReadyItem[];
+  warning: string | null;
   fix: HostReadyFix | null;
 };
 
 function rowViewOf(row: HostReadyRow): HostReadyRowView {
-  return { id: row.id, state: row.state, title: ROW_TITLES[row.id], stateIcon: STATE_ICONS_BY_STATE[row.state], stateWord: STATE_WORDS[row.state], text: row.text, fix: row.fix };
+  return {
+    id: row.id,
+    state: row.state,
+    title: ROW_TITLES[row.id],
+    stateIcon: STATE_ICONS_BY_STATE[row.state],
+    stateWord: STATE_WORDS[row.state],
+    text: row.text ?? null,
+    items: row.items ?? [],
+    warning: row.warning ?? null,
+    fix: row.fix,
+  };
 }
 
 function hostReadyRowViewsOf(hostReady: HostReady | null): readonly HostReadyRowView[] {
@@ -61,4 +73,4 @@ function hostReadyRowViewsOf(hostReady: HostReady | null): readonly HostReadyRow
 }
 
 export { FIX_LABELS, HOST_READY_BUSY_TEXT_BY_FIX, hostReadyRowViewsOf, hostReadyStatusClassOf };
-export type { HostReadyStatusTone };
+export type { HostReadyRowView, HostReadyStatusTone };

@@ -178,6 +178,5 @@ function createGithubConnectSection({ isHiddenWithoutConnect = false, onConnecti
   };
 }
 
-export { buildGithubConnectSection } from './GithubConnect.tsx';
-export { createGithubConnectSection, isConnectOffered };
+export { createGithubConnectSection };
 export type { GithubConnectOptions, GithubConnectSection };

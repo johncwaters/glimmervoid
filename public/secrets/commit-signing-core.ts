@@ -13,13 +13,12 @@ type CommitSigningView = {
   publicKey: string | null;
   isPublicKeyWithoutGithub: boolean;
   problem: string | null;
-  identityText: string | null;
 };
 
 const GITHUB_SIGNING_KEY_PAGE = 'https://github.com/settings/ssh/new';
 const BY_HAND_CONTROLS = ['open-github', 'copy', 'remove'] as const satisfies readonly CommitSigningControl[];
 
-function signingViewOf(status: CommitSigningStatus): Omit<CommitSigningView, 'text' | 'problem' | 'identityText'> {
+function signingViewOf(status: CommitSigningStatus): Omit<CommitSigningView, 'text' | 'problem'> {
   const view = { controls: [], keyWithoutGithubControls: [], publicKey: null, isPublicKeyWithoutGithub: false };
   const { situation } = commitSigningSummaryOf(status);
   if (situation === 'registered') return { ...view, controls: ['remove'] };
@@ -31,11 +30,10 @@ function signingViewOf(status: CommitSigningStatus): Omit<CommitSigningView, 'te
 }
 
 function commitSigningViewOf(status: CommitSigningStatus | null | 'reading'): CommitSigningView {
-  const view = { controls: [], keyWithoutGithubControls: [], publicKey: null, isPublicKeyWithoutGithub: false, problem: null, identityText: null };
+  const view = { controls: [], keyWithoutGithubControls: [], publicKey: null, isPublicKeyWithoutGithub: false, problem: null };
   if (status === 'reading') return { ...view, text: 'Loading commit signing.' };
   if (status === null) return { ...view, text: 'This host did not answer about commit signing.' };
-  const identityText = status.identity ? `Sessions with no git identity of their own commit as ${status.identity.name} <${status.identity.email}>.` : null;
-  return { ...signingViewOf(status), text: commitSigningSummaryOf(status).text, problem: status.problem, identityText };
+  return { ...signingViewOf(status), text: commitSigningSummaryOf(status).text, problem: status.problem };
 }
 
 export { COMMIT_SIGNING_CONTROLS, commitSigningViewOf, GITHUB_SIGNING_KEY_PAGE, KEY_WITHOUT_GITHUB_CONTROLS };

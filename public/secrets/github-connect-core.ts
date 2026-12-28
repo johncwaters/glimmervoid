@@ -27,8 +27,7 @@ function minutesLeft(expiresAtMs: number, nowMs: number): number {
 }
 
 function connectedTextOf(login: string, accounts: readonly string[]): string {
-  const otherAccounts = accounts.filter((account) => account !== login);
-  if (otherAccounts.length === 0) return `Connected as ${login}.`;
+  if (accounts.length === 0) return `Connected as ${login}.`;
   return `Connected as ${login}. App installed on ${accounts.join(', ')}.`;
 }
 

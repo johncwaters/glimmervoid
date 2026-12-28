@@ -1,15 +1,16 @@
 import { For, Match, Show, Switch, createMemo, onSettled } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import type { HostReadyRowId } from '#shared/contracts/host-ready.ts';
 import { REPO_SLUG } from '#shared/repo.ts';
 import type { SettingsSection, SettingsSetting } from '#shared/settings/registry.ts';
 import { isExperimentalSection, SETTINGS_REGISTRY } from '#shared/settings/registry.ts';
 import { renderFlyingAnimalsGallery } from '../flying-animals-gallery.ts';
 import { GESTURE_GUIDE } from '../gestures/gesture-bar-core.ts';
 import { HostReadyRows } from '../host-ready/HostReadyRows.tsx';
-import { CommitSigning } from '../secrets/CommitSigning.tsx';
-import { GithubConnect } from '../secrets/GithubConnect.tsx';
+import { CommitSigningControls, CommitSigningExtra } from '../secrets/CommitSigning.tsx';
+import { createCommitSigningSection } from '../secrets/commit-signing.ts';
+import { GithubConnectControls, GithubConnectDeviceCode } from '../secrets/GithubConnect.tsx';
+import { createGithubConnectSection } from '../secrets/github-connect.ts';
 import { SecretsPage } from '../secrets/SecretsPage.tsx';
 import { currentNextAttentionKeyCode, SHORTCUT_PLATFORM } from '../shortcuts.ts';
 import { shortcutGroupsFor } from '../shortcuts-core.ts';
@@ -43,8 +44,6 @@ import {
 } from './settings-panel-state.ts';
 import { SCOPE_LABELS, childSectionsOf, fileOnlySearchCard, pageScopeOf, pageSectionsOf, rowChipsOf } from './settings-view-core.ts';
 
-const HOST_ROW_IDS_WITHOUT_OWN_CONTROLS: ReadonlySet<HostReadyRowId> = new Set(['git-identity', 'gh']);
-
 type PanelStateAccessor = Accessor<SettingsPanelState>;
 
 const FLYING_ANIMALS_SETTING_ID = 'flying-animals';
@@ -54,18 +53,35 @@ const PAGE_LEADS: Readonly<Record<string, () => JSX.Element>> = {
 };
 const PAGE_TAILS: Readonly<Record<string, () => JSX.Element>> = {
   [VAULT_PAGE_ID]: SecretsPage,
-  [GITHUB_PAGE_ID]: GithubTail,
 };
 
 function GithubLead(): JSX.Element {
-  return <div class="settings-view-stack"><GithubConnect /></div>;
-}
-
-function GithubTail(): JSX.Element {
+  let hostElement: HTMLDivElement | undefined;
+  const githubSection = createGithubConnectSection({ isShown: () => hostElement?.isConnected === true });
+  const signingSection = createCommitSigningSection({ isShown: () => hostElement?.isConnected === true });
+  onSettled(() => {
+    githubSection.start();
+    signingSection.start();
+    return () => {
+      githubSection.dispose();
+      signingSection.dispose();
+    };
+  });
   return (
-    <HostReadyRows shownRowIds={HOST_ROW_IDS_WITHOUT_OWN_CONTROLS}>
-      <div class="settings-view-stack"><CommitSigning /></div>
-    </HostReadyRows>
+    <div ref={(element) => { hostElement = element; }}>
+      <HostReadyRows
+        rowSlots={{
+          github: {
+            controls: () => <GithubConnectControls section={githubSection} reservesConnect />,
+            extra: () => <GithubConnectDeviceCode section={githubSection} />,
+          },
+          'commit-signing': {
+            controls: () => <CommitSigningControls section={signingSection} />,
+            extra: () => <CommitSigningExtra section={signingSection} />,
+          },
+        }}
+      />
+    </div>
   );
 }
 
