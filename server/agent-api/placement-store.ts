@@ -64,6 +64,7 @@ function createPlacementStore(runtime: AgentApiRuntime) {
   const { channelsByChildId, logger } = runtime;
   const { askAboutChild, isConnected, viewOf } = createMachineAsker(runtime);
   const placementByChildId = new Map<string, Placement>();
+  const sessionOf = ({ machineId, childId }: Placement) => viewOf(machineId)?.sessions.find(({ id }) => id === childId);
   const record = createPlacementRecord(runtime);
   const owedCloses = createOwedCloses({
     isConnected, logger,
@@ -119,7 +120,7 @@ function createPlacementStore(runtime: AgentApiRuntime) {
     saveRecord();
   }
 
-  return { askAboutChild, closeOnMachine, endPlacement, forgetPlacement, hold, isConnected, markPlaced, noteProgress, owedCloses, placementByChildId, record, saveRecord, viewOf };
+  return { askAboutChild, closeOnMachine, endPlacement, forgetPlacement, hold, isConnected, markPlaced, noteProgress, owedCloses, placementByChildId, record, saveRecord, sessionOf, viewOf };
 }
 
 type PlacementStore = ReturnType<typeof createPlacementStore>;

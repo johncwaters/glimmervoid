@@ -15,7 +15,6 @@ interface TaskTitleOptions {
 interface TaskTitleProps {
   className: string;
   title: string;
-  nameShownWhenEmpty?: string;
   edit: TitleEdit | null;
   editTitle: () => void;
   save: () => void;
@@ -26,7 +25,7 @@ interface TaskTitleProps {
 }
 
 export interface TaskTitleField {
-  show: (title: string | null, nameShownWhenEmpty?: string) => void;
+  show: (title: string | null) => void;
   save: () => void;
   close: () => void;
 }
@@ -53,7 +52,6 @@ function TaskTitle(props: TaskTitleProps): JSX.Element {
           ref={(element) => props.ref(element)}
           class={props.className}
           aria-label={props.title === '' ? 'Describe the task' : undefined}
-          data-session-name={props.nameShownWhenEmpty}
           onClick={() => props.editTitle()}
         >
           {props.title}
@@ -71,7 +69,6 @@ function TaskTitle(props: TaskTitleProps): JSX.Element {
 
 export function mountTaskTitle(host: HTMLElement, initialTitle: string | null, options: TaskTitleOptions): TaskTitleField {
   const title = createSyncedSignal(initialTitle ?? '');
-  const nameShownWhenEmpty = createSyncedSignal<string | undefined>(undefined);
   const edit = createSyncedSignal<TitleEdit | null>(null);
   let element: HTMLElement = host;
   let input: HTMLInputElement | undefined;
@@ -102,13 +99,10 @@ export function mountTaskTitle(host: HTMLElement, initialTitle: string | null, o
     keepPlace();
   };
   const close = mountIsland(host, () => (
-    <TaskTitle className={options.className} title={title.read()} nameShownWhenEmpty={nameShownWhenEmpty.read()} edit={edit.read()} editTitle={editTitle} save={save} saveAndKeepPlace={saveAndKeepPlace} cancel={cancel} ref={(span) => { element = span; }} inputRef={(renderedInput) => { input = renderedInput; }} />
+    <TaskTitle className={options.className} title={title.read()} edit={edit.read()} editTitle={editTitle} save={save} saveAndKeepPlace={saveAndKeepPlace} cancel={cancel} ref={(span) => { element = span; }} inputRef={(renderedInput) => { input = renderedInput; }} />
   ), { lifecycleHost: document.body });
   return {
-    show: (nextTitle, sessionName) => {
-      title.update(nextTitle ?? '');
-      nameShownWhenEmpty.update(sessionName);
-    },
+    show: (nextTitle) => title.update(nextTitle ?? ''),
     save,
     close,
   };

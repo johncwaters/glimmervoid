@@ -4,7 +4,7 @@ import { SESSION_NAME_PATTERN } from '../../../shared/contracts/session.ts';
 import { nextSuggestedName } from '../../../shared/session-naming.ts';
 
 interface LiveSessionSettings {
-  name: string;
+  configuredName: string;
   path: string;
   workspaceRepos: readonly string[] | null;
   agentId: string;
@@ -71,6 +71,6 @@ function folderSessionName(request: UnnamedQuickSessionRequest, sessionNames: re
 
 export function planQuickSession({ live, project, sessionNames }: { live: LiveSessionSettings; project: ProjectConfig | null; sessionNames: readonly string[] }): QuickSessionPlan {
   const unnamedRequest = project ? requestFromProject(project) : requestFromLiveSession(live);
-  const name = folderSessionName(unnamedRequest, sessionNames) ?? nextSuggestedName(autoNameBase(live.name), sessionNames);
+  const name = folderSessionName(unnamedRequest, sessionNames) ?? nextSuggestedName(autoNameBase(live.configuredName), sessionNames);
   return { request: { ...unnamedRequest, name }, runSettings: project ? runSettingsOf(project) : {} };
 }

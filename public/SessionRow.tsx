@@ -112,7 +112,6 @@ function sessionFactsOf(source: SessionRowSource): SessionRowFacts {
   return {
     variant: 'session',
     name,
-    taskTitle: ui.taskTitle,
     isShell: ui.agent === SHELL_AGENT_ID,
     state: displayState,
     chip: stateChip(displayState, ui.awaitingBackgroundTasks),

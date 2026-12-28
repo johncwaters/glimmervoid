@@ -15,7 +15,7 @@ import { resetSessionModelSelections, setSessionModelSelection } from '../sessio
 import { buildSessionCardOptions } from '../session-card/card-options-core.ts';
 import { attentionTally, homeSessionCards, sessionName, sessionUIs } from '../session-card/card-registry.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
-import { applyState, createSessionCard, hasSession, removeSessionCard, renameSessionCard, seedSessionMergeStatus, setSessionAgent, setSessionAgents, setSessionMergeStatus, setSessionPrompt, setSessionTaskTitle, setSessionUnseenOutcome, setSessionUsageLimit, setSessionWorktree, updateAttentionTitle } from '../session-card/lifecycle.ts';
+import { applyState, createSessionCard, hasSession, removeSessionCard, renameSessionCard, seedSessionMergeStatus, setSessionAgent, setSessionAgents, setSessionMergeStatus, setSessionPrompt, setSessionUnseenOutcome, setSessionUsageLimit, setSessionWorktree, updateAttentionTitle } from '../session-card/lifecycle.ts';
 import { setSessionAccount } from '../session-card/card-account.ts';
 import { forgetAttentionNotes, setSessionAttentionNotes, setSessionFailureReason } from '../session-card/card-problems.ts';
 import { reconnectDataWs } from '../session-card/terminal-data-socket.ts';
@@ -97,7 +97,6 @@ function paintSnapshotCards(rows: ServerMessageOf<'snapshot'>['sessions'], origi
     setSessionAttentionNotes(s.id, s.attentionNotes);
     setSessionPlanGate(s.id, s.planGate);
 
-    setSessionTaskTitle(s.id, s.taskTitle, s.taskTitleIsCustom);
     setSessionAgent(s.id, s.agent, s.hasTerminal);
 
     seedSessionMergeStatus(s.id, s.mergeStatus, s.mergeReason);
@@ -162,7 +161,7 @@ function catchUpExistingCard(row: SnapshotSessionRow) {
   applyState(row.id, row.state, row.stateSince, { workElapsedMs: row.workElapsedMs, workSince: row.workSince });
   setSessionSaneYolo(row.id, !!row.saneYolo);
   setSessionAccount(row.id, row.accountId);
-  if (card && card.dataset.session !== row.name) renameSessionCard(row.id, row.name);
+  renameSessionCard(row.id, row.name, row.nameSource);
   setSessionWorktree(row.id, row.isWorktree);
 }
 
@@ -207,7 +206,7 @@ function rebuildAsDormantCard(msg: SessionStatusMessage) {
 
   const path = card ? card.dataset.path : undefined;
   removeSessionCard(msg.id);
-  createSessionCard(msg.id, msg.session, STATES.DORMANT, buildSessionCardOptions({ skipPerms, saneYolo, worktree: card?.dataset.worktree !== undefined, workspace: card?.dataset.workspace !== undefined, ephemeral: card?.dataset.ephemeral !== undefined, accountId: card?.dataset.accountId ?? null, path, stateSince: msg.timestamp, taskTitle: previousUi?.taskTitle, taskTitleIsCustom: previousUi?.taskTitleIsCustom, parent: previousUi?.parent, attentionOwner: previousUi?.attentionOwner }));
+  createSessionCard(msg.id, msg.session, STATES.DORMANT, buildSessionCardOptions({ skipPerms, saneYolo, worktree: card?.dataset.worktree !== undefined, workspace: card?.dataset.workspace !== undefined, ephemeral: card?.dataset.ephemeral !== undefined, accountId: card?.dataset.accountId ?? null, path, stateSince: msg.timestamp, nameSource: previousUi?.nameSource, parent: previousUi?.parent, attentionOwner: previousUi?.attentionOwner }));
   setSessionAgent(msg.id, previousUi?.agent, previousUi?.hasTerminal);
   carryOverClientSessionFields(msg.id, previousUi);
 }
@@ -283,17 +282,12 @@ function handleSessionsCollectionMessage(msg: ServerMessage, origin: MessageOrig
     syncTraceSessionsFromCards();
     return;
   }
-  if (msg.type === 'session-title') {
-    setSessionTaskTitle(msg.id, msg.taskTitle, msg.isCustom);
-    refreshRosterAndAttentionSurfaces();
-    return;
-  }
   if (msg.type === 'session-prs') {
     setSessionLinkedPrs(msg.id, msg.linkedPrs);
     return;
   }
   if (msg.type === 'session-renamed') {
-    renameSessionCard(msg.id, msg.newName);
+    renameSessionCard(msg.id, msg.newName, msg.nameSource);
     refreshRosterAndAttentionSurfaces();
     syncTraceSessionsFromCards();
     return;
@@ -343,7 +337,7 @@ function handleSessionsCollectionMessage(msg: ServerMessage, origin: MessageOrig
 
 interface ProjectedSessionSnapshot {
   orderKey: string;
-  entries: Array<{ id: string; name: string; state: string; stateSince: number }>;
+  entries: Array<{ id: string; name: string; nameSource: SnapshotSessionRow['nameSource']; state: string; stateSince: number }>;
 }
 
 let isSessionsCollectionWired = false;
@@ -365,6 +359,7 @@ function wireSessionsCollection() {
         entries.push({
           id: record.id,
           name: record.name,
+          nameSource: record.nameSource,
           state: record.state,
           stateSince: record.stateSince,
         });
@@ -377,8 +372,8 @@ function wireSessionsCollection() {
       for (const entry of snapshot.entries) {
         const ui = sessionUIs.get(entry.id);
         if (!ui) continue;
-        if (sessionName(ui) !== entry.name) {
-          renameSessionCard(entry.id, entry.name);
+        if (sessionName(ui) !== entry.name || ui.nameSource !== entry.nameSource) {
+          renameSessionCard(entry.id, entry.name, entry.nameSource);
           changedCount += 1;
           traceSyncCount += 1;
         }

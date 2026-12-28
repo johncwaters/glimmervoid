@@ -68,7 +68,7 @@ function startableProjectOf(ui: SessionUi): string | null {
 const TOPIC_PROJECTIONS: { [Topic in PackBridgeTopic]: (packName: string) => PackBridgeTopicData[Topic] } = {
   sessions: () => ({
     sessions: homeSessionCards().map(([id, ui]) => ({
-      id, name: sessionName(ui), agent: ui.agent ?? null, state: ui.currentState, stateSinceMs: ui.stateSince, taskTitle: ui.taskTitle,
+      id, name: sessionName(ui), agent: ui.agent ?? null, state: ui.currentState, stateSinceMs: ui.stateSince,
       project: startableProjectOf(ui),
     })),
   }),

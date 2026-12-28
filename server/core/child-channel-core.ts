@@ -198,25 +198,36 @@ function drainChannelPage(channel: AgentChannel, side: ChannelSide, pageChars = 
   };
 }
 
-function findOwnedChild(channels: readonly AgentChannel[], parentId: string, target: string): ChildTarget {
+type ChildNameOf = (channel: AgentChannel) => string;
+
+function matchChild(channels: readonly AgentChannel[], wanted: string, nameOf: ChildNameOf): ChildTarget | null {
+  const byId = channels.find((channel) => channel.childId === wanted);
+  if (byId) return { ok: true, channel: byId };
+  const handles = channels.filter((channel) => channel.childName === wanted);
+  const matches = handles.length ? handles : channels.filter((channel) => nameOf(channel) === wanted);
+  if (matches.length > 1) return { ok: false, error: `"${wanted}" matches more than one session. Use a session id from glimmervoid sessions.` };
+  return matches.length ? { ok: true, channel: matches[0] } : null;
+}
+
+function findOwnedChild(channels: readonly AgentChannel[], parentId: string, target: string, nameOf: ChildNameOf): ChildTarget {
   const wanted = target.trim();
   const owned = channels.filter((channel) => channel.parentId === parentId);
-  const match = owned.find((channel) => channel.childId === wanted) ?? owned.find((channel) => channel.childName === wanted);
-  if (match) return { ok: true, channel: match };
+  const match = matchChild(owned, wanted, nameOf);
+  if (match) return match;
   if (owned.length === 0) return { ok: false, error: 'this session owns no spawned sessions' };
-  const ownedNames = owned.map((channel) => `"${channel.childName}" (${channel.childId})`).join(', ');
+  const ownedNames = owned.map((channel) => `"${nameOf(channel)}" (${channel.childId})`).join(', ');
   return { ok: false, error: `${wanted} is not a session this one spawned; its spawned sessions are ${ownedNames}` };
 }
 
-function findSibling(channels: readonly AgentChannel[], senderChildId: string, target: string): ChildTarget {
+function findSibling(channels: readonly AgentChannel[], senderChildId: string, target: string, nameOf: ChildNameOf): ChildTarget {
   const sender = channels.find((channel) => channel.childId === senderChildId);
   if (!sender) return { ok: false, error: 'only a spawned session has siblings to message' };
   const wanted = target.trim();
   const siblings = channels.filter((channel) => channel.parentId === sender.parentId && channel.childId !== senderChildId);
-  const match = siblings.find((channel) => channel.childId === wanted) ?? siblings.find((channel) => channel.childName === wanted);
-  if (match) return { ok: true, channel: match };
+  const match = matchChild(siblings, wanted, nameOf);
+  if (match) return match;
   if (siblings.length === 0) return { ok: false, error: 'this session has no sibling sessions spawned by the same parent' };
-  const siblingNames = siblings.map((channel) => `"${channel.childName}" (${channel.childId})`).join(', ');
+  const siblingNames = siblings.map((channel) => `"${nameOf(channel)}" (${channel.childId})`).join(', ');
   return { ok: false, error: `${wanted} is not a sibling of this session; its siblings are ${siblingNames}` };
 }
 

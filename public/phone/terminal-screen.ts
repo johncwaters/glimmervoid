@@ -5,7 +5,7 @@ import { beginRename, beginTitleEdit } from '../session-card/card-titles.ts';
 import { mountSessionName } from '../session-card/SessionName.tsx';
 import { mountTaskTitle } from '../session-card/TaskTitle.tsx';
 import type { SessionUi } from '../session-card/card-registry.ts';
-import { sessionUIs } from '../session-card/card-registry.ts';
+import { sessionName, sessionUIs } from '../session-card/card-registry.ts';
 import { markSessionSeen } from '../session-card/lifecycle.ts';
 import { onSessionTick, sessionElapsedText } from '../session-card/session-tick.ts';
 import { setTerminalActiveViewer } from '../session-card/terminal.ts';
@@ -76,9 +76,9 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
     chrome.update({
       shownSession: { state, awaitingBackgroundTasks: ui.awaitingBackgroundTasks === true, pendingPromptKind: ui.pendingPromptKind ?? null, agentId: ui.agent ?? null, elapsedText: sessionElapsedText(ui), limitResetText: ui.usageLimit ? resetClockText(ui.usageLimit.resetsAtMs, clock.nowMs()) : null },
     });
-    const sessionName = ui.card?.dataset.session || shownId;
-    nameField.show(sessionName ?? '');
-    titleField.show(ui.taskTitle, sessionName ?? '');
+    const name = sessionName(ui);
+    nameField.show(ui.nameSource === 'configured' ? name : '');
+    titleField.show(ui.nameSource === 'configured' ? null : name);
   }
 
   function releaseBorrowedChrome() {

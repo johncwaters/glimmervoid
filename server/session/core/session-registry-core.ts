@@ -20,7 +20,7 @@ export interface RegistryProject {
 
 interface RegistrySession {
   ephemeral?: boolean;
-  name?: string;
+  configuredName?: string;
   path?: string;
   workspaceRepos?: string[] | null;
   agentId?: string;
@@ -125,7 +125,7 @@ function diffProjects(
       modified.push(project);
       continue;
     }
-    if (project.name !== session.name) {
+    if (project.name !== session.configuredName) {
       renamed.push(project);
       continue;
     }

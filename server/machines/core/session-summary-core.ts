@@ -18,7 +18,6 @@ interface SummarizedSession {
   state: SessionSummary['state'];
   attentionOwner: string;
   unseenOutcome: SessionSummary['unseenOutcome'];
-  taskTitle: string | null;
   parent: ParentLink | null;
   backgroundTracking: { activeAgentCount: () => number };
   _conversationApproval: { requestId: string } | null;
@@ -59,7 +58,6 @@ function summaryOfSession(session: SummarizedSession, { lastWorkedAtOf, reposito
     alert: alertOf(session.id),
     heldAskId: session._conversationApproval?.requestId ?? null,
     hasActiveAgents: session.backgroundTracking.activeAgentCount() > 0,
-    taskTitle: session.taskTitle === null ? null : clippedLine(session.taskTitle, MACHINE_ROW_LIMITS.taskTitleChars),
     lastWorkedAt: lastWorkedAtOf(session.id),
     parentSessionId: ownerId !== null && isLinkableId(ownerId) ? ownerId : null,
   };

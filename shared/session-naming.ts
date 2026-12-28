@@ -1,11 +1,4 @@
 import { clock } from './clock.ts';
-export function isAutoNameOf(name: string, baseName: string) {
-  if (name === baseName) return true;
-  const prefix = `${baseName} (`;
-  if (!name.startsWith(prefix) || !name.endsWith(')')) return false;
-  const inner = name.slice(prefix.length, -1);
-  return /^\d+$/.test(inner);
-}
 
 export function nextSuggestedName(baseName: string, names: readonly string[]) {
   const taken = new Set(names);

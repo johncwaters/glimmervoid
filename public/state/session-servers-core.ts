@@ -106,7 +106,6 @@ const UNASKED_MACHINE_MESSAGE = {
   'session-review': 'admitted',
   'session-secret-request': 'dropped',
   'session-status': 'admitted',
-  'session-title': 'admitted',
   'session-trace-changed': 'admitted',
   'session-trace-response': 'admitted',
   'session-wakes': 'admitted',

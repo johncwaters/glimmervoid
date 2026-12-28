@@ -433,9 +433,9 @@ function createChildChannels(runtime: AgentApiRuntime) {
     });
   }
 
-  function openPlacedChannel(parent: ChildParent, childId: string, childName: string, placedChild: Parameters<Session['noteChildLinked']>[0], onRead: () => void, mailboxes: StoredMailboxes = {}): void {
+  function openPlacedChannel(parent: ChildParent, childId: string, childName: string, placedChild: Parameters<Session['noteChildLinked']>[0] & { readonly name?: string }, onRead: () => void, mailboxes: StoredMailboxes = {}): void {
     storeChannel({ ...openChannel({ parentId: parent.id, childId, childName }), ...mailboxes }); guardrails.trackChild(parent.id, childId);
-    placedLinksByChildId.set(childId, { parent, child: null, onRead, pendingWakeSides: new Set(), retryTimersBySide: new Map(), stopWatchingChild: linkToParent(childId, parent, placedChild) });
+    placedLinksByChildId.set(childId, { parent, child: null, get name() { return placedChild.name ?? childName; }, onRead, pendingWakeSides: new Set(), retryTimersBySide: new Map(), stopWatchingChild: linkToParent(childId, parent, placedChild) });
   }
 
   function liveSessionOf(sessionId: string): Session | null {
@@ -507,7 +507,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     if (side === 'toParent') placedLinksByChildId.get(childId)?.onRead();
     syncUnreadFlag(recipientIdOf(drainedChannel, side));
     const peerId = side === 'toParent' ? channel.childId : channel.parentId;
-    const peerName = side === 'toParent' ? channel.childName : (wakeLinkOf(childId)?.parent.name ?? channel.parentId);
+    const peerName = side === 'toParent' ? childNameOf(channel) : (wakeLinkOf(childId)?.parent.name ?? channel.parentId);
     return {
       sessionId: peerId,
       name: peerName,
@@ -527,12 +527,16 @@ function createChildChannels(runtime: AgentApiRuntime) {
     return [...channelsByChildId.values()].filter((channel) => channel.parentId === parent.id);
   }
 
+  function childNameOf({ childId, childName }: AgentChannel): string {
+    return linksByChildId.get(childId)?.child.name ?? placedLinksByChildId.get(childId)?.name ?? childName;
+  }
+
   function findChildOf(parent: Session, target: string) {
-    return findOwnedChild(ownedChannels(parent), parent.id, target);
+    return findOwnedChild([...channelsByChildId.values()], parent.id, target, childNameOf);
   }
 
   function findSiblingOf(child: Session, target: string) {
-    return findSibling([...channelsByChildId.values()], child.id, target);
+    return findSibling([...channelsByChildId.values()], child.id, target, childNameOf);
   }
 
   function takeInTurnNotice(sessionId: string, { path, via }: InTurnNoticeOrigin): string | null {

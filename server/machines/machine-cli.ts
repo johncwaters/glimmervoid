@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 
-import { LINKED_MACHINES_ROUTE, MachineListReply, MachineReply, PAGE_TOKEN_HEADER } from '../../shared/contracts/machines.ts';
+import { LINKED_MACHINES_ROUTE, MACHINE_CLI_VERSION, MachineListReply, MachineReply, PAGE_TOKEN_HEADER } from '../../shared/contracts/machines.ts';
 import type { ListedMachine } from '../../shared/contracts/machines.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { errorMessage } from '../../shared/text.ts';
@@ -27,7 +27,7 @@ async function connectToServer(): Promise<Reply<Asker>> {
   const headers = { 'content-type': 'application/json', [PAGE_TOKEN_HEADER]: tokenReply.token };
   const ask: Asker = async (path, body, replySchema) => {
     try {
-      const response = await fetch(`${dashboardUrl}${LINKED_MACHINES_ROUTE}${path}`, body === null ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) });
+      const response = await fetch(`${dashboardUrl}${LINKED_MACHINES_ROUTE}${path}?v=${MACHINE_CLI_VERSION}`, body === null ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) });
       const reply: unknown = await response.json().catch(() => null);
       const parsed = replySchema.safeParse(reply);
       if (response.ok && parsed.success) return { ok: true, value: parsed.data };
@@ -46,7 +46,6 @@ function describeMachine({ entry, state, info, sessions, isPartial, problem, fai
     session.name,
     session.needsOperator ? `${session.state}, needs you` : session.state,
     session.projectName,
-    session.taskTitle ?? '',
   ].map(withoutControlCharacters));
   return [
     renderTable({ title: entry.name, rows: [['Address', entry.url], ['State', state], ['Build', version], ['Sessions', String(sessions.length)]].map((row) => row.map(withoutControlCharacters)) }),

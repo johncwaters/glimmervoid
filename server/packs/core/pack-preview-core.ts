@@ -72,13 +72,13 @@ export function previewSampleTopics(nowMs: number, frameIndex = 0): Omit<PackBri
   return {
   sessions: {
     sessions: [
-      { id: 'sample-1', name: 'deck import', agent: 'claude-code', state: STATES.RUNNING, stateSinceMs: nowMs - 4 * 60 * 1000, taskTitle: 'Speed up the deck import', project: '/home/you/deck' },
-      { id: 'sample-2', name: 'login bug', agent: 'codex', state: isLoginBugWaiting ? STATES.WAITING : STATES.RUNNING, stateSinceMs: loginBugSinceMs, taskTitle: 'Fix the login redirect', project: '/home/you/deck' },
-      { id: 'sample-3', name: 'docs pass', agent: 'antigravity', state: STATES.FAILED, stateSinceMs: nowMs - 20 * 60 * 1000, taskTitle: null, project: '/home/you/docs' },
-      { id: 'sample-4', name: 'search index', agent: 'claude-code', state: STATES.RUNNING, stateSinceMs: nowMs - 45 * 60 * 1000, taskTitle: 'Rebuild the search index', project: '/home/you/deck' },
-      { id: 'sample-5', name: 'release notes', agent: 'codex', state: STATES.COMPLETE, stateSinceMs: nowMs - 3 * HOUR_MS, taskTitle: 'Draft the release notes', project: '/home/you/docs' },
-      { id: 'sample-6', name: 'scratch', agent: null, state: STATES.IDLE, stateSinceMs: nowMs - 26 * HOUR_MS, taskTitle: null, project: null },
-      { id: 'sample-7', name: 'new session', agent: 'antigravity', state: STATES.STARTING, stateSinceMs: nowMs - 5 * 1000, taskTitle: null, project: '/home/you/docs' },
+      { id: 'sample-1', name: 'Speed up the deck import', agent: 'claude-code', state: STATES.RUNNING, stateSinceMs: nowMs - 4 * 60 * 1000, project: '/home/you/deck' },
+      { id: 'sample-2', name: 'Fix the login redirect', agent: 'codex', state: isLoginBugWaiting ? STATES.WAITING : STATES.RUNNING, stateSinceMs: loginBugSinceMs, project: '/home/you/deck' },
+      { id: 'sample-3', name: 'docs pass', agent: 'antigravity', state: STATES.FAILED, stateSinceMs: nowMs - 20 * 60 * 1000, project: '/home/you/docs' },
+      { id: 'sample-4', name: 'Rebuild the search index', agent: 'claude-code', state: STATES.RUNNING, stateSinceMs: nowMs - 45 * 60 * 1000, project: '/home/you/deck' },
+      { id: 'sample-5', name: 'Draft the release notes', agent: 'codex', state: STATES.COMPLETE, stateSinceMs: nowMs - 3 * HOUR_MS, project: '/home/you/docs' },
+      { id: 'sample-6', name: 'scratch', agent: null, state: STATES.IDLE, stateSinceMs: nowMs - 26 * HOUR_MS, project: null },
+      { id: 'sample-7', name: 'new session', agent: 'antigravity', state: STATES.STARTING, stateSinceMs: nowMs - 5 * 1000, project: '/home/you/docs' },
     ],
   },
   focus: { sessionId: 'sample-1', view: 'focus' },

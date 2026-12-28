@@ -16,7 +16,7 @@ import { clock } from '../../shared/clock.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import type { AttachmentFor } from './child-attachment.ts';
-import type { ChildParent } from './home-parent.ts';
+import { type ChildParent, isHomeParent } from './home-parent.ts';
 
 const SPAWN_FAILED_MESSAGE = 'could not spawn the session';
 
@@ -55,7 +55,7 @@ function unrecordableSpawn(saveProblem: string): SpawnOutcome {
 
 function namesTakenUnder({ channelsByChildId, listAllSessions }: Pick<AgentApiRuntime, 'channelsByChildId' | 'listAllSessions'>, parentId: string): string[] {
   const ownChildNames = [...channelsByChildId.values()].filter((channel) => channel.parentId === parentId).map(({ childName }) => childName);
-  return [...listAllSessions().map(({ name }) => name), ...ownChildNames];
+  return [...listAllSessions().map(({ configuredName }) => configuredName), ...ownChildNames];
 }
 
 function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentFor) {
@@ -126,7 +126,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentF
     if (takenConversationRefusal !== null) return { ok: false, status: 400, error: takenConversationRefusal };
     const budget = parent.agentSpawnBudget();
 
-    const name = chosenByHome?.name ?? deriveChildSessionName({ requestedName: request.name, brief: request.prompt, parentName: parent.name }, namesTakenUnder(runtime, parent.id));
+    const name = chosenByHome?.name ?? deriveChildSessionName({ requestedName: request.name, brief: request.prompt, parentName: isHomeParent(parent) ? parent.name : parent.configuredName }, namesTakenUnder(runtime, parent.id));
     const id = chosenByHome?.id ?? `${AGENT_LANE_TAG}-${crypto.randomUUID()}`;
     const project: ProjectEntry = {
       id,
@@ -161,7 +161,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentF
         if (!isStartStillWanted()) return spawned._destroyed ? 'gone' : 'outwaited';
         broadcastControl({
           type: 'session-added',
-          ...projectSessionCard(spawned, { id, name }),
+          ...projectSessionCard(spawned),
         });
         await spawned.start();
         return 'started';

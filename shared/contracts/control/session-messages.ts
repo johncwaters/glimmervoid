@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { PLAN_GATE_FEEDBACK_MAX_CHARS, PlanDecision, PlanId } from '../plan-gate.ts';
 import { AnsweredTerminalPrompt } from '../terminal-prompt.ts';
-import { MergeStatus, SessionSnapshot, SessionState, TaskTitle } from '../session.ts';
+import { MergeStatus, SessionNameSource, SessionSnapshot, SessionState, TaskTitle } from '../session.ts';
 import { LinkedPr } from '../my-prs.ts';
 import { WakeId, WakeView } from '../wakes.ts';
 import { ModelSelection } from '../agent-models.ts';
@@ -74,8 +74,7 @@ export const sessionServerVariants = [
   looseCollection('session-modified', SessionCardFields.shape),
   looseCollection('session-removed', { id: sessionId, session: z.string() }),
   loose('session-close-confirm', { id: sessionId, mergeStatus: MergeStatus }),
-  looseCollection('session-renamed', { id: sessionId, oldName: z.string(), newName: z.string() }),
-  looseCollection('session-title', { id: sessionId, taskTitle: TaskTitle.nullable(), isCustom: z.boolean() }),
+  looseCollection('session-renamed', { id: sessionId, newName: z.string(), nameSource: SessionNameSource }),
   looseCollection('session-prs', { id: sessionId, linkedPrs: z.array(LinkedPr) }),
   looseCollection('session-wakes', { id: sessionId, wakes: z.array(WakeView) }),
   looseCollection('session-git', { id: sessionId, worktree: z.boolean() }),

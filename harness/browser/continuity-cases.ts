@@ -342,7 +342,7 @@ function packPanelActionCase(name: 'pack-session-start' | 'pack-session-send' | 
           reply: name === 'pack-session-start'
             ? { type: 'add-session-result', ok: true, sessionId, appliedSeq: nextSeq }
             : { type: `${name}-result`, ok: true, error: null, appliedSeq: nextSeq },
-          push: { type: 'session-renamed', id: sessionId, oldName: 'continuity', newName: 'continuity' },
+          push: { type: 'session-renamed', id: sessionId, nameSource: 'configured', newName: 'continuity' },
         }));
       }
       const request = {
@@ -1069,7 +1069,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       if (check === 'C5') {
         faults.stubRequestReply('open-issue-session', (_frame, nextSeq) => ({
           reply: { type: 'add-session-result', ok: true, sessionId, appliedSeq: nextSeq },
-          push: { type: 'session-renamed', id: sessionId, oldName: 'continuity', newName: 'continuity' },
+          push: { type: 'session-renamed', id: sessionId, nameSource: 'configured', newName: 'continuity' },
         }));
       }
       await page.evaluate(async () => {
@@ -1115,7 +1115,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       if (check === 'C5') {
         faults.stubRequestReply('pack-launch', (_frame, nextSeq) => ({
           reply: { type: 'add-session-result', ok: true, sessionId, appliedSeq: nextSeq },
-          push: { type: 'session-renamed', id: sessionId, oldName: 'continuity', newName: 'continuity' },
+          push: { type: 'session-renamed', id: sessionId, nameSource: 'configured', newName: 'continuity' },
         }));
       }
       await page.evaluate(async () => {

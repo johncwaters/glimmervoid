@@ -242,7 +242,8 @@ for (const [hooksReportPrompts, ptyInput, expectedTransitions] of [
     t.mock.timers.tick(100);
 
     assert.deepEqual(transitions, expectedTransitions);
-    assert.equal(session.taskTitle, expectedTaskTitle);
+    assert.equal(session.name, expectedTaskTitle ?? 'Video stats review');
+    assert.equal(session.nameSource, expectedTaskTitle === null ? 'configured' : 'automatic');
   });
 }
 

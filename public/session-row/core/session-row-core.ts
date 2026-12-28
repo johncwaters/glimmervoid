@@ -53,7 +53,6 @@ export type SessionRowFacts =
   | {
     variant: 'session';
     name: string;
-    taskTitle: string | null;
     isShell: boolean;
     state: string;
     chip: SessionRowStatusChip;
@@ -94,7 +93,7 @@ function sessionVariantDisplay(facts: Extract<SessionRowFacts, { variant: 'sessi
   const status = facts.isShell
     ? { state: '', prompt: '', isMonitoring: false, glyphIcon: 'shell' as const, statusLabel: SHELL_LABEL }
     : { state: facts.state, prompt: facts.pendingPromptKind ?? '', isMonitoring: facts.chip.isMonitoring, glyphIcon: facts.chip.icon, statusLabel: facts.promptLabel ?? facts.chip.label };
-  const title = facts.taskTitle || facts.name;
+  const title = facts.name;
   return {
     ...status,
     title,

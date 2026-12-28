@@ -308,7 +308,7 @@ function createSessionRegistry(dependencies: SessionRegistryDependencies): Sessi
       dependencies.wireSessionEvents(session);
       dependencies.broadcastControl({
         type: 'session-added',
-        ...projectSessionCard(session, { id: project.id, name: project.name }),
+        ...projectSessionCard(session),
       });
       session.start();
       dependencies.logger.log(`[config] Added session: ${project.name}`);
@@ -336,7 +336,7 @@ function createSessionRegistry(dependencies: SessionRegistryDependencies): Sessi
       dependencies.carryWorktreeAcrossRecreate(oldSession, newSession, getSession);
       dependencies.broadcastControl({
         type: 'session-modified',
-        ...projectSessionCard(newSession, { id: project.id, name: project.name }),
+        ...projectSessionCard(newSession),
       });
       if (!wasDormant) newSession.start();
       dependencies.logger.log(`[config] Modified session: ${project.name}${wasDormant ? ' (left dormant)' : ''}`);
@@ -347,9 +347,11 @@ function createSessionRegistry(dependencies: SessionRegistryDependencies): Sessi
     for (const project of renamed) {
       const session = sessions.get(project.id);
       if (!session) continue;
-      const oldName = session.name;
-      session.name = project.name;
-      dependencies.broadcastControl({ type: 'session-renamed', id: project.id, oldName, newName: project.name });
+      const oldName = session.configuredName;
+      session.configuredName = project.name;
+      if (session.nameSource === 'configured') {
+        dependencies.broadcastControl({ type: 'session-renamed', id: project.id, newName: session.name, nameSource: session.nameSource });
+      }
       dependencies.logger.log(`[config] Renamed session: ${oldName} → ${project.name}`);
     }
   }

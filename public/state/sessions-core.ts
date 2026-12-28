@@ -20,8 +20,7 @@ interface SessionRecord {
   isWorktree: boolean;
   workspace: boolean;
   ephemeral: boolean;
-  taskTitle: string | null;
-  taskTitleIsCustom: boolean;
+  nameSource: SessionSnapshot['nameSource'];
   parent: ParentLink | null;
   attentionOwner: AttentionOwner;
   mergeStatus: string;
@@ -68,8 +67,7 @@ function sessionRecordFromSnapshot(row: SessionSnapshot): SessionRecord {
     isWorktree: row.isWorktree,
     workspace: row.isWorkspace === true,
     ephemeral: row.ephemeral === true,
-    taskTitle: row.taskTitle ?? null,
-    taskTitleIsCustom: row.taskTitleIsCustom === true,
+    nameSource: row.nameSource,
     parent: row.parent ?? null,
     attentionOwner: row.attentionOwner ?? 'operator',
     mergeStatus: row.mergeStatus ?? 'none',
@@ -104,8 +102,7 @@ function sessionRecordFromCardFields(
     isWorktree: msg.worktree,
     workspace: msg.workspace === true,
     ephemeral: msg.ephemeral === true,
-    taskTitle: msg.taskTitle ?? previous?.taskTitle ?? null,
-    taskTitleIsCustom: msg.taskTitleIsCustom ?? previous?.taskTitleIsCustom ?? false,
+    nameSource: msg.nameSource ?? 'configured',
     parent: msg.parent ?? previous?.parent ?? null,
     attentionOwner: msg.attentionOwner ?? previous?.attentionOwner ?? 'operator',
     mergeStatus: previous?.mergeStatus ?? 'none',
@@ -149,8 +146,7 @@ function applySessionStatusToDraft(draft: SessionsCollectionState, msg: ServerMe
       isWorktree: false,
       workspace: false,
       ephemeral: false,
-      taskTitle: null,
-      taskTitleIsCustom: false,
+      nameSource: 'configured',
       parent: null,
       attentionOwner: 'operator',
       mergeStatus: 'none',
@@ -238,18 +234,13 @@ export function applySessionsServerMessage(
   }
   if (message.type === 'session-renamed') {
     const record = draft.byId[message.id];
-    if (record) record.name = message.newName;
+    if (!record) return;
+    record.name = message.newName;
+    record.nameSource = message.nameSource;
     return;
   }
   if (message.type === 'session-status') {
     applySessionStatusToDraft(draft, message);
-    return;
-  }
-  if (message.type === 'session-title') {
-    const record = draft.byId[message.id];
-    if (!record) return;
-    record.taskTitle = message.taskTitle;
-    record.taskTitleIsCustom = message.isCustom;
     return;
   }
   if (message.type === 'session-git') {
@@ -271,7 +262,7 @@ export function applyOptimisticSessionRename(
   newName: string,
 ): void {
   const record = draft.byId[sessionId];
-  if (record) record.name = newName;
+  if (record?.nameSource === 'configured') record.name = newName;
 }
 
 export function applyOptimisticSessionRemove(
@@ -351,9 +342,9 @@ export function applyOptimisticTaskTitle(
   title: string,
 ): void {
   const record = draft.byId[sessionId];
-  if (!record) return;
-  record.taskTitle = title || null;
-  record.taskTitleIsCustom = title.length > 0;
+  if (!record || !title) return;
+  record.name = title;
+  record.nameSource = 'custom';
 }
 
 export function sessionPendingRequestKey(type: string, sessionId: string, detail = ''): string {

@@ -108,7 +108,7 @@ export function buildCardDOM(sessionId: string, sessionName: string, initialStat
     onSelect: () => setSelectedId(sessionId),
     beginEdit: () => beginRename(sessionId, { returnsFocusToTerminal: true }),
   });
-  const titleField = mountTaskTitle(mounted.titleHost, options.taskTitle ?? null, {
+  const titleField = mountTaskTitle(mounted.titleHost, options.nameSource && options.nameSource !== 'configured' ? sessionName : null, {
     className: 'session-task-title',
     beginEdit: () => beginTitleEdit(sessionId),
   });

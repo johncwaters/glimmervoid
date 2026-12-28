@@ -235,7 +235,6 @@ async function run() {
       const now = Date.now();
       const sessions = Array.from({ length: 25 }, (_, index) => ({
         id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
-        name: `session-${index + 1}`,
         state: index % 3 === 0 ? 'RUNNING' : index % 3 === 1 ? 'WAITING' : 'IDLE',
         stateSince: now - (index + 1) * 10_000,
         workElapsedMs: index * 5000,
@@ -246,8 +245,8 @@ async function run() {
         isWorktree: index % 2 === 0,
         dangerouslySkipPermissions: false,
         saneYolo: true,
-        taskTitle: `Task ${index + 1}: optimize dashboard hot path`,
-        taskTitleIsCustom: false,
+        name: `Task ${index + 1}: optimize dashboard hot path`,
+        nameSource: 'automatic',
         linkedPrs: [],
         attentionNotes: [],
         activeAgents: 0,

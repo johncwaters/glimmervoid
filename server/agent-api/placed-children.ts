@@ -20,12 +20,13 @@ import type { PlacementStore } from './placement-store.ts';
 
 type PlacedOutcome<Verb extends 'send' | 'answer' | 'close'> = Promise<AgentReplyOf<Verb>>;
 
-function createPlacementListing({ machines }: AgentApiRuntime, { placementByChildId, viewOf }: PlacementStore) {
+function createPlacementListing({ machines }: AgentApiRuntime, { placementByChildId, sessionOf }: PlacementStore) {
   function liveRows(): AgentBoardRow[] {
-    return [...placementByChildId.values()].filter(({ phase, holder }) => phase === 'placed' && holder !== 'closing').map(({ childId, childName, agentId, machineId, machineName }) => ({
-      id: childId, name: childName, agent: agentId, ephemeral: true, machine: machineName,
-      state: viewOf(machineId)?.sessions.find(({ id }) => id === childId)?.state ?? 'UNKNOWN',
-    }));
+    return [...placementByChildId.values()].filter(({ phase, holder }) => phase === 'placed' && holder !== 'closing').map((placement) => {
+      const { childId, childName, agentId, machineName } = placement;
+      const session = sessionOf(placement);
+      return { id: childId, name: session?.name ?? childName, agent: agentId, ephemeral: true, machine: machineName, state: session?.state ?? 'UNKNOWN' };
+    });
   }
 
   function machinesReply(): AgentReplyOf<'machines'> {

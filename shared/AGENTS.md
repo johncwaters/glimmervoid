@@ -12,7 +12,7 @@ TypeScript ESM modules used by BOTH the server and the browser bundle. The serve
 | `states.ts` | Session states plus BADGE_LABELS and the KILLABLE / RESTARTABLE / MERGEABLE_LIVE state sets |
 | `notification-states.ts` | Notification lifecycle states and their transition table |
 | `paths.ts` | Pure path helpers, safe for cores: `safePathSegment` (the Windows-legal single path segment a session id or name is sanitized into) |
-| `session-naming.ts` | Pure auto-name rules shared by the dashboard and the task title refiner |
+| `session-naming.ts` | Configured session name suggestions for the dashboard and server |
 | `canonical-paths.ts` | SERVER-ONLY (requires `node:fs`, never import it into a core or the browser bundle): `canonicalizePath`, the one spelling every producer agrees on |
 
 ## For AI Agents

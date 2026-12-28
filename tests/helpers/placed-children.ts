@@ -43,7 +43,7 @@ const hook = (event, payload) => call(hookBase, event.toLowerCase(), { session_i
 process.stdin.setRawMode?.(true);
 process.stdin.on('data', (typed) => log({ typed: typed.toString() }));
 const workOnBrief = async () => {
-  await hook('UserPromptSubmit', { prompt: words.at(-1) });
+  await hook('UserPromptSubmit', { prompt: words.includes('--') ? words.at(-1) : '' });
   log({ sent: await call(process.env.GLIMMERVOID_AGENT_URL, 'send', { words: ['the index is built'] }) });
   log({ answered: await hook('permissionrequest-conversation', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: ${JSON.stringify(QUESTION)}, header: 'Store', multiSelect: false, options: [{ label: 'sqlite', description: '' }, { label: 'postgres', description: '' }] }] } }) });
   await hook('Stop', {});
@@ -183,14 +183,14 @@ function registerPlacedChildTests(linkedPair: () => LinkedPair): void {
     assert.equal(spawned.status, 200, `${JSON.stringify(spawned.body)} ${agentLog()}`);
     assert.match(JSON.stringify(spawned.body), /1 commit of this session is not on origin, so indexer agent cannot see it/);
     const childId: string = spawned.body.sessionId;
-    await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.machine.id === 'desk-top' && frame.changed.some(({ id, name, parentSessionId }) => id === childId && name === 'indexer agent' && parentSessionId === parent.id), 'the row sits under its parent');
+    await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.machine.id === 'desk-top' && frame.changed.some(({ id, name, parentSessionId }) => id === childId && name === 'Build the index' && parentSessionId === parent.id), 'the row sits under its parent');
     const rows = (await post('sessions', {})).body.sessions;
-    assert.deepEqual(rows.filter(({ id }: { id: string }) => id === childId).map(({ name, machine }: { name: string; machine: string }) => [name, machine]), [['indexer agent', 'Desk Top']]);
+    assert.deepEqual(rows.filter(({ id }: { id: string }) => id === childId).map(({ name, machine }: { name: string; machine: string }) => [name, machine]), [['Build the index', 'Desk Top']]);
 
     const news = await readUntil(post, 'indexer agent', agentLog, (text) => text.includes(QUESTION));
     assert.match(news, /the index is built/, `${news} ${agentLog()}`);
     const askId = new RegExp(`${childId} ([\\w-]{8,})`).exec(news)?.[1] ?? assert.fail(news);
-    assert.deepEqual((await post('answer', { child: 'indexer agent', ask: askId, answers: { [QUESTION]: 'sqlite' } })).body, { ok: true });
+    assert.deepEqual((await post('answer', { child: 'Build the index', ask: askId, answers: { [QUESTION]: 'sqlite' } })).body, { ok: true });
     await waitDescribing(() => agentLog().includes('answered') && agentLog().includes('sqlite'), () => `the child has its answer: ${agentLog()}`);
     assert.deepEqual((await post('send', { words: ['indexer agent', 'Add a test'] })).body, { ok: true });
     await waitDescribing(() => agentLog().includes('typed'), () => `the child is woken: ${agentLog()}`);

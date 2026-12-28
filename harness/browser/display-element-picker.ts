@@ -75,8 +75,8 @@ export async function verifyPortPageElementPicker(
       if (!(registry.sessionUIs instanceof Map)) return null;
       const sessionUi: unknown = registry.sessionUIs.get(id);
       if (typeof sessionUi !== 'object' || sessionUi === null) return null;
-      const taskTitle = (sessionUi as { taskTitle?: unknown }).taskTitle;
-      return typeof taskTitle === 'string' ? taskTitle : null;
+      const card = (sessionUi as { card?: unknown }).card;
+      return card instanceof HTMLElement ? card.dataset.session : null;
     }, { id: sessionId, registryUrl: CARD_REGISTRY_URL });
     return title?.includes('Picked element from Display') ? true : null;
   });

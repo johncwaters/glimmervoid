@@ -410,8 +410,8 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       });
       dependencies.broadcastControl({ type: 'session-git', id: session.id, worktree: !!session.isWorktree });
     });
-    session.on('task-title-change', ({ taskTitle, isCustom }: { taskTitle: string | null; isCustom: boolean }) => {
-      dependencies.broadcastControl({ type: 'session-title', id: session.id, taskTitle, isCustom });
+    session.on('task-title-change', () => {
+      dependencies.broadcastControl({ type: 'session-renamed', id: session.id, newName: session.name, nameSource: session.nameSource });
     });
     session.on('agent-done-lines-change', ({ agentDoneLines }: { agentDoneLines: readonly AgentDoneLine[] }) => {
       persistProjectField('agentDoneLines', agentDoneLines.length > 0 ? [...agentDoneLines] : undefined);
@@ -426,9 +426,9 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       if (!headSha || !worktreeDir || !session.hasOwnWorktree) return;
       void dependencies.commitSessions?.noteHeadChange({
         sessionId: session.id,
-        sessionName: session.name,
+        sessionName: session.configuredName,
         agent: session.agentId,
-        taskTitle: session.taskTitle,
+        taskTitle: session.persistedTaskTitle?.taskTitle ?? null,
         worktreeDir,
         headSha,
         baseRef: baseRef ?? null,
@@ -438,9 +438,9 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       if (!dependencies.commitSessions) return;
       await dependencies.commitSessions.noteHeadChange({
         sessionId: session.id,
-        sessionName: session.name,
+        sessionName: session.configuredName,
         agent: session.agentId,
-        taskTitle: session.taskTitle,
+        taskTitle: session.persistedTaskTitle?.taskTitle ?? null,
         worktreeDir: repoDir,
         headSha: toSha,
         baseRef: fromSha,

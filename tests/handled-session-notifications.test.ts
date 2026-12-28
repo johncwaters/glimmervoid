@@ -65,7 +65,7 @@ test('a child session its parent owns never notifies the operator and tells the 
     assert.deepEqual(triggered.map(({ category }) => category), ['waiting', 'complete', 'note']);
     const ownersOnTheWire = sessions.map((session) => ({
       snapshot: SessionSnapshot.parse(session.toSnapshot()).attentionOwner,
-      card: SessionCardFields.parse({ ...projectSessionCard(session, { id: session.id, name: session.name }) }).attentionOwner ?? 'operator',
+      card: SessionCardFields.parse({ ...projectSessionCard(session) }).attentionOwner ?? 'operator',
     }));
     assert.deepEqual(ownersOnTheWire, [
       { snapshot: 'operator', card: 'operator' },

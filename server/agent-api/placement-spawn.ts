@@ -53,7 +53,7 @@ function openPlacement(store: PlacementStore, parent: Session, view: MachineView
   const existingNames = [...sessionNames, ...[...store.placementByChildId.values()].map(({ childName }) => childName)];
   return store.hold({
     childId: `${AGENT_LANE_TAG}-${crypto.randomUUID()}`,
-    childName: lineForMachine(deriveChildSessionName({ requestedName: request.name === undefined ? undefined : lineForMachine(request.name, NAME_BASE_CHARS), brief: request.prompt, parentName: lineForMachine(parent.name, NAME_BASE_CHARS) }, existingNames), CHILD_MESSAGE_LIMITS.nameChars),
+    childName: lineForMachine(deriveChildSessionName({ requestedName: request.name === undefined ? undefined : lineForMachine(request.name, NAME_BASE_CHARS), brief: request.prompt, parentName: lineForMachine(parent.configuredName, NAME_BASE_CHARS) }, existingNames), CHILD_MESSAGE_LIMITS.nameChars),
     agentId: request.agent ?? parent.agentId,
     machineId: view.entry.id,
     machineName: view.entry.name,
@@ -68,7 +68,7 @@ function spawnRequestOf(integrationBranch: string | null, { childId, childName, 
   const { name: _name, machine: _machine, resume: _resume, chrome: _chrome, ...work } = request;
   return {
     childId, childName, repositoryKey,
-    parent: { id: parent.id, name: lineForMachine(parent.name, CHILD_MESSAGE_LIMITS.nameChars), skipsPermissions: parent.dangerouslySkipPermissions, saneYolo: parent.saneYolo },
+    parent: { id: parent.id, name: lineForMachine(parent.configuredName, CHILD_MESSAGE_LIMITS.nameChars), skipsPermissions: parent.dangerouslySkipPermissions, saneYolo: parent.saneYolo },
     integrationBranch,
     work: { ...work, agent: agentId },
   };

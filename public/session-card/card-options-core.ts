@@ -1,13 +1,12 @@
 import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import type { AttentionOwner, ParentLink } from '#shared/contracts/session.ts';
 
-type SnapshotCardFields = Pick<ServerMessageOf<'snapshot'>['sessions'][number], 'dangerouslySkipPermissions' | 'isWorktree' | 'isWorkspace' | 'saneYolo' | 'accountId' | 'path' | 'stateSince' | 'workElapsedMs' | 'workSince' | 'taskTitle' | 'taskTitleIsCustom' | 'attentionOwner' | 'hasTerminal'>;
+type SnapshotCardFields = Pick<ServerMessageOf<'snapshot'>['sessions'][number], 'dangerouslySkipPermissions' | 'isWorktree' | 'isWorkspace' | 'saneYolo' | 'accountId' | 'path' | 'stateSince' | 'workElapsedMs' | 'workSince' | 'nameSource' | 'attentionOwner' | 'hasTerminal'>;
 type MessageCardFields = Pick<ServerMessageOf<'session-added'>, 'skipPerms' | 'worktree' | 'workspace' | 'ephemeral' | 'hasTerminal'>;
 type SessionCardFields = Partial<SnapshotCardFields & MessageCardFields> & { parent?: ParentLink | null };
 
 export interface CardOptions {
-  taskTitle?: string | null;
-  taskTitleIsCustom?: boolean;
+  nameSource?: SnapshotCardFields['nameSource'];
   skipPerms?: boolean;
   saneYolo?: boolean;
   accountId?: string | null;
@@ -38,7 +37,6 @@ export function buildSessionCardOptions(session: SessionCardFields): CardOptions
     stateSince: session.stateSince,
     workElapsedMs: session.workElapsedMs,
     workSince: session.workSince,
-    taskTitle: typeof session.taskTitle === 'string' ? session.taskTitle : null,
-    taskTitleIsCustom: session.taskTitleIsCustom === true,
+    nameSource: session.nameSource ?? 'configured',
   };
 }

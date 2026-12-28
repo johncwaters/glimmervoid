@@ -6,7 +6,7 @@ import { ATTENTION_NOTE_MAX_CHARS, ChildStopReason, HeldAskId, SessionState, Uns
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 13;
+export const MACHINE_LINK_PROTOCOL_VERSION = 14;
 export const MACHINE_INFO_ROUTE = '/machine-link/info';
 export const MACHINE_FEED_ROUTE = '/machine-link/feed';
 export const MACHINE_CHILDREN_ROUTE = '/machine-link/children';
@@ -26,7 +26,7 @@ export const PAGE_TOKEN_HEADER = 'x-glimmervoid-page-token';
 export const MACHINE_FRAME_MAX_BYTES = 1024 * 1024;
 export const MACHINE_FRAME_MAX_FRAGMENTS = 16;
 export const LINKED_MACHINES_MAX = 8;
-export const MACHINE_ROW_LIMITS = { sessions: 200, idChars: 64, nameChars: 64, projectKeyChars: 16, repositoryKeyChars: 140, projectNameChars: 255, agentChars: 32, taskTitleChars: 240, alertNoteChars: ATTENTION_NOTE_MAX_CHARS } as const;
+export const MACHINE_ROW_LIMITS = { sessions: 200, idChars: 64, nameChars: 240, projectKeyChars: 16, repositoryKeyChars: 140, projectNameChars: 255, agentChars: 32, alertNoteChars: ATTENTION_NOTE_MAX_CHARS } as const;
 const HOST_NAME_MAX_CHARS = 255;
 const BUILD_MAX_CHARS = 64;
 const PRINTABLE_LINE = /^[^\p{Cc}\p{Cs}]*$/u;
@@ -117,7 +117,6 @@ export const SessionSummary = z.object({
   alert: SessionAlert.nullable(),
   heldAskId: HeldAskId.nullable(),
   hasActiveAgents: z.boolean(),
-  taskTitle: printableLine(MACHINE_ROW_LIMITS.taskTitleChars).nullable(),
   lastWorkedAt: z.number().nullable(),
   parentSessionId: LinkedSessionId.nullable(),
 });
@@ -253,10 +252,26 @@ export const MachineAddRequest = z.strictObject({ name: z.string(), address: z.s
 export type MachineAddRequest = z.infer<typeof MachineAddRequest>;
 export const MachineRemoveRequest = z.strictObject({ name: z.string() });
 
-const ListedMachine = MachineView.extend({ entry: z.object(MachineEntry.shape).omit({ wakeCommand: true, sleepCommand: true }) });
+const CliSession = SessionSummary.extend({ taskTitle: printableLine(MACHINE_ROW_LIMITS.nameChars).nullish() })
+  .transform(({ taskTitle, ...session }) => ({ ...session, name: taskTitle ?? session.name }));
+const ListedMachine = MachineView.extend({
+  entry: z.object(MachineEntry.shape).omit({ wakeCommand: true, sleepCommand: true }),
+  sessions: z.array(CliSession),
+});
 export type ListedMachine = z.infer<typeof ListedMachine>;
 export const MachineListReply = z.object({ machines: z.array(ListedMachine) });
 export const MachineReply = z.object({ machine: ListedMachine });
+
+export const MACHINE_CLI_VERSION = '2';
+const LEGACY_CLI_NAME_LIMIT = 64;
+
+export function machineForCli(machine: ListedMachine, version: unknown) {
+  if (version === MACHINE_CLI_VERSION) return machine;
+  const sessions = machine.sessions.map((session) => session.name.length <= LEGACY_CLI_NAME_LIMIT
+    ? { ...session, taskTitle: null }
+    : { ...session, name: session.id, taskTitle: session.name });
+  return { ...machine, sessions };
+}
 
 export const MachineSleep = z.strictObject({ dueWakeAt: z.number().nullable() });
 export type MachineSleep = z.infer<typeof MachineSleep>;

@@ -13,7 +13,7 @@ import { HOME_SERVER } from '../public/server-key-core.ts';
 import { createSessionServers, RECEIVER_BY_MESSAGE_TYPE } from '../public/state/session-servers-core.ts';
 import { isRemoteRow, joinedRosterRows } from '../public/machines/machines-core.ts';
 import { ClientMessage, type ServerMessage, type ServerMessageOf } from '../shared/contracts/control-messages.ts';
-import { LINKED_HOME_HEADER, MACHINE_LINK_PROTOCOL_VERSION } from '../shared/contracts/machines.ts';
+import { LINKED_HOME_HEADER, MACHINE_CLI_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_ROW_LIMITS, MachineReply, machineForCli } from '../shared/contracts/machines.ts';
 import type { ListedMachine, MachineFeedFrame, SessionSummary } from '../shared/contracts/machines.ts';
 import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { bootLinkedPair, stopLinkedPair } from './helpers/linked-pair.ts';
@@ -206,6 +206,20 @@ test('a linked machine path never reaches its pairing or link routes, and a nest
   }
 });
 
+test('the local machine CLI preserves a live name across either upgrade order', () => {
+  const name = 'Review the new onboarding flow for accounts with multiple linked machines';
+  const machine: ListedMachine = {
+    entry: { id: 'desk', name: 'Desk', url: 'https://desk.example', wakeDeadlineSeconds: null, idleSleepMinutes: null },
+    state: 'connected', reason: null, info: null, sessions: [{ ...FAKE_ROW, name }], isPartial: false, problem: null, failedSleep: null,
+  };
+  const legacy = machineForCli(machine, undefined).sessions[0];
+  assert.ok(legacy.name.length <= 64);
+  assert.ok('taskTitle' in legacy && legacy.taskTitle === name);
+  const reply = MachineReply.parse({ machine: { ...machine, sessions: [{ ...legacy, name: 'Configured' }] } });
+  assert.deepEqual(reply.machine.sessions, machine.sessions);
+  assert.deepEqual(machineForCli(machine, MACHINE_CLI_VERSION).sessions, machine.sessions);
+});
+
 test('a renamed and a removed session reach the other machine over the open feed', async (testContext) => {
   const { home, desktop } = linkedPair();
   const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
@@ -283,8 +297,8 @@ test('a session of a linked machine alerts when that machine decides to, under i
   await waitFor(() => dashboard.changes().at(-1)?.machine.state === 'connected', 'the desktop is linked again', LINK_DEADLINE_MS);
   for (const prompt of ['go on', '<task-notification>done</task-notification>', 'once more']) await runTurn(session, prompt, dashboard);
   session.transition('process_exit_fail');
-  const finishedAlert = [waitingAlert[0], 'complete', 'laptop: before-drop finished working'];
-  assert.deepEqual(await alertsOnceRaised('failed'), [waitingAlert, finishedAlert, finishedAlert, [waitingAlert[0], 'failed', 'laptop: before-drop failed']]);
+  const finishedAlert = [waitingAlert[0], 'complete', 'laptop: go on finished working'];
+  assert.deepEqual(await alertsOnceRaised('failed'), [waitingAlert, finishedAlert, finishedAlert, [waitingAlert[0], 'failed', 'laptop: go on failed']]);
 });
 
 test('a machine on another link protocol shows as needing an update with both versions', async (testContext) => {
@@ -347,8 +361,8 @@ test('a machine that sends more than an honest one does is refused, and an hones
   const rowsFrame = (changed: SessionSummary[]): MachineFeedFrame => ({ type: 'rows', changed, removedIds: [] });
   const batchOfRows = (batch: number) => rowsFrame(Array.from({ length: 150 }, (_, index) => ({ ...FAKE_ROW, id: `row-${batch}-${index}` })));
   const framesByMachineName: Record<string, MachineFeedFrame[]> = {
-    'long-title': [rowsFrame([{ ...FAKE_ROW, taskTitle: 'x'.repeat(500_000) }])],
-    'huge-frame': [rowsFrame([{ ...FAKE_ROW, taskTitle: 'x'.repeat(5_000_000) }])],
+    'long-title': [rowsFrame([{ ...FAKE_ROW, name: 'x'.repeat(500_000) }])],
+    'huge-frame': [rowsFrame([{ ...FAKE_ROW, name: 'x'.repeat(5_000_000) }])],
     'many-rows': [batchOfRows(1), batchOfRows(2)],
   };
   for (const [name, frames] of Object.entries(framesByMachineName)) {
@@ -367,7 +381,7 @@ test('a machine that sends more than an honest one does is refused, and an hones
   const full = await waitForMachine(testContext, 'Desk Top', (view) => view.sessions.length === 200, 'the desktop sends as many rows as the feed holds');
   assert.equal(full.state, 'connected', full.problem ?? '');
   assert.ok(full.isPartial, 'a cut list says so');
-  assert.ok(sessionNames(full).every((name) => name.length <= 64), 'a long name is cut before it is sent');
+  assert.ok(sessionNames(full).every((name) => name.length <= MACHINE_ROW_LIMITS.nameChars), 'a long name is cut before it is sent');
   editConfig(desktop, (config) => { config.projects = savedProjects; });
   await waitForMachine(testContext, 'Desk Top', (view) => view.state === 'connected' && view.sessions.length === savedProjects.length && !view.isPartial, 'the whole list is back once it fits');
 });
@@ -491,7 +505,7 @@ test('a machine never takes over a session another server holds', () => {
   const servers = createSessionServers();
   const listOf = (...ids: string[]) => ({ type: 'snapshot', sessions: ids.map((id) => ({ id }) as Extract<ServerMessage, { type: 'snapshot' }>['sessions'][number]) }) as ServerMessage;
   const listedIds = (message: ServerMessage | null) => (message?.type === 'snapshot' ? message.sessions.map(({ id }) => id) : null);
-  const renamed = (id: string) => ({ type: 'session-renamed', id, oldName: 'before', newName: 'after' }) as ServerMessage;
+  const renamed = (id: string) => ({ type: 'session-renamed', id, newName: 'after', nameSource: 'automatic' }) as ServerMessage;
   servers.noteHomeMessage(listOf('at-home'));
   servers.listMachineSessions([{ machineId: 'home', sessionIds: ['on-desk'] }, { machineId: 'tower', sessionIds: ['on-tower', 'on-desk'] }]);
 

@@ -136,7 +136,7 @@ test('a delivered canary reaches the env file only, never a trace, recording, MC
     assert.equal(delivered.exitCode, 0, delivered.output);
     const envFile = String(JSON.parse(delivered.output).envFile);
     await submitPrompt(context, `${CANARY_MARKER}-${CANARY_VALUE}${CANARY_VALUE}`);
-    assert.equal(session.taskTitle?.startsWith(CANARY_MARKER), true, 'the prompt became the task title, its readable part kept');
+    assert.equal(session.name.startsWith(CANARY_MARKER), true, 'the prompt became the task title, its readable part kept');
     assert.ok(fs.readFileSync(envFile, 'utf8').includes(CANARY_VALUE), 'the value reached the env file');
 
     session.transition('user_start');

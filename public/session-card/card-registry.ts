@@ -1,7 +1,7 @@
 import type { FitAddon } from '@xterm/addon-fit';
 import type { WebglAddon } from '@xterm/addon-webgl';
 import type { Terminal } from '@xterm/xterm';
-import type { AttentionOwner, ParentLink, UnseenOutcome, UsageLimit } from '#shared/contracts/session.ts';
+import type { AttentionOwner, ParentLink, SessionNameSource, UnseenOutcome, UsageLimit } from '#shared/contracts/session.ts';
 import type { TerminalGrid } from './grid-core.ts';
 import type { TerminalInputQueueState } from './terminal-input-core.ts';
 import type { DebugOverlayHandle } from './DebugOverlay.tsx';
@@ -27,8 +27,7 @@ export interface SessionUi {
   nameEl: HTMLElement;
   nameField: SessionNameField;
   titleField: TaskTitleField;
-  taskTitle: string | null;
-  taskTitleIsCustom: boolean;
+  nameSource: SessionNameSource;
   lentFields?: { name: SessionNameField; title: TaskTitleField };
   path: string;
   parent: ParentLink | null;

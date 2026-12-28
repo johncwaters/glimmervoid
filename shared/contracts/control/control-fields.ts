@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { PlanGate } from '../plan-gate.ts';
 import { TerminalPrompt } from '../terminal-prompt.ts';
 import { WHITEBOARD_LIMITS } from '../whiteboard.ts';
-import { AttentionNote, ParentLink, AttentionOwner, SESSION_DOC_PATH_MAX_CHARS, SessionState, SnoozeCause, TaskTitle, UnseenOutcome, UsageLimit } from '../session.ts';
+import { AttentionNote, ParentLink, AttentionOwner, SESSION_DOC_PATH_MAX_CHARS, SessionNameSource, SessionState, SnoozeCause, UnseenOutcome, UsageLimit } from '../session.ts';
 import { UpdateChannel, UpdateJournalSummary } from '../update-journal.ts';
 import { LinkedPr, SessionPrLinks } from '../my-prs.ts';
 import { AgentAccountId } from '../agent-accounts.ts';
@@ -89,8 +89,7 @@ export type TelegramDeliveryStatus = z.infer<typeof TelegramDeliveryStatus>;
 export const SessionCardFields = z.object({
   id: sessionId,
   session: z.string(),
-  taskTitle: TaskTitle.nullable().optional(),
-  taskTitleIsCustom: z.boolean().optional(),
+  nameSource: SessionNameSource.optional(),
   path: z.string(),
   agent: z.string(),
   hasTerminal: z.boolean().optional(),

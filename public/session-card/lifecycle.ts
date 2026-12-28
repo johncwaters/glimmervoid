@@ -1,5 +1,5 @@
 import { ownerIdOf } from '#shared/parent-link.ts';
-import type { UnseenOutcome, UsageLimit } from '#shared/contracts/session.ts';
+import type { SessionNameSource, UnseenOutcome, UsageLimit } from '#shared/contracts/session.ts';
 import { STATES } from '#shared/states.ts';
 import dismissAction from '../state/actions/dismiss.ts';
 import { showSessionActionFailure } from './card-actions.ts';
@@ -12,7 +12,7 @@ import { buildCardDOM, paintCardAgentMark } from './SessionCard.tsx';
 import { closeDebugOverlay, setDebugMode } from './card-debug.ts';
 import type { SessionUi } from './card-registry.ts';
 import { syncLiveSession } from './session-tick.ts';
-import { attentionTally, container, findSessionUi, noteSessionCardsChanged, sessionIdOf, sessionName, sessionUIs } from './card-registry.ts';
+import { attentionTally, container, findSessionUi, noteSessionCardsChanged, sessionIdOf, sessionUIs } from './card-registry.ts';
 import { needsAttention, sessionAttentionTier, tallyAdd, tallyRemove, titleAlertCount } from '../attention-core.ts';
 import { closeSessionNotifications, reportAlertSeen } from '../notifications.ts';
 import { ensureTerminalReady, ensureTerminalSetup } from './terminal.ts';
@@ -29,16 +29,6 @@ import { serverOfSession } from '../control-ws.ts';
 import { HOME_SERVER } from '../server-url.ts';
 
 const asText = (value: unknown) => (value == null ? '' : String(value));
-
-export function setSessionTaskTitle(id: unknown, title: unknown, isCustom: unknown) {
-  const ui = findSessionUi(id);
-  if (!ui) return;
-  ui.taskTitle = typeof title === 'string' ? title : null;
-  ui.taskTitleIsCustom = isCustom === true;
-  ui.titleField.show(ui.taskTitle);
-  ui.lentFields?.title.show(ui.taskTitle, sessionName(ui));
-  noteSessionCardsChanged();
-}
 
 export function hasSession(id: unknown) {
   return typeof id === 'string' && sessionUIs.has(id);
@@ -99,8 +89,7 @@ export function createSessionCard(sessionId: unknown, cardName: unknown, initial
     nameEl: dom.nameEl,
     nameField: dom.nameField,
     titleField: dom.titleField,
-    taskTitle: options.taskTitle ?? null,
-    taskTitleIsCustom: options.taskTitleIsCustom ?? false,
+    nameSource: options.nameSource ?? 'configured',
 
     path: asText(options.path),
     parent: options.parent ?? null,
@@ -207,13 +196,17 @@ export function seedSessionMergeStatus(sessionId: unknown, mergeStatus: unknown,
   seedMergeStatus(sessionIdOf(sessionId), ms, asText(reason) || null);
 }
 
-export function renameSessionCard(sessionId: unknown, newName: unknown) {
+export function renameSessionCard(sessionId: unknown, name: string, nameSource: SessionNameSource) {
   const ui = findSessionUi(sessionId);
   if (!ui) return;
 
-  const name = asText(newName);
   ui.card.dataset.session = name;
+  ui.nameSource = nameSource;
+  const title = nameSource === 'configured' ? null : name;
   ui.nameField.show(name);
+  ui.titleField.show(title);
+  ui.lentFields?.name.show(nameSource === 'configured' ? name : '');
+  ui.lentFields?.title.show(title);
   noteSessionCardsChanged();
 }
 

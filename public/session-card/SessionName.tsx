@@ -50,20 +50,20 @@ function SessionName(props: SessionNameProps): JSX.Element {
       fallback={
         <PressableSpan
           class={props.className}
-          onClick={() => props.onSelect?.()}
+          onClick={() => props.name ? props.onSelect?.() : props.editName()}
           onDblClick={(event) => {
             event.preventDefault();
             props.editName();
           }}
           onKeyDown={onNameKey}
         >
-          {props.name}
+          {props.name || 'Set starting name'}
         </PressableSpan>
       }
     >
       {(edit) => (
         <span class={props.className}>
-          <input ref={(input) => props.inputRef(markAsNotCredential(input))} type="text" class="session-rename-input" aria-label="Session name" value={edit().nameBefore} maxlength={NAME_MAX_LENGTH} onBlur={() => props.commit()} onKeyDown={onEditorKey} />
+          <input ref={(input) => props.inputRef(markAsNotCredential(input))} type="text" class="session-rename-input" aria-label="Session name" placeholder="Starting name" value={edit().nameBefore} maxlength={NAME_MAX_LENGTH} onBlur={() => props.commit()} onKeyDown={onEditorKey} />
         </span>
       )}
     </Show>

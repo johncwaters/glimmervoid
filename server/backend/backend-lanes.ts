@@ -101,8 +101,6 @@ interface BackendLaneDependencies {
   telemetry: Telemetry;
   logger: Console;
   provenanceWriterId: () => Promise<string>;
-  renameSessionFromTaskTitle?: (session: Session, proposedName: string) => void;
-  operatorSessionNames?: () => readonly string[];
   retitleProvisionalBoard?: (boardId: string, provisionalTitle: string, title: string, namedForSessionId: string) => Promise<boolean>;
   packSessionFiles: Pick<PackSessionFiles, 'sync'>;
 }
@@ -306,7 +304,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     onResolved: broadcastPacksIfChanged, log: logger,
     runsPath: packLauncherRunsPath(glimmervoidHome),
     isSessionLive: (sessionId) => { const session = sessions.get(sessionId); return session !== undefined && KILLABLE_STATES.includes(session.state); },
-    liveSessionNames: () => [...sessions.values(), ...agentSessions.values()].map((session) => session.name),
+    liveSessionNames: () => [...sessions.values(), ...agentSessions.values()].map((session) => session.configuredName),
     maxScheduledSessions: () => configStore.config.packScheduledSessionsMax ?? PACK_SCHEDULED_SESSIONS_DEFAULT,
     timezone: () => timeClock.timezone(),
     runJob: packJobs.runJob,
@@ -386,8 +384,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   const taskTitleRefiner = createTaskTitleRefiner({
     getConfig: () => configStore.config,
     logger,
-    renameSession: dependencies.renameSessionFromTaskTitle,
-    sessionNames: dependencies.operatorSessionNames,
     retitleBoard: dependencies.retitleProvisionalBoard,
     spawnLane: createLaneSpawn({
       sessions: taskTitleSessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane,

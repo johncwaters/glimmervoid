@@ -4,7 +4,7 @@ import { STATES } from '../../shared/states.ts';
 import type { ChildChannels } from './child-channels.ts';
 import type { Placement, PlacementStore } from './placement-store.ts';
 
-function createPlacementChannels({ openPlacedChannel }: ChildChannels, { forgetPlacement, markPlaced, noteProgress, owedCloses, placementByChildId, saveRecord }: PlacementStore) {
+function createPlacementChannels({ openPlacedChannel }: ChildChannels, { forgetPlacement, markPlaced, noteProgress, owedCloses, placementByChildId, saveRecord, sessionOf }: PlacementStore) {
   const parentsWatchedForTeardown = new WeakSet<Session>();
 
   function forgetPlacementsAtTeardownOf(parent: Session): void {
@@ -24,6 +24,7 @@ function createPlacementChannels({ openPlacedChannel }: ChildChannels, { forgetP
   function openChannelOf(placement: Placement): void {
     const { childId, childName, parent } = placement;
     openPlacedChannel(parent, childId, childName, {
+      get name() { return sessionOf(placement)?.name ?? childName; },
       get state() { return placement.phase === 'ended' ? STATES.DONE : STATES.RUNNING; },
       get _destroyed() { return placement.phase === 'ended'; },
     }, () => noteProgress(placement));

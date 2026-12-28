@@ -10,7 +10,7 @@ import type { TerminalColors } from "./core/terminal-color-query.ts";
 import type { ResolvedHookTool } from './core/hook-tools.ts';
 import { isSelfWakePrompt } from "./core/task-title-core.ts";
 import type { PersistedTaskTitle } from "../shared/contracts/config.ts";
-import type { AgentCommand, ParentLink } from "../shared/contracts/session.ts";
+import type { AgentCommand, ParentLink, SessionNameSource } from "../shared/contracts/session.ts";
 import { ownerIdOf } from "../shared/parent-link.ts";
 import type { SessionEndCause } from "../shared/contracts/telemetry.ts";
 import type { LinkedPr, SessionPrLinks } from "../shared/contracts/my-prs.ts";
@@ -216,7 +216,7 @@ class Session extends EventEmitter {
   _composer: TerminalComposer;
   _prLinks: SessionPrLinks;
   id: string;
-  name: string;
+  configuredName: string;
   path: string;
   dangerouslySkipPermissions: boolean;
   state: SessionState;
@@ -410,7 +410,7 @@ class Session extends EventEmitter {
     this.parent = parent;
     this.agentDoneLines = agentDoneLines.map((line) => ({ ...line }));
     this.attentionOwner = attentionOwnerOf(ownerIdOf(parent));
-    this.name = name;
+    this.configuredName = name;
     const resolvedAdapter = adapter || resolveAdapter(agent, { label: `session:${name}` });
     if (!resolvedAdapter) throw new TypeError("default agent adapter is unavailable");
     this._adapter = resolvedAdapter;
@@ -569,7 +569,7 @@ class Session extends EventEmitter {
     this._sharedPackMcpServers = sharedPackMcpServers;
     this._hooks = createSessionHookLifecycle({
       id: this.id,
-      name: this.name,
+      name,
       agentId: this.agentId,
       adapter: this._adapter,
       hookRouter,
@@ -754,12 +754,13 @@ class Session extends EventEmitter {
     return this._taskTitle.customTitle;
   }
 
-  get taskTitle(): string | null {
-    return this._taskTitle.taskTitle;
+  get name(): string {
+    return this._taskTitle.taskTitle ?? this.configuredName;
   }
 
-  get taskTitleIsCustom(): boolean {
-    return this._taskTitle.taskTitleIsCustom;
+  get nameSource(): SessionNameSource {
+    if (this._taskTitle.taskTitle === null) return "configured";
+    return this._taskTitle.taskTitleIsCustom ? "custom" : "automatic";
   }
 
   get taskTitlePromptRevision(): number {
@@ -1562,8 +1563,7 @@ class Session extends EventEmitter {
     return projectSessionSnapshots({
       id: this.id,
       name: this.name,
-      taskTitle: this.taskTitle,
-      taskTitleIsCustom: this.taskTitleIsCustom,
+      nameSource: this.nameSource,
       path: this.path,
       agent: this.agentId,
       hasTerminal: this._driver.hasTerminal,

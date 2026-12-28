@@ -119,7 +119,7 @@ test('an agy session records each new operator prompt once for auto-naming and s
   await postHook('SessionStart', { conversationId: 'conv-2', lastUserInput: 'Fix the failing login flow' });
   await postHook('PreInvocation', { conversationId: 'conv-2', invocationNum: 0, lastUserInput: 'Fix the failing login flow' });
 
-  assert.equal(session.taskTitle, 'Fix the failing login flow');
+  assert.equal(session.name, 'Fix the failing login flow');
   assert.deepEqual(taskPrompts, [
     'Fix the failing login flow',
     'Add regression coverage for logout',

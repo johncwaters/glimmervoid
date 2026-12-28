@@ -29,7 +29,7 @@ interface FixtureSession {
   state: string;
   path: string;
   agent: string;
-  taskTitle?: string;
+  nameSource?: 'automatic' | 'configured';
 }
 
 function fixtureSessions(count: number): FixtureSession[] {
@@ -37,11 +37,11 @@ function fixtureSessions(count: number): FixtureSession[] {
   const projects = ['/repos/alpha', '/repos/beta', '/repos/gamma'];
   return Array.from({ length: count }, (_, index) => ({
     id: `rail-fixture-${String(index).padStart(2, '0')}`,
-    name: `fixture ${String(index).padStart(2, '0')}`,
+    name: index % 4 === 0 ? `task of fixture ${index}` : `fixture ${String(index).padStart(2, '0')}`,
     state: states[index % states.length] ?? 'IDLE',
     path: projects[index % projects.length] ?? '/repos/alpha',
     agent: index === 11 ? SHELL_AGENT_ID : 'claude-code',
-    ...(index % 4 === 0 ? { taskTitle: `task of fixture ${index}` } : {}),
+    nameSource: index % 4 === 0 ? 'automatic' : 'configured',
   }));
 }
 
@@ -52,7 +52,7 @@ async function seedFixture(page: Page, sessions: readonly FixtureSession[]): Pro
     const ingest = await import(ingestUrl) as IngestModule;
     const stateSince = Date.now() - 25 * 3_600_000;
     for (const row of rows) {
-      ingest.ingestControlMessage({ type: 'session-added', id: row.id, session: row.name, state: row.state, path: row.path, agent: row.agent, hasTerminal: false, stateSince, taskTitle: row.taskTitle ?? null, taskTitleIsCustom: false, linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false });
+      ingest.ingestControlMessage({ type: 'session-added', id: row.id, session: row.name, state: row.state, path: row.path, agent: row.agent, hasTerminal: false, stateSince, nameSource: row.nameSource ?? 'configured', linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false });
     }
   }, { rows: sessions, ingestUrl: INGEST_MODULE_URL });
   await page.waitForTimeout(SETTLE_MS);

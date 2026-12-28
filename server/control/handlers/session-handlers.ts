@@ -558,13 +558,13 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     }
 
     for (const [, other] of sessions) {
-      if (other !== sess && other.name === newName) {
+      if (other !== sess && other.configuredName === newName) {
         replySessionAction(ws, msg, { id: sess.id, ok: false, error: `A session named "${newName}" already exists. Pick another name.` }, { id: sess.id });
         return;
       }
     }
 
-    if (sess.name === newName) {
+    if (sess.configuredName === newName) {
       replySessionAction(ws, msg, { id: sess.id, ok: true });
       return;
     }

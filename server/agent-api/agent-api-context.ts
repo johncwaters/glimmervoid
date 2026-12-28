@@ -95,6 +95,7 @@ interface WakeLink {
 }
 
 interface PlacedLink extends WakeLink {
+  readonly name: string;
   onRead: () => void;
 }
 

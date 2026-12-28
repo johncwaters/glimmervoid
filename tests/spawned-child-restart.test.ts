@@ -118,7 +118,7 @@ test('spawned sessions come back after a server restart with their parent, workt
   const after = await boot();
   const returnedWorker = sessionOf(after, workerId);
   const returnedLead = sessionOf(after, 'lead');
-  assert.deepEqual([returnedWorker.name, returnedWorker.parent?.sessionId, returnedWorker.worktreeDir], ['worker agent', 'lead', workerFolder]);
+  assert.deepEqual([returnedWorker.name, returnedWorker.configuredName, returnedWorker.parent?.sessionId, returnedWorker.worktreeDir], ['Build the index', 'worker agent', 'lead', workerFolder]);
   assert.equal(fs.readFileSync(path.join(workerFolder, 'half-done.txt'), 'utf8'), 'half');
   assert.equal(sessionOf(after, packedId).agentId, PACK_AGENT_ID);
   await waitFor(() => launchOf(workerConversationId, true) !== -1 && launchOf(idlerConversationId, true) !== -1 && launches().filter(({ prompt }) => prompt.includes('no transcript')).length === 2, `the children resumed: ${JSON.stringify(launches())}`, AGENT_DEADLINE_MS);

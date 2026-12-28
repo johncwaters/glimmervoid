@@ -70,7 +70,7 @@ test('a second prompt right after the first was answered alerts although a busy 
   send(rowsFrame(waiting('lead', 1)));
   await waitFor(() => alerted.length === 1, 'the first prompt alerted', RELAY_DEADLINE_MS);
   manager.acknowledge('remote:node:lead');
-  send(rowsFrame({ ...running('neighbour'), taskTitle: 'busy' }));
+  send(rowsFrame({ ...running('neighbour'), name: 'busy' }));
   for (let turn = 0; turn < 50; turn += 1) {
     send(rowsFrame(running('lead')));
     send(rowsFrame(waiting('lead', turn + 2)));
@@ -96,7 +96,7 @@ test('a saved phone alert outlives a new link while its session still waits, goe
   const sendRenamed = after.openLink('renamed');
   sendRenamed(summaryFrame(waiting('kept', 1)));
   after.events.emit('removed', 'node');
-  sendRenamed(rowsFrame({ ...waiting('kept', 1), taskTitle: 'still the same prompt' }));
+  sendRenamed(rowsFrame({ ...waiting('kept', 1), name: 'still the same prompt' }));
   await waitFor(() => after.broadcastTexts.some((text) => text.includes('still the same prompt')), 'the row reached the dashboard under its other name', RELAY_DEADLINE_MS);
   assert.deepEqual(after.alerted, []);
 });

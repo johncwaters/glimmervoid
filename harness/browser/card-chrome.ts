@@ -476,30 +476,22 @@ function isTerminalFocused(page: Page): Promise<boolean> {
   return page.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea') === true);
 }
 
-async function showCardName(page: Page, sessionId: string, name: string): Promise<void> {
-  await page.evaluate(async ({ id, shownName, url }) => {
-    const lifecycle = await import(url) as Record<string, (...given: unknown[]) => void>;
-    lifecycle.renameSessionCard?.(id, shownName);
-  }, { id: sessionId, shownName: name, url: MODULE_URLS.lifecycle });
-}
-
-async function showCardTitle(page: Page, sessionId: string, title: string | null): Promise<void> {
-  await page.evaluate(async ({ id, shownTitle, url }) => {
-    const lifecycle = await import(url) as Record<string, (...given: unknown[]) => void>;
-    lifecycle.setSessionTaskTitle?.(id, shownTitle, true);
-  }, { id: sessionId, shownTitle: title, url: MODULE_URLS.lifecycle });
+async function showCardName(page: Page, id: string, newName: string, nameSource: 'configured' | 'custom' = 'configured'): Promise<void> {
+  await ingestFrame(page, { type: 'session-renamed', id, newName, nameSource });
 }
 
 async function verifyNameEditor({ page, faults, sessionId, shotPrefix }: CardChromeOptions): Promise<void> {
   const isPhone = await page.locator(PHONE_NAME_SELECTOR).isVisible();
-  await showCardTitle(page, sessionId, null);
   await showCardName(page, sessionId, 'before-edit');
   const name = isPhone ? page.locator(PHONE_NAME_SELECTOR) : page.locator('.pane-header .session-name').first();
   const field = name.locator('input');
   const sentNames: unknown[] = [];
+  let hasLiveTitle = false;
   faults.stubRequestReply('rename-session', (frame, nextSeq) => {
     sentNames.push(frame.newName);
-    return { reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq } };
+    const reply = { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: hasLiveTitle ? nextSeq - 1 : nextSeq };
+    if (hasLiveTitle) return { reply };
+    return { reply, push: { type: 'session-renamed', id: sessionId, newName: frame.newName, nameSource: 'configured' } };
   });
   await watchTerminalInput(page);
   await name.dblclick();
@@ -535,6 +527,17 @@ async function verifyNameEditor({ page, faults, sessionId, shotPrefix }: CardChr
   await field.evaluate((input) => input.blur());
   await page.waitForTimeout(SETTLE_MS);
   assert.deepEqual(sentNames, ['after-enter', 'after-blur'], 'each accepted name is sent once');
+  if (isPhone) {
+    hasLiveTitle = true;
+    await showCardName(page, sessionId, 'Live task', 'custom');
+    await name.click();
+    assert.equal(await field.inputValue(), '', 'the live title is never copied into the starting name');
+    await page.keyboard.type('Revised start');
+    await page.keyboard.press('Enter');
+    await name.filter({ hasText: 'Set starting name' }).waitFor({ timeout: CHROME_TIMEOUT_MS });
+    assert.equal(sentNames.at(-1), 'Revised start');
+    assert.equal(await page.locator(PHONE_TITLE_SELECTOR).textContent(), 'Live task');
+  }
   await showCardName(page, sessionId, 'after-blur');
   faults.clearStubbedReplies();
   assert.deepEqual(await typedTerminalInput(page), [], 'no typed character of a name reaches the terminal');
@@ -557,7 +560,7 @@ async function verifyRefusedNameAfterSwitch({ page, faults, sessionId }: CardChr
   const name = page.locator(PHONE_NAME_SELECTOR);
   if (!await name.isVisible()) return;
   const otherId = 'card-chrome-other';
-  await ingestFrame(page, { type: 'session-added', id: otherId, session: 'other-session', state: 'IDLE', path: '/repos/alpha', agent: 'claude-code', hasTerminal: false, stateSince: Date.now(), taskTitle: null, taskTitleIsCustom: false, linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false });
+  await ingestFrame(page, { type: 'session-added', id: otherId, session: 'other-session', state: 'IDLE', path: '/repos/alpha', agent: 'claude-code', hasTerminal: false, stateSince: Date.now(), nameSource: 'configured', linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false });
   let refusals = 0;
   faults.setRequestTypeReplyDelayMs('rename-session', HELD_REFUSAL_MS);
   faults.stubRequestReply('rename-session', (_frame, nextSeq) => {
@@ -604,17 +607,20 @@ async function verifyTitleEditor({ page, faults, sessionId, shotPrefix }: CardCh
   const isPhone = await page.locator(PHONE_NAME_SELECTOR).isVisible();
   const title = isPhone ? page.locator(PHONE_TITLE_SELECTOR) : page.locator('.pane-header .session-task-title').first();
   const field = title.locator('input');
-  await showCardTitle(page, sessionId, 'A task');
+  await showCardName(page, sessionId, 'A task', 'custom');
   const sentTitles: unknown[] = [];
   faults.stubRequestReply('set-session-title', (frame, nextSeq) => {
     sentTitles.push(frame.title);
-    return { reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq } };
+    return {
+      reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq },
+      push: { type: 'session-renamed', id: sessionId, newName: frame.title, nameSource: 'custom' },
+    };
   });
   await title.click();
   assert.equal(await field.inputValue(), 'A task');
   await page.keyboard.type('Being typed');
   await page.screenshot({ path: `${shotPrefix}--title-editing.png` });
-  await showCardTitle(page, sessionId, 'Pushed while typing');
+  await showCardName(page, sessionId, 'Pushed while typing', 'custom');
   assert.equal(await field.inputValue(), 'Being typed', 'a pushed title leaves the title being typed');
   await page.keyboard.press('Escape');
   assert.equal(await title.textContent(), 'Pushed while typing', 'Escape shows the latest title');
@@ -645,7 +651,7 @@ async function verifyTitleEditor({ page, faults, sessionId, shotPrefix }: CardCh
   await page.waitForTimeout(SETTLE_MS);
   assert.deepEqual(sentTitles, ['Sent by Enter', 'Sent by blur'], 'each title is sent once');
   faults.clearStubbedReplies();
-  await showCardTitle(page, sessionId, null);
+  await showCardName(page, sessionId, 'before-edit');
   assert.deepEqual(await typedTerminalInput(page), [], 'no typed character of a title reaches the terminal');
   if (isPhone) await verifyKeyStripAfterTitle(page, title);
   if (isPhone) await verifyPhoneBarKeepsHeight(page, sessionId, shotPrefix);
@@ -672,7 +678,7 @@ async function verifyPhoneBarKeepsHeight(page: Page, sessionId: string, shotPref
   for (const themeId of PHONE_BAR_THEME_IDS) {
     await saveTheme(page, themeId);
     for (const [index, shownTitle] of PHONE_BAR_TITLES.entries()) {
-      await showCardTitle(page, sessionId, shownTitle);
+      await showCardName(page, sessionId, shownTitle ?? 'before-edit', shownTitle === null ? 'configured' : 'custom');
       await page.waitForTimeout(SETTLE_MS);
       const { barHeight } = await readPhoneBar(page);
       barHeights.push(barHeight);
@@ -686,7 +692,7 @@ async function verifyPhoneBarKeepsHeight(page: Page, sessionId: string, shotPref
   await title.click();
   assert.equal(await title.locator('input').inputValue(), PHONE_BAR_TITLES.at(-1), 'the title field holds the whole title the bar cuts');
   await page.keyboard.press('Escape');
-  await showCardTitle(page, sessionId, null);
+  await showCardName(page, sessionId, 'before-edit');
   if (startingThemeId !== null) await saveTheme(page, startingThemeId);
 }
 
@@ -994,7 +1000,7 @@ async function verifyFocusAroundOpenMenu(page: Page, sessionId: string): Promise
 }
 
 async function verifyMenuOnMovedCard({ page, sessionId }: CardChromeOptions): Promise<void> {
-  const other = { type: 'session-added', id: MOVED_CARD_SESSION_ID, session: 'menu-other', state: 'IDLE', path: '/repos/alpha', agent: 'claude-code', hasTerminal: false, stateSince: Date.now(), taskTitle: null, taskTitleIsCustom: false, linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false };
+  const other = { type: 'session-added', id: MOVED_CARD_SESSION_ID, session: 'menu-other', state: 'IDLE', path: '/repos/alpha', agent: 'claude-code', hasTerminal: false, stateSince: Date.now(), nameSource: 'configured', linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false };
   await ingestFrame(page, other);
   await openSessionMenu(page);
   await selectOtherSession(page, MOVED_CARD_SESSION_ID);

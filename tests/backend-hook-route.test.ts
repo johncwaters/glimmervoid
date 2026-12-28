@@ -384,7 +384,7 @@ test('compact SessionStart never injects a refined task title into the agent con
   const previousRefinedTitle = session._taskTitleSources.refinedTitle ?? null;
   session.applyTaskTitleRefinement({ action: 'replace', title: 'Injected refined title' });
   try {
-    assert.equal(session.taskTitle, 'Injected refined title');
+    assert.equal(session.name, 'Injected refined title');
     const response = await fetch(`${base}/hook/${SESSION_ID}/sessionstart?t=${encodeURIComponent(token)}`, {
       method: 'POST', body: JSON.stringify({ source: 'compact' }), headers: { 'content-type': 'application/json' },
     });

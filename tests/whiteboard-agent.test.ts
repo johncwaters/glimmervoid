@@ -2767,7 +2767,7 @@ test('a board show creates is renamed once by the title lane, never over a renam
   const wiring = openWhiteboardWiring({
     boardsRoot,
     parentIdOf: (sessionId) => (sessionId === 'named-agent' ? 'named-parent' : null),
-    onBoardNamedProvisionally: (naming) => pendingNamings.push(refiner.nameBoard({ ...naming, sessionName: 'checkout fix', taskTitle: 'Chart the numbers' })),
+    onBoardNamedProvisionally: (naming) => pendingNamings.push(refiner.nameBoard({ ...naming, sessionName: 'Chart the numbers' })),
   });
   const shower = { id: 'named-agent', name: 'checkout fix', project: showerDir, cwd: showerDir };
   const titleOf = (boardId: string) => wiring.snapshotMessage().boards.find((board) => board.id === boardId)?.title;
@@ -2776,7 +2776,7 @@ test('a board show creates is renamed once by the title lane, never over a renam
   const boardId = (shown.body as { board: { id: string } }).board.id;
   await Promise.all(pendingNamings);
   assert.match(lanePrompts[0], /"Weekly report"/);
-  assert.match(lanePrompts[0], /"checkout fix"/);
+  assert.match(lanePrompts[0], /"Chart the numbers"/);
   assert.equal(titleOf(boardId), 'Revenue dashboard draft');
   const queuedBySessionId = wiring.snapshotMessage().boards.find((board) => board.id === boardId)?.queuedBySessionId;
   assert.deepEqual(queuedBySessionId, { 'named-parent': 0, [shower.id]: 0 }, 'only operator edits count as queued');

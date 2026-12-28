@@ -8,7 +8,6 @@ export function remoteRowDisplay({ session, mark, isOwned }: RemoteRowView, chip
   const display = sessionRowDisplay({
     variant: 'session',
     name: session.name,
-    taskTitle: session.taskTitle,
     isShell: session.agent === SHELL_AGENT_ID,
     state: session.state,
     chip,

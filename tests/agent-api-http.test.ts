@@ -766,7 +766,7 @@ test('a Codex spawn resumes a conversation with a rollout on this machine and re
 test('a spawn refuses a conversation its parent or another child is running, and names the holder', async () => {
   await withSavedConversations(async () => {
     const fixture = wiringFixture();
-    const resumeSaved = (name: string) => fixture.spawn(fixture.parent, { prompt: 'go on', name, agent: 'claude-code', resume: SAVED_CONVERSATION });
+    const resumeSaved = (name: string) => fixture.spawn(fixture.parent, { prompt: 'Review the patch', name, agent: 'claude-code', resume: SAVED_CONVERSATION });
     try {
       fixture.parent.setResumeConversation(SAVED_CONVERSATION);
       const heldByParent = await resumeSaved('first helper');
@@ -778,7 +778,7 @@ test('a spawn refuses a conversation its parent or another child is running, and
       assert.equal((await resumeSaved('first helper')).status, 200);
       const heldByChild = await resumeSaved('second helper');
       assert.equal(heldByChild.status, 400);
-      assert.match(String(heldByChild.body.error), /belongs to the session "first helper agent"/);
+      assert.match(String(heldByChild.body.error), /belongs to the session "Review the patch"/);
       assert.equal(fixture.childProjects.length, 1);
     } finally {
       fixture.destroyAll();
@@ -926,6 +926,61 @@ test('a child the factory refuses frees the slot so the next spawn is admitted',
   }
 });
 
+test('the sessions command follows the sidebar name through refinement, custom edits and reset', async () => {
+  const fixture = wiringFixture();
+  const { parent, wiring } = fixture;
+  const checkName = async (expected: string) => {
+    const reply = await wiring.handle(parent, 'sessions', {});
+    assert.equal(reply.status, 200);
+    const snapshot = parent.toSnapshot();
+    assert.equal(snapshot.name, expected);
+    assert.equal('taskTitle' in snapshot, false);
+    assert.equal(projectSessionCard(parent).session, expected);
+    const listed = AGENT_REPLY_SCHEMAS.sessions.parse(reply.body);
+    assert.ok(listed.ok);
+    assert.equal(listed.sessions.find((row) => row.id === parent.id)?.name, expected);
+  };
+  try {
+    await checkName('parent');
+    parent.ingestHookSignal({ event: 'UserPromptSubmit', signal: 'resume', source: 'hook', ts: 1, payload: { prompt: 'Draw the waveform overlay' } });
+    await checkName('Draw the waveform overlay');
+    parent.applyTaskTitleRefinement({ action: 'replace', title: 'Voice to text waveform overlay' });
+    await checkName('Voice to text waveform overlay');
+    parent.setCustomTitle('Pinned label');
+    await checkName('Pinned label');
+    parent.setCustomTitle(null);
+    await checkName('Voice to text waveform overlay');
+    parent._prepareRestart({ fresh: true });
+    await checkName('parent');
+  } finally {
+    fixture.destroyAll();
+  }
+});
+
+test('children with the same sidebar name need a unique handle or id', async () => {
+  const fixture = wiringFixture();
+  const { parent, wiring } = fixture;
+  try {
+    const first = await fixture.spawn(parent, { name: 'left', prompt: 'Review the patch' });
+    const second = await fixture.spawn(parent, { name: 'right', prompt: 'Review the patch' });
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    const ambiguous = await wiring.handle(parent, 'close', { child: 'Review the patch' });
+    assert.ok(typeof ambiguous.body.error === 'string');
+    assert.match(ambiguous.body.error, /more than one session/);
+    assert.equal(fixture.agentSessions.size, 2);
+    assert.equal((await wiring.handle(parent, 'read', { child: first.body.name })).status, 200);
+    assert.equal((await wiring.handle(parent, 'read', { child: second.body.sessionId })).status, 200);
+    const third = await fixture.spawn(parent, { prompt: 'Review the patch' });
+    assert.equal(third.body.name, 'Review the patch');
+    const byHandle = await wiring.handle(parent, 'read', { child: third.body.name });
+    assert.equal(byHandle.status, 200);
+    assert.equal(AgentReadReply.parse(byHandle.body).channels[0].sessionId, third.body.sessionId);
+  } finally {
+    fixture.destroyAll();
+  }
+});
+
 test('a spawned child reaches the dashboard as one session-added card naming its owner', async () => {
   const fixture = wiringFixture();
   try {
@@ -936,8 +991,7 @@ test('a spawned child reaches the dashboard as one session-added card naming its
     assert.equal(typeof stateSince, 'number');
     assert.deepEqual(card, {
       type: 'session-added',
-      taskTitle: 'review the diff',
-      taskTitleIsCustom: false,
+      nameSource: 'automatic',
       id: reply.body.sessionId,
       session: reply.body.name,
       path: fixture.parent.path,
@@ -1042,6 +1096,9 @@ test('a parent destroyed while its spawn reads memory headroom never gets an orp
 
 test('the shared session card projection carries exactly the session-added payload fields', () => {
   const source = {
+    id: 'child-id',
+    name: 'child name',
+    nameSource: 'configured' as const,
     path: '/repo',
     state: STATES.DORMANT,
     agentId: 'codex',
@@ -1051,12 +1108,11 @@ test('the shared session card projection carries exactly the session-added paylo
     resumeSessionId: null,
     ephemeral: true,
   };
-  const ephemeralCard = projectSessionCard(source, { id: 'child-id', name: 'child name' });
+  const ephemeralCard = projectSessionCard(source);
   assert.deepEqual(ephemeralCard, {
     id: 'child-id',
     session: 'child name',
-    taskTitle: null,
-    taskTitleIsCustom: false,
+    nameSource: 'configured',
     path: '/repo',
     agent: 'codex',
     state: STATES.DORMANT,
@@ -1068,11 +1124,11 @@ test('the shared session card projection carries exactly the session-added paylo
     ephemeral: true,
   });
   assert.equal(SessionCardFields.safeParse(ephemeralCard).success, true, 'the card satisfies the wire contract');
-  const operatorCard = projectSessionCard({ ...source, ephemeral: false }, { id: 'operator-id', name: 'operator name' });
+  const operatorCard = projectSessionCard({ ...source, ephemeral: false });
   assert.equal(operatorCard.ephemeral, false, 'an operator card carries the flag its own session owns');
-  const flaglessCard = projectSessionCard({ ...source, ephemeral: undefined }, { id: 'plain-id', name: 'plain name' });
+  const flaglessCard = projectSessionCard({ ...source, ephemeral: undefined });
   assert.equal('ephemeral' in flaglessCard, false, 'a source without the flag leaves it off the wire');
-  const pickedModelCard = projectSessionCard({ ...source, agentSetup: { agent: 'codex', model: 'gpt-5', options: [], instructions: 'Keep diffs small' } }, { id: 'picked-id', name: 'picked name' });
+  const pickedModelCard = projectSessionCard({ ...source, agentSetup: { agent: 'codex', model: 'gpt-5', options: [], instructions: 'Keep diffs small' } });
   assert.deepEqual(pickedModelCard.modelSelection, { agent: 'codex', model: 'gpt-5', options: [] }, 'a session started on a picked model tells Chat which one, without its instructions');
 });
 

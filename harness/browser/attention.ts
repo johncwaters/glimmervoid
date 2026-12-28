@@ -86,7 +86,7 @@ export async function ingest(page: Page, messages: readonly Record<string, unkno
 
 function addedFrames({ id, name, state, unseenOutcome }: SessionSeed): Record<string, unknown>[] {
   const now = Date.now();
-  const added = { type: 'session-added', id, session: name, state, path: '/harness/attention', agent: 'claude-code', hasTerminal: false, stateSince: now, taskTitle: null, taskTitleIsCustom: false, linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false };
+  const added = { type: 'session-added', id, session: name, state, path: '/harness/attention', agent: 'claude-code', hasTerminal: false, stateSince: now, nameSource: 'configured', linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false };
   return [added, { type: 'session-status', id, session: name, timestamp: now, unseenOutcome }];
 }
 

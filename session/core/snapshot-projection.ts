@@ -1,13 +1,14 @@
 import type { SessionCardFields } from "../../shared/contracts/control-messages.ts";
 import type { TerminalPrompt } from "../../shared/contracts/terminal-prompt.ts";
-import type { AttentionNote, AttentionOwner, ParentLink, SnoozeCause, UnseenOutcome, UsageLimit } from "../../shared/contracts/session.ts";
+import type { AttentionNote, AttentionOwner, ParentLink, SessionNameSource, SnoozeCause, UnseenOutcome, UsageLimit } from "../../shared/contracts/session.ts";
 import type { LinkedPr } from "../../shared/contracts/my-prs.ts";
 import type { PlanGate } from "../../shared/contracts/plan-gate.ts";
 import type { AgentSetup, ModelSelection } from "../../shared/contracts/agent-models.ts";
 
 interface SessionCardSource {
-  taskTitle?: string | null;
-  taskTitleIsCustom?: boolean;
+  id: string;
+  name: string;
+  nameSource: SessionNameSource;
   path: string;
   agentId: string;
   hasTerminal?: boolean;
@@ -27,26 +28,17 @@ interface SessionCardSource {
   agentSetup?: AgentSetup | null;
 }
 
-interface SessionCardIdentity {
-  id: string;
-  name: string;
-}
-
 function modelSelectionOf(agentSetup: AgentSetup | null | undefined): ModelSelection | null {
   if (!agentSetup) return null;
   const { agent, model, options } = agentSetup;
   return { agent, model, options };
 }
 
-function projectSessionCard(
-  source: SessionCardSource,
-  { id, name }: SessionCardIdentity,
-): SessionCardFields {
+function projectSessionCard(source: SessionCardSource): SessionCardFields {
   const card: SessionCardFields = {
-    id,
-    session: name,
-    taskTitle: source.taskTitle ?? null,
-    taskTitleIsCustom: source.taskTitleIsCustom ?? false,
+    id: source.id,
+    session: source.name,
+    nameSource: source.nameSource,
     path: source.path,
     agent: source.agentId,
     ...(source.hasTerminal === false ? { hasTerminal: false } : {}),
@@ -70,8 +62,7 @@ function projectSessionCard(
 
 interface SnapshotSource {
   snoozeCause: SnoozeCause | null;
-  taskTitle?: string | null;
-  taskTitleIsCustom?: boolean;
+  nameSource: SessionNameSource;
   id: string;
   name: string;
   path: string;
@@ -115,8 +106,7 @@ function projectSessionSnapshots(source: SnapshotSource) {
   const wire = {
     id: source.id,
     name: source.name,
-    taskTitle: source.taskTitle ?? null,
-    taskTitleIsCustom: source.taskTitleIsCustom ?? false,
+    nameSource: source.nameSource,
     path: source.path,
     agent: source.agent,
     hasTerminal: source.hasTerminal !== false,

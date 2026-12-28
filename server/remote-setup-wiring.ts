@@ -105,7 +105,7 @@ function createRemoteSetupWiring({
       startedSession.on('teardown', release);
       await spawnGate.run(() => {
         if (startedSession._destroyed) return undefined;
-        broadcastControl({ type: 'session-added', ...projectSessionCard(startedSession, { id, name: sessionName }) });
+        broadcastControl({ type: 'session-added', ...projectSessionCard(startedSession) });
         return startedSession.start();
       }, { claimant: startedSession });
       if (!startedSession.hasLivePty) throw new Error('the session never reached a live terminal');

@@ -133,7 +133,7 @@ test('quick-session copies a workspace session under the next free name and name
     const renamedSource: ProjectEntry = { id: 'cccccccc-renamed', name: 'Fix the login page', path: first };
     const unnameableSource: ProjectEntry = { id: 'eeeeeeee-unnameable', name: 'My App', path: unnameableFolder };
     const config: { projects: ProjectEntry[]; worktree: { root: string } } = { projects: [source, renamedSource, unnameableSource], worktree: { root: worktreeRoot } };
-    const sourceSession = new Session({ id: source.id, name: source.name, path: source.path, workspaceRepos: source.repos, dangerouslySkipPermissions: true, ptySpawn: () => fakePty() });
+    const sourceSession = new Session({ id: source.id, name: source.name, customTitle: source.customTitle, path: source.path, workspaceRepos: source.repos, dangerouslySkipPermissions: true, ptySpawn: () => fakePty() });
     const renamedSession = new Session({ id: renamedSource.id, name: renamedSource.name, path: first, ptySpawn: () => fakePty() });
     const unnameableSession = new Session({ id: unnameableSource.id, name: unnameableSource.name, path: unnameableFolder, ptySpawn: () => fakePty() });
     const copyIds = ['bbbbbbbb-copy', 'dddddddd-copy', 'ffffffff-copy'];

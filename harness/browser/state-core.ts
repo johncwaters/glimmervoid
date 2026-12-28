@@ -521,13 +521,13 @@ export async function verifyStateCore(page: Page): Promise<StateCoreCheckResult>
         ingestMod.ingestControlMessage({
           type: 'session-renamed',
           id: liveSessionId,
-          oldName: originalSessionName,
+          nameSource: 'configured',
           newName: `${originalSessionName}-probe`,
         } as ServerMessage);
         ingestMod.ingestControlMessage({
           type: 'session-renamed',
           id: liveSessionId,
-          oldName: `${originalSessionName}-probe`,
+          nameSource: 'configured',
           newName: originalSessionName,
         } as ServerMessage);
         await flushMicrotasks();

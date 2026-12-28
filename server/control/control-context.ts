@@ -107,7 +107,7 @@ function createControlContext(deps: ControlHandlerDeps, resolveAnsweringSocket?:
   }
 
   function liveSessionNames(): string[] {
-    return [...sessions.values(), ...agentSessions.values()].map((session) => session.name);
+    return [...sessions.values(), ...agentSessions.values()].map((session) => session.configuredName);
   }
 
   function findConfiguredProject(projectId: unknown): ProjectEntry | null {

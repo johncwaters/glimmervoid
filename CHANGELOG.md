@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Session names match the sidebar.** The CLI, dashboard, and packs now show the current task. Clearing a custom title brings back the automatic title, or the starting name if there is no task yet. Update linked machines together. In packs, read `name` instead of `taskTitle`.
+
 - **Display forms open reliably in development.** A field with a calculated value could freeze the dashboard before you could type.
 
 - **Display notes match the choices above them.** Optional notes, form fields and action buttons now use the same height as a single-line choice.

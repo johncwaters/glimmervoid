@@ -7,7 +7,6 @@ function stateColor(state) {
 function sessionCard(session) {
   const card = window.glimmervoid.element('div', session.id === board.focusedSessionId ? 'session focused' : 'session');
   card.append(window.glimmervoid.element('div', 'name', session.name));
-  card.append(window.glimmervoid.element('div', 'task', session.taskTitle ?? 'No task title yet'));
   const state = window.glimmervoid.element('span', 'state', session.state);
   state.style.color = stateColor(session.state);
   card.append(state);

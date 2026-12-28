@@ -99,7 +99,7 @@ function refreshBar() {
 
 function shownNameOf(sessionId: string | null): string {
   const sessionUi = findSessionUi(sessionId);
-  return sessionUi ? sessionUi.taskTitle || sessionName(sessionUi) : '';
+  return sessionUi ? sessionName(sessionUi) : '';
 }
 
 function waitingPromptOfOpenSession(): WaitingPrompt | null {

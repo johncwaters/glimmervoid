@@ -1,6 +1,6 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 
-import { LINKED_MACHINES_ROUTE, MachineAddRequest, MachineListReply, MachineRemoveRequest, MachineReply } from '../../shared/contracts/machines.ts';
+import { LINKED_MACHINES_ROUTE, MachineAddRequest, MachineListReply, MachineRemoveRequest, MachineReply, machineForCli } from '../../shared/contracts/machines.ts';
 import { parseJsonBody, readCappedBody } from '../http-body.ts';
 import type { MachineOutcome, MachineRegistry } from './machine-registry.ts';
 
@@ -24,30 +24,34 @@ function mountLinkedMachineRoutes(app: Express, registry: MachineRegistry, refus
     return body === null ? null : parseJsonBody(body);
   }
 
-  function answer(response: Response, outcome: MachineOutcome): void {
+  function answer(request: Request, response: Response, outcome: MachineOutcome): void {
     if (!outcome.ok) {
       response.status(400).json({ error: outcome.error });
       return;
     }
-    response.json(MachineReply.parse({ machine: outcome.machine }));
+    const { machine } = MachineReply.parse({ machine: outcome.machine });
+    response.json({ machine: machineForCli(machine, request.query.v) });
   }
 
   async function addMachine(request: Request, response: Response): Promise<void> {
     const body = await readRequestBody(request, response);
     if (body === null) return;
     const added = MachineAddRequest.safeParse(body);
-    answer(response, added.success ? await registry.add(added.data) : { ok: false, error: 'a machine needs a name, an address and a pairingLink' });
+    answer(request, response, added.success ? await registry.add(added.data) : { ok: false, error: 'a machine needs a name, an address and a pairingLink' });
   }
 
   async function removeMachine(request: Request, response: Response): Promise<void> {
     const body = await readRequestBody(request, response);
     if (body === null) return;
     const removed = MachineRemoveRequest.safeParse(body);
-    answer(response, removed.success ? await registry.remove(removed.data.name) : { ok: false, error: 'removing a machine needs its name' });
+    answer(request, response, removed.success ? await registry.remove(removed.data.name) : { ok: false, error: 'removing a machine needs its name' });
   }
 
   app.use(LINKED_MACHINES_ROUTE, refuseCaller);
-  app.get(LINKED_MACHINES_ROUTE, (_request, response) => { response.json(MachineListReply.parse({ machines: registry.list() })); });
+  app.get(LINKED_MACHINES_ROUTE, (request, response) => {
+    const { machines } = MachineListReply.parse({ machines: registry.list() });
+    response.json({ machines: machines.map((machine) => machineForCli(machine, request.query.v)) });
+  });
   app.post(`${LINKED_MACHINES_ROUTE}/add`, (request, response, next) => { addMachine(request, response).catch(next); });
   app.post(`${LINKED_MACHINES_ROUTE}/remove`, (request, response, next) => { removeMachine(request, response).catch(next); });
 }

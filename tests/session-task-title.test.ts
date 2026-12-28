@@ -22,11 +22,11 @@ test('custom title control saves and clears without replacing the session and re
     const connection = connectControl<{ type: string; message?: string }>(server);
     connection.send({ type: 'set-session-title', id: 's1', title: 'Custom' });
     assert.equal(config.projects[0].customTitle, 'Custom');
-    assert.equal(session.taskTitle, 'Custom');
+    assert.equal(session.name, 'Custom');
     assert.equal(sessions.get('s1'), session);
     connection.send({ type: 'set-session-title', id: 's1', title: '' });
     assert.equal(config.projects[0].customTitle, undefined);
-    assert.equal(session.taskTitle, null);
+    assert.equal(session.name, 'project');
     session.ephemeral = true;
     connection.send({ type: 'set-session-title', id: 's1', title: 'Rejected' });
     assert.equal(config.projects[0].customTitle, undefined);
@@ -44,10 +44,10 @@ test('a fresh Claude restart never rereads the previous conversation transcript 
     await writeFile(previousTranscriptPath, '{"type":"ai-title","aiTitle":"Previous conversation task"}\n');
     session._transcriptPath = previousTranscriptPath;
     await session._refreshTranscriptTaskTitle();
-    assert.equal(session.taskTitle, 'Previous conversation task');
+    assert.equal(session.name, 'Previous conversation task');
     session._prepareRestart({ fresh: true });
     await session._refreshTranscriptTaskTitle();
-    assert.equal(session.taskTitle, null);
+    assert.equal(session.name, 'project');
   } finally {
     session.destroy();
     await rm(directory, { recursive: true, force: true });
@@ -65,7 +65,7 @@ test('sessions retain and emit only the last five cleaned substantive prompts fr
     session.ingestHookSignal({ event: 'userpromptsubmit', signal: 'resume', source: 'hook', ts: 8, payload: { prompt: 'yes please continue' } });
     assert.equal(emittedPrompts.length, 7);
     assert.deepEqual(session.recentTaskPrompts, emittedPrompts.slice(-5));
-    assert.equal(session.taskTitle, 'Implement task number 0');
+    assert.equal(session.name, 'Implement task number 0');
     assert.equal(session.taskTitlePromptRevision, 7);
   } finally {
     session.destroy();
@@ -76,20 +76,20 @@ test('a later prompt never replaces the settled title, and keep, replace and inv
   const session = new Session({ id: 's1', name: 'project', path: '/project', initialPrompt: 'First task prompt' });
   try {
     session.ingestHookSignal({ event: 'UserPromptSubmit', signal: 'resume', source: 'hook', ts: 1, payload: { prompt: 'Latest substantive task prompt' } });
-    assert.equal(session.taskTitle, 'First task prompt');
+    assert.equal(session.name, 'First task prompt');
     session.applyTaskTitleRefinement({ action: 'keep' });
-    assert.equal(session.taskTitle, 'First task prompt');
+    assert.equal(session.name, 'First task prompt');
     session.applyTaskTitleRefinement({ action: 'replace', title: 'Refined task title' });
-    assert.equal(session.taskTitle, 'Refined task title');
+    assert.equal(session.name, 'Refined task title');
     session.ingestHookSignal({ event: 'UserPromptSubmit', signal: 'resume', source: 'hook', ts: 2, payload: { prompt: 'Another substantive task prompt' } });
-    assert.equal(session.taskTitle, 'Refined task title');
+    assert.equal(session.name, 'Refined task title');
     session.applyTaskTitleRefinement({ action: 'invalid' });
-    assert.equal(session.taskTitle, 'Refined task title');
+    assert.equal(session.name, 'Refined task title');
     session.setCustomTitle('Custom');
     session.applyTaskTitleRefinement({ action: 'replace', title: 'New refined title' });
-    assert.equal(session.taskTitle, 'Custom');
+    assert.equal(session.name, 'Custom');
     session.setCustomTitle(null);
-    assert.equal(session.taskTitle, 'New refined title');
+    assert.equal(session.name, 'New refined title');
   } finally {
     session.destroy();
   }
@@ -107,9 +107,9 @@ for (const reset of ['clear', 'fresh'] as const) {
       if (reset === 'fresh') session._prepareRestart({ fresh: true });
       assert.deepEqual(session.recentTaskPrompts, []);
       assert.ok(session.taskTitlePromptRevision > priorRevision);
-      assert.equal(session.taskTitle, 'Custom');
+      assert.equal(session.name, 'Custom');
       session.setCustomTitle(null);
-      assert.equal(session.taskTitle, null);
+      assert.equal(session.name, 'project');
     } finally {
       session.destroy();
     }

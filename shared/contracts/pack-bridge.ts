@@ -37,7 +37,6 @@ const PACK_BRIDGE_TOPIC_DATA = {
       id: z.string().describe('The stable session id, the id pack-session-send takes'), name: z.string().describe('The session name shown on its card'), agent: z.string().nullable().describe('The agent id, such as claude-code; null when unknown'),
       state: z.string().describe(`One of ${Object.values(STATES).join(', ')}; the theme color for a state is --state-<state in lowercase>, and DORMANT has none`),
       stateSinceMs: z.number().describe('When the session entered its state, as Unix epoch milliseconds'),
-      taskTitle: z.string().nullable().describe('The short title of what the session is working on; null until one is set'),
       project: z.string().nullable().describe('The absolute path of the project folder the session was started in, which pack-session-start takes as project; null for a workspace of several repositories and for a session Glimmervoid runs for itself'),
     })),
   }),

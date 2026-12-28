@@ -13,16 +13,15 @@ interface SeededSession {
   path: string;
   state: string;
   unseenOutcome: 'finished' | null;
-  taskTitle: string;
 }
 
 const SEEDED_SESSIONS: readonly SeededSession[] = [
-  { id: 'mock-gv-1', name: 'gv-1', path: '/home/demo/glimmervoid', state: 'WAITING', unseenOutcome: null, taskTitle: 'Quick terminal information displays' },
-  { id: 'mock-gv-2', name: 'gv-2', path: '/home/demo/glimmervoid', state: 'WAITING', unseenOutcome: null, taskTitle: 'Pane header swap' },
-  { id: 'mock-gv-3', name: 'gv-3', path: '/home/demo/glimmervoid', state: 'RUNNING', unseenOutcome: null, taskTitle: 'Studio map overlays' },
-  { id: 'mock-gv-4', name: 'gv-4', path: '/home/demo/glimmervoid', state: 'IDLE', unseenOutcome: 'finished', taskTitle: 'Release notes for 0.72' },
-  { id: 'mock-df-1', name: 'df-1', path: '/home/demo/dotfiles', state: 'RUNNING', unseenOutcome: null, taskTitle: 'Retro hook cleanup' },
-  { id: 'mock-df-2', name: 'df-2', path: '/home/demo/dotfiles', state: 'IDLE', unseenOutcome: null, taskTitle: 'Landing preflight' },
+  { id: 'mock-gv-1', name: 'Quick terminal information displays', path: '/home/demo/glimmervoid', state: 'WAITING', unseenOutcome: null },
+  { id: 'mock-gv-2', name: 'Pane header swap', path: '/home/demo/glimmervoid', state: 'WAITING', unseenOutcome: null },
+  { id: 'mock-gv-3', name: 'Studio map overlays', path: '/home/demo/glimmervoid', state: 'RUNNING', unseenOutcome: null },
+  { id: 'mock-gv-4', name: 'Release notes for 0.72', path: '/home/demo/glimmervoid', state: 'IDLE', unseenOutcome: 'finished' },
+  { id: 'mock-df-1', name: 'Retro hook cleanup', path: '/home/demo/dotfiles', state: 'RUNNING', unseenOutcome: null },
+  { id: 'mock-df-2', name: 'Landing preflight', path: '/home/demo/dotfiles', state: 'IDLE', unseenOutcome: null },
 ];
 
 const STRIP_MAX_WIDTH_PX = 60;
@@ -34,7 +33,7 @@ const JUMP_KEY = process.platform === 'darwin' ? 'Meta+KeyJ' : 'Alt+KeyJ';
 function framesOf(session: SeededSession): Record<string, unknown>[] {
   const now = Date.now();
   return [
-    { type: 'session-added', id: session.id, session: session.name, state: session.state, path: session.path, agent: 'claude-code', hasTerminal: false, stateSince: now, taskTitle: session.taskTitle, taskTitleIsCustom: false, linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false },
+    { type: 'session-added', id: session.id, session: session.name, state: session.state, path: session.path, agent: 'claude-code', hasTerminal: false, stateSince: now, nameSource: 'automatic', linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false },
     { type: 'session-status', id: session.id, session: session.name, timestamp: now, unseenOutcome: session.unseenOutcome },
   ];
 }
@@ -56,7 +55,7 @@ export async function seedSessions(page: Page): Promise<void> {
 }
 
 export async function seedLongProject(page: Page, sessionCount: number): Promise<void> {
-  const sessions = Array.from({ length: sessionCount }, (_, index): SeededSession => ({ id: `mock-long-${index}`, name: `long-${index}`, path: '/home/demo/long', state: 'RUNNING', unseenOutcome: null, taskTitle: `Long list ${index + 1}` }));
+  const sessions = Array.from({ length: sessionCount }, (_, index): SeededSession => ({ id: `mock-long-${index}`, name: `Long list ${index + 1}`, path: '/home/demo/long', state: 'RUNNING', unseenOutcome: null }));
   await ingest(page, sessions.flatMap(framesOf));
   await page.locator(`#focus-rail .session-row[data-id="mock-long-${sessionCount - 1}"]`).waitFor({ state: 'attached' });
 }

@@ -371,7 +371,6 @@ Sent right after hello and again whenever the data changes, checked once a secon
 | `data.sessions[].agent` | string, or null | yes |  | The agent id, such as claude-code; null when unknown |
 | `data.sessions[].state` | string | yes |  | One of DORMANT, INITIALIZING, STARTING, RUNNING, WAITING, IDLE, COMPLETE, DONE, FAILED; the theme color for a state is --state-<state in lowercase>, and DORMANT has none |
 | `data.sessions[].stateSinceMs` | number | yes |  | When the session entered its state, as Unix epoch milliseconds |
-| `data.sessions[].taskTitle` | string, or null | yes |  | The short title of what the session is working on; null until one is set |
 | `data.sessions[].project` | string, or null | yes |  | The absolute path of the project folder the session was started in, which pack-session-start takes as project; null for a workspace of several repositories and for a session Glimmervoid runs for itself |
 
 #### `topic`: `focus`

@@ -63,7 +63,7 @@ test('linked PRs persist on the project entry, broadcast on change and survive a
 
     const restored = startWiredSession();
     assert.deepEqual(restored.session.linkedPrs, [linkedPr(42, 1000)]);
-    assert.deepEqual(projectSessionCard(restored.session, { id: 'pr-links-session', name: 'project' }).linkedPrs, [linkedPr(42, 1000)]);
+    assert.deepEqual(projectSessionCard(restored.session).linkedPrs, [linkedPr(42, 1000)]);
   } finally {
     for (const session of sessions) session.destroy();
     await Promise.all(stores.map((store) => store.idle()));
