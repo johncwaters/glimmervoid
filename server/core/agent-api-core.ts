@@ -465,10 +465,10 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     isPassthrough: true,
   },
   wake: {
-    usage: 'wake in|at|cron|list|cancel',
-    whenToUse: 'Use it to come back to a task later, such as checking a rollout or a slow job, instead of polling or sleeping',
-    summary: "Have Glimmervoid type a prompt into this session later, once it is idle and the operator is not typing (wake in 15m <text>, wake at 14:30 <text>, wake cron \"0 9 * * 1-5\" <text>, wake list, wake cancel <id>); times use the operator's timezone",
-    missingArgumentHint: 'this command needs an action, for example "glimmervoid wake in 15m check the rollout" or "glimmervoid wake list"',
+    usage: 'wake in|at|cron|on|sources|read|list|cancel',
+    whenToUse: 'Use it to come back to a task later on a schedule (up to 365 days) or when an approved pack wake source reports new events, instead of polling or sleeping',
+    summary: "Have Glimmervoid wake this session (or an owned home child via --child <id>) later, resuming dormant or cleanly exited sessions (wake in 15m <text>, wake at 14:30 <text>, wake cron \"0 9 * * 1-5\" <text>, wake sources, wake on <pack>/<job> [--input '<json>'] [--once] <text>, wake read <id>, wake list, wake cancel <id>); times use the operator's timezone",
+    missingArgumentHint: 'this command needs an action, for example "glimmervoid wake in 15m check the rollout", "glimmervoid wake sources", or "glimmervoid wake list"',
     isPassthrough: true,
   },
   memory: {

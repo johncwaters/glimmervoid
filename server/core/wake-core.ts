@@ -176,13 +176,19 @@ function admitWake(pendingInSession: readonly Wake[], candidate: Pick<Wake, 'sch
   return { ok: true };
 }
 
+function unrecoverableSessionCause(sessionState: SessionState, hasConversationId: boolean, isSpawnedChild: boolean): WakeFailureCause | null {
+  if (sessionState === STATES.DORMANT) return hasConversationId || isSpawnedChild ? null : 'no-conversation';
+  if (sessionState === STATES.DONE) return hasConversationId || isSpawnedChild ? null : 'exited';
+  return RESTARTABLE_STATES.includes(sessionState) ? 'exited' : null;
+}
+
 function decideDueWake(wake: Wake, facts: DueWakeFacts, limits: WakeLimits): DueWakeDecision {
   if (wake.nextFireAt > facts.nowMs) return { kind: 'wait', untilMs: wake.nextFireAt };
   if (facts.rateLimitResetsAtMs !== null && facts.rateLimitResetsAtMs > facts.nowMs) return { kind: 'wait', untilMs: Math.min(facts.rateLimitResetsAtMs, facts.nowMs + WAKE_RECHECK_MS) };
   if (facts.nowMs - wake.nextFireAt > limits.missedGraceMs) return { kind: 'missed' };
-  if (facts.sessionState === STATES.DORMANT) return facts.hasConversationId || facts.isSpawnedChild === true ? { kind: 'resume-with-line' } : { kind: 'failed', cause: 'no-conversation' };
-  if (facts.sessionState === STATES.DONE) return facts.hasConversationId || facts.isSpawnedChild === true ? { kind: 'resume-with-line' } : { kind: 'failed', cause: 'exited' };
-  if (RESTARTABLE_STATES.includes(facts.sessionState)) return { kind: 'failed', cause: 'exited' };
+  const failureCause = unrecoverableSessionCause(facts.sessionState, facts.hasConversationId, facts.isSpawnedChild === true);
+  if (failureCause !== null) return { kind: 'failed', cause: failureCause };
+  if (facts.sessionState === STATES.DORMANT || facts.sessionState === STATES.DONE) return { kind: 'resume-with-line' };
   const recheckAt = facts.nowMs + WAKE_RECHECK_MS;
   const decision = decideWake({
     isRecipientBetweenTurns: facts.isWaitingOnRateLimit || facts.isBetweenTurns,
@@ -304,41 +310,51 @@ interface ExtractedWakeFlags {
   isOnce: boolean;
 }
 
-function extractWakeFlags(tokens: readonly string[]): ExtractedWakeFlags | null {
-  const args: string[] = [];
-  let child: string | undefined;
-  let input: unknown;
-  let hasInput = false;
-  let isOnce = false;
+function consumeWakeFlag(tokens: readonly string[], cursor: number, canTakeSourceFlags: boolean, state: ExtractedWakeFlags): number | null {
+  const token = tokens[cursor] ?? '';
+  if (token === '--child') {
+    const value = tokens[cursor + 1];
+    if (!value) return null;
+    state.child = value;
+    return cursor + 2;
+  }
+  if (canTakeSourceFlags && token === '--input') {
+    const raw = tokens[cursor + 1];
+    if (raw === undefined) return null;
+    const parsed = parseJsonArgument(raw);
+    if (!parsed.ok) return null;
+    state.input = parsed.value;
+    state.hasInput = true;
+    return cursor + 2;
+  }
+  if (canTakeSourceFlags && token === '--once') {
+    state.isOnce = true;
+    return cursor + 1;
+  }
+  return -1;
+}
+
+function extractWakeFlags(sub: string, tokens: readonly string[]): ExtractedWakeFlags | null {
+  const state: ExtractedWakeFlags = { args: [], hasInput: false, isOnce: false };
+  const canTakeSourceFlags = sub === 'on';
+  const leadingPositionalCount = sub === 'list' ? 0 : 1;
   let cursor = 0;
   while (cursor < tokens.length) {
     const token = tokens[cursor] ?? '';
-    if (token === '--child') {
-      const value = tokens[cursor + 1];
-      if (!value) return null;
-      child = value;
-      cursor += 2;
-      continue;
+    if (token === '--') { state.args.push(...tokens.slice(cursor + 1)); break; }
+    if (state.args.length <= leadingPositionalCount) {
+      const nextCursor = consumeWakeFlag(tokens, cursor, canTakeSourceFlags, state);
+      if (nextCursor === null) return null;
+      if (nextCursor >= 0) { cursor = nextCursor; continue; }
     }
-    if (token === '--input') {
-      const raw = tokens[cursor + 1];
-      if (raw === undefined) return null;
-      const parsed = parseJsonArgument(raw);
-      if (!parsed.ok) return null;
-      input = parsed.value;
-      hasInput = true;
-      cursor += 2;
-      continue;
+    if (state.args.length >= leadingPositionalCount && sub !== 'list') {
+      state.args.push(...tokens.slice(cursor));
+      break;
     }
-    if (token === '--once') {
-      isOnce = true;
-      cursor += 1;
-      continue;
-    }
-    args.push(token);
+    state.args.push(token);
     cursor += 1;
   }
-  return { args, child, input, hasInput, isOnce };
+  return state;
 }
 
 function buildOnWakeBody(extracted: ExtractedWakeFlags, childField: Record<string, unknown>): Record<string, unknown> {
@@ -357,7 +373,7 @@ function parseWakeCliArgs(positionals: readonly string[]): Record<string, unknow
   const [sub, ...rest] = positionals;
   if (!sub) return null;
   if (sub === 'sources') return rest.length === 0 ? { sub } : null;
-  const extracted = extractWakeFlags(rest);
+  const extracted = extractWakeFlags(sub, rest);
   if (!extracted) return null;
   const childField = extracted.child === undefined ? {} : { child: extracted.child };
   if (sub === 'list') return extracted.args.length === 0 ? { sub, ...childField } : null;
@@ -367,5 +383,5 @@ function parseWakeCliArgs(positionals: readonly string[]): Record<string, unknow
   return { sub, when, text: textWords.join(' ').trim(), ...childField };
 }
 
-export { admitWake, afterFire, alarmsOf, applySourcePoll, approvedPackWakeSources, nextCronFireAt, afterSkipped, decideDueWake, describeWakeFailedNote, describeWakeLine, formatWakeEventsRead, parseSourceRef, parseWakeCliArgs, parseWakeWhen, viewOfWake, DEFAULT_WAKE_LIMITS, WAKE_RECHECK_MS };
+export { admitWake, afterFire, alarmsOf, applySourcePoll, approvedPackWakeSources, nextCronFireAt, afterSkipped, decideDueWake, describeWakeFailedNote, describeWakeLine, formatWakeEventsRead, parseSourceRef, parseWakeCliArgs, parseWakeWhen, unrecoverableSessionCause, viewOfWake, DEFAULT_WAKE_LIMITS, WAKE_RECHECK_MS };
 export type { WakeFailureCause, WakeLimits };

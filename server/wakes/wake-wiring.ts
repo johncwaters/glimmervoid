@@ -4,7 +4,6 @@ import type { AgentWakeRequest, Wake, WakeKind, WakeOrigin, WakeStoreFile, WakeV
 import { MAX_ALARMS } from '../../shared/contracts/watcher-link.ts';
 import type { Alarm } from '../../shared/contracts/watcher-link.ts';
 import { clock } from '../../shared/clock.ts';
-import { errorMessage } from '../../shared/text.ts';
 import { STATES } from '../../shared/states.ts';
 import { unrefTimer } from '../../shared/timer-deps.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../../shared/timer-deps.ts';
@@ -13,7 +12,7 @@ import { admitWake, afterFire, afterSkipped, alarmsOf, decideDueWake, describeWa
 import type { WakeFailureCause, WakeLimits } from '../core/wake-core.ts';
 import type { AgentRefusalReply, AgentReplyOf } from '../core/agent-api-core.ts';
 import type { ChildChannels } from '../agent-api/child-channels.ts';
-import { buildSourceWakeSchedule, createPackWakeSourcePort, readWakeEventsReply, runSourcePoll, wakeKeyOf } from './wake-source-poller.ts';
+import { buildSourceWakeSchedule, createPackWakeSourcePort, maybePollDueSource, readWakeEventsReply, wakeKeyOf } from './wake-source-poller.ts';
 import type { DeliveredSourceEvents, WakeSourcePort } from './wake-source-poller.ts';
 
 interface WakeSpawnGate {
@@ -254,6 +253,7 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = 
 
   function settleDelivery(wakeId: string, isSubmitted: boolean): void {
     const wake = pendingWakeById(wakeId);
+    if (wake && !isSubmitted && wake.schedule.kind === 'source' && wake.schedule.pendingEvents.length > 0) { recheckAtById.set(wake.id, now() + WAKE_RECHECK_MS); armTimer(); return; }
     if (wake && isSubmitted && wake.schedule.kind === 'source' && wake.schedule.pendingEvents.length > 0) recordDeliveredEvents(deliveredByWakeKey, wakeKeyOf(wake.sessionId, wake.id), { source: `${wake.schedule.pack}/${wake.schedule.job}`, events: wake.schedule.pendingEvents });
     if (wake) settleWake(wake, isSubmitted ? afterFire(wake, now(), limits) : afterSkipped(wake, 'failed', now(), limits));
     evaluateSoon();
@@ -301,15 +301,13 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = 
     }
     const graceAnchoredWake = wake.nextFireAt < lastBudgetHeldAtMs ? { ...wake, nextFireAt: lastBudgetHeldAtMs } : wake;
     const session = findLiveSession(wake.sessionId);
-    if (!session && nowMs - graceAnchoredWake.nextFireAt > limits.missedGraceMs) {
-      settleWake(wake, { ...wake, status: 'missed' });
-      return;
-    }
     if (!session) {
+      if (nowMs - graceAnchoredWake.nextFireAt > limits.missedGraceMs) { settleWake(wake, afterSkipped(wake, 'missed', nowMs, limits)); return; }
       recheckAtById.set(wake.id, graceAnchoredWake.nextFireAt + limits.missedGraceMs + 1);
       return;
     }
     watchSession(session);
+    if (maybePollDueSource(wake, session, { wakeSources, activeWakeIds, pendingWakeById, failWake, settleWake, evaluateSoon, armTimer, now, logger })) return;
     const rateLimitResetsAtMs = session.isWaitingOnRateLimit ? session._usageLimit?.resetsAtMs ?? null : null;
     if (rateLimitResetsAtMs !== null && rateLimitResetsAtMs > nowMs) lastRateLimitedAtMsBySessionId.set(session.id, nowMs);
     const lastRateLimitedAtMs = lastRateLimitedAtMsBySessionId.get(session.id) ?? Number.NEGATIVE_INFINITY;
@@ -329,11 +327,7 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = 
   function evaluate(): void {
     const nowMs = now();
     const dueWakes = wakes.filter((wake) => wake.status === 'pending' && !activeWakeIds.has(wake.id) && wake.nextFireAt <= nowMs && (recheckAtById.get(wake.id) ?? 0) <= nowMs).sort((left, right) => left.nextFireAt - right.nextFireAt);
-    for (const wake of dueWakes) {
-      const session = wake.schedule.kind === 'source' && wake.schedule.pendingEvents.length === 0 ? findLiveSession(wake.sessionId) : null;
-      if (session) { runSourcePoll(wake, session, { wakeSources, activeWakeIds, pendingWakeById, failWake, settleWake, evaluateSoon, armTimer, now, logger }).catch((error: unknown) => logger.warn(`[wakes] source poll for ${wake.id} threw: ${errorMessage(error)}`)); continue; }
-      evaluateWake(wake, nowMs);
-    }
+    for (const wake of dueWakes) evaluateWake(wake, nowMs);
     armTimer();
   }
 

@@ -3,7 +3,7 @@ import type { AgentWakeRequest, SourceWakeSchedule, Wake, WakeSourceEvent, WakeS
 import type { PackJob, PackJobWake, PackOnDisk } from '../../shared/contracts/pack.ts';
 import { errorMessage } from '../../shared/text.ts';
 import type { AgentRefusalReply, AgentReplyOf } from '../core/agent-api-core.ts';
-import { applySourcePoll, approvedPackWakeSources, formatWakeEventsRead } from '../core/wake-core.ts';
+import { applySourcePoll, approvedPackWakeSources, formatWakeEventsRead, unrecoverableSessionCause } from '../core/wake-core.ts';
 import type { WakeFailureCause } from '../core/wake-core.ts';
 import { readLauncherEvents } from '../packs/core/launcher-events-core.ts';
 import { packJobsOf } from '../packs/core/pack-core.ts';
@@ -118,4 +118,12 @@ export async function runSourcePoll(wake: Wake, session: Session, deps: SourcePo
     deps.activeWakeIds.delete(wake.id);
   }
   settlePolledSource(wake.id, run, deps);
+}
+
+export function maybePollDueSource(wake: Wake, session: Session, deps: SourcePollDeps): boolean {
+  if (wake.schedule.kind !== 'source' || wake.schedule.pendingEvents.length > 0) return false;
+  const cause = unrecoverableSessionCause(session.state, Boolean(session._resumeSessionId), session.parent !== null);
+  if (cause !== null) { deps.failWake(wake, session, cause); return true; }
+  runSourcePoll(wake, session, deps).catch((error: unknown) => deps.logger.warn(`[wakes] source poll for ${wake.id} threw: ${errorMessage(error)}`));
+  return true;
 }

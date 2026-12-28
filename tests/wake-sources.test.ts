@@ -15,6 +15,7 @@ import type { SessionState } from '../shared/states.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../shared/timer-deps.ts';
 import { createPackJobRunner, NO_COMMAND_SETTINGS } from '../server/packs/pack-command.ts';
 import { createPackWakeSourcePort, createWakeWiring } from '../server/wakes/wake-wiring.ts';
+import { AGENT_COMMAND_HELP } from '../server/core/agent-api-core.ts';
 import { parseWakeCliArgs } from '../server/core/wake-core.ts';
 import { wakeRowOf } from '../public/session-card/session-wakes-core.ts';
 
@@ -300,4 +301,88 @@ test('long-term wakes persist v3, clamp 90-day timers to 24h, notify alarms only
   assert.deepEqual([...timers.scheduled.values()].map((entry) => entry.delayMs), [DAY_MS], '90-day wake timer is clamped to 24 hours');
   const storedFile = WakeStoreFile.parse(JSON.parse(await fs.readFile(wakesFilePath, 'utf8')));
   assert.equal(storedFile.version, 3, 'store migrates to version 3 on disk');
+});
+
+test('source wakes respect budget holds, fail on FAILED sessions, survive >30m downtime, preserve events on interrupted submit, and keep mid-prompt CLI flags literal', async (context) => {
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'glimmervoid-wake-hardening-'));
+  context.after(() => fs.rm(tempDir, { recursive: true, force: true, maxRetries: 5 }));
+  const { parsedJob, approvedPack } = await createPrCommentPack(tempDir);
+
+  assert.match(AGENT_COMMAND_HELP.wake.usage, /on\|sources\|read/);
+  assert.deepEqual(parseWakeCliArgs(['in', '15m', 'run', 'migration', '--once', '--child', 'foo']), { sub: 'in', when: '15m', text: 'run migration --once --child foo' });
+
+  const timers = createFakeTimers(BASE_NOW);
+  const failedSession = makeStubSession({ id: 'sess-failed', state: STATES.FAILED, resumeSessionId: 'conv-1' });
+  const idleSession = makeStubSession({ id: 'sess-idle', state: STATES.IDLE, resumeSessionId: 'conv-2' });
+  const liveById = new Map<string, Session>([[failedSession.session.id, failedSession.session], [idleSession.session.id, idleSession.session]]);
+  let pollCount = 0;
+  let isBudgetHeld = true;
+  let shouldDeliverSubmit = false;
+  let deliveredCount = 0;
+
+  const wakesFilePath = path.join(tempDir, 'wakes.json');
+  await fs.writeFile(wakesFilePath, JSON.stringify({
+    version: 3, lastWakeNumber: 1,
+    wakes: [{ id: 'w1', sessionId: 'sess-absent', schedule: { kind: 'source', pack: 'pr-watch', job: 'pr-comments', once: false, intervalSeconds: 60, seeded: true, seenEventIds: ['c1'], pendingEvents: [] }, text: 'survive downtime', setAt: BASE_NOW - 3 * 60 * 60_000, nextFireAt: BASE_NOW - 2 * 60 * 60_000, status: 'pending', origin: 'agent' }],
+  }), 'utf8');
+
+  const wiring = createWakeWiring({
+    filePath: wakesFilePath,
+    findLiveSession: (sessionId) => liveById.get(sessionId) ?? null,
+    wakeLines: {
+      watchOperatorInput() {}, msSinceOperatorInputOf: () => 60_000, hasOperatorDraftOf: () => false, isWakeLineInFlight: () => false,
+      submitWakeLine(_target, _line, onDone) { if (shouldDeliverSubmit) deliveredCount += 1; onDone(shouldDeliverSubmit); return true; },
+    },
+    wakeSources: {
+      listSources: () => [],
+      findSource: () => ({ pack: approvedPack, job: parsedJob, wake: parsedJob.wake ?? { description: 'watch', intervalSeconds: 30 } }),
+      runSource: async () => {
+        pollCount += 1;
+        const events = pollCount === 1 ? [{ id: 'c1', title: 'old' }] : [{ id: 'c1', title: 'old' }, { id: 'c2', title: 'new comment' }];
+        return { ok: true, output: { events }, sourceDigest: 'digest' };
+      },
+    },
+    budgetHoldReason: () => (isBudgetHeld ? 'budget reached' : null),
+    setTimeoutFn: timers.scheduleTimeout,
+    clearTimeoutFn: timers.cancelTimeout,
+    now: timers.now,
+    logger: { warn() {} },
+  });
+  await wiring.start();
+
+  const onReply = await wiring.handleAgent(idleSession.session, { sub: 'on', source: 'pr-watch/pr-comments', text: 'fix comments' });
+  assert.ok(onReply.body.ok && 'wake' in onReply.body && typeof onReply.body.wake === 'object');
+  const wakeId = onReply.body.wake.id;
+  await wiring.handleAgent(failedSession.session, { sub: 'on', source: 'pr-watch/pr-comments', text: 'never poll failed' });
+
+  timers.fireDue();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(pollCount, 0, 'budget hold blocks source polling');
+
+  isBudgetHeld = false;
+  wiring.noteBudgetHoldReleased();
+  timers.fireDue();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(failedSession.attentions.length, 1, 'FAILED session fails source wake without polling');
+  assert.equal(pollCount, 1, 'only idle session ran seed poll');
+  assert.equal(wiring.pendingWakesBySession().some((entry) => entry.sessionId === 'sess-absent'), true, 'repeating source wake survives >30m downtime while session is absent');
+
+  timers.setNow(BASE_NOW + 30_000);
+  timers.fireDue();
+  await new Promise((resolve) => setImmediate(resolve));
+  timers.fireDue();
+  assert.equal(deliveredCount, 0, 'interrupted submit does not count as delivered');
+
+  shouldDeliverSubmit = true;
+  timers.setNow(BASE_NOW + 60_000);
+  timers.fireDue();
+  assert.equal(deliveredCount, 1, 'interrupted source wake retries and delivers preserved unseen events');
+  const readReply = await wiring.handleAgent(idleSession.session, { sub: 'read', wake: wakeId });
+  assert.equal(readReply.status, 200);
+
+  timers.setNow(BASE_NOW + 31 * 60_000);
+  timers.fireDue();
+  const absentWakes = wiring.pendingWakesBySession().find((entry) => entry.sessionId === 'sess-absent')?.wakes ?? [];
+  assert.equal(absentWakes.length, 1, 'repeating source wake survives >30m downtime past missedGraceMs while session is absent');
+  assert.ok((absentWakes[0]?.nextFireAt ?? 0) > BASE_NOW + 31 * 60_000, 'absent repeating source wake advances nextFireAt into the future');
 });
