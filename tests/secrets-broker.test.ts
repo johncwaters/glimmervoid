@@ -1,68 +1,16 @@
 import './helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import os from 'node:os';
-import path from 'node:path';
 
-import { createBackend } from '../server/backend/backend.ts';
 import { createSecretsBroker } from '../server/secrets/secrets-broker.ts';
 import { needExitCode } from '../server/secrets/core/secrets-broker-core.ts';
-import { createWrittenSecretNames } from '../server/secrets/written-secret-names.ts';
 import { MCP_TOOL_TIMEOUT_SECONDS, mcpLaunchFor } from '../mcp/core/agent-config.ts';
 import { NO_OPERATOR_MCP_SERVER_NAMES, packMcpLaunchOf, packMcpServersForAgent } from '../server/packs/core/pack-core.ts';
 import { buildAgentEnv, withoutGlimmervoidSecrets } from '../session/core/spawn-env.ts';
 import { renderAntigravityPlugin } from '../session/core/antigravity-plugin-core.ts';
 import { PackMcpServer } from '../shared/contracts/pack.ts';
 import type { SecretRequestCard, SecretSource } from '../shared/contracts/secrets.ts';
-import { git, hasGit } from './helpers/git-fixture.ts';
-import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
-import { settleBackendShutdown } from './helpers/lanes.ts';
 import { waitFor } from './helpers/wait-for.ts';
-
-const SESSION_ID = 'secrets-restart-session';
-const APPROVED_VALUE = 'kept-from-before-the-restart';
-const UNAPPROVED_VALUE = 'the-project-own-setting';
-
-test('a session wired after a restart masks the approved values already in the env file of its worktree', { skip: !hasGit() }, async () => {
-  const previousConfigPath = process.env.GLIMMERVOID_CONFIG;
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-secrets-restart-'));
-  const projectDir = path.join(tmpDir, 'project');
-  const worktreeDir = path.join(fs.realpathSync(tmpDir), 'worktree');
-  fs.mkdirSync(projectDir);
-  git(['init', '-q'], projectDir);
-  git(['-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', 'first'], projectDir);
-  git(['worktree', 'add', '-q', worktreeDir, '-b', `glimmervoid/session/${SESSION_ID}`], projectDir);
-  fs.writeFileSync(path.join(worktreeDir, '.env.local'), `APPROVED_KEY='${APPROVED_VALUE}'\nOWN_SETTING='${UNAPPROVED_VALUE}'\n`, 'utf8');
-  const configPath = path.join(tmpDir, 'config.json');
-  fs.writeFileSync(configPath, JSON.stringify({
-    projects: [{ id: SESSION_ID, name: 'secrets restart', path: projectDir }],
-    repoRoots: [],
-    autoResume: false,
-    secrets: { byProject: { [projectDir]: { APPROVED_KEY: { isAllowed: true } } } },
-  }, null, 2), 'utf8');
-  process.env.GLIMMERVOID_CONFIG = configPath;
-  const server = http.createServer();
-  const backend = createBackend(server, { staticDir: null });
-  server.on('request', backend.app);
-  await listenOnLoopback(server);
-  try {
-    const session = backend.getSession(SESSION_ID);
-    assert.ok(session, 'the boot loop created the configured session');
-    await waitFor(() => session.effectiveCwd() === worktreeDir, 'the session took its worktree back', 10_000);
-    session.transition('user_start');
-    await waitFor(() => session.deliveredSecretValues().length > 0, 'the session masks were seeded from the env file in its worktree', 10_000);
-    assert.deepEqual([...session.deliveredSecretValues()], [APPROVED_VALUE], 'only the approved name is masked');
-  } finally {
-    await settleBackendShutdown(backend);
-    server.closeAllConnections();
-    await closeServer(server);
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-    if (previousConfigPath === undefined) delete process.env.GLIMMERVOID_CONFIG;
-    if (previousConfigPath !== undefined) process.env.GLIMMERVOID_CONFIG = previousConfigPath;
-  }
-});
 
 const NEEDING_SESSION = { id: 'needing-session', project: '/projects/app', cwd: '/projects/app' };
 const SOURCE = { manager: '1password', lookIn: 'Agents' } as const;
@@ -72,7 +20,6 @@ interface FakeWorld {
   savedSecrets: unknown;
   valueByName: Record<string, string>;
   readNames: string[];
-  envFileWrites: Record<string, string>[];
   savedNames: string[];
 }
 
@@ -103,17 +50,13 @@ function brokerOver(world: FakeWorld) {
       return null;
     },
     listAgeFileNames: async () => Object.keys(world.valueByName).sort(),
-    writeEnvFile: async (_directory, valuesByName) => {
-      world.envFileWrites.push({ ...valuesByName });
-      return { ok: true, envFile: '/projects/app/.env.local' };
-    },
   });
   broker.events.on('card-changed', ({ card }: { card: SecretRequestCard | null }) => cardEvents.push(card));
   return { broker, cardEvents };
 }
 
 function freshWorld(overrides: Partial<FakeWorld> = {}): FakeWorld {
-  return { source: SOURCE, savedSecrets: {}, valueByName: {}, readNames: [], envFileWrites: [], savedNames: [], ...overrides };
+  return { source: SOURCE, savedSecrets: {}, valueByName: {}, readNames: [], savedNames: [], ...overrides };
 }
 
 test('Allow once reads names in request order, stops at the first missing one with its detail on the card, and saves no approval', async () => {
@@ -128,9 +71,9 @@ test('Allow once reads names in request order, stops at the first missing one wi
 
   const failedCard = broker.requestsSnapshot()[NEEDING_SESSION.id];
   assert.deepEqual(world.readNames, ['FIRST_KEY', 'MISSING_KEY']);
-  assert.deepEqual(world.envFileWrites, [{ FIRST_KEY: 'first-value' }]);
+  assert.deepEqual(broker.deliveredValuesOf(NEEDING_SESSION.id), ['first-value']);
   assert.deepEqual(failedCard?.names, ['MISSING_KEY', 'THIRD_KEY']);
-  assert.match(failedCard?.failure?.message ?? '', /No MISSING_KEY in 1Password, vault Agents\. FIRST_KEY was written to the env file; the rest were not\./);
+  assert.match(failedCard?.failure?.message ?? '', /No MISSING_KEY in 1Password, vault Agents/);
   assert.match(failedCard?.failure?.detail ?? '', /isn't an item in the "Agents" vault/);
   assert.ok(cardEvents.some((card) => card?.phase === 'reading' && card.readingName === 'MISSING_KEY'), 'the card named the name being read');
   assert.deepEqual(world.savedSecrets, {});
@@ -159,7 +102,6 @@ test('a name the age file lacks asks for its value on the first card, refuses Al
   assert.equal(await broker.decide({ id: NEEDING_SESSION.id, choice: 'allow-once', names: ['NEW_KEY'], newValuesByName: { NEW_KEY: '  typed-on-the-card\n' } }), null);
   await waitFor(() => broker.requestsSnapshot()[NEEDING_SESSION.id] === undefined, 'the card closes once the saved value is delivered');
   assert.deepEqual(world.savedNames, ['NEW_KEY']);
-  assert.deepEqual(world.envFileWrites, [{ NEW_KEY: 'typed-on-the-card' }]);
   assert.deepEqual(broker.deliveredValuesOf(NEEDING_SESSION.id), ['typed-on-the-card']);
   assert.deepEqual(world.savedSecrets, {});
   assert.deepEqual(broker.requestsSnapshot()[otherSession.id]?.missingNames, [], 'a value saved from one card stops every card asking for it');
@@ -184,7 +126,6 @@ test('a name the age file lacks asks for its value on the first card, refuses Al
   assert.equal(await broker.decide({ id: NEEDING_SESSION.id, choice: 'allow-once', names: ['SAVED_ELSEWHERE'], newValuesByName: { SAVED_ELSEWHERE: ' replaced-on-the-card ' } }), null);
   await waitFor(() => broker.requestsSnapshot()[NEEDING_SESSION.id] === undefined, 'the replacement is delivered');
   assert.equal(world.valueByName.SAVED_ELSEWHERE, 'replaced-on-the-card');
-  assert.deepEqual(world.envFileWrites.at(-1), { SAVED_ELSEWHERE: 'replaced-on-the-card' });
 });
 
 test('with no source chosen the agent gets no-source, the card asks for a source, and Allow is refused until one is set; an always-allowed value the agent reports rejected asks on a card again and is read anew on Allow', async () => {
@@ -217,7 +158,6 @@ test('with no source chosen the agent gets no-source, the card asks for a source
   assert.deepEqual(askedPlainly.results.map(({ status }) => status), ['pending'], 'while the card is open the old delivery is not answered from memory');
   assert.equal(await broker.decide({ id: otherSession.id, choice: 'allow-always', names: ['API_KEY'] }), null);
   await waitFor(() => broker.requestsSnapshot()[otherSession.id] === undefined, 'the rejected name is read again');
-  assert.deepEqual(world.envFileWrites.at(-1), { API_KEY: 'rotated-in-1password' });
   assert.ok(broker.deliveredValuesOf(otherSession.id).includes('rotated-in-1password'));
   const afterReplace = await broker.need(otherSession, ['API_KEY']);
   assert.deepEqual(afterReplace.results.map(({ status }) => status), ['delivered']);
@@ -242,21 +182,6 @@ test('a failed read of the age file names keeps no empty list, and the next Sett
   assert.deepEqual(broker.approvalsMessage().ageFileNames, []);
 
   await waitFor(() => broker.approvalsMessage().ageFileNames.includes('PRE_EXISTING'), 'the next snapshot reads the list again');
-});
-
-test('a value another session approved for the project is masked in the session that runs a command with it', async () => {
-  const world = freshWorld({ savedSecrets: { byProject: { [NEEDING_SESSION.project]: { SHARED_KEY: { isAllowed: true } } } } });
-  const broker = createSecretsBroker({
-    readSecrets: () => world.savedSecrets,
-    writeSecrets: async () => false,
-    currentSource: () => world.source,
-    readSecret: async () => ({ value: '' }),
-    writeEnvFile: async () => ({ ok: true, envFile: '/projects/app/.env.local' }),
-    readEnvValues: async () => ({ SHARED_KEY: 'copied-into-this-worktree' }),
-  });
-  const reply = await broker.envFor(NEEDING_SESSION);
-  assert.deepEqual(reply.valuesByName, { SHARED_KEY: 'copied-into-this-worktree' });
-  assert.deepEqual(broker.deliveredValuesOf(NEEDING_SESSION.id), ['copied-into-this-worktree']);
 });
 
 test('asking again with a reason after the read was delivered opens no empty card', async () => {
@@ -309,72 +234,6 @@ test('a name the agent adds after the operator looked at the card is neither rea
   assert.deepEqual(world.readNames, ['SHOWN_KEY']);
   assert.deepEqual(broker.requestsSnapshot()[NEEDING_SESSION.id]?.names, ['LATE_KEY']);
   assert.deepEqual(world.savedSecrets, { byProject: { [NEEDING_SESSION.project]: { SHOWN_KEY: { isAllowed: true } } } });
-});
-
-test('a value delivered with Allow once is masked again after a restart, though no approval was saved, a Settings update after the restart rewrites and masks it, an env file that refused the update is rewritten by the next one, and a rejected value replaced on the card is delivered though another env file refuses it', async () => {
-  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-written-names-'));
-  try {
-    const world = freshWorld({ source: { manager: 'age' }, valueByName: { ONCE_KEY: 'once-value' } });
-    const envValuesByDirectory = new Map<string, Record<string, string>>();
-    const envValuesFor = async (directory: string) => envValuesByDirectory.get(directory) ?? {};
-    const writtenDirectories: string[] = [];
-    let refusedDirectory: string | null = null;
-    const brokerWithStore = () => createSecretsBroker({
-      readSecrets: () => world.savedSecrets,
-      writeSecrets: async () => false,
-      currentSource: () => world.source,
-      readSecret: async (_source, name) => ({ value: world.valueByName[name] ?? '' }),
-      listAgeFileNames: async () => Object.keys(world.valueByName),
-      saveToAgeFile: async (name, value) => {
-        world.valueByName[name] = value;
-        return null;
-      },
-      writeEnvFile: async (directory, valuesByName) => {
-        if (directory === refusedDirectory) return { ok: false, reason: 'EACCES' };
-        envValuesByDirectory.set(directory, { ...envValuesByDirectory.get(directory), ...valuesByName });
-        writtenDirectories.push(directory);
-        world.envFileWrites.push({ ...valuesByName });
-        return { ok: true, envFile: '/projects/app/.env.local' };
-      },
-      readEnvValues: envValuesFor,
-      writtenNames: createWrittenSecretNames({ filePath: path.join(stateDir, 'env-file-names.json') }),
-    });
-    const before = brokerWithStore();
-    await before.need(NEEDING_SESSION, ['ONCE_KEY']);
-    await before.decide({ id: NEEDING_SESSION.id, choice: 'allow-once', names: ['ONCE_KEY'] });
-    await waitFor(() => before.deliveredValuesOf(NEEDING_SESSION.id).length > 0, 'the value was delivered');
-
-    const afterRestart = brokerWithStore();
-    assert.equal(await afterRestart.seedMasks(NEEDING_SESSION), null);
-    assert.deepEqual(afterRestart.deliveredValuesOf(NEEDING_SESSION.id), ['once-value']);
-    assert.deepEqual(world.savedSecrets, {});
-    assert.equal(fs.readFileSync(path.join(stateDir, 'env-file-names.json'), 'utf8').includes('once-value'), false, 'the record holds names only');
-
-    assert.equal(await afterRestart.updateAgeFileValue({ name: 'ONCE_KEY', value: '  rotated-value\n' }), null);
-    assert.equal(world.valueByName.ONCE_KEY, 'rotated-value');
-    assert.deepEqual(writtenDirectories.at(-1), NEEDING_SESSION.cwd);
-    assert.deepEqual(world.envFileWrites.at(-1), { ONCE_KEY: 'rotated-value' });
-    assert.deepEqual(afterRestart.deliveredValuesOf(NEEDING_SESSION.id), ['once-value', 'rotated-value']);
-
-    const otherSession = { id: 'other-session', project: '/projects/other', cwd: '/projects/other' };
-    await afterRestart.need(otherSession, ['ONCE_KEY']);
-    assert.equal(await afterRestart.decide({ id: otherSession.id, choice: 'allow-once', names: ['ONCE_KEY'] }), null);
-    await waitFor(() => afterRestart.requestsSnapshot()[otherSession.id] === undefined, 'the other session holds the value');
-    refusedDirectory = otherSession.cwd;
-    assert.match(await afterRestart.updateAgeFileValue({ name: 'ONCE_KEY', value: 'third-value' }) ?? '', /ONCE_KEY was saved, but these env files still hold the old value: \/projects\/other: EACCES/);
-    refusedDirectory = null;
-    assert.equal(await afterRestart.updateAgeFileValue({ name: 'ONCE_KEY', value: 'third-value' }), null);
-    assert.deepEqual(await envValuesFor(otherSession.cwd), { ONCE_KEY: 'third-value' });
-
-    refusedDirectory = otherSession.cwd;
-    await afterRestart.need(NEEDING_SESSION, ['ONCE_KEY'], null, ['ONCE_KEY']);
-    assert.equal(await afterRestart.decide({ id: NEEDING_SESSION.id, choice: 'allow-once', names: ['ONCE_KEY'], newValuesByName: { ONCE_KEY: 'fourth-value' } }), null);
-    await waitFor(() => afterRestart.requestsSnapshot()[NEEDING_SESSION.id] === undefined, 'the card closes though another env file refused the new value');
-    assert.deepEqual(await envValuesFor(NEEDING_SESSION.cwd), { ONCE_KEY: 'fourth-value' });
-    assert.deepEqual((await afterRestart.need(NEEDING_SESSION, ['ONCE_KEY'])).results.map(({ status }) => status), ['delivered']);
-  } finally {
-    fs.rmSync(stateDir, { recursive: true, force: true });
-  }
 });
 
 test('a pack server secret reaches only agents that render pack servers, by environment variable name and never argv, and a parent copy never leaks into a session', () => {

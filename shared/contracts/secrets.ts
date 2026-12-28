@@ -78,23 +78,22 @@ const NeedResult = z.object({
 export const AgentNeedReply = z.object({
   ok: z.literal(true),
   results: z.array(NeedResult),
-  envFile: z.string().nullable(),
+  envFile: z.null(),
+}).strict();
+
+export const AgentSecretsRequest = z.object({
+  only: AgentNeedRequest.shape.names.refine((names) => new Set(names).size === names.length, { error: 'give each secret name only once' }),
 }).strict();
 
 export const AgentSecretsEnvReply = z.object({
   ok: z.literal(true),
+  commandStatus: NeedStatus,
   valuesByName: z.record(SecretName, z.string()),
   missingNames: z.array(SecretName),
 }).strict();
 
 export const SecretApproval = z.object({
   isAllowed: z.boolean(),
-}).strict();
-
-export const WrittenSecretNames = z.object({
-  version: z.literal(1),
-  namesByDirectory: z.record(z.string(), z.array(SecretName)),
-  projectByDirectory: z.record(z.string(), z.string()).optional(),
 }).strict();
 
 const SavedValue = z.string().min(1, { error: 'a saved value must not be empty' }).max(MAX_SAVED_VALUE_LENGTH, { error: `a saved value must be at most ${MAX_SAVED_VALUE_LENGTH} characters` });
@@ -148,12 +147,12 @@ export type SecretSourceTestResult = z.infer<typeof SecretSourceTestResult>;
 export type NeedStatus = z.infer<typeof NeedStatus>;
 export type AgentNeedRequest = z.infer<typeof AgentNeedRequest>;
 export type AgentNeedReply = z.infer<typeof AgentNeedReply>;
+export type AgentSecretsRequest = z.infer<typeof AgentSecretsRequest>;
 export type AgentSecretsEnvReply = z.infer<typeof AgentSecretsEnvReply>;
 export type SecretApproval = z.infer<typeof SecretApproval>;
 export type SecretDecision = z.infer<typeof SecretDecision>;
 export type AgeFileRemove = z.infer<typeof AgeFileRemove>;
 export type AgeFileUpdate = z.infer<typeof AgeFileUpdate>;
-export type WrittenSecretNames = z.infer<typeof WrittenSecretNames>;
 export type SecretRequestCard = z.infer<typeof SecretRequestCard>;
 export type SecretRevoke = z.infer<typeof SecretRevoke>;
 export type ProjectApprovals = z.infer<typeof ProjectApprovals>;

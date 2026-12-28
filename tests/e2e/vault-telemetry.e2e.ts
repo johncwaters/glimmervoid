@@ -91,10 +91,13 @@ test('an approved secret reaches a shell session through the password manager, a
   const needCommand = `'${process.execPath}' '${path.join(REPO_ROOT, 'bin', 'glimmervoid.ts')}' need ${SECRET_NAME} > '${needReplyPath}' 2>&1\r`;
   terminal.send(JSON.stringify({ type: 'input', data: needCommand }));
 
-  const envFilePath = path.join(projectDirectory, '.env.local');
-  await waitFor(() => fs.existsSync(envFilePath) && fs.readFileSync(envFilePath, 'utf8').includes(SECRET_VALUE), 'the secret written to the session env file', DELIVERY_DEADLINE_MS);
   await waitFor(() => fs.existsSync(needReplyPath) && fs.readFileSync(needReplyPath, 'utf8').includes('delivered'), 'the need command reporting delivery', DELIVERY_DEADLINE_MS);
 
+  const runReplyPath = path.join(projectDirectory, 'run-reply.txt');
+  const runCommand = `'${process.execPath}' '${path.join(REPO_ROOT, 'bin', 'glimmervoid.ts')}' secrets run --only ${SECRET_NAME} -- '${process.execPath}' -e 'if (process.env.${SECRET_NAME}) console.log("received")' > '${runReplyPath}' 2>&1\r`;
+  terminal.send(JSON.stringify({ type: 'input', data: runCommand }));
+  await waitFor(() => fs.existsSync(runReplyPath) && fs.readFileSync(runReplyPath, 'utf8').includes('received'), 'the selected command received the key', DELIVERY_DEADLINE_MS);
+  assert.deepEqual(fs.readdirSync(projectDirectory).filter((name) => name.startsWith('.env')), []);
   terminal.close();
   await closeSocket(control.ws);
   const stopped = await server.stopProcessGroup('SIGTERM');

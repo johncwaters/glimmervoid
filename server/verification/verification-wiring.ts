@@ -2,6 +2,7 @@ import { checkCommand } from 'cc-safety-net/api';
 import type { ParentLink } from '../../shared/contracts/session.ts';
 import { ownerIdOf } from '../../shared/parent-link.ts';
 import { execFile, spawn } from '../child-process-safe.ts';
+import { createOutputMask } from '../secrets/output-mask.ts';
 import { buildAllowlistedChildEnv } from '../git/core/git-invocation-core.ts';
 import { decideStandardsGate } from '../../session/core/merge-gate.ts';
 import type { StandardsGateVerdict } from '../../session/core/merge-gate.ts';
@@ -35,6 +36,7 @@ interface VerifiableSession {
   path: string;
   ephemeral: boolean;
   parent?: ParentLink | null;
+  deliveredSecretValues?(): readonly string[];
   agentDoneLines: readonly { text: string; command: string }[];
   hasOwnWorktree: boolean;
   worktreeDir: string | null;
@@ -116,7 +118,7 @@ function killCheckTree(pid: number | undefined, platform: string): void {
   }
 }
 
-function runCheckProcess(program: string, args: string[], cwd: string, env: Record<string, string>, timeoutMs: number, platform: string, liveCheckPids: Set<number>): Promise<CheckProcessResult> {
+function runCheckProcess({ program, args, cwd, env, timeoutMs, platform, liveCheckPids, deliveredValues }: { program: string; args: string[]; cwd: string; env: Record<string, string>; timeoutMs: number; platform: string; liveCheckPids: Set<number>; deliveredValues: () => readonly string[] }): Promise<CheckProcessResult> {
   return new Promise((resolve) => {
     let tail = Buffer.alloc(0);
     let isSettled = false;
@@ -139,8 +141,21 @@ function runCheckProcess(program: string, args: string[], cwd: string, env: Reco
       killCheckTree(child.pid, platform);
       settle({ exitCode: null, timedOut: true, launchError: null, outputTail: tail.toString('utf8') });
     }, timeoutMs);
-    child.stdout?.on('data', keepTail);
-    child.stderr?.on('data', keepTail);
+    for (const stream of [child.stdout, child.stderr]) {
+      let values = deliveredValues();
+      let mask = createOutputMask(values);
+      stream?.on('data', (chunk: Buffer) => {
+        const current = deliveredValues();
+        if (values !== current) {
+          const pending = mask.end();
+          values = current;
+          mask = createOutputMask(values);
+          keepTail(mask.write(pending));
+        }
+        keepTail(mask.write(chunk));
+      });
+      stream?.on('end', () => keepTail(mask.end()));
+    }
     child.on('error', (error) => {
       settle({ exitCode: null, timedOut: false, launchError: errorMessage(error), outputTail: '' });
     });
@@ -264,9 +279,13 @@ function createVerificationWiring(dependencies: VerificationWiringDependencies):
       if (stopController.signal.aborted || !attachedSessionIds.has(sessionId)) {
         return skippedOutcome(spec, 'the verification check was cancelled before starting');
       }
-      const result = await runCheckProcess(program, args, worktreeDir, env, timeoutMs, platform, liveCheckPidsOf(sessionId));
+      const session = attachedSessionById.get(sessionId);
+      const empty: string[] = [];
+      const values = () => session?.deliveredSecretValues?.() ?? empty;
+      const result = await runCheckProcess({ program, args, cwd: worktreeDir, env, timeoutMs, platform, liveCheckPids: liveCheckPidsOf(sessionId), deliveredValues: values });
       const output = result.launchError ?? result.outputTail;
-      return { id: spec.id, command: spec.command, status: statusOf(result), exitCode: result.exitCode, outputTail: redactSecretLines(output, secretEnvValues()) };
+      const secrets = [...secretEnvValues(), ...values()];
+      return { id: spec.id, command: spec.command, status: statusOf(result), exitCode: result.exitCode, outputTail: redactSecretLines(output, secrets) };
     } finally {
       if (acquired?.status === 'granted') dependencies.heavyCommandGate?.release(acquired.lease.id);
     }

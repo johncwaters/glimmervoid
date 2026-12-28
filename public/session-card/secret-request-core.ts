@@ -1,11 +1,11 @@
 import type { SecretRequestCard } from '#shared/contracts/secrets.ts';
 
-const WAITING_TEXT = 'Waiting on your password manager. Confirm there if it asks.';
+const WAITING_TEXT = 'Confirm if prompted.';
 const DECISION_PENDING_TEXT = 'Waiting for the server';
-export const NEEDS_SOURCE_TEXT = 'Nothing is shared until you allow it. First, pick where Glimmervoid reads secrets from.';
-export const ALWAYS_ALLOW_HINT = 'Always allow skips this card for these names in this project. Your password manager may still ask you to confirm. Revoke it in Settings > Vault.';
-export const MISSING_VALUE_TEXT = 'Type the value to save it to the Glimmervoid vault, then allow. Surrounding spaces and line breaks are dropped.';
-export const SECRET_DESTINATION_TEXT = '.env.local in this worktree';
+export const NEEDS_SOURCE_TEXT = 'Choose a vault first.';
+export const ALWAYS_ALLOW_HINT = 'Always allow is project-wide. Revoke in Settings > Vault.';
+export const MISSING_VALUE_TEXT = 'Allow saves trimmed values to the vault.';
+export const SECRET_DESTINATION_TEXT = 'commands';
 
 interface SecretRequestDisplay {
   namesText: string;
@@ -38,8 +38,8 @@ export function secretRequestDisplayOf(card: SecretRequestCard): SecretRequestDi
 function rejectedTextOf({ rejectedNames, missingNames }: SecretRequestCard): string {
   const typedNames = rejectedNames.filter((name) => missingNames.includes(name));
   const rereadNames = rejectedNames.filter((name) => !missingNames.includes(name));
-  const typedLine = typedNames.length === 0 ? '' : `The agent says the saved value of ${namesText(typedNames)} was rejected.`;
-  const rereadLine = rereadNames.length === 0 ? '' : `The agent says the value of ${namesText(rereadNames)} was rejected. Update it in your password manager, then allow so Glimmervoid reads it again.`;
+  const typedLine = typedNames.length === 0 ? '' : `Agent reports ${namesText(typedNames)} was rejected.`;
+  const rereadLine = rereadNames.length === 0 ? '' : `Agent reports ${namesText(rereadNames)} was rejected. Update your vault, then allow.`;
   return [typedLine, rereadLine].filter((line) => line !== '').join(' ');
 }
 

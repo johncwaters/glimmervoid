@@ -367,7 +367,7 @@ async function verifySecretRequest({ page, faults, sessionId, shotPrefix }: Card
   const field = request.locator('.secret-request-field-input');
   const allowOnce = request.getByRole('button', { name: 'Allow once' });
   const choices = request.locator('.secret-request-actions button');
-  assert.match(await request.innerText(), /Agent wants HARNESS_KEY[\s\S]*the age file[\s\S]*to run the smoke check/);
+  assert.match(await request.innerText(), /Agent wants HARNESS_KEY[\s\S]*the age file[\s\S]*commands[\s\S]*to run the smoke check/);
   await page.screenshot({ path: `${shotPrefix}--secret-idle.png` });
   assert.equal(await field.getAttribute('type'), 'password');
   await allowOnce.click();
@@ -386,11 +386,11 @@ async function verifySecretRequest({ page, faults, sessionId, shotPrefix }: Card
   assert.equal(await field.inputValue(), SECRET_MARKER, 'a failed read keeps the typed value');
   await page.screenshot({ path: `${shotPrefix}--secret-failed.png` });
   await ingestFrame(page, { type: 'session-secret-request', id: sessionId, card: { ...SECRET_CARD, rejectedNames: ['HARNESS_KEY'] } });
-  await request.getByText('The agent says the saved value of HARNESS_KEY was rejected.').waitFor({ timeout: CHROME_TIMEOUT_MS });
+  await request.getByText('Agent reports HARNESS_KEY was rejected.').waitFor({ timeout: CHROME_TIMEOUT_MS });
   assert.equal(await field.isVisible(), true, 'a rejected age file value gets a field for its replacement');
   await page.screenshot({ path: `${shotPrefix}--secret-rejected-age.png` });
   await ingestFrame(page, { type: 'session-secret-request', id: sessionId, card: { ...SECRET_CARD, missingNames: [], rejectedNames: ['HARNESS_KEY'], from: '1Password, vault Agents' } });
-  await request.getByText('The agent says the value of HARNESS_KEY was rejected. Update it in your password manager, then allow so Glimmervoid reads it again.').waitFor({ timeout: CHROME_TIMEOUT_MS });
+  await request.getByText('Agent reports HARNESS_KEY was rejected. Update your vault, then allow.').waitFor({ timeout: CHROME_TIMEOUT_MS });
   await page.screenshot({ path: `${shotPrefix}--secret-rejected-1password.png` });
   await ingestFrame(page, { type: 'session-secret-request', id: sessionId, card: SECRET_CARD });
   await field.fill(SECRET_MARKER);

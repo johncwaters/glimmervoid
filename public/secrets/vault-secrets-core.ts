@@ -51,7 +51,7 @@ interface ValueField {
 const HIDDEN_VALUE_DOTS = String.fromCharCode(0x2022).repeat(24);
 
 export function valueFieldOf(entry: SecretEntry, source: VaultSource): ValueField {
-  if (entry.isStored) return { canUpdate: true, text: HIDDEN_VALUE_DOTS, caption: 'Update also rewrites every .env.local that holds it.' };
+  if (entry.isStored) return { canUpdate: true, text: HIDDEN_VALUE_DOTS, caption: 'Updates apply to future commands.' };
   if (source.isOnePassword) {
     const vaultText = source.lookIn === '' ? '' : `, vault ${source.lookIn}`;
     return { canUpdate: false, text: `Read from 1Password${vaultText}`, caption: 'Change it in 1Password; the next request reads it again.' };

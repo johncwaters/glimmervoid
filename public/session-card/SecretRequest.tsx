@@ -58,7 +58,7 @@ function SecretRequestStatus(props: { statusText: string; needsSource: boolean; 
         <Show when={!props.needsSource} fallback={<div class="secret-request-line" data-covered={props.statusText === '' ? undefined : ''}>{NEEDS_SOURCE_TEXT}</div>}>
           <div class="secret-request-line" data-covered={props.statusText === '' ? undefined : ''}>
             <span class="secret-request-key">from</span><span class="secret-request-value">{props.fromText}</span>
-            <span class="secret-request-key">into</span><span class="secret-request-value">{SECRET_DESTINATION_TEXT}</span>
+            <span class="secret-request-key">to</span><span class="secret-request-value">{SECRET_DESTINATION_TEXT}</span>
           </div>
         </Show>
       </div>

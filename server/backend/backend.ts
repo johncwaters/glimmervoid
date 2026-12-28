@@ -105,10 +105,8 @@ import { lookupWhy } from '../why-lookup.ts';
 import { createSecretsBroker } from '../secrets/secrets-broker.ts';
 import { createAgeStore } from '../secrets/age-store.ts';
 import { createFnoxRunner } from '../secrets/fnox-runner.ts';
-import { createWrittenSecretNames } from '../secrets/written-secret-names.ts';
 import { SecretSource, vaultManagerOf } from '../../shared/contracts/secrets.ts';
 import type { SecretSourceTestResult } from '../../shared/contracts/secrets.ts';
-import { readEnvValues, writeEnvFile } from '../secrets/env-file.ts';
 import { wireSecretsBroker } from '../secrets/secrets-wiring.ts';
 import { createVerificationWiring } from '../verification/verification-wiring.ts';
 import { resolveHostResourceProfile } from '../core/memory-admission-core.ts';
@@ -521,9 +519,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     saveToAgeFile: fnoxRunner.saveToAgeFile,
     removeFromAgeFile: fnoxRunner.removeFromAgeFile,
     listAgeFileNames: ageStore.storedNames,
-    writeEnvFile,
-    readEnvValues,
-    writtenNames: createWrittenSecretNames({ filePath: path.join(glimmervoidHomeDir(), 'env-file-names.json') }),
     telemetry,
     writeSecrets: async (mutate) => {
       const saved = await configStore.saveAsync((savedConfig) => {
@@ -537,7 +532,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       return true;
     },
   });
-  const secretsWiring = wireSecretsBroker({ broker: secretsBroker, findSession: getSessionAny, broadcastControl: broadcastControlFromWebSockets });
+  wireSecretsBroker({ broker: secretsBroker, findSession: getSessionAny, broadcastControl: broadcastControlFromWebSockets });
   agentApi = createAgentApiWiring({
     config,
     agentSessions,
@@ -625,7 +620,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     session.on('exit', () => heavyCommandGate.releaseSession(session.id));
     session.on('teardown', () => heavyCommandGate.releaseSession(session.id));
     agentApi?.watchSessionWakes(session);
-    secretsWiring.seedSessionMasks(session);
   }
 
   const sessionRegistry = createSessionRegistry({

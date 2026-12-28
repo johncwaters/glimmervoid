@@ -95,9 +95,9 @@ async function verifyApprovalStates(options: SettingsSecretsOptions): Promise<vo
   await page.screenshot({ path: `${shotPrefix}--vault-names.png` });
   const shiftsByStep: string[] = [];
   const noteShifts = async (step: string, isFiltering = false): Promise<void> => {
+    await page.evaluate(() => new Promise<void>((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => resolve())); }));
     const moves = await page.evaluate(() => { const found = window.harnessLayoutShifts.moves(); window.harnessLayoutShifts.clear(); return found; });
-    const unexpectedMoves = isFiltering ? moves.filter((move) => !move.startsWith('button.vault-list-row ')) : moves;
-    if (unexpectedMoves.length > 0) shiftsByStep.push(`${step}: ${unexpectedMoves.join(', ')}`);
+    for (const move of moves) if (!isFiltering || !move.startsWith('button.vault-list-row ')) shiftsByStep.push(`${step}: ${move}`);
   };
   await page.evaluate(() => window.harnessLayoutShifts.clear());
   await pickSecret(page, 'MADE_UP_ONE');
@@ -156,7 +156,7 @@ async function verifyPresses(page: Page, faults: ControlFaultController): Promis
   await accessRow(page, '/home/made-up/second').getByRole('button', { name: 'Revoke' }).click();
   await accessRow(page, '/home/made-up/second').waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
   await pickSecret(page, 'MADE_UP_AGE');
-  faults.stubRequestReply('age-file-update', (_frame, nextSeq) => ({ reply: { type: 'session-action-result', id: '', ok: false, error: 'MADE_UP_AGE was saved, but these env files still hold the old value: /made-up: EACCES', appliedSeq: nextSeq } }));
+  faults.stubRequestReply('age-file-update', (_frame, nextSeq) => ({ reply: { type: 'session-action-result', id: '', ok: false, error: 'The vault could not save MADE_UP_AGE.', appliedSeq: nextSeq } }));
   await page.evaluate(() => window.harnessLayoutShifts.clear());
   const updateButton = page.locator('.vault-detail').getByRole('button', { name: 'Update' });
   await updateButton.click();
@@ -164,7 +164,7 @@ async function verifyPresses(page: Page, faults: ControlFaultController): Promis
   await refusedDialog.getByLabel('New value').fill('made-up-refused-value');
   await refusedDialog.getByRole('button', { name: 'Save' }).click();
   await refusedDialog.waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
-  const refusalNotice = page.locator('#header-error-notice', { hasText: 'Could not update MADE_UP_AGE: MADE_UP_AGE was saved, but these env files still hold the old value' });
+  const refusalNotice = page.locator('#header-error-notice', { hasText: 'Could not update MADE_UP_AGE: The vault could not save MADE_UP_AGE.' });
   await refusalNotice.waitFor({ timeout: STEP_TIMEOUT_MS });
   await refusalNotice.getByRole('button', { name: 'Dismiss' }).click();
   faults.stubRequestReply('age-file-update', answer({ projects: [FIRST_PROJECT], ageFileNames: AGE_FILE_NAMES }));

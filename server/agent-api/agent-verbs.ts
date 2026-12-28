@@ -408,7 +408,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     checkout,
     packs,
     need: async (session, { names, reason, waitSeconds, rejected }) => (secrets ? { status: 200, body: await secrets.needWithin(needingSessionOf(session), names, reason ?? null, (waitSeconds ?? 0) * 1000, rejected ?? []) } : refusal(503, 'secrets are not available in this Glimmervoid')),
-    secrets: async (session) => (secrets ? { status: 200, body: await secrets.envFor(needingSessionOf(session)) } : refusal(503, 'secrets are not available in this Glimmervoid')),
+    secrets: async (session, { only }) => (secrets ? { status: 200, body: await secrets.envFor(needingSessionOf(session), only) } : refusal(503, 'secrets are not available in this Glimmervoid')),
     wake: (session, request) => wakes.handleAgent(session, request),
     claim: (session, request) => {
       if (!fileClaims) return refusal(503, 'file claims are not available in this Glimmervoid');

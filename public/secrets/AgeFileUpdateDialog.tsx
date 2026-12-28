@@ -4,7 +4,7 @@ import ageFileUpdateAction from '../state/actions/age-file-update.ts';
 import { Dialog } from '../ui/Dialog.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
 
-const UPDATE_NOTE = 'The new value replaces the saved one, and every .env.local Glimmervoid wrote this name into gets it. Surrounding spaces and line breaks are dropped.';
+const UPDATE_NOTE = 'Future commands use the new value. Surrounding whitespace is trimmed.';
 
 export function AgeFileUpdateDialog(props: { name: string; onClose: () => void }): JSX.Element {
   const [typedValue, setTypedValue] = createSignal('');

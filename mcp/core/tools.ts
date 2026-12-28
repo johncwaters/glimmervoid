@@ -232,12 +232,12 @@ const ATTENTION_TOOL: GroupedTool = {
 const SECRETS_TOOL: GroupedTool = {
   name: 'secrets',
   title: 'Glimmervoid secrets',
-  description: "Ask for API keys and other secrets by environment variable name instead of asking the operator to paste them into chat. The first time, the operator approves each name on this session's card; Glimmervoid then reads it from the operator's password manager and writes it to .env.local in this session's directory. Never read or print that file: run the command that needs them as glimmervoid secrets run -- <command>, or let your framework's env loading read it. Pass reason to tell the operator why the task needs them. When the vault is the Glimmervoid vault and lacks a name, the card asks the operator for its value and saves it, so never tell them a value cannot be added; with 1Password they add the item in 1Password and you ask again. When a delivered value is rejected (401, revoked, expired), ask again with that name in rejected too; asking without it answers delivered with the old value. The reply gives a status per name, never a value: delivered, pending (the operator has not answered the card yet; ask again once they do, or run glimmervoid need --wait <names> to wait), denied (lifted only by the operator with Revoke in Settings > Vault), no-source (no password manager chosen yet) or failed.",
+  description: "Request vault keys by name for this session. The operator approves on a card and can save missing values there. The reply contains statuses only. Once delivered, use glimmervoid secrets run --only NAME[,NAME] -- <command> to pass selected keys to the command without writing a file. Never ask for values in chat or print them. For pending, ask again after approval or use glimmervoid need --wait <names>. For denied, wait for the operator to revoke the denial. If a service rejected a value, include its name in rejected to ask for a replacement.",
   loadsUpfront: false,
   fields: {
     names: AgentNeedRequest.shape.names.describe('The secret names, for example ["OPENAI_API_KEY"]'),
     reason: AgentNeedRequest.shape.reason.describe('Why the task needs these secrets, shown to the operator on the card as your claim'),
-    rejected: AgentNeedRequest.shape.rejected.describe('Names from names whose delivered value a service rejected (401, revoked, expired); the card asks the operator to replace each, and the new value is written once they allow'),
+    rejected: AgentNeedRequest.shape.rejected.describe('Requested names a service rejected. The card asks for replacements in the vault.'),
   },
   actions: { need: routeTo('need', ['names', 'reason', 'rejected'], { required: ['names'], hints: { ...WRITES, openWorld: true } }) },
 };

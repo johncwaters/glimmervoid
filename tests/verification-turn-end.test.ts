@@ -7,7 +7,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createVerificationWiring } from '../server/verification/verification-wiring.ts';
 import { clock } from '../shared/clock.ts';
-import { PANEL_MIN_CHANGED_LINES, VerificationRun, VerificationSettings } from '../shared/contracts/verification.ts';
+import { SECRET_MASK } from '../shared/secret-patterns.ts';
+import { PANEL_MIN_CHANGED_LINES, VERIFICATION_OUTPUT_TAIL_BYTES, VerificationRun, VerificationSettings } from '../shared/contracts/verification.ts';
 import { waitFor } from './helpers/wait-for.ts';
 
 const VERIFICATION_RUN_DEADLINE_MS = 15_000;
@@ -323,4 +324,51 @@ test('after a restart the page shows the verdict it showed before, a small turn 
   const fourth = boot();
   assert.deepEqual([await fourth.verification.shownRun('shown-run'), await fourth.verification.shownRun('waiting-child')], [null, null], 'closed sessions leave no verdict behind');
   await fourth.verification.stop();
+});
+
+test('checks mask delivered values before interleaving, tail truncation and saving the verdict', async (context) => {
+  const repoPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-mask-check-'));
+  context.after(() => fs.rmSync(repoPath, { recursive: true, force: true }));
+  const value = 'first-part-second-part';
+  const delivered = [value];
+  writeFiles(repoPath, {
+    'echo.js': `process.stdout.write('first-part-');
+      setTimeout(() => process.stderr.write('second stream\\n'), 20);
+      setTimeout(() => process.stdout.write('second-part'), 40);`,
+    'tail.js': `process.stderr.write('${value}' + 'x'.repeat(${VERIFICATION_OUTPUT_TAIL_BYTES - 8}));`,
+  });
+  const runs: VerificationRun[] = [];
+  const shownRunsPath = path.join(repoPath, 'shown.json');
+  const verification = createVerificationWiring({
+    getVerificationConfig: () => ({ repos: { [repoPath]: { checks: [{ id: 'echo', command: 'node echo.js' }, { id: 'tail', command: 'node tail.js' }] } } }),
+    isSessionSandboxOn: () => false,
+    broadcastControl: (message) => { if (message.type === 'verification-run') runs.push(VerificationRun.parse(message.run)); },
+    shownRunsPath,
+    logger: console,
+  });
+  let onTurnEnd = () => {};
+  verification.attachSession({
+    id: 'masked-check',
+    path: repoPath,
+    ephemeral: false,
+    agentDoneLines: [],
+    hasOwnWorktree: true,
+    worktreeDir: repoPath,
+    deliveredSecretValues: () => delivered,
+    on: (_event, listener) => { onTurnEnd = listener; },
+    worktreeLifecycle: {
+      computeGateTree: async () => ({ sig: 'masked-tree', dirty: true, headSha: null }),
+      snapshot: () => ({ baseSha: null, effectiveBase: null }),
+      setMergeGate: () => {},
+    },
+  });
+  onTurnEnd();
+  await waitForFinishedRun(runs, 0, 'masked check verdict');
+  await verification.stop();
+  const last = runs.at(-1);
+  assert.equal(last?.status, 'passed');
+  assert.ok(last?.checks[0]?.outputTail.includes('second stream'));
+  assert.ok(last?.checks[0]?.outputTail.includes(SECRET_MASK));
+  assert.ok(last?.checks[1]?.outputTail.endsWith('x'.repeat(VERIFICATION_OUTPUT_TAIL_BYTES - 8)));
+  for (const exposed of [JSON.stringify(runs), fs.readFileSync(shownRunsPath, 'utf8')]) assert.doesNotMatch(exposed, /first-part|ond-part/);
 });

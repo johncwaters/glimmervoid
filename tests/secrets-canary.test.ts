@@ -15,7 +15,7 @@ import { glimmervoidStateRoot } from '../server/glimmervoid-state.ts';
 import { execFileAsync } from '../server/child-process-safe.ts';
 import { resolveFnoxPath, selfLaunch } from '../server/runtime-paths.ts';
 import { mcpCredentialFor } from '../mcp/core/credentials.ts';
-import { maskSecrets } from '../shared/secret-patterns.ts';
+import { maskSecrets, SECRET_MASK } from '../shared/secret-patterns.ts';
 import { hasGit, git } from './helpers/git-fixture.ts';
 import { dashboardClient, openDataRecordingSocket, openRecordingSocket, waitForMessage } from './helpers/dashboard-ws.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
@@ -77,6 +77,17 @@ async function runNeedCli(context: CanaryBackend, names: readonly string[]): Pro
   );
 }
 
+async function verifyVaultCommand(context: CanaryBackend, name: string): Promise<void> {
+  const session = context.backend.getSession(SESSION_ID);
+  assert.ok(session?.agentToken);
+  const [launcher, ...args] = selfLaunch('cli');
+  const env = { ...process.env, GLIMMERVOID_AGENT_URL: `${context.base}/agent/${SESSION_ID}?t=${encodeURIComponent(session.agentToken)}` };
+  const report = `process.stdout.write(process.env.${name}); process.stderr.write(process.env.${name})`;
+  const commandOutput = await execFileAsync(launcher, [...args, 'secrets', 'run', '--only', name, '--', launcher, '-e', report], { env, encoding: 'utf8', cwd: context.projectDir });
+  assert.equal(commandOutput.stdout, SECRET_MASK);
+  assert.equal(commandOutput.stderr, SECRET_MASK);
+}
+
 async function runNeedUntilSettled(context: CanaryBackend, names: readonly string[]): Promise<{ exitCode: number; output: string }> {
   const deadlineMs = Date.now() + 15_000;
   let attempt = await runNeedCli(context, names);
@@ -118,11 +129,11 @@ function filesUnder(directory: string): string[] {
     .map((entry) => path.join(entry.parentPath, entry.name));
 }
 
-function filesHoldingText(directories: readonly string[], text: string, skippedFile: string): string[] {
-  return directories.flatMap(filesUnder).filter((file) => file !== skippedFile && fs.readFileSync(file).includes(text));
+function filesHoldingText(directories: readonly string[], text: string): string[] {
+  return directories.flatMap(filesUnder).filter((file) => fs.readFileSync(file).includes(text));
 }
 
-test('a delivered canary reaches the env file only, never a trace, recording, MCP reply or need output', { skip: !hasGit() || cannotRunFakeOp }, async () => {
+test('a delivered canary reaches the selected command, never a trace, recording, MCP reply or need output', { skip: !hasGit() || cannotRunFakeOp }, async () => {
   assert.equal(maskSecrets(CANARY_VALUE), CANARY_VALUE, 'the canary has no secret shape, so only exact-value masking can hide it');
   const previousConfigPath = process.env.GLIMMERVOID_CONFIG;
   const previousPath = process.env.PATH;
@@ -134,10 +145,10 @@ test('a delivered canary reaches the env file only, never a trace, recording, MC
 
     const delivered = await runNeedUntilSettled(context, ['CANARY_KEY']);
     assert.equal(delivered.exitCode, 0, delivered.output);
-    const envFile = String(JSON.parse(delivered.output).envFile);
+    assert.equal(JSON.parse(delivered.output).envFile, null);
+    await verifyVaultCommand(context, 'CANARY_KEY');
     await submitPrompt(context, `${CANARY_MARKER}-${CANARY_VALUE}${CANARY_VALUE}`);
     assert.equal(session.name.startsWith(CANARY_MARKER), true, 'the prompt became the task title, its readable part kept');
-    assert.ok(fs.readFileSync(envFile, 'utf8').includes(CANARY_VALUE), 'the value reached the env file');
 
     session.transition('user_start');
     session.transition('spawn_success', { spawnCwdExists: true });
@@ -162,11 +173,11 @@ test('a delivered canary reaches the env file only, never a trace, recording, MC
     session._recorder?.writeHook('PostToolUse', { tool_name: 'Bash', tool_response: { stdout: `${CANARY_MARKER} ${CANARY_VALUE}` } });
     session.emit('conversation-records', { records: [{ ts: Date.now(), uuid: 'canary-prompt', parentUuid: null, vendorSessionId: 'canary-vendor', kind: 'prompt', text: `${CANARY_MARKER} ${CANARY_VALUE}` }] });
     const sinkDirectories = [context.tmpDir, glimmervoidHomeDir()];
-    await waitFor(() => filesHoldingText(sinkDirectories, CANARY_MARKER, envFile).length >= 2, 'the trace and the recording both wrote the printed line', 10_000);
+    await waitFor(() => filesHoldingText(sinkDirectories, CANARY_MARKER).length >= 2, 'the trace and the recording both wrote the printed line', 10_000);
     await waitFor(() => fs.readFileSync(path.join(context.tmpDir, 'config.json'), 'utf8').includes(CANARY_MARKER), 'config persisted the task title', 10_000);
     assert.equal(fs.readFileSync(path.join(context.tmpDir, 'config.json'), 'utf8').includes(CANARY_VALUE.slice(0, 7)), false, 'a value cut by the title length limit leaves no readable head');
 
-    assert.deepEqual(filesHoldingText(sinkDirectories, CANARY_VALUE, envFile), [], 'no glimmervoid file holds the canary');
+    assert.deepEqual(filesHoldingText(sinkDirectories, CANARY_VALUE), [], 'no glimmervoid file holds the canary');
   } finally {
     await settleBackendShutdown(context.backend);
     context.server.closeAllConnections();
@@ -204,9 +215,8 @@ interface SentFrame {
   requests?: Record<string, { phase: string }>;
 }
 
-const withoutEnvFileStaging = (file: string) => !/\.env\.local\.[0-9a-f]+\.tmp$/.test(file);
 
-test('a value typed into a secret request reaches the saver and the env file only, never a frame, the log, a trace or a recording', { skip: !hasGit() || process.platform === 'win32' }, async (t) => {
+test('a value typed into a secret request reaches the saver and selected command, never a frame, the log, a trace or a recording', { skip: !hasGit() || process.platform === 'win32' }, async (t) => {
   const previousConfigPath = process.env.GLIMMERVOID_CONFIG;
   const previousPath = process.env.PATH;
   const logLines: string[] = [];
@@ -261,10 +271,12 @@ test('a value typed into a secret request reaches the saver and the env file onl
     fs.rmSync(path.join(fakeFnoxFolder, 'echoes'));
     decide('read-again');
     assert.equal((await replyTo('read-again')).ok, true);
-    const envFile = path.join(session.effectiveCwd(), '.env.local');
-    await waitFor(() => fs.existsSync(envFile) && fs.readFileSync(envFile, 'utf8').includes(TYPED_VALUE), 'the typed value reached the env file', 10_000);
     await waitForMessage(later, (frame) => frame.type === 'session-secret-request' && frame.card === null, 'the card leaving after the delivery');
 
+    const approved = await runNeedCli(context, ['TYPED_KEY']);
+    assert.equal(approved.exitCode, 0);
+    assert.ok(!approved.output.includes(TYPED_VALUE));
+    await verifyVaultCommand(context, 'TYPED_KEY');
     const savesBeforeTheResend = fs.readFileSync(path.join(fakeFnoxFolder, 'received'), 'utf8');
     later.ws.send(JSON.stringify({ type: 'secret-decision', requestId: 'kept-save', resent: true, madeAgoMs: 0, id: SESSION_ID, choice: 'allow-once', names: ['TYPED_KEY'], newValuesByName: { TYPED_KEY: TYPED_VALUE } }));
     assert.equal((await waitForMessage(later, (frame) => frame.requestId === 'kept-save', 'the replayed reply')).ok, true);
@@ -274,15 +286,15 @@ test('a value typed into a secret request reaches the saver and the env file onl
     session._recorder?.writeHook('PostToolUse', { tool_name: 'Bash', tool_response: { stdout: `${CANARY_MARKER} ${TYPED_VALUE}` } });
     session.emit('conversation-records', { records: [{ ts: Date.now(), uuid: 'typed-prompt', parentUuid: null, vendorSessionId: 'typed-vendor', kind: 'prompt', text: `${CANARY_MARKER} ${TYPED_VALUE}` }] });
     const sinkDirectories = [context.tmpDir, glimmervoidHomeDir()];
-    const markedFiles = () => filesHoldingText(sinkDirectories, CANARY_MARKER, envFile).map((file) => path.relative(glimmervoidStateRoot(), file).split(path.sep)[0]);
+    const markedFiles = () => filesHoldingText(sinkDirectories, CANARY_MARKER).map((file) => path.relative(glimmervoidStateRoot(), file).split(path.sep)[0]);
     await waitFor(() => new Set(markedFiles()).size >= 2, 'the trace and the recording both wrote the printed line', 10_000);
 
     const ageStoreFile = filesUnder(glimmervoidHomeDir()).find((file) => fs.readFileSync(file, 'utf8').includes('[providers'));
     assert.ok(ageStoreFile, 'the save created the age store');
-    assert.deepEqual(filesHoldingText(sinkDirectories, TYPED_VALUE, envFile).filter(withoutEnvFileStaging), [], 'no glimmervoid file holds the typed value');
+    assert.deepEqual(filesHoldingText(sinkDirectories, TYPED_VALUE), [], 'no glimmervoid file holds the typed value');
     assert.equal(JSON.stringify([asking.received, later.received, terminal.frames]).includes(TYPED_VALUE), false, 'no frame any socket received holds the typed value');
     assert.equal(logLines.some((line) => line.includes(TYPED_VALUE)), false, 'no log line holds the typed value');
-    assert.equal(spawnedArguments.some((line) => line.includes(TYPED_VALUE)), false, 'no child was handed the typed value in its arguments or environment');
+    assert.equal(spawnedArguments.some((line) => line.includes(TYPED_VALUE)), false, 'the broker never forwards the typed value through its own subprocess arguments or environment');
   } finally {
     await settleBackendShutdown(context.backend);
     context.server.closeAllConnections();

@@ -115,7 +115,7 @@ function findSecretRanges(text: string): SecretRange[] {
   return mergeOverlapping(spans.map((span) => ({ start: span.valueStart, end: span.end })));
 }
 
-const SECRET_MASK = String.fromCharCode(0x2022).repeat(8);
+export const SECRET_MASK = String.fromCharCode(0x2022).repeat(8);
 const MIN_MASKED_VALUE_LENGTH = 4;
 
 function deliveredValuePieces(deliveredValues: readonly string[]): string[] {

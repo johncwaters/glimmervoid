@@ -4,7 +4,6 @@ import { unreadNoticeFlagPath } from '../detection/settings-injector.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { launchArgsFor } from '../shared/agent-models-core.ts';
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -14,8 +13,6 @@ import { setTimeout as setTimeoutPromise } from 'node:timers/promises';
 import type { Server } from 'node:http';
 
 import { createBackend } from '../server/backend/backend.ts';
-import { runAgentApiCli } from '../server/agent-api-cli.ts';
-import { stableLauncherPath } from '../server/runtime-paths.ts';
 import { createAgentApiWiring } from '../server/agent-api-wiring.ts';
 import { createFileClaims } from '../server/file-claims.ts';
 import { AgentClaimReply } from '../shared/contracts/file-claims.ts';
@@ -30,7 +27,8 @@ import { createGitWorkspace } from '../server/git/git-workspace.ts';
 import { createVerificationWiring } from '../server/verification/verification-wiring.ts';
 import { describePushLanding, parseAgentVerb, REFUSAL_REASON } from '../server/core/agent-api-core.ts';
 import { SPAWNED_SESSIONS_DEFAULT } from '../shared/settings-ranges.ts';
-import { AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AGENT_URL_ENV, STILL_RUNNING_VERBS, AgentLimitsReply, AgentReadReply } from '../shared/contracts/session.ts';
+import { AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, STILL_RUNNING_VERBS, AgentLimitsReply, AgentReadReply } from '../shared/contracts/session.ts';
+import { AgentSecretsEnvReply } from '../shared/contracts/secrets.ts';
 import { AgentWakeReply } from '../shared/contracts/wakes.ts';
 import { createSessionEventWiring } from '../server/session/session-event-wiring.ts';
 import { createBudgetSessionPauser } from '../server/session/session-budget-pause.ts';
@@ -156,44 +154,16 @@ test.after(async () => {
   if (booted.prevEnv != null) process.env.GLIMMERVOID_CONFIG = booted.prevEnv;
 });
 
-test('secrets run hands the command only the allowed values in the env file, and exits with its code', async () => {
-  const { base, token, tmpDir } = enabledBackend();
-  const projectDir = path.join(tmpDir, 'project');
-  fs.writeFileSync(path.join(projectDir, '.env.local'), 'RUN_TOKEN=run-value\nDENIED_TOKEN=denied-value\nUNLISTED_TOKEN=unlisted-value\n', 'utf8');
-  const previousAgentUrl = process.env[AGENT_URL_ENV];
-  process.env[AGENT_URL_ENV] = `${base}/agent/${SESSION_ID}?t=${token}`;
-  const seenPath = path.join(tmpDir, 'seen.json');
-  const reportEnvironment = `require('node:fs').writeFileSync(${JSON.stringify(seenPath)}, JSON.stringify([process.env.RUN_TOKEN, process.env.DENIED_TOKEN, process.env.UNLISTED_TOKEN, process.env.UNWRITTEN_TOKEN])); process.exit(7)`;
-  try {
-    assert.equal(await runAgentApiCli(['secrets', 'run', '--', stableLauncherPath(), '-e', reportEnvironment]), 7);
-    assert.deepEqual(JSON.parse(fs.readFileSync(seenPath, 'utf8')), ['run-value', null, null, null]);
-    const reply = await post(base, 'secrets', {}, token);
-    assert.deepEqual(await reply.json(), { ok: true, valuesByName: { RUN_TOKEN: 'run-value' }, missingNames: ['UNWRITTEN_TOKEN'] });
-  } finally {
-    if (previousAgentUrl === undefined) delete process.env[AGENT_URL_ENV];
-    if (previousAgentUrl !== undefined) process.env[AGENT_URL_ENV] = previousAgentUrl;
-    fs.rmSync(path.join(projectDir, '.env.local'), { force: true });
-  }
-});
-
-test('one Ctrl-C to the terminal reaches a command under secrets run once, so it can stop cleanly', { skip: process.platform === 'win32' }, async (testContext) => {
+test('the agent endpoint refuses implicit keys and project approvals not requested in this session', async () => {
   const { base, token } = enabledBackend();
-  const countInterrupts = "let interrupts = 0; process.on('SIGINT', () => { interrupts += 1; if (interrupts > 1) process.exit(130); setTimeout(() => process.exit(0), 300); }); console.log('ready'); setInterval(() => {}, 1000);";
-  const wrapper = spawn(stableLauncherPath(), [path.join(import.meta.dirname, '..', 'bin', 'glimmervoid.ts'), 'secrets', 'run', '--', stableLauncherPath(), '-e', countInterrupts], {
-    detached: true,
-    stdio: ['ignore', 'pipe', 'inherit'],
-    env: { ...process.env, [AGENT_URL_ENV]: `${base}/agent/${SESSION_ID}?t=${token}` },
-  });
-  testContext.after(() => {
-    if (!wrapper.pid) return;
-    try { process.kill(-wrapper.pid, 'SIGKILL'); } catch (error) { assert.match(String(error), /ESRCH/); }
-  });
-  const [readyChunk] = await once(wrapper.stdout, 'data');
-  assert.match(String(readyChunk), /ready/);
-  assert.ok(wrapper.pid);
-  process.kill(-wrapper.pid, 'SIGINT');
-  const [exitCode] = await once(wrapper, 'exit');
-  assert.equal(exitCode, 0, 'the command got one SIGINT and exited on its own');
+  for (const verb of ['secrets', 'command-secrets']) {
+    assert.equal((await post(base, verb, {}, token)).status, 400);
+    const response = await post(base, verb, { only: ['RUN_TOKEN'] }, token);
+    assert.equal(response.status, 200);
+    const reply = AgentSecretsEnvReply.parse(await response.json());
+    assert.deepEqual(reply.valuesByName, {});
+    assert.notEqual(reply.commandStatus, 'delivered');
+  }
 });
 
 test('exactly the still-running verbs answer a ticketed still-running reply and take that ticket back, so the CLI resends only where the server collects', () => {

@@ -6,7 +6,8 @@ import {
 } from '../../shared/contracts/session.ts';
 import type { AgentApiVerb, SessionCommand, AgentPrsReply, AgentRefusal, AgentReplyBodyOf } from '../../shared/contracts/session.ts';
 import type { MyPrsSnapshot } from '../../shared/contracts/my-prs.ts';
-import { AgentNeedRequest, MAX_NAMES_PER_NEED } from '../../shared/contracts/secrets.ts';
+import { SECRETS_COMMAND_HELP, verbOfRoute } from '../secrets/core/secrets-command-core.ts';
+import { AgentNeedRequest, AgentSecretsRequest, MAX_NAMES_PER_NEED } from '../../shared/contracts/secrets.ts';
 import { AgentWakeRequest } from '../../shared/contracts/wakes.ts';
 import { AgentMemoryRequest } from '../../shared/contracts/memory.ts';
 import { AgentClaimRequest } from '../../shared/contracts/file-claims.ts';
@@ -68,7 +69,7 @@ interface AgentRequestByVerb {
   checkout: AgentCheckoutRequest;
   packs: AgentPacksRequest;
   need: AgentNeedRequest;
-  secrets: EmptyRequest;
+  secrets: AgentSecretsRequest;
   comments: AgentCommentsRequest;
   wake: AgentWakeRequest;
   memory: AgentMemoryRequest;
@@ -212,7 +213,7 @@ const REQUEST_PARSERS: { readonly [V in AgentApiVerb]: RequestParser<AgentReques
   checkout: bodyParser(AgentCheckoutRequest),
   packs: bodyParser(AgentPacksRequest),
   need: bodyParser(AgentNeedRequest),
-  secrets: parseEmptyBody,
+  secrets: bodyParser(AgentSecretsRequest),
   comments: bodyParser(AgentCommentsRequest),
   wake: bodyParser(AgentWakeRequest),
   memory: bodyParser(AgentMemoryRequest),
@@ -229,7 +230,8 @@ function checkAgentReply(verb: AgentApiVerb, reply: { status: number; body: unkn
   return { ok: false, issue, reply: { status: BROKEN_REPLY_STATUS, body: { ok: false, error: `glimmervoid built a ${verb} reply that breaks its contract` } } };
 }
 
-function parseAgentVerb(verb: string, payload: Record<string, unknown>): AgentVerbRequest {
+function parseAgentVerb(route: string, payload: Record<string, unknown>): AgentVerbRequest {
+  const verb = verbOfRoute(route);
   if (!isAgentApiVerb(verb)) return { ok: false, status: REFUSAL_STATUS, error: REFUSAL_REASON };
   const parsed = REQUEST_PARSERS[verb](payload);
   if (!parsed.ok) return parsed;
@@ -449,18 +451,12 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     options: [
       { name: 'wait', type: 'boolean', summary: 'Wait a few minutes for the operator to approve instead of returning at once' },
       { name: 'reason', type: 'string', valueName: 'text', summary: 'Why the task needs these secrets, shown to the operator on the card as your claim' },
-      { name: 'rejected', type: 'boolean', summary: 'The delivered values were rejected (401, revoked, expired): ask the operator on the card to replace them, then write the new values' },
+      { name: 'rejected', type: 'boolean', summary: 'The delivered values were rejected (401, revoked, expired): ask the operator on the card to replace them, then retry with the new values' },
     ],
-    summary: "Ask for secrets by environment variable name; once the operator approves, Glimmervoid writes them to .env.local in this session's directory and never shows the values; exits 0 delivered, 10 pending, 20 denied, 30 no password manager vault chosen, 1 failed",
+    summary: 'Request vault access for this session. Use approved keys with secrets run --only NAME,... -- <command>. Exits 0 approved, 10 pending, 20 denied, 30 no vault, 1 failed',
     missingArgumentHint: 'this command needs secret names, for example "glimmervoid need OPENAI_API_KEY"',
   },
-  secrets: {
-    usage: 'secrets run -- <command>',
-    whenToUse: 'Use it to run a command that needs the secrets need delivered, instead of reading .env.local or printing a value',
-    summary: 'Run a command with the secrets this session may read set in its environment, never printing them; exits with the command\'s own code',
-    subcommands: [{ name: 'run', summary: 'Run a command with this session\'s secrets in its environment', positionals: { usage: '-- <command> [<argument>...]', min: 1, max: null }, missingArgumentHint: 'run needs a command, for example "glimmervoid secrets run -- npm test"' }],
-    missingArgumentHint: 'this command needs run and a command, for example "glimmervoid secrets run -- npm test"',
-  },
+  secrets: SECRETS_COMMAND_HELP,
   comments: {
     usage: 'comments list|reply|resolve',
     whenToUse: 'Use it when the operator leaves a review comment on your changes, to answer it and close it',

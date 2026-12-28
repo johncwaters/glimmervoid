@@ -1,13 +1,12 @@
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import { z } from 'zod';
 
 import { resolveHookTarget } from '../session/core/hook-relay-core.ts';
 import { formatSessionLimits } from '../session/core/session-routes.ts';
-import { AgentNeedReply, AgentSecretsEnvReply } from '../shared/contracts/secrets.ts';
+import { AgentNeedReply } from '../shared/contracts/secrets.ts';
 import { AGENT_URL_ENV, type AgentApiVerb, AgentLimitsReply, AgentStillRunningReply, STILL_RUNNING_VERBS } from '../shared/contracts/session.ts';
 import { Op, STEP_STATUSES, WhiteboardAgentReply } from '../shared/contracts/whiteboard.ts';
 import type { Board, BoardChange, BoardReview, Op as BoardOp } from '../shared/contracts/whiteboard.ts';
@@ -20,8 +19,8 @@ import { parseCommand } from './core/cli-spec-core.ts';
 import type { ParsedCommand } from './core/cli-spec-core.ts';
 import { displayBody } from './core/display-command-core.ts';
 import { parseJsonOrNull } from './core/json-core.ts';
-import { spawn } from './child-process-safe.ts';
-import { buildAgentSpawnCommand } from '../session/core/spawn-command.ts';
+import { vaultRouteFor } from './secrets/core/secrets-command-core.ts';
+import { runSecretsCommand } from './secrets/secrets-cli.ts';
 import { needExitCode } from './secrets/core/secrets-broker-core.ts';
 import { clock } from '../shared/clock.ts';
 import { repoParts } from '../shared/contracts/github-ids.ts';
@@ -218,7 +217,7 @@ function limitsLines(replyText: string): string[] | null {
 type EndpointResolution = { ok: true; endpoint: URL; token: string } | { ok: false };
 
 function verbEndpoint(rawUrl: string, verb: AgentApiVerb): EndpointResolution {
-  const target = resolveHookTarget(rawUrl, verb, AGENT_PATH_PREFIX);
+  const target = resolveHookTarget(rawUrl, vaultRouteFor(verb), AGENT_PATH_PREFIX);
   if (!target.url) return { ok: false };
   const endpoint = new URL(target.url);
   const token = endpoint.searchParams.get('t') || '';
@@ -493,7 +492,7 @@ async function runAgentApiCli(args: string[]): Promise<number> {
   if (verb === 'whiteboard' && parsed.commandPath[1] === 'plan') return runPlanCommand(parsed);
   if (verb === 'whiteboard' && isLayoutCommand(parsed)) return runLayoutCommand(parsed);
   if (verb === 'need') return runNeedCommand(parsed);
-  if (verb === 'secrets') return runSecretsCommand(parsed);
+  if (verb === 'secrets') return runSecretsCommand(parsed, (request) => askAgentApi('secrets', request).catch(unreachableReply));
   const body = BODY_BUILDERS[verb](parsed);
   if (!body) {
     console.error(`glimmervoid ${parsed.commandPath.join(' ')}: ${AGENT_COMMAND_HELP[verb].missingArgumentHint ?? 'those arguments are not understood'}; run it with --help for its usage`);
@@ -557,57 +556,6 @@ async function runNeedCommand(parsed: ParsedArguments): Promise<number> {
   }
   console.log(JSON.stringify(reply));
   return needExitCode(Object.fromEntries(reply.results.map((result) => [result.name, result.status])));
-}
-
-async function askSecretsEnv(): Promise<AgentSecretsEnvReply | string> {
-  const reply: unknown = await askAgentApi('secrets', {}).catch(unreachableReply);
-  const parsed = AgentSecretsEnvReply.safeParse(reply);
-  if (parsed.success) return parsed.data;
-  return replyError(reply, 'Glimmervoid gave no usable answer');
-}
-
-function exitCodeOfSignal(signal: NodeJS.Signals): number {
-  return 128 + (os.constants.signals[signal] ?? 0);
-}
-
-function runWithEnvironment(command: string, commandArguments: readonly string[], valuesByName: Readonly<Record<string, string>>): Promise<number> {
-  return new Promise((resolve) => {
-    const launch = buildAgentSpawnCommand({ name: command, platform: process.platform, resolved: null, argGroups: [[...commandArguments]] });
-    const child = spawn(launch.file, launch.args, { stdio: 'inherit', env: { ...process.env, ...valuesByName } });
-    const waitForChild = () => {};
-    const forwardTerminate = () => { child.kill('SIGTERM'); };
-    const groupSignals: NodeJS.Signals[] = ['SIGINT', 'SIGHUP'];
-    for (const signal of groupSignals) process.on(signal, waitForChild);
-    process.on('SIGTERM', forwardTerminate);
-    const stopForwarding = () => {
-      for (const signal of groupSignals) process.off(signal, waitForChild);
-      process.off('SIGTERM', forwardTerminate);
-    };
-    child.once('error', (error) => {
-      stopForwarding();
-      console.error(`glimmervoid secrets run: could not start ${command}: ${error.message}`);
-      resolve(127);
-    });
-    child.once('exit', (code, signal) => {
-      stopForwarding();
-      resolve(signal === null ? (code ?? 1) : exitCodeOfSignal(signal));
-    });
-  });
-}
-
-async function runSecretsCommand(parsed: ParsedArguments): Promise<number> {
-  const [command, ...commandArguments] = parsed.positionals;
-  if (command === undefined) {
-    console.error('glimmervoid secrets run: run needs a command, for example "glimmervoid secrets run -- npm test"');
-    return 1;
-  }
-  const reply = await askSecretsEnv();
-  if (typeof reply === 'string') {
-    console.error(`glimmervoid secrets run: ${reply}`);
-    return 1;
-  }
-  if (reply.missingNames.length > 0) console.error(`glimmervoid secrets run: ${reply.missingNames.join(', ')} ${reply.missingNames.length === 1 ? 'is' : 'are'} allowed but not in the env file yet; run glimmervoid need for ${reply.missingNames.length === 1 ? 'it' : 'them'} first`);
-  return runWithEnvironment(command, commandArguments, reply.valuesByName);
 }
 
 function printDocText(replyText: string): number {
