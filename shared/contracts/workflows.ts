@@ -160,6 +160,7 @@ export const WorkflowPr = z.strictObject({
   headRefOid: CommitSha,
   labels: z.array(z.string()),
   commentCount: nonnegativeInteger,
+  reviewThreadCommentCounts: z.record(z.string(), nonnegativeInteger).optional(),
   reviewRequests: z.array(z.string()),
   checksState,
   reviewDecision: z.enum(['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED']).nullable(),

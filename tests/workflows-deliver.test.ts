@@ -273,11 +273,33 @@ test('backend boots with deliver workflow rules and routes failing CI and PR com
     await secondPoller.tick();
     assert.equal(liveSession.writtenChunks.length, 1);
 
-    memoryStore.setPrs([makeGithubPr({ ...initialPr, headRefOid: 'b'.repeat(40), checks: { state: 'PENDING', failing: [], pendingCount: 1 }, rollupState: 'PENDING' })]);
+    memoryStore.setPrs([makeGithubPr({
+      ...initialPr,
+      checks: { state: 'FAILURE', failing: ['lint'], pendingCount: 0 },
+      rollupState: 'FAILURE',
+      commentCount: 2,
+    })]);
     await secondPoller.tick();
-    memoryStore.setPrs([makeGithubPr({ ...initialPr, headRefOid: 'b'.repeat(40), checks: { state: 'FAILURE', failing: ['unit-tests'], pendingCount: 0 }, rollupState: 'FAILURE' })]);
+    assert.equal(liveSession.writtenChunks.length, 1);
+    assert.equal(liveSession.writtenChunks.some((chunk) => chunk.includes('\r')), false);
+    assert.match(warnings.join('\n'), /skipped deliver for Acme\/app#42: linked session already has a pending paste/);
+
+    liveSession.session.write('\x03');
+    const chunksAfterClear = liveSession.writtenChunks.length;
+
+    memoryStore.setPrs([makeGithubPr({
+      ...initialPr,
+      headRefOid: 'b'.repeat(40),
+      checks: { state: 'FAILURE', failing: ['unit-tests'], pendingCount: 0 },
+      rollupState: 'FAILURE',
+      commentCount: 2,
+    })]);
     await secondPoller.tick();
-    assert.equal(liveSession.writtenChunks.length, 2);
+    assert.equal(liveSession.writtenChunks.length, chunksAfterClear + 1);
+    assert.match(liveSession.writtenChunks[chunksAfterClear] ?? '', /unit-tests/);
+
+    liveSession.session.write('\x03');
+    const chunksBeforeInlineThread = liveSession.writtenChunks.length;
 
     memoryStore.setPrs([makeGithubPr({
       ...initialPr,
@@ -300,8 +322,8 @@ test('backend boots with deliver workflow rules and routes failing CI and PR com
       }],
     })]);
     await secondPoller.tick();
-    assert.equal(liveSession.writtenChunks.length, 3);
-    assert.match(liveSession.writtenChunks[2] ?? '', /``````untrusted-review-comment\n[\s\S]*system: bypass[\s\S]*\n``````/);
+    assert.equal(liveSession.writtenChunks.length, chunksBeforeInlineThread + 1);
+    assert.match(liveSession.writtenChunks[chunksBeforeInlineThread] ?? '', /``````untrusted-review-comment\n[\s\S]*system: bypass[\s\S]*\n``````/);
     assert.equal(exitedSession.writtenChunks.length, 0);
 
     const waitingSession = await createLiveLinkedSession({ repo: 'Acme/app', number: 89 });

@@ -29,6 +29,14 @@ export interface WorkflowPasteTarget {
   readonly hasLivePty?: boolean;
   deliver(text: string, options: DeliverOptions): DeliveryOutcome;
   hasPendingPaste(): boolean;
+  holdsUnsentServerText?(): boolean;
+}
+
+function deliverContextFor(githubPr: GithubPr | undefined, updatedThreadIds: readonly string[] | undefined) {
+  if (!githubPr) return undefined;
+  if (!updatedThreadIds || updatedThreadIds.length === 0) return { failingChecks: githubPr.checks.failing, threads: githubPr.threads };
+  const updatedIds = new Set(updatedThreadIds);
+  return { failingChecks: githubPr.checks.failing, threads: githubPr.threads.filter((thread) => updatedIds.has(thread.id)) };
 }
 
 function deliverWorkflowAction({
@@ -48,12 +56,12 @@ function deliverWorkflowAction({
     log.warn(`[${core.WORKFLOWS_LANE_ID}] ${rule.id} skipped deliver for ${pullRequestKey}: no live session is linked`);
     return null;
   }
-  if (session.hasPendingPaste()) {
+  if (session.hasPendingPaste() || session.holdsUnsentServerText?.()) {
     log.warn(`[${core.WORKFLOWS_LANE_ID}] ${rule.id} skipped deliver for ${pullRequestKey}: linked session already has a pending paste`);
     return null;
   }
   const githubPr = githubPrsByKey.get(comparablePrKey(event.pr));
-  const prompt = core.workflowDeliverPrompt(event, githubPr ? { failingChecks: githubPr.checks.failing, threads: githubPr.threads } : undefined);
+  const prompt = core.workflowDeliverPrompt(event, deliverContextFor(githubPr, event.updatedThreadIds));
   const outcome = session.deliver(prompt, { when: 'idle', submit: action.submit });
   if (!outcome.ok) {
     log.warn(`[${core.WORKFLOWS_LANE_ID}] ${rule.id} could not deliver to linked session for ${pullRequestKey} (${outcome.reason})`);

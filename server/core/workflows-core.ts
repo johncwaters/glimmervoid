@@ -35,6 +35,7 @@ interface WorkflowEvent {
   trigger: WorkflowTrigger;
   pr: WorkflowPr;
   addedReviewRequests: string[];
+  updatedThreadIds?: string[];
 }
 
 interface WorkflowDeliverThread {
@@ -141,6 +142,7 @@ export function workflowPrFromGithubPr(pr: GithubPr): WorkflowPr {
     state: pr.state, createdAt: pr.createdAt, mergedAt: pr.mergedAt, isDraft: pr.isDraft,
     isCrossRepository: pr.isCrossRepository, baseRefName: pr.baseRefName, headRefName: pr.headRefName,
     headRefOid: pr.headRefOid, labels: pr.labels, commentCount: pr.commentCount,
+    reviewThreadCommentCounts: Object.fromEntries(pr.threads.map((thread) => [thread.id, thread.commentCount])),
     reviewRequests: pr.reviewRequests.map((request) => request.name),
     checksState: pr.rollupState, reviewDecision: pr.reviewDecision,
   };
@@ -168,16 +170,28 @@ function addedReviewRequestsBetween(previous: WorkflowPr, next: WorkflowPr): str
   return next.reviewRequests.filter((name) => !previousRequests.has(name.toLowerCase()));
 }
 
+function updatedReviewThreadIdsBetween(previous: WorkflowPr, next: WorkflowPr): string[] {
+  if (previous.reviewThreadCommentCounts === undefined || next.reviewThreadCommentCounts === undefined) return [];
+  return Object.entries(next.reviewThreadCommentCounts)
+    .filter(([threadId, count]) => count > (previous.reviewThreadCommentCounts?.[threadId] ?? 0))
+    .map(([threadId]) => threadId);
+}
+
 function transitionEvents(previous: WorkflowPr, next: WorkflowPr): WorkflowEvent[] {
   const addedReviewRequests = addedReviewRequestsBetween(previous, next);
+  const updatedThreadIds = updatedReviewThreadIdsBetween(previous, next);
   const triggers: WorkflowTrigger[] = [];
-  const isNewlyFailing = !FAILING_CHECK_STATES.has(previous.checksState ?? '') && FAILING_CHECK_STATES.has(next.checksState ?? '');
+  const isNewlyFailing = FAILING_CHECK_STATES.has(next.checksState ?? '')
+    && (!FAILING_CHECK_STATES.has(previous.checksState ?? '') || previous.headRefOid !== next.headRefOid);
   if (isNewlyFailing) triggers.push('checks-failed');
   if (addedReviewRequests.length > 0) triggers.push('review-requested');
   if (previous.reviewDecision !== 'APPROVED' && next.reviewDecision === 'APPROVED') triggers.push('approved');
-  if (next.commentCount > previous.commentCount) triggers.push('commented');
+  if (next.commentCount > previous.commentCount || updatedThreadIds.length > 0) triggers.push('commented');
   if (previous.state !== 'MERGED' && next.state === 'MERGED') triggers.push('merged');
-  return triggers.map((trigger) => ({ trigger, pr: next, addedReviewRequests }));
+  return triggers.map((trigger) => ({
+    trigger, pr: next, addedReviewRequests,
+    ...(trigger === 'commented' && updatedThreadIds.length > 0 ? { updatedThreadIds } : {}),
+  }));
 }
 
 function unseenPrEvents(pr: WorkflowPr, previousPolledAtMs: number): WorkflowEvent[] {
@@ -380,8 +394,16 @@ function workflowDeliveryKey(ruleId: string, event: Pick<WorkflowEvent, 'trigger
   return `${ruleId}:${workflowPrKey(event.pr).toLowerCase()}:${event.trigger}`;
 }
 
+function commentDeliverySignature(pr: WorkflowPr): string {
+  const threadsPart = Object.entries(pr.reviewThreadCommentCounts ?? {})
+    .sort(([leftId], [rightId]) => leftId.localeCompare(rightId))
+    .map(([threadId, count]) => `${threadId}=${count}`)
+    .join(',');
+  return `comments:${pr.commentCount}|threads:${threadsPart}`;
+}
+
 function workflowDeliveryToken(event: Pick<WorkflowEvent, 'trigger' | 'pr'>): string {
-  if (event.trigger === 'commented') return `comments:${event.pr.commentCount}`;
+  if (event.trigger === 'commented') return commentDeliverySignature(event.pr);
   if (event.trigger === 'review-requested') {
     const reviewers = [...event.pr.reviewRequests].map((name) => name.toLowerCase()).sort().join(',');
     return `${event.pr.headRefOid}:${reviewers}`;
@@ -389,11 +411,14 @@ function workflowDeliveryToken(event: Pick<WorkflowEvent, 'trigger' | 'pr'>): st
   return event.pr.headRefOid;
 }
 
-export function shouldDeliverWorkflowAction(deliveries: Readonly<Record<string, string>>, ruleId: string, event: Pick<WorkflowEvent, 'trigger' | 'pr'>): boolean {
+export function shouldDeliverWorkflowAction(deliveries: Readonly<Record<string, string>>, ruleId: string, event: Pick<WorkflowEvent, 'trigger' | 'pr'> & { updatedThreadIds?: readonly string[] }): boolean {
   const previous = deliveries[workflowDeliveryKey(ruleId, event)];
   if (previous === undefined) return true;
-  if (event.trigger === 'commented' && previous.startsWith('comments:')) {
-    const previousCount = Number(previous.slice('comments:'.length));
+  if (event.trigger === 'commented') {
+    if (previous === commentDeliverySignature(event.pr)) return false;
+    if ((event.updatedThreadIds?.length ?? 0) > 0) return true;
+    const match = /^comments:(\d+)/.exec(previous);
+    const previousCount = match ? Number(match[1]) : Number.NaN;
     if (Number.isFinite(previousCount)) return event.pr.commentCount > previousCount;
   }
   return previous !== workflowDeliveryToken(event);
