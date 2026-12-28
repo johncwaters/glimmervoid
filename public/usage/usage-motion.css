@@ -1,36 +1,38 @@
 @layer components {
 
+:root[data-lite-mode] .usage-counter-wheel { transition: none; }
+
 @media (prefers-reduced-motion: no-preference) {
-  .usage-limit-card,
-  .usage-tape-roll {
+  :where(:root:not([data-lite-mode])) .usage-limit-card,
+  :where(:root:not([data-lite-mode])) .usage-tape-roll {
     animation: usage-appear var(--transition-med) backwards;
   }
 
-  .usage-limit-card:nth-child(2) {
+  :where(:root:not([data-lite-mode])) .usage-limit-card:nth-child(2) {
     animation-delay: 60ms;
   }
 
-  .usage-limit-card:nth-child(n + 3) {
+  :where(:root:not([data-lite-mode])) .usage-limit-card:nth-child(n + 3) {
     animation-delay: 120ms;
   }
 
-  .usage-strip[data-scale="full"] .usage-strip-reveal {
+  :where(:root:not([data-lite-mode])) .usage-strip[data-scale="full"] .usage-strip-reveal {
     transform-box: fill-box;
     transform-origin: 0% 50%;
     animation: usage-reveal 900ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
-  .usage-strip[data-scale="full"] .usage-strip-carriage,
-  .usage-strip[data-scale="full"] .usage-strip-pen,
-  .usage-strip[data-scale="full"] .usage-strip-pace,
-  .usage-strip[data-scale="full"] .usage-strip-out,
-  .usage-strip[data-scale="full"] .usage-strip-out-label,
-  .usage-strip[data-scale="full"] .usage-strip-value {
+  :where(:root:not([data-lite-mode])) .usage-strip[data-scale="full"] .usage-strip-carriage,
+  :where(:root:not([data-lite-mode])) .usage-strip[data-scale="full"] .usage-strip-pen,
+  :where(:root:not([data-lite-mode])) .usage-strip[data-scale="full"] .usage-strip-pace,
+  :where(:root:not([data-lite-mode])) .usage-strip[data-scale="full"] .usage-strip-out,
+  :where(:root:not([data-lite-mode])) .usage-strip[data-scale="full"] .usage-strip-out-label,
+  :where(:root:not([data-lite-mode])) .usage-strip[data-scale="full"] .usage-strip-value {
     animation: usage-fade-without-layer var(--transition-med) 500ms backwards;
   }
 
   @starting-style {
-    .usage-counter .usage-counter-wheel[data-digit] {
+    :where(:root:not([data-lite-mode])) .usage-counter .usage-counter-wheel[data-digit] {
       transform: translateY(0);
     }
   }

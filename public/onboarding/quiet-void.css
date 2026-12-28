@@ -31,7 +31,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .quiet-void canvas {
+  :where(:root:not([data-lite-mode])) .quiet-void canvas {
     transition: opacity 600ms ease-out;
   }
 }

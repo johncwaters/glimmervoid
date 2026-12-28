@@ -81,6 +81,11 @@
     --switch-travel: 26px;
   }
 
+  :root[data-lite-mode] .ui-switch::after,
+  :root[data-lite-mode] .ui-switch::before {
+    transition: none;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .ui-switch::after,
     .ui-switch::before {

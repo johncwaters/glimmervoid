@@ -133,7 +133,7 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .notice-telemetry-cat {
+    :where(:root:not([data-lite-mode])) .notice-telemetry-cat {
       --gait-lift: 1px;
       --gait-tilt: 2deg;
       animation: gait-glide-bob 0.9s ease-in-out infinite alternate, gait-glide-tilt 0.9s ease-in-out -0.45s infinite alternate, notice-telemetry-cat-frames 0.9s steps(6) infinite;

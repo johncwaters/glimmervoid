@@ -152,7 +152,7 @@
     }
 
     @media (prefers-reduced-motion: no-preference) {
-      .loading-mark-bracket {
+      :where(:root:not([data-lite-mode])) .loading-mark-bracket {
         animation: loading-mark-scan 1.3s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
       }
     }

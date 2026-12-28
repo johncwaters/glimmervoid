@@ -1,10 +1,11 @@
+import { onCleanup } from 'solid-js';
 import { el } from './dom-helpers.ts';
 import { hasIncludedAnimals } from './flying-animals-core.ts';
 import { applyFlyingAnimals } from './flying-animals.ts';
 import { currentFlightBlockReason, flyAnimalNow } from './nyan-cat.ts';
 import { buildFlyingAnimalPreview } from './flying-animal-preview.ts';
 import { ANIMALS } from './nyan-animals-core.ts';
-import { getFlyingAnimalsOptions, isFlyingAnimalsEnabled, setFlyingAnimalsExcludedSprites } from './ui-prefs.ts';
+import { getFlyingAnimalsOptions, onLiteModeChange, isFlyingAnimalsEnabled, setFlyingAnimalsExcludedSprites } from './ui-prefs.ts';
 import { button } from './ui/button.ts';
 import { checkbox } from './ui/checkbox.ts';
 
@@ -46,6 +47,7 @@ export function renderFlyingAnimalsGallery() {
     tile.append(preview, el('h2', 'flying-animal-name', animal.name), include, fly);
     grid.append(tile);
   }
+  onCleanup(onLiteModeChange(refreshAvailability));
   refreshAvailability();
   container.append(status, grid);
   return container;

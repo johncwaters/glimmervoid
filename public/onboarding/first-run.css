@@ -58,7 +58,6 @@ html:has(:is(.focus-empty, .phone-empty) > .first-run-checklist:not([hidden])) [
 
 .first-run-mark .lock-mark-bracket {
   stroke: var(--text-muted);
-  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), stroke 420ms ease-out;
 }
 
 .first-run-mark .lock-mark-bracket[data-side="top"]:not([data-clamped]) { transform: translateY(-10px); }
@@ -70,9 +69,9 @@ html:has(:is(.focus-empty, .phone-empty) > .first-run-checklist:not([hidden])) [
   stroke: var(--text-head);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .first-run-mark .lock-mark-bracket {
-    transition: none;
+@media (prefers-reduced-motion: no-preference) {
+  :where(:root:not([data-lite-mode])) .first-run-mark .lock-mark-bracket {
+    transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), stroke 420ms ease-out;
   }
 }
 
@@ -161,7 +160,6 @@ html:has(:is(.focus-empty, .phone-empty) > .first-run-checklist:not([hidden])) [
   flex-direction: column;
   gap: 12px;
   margin: 12px 0 0 24px;
-  animation: first-run-reveal 250ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes first-run-reveal {
@@ -169,8 +167,10 @@ html:has(:is(.focus-empty, .phone-empty) > .first-run-checklist:not([hidden])) [
   to { opacity: 1; transform: none; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .first-run-step-body { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :where(:root:not([data-lite-mode])) .first-run-step-body {
+    animation: first-run-reveal 250ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
 }
 
 .first-run-command {

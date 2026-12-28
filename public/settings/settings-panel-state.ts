@@ -9,7 +9,7 @@ import type { SettingsPanelState } from './settings-panel-core.ts';
 import type { SettingsPayload, SettingsValues } from './settings-view-core.ts';
 import { settingsHash } from '../settings-link.ts';
 import { getThemeList } from '../theme.ts';
-import { isCameraViewEnabled, isFlyingAnimalsEnabled, isInterfaceSoundsEnabled, isNoxCompanionEnabled, getSoundId, getThemeId, isNotificationsEnabled, isPushEnabled, isPhoneArrowPad, isSoundEnabled, getNextAttentionKeyCode, isCameraGesturesEnabled, getCameraId } from '../ui-prefs.ts';
+import { isCameraViewEnabled, getFlyingAnimalsPreference, isLiteModeEnabled, isInterfaceSoundsEnabled, isNoxCompanionEnabled, getSoundId, getThemeId, isNotificationsEnabled, isPushEnabled, isPhoneArrowPad, isSoundEnabled, getNextAttentionKeyCode, isCameraGesturesEnabled, getCameraId } from '../ui-prefs.ts';
 import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
 
 type SaveTone = 'saving' | 'saved' | 'error';
@@ -82,7 +82,8 @@ const fieldErrorById = new Map<string, string>();
 function browserPreferences() {
   return {
     themeId: getThemeId(),
-    flyingAnimalsEnabled: isFlyingAnimalsEnabled(),
+    liteModeEnabled: isLiteModeEnabled(),
+    flyingAnimalsEnabled: getFlyingAnimalsPreference(),
     noxCompanionEnabled: isNoxCompanionEnabled(),
     soundEnabled: isSoundEnabled(),
     interfaceSoundsEnabled: isInterfaceSoundsEnabled(),

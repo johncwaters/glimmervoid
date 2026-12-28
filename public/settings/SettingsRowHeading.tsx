@@ -24,6 +24,9 @@ export function SettingsRowHeading(props: SettingsRowHeadingProps): JSX.Element 
       <Show when={props.showExperimentalTag}>
         <ExperimentalTag />
       </Show>
+      <Show when={props.setting.id === 'flying-animals' || props.setting.id === 'nox-companion'}>
+        <span class="settings-motion-hint">Paused by Lite mode</span>
+      </Show>
       <CopyButton
         variant="quiet"
         size="small"

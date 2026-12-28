@@ -24,6 +24,11 @@ export const BROWSER_APPEARANCE: SettingsSection = {
       control: 'toggle', keywords: ['experimental', 'mobile', 'keys', 'arrows', 'swipe', 'gesture'], defaultValue: false, ...BROWSER_NOW,
     },
     {
+      id: 'lite-mode', path: 'pref:liteModeEnabled', title: 'Lite performance mode',
+      description: 'Pause Nox and flying animals and reduce dashboard animations to save CPU and GPU power.',
+      control: 'toggle', keywords: ['motion', 'usage', 'performance', 'animations'], defaultValue: false, ...BROWSER_NOW,
+    },
+    {
       id: 'flying-animals', path: 'pref:flyingAnimalsEnabled', title: 'Flying animals',
       description: 'Show animated animals flying across the dashboard.',
       control: 'toggle', keywords: ['animation', 'motion', 'animals'], defaultValue: false, ...BROWSER_NOW,

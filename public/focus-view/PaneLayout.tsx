@@ -1,3 +1,4 @@
+import { prefersReducedMotion } from '../attention-banner.ts';
 import type { FocusLayout, Pane } from '#shared/contracts/focus-layout.ts';
 import { For, Show, createEffect, createMemo, flush } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -11,7 +12,6 @@ const DIVIDER_KEY_STEP = 0.05;
 const UNEDITABLE_DRAG_TARGETS = 'input, textarea, select, button, [contenteditable="true"]';
 const PANE_DRAG_MIME = 'application/x-glimmervoid-pane';
 const PANE_LABELS: Readonly<Record<Pane, string>> = { terminal: 'Agent pane', board: 'Board pane', display: 'Display pane', shell: 'Terminal pane' };
-const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const KEY_STEPS: Readonly<Record<string, number>> = { ArrowLeft: -DIVIDER_KEY_STEP, ArrowUp: -DIVIDER_KEY_STEP, ArrowRight: DIVIDER_KEY_STEP, ArrowDown: DIVIDER_KEY_STEP };
 
 interface PaneSlots {
@@ -276,7 +276,7 @@ export function createPaneLayout(): PaneLayout {
       return slots;
     },
     showPanes: (nextShownPanes) => {
-      leavingPanes.update(leavingPanesOf(shownPanes.peek(), nextShownPanes, reducedMotion?.matches === true));
+      leavingPanes.update(leavingPanesOf(shownPanes.peek(), nextShownPanes, prefersReducedMotion()));
       shownPanes.update(nextShownPanes);
       flush();
     },

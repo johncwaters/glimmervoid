@@ -1,4 +1,5 @@
 import { STATES } from '#shared/states.ts';
+import { prefersReducedMotion } from '../attention-banner.ts';
 import type { SessionUi } from './card-registry.ts';
 
 const BEAT_THROTTLE_MS = 320;
@@ -11,10 +12,8 @@ const renderers = new Set<ActivityRenderer>();
 export function addActivityRenderer(fn: ActivityRenderer) { renderers.add(fn); }
 const render = (ui: SessionUi, kind: ActivityRenderKind) => { for (const fn of renderers) fn(ui, kind); };
 
-const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-
 export function pulseActivityGlyph(glyph: HTMLElement | null | undefined) {
-  if (reducedMotion?.matches || document.hidden || !glyph) return;
+  if (prefersReducedMotion() || document.hidden || !glyph) return;
   const beat = glyph.querySelector('.status-icon-beat:not([data-leaving])');
   const ping = glyph.querySelector('.status-icon-ping:not([data-leaving])');
   beat?.animate(

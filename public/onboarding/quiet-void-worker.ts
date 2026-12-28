@@ -75,6 +75,7 @@ self.onmessage = (event: MessageEvent<QuietVoidMessage>) => {
       resize(message.width, message.height);
       return;
     case 'run':
+      isMotionReduced = message.isMotionReduced;
       isRunning = message.isRunning;
       scheduleFrame();
       return;

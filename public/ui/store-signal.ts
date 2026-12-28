@@ -3,6 +3,8 @@ import type { Accessor } from 'solid-js';
 import { getJSON } from '../local-store.ts';
 import { subscribeTrace, traceSnapshot } from '../trace-store.ts';
 import {
+  UI_PREFS_STORAGE_KEY,
+  notifyLiteModeChange,
   getActiveView,
   getFocusLayout,
   getThemeId,
@@ -10,7 +12,9 @@ import {
   isSoundEnabled,
 } from '../ui-prefs.ts';
 
-const UI_PREFS_STORAGE_KEY = 'glimmervoid-ui-prefs';
+export function syncLiteModeFromStorage() {
+  return listenToStorageKey(UI_PREFS_STORAGE_KEY, notifyLiteModeChange);
+}
 
 const UI_PREF_READERS = {
   activeView: getActiveView,

@@ -310,6 +310,26 @@
   gap: 6px;
 }
 
+[data-setting-id="lite-mode"] .settings-view-control-foot {
+  display: flex;
+  min-height: var(--control-height-small);
+  justify-content: space-between;
+}
+
+[data-layout="desktop"] [data-setting-id="lite-mode"] .settings-view-setting-control {
+  width: 112px;
+}
+
+.settings-motion-hint {
+  display: none;
+  color: var(--text-muted);
+  font-size: var(--type-meta);
+}
+
+:root[data-lite-mode] .settings-view-setting:has(input:checked) .settings-motion-hint {
+  display: inline;
+}
+
 .settings-view-save-status {
   min-width: 0;
   color: var(--text-muted);
@@ -498,7 +518,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .settings-view-setting-flash {
+  :where(:root:not([data-lite-mode])) .settings-view-setting-flash {
     animation: settings-row-flash 900ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 }

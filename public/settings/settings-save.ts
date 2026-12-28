@@ -1,3 +1,4 @@
+import { isMotionToggle, saveMotionToggle } from './save-motion-toggle.ts';
 import { playAlertSound } from '../alert-sound.ts';
 import { installSpeechPack } from '../gestures/dictation.ts';
 import { DICTATION_NOTICE_TEXT } from '../gestures/gesture-bar-core.ts';
@@ -8,7 +9,7 @@ import { applyNextAttentionKeyCode } from '../shortcuts.ts';
 import { applyFlyingAnimals } from '../flying-animals.ts';
 import { applyPhoneArrowPad, applyTheme } from '../theme.ts';
 import { reportTerminalColors } from '../terminal-color-report.ts';
-import { setPhoneArrowPad, setFlyingAnimalsEnabled, setNoxCompanionEnabled, setNotificationsEnabled, setPushEnabled, setInterfaceSoundsEnabled, setNextAttentionKeyCode, setSoundId, setThemeId, getNextAttentionKeyCode, isCameraGesturesEnabled, setCameraGesturesEnabled, setCameraViewEnabled, setCameraId } from '../ui-prefs.ts';
+import { setPhoneArrowPad, isFlyingAnimalsEnabled, setNotificationsEnabled, setPushEnabled, setInterfaceSoundsEnabled, setNextAttentionKeyCode, setSoundId, setThemeId, getNextAttentionKeyCode, isCameraGesturesEnabled, setCameraGesturesEnabled, setCameraViewEnabled, setCameraId } from '../ui-prefs.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
 import { applySoundEnabled } from '../mute-button.ts';
 import { changePushEnabled } from '../web-push.ts';
@@ -53,13 +54,6 @@ const BROWSER_PREF_APPLIERS: Readonly<Record<string, (setting: SettingsSetting, 
     applyTheme(String(value));
     reportTerminalColors();
   },
-  'pref:flyingAnimalsEnabled': (_setting, value) => {
-    setFlyingAnimalsEnabled(value === true);
-    applyFlyingAnimals(value === true);
-  },
-  'pref:noxCompanionEnabled': (_setting, value) => {
-    setNoxCompanionEnabled(value === true);
-  },
   'pref:soundEnabled': (_setting, value) => {
     applySoundEnabled(value === true);
   },
@@ -81,7 +75,13 @@ const BROWSER_PREF_APPLIERS: Readonly<Record<string, (setting: SettingsSetting, 
 };
 
 function applyBrowserPreference(setting: SettingsSetting, value: unknown) {
+  if (isMotionToggle(setting.path)) {
+    const saved = saveMotionToggle(storedValues, setting.path, value === true);
+    if (setting.path === 'pref:flyingAnimalsEnabled') applyFlyingAnimals(isFlyingAnimalsEnabled());
+    return saved;
+  }
   BROWSER_PREF_APPLIERS[setting.path]?.(setting, value);
+  return true;
 }
 
 function setSaveStatus(setting: SettingsSetting, status: SaveStatus | null) {
@@ -106,7 +106,11 @@ function commitSetting(setting: SettingsSetting, value: unknown) {
   fieldErrorById.delete(setting.id);
   if (setting.path.startsWith('pref:')) {
     storedValues[setting.path] = value;
-    applyBrowserPreference(setting, value);
+    if (!applyBrowserPreference(setting, value)) {
+      setSaveStatus(setting, { tone: 'error', text: 'Could not save in this browser.' });
+      refreshRowOrPage(setting, { force: true });
+      return;
+    }
     refreshRowOrPage(setting);
     markSaved(setting);
     return;

@@ -163,6 +163,20 @@ html[data-layout="phone"] {
   --page-padding: 16px 12px 24px;
 }
 
+:root[data-lite-mode] {
+  --transition-fast: 0s linear;
+  --transition-med: 0s linear;
+}
+
+:root[data-lite-mode] *,
+:root[data-lite-mode] *::before,
+:root[data-lite-mode] *::after {
+  animation-duration: 0.01ms;
+  animation-iteration-count: 1;
+  transition-duration: 0s;
+  scroll-behavior: auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --transition-fast: 0.01ms linear;
@@ -229,6 +243,8 @@ body {
   0%, 100% { fill: var(--accent); }
   50%      { fill: var(--state-running); }
 }
+
+:root[data-lite-mode] :is(.rail-brand, .phone-topbar):has(.header-connection[data-reconnected]) .header-mark-light { animation: none; }
 
 @media (prefers-reduced-motion: reduce) {
   :is(.rail-brand, .phone-topbar):has(.header-connection[data-reconnected]) .header-mark-light { animation: none; }

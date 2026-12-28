@@ -1,6 +1,7 @@
 import './lock-mark.css';
 import type { BrandMarkSide } from '#shared/brand-mark.ts';
 import { BRAND_INK } from '#shared/brand-mark.ts';
+import { prefersReducedMotion } from './attention-banner.ts';
 
 const INWARD: Readonly<Record<BrandMarkSide, readonly [number, number]>> = Object.freeze({
   top: [0, 1],
@@ -19,7 +20,6 @@ const FADE_LEAD_MS = 260;
 const SNAP = 'cubic-bezier(0.22, 1, 0.36, 1)';
 const CLICK = 'cubic-bezier(0.2, 0.8, 0.3, 1)';
 
-const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
 function isBrandMarkSide(value: string | undefined): value is BrandMarkSide {
@@ -87,7 +87,7 @@ function burst(brackets: ReturnType<typeof bracketsOf>, light: Element, halo: El
 }
 
 export function playMarkLock({ mark, dial, light, halo }: { mark: Element; dial: Element; light: Element; halo: Element }): Promise<void> {
-  if (reducedMotion?.matches || document.hidden) return Promise.resolve();
+  if (prefersReducedMotion() || document.hidden) return Promise.resolve();
   spinDial(dial);
   throwBolts(bracketsOf(mark));
   light.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 480, delay: LIGHT_AT_MS, easing: SNAP });
@@ -106,7 +106,7 @@ function playLockMark(host: Element): Promise<void> {
 
 export async function playLockMarkThroughLight(host: Element): Promise<void> {
   await playLockMark(host);
-  if (reducedMotion?.matches || document.hidden) return;
+  if (prefersReducedMotion() || document.hidden) return;
   await wait(HOLD_AFTER_LIGHT_MS);
 }
 
@@ -115,7 +115,7 @@ export async function playLoadingUnlock(screen: HTMLElement): Promise<void> {
   const dial = screen.querySelector('.loading-mark-dial');
   const light = screen.querySelector('.loading-mark-light');
   const halo = screen.querySelector('.loading-mark-halo');
-  if (reducedMotion?.matches || document.hidden || !(mark instanceof SVGElement) || !dial || !light || !halo) return;
+  if (prefersReducedMotion() || document.hidden || !(mark instanceof SVGElement) || !dial || !light || !halo) return;
   const brackets = bracketsOf(mark);
   settleScan(brackets);
   screen.dataset.unlock = 'spin';

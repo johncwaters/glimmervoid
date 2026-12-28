@@ -538,6 +538,15 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
   }
 }
 
+:root[data-lite-mode][data-flying-animals="true"] .nyan-flight {
+  display: none;
+}
+
+:root[data-lite-mode] .flying-animal-preview .nyan-trail::before,
+:root[data-lite-mode] .flying-animal-preview .nyan-sprite::after {
+  display: none;
+}
+
 :root[data-flying-animals="true"] .nyan-boop {
   position: absolute;
   inset: 0;
@@ -582,6 +591,11 @@ html[data-layout="phone"][data-flying-animals="true"] .nyan-flight {
 
 .flying-animal-preview .nyan-trail {
   width: 100px;
+}
+
+:root[data-lite-mode] .flying-animals-gallery .flying-animal-preview .nyan-sprite,
+:root[data-lite-mode] .flying-animals-gallery .flying-animal-preview .nyan-trail {
+  animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

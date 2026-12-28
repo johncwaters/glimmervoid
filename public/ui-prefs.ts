@@ -10,7 +10,7 @@ import { DEFAULT_NEXT_ATTENTION_KEY_CODE, isNextAttentionKeyCode } from './short
 import { HOME_SERVER } from './server-key-core.ts';
 import type { ServerKey } from './server-key-core.ts';
 
-const STORAGE_KEY = 'glimmervoid-ui-prefs';
+export const UI_PREFS_STORAGE_KEY = 'glimmervoid-ui-prefs';
 
 interface UiPrefs {
   soundEnabled: boolean;
@@ -18,6 +18,7 @@ interface UiPrefs {
   soundId: string;
   themeId: string;
   themeColors: Record<string, string>;
+  liteModeEnabled: boolean;
   flyingAnimalsEnabled: boolean;
   flyingAnimalsExcludedSprites: string[];
   noxCompanionEnabled: boolean;
@@ -61,6 +62,7 @@ const PREFS: { [Key in keyof UiPrefs]: (value: unknown) => UiPrefs[Key] } = {
   soundId: asString(DEFAULT_SOUND_ID),
   themeId: asString('glimmer'),
   themeColors: asCustomPropertyMap,
+  liteModeEnabled: asBoolean(false),
   flyingAnimalsEnabled: asBoolean(false),
   flyingAnimalsExcludedSprites: normalizeExcludedSprites,
   noxCompanionEnabled: asBoolean(false),
@@ -92,7 +94,7 @@ function normalizeInto<Key extends keyof UiPrefs>(prefs: Partial<UiPrefs>, key: 
 }
 
 function load(): UiPrefs {
-  const stored = getJSON<Record<string, unknown>>(STORAGE_KEY, {});
+  const stored = getJSON<Record<string, unknown>>(UI_PREFS_STORAGE_KEY, {});
   const prefs: Partial<UiPrefs> = {};
   for (const key of Object.keys(PREFS) as (keyof UiPrefs)[]) normalizeInto(prefs, key, stored?.[key]);
   if (stored?.interfaceSoundsEnabled === undefined) prefs.interfaceSoundsEnabled = prefs.soundEnabled;
@@ -113,7 +115,7 @@ function storedSplitEntriesOf(stored: Record<string, unknown> | null) {
 function write<Key extends keyof UiPrefs>(key: Key, value: unknown) {
   const prefs = load();
   normalizeInto(prefs, key, value);
-  setJSON(STORAGE_KEY, { ...storedSplitEntriesOf(getJSON<Record<string, unknown>>(STORAGE_KEY, {})), ...prefs });
+  setJSON(UI_PREFS_STORAGE_KEY, { ...storedSplitEntriesOf(getJSON<Record<string, unknown>>(UI_PREFS_STORAGE_KEY, {})), ...prefs });
 }
 
 export const isSoundEnabled = () => read('soundEnabled');
@@ -174,7 +176,33 @@ export function getThemeId(): string {
 export const setThemeId = (id: string) => write('themeId', id);
 export const setThemeColors = (colors: Record<string, string>) => write('themeColors', colors);
 
-export const isFlyingAnimalsEnabled = () => read('flyingAnimalsEnabled');
+const liteModeListeners = new Set<() => void>();
+export const isLiteModeEnabled = () => read('liteModeEnabled');
+export const setLiteModeEnabled = (isEnabled: boolean) => {
+  write('liteModeEnabled', isEnabled);
+  notifyLiteModeChange();
+};
+export function onLiteModeChange(listener: () => void) {
+  let wasEnabled = isLiteModeEnabled();
+  const refresh = () => {
+    const isEnabled = isLiteModeEnabled();
+    if (isEnabled === wasEnabled) return;
+    wasEnabled = isEnabled;
+    listener();
+  };
+  liteModeListeners.add(refresh);
+  return () => { liteModeListeners.delete(refresh); };
+}
+
+export function notifyLiteModeChange() {
+  for (const listener of liteModeListeners) listener();
+}
+
+export const getFlyingAnimalsPreference = () => read('flyingAnimalsEnabled');
+export function isFlyingAnimalsEnabled() {
+  const prefs = load();
+  return prefs.flyingAnimalsEnabled && !prefs.liteModeEnabled;
+}
 export const setFlyingAnimalsEnabled = (enabled: boolean) => write('flyingAnimalsEnabled', enabled);
 
 const noxCompanionListeners = new Set<() => void>();
@@ -213,13 +241,13 @@ export function getFocusLayout(): FocusLayout {
 export const setFocusLayout = (layout: FocusLayout) => write('focusLayout', layout);
 
 export function splitsSavedInThisBrowser(): { boards: SplitBoardBySession; shells: SplitBoardBySession } {
-  const stored = getJSON<Record<string, unknown>>(STORAGE_KEY, {});
+  const stored = getJSON<Record<string, unknown>>(UI_PREFS_STORAGE_KEY, {});
   return { boards: parseSplitBoardBySession(stored?.splitBoardBySession), shells: parseSplitShellBySession(stored?.splitShellBySession) };
 }
 
 export function forgetSplitsSavedInThisBrowser() {
-  if (Object.keys(storedSplitEntriesOf(getJSON<Record<string, unknown>>(STORAGE_KEY, {}))).length === 0) return;
-  setJSON(STORAGE_KEY, load());
+  if (Object.keys(storedSplitEntriesOf(getJSON<Record<string, unknown>>(UI_PREFS_STORAGE_KEY, {}))).length === 0) return;
+  setJSON(UI_PREFS_STORAGE_KEY, load());
 }
 
 export const getTraceHiddenKinds = () => read('traceHiddenKinds');

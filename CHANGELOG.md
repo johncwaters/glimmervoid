@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Lite performance mode** in Settings > Appearance pauses Nox and flying animals and reduces animations in Usage and Focus. Turn it off to restore your previous choices.
+
 ### Changed
 
 - **Session Board example pack is now a status Kanban board.** Sessions group into four theme-aware lanes (Needs you, Working, Ready, and Idle) with per-lane counts, and clicking any card focuses that session.

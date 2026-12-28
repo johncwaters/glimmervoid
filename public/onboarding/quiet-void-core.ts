@@ -65,7 +65,7 @@ export type QuietVoidMessage =
   | { kind: 'start'; canvas: OffscreenCanvas; tokens: ThemeTokens; isMotionReduced: boolean }
   | { kind: 'theme'; tokens: ThemeTokens }
   | { kind: 'resize'; width: number; height: number }
-  | { kind: 'run'; isRunning: boolean };
+  | { kind: 'run'; isRunning: boolean; isMotionReduced: boolean };
 
 interface QuietVoidPalette {
   bg: number;

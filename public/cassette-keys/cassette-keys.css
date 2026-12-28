@@ -79,7 +79,7 @@
 .cassette-key[data-held] .cassette-key-body { transform: translateY(var(--key-overtravel)); transition: transform 50ms cubic-bezier(0.6, 0, 1, 0.8); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .cassette-key[data-locking] .cassette-key-body { animation: cassette-key-catch 130ms linear; }
+  :where(:root:not([data-lite-mode])) .cassette-key[data-locking] .cassette-key-body { animation: cassette-key-catch 130ms linear; }
 }
 
 @keyframes cassette-key-catch {
@@ -88,6 +88,8 @@
   58% { transform: translateY(calc(var(--key-travel) + 1px)); }
   72%, 100% { transform: translateY(var(--key-travel)); }
 }
+
+:root[data-lite-mode] .cassette-deck .cassette-key :is(.cassette-key-body, .cassette-key-cap) { transition-duration: 0ms; }
 
 @media (prefers-reduced-motion: reduce) {
   .cassette-deck .cassette-key :is(.cassette-key-body, .cassette-key-cap) { transition-duration: 0ms; }

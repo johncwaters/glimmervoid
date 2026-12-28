@@ -1,3 +1,4 @@
+import { prefersReducedMotion } from './attention-banner.ts';
 import type { StatusIcon } from '#shared/state-icons.ts';
 import { STATUS_ICON_SHAPES } from '#shared/state-icons.ts';
 import { createStatusIconLayers, mountStatusIconStack } from './StatusGlyph.tsx';
@@ -13,7 +14,6 @@ const COLOR_BLEND_MS = 460;
 const DOT_ORIGIN = '50% 87.5%';
 const QUARTER_TURN = 90;
 
-const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const settledColorByContainer = new WeakMap<HTMLElement, string>();
 const finishByStack = new WeakMap<HTMLElement, () => void>();
 const colorBlendByStack = new WeakMap<HTMLElement, Animation>();
@@ -209,7 +209,7 @@ function transitionStack(container: HTMLElement, stack: HTMLElement, from: Statu
 }
 
 function canAnimate(container: HTMLElement): boolean {
-  return container.isConnected && !document.hidden && reducedMotion?.matches !== true && typeof container.animate === 'function';
+  return container.isConnected && !document.hidden && !prefersReducedMotion() && typeof container.animate === 'function';
 }
 
 export function paintStatusIcon(container: HTMLElement, icon: StatusIcon): void {

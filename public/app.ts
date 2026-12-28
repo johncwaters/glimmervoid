@@ -1,5 +1,6 @@
 import './tailwind.css';
 
+import { syncLiteModeFromStorage } from './ui/store-signal.ts';
 import { prefersReducedMotion } from './attention-banner.ts';
 import { describeFailure } from './client-error-core.ts';
 import { superviseConnection } from './connection-supervisor.ts';
@@ -19,7 +20,7 @@ import { prewarmDataSocket } from './session-card/terminal-data-socket.ts';
 import { addSessionRowSignalSource } from './session-row/session-row-signals.ts';
 import { applyTheme, onUnicornThemeEntered } from './theme.ts';
 import { setTraceRequestSender } from './trace-store.ts';
-import { getLastFocusedSessionId, getThemeId, isCameraGesturesEnabled, isFlyingAnimalsEnabled, isNoxCompanionEnabled, onCameraGesturesEnabledChange, onNoxCompanionEnabledChange } from './ui-prefs.ts';
+import { getLastFocusedSessionId, getThemeId, isCameraGesturesEnabled, isFlyingAnimalsEnabled, isLiteModeEnabled, onLiteModeChange, isNoxCompanionEnabled, onCameraGesturesEnabledChange, onNoxCompanionEnabledChange } from './ui-prefs.ts';
 import { setUsageRequestSender } from './usage/usage-store.ts';
 import { setDisplayOpener } from './focus-view/display-link.ts';
 import { setBoardsViewOpener } from './whiteboard/board-chips.ts';
@@ -47,7 +48,13 @@ onUnicornThemeEntered(() => {
     (error: unknown) => reportToServerLog('alert-sound', `nyan jingle failed to load: ${describeFailure(error)}`),
   );
 });
-applyFlyingAnimals(isFlyingAnimalsEnabled());
+function applyLiteMode() {
+  document.documentElement.toggleAttribute('data-lite-mode', isLiteModeEnabled());
+  applyFlyingAnimals(isFlyingAnimalsEnabled());
+}
+syncLiteModeFromStorage();
+onLiteModeChange(applyLiteMode);
+applyLiteMode();
 
 initFormFactor();
 trackVisibleViewport();
@@ -113,6 +120,7 @@ function syncNoxCompanion() {
     (error: unknown) => reportToServerLog('nox-companion', `nox companion failed to load: ${describeFailure(error)}`),
   );
 }
+onLiteModeChange(syncNoxCompanion);
 onNoxCompanionEnabledChange(syncNoxCompanion);
 onLayoutChange(syncNoxCompanion);
 const noxReducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');

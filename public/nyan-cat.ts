@@ -3,14 +3,14 @@ import { isPhoneLayout } from './form-factor.ts';
 import { ANIMALS } from './nyan-animals-core.ts';
 import { deriveNyanGeometry, nyanFlightStyleProperties } from './nyan-geometry-core.ts';
 import { deriveFlyingAnimalLaunch, flyingAnimalsFlightBlockReason } from './flying-animals-core.ts';
-import { getFlyingAnimalsOptions, isFlyingAnimalsEnabled } from './ui-prefs.ts';
+import { getFlyingAnimalsOptions, isLiteModeEnabled, isFlyingAnimalsEnabled } from './ui-prefs.ts';
 
 let flightElement: HTMLDivElement | null = null;
 let spriteElement: HTMLDivElement | null = null;
 let trailElement: HTMLDivElement | null = null;
 let trailHoldElement: HTMLDivElement | null = null;
 let boopElement: HTMLDivElement | null = null;
-let timeoutId: number | null = null;
+let timeoutId: ReturnType<typeof setTimeout> | null = null;
 let lastAnimalIndex = -1;
 let verticalProgress: number | null = null;
 let flightPath = { isRightToLeft: false, arcProgress: 0 };
@@ -36,6 +36,7 @@ function clearScheduledFlight() {
 }
 
 export function currentFlightBlockReason(isEnabled = isFlyingAnimalsEnabled()) {
+  if (isLiteModeEnabled()) return 'Lite performance mode pauses flights. Turn it off to use Fly now.';
   return flyingAnimalsFlightBlockReason({
     isEnabled,
     hasReducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,

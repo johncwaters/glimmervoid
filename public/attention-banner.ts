@@ -7,7 +7,7 @@ export function canAnimate(element: HTMLElement) {
 }
 
 export function prefersReducedMotion() {
-  return reducedMotion?.matches ?? false;
+  return reducedMotion?.matches === true || document.documentElement.hasAttribute('data-lite-mode');
 }
 
 export function eased(frames: Keyframe[]) {

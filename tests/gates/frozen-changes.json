@@ -22,5 +22,11 @@
     "digest": "d0ff6517aad5d393",
     "class": "removal",
     "summary": "the operator asked to remove the merge celebration button and all code behind it; its scenes, sounds, confetti and the bowling ball selectors in flying-animals.css are gone, and flying animals and nyan cat are unchanged"
+  },
+  {
+    "feature": "celebration",
+    "digest": "b92b301bc3839403",
+    "class": "performance",
+    "summary": "Lite mode blocks scheduled and manual flights, pauses gallery preview animations, and keeps the open gallery in sync so flights stay paused."
   }
 ]

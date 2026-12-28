@@ -56,6 +56,12 @@
   animation: waiting-settle 600ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+:root[data-lite-mode] .session-card.completion-flash[data-state="DONE"],
+:root[data-lite-mode] .session-card.completion-flash[data-state="FAILED"],
+:root[data-lite-mode] .session-card[data-state="WAITING"] {
+  animation: none;
+}
+
 .session-card[data-state="FAILED"] {
   border-color: color-mix(in oklab, var(--state-failed) 60%, var(--border));
 }

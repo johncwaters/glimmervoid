@@ -1,4 +1,4 @@
-const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+import { prefersReducedMotion } from '../attention-banner.ts';
 
 interface FlashedParts {
   row: HTMLElement | undefined;
@@ -7,7 +7,7 @@ interface FlashedParts {
 }
 
 export function flashAttention({ row, item, card }: FlashedParts) {
-  if (reducedMotion?.matches || document.hidden) return;
+  if (prefersReducedMotion() || document.hidden) return;
   if (row?.animate) {
     row.animate(
       [
