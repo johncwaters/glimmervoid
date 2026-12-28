@@ -156,7 +156,7 @@ function registerEndedChildTest(linkedPair: () => LinkedPair): void {
     assert.equal(fs.existsSync(wokenPath), false);
 
     bringDesktopBack();
-    await readUntil(postWhileAway, 'goner agent', () => '', (text) => text.includes('last words'));
+    await readUntil(postWhileAway, 'goner agent', () => '', (text) => /last words[\s\S]*ended/.test(text));
     await waitFor(() => !recordedKeys(home).includes(endedId), 'the child leaves the record once its news is read', LINK_DEADLINE_MS);
   });
 }
