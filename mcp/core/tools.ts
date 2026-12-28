@@ -8,7 +8,7 @@ import { HeldAskId, type AgentApiVerb } from '../../shared/contracts/session.ts'
 import { BoardRegion, Near, Op, WHITEBOARD_LIMITS } from '../../shared/contracts/whiteboard.ts';
 import { BOX_SHAPES } from '../../shared/whiteboard-shapes.ts';
 import { BUILTIN_AGENT_IDS, SHELL_AGENT_ID } from '../../shared/contracts/config.ts';
-import { MAX_WAKE_TEXT_CHARS, MAX_WAKE_WHEN_CHARS, WakeId } from '../../shared/contracts/wakes.ts';
+import { MAX_WAKE_TEXT_CHARS, MAX_WAKE_WHEN_CHARS, WakeId, WakeSourceRef } from '../../shared/contracts/wakes.ts';
 import { MEMORY_KEY_MAX_CHARS, MemoryText } from '../../shared/contracts/memory.ts';
 import { DISPLAY_FIELD_SCHEMAS, DisplayStepsBack } from '../../shared/contracts/session-displays.ts';
 
@@ -317,19 +317,26 @@ function subcommandRoute(verb: AgentApiVerb, sub: string, keys: readonly string[
 const WAKE_TOOL: GroupedTool = {
   name: 'wake',
   title: 'Glimmervoid wake',
-  description: "Have Glimmervoid type a prompt into this session later, to come back to a task (check a rollout, a slow job, a pull request) instead of polling or sleeping. It is typed in once the session is idle and the operator is not typing, framed as Glimmervoid wake <id>. in takes a duration (30s, 15m, 2h, 1h30m); at takes a clock time HH:MM or an ISO date-time; cron takes a five-field pattern such as 0 9 * * 1-5 and fires for up to 7 days. Times use the operator's timezone. list shows this session's pending wakes; cancel removes one by id.",
+  description: "Have Glimmervoid wake this session (or one of its home spawned children via child) later on a time schedule or a custom pack wake source, resuming dormant or cleanly exited sessions instead of polling or sleeping. It types a single-line prompt framed as Glimmervoid wake <id> once idle. in takes a duration (30s, 15m, 2h, 90d); at takes HH:MM or an ISO date-time; cron takes a five-field pattern; horizons and recurring wakes run up to 365 days in the operator's timezone. sources lists approved pack wake sources; on subscribes to <pack>/<job> with optional JSON input and once; read returns the fenced untrusted events delivered by a pack wake; list shows pending wakes; cancel removes one by id.",
   loadsUpfront: false,
   fields: {
-    when: z.string().min(1).max(MAX_WAKE_WHEN_CHARS).optional().describe('in: a duration such as 15m; at: HH:MM or an ISO date-time; cron: a five-field pattern'),
-    text: z.string().min(1).max(MAX_WAKE_TEXT_CHARS).optional().describe('in, at, cron: the prompt to type into this session, one line'),
-    wake: WakeId.optional().describe('cancel: the wake id, such as w3'),
+    when: z.string().min(1).max(MAX_WAKE_WHEN_CHARS).optional().describe('in: a duration such as 15m or 30d; at: HH:MM or an ISO date-time; cron: a five-field pattern'),
+    source: WakeSourceRef.optional().describe('on: an approved pack wake source as <pack>/<job>; wake sources lists them'),
+    input: z.unknown().optional().describe('on: optional JSON input passed to the pack wake source on stdin, such as {"pr":"owner/repo#42"}'),
+    once: z.boolean().optional().describe('on: fire once on the first batch of unseen events and stop watching (default false, keeps watching)'),
+    text: z.string().min(1).max(MAX_WAKE_TEXT_CHARS).optional().describe('in, at, cron, on: the prompt to type into the session, one line'),
+    wake: WakeId.optional().describe('cancel, read: the wake id, such as w3'),
+    child: ChildField.optional().describe('in, at, cron, on, list, cancel, read: optional home spawned child id or name (parent sessions only)'),
   },
   actions: {
-    in: subcommandRoute('wake', 'in', ['when', 'text'], { required: ['when', 'text'], hints: WRITES }),
-    at: subcommandRoute('wake', 'at', ['when', 'text'], { required: ['when', 'text'], hints: WRITES }),
-    cron: subcommandRoute('wake', 'cron', ['when', 'text'], { required: ['when', 'text'], hints: WRITES }),
-    list: subcommandRoute('wake', 'list', [], { hints: READS }),
-    cancel: subcommandRoute('wake', 'cancel', ['wake'], { required: ['wake'], hints: DESTROYS }),
+    in: subcommandRoute('wake', 'in', ['when', 'text', 'child'], { required: ['when', 'text'], hints: WRITES }),
+    at: subcommandRoute('wake', 'at', ['when', 'text', 'child'], { required: ['when', 'text'], hints: WRITES }),
+    cron: subcommandRoute('wake', 'cron', ['when', 'text', 'child'], { required: ['when', 'text'], hints: WRITES }),
+    on: subcommandRoute('wake', 'on', ['source', 'input', 'once', 'text', 'child'], { required: ['source', 'text'], hints: WRITES }),
+    sources: subcommandRoute('wake', 'sources', [], { hints: READS }),
+    read: subcommandRoute('wake', 'read', ['wake', 'child'], { required: ['wake'], hints: READS }),
+    list: subcommandRoute('wake', 'list', ['child'], { hints: READS }),
+    cancel: subcommandRoute('wake', 'cancel', ['wake', 'child'], { required: ['wake'], hints: DESTROYS }),
   },
 };
 

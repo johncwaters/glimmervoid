@@ -5,6 +5,7 @@ import { COMMAND_ROUTES, describeSessionLimits } from '../../session/core/sessio
 import type { SessionRoleFacts } from '../../session/core/session-routes.ts';
 import type { Session } from '../../session/sessions.ts';
 import type { AgentAnswerRequest, AgentCheckoutRequest, AgentAttentionReply, AgentAttentionRequest, AgentBoardRow, AgentCloseRequest, AgentCommentsRequest, AgentDoneRequest, AgentEditRequest, AgentLimitsReply, AgentPacksRequest, AgentPushRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest } from '../../shared/contracts/session.ts';
+import type { AgentWakeRequest } from '../../shared/contracts/wakes.ts';
 import { manualPrLink } from '../../session/core/session-pr-links-core.ts';
 import { crowdedSpawnNote, describePushLanding, projectMyPrs } from '../core/agent-api-core.ts';
 import { parseChannelReadCursor } from '../core/child-channel-core.ts';
@@ -99,6 +100,24 @@ function createWaitedCalls(waitLimitMs: number, ticketKeepMs: number) {
   }
 
   return { run };
+}
+
+interface WakeVerbDeps {
+  isSpawnedChild: boolean;
+  channels: ChildChannels;
+  placedChildren: PlacedChildren;
+  wakes: WakeWiring;
+}
+
+function handleWakeVerb(session: Session, request: AgentWakeRequest, { isSpawnedChild, channels, placedChildren, wakes }: WakeVerbDeps): Promise<AgentReplyOf<'wake'>> | AgentReplyOf<'wake'> {
+  if (request.sub === 'sources' || request.child === undefined) return wakes.handleAgent(session, request);
+  if (isSpawnedChild) return refusal(403, 'a spawned session can only manage its own wakes');
+  const owned = channels.findChildOf(session, request.child);
+  if (!owned.ok) return refusal(404, owned.error);
+  if (placedChildren.isPlaced(owned.channel.childId)) return refusal(409, `${owned.channel.childName} runs on another machine; have that child schedule its own wakes locally`);
+  const childSession = channels.liveSessionOf(owned.channel.childId);
+  if (!childSession) return refusal(409, `${owned.channel.childName} is not live, so its wakes cannot be changed`);
+  return wakes.handleAgent(childSession, request, { origin: 'parent', setByName: session.name });
 }
 
 function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn }: AgentSpawner, { answerChild, closeChild, postSaved, sendToLiveChild }: ChildRequests, placedChildren: PlacedChildren, { resolveCheckoutRepo }: CheckoutResolver, wakes: WakeWiring, memory: MemoryStore) {
@@ -409,7 +428,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     packs,
     need: async (session, { names, reason, waitSeconds, rejected }) => (secrets ? { status: 200, body: await secrets.needWithin(needingSessionOf(session), names, reason ?? null, (waitSeconds ?? 0) * 1000, rejected ?? []) } : refusal(503, 'secrets are not available in this Glimmervoid')),
     secrets: async (session, { only }) => (secrets ? { status: 200, body: await secrets.envFor(needingSessionOf(session), only) } : refusal(503, 'secrets are not available in this Glimmervoid')),
-    wake: (session, request) => wakes.handleAgent(session, request),
+    wake: (session, request) => handleWakeVerb(session, request, { isSpawnedChild: roleFactsOf(session).isSpawnedChild, channels, placedChildren, wakes }),
     claim: (session, request) => {
       if (!fileClaims) return refusal(503, 'file claims are not available in this Glimmervoid');
       const outcome = fileClaims.handle({ id: session.id, name: session.name, projectPath: session.path, rootDir: session.worktreeDir ?? session.path, cwd: session.effectiveCwd() }, request);

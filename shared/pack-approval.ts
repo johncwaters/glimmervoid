@@ -98,9 +98,12 @@ function prFlowItems(row: PackRow): PackGrantItem[] {
   ];
 }
 
-function jobStartText(row: PackRow, schedule: string | null): string {
-  if (schedule === null) return 'when the engine starts it';
-  return row.engine === null ? scheduleText(schedule) : `${scheduleText(schedule)}, and when the engine starts it`;
+function jobStartText(row: PackRow, job: PackRow['jobs'][number]): string {
+  const triggers: string[] = [];
+  if (job.schedule !== null) triggers.push(scheduleText(job.schedule));
+  if (row.engine !== null) triggers.push('when the engine starts it');
+  if (job.wake !== null) triggers.push(`when a session watches it (every ${job.wake.intervalSeconds}s: ${job.wake.description})`);
+  return triggers.length > 0 ? triggers.join(', and ') : 'when the engine starts it';
 }
 
 function engineStartsText(row: PackRow): string {
@@ -117,7 +120,7 @@ function runsItems(row: PackRow): PackGrantItem[] {
   return [
     ...(row.engine === null ? [] : [grantItem('Engine', engineStartsText(row), [commandFold(row.engine.command)])]),
     ...row.workers.map((worker) => grantItem(`Unattended agent ${worker.label}`, `Claude Code${worker.model === null ? '' : ` (${worker.model})`}, when the engine starts it, with nobody watching; ${WORKER_ACCESS_TEXT[worker.access]}`, [{ label: 'Prompt', text: worker.prompt.text }])),
-    ...row.jobs.map((job) => grantItem(commandName(row, `job:${job.id}`), jobStartText(row, job.schedule), [commandFold(job.command)])),
+    ...row.jobs.map((job) => grantItem(commandName(row, `job:${job.id}`), jobStartText(row, job), [commandFold(job.command)])),
     ...row.launchers.map((launcher) => grantItem(`Launcher ${launcher.label}`, launcherDetail(launcher), [{ label: 'Prompt', text: launcher.prompt }])),
     ...row.agentClis.map((agentCli) => grantItem(`Agent ${agentCli.label}`, `a new agent in the add-session picker, started when you pick it`, [commandFold(agentCli.command)])),
     ...row.hooks.map((hook) => grantItem(`Hook ${hook.id}`, `before ${hook.tools.join(' and ')} tool calls in every session: ${hook.description}`, [commandFold(hook.command)])),

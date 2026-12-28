@@ -11,11 +11,17 @@ export interface WakeRow {
   cancelLabel: string;
 }
 
+function scheduleTextOf(wake: WakeView): string {
+  if (wake.kind === 'cron') return `cron ${wake.pattern ?? ''}`;
+  if (wake.kind === 'source') return `pack ${wake.pattern ?? ''}`;
+  return wake.id;
+}
+
 export function wakeRowOf(wake: WakeView, timeText: string): WakeRow {
   return {
     id: wake.id,
     timeText,
-    scheduleText: wake.kind === 'cron' ? `cron ${wake.pattern ?? ''}` : wake.id,
+    scheduleText: scheduleTextOf(wake),
     text: wake.text,
     cancelLabel: `Cancel wake ${wake.id}`,
   };

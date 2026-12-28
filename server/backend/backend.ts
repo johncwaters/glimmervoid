@@ -25,7 +25,7 @@ import { createSpeechEngine } from '../speech/speech-engine.ts';
 import { createSpeechInstaller } from '../speech/speech-install.ts';
 import { DEFAULT_WHISPER_MODEL } from '../../shared/contracts/speech.ts';
 import { createHostUrlOpener } from '../host-url-opener.ts';
-import { createAgentApiWiring } from '../agent-api-wiring.ts';
+import { createAgentApiWiring } from '../agent-api-wiring.ts'; import { createPackWakeSourcePort } from '../wakes/wake-wiring.ts';
 import { createFileClaims } from '../file-claims.ts';
 import { STATES } from '../../shared/states.ts';
 import { createWhiteboardWiring, WHITEBOARDS_FOLDER_NAME } from '../whiteboard/whiteboard-wiring.ts';
@@ -535,7 +535,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   wireSecretsBroker({ broker: secretsBroker, findSession: getSessionAny, broadcastControl: broadcastControlFromWebSockets });
   agentApi = createAgentApiWiring({
     config,
-    agentSessions,
+    agentSessions, findSessionById: getSessionAny, wakeSources: createPackWakeSourcePort(laneAssembly.packStore, laneAssembly.packJobs),
     listAllSessions: () => allLiveSessions(),
     listBoardSessions: () => [...sessions.values(), ...agentSessions.values()],
     makeSession,

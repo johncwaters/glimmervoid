@@ -19,6 +19,7 @@ import { parseCommand } from './core/cli-spec-core.ts';
 import type { ParsedCommand } from './core/cli-spec-core.ts';
 import { displayBody } from './core/display-command-core.ts';
 import { parseJsonOrNull } from './core/json-core.ts';
+import { parseWakeCliArgs } from './core/wake-core.ts';
 import { vaultRouteFor } from './secrets/core/secrets-command-core.ts';
 import { runSecretsCommand } from './secrets/secrets-cli.ts';
 import { needExitCode } from './secrets/core/secrets-broker-core.ts';
@@ -92,12 +93,8 @@ function answerBody({ values, positionals }: ParsedArguments): Record<string, un
   return { child, ask, answers };
 }
 
-function wakeBody({ positionals: [sub, ...actionArguments] }: ParsedArguments): Record<string, unknown> | null {
-  if (!sub) return null;
-  if (sub === 'list') return { sub };
-  if (sub === 'cancel') return { sub, wake: actionArguments[0] ?? '' };
-  const [when, ...textWords] = actionArguments;
-  return { sub, when: when ?? '', text: joinedText(textWords) };
+function wakeBody({ positionals }: ParsedArguments): Record<string, unknown> | null {
+  return parseWakeCliArgs(positionals);
 }
 
 function memoryBody({ positionals: [sub, key, ...textWords] }: ParsedArguments): Record<string, unknown> | null {

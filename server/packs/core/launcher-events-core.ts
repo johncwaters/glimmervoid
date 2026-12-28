@@ -1,11 +1,9 @@
 import { z } from 'zod';
-import { LauncherEvent, LauncherEvents, PACK_FILE_NAME } from '../../../shared/contracts/pack.ts';
+import { EVENTS_PER_SESSION_MAX, LauncherEvent, LauncherEvents, PACK_FILE_NAME, SEEN_EVENT_IDS_MAX } from '../../../shared/contracts/pack.ts';
 import type { PackJob, PackLauncher, PackSection } from '../../../shared/contracts/pack.ts';
 import { fencedUntrusted } from '../../../shared/lane-report-core.ts';
 
-const EVENTS_PER_SESSION_MAX = 20;
 const EVENTS_PROMPT_MAX_CHARS = 20_000;
-const SEEN_EVENT_IDS_MAX = 500;
 
 export function readLauncherEvents(output: unknown): { ok: true; events: LauncherEvent[]; unusableCount: number } | { ok: false; error: string } {
   const parsed = LauncherEvents.safeParse(output);

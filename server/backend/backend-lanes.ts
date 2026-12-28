@@ -509,7 +509,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     memoryAdmission,
     myPrs,
     prFlows,
-    packStore,
+    packStore, packJobs,
     packSources,
     packData,
     packLaunchers,

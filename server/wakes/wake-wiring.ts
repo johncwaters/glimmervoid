@@ -4,20 +4,23 @@ import type { AgentWakeRequest, Wake, WakeKind, WakeOrigin, WakeStoreFile, WakeV
 import { MAX_ALARMS } from '../../shared/contracts/watcher-link.ts';
 import type { Alarm } from '../../shared/contracts/watcher-link.ts';
 import { clock } from '../../shared/clock.ts';
+import { errorMessage } from '../../shared/text.ts';
 import { STATES } from '../../shared/states.ts';
 import { unrefTimer } from '../../shared/timer-deps.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../../shared/timer-deps.ts';
 import { createJsonStateStore } from '../json-file.ts';
-import { admitWake, afterFire, afterSkipped, alarmsOf, decideDueWake, describeWakeFailedNote, describeWakeLine, parseWakeWhen, viewOfWake, DEFAULT_WAKE_LIMITS, WAKE_RECHECK_MS } from '../core/wake-core.ts';
+import { admitWake, afterFire, afterSkipped, alarmsOf, decideDueWake, describeWakeFailedNote, describeWakeLine, parseSourceRef, parseWakeWhen, viewOfWake, DEFAULT_WAKE_LIMITS, WAKE_RECHECK_MS } from '../core/wake-core.ts';
 import type { WakeFailureCause, WakeLimits } from '../core/wake-core.ts';
 import type { AgentRefusalReply, AgentReplyOf } from '../core/agent-api-core.ts';
 import type { ChildChannels } from '../agent-api/child-channels.ts';
+import { buildSourceWakeSchedule, createPackWakeSourcePort, readWakeEventsReply, runSourcePoll, wakeKeyOf } from './wake-source-poller.ts';
+import type { DeliveredSourceEvents, WakeSourcePort } from './wake-source-poller.ts';
 
 interface WakeSpawnGate {
   run: (task: () => unknown, options?: { isStillWanted?: () => boolean; claimant?: Session }) => Promise<unknown>;
 }
 
-type ResumeOutcome = 'started' | 'start-failed' | 'not-wanted';
+type ResumeOutcome = 'started-delivered' | 'started-from-brief' | 'start-failed' | 'not-wanted';
 
 type WakeLinePort = Pick<ChildChannels, 'watchOperatorInput' | 'msSinceOperatorInputOf' | 'hasOperatorDraftOf' | 'isWakeLineInFlight' | 'submitWakeLine'>;
 
@@ -25,6 +28,7 @@ interface WakeWiringOptions {
   filePath: string | null;
   findLiveSession(sessionId: string): Session | null;
   wakeLines: WakeLinePort;
+  wakeSources?: WakeSourcePort | null;
   limits?: WakeLimits;
   spawnGate?: WakeSpawnGate | null;
   budgetHoldReason?: () => string | null;
@@ -35,19 +39,88 @@ interface WakeWiringOptions {
   logger: Pick<Console, 'warn'>;
 }
 
-interface SessionEnd {
-  cause?: string;
+interface AgentWakeCaller {
+  origin?: Extract<WakeOrigin, 'agent' | 'parent'>;
+  setByName?: string;
 }
 
-const STORE_VERSION = 2;
+function isAgentManagedOrigin(origin: WakeOrigin): boolean {
+  return origin === 'agent' || origin === 'parent';
+}
+
+const STORE_VERSION = 3;
+const LONGEST_WAKE_TIMER_MS = 24 * 60 * 60 * 1000;
+const MAX_DELIVERED_WAKE_CACHE = 200;
 const KEPT_STATUSES: ReadonlySet<Wake['status']> = new Set(['pending', 'missed', 'failed']);
 const FIRE_TIME_FORMAT = { dayKeyOf: (ms: number) => clock.dayKeyOf(ms), hourMinuteOf: (ms: number) => clock.format(ms, 'hour-minute') };
+
+function recordDeliveredEvents(cache: Map<string, DeliveredSourceEvents>, key: string, entry: DeliveredSourceEvents): void {
+  cache.delete(key);
+  cache.set(key, entry);
+  if (cache.size <= MAX_DELIVERED_WAKE_CACHE) return;
+  const oldestKey = cache.keys().next().value;
+  if (oldestKey !== undefined) cache.delete(oldestKey);
+}
+
+function purgeSessionDeliveredEvents(cache: Map<string, DeliveredSourceEvents>, sessionId: string): void {
+  const prefix = `${sessionId}:`;
+  for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
+}
+
+function isResumableState(state: Session['state']): boolean {
+  return state === STATES.DORMANT || state === STATES.DONE;
+}
+
+function earliestPendingDueAt(wakes: readonly Wake[], resumingWakeIds: ReadonlySet<string>, recheckAtById: ReadonlyMap<string, number>): number {
+  let earliest = Number.POSITIVE_INFINITY;
+  for (const wake of wakes) {
+    if (wake.status !== 'pending' || resumingWakeIds.has(wake.id)) continue;
+    const dueAt = Math.max(wake.nextFireAt, recheckAtById.get(wake.id) ?? 0);
+    if (dueAt < earliest) earliest = dueAt;
+  }
+  return earliest;
+}
+
+function didSessionStart(session: Session): boolean {
+  return !isResumableState(session.state) && session.state !== STATES.FAILED;
+}
+
+async function launchAsleepSession(session: Session, resumePrompt: string): Promise<boolean> {
+  if (session.state !== STATES.DONE) {
+    await session.start({ resumePrompt });
+    return true;
+  }
+  session.holdResumePromptForNextStart(resumePrompt);
+  if (!session.restart()) {
+    session.holdResumePromptForNextStart(null);
+    return false;
+  }
+  await session._startPending;
+  return true;
+}
+
+async function startAsleepSession(wake: Wake, session: Session, isStillWanted: () => boolean): Promise<ResumeOutcome> {
+  if (!isStillWanted()) return 'not-wanted';
+  const resumePrompt = describeWakeLine(wake, FIRE_TIME_FORMAT.hourMinuteOf);
+  let hasDeliveredInput = false;
+  const hadConversation = Boolean(session._resumeSessionId);
+  const noteDelivered = () => { hasDeliveredInput = true; };
+  session.once('delivered-input', noteDelivered);
+  let didLaunch = false;
+  try {
+    didLaunch = await launchAsleepSession(session, resumePrompt);
+  } finally {
+    session.off('delivered-input', noteDelivered);
+  }
+  if (!didLaunch || !didSessionStart(session)) return 'start-failed';
+  return hasDeliveredInput || hadConversation ? 'started-delivered' : 'started-from-brief';
+}
 
 function refusal(status: number, error: string): AgentRefusalReply {
   return { status, body: { ok: false, error } };
 }
 
-function createWakeWiring({ filePath, findLiveSession, wakeLines, limits = DEFAULT_WAKE_LIMITS, spawnGate = null, budgetHoldReason = () => null, onSessionWakesChange = () => {}, setTimeoutFn, clearTimeoutFn, now, logger }: WakeWiringOptions) {
+function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = null, limits = DEFAULT_WAKE_LIMITS, spawnGate = null, budgetHoldReason = () => null, onSessionWakesChange = () => {}, setTimeoutFn, clearTimeoutFn, now, logger }: WakeWiringOptions) {
   let wakes: Wake[] = [];
   let lastWakeNumber = 0;
   let timer: TimerHandle | null = null;
@@ -56,7 +129,8 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, limits = DEFAU
   let lastBudgetHeldAtMs = Number.NEGATIVE_INFINITY;
   const budgetHeldWakeIds = new Set<string>();
   const lastRateLimitedAtMsBySessionId = new Map<string, number>();
-  const resumingWakeIds = new Set<string>();
+  const activeWakeIds = new Set<string>();
+  const deliveredByWakeKey = new Map<string, DeliveredSourceEvents>();
   const watchedSessions = new WeakSet<Session>();
   const alarmListeners = new Set<() => void>();
   let announcedAlarmsDigest = '[]';
@@ -69,6 +143,7 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, limits = DEFAU
       wakes = loaded?.wakes ?? [];
       lastWakeNumber = loaded?.lastWakeNumber ?? 0;
       isLoaded = true;
+      noteAlarmsMayHaveChanged();
       armTimer();
       for (const sessionId of sessionIdsWithPendingWakes()) announce(sessionId);
     },
@@ -130,12 +205,11 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, limits = DEFAU
   }
 
   function armTimer(): void {
-    noteAlarmsMayHaveChanged();
     if (timer) clearTimeoutFn(timer);
     timer = null;
-    const dueTimes = wakes.filter((wake) => wake.status === 'pending' && !resumingWakeIds.has(wake.id)).map((wake) => Math.max(wake.nextFireAt, recheckAtById.get(wake.id) ?? 0));
-    if (dueTimes.length === 0) return;
-    timer = unrefTimer(setTimeoutFn(evaluate, Math.max(0, Math.min(...dueTimes) - now())));
+    const earliestDueAt = earliestPendingDueAt(wakes, activeWakeIds, recheckAtById);
+    if (!Number.isFinite(earliestDueAt)) return;
+    timer = unrefTimer(setTimeoutFn(evaluate, Math.min(LONGEST_WAKE_TIMER_MS, Math.max(0, earliestDueAt - now()))));
   }
 
   function evaluateSoon(): void {
@@ -143,11 +217,11 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, limits = DEFAU
   }
 
   function cancelWakesOf(sessionId: string): void {
+    purgeSessionDeliveredEvents(deliveredByWakeKey, sessionId);
     const before = wakes.length;
     wakes = wakes.filter((wake) => wake.sessionId !== sessionId);
     if (wakes.length === before) return;
-    void persistUntilWritten();
-    armTimer();
+    void persistUntilWritten(); noteAlarmsMayHaveChanged(); armTimer();
   }
 
   function noteBudgetHoldReleased(): void {
@@ -158,15 +232,12 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, limits = DEFAU
   function watchSession(session: Session): void {
     if (watchedSessions.has(session)) return;
     watchedSessions.add(session);
-    const waitingWakes = pendingWakesOf(session.id);
-    for (const wake of waitingWakes) recheckAtById.delete(wake.id);
-    if (waitingWakes.length > 0) evaluateSoon();
+    const wakeReady = () => { for (const wake of pendingWakesOf(session.id)) recheckAtById.delete(wake.id); evaluateSoon(); };
+    if (pendingWakesOf(session.id).length > 0) wakeReady();
     wakeLines.watchOperatorInput(session);
-    session.on('state-change', evaluateSoon);
-    session.on('turn-end-held', evaluateSoon);
-    session.once('teardown', ({ cause }: SessionEnd) => {
-      if (cause === 'removed') cancelWakesOf(session.id);
-    });
+    session.on('state-change', wakeReady);
+    session.on('turn-end-held', wakeReady);
+    session.once('teardown', ({ cause }: { cause?: string }) => { if (cause === 'removed') cancelWakesOf(session.id); });
   }
 
   function pendingWakeById(wakeId: string): Wake | undefined {
@@ -177,32 +248,28 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, limits = DEFAU
     recheckAtById.delete(wake.id);
     replaceWake(settled);
     void persistUntilWritten();
+    noteAlarmsMayHaveChanged();
     announce(wake.sessionId);
   }
 
   function settleDelivery(wakeId: string, isSubmitted: boolean): void {
     const wake = pendingWakeById(wakeId);
+    if (wake && isSubmitted && wake.schedule.kind === 'source' && wake.schedule.pendingEvents.length > 0) recordDeliveredEvents(deliveredByWakeKey, wakeKeyOf(wake.sessionId, wake.id), { source: `${wake.schedule.pack}/${wake.schedule.job}`, events: wake.schedule.pendingEvents });
     if (wake) settleWake(wake, isSubmitted ? afterFire(wake, now(), limits) : afterSkipped(wake, 'failed', now(), limits));
     evaluateSoon();
   }
 
   function failWake(wake: Wake, session: Session, cause: WakeFailureCause): void {
-    settleWake(wake, afterSkipped(wake, 'failed', now(), limits));
+    settleWake(wake, cause === 'source-removed' ? { ...wake, status: 'failed' } : afterSkipped(wake, 'failed', now(), limits));
     session.raiseAttention('wake-failed', describeWakeFailedNote(wake, cause));
   }
 
-  async function startDormantSession(wake: Wake, session: Session, isStillWanted: () => boolean): Promise<ResumeOutcome> {
-    if (!isStillWanted()) return 'not-wanted';
-    await session.start({ resumePrompt: describeWakeLine(wake, FIRE_TIME_FORMAT.hourMinuteOf) });
-    return session.state === STATES.DORMANT || session.state === STATES.FAILED ? 'start-failed' : 'started';
-  }
-
   async function runResume(wake: Wake, session: Session): Promise<ResumeOutcome> {
-    const isStillWanted = () => !session._destroyed && session.state === STATES.DORMANT && pendingWakeById(wake.id) !== undefined && now() - wake.nextFireAt <= limits.missedGraceMs;
-    const startTask = () => startDormantSession(wake, session, isStillWanted);
+    const isStillWanted = () => !session._destroyed && isResumableState(session.state) && pendingWakeById(wake.id) !== undefined && now() - wake.nextFireAt <= limits.missedGraceMs;
+    const startTask = () => startAsleepSession(wake, session, isStillWanted);
     try {
       const outcome = await (spawnGate ? spawnGate.run(startTask, { isStillWanted, claimant: session }) : startTask());
-      return outcome === 'started' || outcome === 'start-failed' ? outcome : 'not-wanted';
+      return outcome === 'started-delivered' || outcome === 'started-from-brief' || outcome === 'start-failed' ? outcome : 'not-wanted';
     } catch (error) {
       logger.warn(`[wakes] resuming ${session.id} for wake ${wake.id} failed: ${error instanceof Error ? error.message : String(error)}`);
       return 'start-failed';
@@ -210,14 +277,11 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, limits = DEFAU
   }
 
   async function resumeWithLine(wake: Wake, session: Session): Promise<void> {
-    resumingWakeIds.add(wake.id);
+    activeWakeIds.add(wake.id);
     const outcome = await runResume(wake, session);
-    resumingWakeIds.delete(wake.id);
+    activeWakeIds.delete(wake.id);
     const stillPending = pendingWakeById(wake.id);
-    if (outcome === 'started' && stillPending) {
-      settleDelivery(wake.id, true);
-      return;
-    }
+    if (outcome === 'started-delivered' && stillPending) { settleDelivery(wake.id, true); return; }
     if (outcome === 'start-failed' && stillPending) failWake(stillPending, session, 'start-failed');
     evaluateSoon();
   }
@@ -251,51 +315,50 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, limits = DEFAU
     const lastRateLimitedAtMs = lastRateLimitedAtMsBySessionId.get(session.id) ?? Number.NEGATIVE_INFINITY;
     const limitAnchoredWake = graceAnchoredWake.nextFireAt < lastRateLimitedAtMs ? { ...graceAnchoredWake, nextFireAt: lastRateLimitedAtMs } : graceAnchoredWake;
     const decision = decideDueWake(limitAnchoredWake, {
-      nowMs, sessionState: session.state, isBetweenTurns: session.isBetweenTurns(), isWaitingOnRateLimit: session.isWaitingOnRateLimit, rateLimitResetsAtMs, hasConversationId: Boolean(session._resumeSessionId), isDelivering: wakeLines.isWakeLineInFlight(session), msSinceOperatorInput: wakeLines.msSinceOperatorInputOf(session), hasOperatorDraft: wakeLines.hasOperatorDraftOf(session),
+      nowMs, sessionState: session.state, isBetweenTurns: session.isBetweenTurns(), isWaitingOnRateLimit: session.isWaitingOnRateLimit, rateLimitResetsAtMs, hasConversationId: Boolean(session._resumeSessionId), isSpawnedChild: session.parent !== null, isDelivering: wakeLines.isWakeLineInFlight(session), msSinceOperatorInput: wakeLines.msSinceOperatorInputOf(session), hasOperatorDraft: wakeLines.hasOperatorDraftOf(session),
     }, limits);
     switch (decision.kind) {
-      case 'wait':
-        recheckAtById.set(wake.id, decision.untilMs);
-        return;
-      case 'missed':
-        settleWake(wake, afterSkipped(wake, 'missed', nowMs, limits));
-        session.raiseAttention('wake-failed', describeWakeFailedNote(wake, 'missed'));
-        return;
-      case 'failed':
-        failWake(wake, session, decision.cause);
-        return;
-      case 'resume-with-line':
-        void resumeWithLine(wake, session);
-        return;
-      case 'type-line':
-        deliver(wake, session, nowMs);
-        return;
+      case 'wait': recheckAtById.set(wake.id, decision.untilMs); return;
+      case 'missed': settleWake(wake, afterSkipped(wake, 'missed', nowMs, limits)); session.raiseAttention('wake-failed', describeWakeFailedNote(wake, 'missed')); return;
+      case 'failed': failWake(wake, session, decision.cause); return;
+      case 'resume-with-line': void resumeWithLine(wake, session); return;
+      case 'type-line': deliver(wake, session, nowMs); return;
     }
   }
 
   function evaluate(): void {
     const nowMs = now();
-    const dueWakes = wakes
-      .filter((wake) => wake.status === 'pending' && !resumingWakeIds.has(wake.id) && wake.nextFireAt <= nowMs && (recheckAtById.get(wake.id) ?? 0) <= nowMs)
-      .sort((left, right) => left.nextFireAt - right.nextFireAt);
-    for (const wake of dueWakes) evaluateWake(wake, nowMs);
+    const dueWakes = wakes.filter((wake) => wake.status === 'pending' && !activeWakeIds.has(wake.id) && wake.nextFireAt <= nowMs && (recheckAtById.get(wake.id) ?? 0) <= nowMs).sort((left, right) => left.nextFireAt - right.nextFireAt);
+    for (const wake of dueWakes) {
+      const session = wake.schedule.kind === 'source' && wake.schedule.pendingEvents.length === 0 ? findLiveSession(wake.sessionId) : null;
+      if (session) { runSourcePoll(wake, session, { wakeSources, activeWakeIds, pendingWakeById, failWake, settleWake, evaluateSoon, armTimer, now, logger }).catch((error: unknown) => logger.warn(`[wakes] source poll for ${wake.id} threw: ${errorMessage(error)}`)); continue; }
+      evaluateWake(wake, nowMs);
+    }
     armTimer();
   }
 
-  async function schedule(session: Session, kind: WakeKind, when: string, text: string): Promise<AgentReplyOf<'wake'>> {
+  async function schedule(session: Session, kind: Exclude<WakeKind, 'source'>, when: string, text: string, caller: AgentWakeCaller = {}): Promise<AgentReplyOf<'wake'>> {
     await store.load();
     const setAt = now();
     const parsed = parseWakeWhen(kind, when, setAt, clock.timezone(), limits);
-    if (!parsed.ok) return refusal(400, parsed.reason);
-    return addWake(session, { schedule: parsed.schedule, setAt, nextFireAt: parsed.nextFireAt }, text, 'agent');
+    return parsed.ok ? addWake(session, { schedule: parsed.schedule, setAt, nextFireAt: parsed.nextFireAt }, text, caller.origin ?? 'agent', caller.setByName) : refusal(400, parsed.reason);
   }
 
-  async function addWake(session: Session, candidate: Pick<Wake, 'schedule' | 'setAt' | 'nextFireAt'>, text: string, origin: WakeOrigin): Promise<AgentReplyOf<'wake'>> {
+  async function scheduleOnSource(session: Session, request: Extract<AgentWakeRequest, { sub: 'on' }>, caller: AgentWakeCaller = {}): Promise<AgentReplyOf<'wake'>> {
+    await store.load();
+    const parts = parseSourceRef(request.source);
+    const found = parts && wakeSources ? wakeSources.findSource(parts.pack, parts.job) : null;
+    if (!found) return refusal(404, `no approved pack wake source ${request.source}; glimmervoid wake sources lists them`);
+    const setAt = now();
+    return addWake(session, { schedule: buildSourceWakeSchedule(found, request), setAt, nextFireAt: setAt }, request.text, caller.origin ?? 'agent', caller.setByName);
+  }
+
+  async function addWake(session: Session, candidate: Pick<Wake, 'schedule' | 'setAt' | 'nextFireAt'>, text: string, origin: WakeOrigin, setByName?: string): Promise<AgentReplyOf<'wake'>> {
     const timezone = clock.timezone();
-    const countedPendingWakes = origin === 'agent' ? pendingWakesOf(session.id).filter((pending) => pending.origin === 'agent') : [];
+    const countedPendingWakes = isAgentManagedOrigin(origin) ? pendingWakesOf(session.id).filter((pending) => isAgentManagedOrigin(pending.origin)) : [];
     const admission = admitWake(countedPendingWakes, candidate, limits);
     if (!admission.ok) return refusal(409, admission.reason);
-    const wake: Wake = { id: `w${lastWakeNumber + 1}`, sessionId: session.id, text, status: 'pending', origin, ...candidate };
+    const wake: Wake = { id: `w${lastWakeNumber + 1}`, sessionId: session.id, text, status: 'pending', origin, ...(setByName ? { setByName } : {}), ...candidate };
     lastWakeNumber += 1;
     wakes = [...wakes, wake];
     if (!(await persist())) {
@@ -303,6 +366,7 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, limits = DEFAU
       return refusal(503, 'Glimmervoid could not save the wake, so it is not set');
     }
     watchSession(session);
+    noteAlarmsMayHaveChanged();
     armTimer();
     announce(session.id);
     const view = viewOfWake(wake, candidate.setAt, FIRE_TIME_FORMAT);
@@ -313,13 +377,14 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, limits = DEFAU
     await store.load();
     const wake = pendingWakesOf(sessionId).find((pending) => pending.id === wakeId);
     if (!wake) return refusal(404, `this session has no pending wake ${wakeId}; glimmervoid wake list shows them`);
-    if (wake.origin !== 'agent' && canceller === 'agent') return refusal(403, `the operator set wake ${wakeId}, so only the operator can cancel it`);
+    if (!isAgentManagedOrigin(wake.origin) && canceller === 'agent') return refusal(403, `the operator set wake ${wakeId}, so only the operator can cancel it`);
     replaceWake({ ...wake, status: 'cancelled' });
     if (!(await persist())) {
       wakes = [...wakes, wake];
       return refusal(503, `Glimmervoid could not save the change, so wake ${wakeId} is still set`);
     }
-    recheckAtById.delete(wakeId);
+    deliveredByWakeKey.delete(wakeKeyOf(sessionId, wakeId)); recheckAtById.delete(wakeId);
+    noteAlarmsMayHaveChanged();
     armTimer();
     announce(sessionId);
     return { status: 200, body: { ok: true, cancelled: wakeId } };
@@ -348,10 +413,13 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, limits = DEFAU
     return { status: 200, body: { ok: true, wakes: pendingViewsOf(session.id), timezone: clock.timezone() } };
   }
 
-  function handleAgent(session: Session, request: AgentWakeRequest): Promise<AgentReplyOf<'wake'>> {
+  async function handleAgent(session: Session, request: AgentWakeRequest, caller: AgentWakeCaller = {}): Promise<AgentReplyOf<'wake'>> {
+    if (request.sub === 'sources') return { status: 200, body: { ok: true, sources: wakeSources?.listSources() ?? [] } };
+    if (request.sub === 'read') { await store.load(); return readWakeEventsReply(session.id, request.wake, wakes, deliveredByWakeKey); }
+    if (request.sub === 'on') return scheduleOnSource(session, request, caller);
     if (request.sub === 'list') return list(session);
     if (request.sub === 'cancel') return cancel(session.id, request.wake, 'agent');
-    return schedule(session, request.sub, request.when, request.text);
+    return schedule(session, request.sub, request.when, request.text, caller);
   }
 
   async function start(): Promise<void> {
@@ -365,5 +433,5 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, limits = DEFAU
 
 type WakeWiring = ReturnType<typeof createWakeWiring>;
 
-export { createWakeWiring };
-export type { WakeWiring };
+export { createPackWakeSourcePort, createWakeWiring };
+export type { WakeSourcePort, WakeWiring };

@@ -1004,7 +1004,7 @@
             "description": "The name shown to the operator before approving and in a failure warning"
           },
           "schedule": {
-            "description": "A cron pattern of five fields in the operator timezone; a run still going when the next one comes due skips that one, and runs never hold up other launchers or jobs. Without one only the pack engine starts the job",
+            "description": "A cron pattern of five fields in the operator timezone; a run still going when the next one comes due skips that one, and runs never hold up other launchers or jobs. Without one only the pack engine or a wake source starts the job",
             "type": "string",
             "maxLength": 100
           },
@@ -1021,7 +1021,7 @@
               "minLength": 1,
               "maxLength": 1000
             },
-            "description": "The program and its arguments, run without a shell from the Glimmervoid home folder; an argument may hold {packDir}, the pack's folder. Its environment has the pack settings and the secrets that list job:<id>. It prints one JSON value on stdout, which Glimmervoid saves in the pack store under the key job:<id>, where the pack's panels read it and which panels cannot write. A run the engine starts reads the engine's input as one JSON value on stdin, and its output goes to the engine instead"
+            "description": "The program and its arguments, run without a shell from the Glimmervoid home folder; an argument may hold {packDir}, the pack's folder. Its environment has the pack settings and the secrets that list job:<id>. It prints one JSON value on stdout, which Glimmervoid saves in the pack store under the key job:<id>, where the pack's panels read it and which panels cannot write. A run the engine or a wake starts reads its input as one JSON value on stdin, and its output goes to the caller instead"
           },
           "timeoutSeconds": {
             "default": 60,
@@ -1029,6 +1029,35 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 600
+          },
+          "wake": {
+            "description": "Marks this job as an agent-callable custom wake source; it reads {\"wakeId\",\"sessionId\",\"input\"} on stdin and prints {\"events\":[{\"id\",\"title\",\"url?\",\"text?\"}]} on stdout. Glimmervoid releases after 0.76.0 read it; older ones refuse a manifest that sets it",
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "description": "What events this job watches for, shown to agents listing wake sources and to the operator before approving"
+              },
+              "inputHint": {
+                "description": "Example JSON input shape agents pass to wake on, such as {\"pr\":\"owner/repo#42\"}",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "intervalSeconds": {
+                "default": 60,
+                "description": "How often Glimmervoid polls this job for a subscribed session wake, in seconds (30 to 86400)",
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 86400
+              }
+            },
+            "required": [
+              "description"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

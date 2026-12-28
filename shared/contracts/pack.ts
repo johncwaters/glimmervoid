@@ -113,16 +113,8 @@ export function isAutomaticLauncher(launcher: PackLauncher): boolean {
   return launcher.schedule !== undefined || launcher.startsOnJob !== undefined;
 }
 
-const clippedText = (maxChars: number) => z.string().transform((text) => text.slice(0, maxChars));
-
-export const LauncherEvent = z.object({
-  id: z.string().min(1).max(200),
-  title: clippedText(300),
-  url: z.string().max(2048).optional().catch(undefined),
-  text: clippedText(4000).optional(),
-});
-export type LauncherEvent = z.infer<typeof LauncherEvent>;
-export const LauncherEvents = z.object({ events: z.array(z.unknown()).max(200) });
+export { EVENTS_PER_SESSION_MAX, LauncherEvent, LauncherEvents, SEEN_EVENT_IDS_MAX } from './pack-events.ts';
+export type { LauncherEvent as LauncherEventType } from './pack-events.ts';
 
 export const PackLaunchers = z.array(PackLauncher).max(16).superRefine((launchers, context) => {
   const seenIds = new Set<string>();
@@ -287,16 +279,26 @@ const DocsDomain = z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)
 
 const PACK_JOBS_MAX = 8;
 const PACK_JOB_TIMEOUT_SECONDS_MAX = 600;
+const PACK_JOB_WAKE_INTERVAL_MIN_SECONDS = 30;
+const PACK_JOB_WAKE_INTERVAL_MAX_SECONDS = 86400;
+
+export const PackJobWake = z.strictObject({
+  description: z.string().trim().min(1).max(300).describe('What events this job watches for, shown to agents listing wake sources and to the operator before approving'),
+  inputHint: z.string().trim().min(1).max(300).optional().describe('Example JSON input shape agents pass to wake on, such as {"pr":"owner/repo#42"}'),
+  intervalSeconds: z.number().int().min(PACK_JOB_WAKE_INTERVAL_MIN_SECONDS).max(PACK_JOB_WAKE_INTERVAL_MAX_SECONDS).default(60).describe('How often Glimmervoid polls this job for a subscribed session wake, in seconds (30 to 86400)'),
+});
+export type PackJobWake = z.infer<typeof PackJobWake>;
 
 export const PackJob = z.strictObject({
   id: PackItemId,
   label: z.string().trim().min(1).max(40).describe('The name shown to the operator before approving and in a failure warning'),
   schedule: z.string().trim().max(100).refine(isFiveFieldCron, { error: 'a job schedule is a cron pattern of five fields such as "*/15 * * * *"' }).optional()
-    .describe('A cron pattern of five fields in the operator timezone; a run still going when the next one comes due skips that one, and runs never hold up other launchers or jobs. Without one only the pack engine starts the job'),
+    .describe('A cron pattern of five fields in the operator timezone; a run still going when the next one comes due skips that one, and runs never hold up other launchers or jobs. Without one only the pack engine or a wake source starts the job'),
   catchUp: z.boolean().optional().describe('Run once at once when a scheduled run fell while Glimmervoid was down or the host slept; off skips missed runs'),
   command: z.array(z.string().min(1).max(1000)).min(1, { error: 'a job command needs at least the program to run' }).max(32)
-    .describe(`The program and its arguments, run without a shell from the Glimmervoid home folder; an argument may hold ${PACK_DIR_PLACEHOLDER}, the pack's folder. Its environment has the pack settings and the secrets that list job:<id>. It prints one JSON value on stdout, which Glimmervoid saves in the pack store under the key job:<id>, where the pack's panels read it and which panels cannot write. A run the engine starts reads the engine's input as one JSON value on stdin, and its output goes to the engine instead`),
+    .describe(`The program and its arguments, run without a shell from the Glimmervoid home folder; an argument may hold ${PACK_DIR_PLACEHOLDER}, the pack's folder. Its environment has the pack settings and the secrets that list job:<id>. It prints one JSON value on stdout, which Glimmervoid saves in the pack store under the key job:<id>, where the pack's panels read it and which panels cannot write. A run the engine or a wake starts reads its input as one JSON value on stdin, and its output goes to the caller instead`),
   timeoutSeconds: z.number().int().min(1).max(PACK_JOB_TIMEOUT_SECONDS_MAX).default(60).describe('Seconds before the run is stopped and counts as failed'),
+  wake: PackJobWake.optional().describe('Marks this job as an agent-callable custom wake source; it reads {"wakeId","sessionId","input"} on stdin and prints {"events":[{"id","title","url?","text?"}]} on stdout. Glimmervoid releases after 0.76.0 read it; older ones refuse a manifest that sets it'),
 });
 export type PackJob = z.infer<typeof PackJob>;
 

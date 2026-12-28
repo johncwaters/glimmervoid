@@ -55,8 +55,15 @@ interface AgentApi extends AgentApiPort {
   readonly spawnedChildren: Pick<SpawnedChildRecord, 'projectOf' | 'saveField' | 'settle'> & ReturnType<typeof createSpawnedChildRestore>;
 }
 
+function liveSessionLookup(findSessionById: ((sessionId: string) => Session | null) | undefined, listAllSessions: () => Session[]): (sessionId: string) => Session | null {
+  return (sessionId) => {
+    const session = findSessionById ? findSessionById(sessionId) : listAllSessions().find((candidate) => candidate.id === sessionId) ?? null;
+    return session && !session._destroyed ? session : null;
+  };
+}
+
 function createAgentApiWiring({
-  config, agentSessions, listAllSessions, listBoardSessions, makeSession, wireSessionEvents, closeSessionDataClients,
+  config, agentSessions, findSessionById, listAllSessions, listBoardSessions, makeSession, wireSessionEvents, closeSessionDataClients,
   broadcastControl, spawnGate, sessionDocs,
   recordLane = null,
   memoryAdmission = null,
@@ -66,7 +73,7 @@ function createAgentApiWiring({
   secrets = null,
   reviewComments = null,
   repoClones = null,
-  sessionWorktrees = null, wakesFilePath = null, placementRecord = null, spawnedChildRecord = null, memoryFilePath = null,
+  sessionWorktrees = null, wakesFilePath = null, wakeSources, placementRecord = null, spawnedChildRecord = null, memoryFilePath = null,
   fileClaims = null,
   sessionDisplays = null,
   verification = null,
@@ -98,11 +105,7 @@ function createAgentApiWiring({
   const { childIdsToDiscard } = runtime;
   const channels = createChildChannels(runtime);
   const wakes = createWakeWiring({
-    filePath: wakesFilePath,
-    findLiveSession: (sessionId) => listAllSessions().find((session) => session.id === sessionId && !session._destroyed) ?? null,
-    wakeLines: channels,
-    spawnGate,
-    budgetHoldReason,
+    filePath: wakesFilePath, findLiveSession: liveSessionLookup(findSessionById, listAllSessions), wakeLines: channels, wakeSources, spawnGate, budgetHoldReason,
     onSessionWakesChange: (sessionId, sessionWakes) => broadcastControl({ type: 'session-wakes', id: sessionId, wakes: sessionWakes }),
     setTimeoutFn,
     clearTimeoutFn,

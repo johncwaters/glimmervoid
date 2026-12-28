@@ -52,7 +52,10 @@ export const PackRow = z.strictObject({
     id: z.string(), label: z.string(), access: z.enum(['closed', 'research']), fetchDomains: z.array(z.string()), model: z.string().nullable(),
     prompt: z.strictObject({ path: z.string(), text: z.string() }),
   })).default([]),
-  jobs: z.array(z.strictObject({ id: z.string(), label: z.string(), schedule: z.string().nullable(), command: z.array(z.string()) })).default([]),
+  jobs: z.array(z.strictObject({
+    id: z.string(), label: z.string(), schedule: z.string().nullable(), command: z.array(z.string()),
+    wake: z.strictObject({ description: z.string(), inputHint: z.string().nullable(), intervalSeconds: z.number().int() }).nullable().default(null),
+  })).default([]),
   errors: z.array(z.string()),
   isPlacedByHand: z.boolean().default(false).describe('The folder sits directly in ~/.glimmervoid/packs and packs install did not place it, so only the operator can remove it, from the Packs tab'),
 });

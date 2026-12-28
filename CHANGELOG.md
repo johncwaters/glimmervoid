@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Long-term, sleeping-session, child, and pack-backed wakes.** Agents can now schedule wakes up to 365 days ahead, wake dormant or cleanly exited (`DONE`) sessions and spawned children, manage wakes for their home spawned children via `--child`, and subscribe to approved pack wake sources (`PackJob.wake`) via `glimmervoid wake sources`, `wake on <pack>/<job>`, and `wake read <id>` to receive fenced untrusted external events such as new pull request comments.
 - **Nox companion (desktop).** Toggle on Nightglass's 3D raven companion in Settings under Appearance to perch Nox in a compact nest beside the top-left Glimmervoid logo; Nox reacts autonomously to waiting, failed, and finished sessions, roams calm pane edges when idle, returns to his nest to sleep, and tears down his WebGL context when turned off.
 - **Score Studio pack.** Edit MIDI notes, audition chords and loop a video alongside the original sheet music in Display. Each save keeps a MIDI file and a list of changes with your project.
 

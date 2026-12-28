@@ -25,6 +25,7 @@ import type { ChildMachines } from '../machines/child-machines.ts';
 import type { LinkedHome } from '../machines/linked-home-requests.ts';
 import type { ChildParent } from './home-parent.ts';
 import type { SpawnedChildRecord } from './spawned-child-record.ts';
+import type { WakeSourcePort } from '../wakes/wake-wiring.ts';
 
 const AGENT_LANE_TAG = 'agent-spawn';
 
@@ -45,6 +46,7 @@ interface AgentOperatorStatePort {
 interface AgentApiWiringOptions {
   config: GlimmervoidConfig;
   agentSessions: Map<string, Session>;
+  findSessionById?: (sessionId: string) => Session | null;
   listAllSessions: () => Session[];
   listBoardSessions: () => Session[];
   makeSession: MakeSession;
@@ -63,6 +65,7 @@ interface AgentApiWiringOptions {
   repoClones?: Pick<GitWorkspaceInstance, 'originUrl' | 'cloneRepository'> | null;
   sessionWorktrees?: Pick<GitWorkspaceInstance, 'describeWorkspaceMemberWork' | 'discard' | 'hasUnmergedWork' | 'listOwnedPaths'> | null;
   wakesFilePath?: string | null;
+  wakeSources?: WakeSourcePort | null;
   memoryFilePath?: string | null;
   spawnedChildRecord?: { folderPath: string; configPath: string } | null;
   placementRecord?: { filePath: string; configPath: string } | null;
@@ -132,7 +135,7 @@ interface AgentApiCollections {
   endCauseByChildId: Map<string, ChildEndCause>;
 }
 
-type AgentApiRuntime = Required<AgentApiWiringOptions> & AgentApiCollections & { childRecord: SpawnedChildRecord };
+type AgentApiRuntime = Required<Omit<AgentApiWiringOptions, 'findSessionById' | 'wakeSources'>> & AgentApiCollections & { childRecord: SpawnedChildRecord };
 
 export { AGENT_LANE_TAG, NO_LINKED_HOMES };
 export type { AgentApiCollections, AgentApiRuntime, AgentApiWiringOptions, AgentVerbHandlers, ChannelLink, ChildChannelOptions, PlacedLink, StoredMailboxes, WakeLink };
