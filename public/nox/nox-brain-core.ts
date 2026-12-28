@@ -20,6 +20,19 @@ const WAITING_LINES: readonly string[] = [
   'Stopped talking to itself.',
   'Waiting on you over here.',
   'Pecking until you look.',
+  'Staring at a blinking cursor.',
+  'Needs a ruling from the perch.',
+  'Pausing for executive approval.',
+  'Your move over here.',
+  'Parked and looking at you.',
+  'Quietly judging the wait time.',
+  'Held up for a second opinion.',
+  'A question landed on this branch.',
+  'Knock, knock. Input required.',
+  'Sitting here with a raised brow.',
+  'Will not budge without your say.',
+  'Caught a snag. Needs a nod.',
+  'Waiting on the tall one.',
 ];
 
 const FAILED_LINES: readonly string[] = [
@@ -28,6 +41,18 @@ const FAILED_LINES: readonly string[] = [
   'Dropped the shiny thing.',
   'Something is smoking.',
   'Hit a wall over there.',
+  'Feathers everywhere on this one.',
+  'That branch just snapped.',
+  'Rough landing. Come look.',
+  'Not my fault. Probably.',
+  'Tripped over a loose wire.',
+  'Red light on this perch.',
+  'Spilled the whole nest.',
+  'Crashed into the glass.',
+  'This one needs a bandage.',
+  'Dark cloud over that tab.',
+  'Alarm bells. Worth a glance.',
+  'Well, that bent a wing.',
 ];
 
 const FINISHED_LINES: readonly string[] = [
@@ -36,6 +61,18 @@ const FINISHED_LINES: readonly string[] = [
   'Wrapped up clean.',
   'That one earned a pebble.',
   'One less fire to watch.',
+  'Neat work. Zero loose twigs.',
+  'All feathers accounted for.',
+  'Shipped it without a squawk.',
+  'Tied off and perched.',
+  'Clean sweep over here.',
+  'Delivered straight to the nest.',
+  'Smells like green checks.',
+  'Done and dusted.',
+  'Another shiny for the hoard.',
+  'Landed right on the mark.',
+  'Folded wings. Job done.',
+  'Checked off. Moving along.',
 ];
 
 const WAKE_LINES: readonly string[] = [
@@ -44,6 +81,16 @@ const WAKE_LINES: readonly string[] = [
   'Up, up. Who broke what?',
   'Five more minutes... fine.',
   'Eyes open. Feathers ruffled.',
+  'On watch. Never doubted me.',
+  'Was dreaming of shiny diffs.',
+  'Barely blinked. What now?',
+  'Wings up. Ready to judge.',
+  'Just preening. I saw everything.',
+  'Back online. Coffee optional.',
+  'Stretching a wing. Talk to me.',
+  'Awake and mildly opinionated.',
+  'Reporting from the top branch.',
+  'Fine, fine. No more naps.',
 ];
 
 const CALL_HOME_LINES: readonly string[] = [
@@ -52,6 +99,17 @@ const CALL_HOME_LINES: readonly string[] = [
   'Fine. Returning to base.',
   'Claiming the good branch.',
   'Caw. Status report filed.',
+  'Home perch looks intact.',
+  'Checking the shiny stash.',
+  'Right back where I belong.',
+  'Patrol complete. Mostly.',
+  'Good view from up here.',
+  'Settling back into the corner.',
+  'Still the best seat in the house.',
+  'Counting twigs. All present.',
+  'Touchdown on home turf.',
+  'Alright, alright. I am here.',
+  'High ground reclaimed.',
 ];
 
 const SLEEP_LINES: readonly string[] = [
@@ -59,6 +117,16 @@ const SLEEP_LINES: readonly string[] = [
   'Quiet shift. Going to roost.',
   'Back to the nest for a nap.',
   'Roosting. Keep the build green.',
+  'Nothing moving. Closing one eye.',
+  'Wake me when something breaks.',
+  'Heading home to fold wings.',
+  'Low-power perch mode.',
+  'All quiet. Claiming the nest.',
+  'Resting beak until further notice.',
+  'Going dark in the top corner.',
+  'Time for a short roost.',
+  'Tucking in. Ping if needed.',
+  'Off duty until a bell rings.',
 ];
 
 type NoxPhase = 'nest' | 'attending' | 'celebrating' | 'alerting' | 'roaming' | 'sleeping';
