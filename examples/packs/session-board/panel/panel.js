@@ -1,16 +1,97 @@
+const LANES = [
+  { id: 'needs-you', title: 'Needs you', dotColor: 'var(--state-waiting, var(--text-dim))' },
+  { id: 'working', title: 'Working', dotColor: 'var(--state-running, var(--text-dim))' },
+  { id: 'ready', title: 'Ready', dotColor: 'var(--state-complete, var(--text-dim))' },
+  { id: 'idle', title: 'Idle', dotColor: 'var(--state-idle, var(--text-dim))' },
+];
+
+const STATE_LABELS = {
+  DORMANT: 'Dormant',
+  INITIALIZING: 'Starting',
+  STARTING: 'Starting',
+  RUNNING: 'Working',
+  WAITING: 'Needs input',
+  IDLE: 'Idle',
+  COMPLETE: 'Complete',
+  DONE: 'Exited',
+  FAILED: 'Failed',
+};
+
 const board = { sessions: [], focusedSessionId: null, attention: null };
 
+function laneOf(state) {
+  if (state === 'WAITING' || state === 'FAILED') return 'needs-you';
+  if (state === 'RUNNING' || state === 'STARTING' || state === 'INITIALIZING') return 'working';
+  if (state === 'COMPLETE') return 'ready';
+  return 'idle';
+}
+
+function stateLabel(state) {
+  return STATE_LABELS[state] ?? String(state || 'Unknown').toLowerCase();
+}
+
 function stateColor(state) {
-  return `var(--state-${state.toLowerCase()}, var(--text-dim))`;
+  return `var(--state-${String(state || '').toLowerCase()}, var(--text-dim))`;
+}
+
+function sinceMsOf(session) {
+  return Number.isFinite(session.stateSinceMs) ? session.stateSinceMs : 0;
+}
+
+function compareNeedsYou(left, right) {
+  const leftRank = left.state === 'FAILED' ? 0 : 1;
+  const rightRank = right.state === 'FAILED' ? 0 : 1;
+  if (leftRank !== rightRank) return leftRank - rightRank;
+  const sinceDiff = sinceMsOf(left) - sinceMsOf(right);
+  if (sinceDiff !== 0) return sinceDiff;
+  return String(left.id).localeCompare(String(right.id));
+}
+
+function compareRecentFirst(left, right) {
+  const sinceDiff = sinceMsOf(right) - sinceMsOf(left);
+  if (sinceDiff !== 0) return sinceDiff;
+  return String(left.id).localeCompare(String(right.id));
+}
+
+function sortLaneSessions(laneId, sessions) {
+  const comparator = laneId === 'needs-you' ? compareNeedsYou : compareRecentFirst;
+  return [...sessions].sort(comparator);
 }
 
 function sessionCard(session) {
-  const card = window.glimmervoid.element('div', session.id === board.focusedSessionId ? 'session focused' : 'session');
-  card.append(window.glimmervoid.element('div', 'name', session.name));
-  const state = window.glimmervoid.element('span', 'state', session.state);
-  state.style.color = stateColor(session.state);
-  card.append(state);
+  const isFocused = session.id === board.focusedSessionId;
+  const card = window.glimmervoid.element('article', isFocused ? 'session focused' : 'session');
+  card.dataset.sessionId = session.id;
+  const openButton = window.glimmervoid.element('button', 'name', session.name);
+  openButton.type = 'button';
+  if (isFocused) openButton.setAttribute('aria-current', 'true');
+  openButton.addEventListener('click', () => {
+    window.glimmervoid.open?.({ sessionId: session.id });
+  });
+  const stateBadge = window.glimmervoid.element('span', 'state', stateLabel(session.state));
+  stateBadge.style.color = stateColor(session.state);
+  card.append(openButton, stateBadge);
   return card;
+}
+
+function laneColumn(lane, sessions) {
+  const column = window.glimmervoid.element('section', 'lane');
+  column.dataset.lane = lane.id;
+  const header = window.glimmervoid.element('div', 'lane-head');
+  const title = window.glimmervoid.element('span', 'lane-title');
+  const dot = window.glimmervoid.element('span', 'lane-dot');
+  dot.style.background = lane.dotColor;
+  title.append(dot, document.createTextNode(lane.title));
+  const count = window.glimmervoid.element('span', 'lane-count', String(sessions.length));
+  header.append(title, count);
+
+  const cards = window.glimmervoid.element('div', 'lane-cards');
+  const laneChildren = sessions.length === 0
+    ? [window.glimmervoid.element('p', 'lane-empty', 'No sessions')]
+    : sortLaneSessions(lane.id, sessions).map(sessionCard);
+  cards.append(...laneChildren);
+  column.append(header, cards);
+  return column;
 }
 
 function render() {
@@ -18,18 +99,22 @@ function render() {
   document.getElementById('summary').textContent = attention
     ? `${board.sessions.length} sessions: ${attention.waiting} waiting, ${attention.failed} failed, ${attention.finished} finished`
     : `${board.sessions.length} sessions`;
-  const list = document.getElementById('sessions');
+  const container = document.getElementById('board');
   if (board.sessions.length === 0) {
-    list.replaceChildren(window.glimmervoid.element('p', 'empty', 'No sessions are running.'));
+    container.replaceChildren(window.glimmervoid.element('p', 'empty', 'No sessions are running.'));
     return;
   }
-  list.replaceChildren(...board.sessions.map(sessionCard));
+  const sessionsByLane = new Map(LANES.map((lane) => [lane.id, []]));
+  for (const session of board.sessions) {
+    sessionsByLane.get(laneOf(session.state)).push(session);
+  }
+  container.replaceChildren(...LANES.map((lane) => laneColumn(lane, sessionsByLane.get(lane.id))));
 }
 
-window.glimmervoid.subscribe(['sessions', 'attention', 'focus', 'theme'], (topic, data) => {
-  if (topic === 'theme') window.glimmervoid.applyTheme(data);
-  if (topic === 'sessions') board.sessions = data.sessions;
-  if (topic === 'attention') board.attention = data;
-  if (topic === 'focus') board.focusedSessionId = data.sessionId;
+window.glimmervoid.subscribe(['sessions', 'attention', 'focus', 'theme'], (topic, payload) => {
+  if (topic === 'theme') window.glimmervoid.applyTheme(payload);
+  if (topic === 'sessions') board.sessions = payload.sessions;
+  if (topic === 'attention') board.attention = payload;
+  if (topic === 'focus') board.focusedSessionId = payload.sessionId;
   render();
 });

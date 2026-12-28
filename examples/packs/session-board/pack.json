@@ -3,7 +3,7 @@
   "name": "session-board",
   "version": 1,
   "preview": "preview.webp",
-  "description": "A panel: every session as a card with its state, task and attention counts, restyled from the active theme.",
+  "description": "A status Kanban board: sessions grouped into Needs you, Working, Ready and Idle lanes, click any card to focus it, restyled from the active theme.",
   "ui": {
     "panels": [
       { "id": "board", "label": "Sessions", "entry": "panel/index.html", "icon": "icon.svg", "reads": ["sessions", "attention", "focus", "theme"] }

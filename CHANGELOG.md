@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Session Board example pack is now a status Kanban board.** Sessions group into four theme-aware lanes (Needs you, Working, Ready, and Idle) with per-lane counts, and clicking any card focuses that session.
+
 - **Cleaner Settings pages using shared row and status-slot primitives.** Accounts and Updates drop duplicate lead row headings while preserving deep links and search; Dictation mounts Whisper install/test status under Dictation engine instead of a third Whisper row; Workflow rules drops its nested Rules heading; Telegram, Slack, and PostHog surface shared configuration-state tags; and PostHog API key copy distinguishes Personal API key from Watcher read-only API key.
 
 - **Session names match the sidebar.** The CLI, dashboard, and packs now show the current task. On phones, the terminal shows the starting name until Glimmervoid names the session from your first prompt. Clearing a custom title brings back the automatic title, or the starting name if there is no task yet. Update linked machines together. In packs, read `name` instead of `taskTitle`.
