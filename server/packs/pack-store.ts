@@ -4,15 +4,18 @@ import path from 'node:path';
 import type { PackRow, PackSourceRow, PacksStatus } from '../../shared/contracts/control/pack-messages.ts';
 import { PACK_FILE_NAME, PacksState } from '../../shared/contracts/pack.ts';
 import type { PackMcpServer, PackOnDisk } from '../../shared/contracts/pack.ts';
+import { isBuiltInAgentId } from '../../session/adapters/index.ts';
 import { watchPath, watchTree } from '../path-watch.ts';
 import type { StopWatching } from '../path-watch.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { loadJsonStateFile, writeTextAtomic } from '../json-file.ts';
 import type { ProviderStatus } from '../../shared/contracts/pack-bridge.ts';
-import { NO_OPERATOR_MCP_SERVER_NAMES, agentCliClashWarnings, packAgentClis, packAgentContributions, statusUrlsOf, approvedLauncher, approvedPanel, approvedPackPanels, approvedPackThemes, launcherProjects, packMcpServers, packMcpServersForAgent, packPreviewOf, packRow, pendingPackNote, scheduledEntries } from './core/pack-core.ts';
+import { NO_OPERATOR_MCP_SERVER_NAMES } from './core/operator-mcp-names-core.ts';
+import type { OperatorMcpServerNames } from './core/operator-mcp-names-core.ts';
+import { agentCliClashWarnings, packAgentClis, packAgentContributions, statusUrlsOf, approvedLauncher, approvedPanel, approvedPackPanels, approvedPackThemes, launcherProjects, packMcpServers, packMcpServersForAgent, packPreviewOf, packRow, pendingPackNote, scheduledEntries } from './core/pack-core.ts';
 import { automaticLaunchers, buttonLaunchers, unmatchedScheduleWarnings } from './core/launcher-status-core.ts';
 import type { LauncherLookups } from './core/launcher-status-core.ts';
-import type { OperatorMcpServerNames, ScheduledPackEntry } from './core/pack-core.ts';
+import type { ScheduledPackEntry } from './core/pack-core.ts';
 import { readCodexOperatorServerNames, readOperatorMcpServerNames } from './operator-mcp-servers.ts';
 import { servedPackFile } from './core/pack-page-core.ts';
 import { PACKS_DIR_NAME, packDirsUnder, readPackDir } from './pack-files.ts';
@@ -235,7 +238,7 @@ export function createPackStore({ homeDir, statePath, env, log, reloadDebounceMs
     const inUse = packsInUse();
     return {
       type: 'packs-status', packs: rows(), sources: [...sourceRowsOf()], themes: approvedPackThemes(inUse), panels: approvedPackPanels(inUse, (packName) => isAttentionRaisedOf(packName)),
-      launchers: buttonLaunchers(inUse, launcherLookups.resolve), automations: automaticLaunchers(inUse, launcherLookups.resolve, launcherLookups.lastRunOf), providers: providerStatusesOf(statusUrlsOf(inUse)), warnings: [...(homeWarning === null ? [] : [homeWarning]), ...unmatchedScheduleWarnings(inUse, launcherLookups.resolve), ...agentCliClashWarnings(inUse)],
+      launchers: buttonLaunchers(inUse, launcherLookups.resolve), automations: automaticLaunchers(inUse, launcherLookups.resolve, launcherLookups.lastRunOf), providers: providerStatusesOf(statusUrlsOf(inUse)), warnings: [...(homeWarning === null ? [] : [homeWarning]), ...unmatchedScheduleWarnings(inUse, launcherLookups.resolve), ...agentCliClashWarnings(inUse, isBuiltInAgentId)],
     };
   }
 

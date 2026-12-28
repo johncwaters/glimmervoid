@@ -9,8 +9,10 @@ import claudeCode from "./claude-code.ts";
 import codex from "./codex.ts";
 import type { ResolvedCodexShellPolicy } from "./codex.ts";
 import antigravity from "./antigravity.ts";
+import pi from "./pi.ts";
 import shell from "./shell.ts";
 import { createCustomAdapter } from "./custom.ts";
+import type { AgentCapabilities } from "./agent-capabilities.ts";
 
 import type { HookProfile } from "../../detection/hook-source.ts";
 import type { PackMcpServer } from "../../shared/contracts/pack.ts";
@@ -25,23 +27,6 @@ import type { HookPayload } from "../../shared/contracts/index.ts";
 import type { AgentCliDeclaration } from "../../shared/contracts/agent-cli.ts";
 import type { PromptContextReply } from "../../shared/contracts/refocus.ts";
 import type { ModelSelection } from "../../shared/contracts/agent-models.ts";
-
-interface AgentCapabilities {
-  hooks: boolean;
-  awaitingInput: boolean;
-  backgroundAgents: boolean;
-  resume: boolean;
-  planLimits: boolean;
-  saneYolo: boolean;
-  compactQuiet: boolean;
-  headless: boolean;
-  subagentTurnStops?: boolean;
-  announcesFinishedBackgroundWork?: boolean;
-  ptyInitialPrompt?: boolean;
-  toolHookContext?: boolean;
-  resumeNoteByHook?: boolean;
-}
-
 
 interface ProjectConfigCandidate {
   relPath: string;
@@ -200,6 +185,7 @@ interface AgentAdapter {
   accountHomeEnvName?: string;
   credentialEnvNames?: readonly string[];
   unavailableReason?: string;
+  installProblem?(): string | null;
   browserExtension?: AgentBrowserExtension;
 }
 
@@ -211,7 +197,7 @@ function canRunUnderAccount(adapter: Pick<AgentAdapter, "accountHomeProfile" | "
 
 const DEFAULT_AGENT_ID = claudeCode.id;
 
-type AgentTier = "first-class" | "shell";
+type AgentTier = "first-class" | "hooked" | "shell";
 
 interface BuiltInAgent {
   adapter: AgentAdapter;
@@ -222,6 +208,7 @@ const BUILT_IN_AGENTS: readonly BuiltInAgent[] = Object.freeze([
   { adapter: claudeCode, tier: "first-class" },
   { adapter: codex, tier: "first-class" },
   { adapter: antigravity, tier: "first-class" },
+  { adapter: pi, tier: "hooked" },
   { adapter: shell, tier: "shell" },
 ]);
 const ADAPTERS = new Map(BUILT_IN_AGENTS.map(({ adapter }) => [adapter.id, adapter]));
@@ -321,7 +308,7 @@ function missingAgentAdapter(agentId: string): AgentAdapter {
   return {
     ...createCustomAdapter({ id: agentId, label: agentId, command: agentId, args: [] }),
     resolveCommand: () => ({ path: null, kind: "unresolved" }),
-    unavailableReason: `${agentId} is not installed: Glimmervoid runs Claude Code, Codex and Antigravity CLI, and a pack can add any other agent`,
+    unavailableReason: `${agentId} is not installed: Glimmervoid runs Claude Code, Codex, Antigravity CLI and pi, and a pack can add any other agent`,
   };
 }
 
@@ -504,6 +491,7 @@ export {
   scanAgentCommands,
   setCustomAgents,
   spawnableCommandFor,
+  isBuiltInAgentId,
   isFirstClassAgent,
 };
 export type { TerminalPromptKeys, AgentAdapter, AgentAdapterShape, AgentArgsOptions, AgentCapabilities, AgentCommandOptions, AgentHookProfile, AgentSpawnCommandOptions, AgentTitleProfile, ArgvConfigInjection, GeneratedHomeInjection, GeneratedHomeLaunch, HomeHooksFileInjection, HookedAgentHome, ProjectConfigCandidate };

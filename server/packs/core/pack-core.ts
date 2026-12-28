@@ -15,6 +15,8 @@ import type { PackAgentContribution, PackAgentSkill } from '../../../session/cor
 import { packApproval, prFlowsPacksOf } from '../../github/core/pr-flows-core.ts';
 import { openFramePath } from '../../core/frame-capability-core.ts';
 import type { PackRead } from '../pack-files.ts';
+import { isKeptByOperator, serverClashNotes } from './operator-mcp-names-core.ts';
+import type { OperatorMcpServerNames } from './operator-mcp-names-core.ts';
 
 function packNeeds(pack: PackOnDisk): string[] {
   const { env, programs, glimmervoid } = pack.header.requires;
@@ -190,9 +192,11 @@ export function packAgentClis(packs: readonly PackOnDisk[]): AgentCliDeclaration
   return packs.flatMap(packAgentClisOf).filter(({ id }) => packNamesById.get(id)?.length === 1);
 }
 
-export function agentCliClashWarnings(packs: readonly PackOnDisk[]): string[] {
-  return [...packNamesByAgentCliId(packs)].filter(([, packNames]) => packNames.length > 1)
-    .map(([id, packNames]) => `Packs ${packNames.join(' and ')} all add the agent ${id}, so none of them does; remove it from all but one`);
+export function agentCliClashWarnings(packs: readonly PackOnDisk[], isBuiltInAgentId: (agentId: string) => boolean): string[] {
+  return [...packNamesByAgentCliId(packs)].flatMap(([id, packNames]) => {
+    if (isBuiltInAgentId(id)) return [`Glimmervoid has its own agent ${id}, so the one from ${packNames.join(' and ')} is not used; remove it from the pack, or give it another id to keep its command and arguments`];
+    return packNames.length > 1 ? [`Packs ${packNames.join(' and ')} all add the agent ${id}, so none of them does; remove it from all but one`] : [];
+  });
 }
 
 function packAgentSection(pack: PackOnDisk): PackAgent | null {
@@ -239,20 +243,9 @@ export function packMcpServers(pack: PackOnDisk): PackMcpServer[] {
   return pack.mcp?.ok ? pack.mcp.value.servers : [];
 }
 
-export type OperatorMcpServerNames = Readonly<Record<'claude-code' | 'codex', ReadonlySet<string>>>;
-export const NO_OPERATOR_MCP_SERVER_NAMES: OperatorMcpServerNames = Object.freeze({ 'claude-code': new Set<string>(), codex: new Set<string>() });
-
-function serverClashNotes(serverName: string, operatorNames: OperatorMcpServerNames): string[] {
-  const replacedNote = operatorNames['claude-code'].has(serverName) ? [`Replaces your own ${serverName} server in Claude Code sessions`] : [];
-  const codexNote = operatorNames.codex.has(serverName) ? [`Codex sessions keep your own ${serverName} server, so they leave this one out`] : [];
-  return [...replacedNote, ...codexNote];
-}
-
 export function packMcpServersForAgent(agentId: string, packs: readonly PackOnDisk[], operatorNames: OperatorMcpServerNames): PackMcpServer[] {
   if (!rendersPackServers(agentId)) return [];
-  const servers = packs.flatMap(packMcpServers);
-  if (agentId !== 'codex') return servers;
-  return servers.filter((server) => !operatorNames.codex.has(server.name));
+  return packs.flatMap(packMcpServers).filter((server) => !isKeptByOperator(agentId, server.name, operatorNames));
 }
 
 export function packMcpLaunchOf(servers: readonly PackMcpServer[], valueBySecretName: Readonly<Record<string, string>>): PackMcpLaunch {

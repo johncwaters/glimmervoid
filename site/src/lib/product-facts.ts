@@ -10,7 +10,7 @@ export interface AgentCard {
   support: string;
 }
 
-const MONOGRAMS_BY_AGENT_ID: Readonly<Record<string, string>> = { antigravity: 'AG', 'claude-code': 'CC', codex: 'CX', shell: 'SH' };
+const MONOGRAMS_BY_AGENT_ID: Readonly<Record<string, string>> = { antigravity: 'AG', 'claude-code': 'CC', codex: 'CX', pi: 'PI', shell: 'SH' };
 
 const builtInAdapters: AgentAdapter[] = listAgentIds().flatMap((agentId) => {
   const adapter = getAdapter(agentId);

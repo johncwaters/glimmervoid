@@ -27,7 +27,7 @@ export const ConfigUpdate = z.object({
   workflows: WorkflowsSettingsUpdate.optional(),
 }).omit({ port: true }).strict();
 export const SHELL_AGENT_ID = 'shell';
-export const BUILTIN_AGENT_IDS = Object.freeze(['claude-code', 'codex', 'antigravity', SHELL_AGENT_ID] as const);
+export const BUILTIN_AGENT_IDS = Object.freeze(['claude-code', 'codex', 'antigravity', 'pi', SHELL_AGENT_ID] as const);
 
 const GIT_BRANCH_FORBIDDEN_PUNCTUATION_RE = /[~^:?*[\\]/;
 const GIT_BRANCH_FORBIDDEN_SEQUENCES = ['..', '@{', '//'];

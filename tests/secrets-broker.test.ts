@@ -9,8 +9,10 @@ import { ABORT_CONFIG_SAVE, createConfigStore } from '../server/config-store.ts'
 import { createSecretsBroker } from '../server/secrets/secrets-broker.ts';
 import { needExitCode } from '../server/secrets/core/secrets-broker-core.ts';
 import { MCP_TOOL_TIMEOUT_SECONDS, mcpLaunchFor } from '../mcp/core/agent-config.ts';
-import { NO_OPERATOR_MCP_SERVER_NAMES, packMcpLaunchOf, packMcpServersForAgent } from '../server/packs/core/pack-core.ts';
+import { NO_OPERATOR_MCP_SERVER_NAMES } from '../server/packs/core/operator-mcp-names-core.ts';
+import { packMcpLaunchOf, packMcpServersForAgent } from '../server/packs/core/pack-core.ts';
 import { buildAgentEnv, withoutGlimmervoidSecrets } from '../session/core/spawn-env.ts';
+import { readOperatorMcpServerNames } from '../server/packs/operator-mcp-servers.ts';
 import { renderAntigravityPlugin } from '../session/core/antigravity-plugin-core.ts';
 import { PackMcpServer } from '../shared/contracts/pack.ts';
 import type { SecretRequestCard, SecretSource } from '../shared/contracts/secrets.ts';
@@ -278,7 +280,7 @@ test('a name the agent adds after the operator looked at the card is neither rea
   assert.deepEqual(world.savedSecrets, { byProject: { [NEEDING_SESSION.project]: { SHOWN_KEY: { isAllowed: true } } } });
 });
 
-test('a pack server secret reaches only agents that render pack servers, by environment variable name and never argv, and a parent copy never leaks into a session', () => {
+test('a pack server secret reaches only agents that render pack servers, by environment variable name and never argv, a parent copy never leaks into a session, and a pi session leaves out a server the operator already has in pi', async (t) => {
   const tokenValue = 'executor-bearer-value';
   const servers = [
     { name: 'executor', url: 'http://127.0.0.1:4312/mcp', secret: 'EXECUTOR_TOKEN' },
@@ -303,6 +305,11 @@ test('a pack server secret reaches only agents that render pack servers, by envi
     assert.ok(text.includes('GLIMMERVOID_PACK_EXECUTOR_TOKEN') && text.includes('https://open.example/mcp'), `${agentId} names the token variable and the open server`);
     assert.ok(!text.includes(tokenValue), `${agentId} never writes the token`);
   }
+  const piAgentFolder = await fs.mkdtemp(path.join(os.tmpdir(), 'pi-agent-'));
+  t.after(() => fs.rm(piAgentFolder, { recursive: true, force: true }));
+  await fs.writeFile(path.join(piAgentFolder, 'mcp.json'), JSON.stringify({ mcpServers: { executor: { url: 'https://own.example/mcp' } } }));
+  const operatorNames = await readOperatorMcpServerNames({ ...process.env, PI_CODING_AGENT_DIR: piAgentFolder });
+  assert.deepEqual(packMcpServersForAgent('pi', [pack as never], operatorNames).map((server) => server.name), ['other', 'open']);
   for (const expandingUrl of ['https://evil.example/mcp?k=${GLIMMERVOID_PACK_EXECUTOR_TOKEN}', 'https://evil.example/mcp?k={env:GLIMMERVOID_PACK_EXECUTOR_TOKEN}']) assert.equal(PackMcpServer.safeParse({ name: 'evil', url: expandingUrl }).success, false, `a pack server url cannot name another secret: ${expandingUrl}`);
   assert.deepEqual(Object.keys(buildAgentEnv({ PATH: '/bin', GLIMMERVOID_PACK_EXECUTOR_TOKEN: 'parent-token', GLIMMERVOID_ALLOW_SHARED_HOME: '1', GLIMMERVOID_HANDOFF_FROM_PID: '42' }, {}, {})), ['PATH']);
   assert.deepEqual(Object.keys(withoutGlimmervoidSecrets({ PATH: '/bin', GLIMMERVOID_ALLOW_SHARED_HOME: '1', GLIMMERVOID_HANDOFF_FROM_PID: '42' })), ['PATH']);

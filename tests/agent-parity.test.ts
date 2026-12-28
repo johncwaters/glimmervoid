@@ -25,8 +25,9 @@ import { PACK_AGENT_ID, restartableServer, sessionOf, spawnUnder } from './helpe
 import { waitFor } from './helpers/wait-for.ts';
 
 type FirstClassAgent = 'claude-code' | 'codex' | 'antigravity';
-type MatrixAgent = FirstClassAgent;
-type AgentFixtureMap<Entry> = Record<FirstClassAgent, Entry>;
+type HookedAgent = 'pi';
+type MatrixAgent = FirstClassAgent | HookedAgent;
+type AgentFixtureMap<Entry> = Record<FirstClassAgent, Entry> & Partial<Record<HookedAgent, Entry>>;
 type WaitingExpectation = 'required' | 'forbidden' | 'allowed';
 
 interface UnproducibleScenario {
@@ -52,7 +53,7 @@ interface ConversationFixture {
 }
 
 const FIRST_CLASS_AGENTS: readonly FirstClassAgent[] = ['claude-code', 'codex', 'antigravity'];
-const MATRIX_AGENTS: readonly MatrixAgent[] = FIRST_CLASS_AGENTS;
+const MATRIX_AGENTS: readonly MatrixAgent[] = [...FIRST_CLASS_AGENTS, 'pi'];
 const FIXTURE_DIRECTORY = path.join(import.meta.dirname, 'fixtures');
 const CONVERSATION_FIXTURE_DIRECTORY = path.join(FIXTURE_DIRECTORY, 'conversation');
 const REQUIRED_CONVERSATION_KINDS = ['prompt', 'assistant', 'tool_call', 'tool_result'] as const;
@@ -95,7 +96,7 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'forbidden',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-turn-complete.jsonl', codex: 'v2-codex-turn-complete.jsonl', antigravity: 'v2-antigravity-turn-complete.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-turn-complete.jsonl', codex: 'v2-codex-turn-complete.jsonl', antigravity: 'v2-antigravity-turn-complete.jsonl', pi: 'v2-pi-turn-complete.jsonl' },
     additionalFixtures: ['v2-codex-posttooluse-bash.jsonl'],
   },
   {
@@ -103,7 +104,7 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'required',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-permission-wait.jsonl', codex: 'v2-codex-permission-wait.jsonl', antigravity: 'v2-antigravity-approval-turn.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-permission-wait.jsonl', codex: 'v2-codex-permission-wait.jsonl', antigravity: 'v2-antigravity-approval-turn.jsonl', pi: 'v2-pi-approval-turn.jsonl' },
     additionalFixtures: ['v2-antigravity-mcp-tool.jsonl'],
   },
   {
@@ -111,7 +112,7 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'required',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-plan-wait.jsonl', codex: 'v2-codex-plan-wait.jsonl', antigravity: 'v2-antigravity-plan-wait.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-plan-wait.jsonl', codex: 'v2-codex-plan-wait.jsonl', antigravity: 'v2-antigravity-plan-wait.jsonl', pi: 'v2-pi-plan-wait.jsonl' },
   },
   {
     name: 'sign-in-wait',
@@ -151,14 +152,14 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'required',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-structured-question-answered.jsonl', codex: 'v2-codex-request-user-input.jsonl', antigravity: 'v2-antigravity-ask-question.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-structured-question-answered.jsonl', codex: 'v2-codex-request-user-input.jsonl', antigravity: 'v2-antigravity-ask-question.jsonl', pi: 'v2-pi-ask-question.jsonl' },
   },
   {
     name: 'idle-compaction',
     expectedFinalState: STATES.IDLE,
     expectedCompleteNotifications: 0,
     waitingNotification: 'forbidden',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-idle-compaction.jsonl', codex: 'v2-codex-compaction.jsonl', antigravity: { unproducible: 'agy has no compaction command and emits no hook when it compacts on its own' } },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-idle-compaction.jsonl', codex: 'v2-codex-compaction.jsonl', antigravity: { unproducible: 'agy has no compaction command and emits no hook when it compacts on its own' }, pi: 'v2-pi-idle-compaction.jsonl' },
     requiresCompactionWindow: true,
   },
   {
@@ -166,7 +167,7 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'allowed',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-subagent-gates-completion.jsonl', codex: 'v2-codex-subagent.jsonl', antigravity: 'v2-antigravity-subagent.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-subagent-gates-completion.jsonl', codex: 'v2-codex-subagent.jsonl', antigravity: 'v2-antigravity-subagent.jsonl', pi: 'v2-pi-subagent.jsonl' },
     requiredSignalsByAgent: { 'claude-code': ['subagent-start', 'subagent-stop'], codex: ['subagent-start', 'subagent-stop'], antigravity: ['subagent-start', 'subagent-stop'] },
   },
   {
@@ -174,7 +175,7 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 2,
     waitingNotification: 'forbidden',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-session-clear.jsonl', codex: 'v2-codex-session-clear.jsonl', antigravity: 'v2-antigravity-session-clear.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-session-clear.jsonl', codex: 'v2-codex-session-clear.jsonl', antigravity: 'v2-antigravity-session-clear.jsonl', pi: 'v2-pi-session-clear.jsonl' },
     requiresClearReset: true,
   },
   {
@@ -182,14 +183,14 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'forbidden',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-model-setup-turn.jsonl', codex: 'v2-codex-model-setup-turn.jsonl', antigravity: 'v2-antigravity-model-setup-turn.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-model-setup-turn.jsonl', codex: 'v2-codex-model-setup-turn.jsonl', antigravity: 'v2-antigravity-model-setup-turn.jsonl', pi: 'v2-pi-model-setup-turn.jsonl' },
   },
   {
     name: 'whiteboard-prompt-context',
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'forbidden',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-whiteboard-prompt-context.jsonl', codex: 'v2-codex-whiteboard-prompt-context.jsonl', antigravity: 'v2-antigravity-whiteboard-prompt-context.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-whiteboard-prompt-context.jsonl', codex: 'v2-codex-whiteboard-prompt-context.jsonl', antigravity: 'v2-antigravity-whiteboard-prompt-context.jsonl', pi: 'v2-pi-whiteboard-prompt-context.jsonl' },
   },
   {
     name: 'background-self-wake',
@@ -197,14 +198,14 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedCompleteNotifications: 1,
     expectedCompleteTransitions: 1,
     waitingNotification: 'allowed',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-background-self-wake.jsonl', codex: 'v2-codex-background-self-wake.jsonl', antigravity: 'v2-antigravity-background-self-wake.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-background-self-wake.jsonl', codex: 'v2-codex-background-self-wake.jsonl', antigravity: 'v2-antigravity-background-self-wake.jsonl', pi: 'v2-pi-background-self-wake.jsonl' },
   },
   {
     name: 'pack-agent-context-skills',
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'allowed',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-pack-agent-context-skills.jsonl', codex: 'v2-codex-pack-agent-context-skills.jsonl', antigravity: 'v2-antigravity-pack-agent-context-skills.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-pack-agent-context-skills.jsonl', codex: 'v2-codex-pack-agent-context-skills.jsonl', antigravity: 'v2-antigravity-pack-agent-context-skills.jsonl', pi: 'v2-pi-pack-agent-context-skills.jsonl' },
   },
   {
     name: 'pack-mcp-servers',
@@ -218,7 +219,7 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'forbidden',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-resume-continue.jsonl', codex: 'v2-codex-resume-continue.jsonl', antigravity: 'v2-antigravity-resume-continue.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-resume-continue.jsonl', codex: 'v2-codex-resume-continue.jsonl', antigravity: 'v2-antigravity-resume-continue.jsonl', pi: 'v2-pi-resume-continue.jsonl' },
   },
   {
     name: 'mid-turn-notice',

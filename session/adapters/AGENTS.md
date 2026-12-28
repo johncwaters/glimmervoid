@@ -6,8 +6,9 @@ Per-agent vocabulary: one adapter per CLI, tables and pure functions only.
 
 ### Agent Adapters
 
-- Claude Code, Codex and Antigravity CLI are the only built-in agents, all first-class: a change to one adapter's hook mapping re-captures that agent's fixtures with its `harness/probe-*-session.ts`. A pack agent stays best effort, on title status, outside the matrix.
-- The adapter list is FROZEN: add no new built-in adapter and no new hook injection method. A new agent reaches Glimmervoid as a pack's `agentClis` entry.
+- Claude Code, Codex and Antigravity CLI are the first-class built-in agents: a change to one adapter's hook mapping re-captures that agent's fixtures with its `harness/probe-*-session.ts`. A pack agent stays best effort, on title status, outside the matrix.
+- The adapter list is FROZEN: add no new built-in adapter and no new hook injection method. A new agent reaches Glimmervoid as a pack's `agentClis` entry. pi is the one exception ("add Pi for openrouter models", operator, 2026-12-28), at the `hooked` tier: its fixtures replay in the matrix, but no feature waits for it.
+- pi has no hooks and never asks before a tool runs, so an extension Glimmervoid generates (`session/core/pi-extension-core.ts`) relays its events and asks. It refuses the session sandbox, because pi exits when its login file is hidden and a readable one hands the agent the key.
 - A feature agents reach only through the shared MCP endpoint or agent API (such as `session done`) needs no parity row: every agent calls the same server code, which the endpoint tests pin, and neither the scenario rows (status signals) nor the per-agent conversation and permission checks observe an MCP or agent API call.
 - An adapter is TABLES and PURE FUNCTIONS: what varies between agent CLIs is vocabulary, and flags cannot express one. `resolveCommand` is lazy and cached per id, or a `require` costs a PATH lookup.
 - Every existing `BUILT_IN_AGENTS` row in `index.ts` is checked by the agent catalog test for what it needs, such as a live fixture for a hooked agent.

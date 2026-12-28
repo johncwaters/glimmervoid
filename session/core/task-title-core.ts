@@ -17,6 +17,8 @@ export interface TaskTitleVocabulary {
   readsTranscriptTitle: boolean;
   genericTitles: readonly string[];
   agentSuffix: string | null;
+  agentPrefix?: string;
+  projectSeparator?: string;
 }
 
 export function extractAiTitle(tail: string, hasPartialFirstLine = false): string | null {
@@ -40,11 +42,13 @@ export function extractAiTitle(tail: string, hasPartialFirstLine = false): strin
 
 export function extractOscTaskTitle(title: string, cwdBasename: string, vocabulary: TaskTitleVocabulary): string | null {
   const withoutDecoration = title.replace(/^[\s\p{S}\u2800-\u28ff]+/u, '').replace(/^\[[^\]]*\]\s*(?:[^|]*\|\s*)?/, '').trim();
+  const prefix = vocabulary.agentPrefix;
+  const withoutPrefix = prefix && withoutDecoration.startsWith(prefix) ? withoutDecoration.slice(prefix.length) : withoutDecoration;
   const suffix = vocabulary.agentSuffix;
-  const withoutSuffix = suffix && withoutDecoration.toLowerCase().endsWith(suffix.toLowerCase())
-    ? withoutDecoration.slice(0, -suffix.length)
-    : withoutDecoration;
-  const projectSuffix = ` | ${cwdBasename}`;
+  const withoutSuffix = suffix && withoutPrefix.toLowerCase().endsWith(suffix.toLowerCase())
+    ? withoutPrefix.slice(0, -suffix.length)
+    : withoutPrefix;
+  const projectSuffix = `${vocabulary.projectSeparator ?? ' | '}${cwdBasename}`;
   const withoutProject = withoutSuffix.endsWith(projectSuffix) ? withoutSuffix.slice(0, -projectSuffix.length) : withoutSuffix;
   return specificTaskTitle(withoutProject, cwdBasename, vocabulary);
 }

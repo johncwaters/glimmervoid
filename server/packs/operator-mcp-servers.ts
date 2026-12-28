@@ -1,12 +1,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import codex from '../../session/adapters/codex.ts';
+import { piAgentFolder } from '../../session/adapters/pi.ts';
 import { execFileAsync } from '../child-process-safe.ts';
 import { listClaudeGlobalConfigPathCandidates } from '../core/claude-config-paths-core.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
-import type { OperatorMcpServerNames } from './core/pack-core.ts';
+import type { OperatorMcpServerNames } from './core/operator-mcp-names-core.ts';
 
 const CODEX_MCP_LIST_TIMEOUT_MS = 10000;
+const PI_MCP_FILE_NAME = 'mcp.json';
 
 async function readTextOrEmpty(filePath: string): Promise<string> {
   return fs.promises.readFile(filePath, 'utf8').catch(() => '');
@@ -37,9 +40,10 @@ export async function readCodexOperatorServerNames(env: NodeJS.ProcessEnv, cwd?:
 
 export async function readOperatorMcpServerNames(env: NodeJS.ProcessEnv): Promise<OperatorMcpServerNames> {
   const [, claudeConfigPath] = listClaudeGlobalConfigPathCandidates(env, os.homedir());
-  const [claudeText, codexNames] = await Promise.all([
+  const [claudeText, codexNames, piText] = await Promise.all([
     readTextOrEmpty(claudeConfigPath),
     readCodexOperatorServerNames(env).then((names) => names ?? new Set<string>()),
+    readTextOrEmpty(path.join(piAgentFolder(env), PI_MCP_FILE_NAME)),
   ]);
-  return { 'claude-code': jsonServerNames(claudeText), codex: codexNames };
+  return { 'claude-code': jsonServerNames(claudeText), codex: codexNames, pi: jsonServerNames(piText) };
 }

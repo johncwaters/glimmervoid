@@ -4,6 +4,7 @@ import antigravityIcon from '../agent-icons/antigravity.svg?raw';
 import claudeCodeIcon from '../agent-icons/claude-code.svg?raw';
 import codexIcon from '../agent-icons/codex.svg?raw';
 import geminiIcon from '../agent-icons/gemini.svg?raw';
+import piIcon from '../agent-icons/pi.svg?raw';
 import { monogramFor } from '../avatar-core.ts';
 import { agentBrandColorReference } from '../brand-colors.ts';
 import { createLineIcon, TERMINAL_ICON_PATH } from '../svg-dom.ts';
@@ -14,6 +15,7 @@ const AGENT_ICON_SVG_BY_ID: ReadonlyMap<string, string> = new Map([
   ['claude-code', claudeCodeIcon],
   ['codex', codexIcon],
   ['gemini', geminiIcon],
+  ['pi', piIcon],
 ]);
 
 interface AgentMarkState {

@@ -204,12 +204,27 @@ const SUBCOMMAND_RUNNERS = new Map<string, SubcommandRunner>([
 const AGENT_INSTALL_COMMAND_BY_ID: Readonly<Record<string, string>> = {
   'claude-code': 'npm install -g @anthropic-ai/claude-code',
   codex: 'npm install -g @openai/codex',
+  pi: 'npm install -g @earendil-works/pi-coding-agent, then run pi and type /login to sign in to OpenRouter',
 };
 
 function missingAgentText(agentId: string): string {
   const installCommand = AGENT_INSTALL_COMMAND_BY_ID[agentId];
   if (!installCommand) return 'not found on PATH';
   return `not found on PATH; install with: ${installCommand}`;
+}
+
+async function agentRows(): Promise<string[][]> {
+  try {
+    const { listAgentIds, describeAgentResolvability, getAdapter } = await import('../session/adapters/index.ts');
+    return listAgentIds().flatMap((id) => {
+      const { label, path: resolvedPath } = describeAgentResolvability(id);
+      const foundRow = [`${id} (${label})`, resolvedPath ?? missingAgentText(id)];
+      const installProblem = resolvedPath === null ? null : getAdapter(id)?.installProblem?.() ?? null;
+      return installProblem === null ? [foundRow] : [foundRow, [`${id} problem`, installProblem]];
+    });
+  } catch (error) {
+    return [['agents', `probe failed: ${firstLine(errorText(error))}`]];
+  }
 }
 
 async function printSessionLimits(): Promise<void> {
@@ -337,15 +352,7 @@ async function runDoctor(): Promise<boolean> {
 
   switchSection('Agents');
 
-  try {
-    const { listAgentIds, describeAgentResolvability } = await import('../session/adapters/index.ts');
-    for (const id of listAgentIds()) {
-      const { label, path: resolvedPath } = describeAgentResolvability(id);
-      line(`${id} (${label})`, resolvedPath ?? missingAgentText(id));
-    }
-  } catch (err) {
-    line('agents', `probe failed: ${firstLine(errorText(err))}`);
-  }
+  rows.push(...(await agentRows()));
 
   switchSection('Relay');
   const { relayExecutablePath, relayExecutableProblem } = await import('../server/runtime-paths.ts');

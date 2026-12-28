@@ -184,7 +184,7 @@ const PACK_MCP_URL_PATTERN = '^(https://|http://(127\\.0\\.0\\.1|localhost|\\[::
 export const PackMcpServer = z.strictObject({
   name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, { error: 'a server name is lowercase letters, digits, dash and underscore, at most 40 characters' })
     .refine((name) => name !== GLIMMERVOID_MCP_SERVER_NAME, { error: `the server name '${GLIMMERVOID_MCP_SERVER_NAME}' is glimmervoid's own` })
-    .meta({ not: { const: GLIMMERVOID_MCP_SERVER_NAME }, description: 'The name every agent lists the server under; a server the operator registered under the same name gives way to this one in glimmervoid sessions' }),
+    .meta({ not: { const: GLIMMERVOID_MCP_SERVER_NAME }, description: 'The name every agent lists the server under; when the operator registered a server under the same name, Claude Code sessions use this one, and Codex and pi sessions keep the operator\'s' }),
   url: z.url().refine(isHttpsOrLoopbackHttp, { error: 'a server url is https, or http on 127.0.0.1, ::1 or localhost' })
     .refine((url) => !/[${}]/.test(url), { error: 'a server url holds no $, { or }, since agents expand ${VAR} and {env:VAR} in it' })
     .meta({ pattern: PACK_MCP_URL_PATTERN, description: 'The streamable HTTP MCP endpoint; with no secret the agent signs in through its own MCP OAuth login' }),
@@ -210,7 +210,7 @@ export const PACK_DIR_PLACEHOLDER = '{packDir}';
 const PACK_HOOKS_MAX = 16;
 const PACK_HOOK_TIMEOUT_SECONDS_MAX = 60;
 
-export const PACK_HOOK_AGENTS = ['claude', 'codex', 'antigravity'] as const;
+export const PACK_HOOK_AGENTS = ['claude', 'codex', 'antigravity', 'pi'] as const;
 export type PackHookAgent = (typeof PACK_HOOK_AGENTS)[number];
 export const PACK_HOOK_AGENTS_TEXT = PACK_HOOK_AGENTS.join(', ');
 export const PACK_HOOK_INPUT_TEXT = `one JSON object on stdin: {"version":1,"event":"beforeTool","agent":"${PACK_HOOK_AGENTS.join('|')}","sessionId","cwd","tool":{"kind":"edit|shell|other","name","command","filePaths","input"}}`;

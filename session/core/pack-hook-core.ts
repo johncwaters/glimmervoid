@@ -26,6 +26,7 @@ const PACK_HOOK_TOOL_KINDS_BY_AGENT: Readonly<Record<PackHookAgent, Readonly<Rec
     run_command: 'shell', write_file: 'edit', write_to_file: 'edit', edit_file: 'edit', create_file: 'edit', delete_file: 'edit',
     apply_patch: 'edit', replace_file_content: 'edit', multi_replace_file_content: 'edit',
   },
+  pi: { bash: 'shell', powershell: 'shell', edit: 'edit', write: 'edit' },
 };
 const FILE_PATH_KEYS: readonly string[] = ['file_path', 'filePath', 'path', 'notebook_path', 'TargetFile', 'Path', 'AbsolutePath'];
 const SESSION_ID_KEYS: readonly string[] = ['session_id', 'sessionID', 'sessionId', 'conversationId'];

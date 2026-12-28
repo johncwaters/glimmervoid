@@ -222,6 +222,7 @@ const RECORDED_QUESTION_BY_AGENT: { agent: string; variant?: string; fixture: st
   { agent: 'codex', variant: ' free-text', fixture: 'v2-codex-request-user-input.jsonl', event: 'pretooluse', toolInput: CODEX_FREE_TEXT_QUESTION_INPUT, answers: { 'What should the README title be?': 'Glimmervoid in two lines' }, replyOf: answeredDenial },
   { agent: 'antigravity', fixture: 'v2-antigravity-ask-question.jsonl', event: 'pretooluse-question', answers: { 'Do you prefer red or blue?': 'Blue' }, replyOf: (reason: string) => ({ decision: 'deny', reason }) },
   { agent: 'antigravity', variant: ' long-option', fixture: 'v2-antigravity-ask-question.jsonl', event: 'pretooluse-question', toolInput: ANTIGRAVITY_LONG_OPTION_INPUT, answers: { 'Which color, given the reasons?': CLIPPED_LONG_OPTION_LABEL }, replyOf: (reason: string) => ({ decision: 'deny', reason }) },
+  { agent: 'pi', fixture: 'v2-pi-ask-question.jsonl', event: 'pretooluse-question', answers: { 'Do you prefer red or blue?': 'Blue' }, replyOf: answeredDenial },
 ];
 
 function withToolInput(payload: Record<string, unknown>, toolInput: Record<string, unknown> | undefined): Record<string, unknown> {

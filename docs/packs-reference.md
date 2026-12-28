@@ -27,7 +27,7 @@ Published as the JSON Schema `https://glimmervoid.dev/schema/pack.v1.json`; poin
 | `agent` | object |  |  | Context and skills every session's agent gets once the operator approves the pack See below. |
 | `agentClis` | array of objects |  |  | Agent CLIs this pack adds to the add-session picker once the operator approves it. Each runs in a terminal, and Glimmervoid reads its state from the terminal title alone: no hooks, resume, usage or model picker. A running session keeps its agent until it ends. Glimmervoid releases after 0.73.0 read it; older ones refuse a manifest that sets it See below. |
 | `mcp` | object |  |  | MCP servers every session gets once the pack is approved. Glimmervoid releases after 0.62.8 read it; older ones refuse a manifest that sets it See below. |
-| `hooks` | array of objects |  |  | Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, antigravity; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it See below. |
+| `hooks` | array of objects |  |  | Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, antigravity, pi; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it See below. |
 | `settings` | array of objects |  |  | Values the operator fills in the pack Settings once the pack is approved, plain text or vault secrets, each reaching pack commands as an environment variable. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it See below. |
 | `jobs` | array of objects |  |  | Commands run on a schedule, or by the pack engine, once the pack is approved, each saving the JSON it prints in the pack store for its panels. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it See below. |
 | `engine` | object |  |  | A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs and workers to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it See below. |
@@ -180,13 +180,13 @@ MCP servers every session gets once the pack is approved. Glimmervoid releases a
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `mcp.servers` | array of objects, min items 1, max items 8 | yes |  | MCP servers every locally launched glimmervoid session gets once the operator approves the pack |
-| `mcp.servers[].name` | string, matches `^[a-z0-9][a-z0-9_-]{0,39}$` | yes |  | The name every agent lists the server under; a server the operator registered under the same name gives way to this one in glimmervoid sessions |
+| `mcp.servers[].name` | string, matches `^[a-z0-9][a-z0-9_-]{0,39}$` | yes |  | The name every agent lists the server under; when the operator registered a server under the same name, Claude Code sessions use this one, and Codex and pi sessions keep the operator's |
 | `mcp.servers[].url` | string, matches `^(https://\|http://(127\.0\.0\.1\|localhost\|\[::1\])([:/?#]\|$))[^${}]*$`, URL | yes |  | The streamable HTTP MCP endpoint; with no secret the agent signs in through its own MCP OAuth login |
 | `mcp.servers[].secret` | string, matches `^[A-Z_][A-Z0-9_]{0,127}$` |  |  | A bearer token sent to this server: glimmervoid reads the name from the vault at session start once the operator allows it for the project, and passes it by environment variable, never argv; while it is denied or cannot be read, a session leaves the server out |
 
 ### `hooks`
 
-Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, antigravity; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it
+Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, antigravity, pi; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it
 
 A list, min items 1, max items 16, of:
 
@@ -194,9 +194,9 @@ A list, min items 1, max items 16, of:
 |---|---|---|---|---|
 | `hooks[].id` | string, matches `^[a-z0-9][a-z0-9-]{0,39}$` | yes |  | Unique within its list in this pack, and scoped to the pack name so it never clashes with another pack |
 | `hooks[].description` | string, min length 1, max length 300 | yes |  | What the hook checks, shown to the operator before approving |
-| `hooks[].event` | `"beforeTool"` | yes |  | beforeTool runs the hook before each tool call of a kind it watches, on claude, codex, antigravity |
+| `hooks[].event` | `"beforeTool"` | yes |  | beforeTool runs the hook before each tool call of a kind it watches, on claude, codex, antigravity, pi |
 | `hooks[].tools` | array of one of `"edit"`, `"shell"`, min items 1, max items 2 |  | `["edit","shell"]` | The tool kinds the hook watches |
-| `hooks[].command` | array of string, min length 1, max length 1000, min items 1, max items 32 | yes |  | The program and its arguments, run without a shell in the session folder; an argument after the program may hold {packDir}, the folder of the approved pack copy the session reads, whose files are not executable. It reads one JSON object on stdin: {"version":1,"event":"beforeTool","agent":"claude\|codex\|antigravity","sessionId","cwd","tool":{"kind":"edit\|shell\|other","name","command","filePaths","input"}}. Exit 2 blocks the tool call, and the agent reads stderr as the reason; any other exit, a crash or a timeout lets the call run |
+| `hooks[].command` | array of string, min length 1, max length 1000, min items 1, max items 32 | yes |  | The program and its arguments, run without a shell in the session folder; an argument after the program may hold {packDir}, the folder of the approved pack copy the session reads, whose files are not executable. It reads one JSON object on stdin: {"version":1,"event":"beforeTool","agent":"claude\|codex\|antigravity\|pi","sessionId","cwd","tool":{"kind":"edit\|shell\|other","name","command","filePaths","input"}}. Exit 2 blocks the tool call, and the agent reads stderr as the reason; any other exit, a crash or a timeout lets the call run |
 | `hooks[].timeoutSeconds` | integer, min 1, max 60 |  | `10` | A hook still running after this many seconds is stopped and the call runs |
 
 ### `settings`

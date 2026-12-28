@@ -70,7 +70,7 @@ To update, run `git pull --ff-only && npm ci && npm run build` and restart. The 
 
 - **Node.js 24.15 or newer**, only for a source build; the standalone binary carries its own. Distro-packaged Node is usually older; use nvm, NodeSource or the official installer. Coherence, when a repository uses it, runs with the `node` on your PATH.
 - **Windows 11, Linux or macOS.** CI runs the suite on Linux and installs and starts the package on Windows; macOS is tested by hand.
-- **An agent CLI** on PATH: Claude Code, Codex, Antigravity CLI, or another terminal agent added through a pack.
+- **An agent CLI** on PATH: Claude Code, Codex, Antigravity CLI, pi, or another terminal agent added through a pack.
 - **git** on PATH, for per-session worktrees.
 
 `glimmervoid doctor` checks all of these.
@@ -82,9 +82,12 @@ To update, run `git pull --ff-only && npm ci && npm run build` and restart. The 
 | Claude Code (default) | `claude` | Hooks |
 | Codex CLI | `codex` | Hooks, plus its session log for a plan awaiting approval |
 | Antigravity CLI | `agy` | Hooks from a plugin Glimmervoid writes at each start, plus its title command for a permission dialog |
+| pi (best effort), for OpenRouter models | `pi` | An extension Glimmervoid loads into it, which also asks before every tool that can change something |
 | Any other terminal agent, from a pack (best effort) | your own | Terminal title only |
 
 Claude Code, Codex and Antigravity CLI are first-class: every feature is checked against live recordings of each, so a waiting prompt, a plan, a question, compaction, sub-agents and `/clear` look the same on each card. Antigravity CLI has no compaction to show.
+
+To run OpenRouter models, install pi 1.2.0 or newer with `npm install -g @earendil-works/pi-coding-agent`, run `pi` once in a terminal and type `/login` to sign in to OpenRouter. pi keeps that login itself; Glimmervoid never stores it. pi does not start on a machine with the session sandbox on.
 
 Add another agent with a pack: its `agentClis` section names each agent's `id`, `label` and `command`, plus optional `args`, `idleTitle` and `busyTitle`, and the agent appears once you approve the pack. The **+ Session** dialog offers only the agents it finds on PATH, and a project can default to one with `projects[].agent`.
 

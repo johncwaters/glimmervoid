@@ -829,7 +829,7 @@
                 "not": {
                   "const": "glimmervoid"
                 },
-                "description": "The name every agent lists the server under; a server the operator registered under the same name gives way to this one in glimmervoid sessions"
+                "description": "The name every agent lists the server under; when the operator registered a server under the same name, Claude Code sessions use this one, and Codex and pi sessions keep the operator's"
               },
               "url": {
                 "type": "string",
@@ -858,7 +858,7 @@
       "additionalProperties": false
     },
     "hooks": {
-      "description": "Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, antigravity; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it",
+      "description": "Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, antigravity, pi; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it",
       "minItems": 1,
       "maxItems": 16,
       "type": "array",
@@ -879,7 +879,7 @@
           "event": {
             "type": "string",
             "const": "beforeTool",
-            "description": "beforeTool runs the hook before each tool call of a kind it watches, on claude, codex, antigravity"
+            "description": "beforeTool runs the hook before each tool call of a kind it watches, on claude, codex, antigravity, pi"
           },
           "tools": {
             "default": [
@@ -908,7 +908,7 @@
               "minLength": 1,
               "maxLength": 1000
             },
-            "description": "The program and its arguments, run without a shell in the session folder; an argument after the program may hold {packDir}, the folder of the approved pack copy the session reads, whose files are not executable. It reads one JSON object on stdin: {\"version\":1,\"event\":\"beforeTool\",\"agent\":\"claude|codex|antigravity\",\"sessionId\",\"cwd\",\"tool\":{\"kind\":\"edit|shell|other\",\"name\",\"command\",\"filePaths\",\"input\"}}. Exit 2 blocks the tool call, and the agent reads stderr as the reason; any other exit, a crash or a timeout lets the call run"
+            "description": "The program and its arguments, run without a shell in the session folder; an argument after the program may hold {packDir}, the folder of the approved pack copy the session reads, whose files are not executable. It reads one JSON object on stdin: {\"version\":1,\"event\":\"beforeTool\",\"agent\":\"claude|codex|antigravity|pi\",\"sessionId\",\"cwd\",\"tool\":{\"kind\":\"edit|shell|other\",\"name\",\"command\",\"filePaths\",\"input\"}}. Exit 2 blocks the tool call, and the agent reads stderr as the reason; any other exit, a crash or a timeout lets the call run"
           },
           "timeoutSeconds": {
             "default": 10,

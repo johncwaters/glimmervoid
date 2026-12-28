@@ -105,6 +105,8 @@ test('an approved pack hook that exits 2 denies the matching tool call in each a
     assert.equal(codexPatchDenial.reason, 'denied');
     assert.equal((await relay('claude', { session_id: 's-2', tool_name: 'Monitor', tool_input: { command: 'git push' } })).reason, 'denied');
     assert.equal((await relay('antigravity', { toolCall: { name: 'write_to_file', args: { TargetFile: 'blocked.txt' } } })).reason, 'denied');
+    assert.equal((await relay('pi', { session_id: 's-3', tool_name: 'bash', tool_input: { command: 'git push' } })).reason, 'denied');
+    assert.equal((await relay('pi', { session_id: 's-3', tool_name: 'write', tool_input: { path: 'blocked.txt' } })).reason, 'denied');
     for (const command of ['crash', 'hang', 'ls']) assert.deepEqual(await relay('claude', { tool_name: 'Bash', tool_input: { command } }), { reason: 'allowed', written: '' });
     assert.deepEqual(await relay('claude', { tool_name: 'Read', tool_input: { file_path: 'blocked.txt' } }), { reason: 'allowed', written: '' });
     assert.deepEqual(await relay('claude', { tool_name: 'Write', tool_input: { file_path: 'blocked.txt' } }, {}), { reason: 'no-pack-hooks', written: '' });

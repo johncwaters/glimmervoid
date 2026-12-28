@@ -64,6 +64,7 @@ const ARGS_BY_AGENT: Readonly<Partial<Record<BuiltinAgentId, (glimmervoidUrl: st
   'claude-code': claudeMcpArgs,
   codex: codexMcpArgs,
   antigravity: credentialOnly,
+  pi: credentialOnly,
 });
 
 function bearerHeaders(envName: string): Record<string, string> {
@@ -74,7 +75,7 @@ function packHeaders(server: PackMcpServer): { headers?: Record<string, string> 
   return server.secret === undefined ? {} : { headers: bearerHeaders(packSecretEnvName(server.secret)) };
 }
 
-const PACK_SERVER_AGENT_IDS: ReadonlySet<string> = new Set(['claude-code', 'codex', 'antigravity']);
+const PACK_SERVER_AGENT_IDS: ReadonlySet<string> = new Set(['claude-code', 'codex', 'antigravity', 'pi']);
 
 function rendersPackServers(agentId: string): boolean {
   return PACK_SERVER_AGENT_IDS.has(agentId);
