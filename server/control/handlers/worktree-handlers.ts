@@ -12,8 +12,33 @@ import type { ControlHandlerGroup, ControlHandlerTable, InvalidReplyTable } from
 
 const SESSION_DIFF_FRAME_BUDGET_BYTES = DEFAULT_HARD_CEILING / 2;
 
+function runSessionReviewForMessage(
+  message: ClientMessageOf<'run-session-review'>,
+  ws: ControlSocket,
+  context: ControlContext,
+  deps: ControlHandlerDeps,
+): void {
+  const session = context.findSession(message);
+  if (!session) {
+    context.replyApplied(ws, message, 'session-action-result', { id: message.id, ok: false, error: SESSION_GONE_TEXT });
+    return;
+  }
+  if (!deps.sessionReview) {
+    context.replyApplied(ws, message, 'session-action-result', { id: session.id, ok: false, error: 'Session review is not available on this server.' });
+    return;
+  }
+  const override = message.agent ? { agent: message.agent } : undefined;
+  const conflict = deps.sessionReview.conflictError?.(session.id, override) ?? null;
+  if (conflict !== null) {
+    context.replyApplied(ws, message, 'session-action-result', { id: session.id, ok: false, error: conflict });
+    return;
+  }
+  void deps.sessionReview.run(session, override);
+  context.replyApplied(ws, message, 'session-action-result', { id: session.id, ok: true, error: null });
+}
+
 function createWorktreeHandlers(context: ControlContext, deps: ControlHandlerDeps): ControlHandlerGroup {
-  const { sessions, agentSessions, findSession, replyApplied } = context;
+  const { sessions, agentSessions, findSession } = context;
 
   const changesWatch = createChangesWatch<ControlSocket>({
     findSession: (id) => sessions.get(id) ?? agentSessions.get(id) ?? null,
@@ -58,19 +83,7 @@ function createWorktreeHandlers(context: ControlContext, deps: ControlHandlerDep
       if (!s) return;
       ws.send(JSON.stringify({ type: 'session-review', id: s.id, result: deps.sessionReview?.latest(s.id) ?? null }));
     },
-    'run-session-review': (msg: ClientMessageOf<'run-session-review'>, ws: ControlSocket) => {
-      const session = findSession(msg);
-      if (!session) {
-        replyApplied(ws, msg, 'session-action-result', { id: msg.id, ok: false, error: SESSION_GONE_TEXT });
-        return;
-      }
-      if (!deps.sessionReview) {
-        replyApplied(ws, msg, 'session-action-result', { id: session.id, ok: false, error: 'Session review is not available on this server.' });
-        return;
-      }
-      void deps.sessionReview.run(session, msg.agent ? { agent: msg.agent } : undefined);
-      replyApplied(ws, msg, 'session-action-result', { id: session.id, ok: true, error: null });
-    },
+    'run-session-review': (message: ClientMessageOf<'run-session-review'>, ws: ControlSocket) => runSessionReviewForMessage(message, ws, context, deps),
   } satisfies ControlHandlerTable;
 
   const invalidReplies = {

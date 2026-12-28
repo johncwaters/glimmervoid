@@ -116,7 +116,7 @@ interface BackendControlDependencies {
   whiteboards: Pick<WhiteboardPort, 'handleOperator' | 'snapshotMessage' | 'tiles' | 'readPlanBoard' | 'putWithoutReadCheck'>;
   reviews: ReviewPort;
   verification: Pick<VerificationWiring, 'shownRun'>;
-  sessionReview: Pick<SessionReviewWiring, 'latest' | 'run'>;
+  sessionReview: Pick<SessionReviewWiring, 'latest' | 'conflictError' | 'run'>;
   serverBuild: () => string;
   telemetry: Pick<Telemetry, 'capture' | 'captureException' | 'captureClientError' | 'requestDataDeletion'>;
   logger: Pick<Console, 'warn'>;

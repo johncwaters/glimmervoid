@@ -35,14 +35,21 @@ const LOCKFILE_BASENAMES: ReadonlySet<string> = new Set([
   'pipfile.lock',
 ]);
 
-const DOC_EXTENSIONS: readonly string[] = ['.md', '.mdx', '.txt', '.rst', '.adoc'];
-const DOC_BASENAME_PREFIXES: readonly string[] = ['license', 'changelog', 'copying', 'notice', 'authors'];
+const NON_CODE_EXTENSIONS: readonly string[] = [
+  '.md', '.mdx', '.txt', '.rst', '.adoc',
+  '.json', '.jsonl', '.svg', '.csv', '.tsv', '.lock', '.log', '.snap',
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.pdf',
+  '.woff', '.woff2', '.ttf', '.eot', '.mp4', '.webm', '.mp3', '.wav',
+];
+const EXACT_DOC_BASENAMES: ReadonlySet<string> = new Set(['license', 'changelog', 'copying', 'notice', 'authors', 'readme']);
 const SETTLED_STATES: ReadonlySet<SessionState> = new Set([STATES.COMPLETE, STATES.IDLE]);
 
 interface ReviewOfferFile {
   path: string;
   added: number;
   removed: number;
+  status?: string;
+  contentHash?: string | null;
   binary?: boolean;
   isGenerated?: boolean;
 }
@@ -69,6 +76,8 @@ interface ReviewOfferInput {
   activeWorkMs: number;
   files: readonly ReviewOfferFile[];
   reviewerResult: SessionReviewResult | null;
+  currentDiffSig?: string | null;
+  reviewedFingerprint?: string | null;
   candidates: readonly ReviewOfferCandidate[];
   preferredAgent?: SessionReviewAgent | null;
   dismissal: ReviewOfferDismissal | null;
@@ -90,12 +99,10 @@ function isCodeFilePath(filePath: string): boolean {
   const normalized = filePath.replace(/\\/g, '/').trim().toLowerCase();
   if (!normalized) return false;
   const segments = normalized.split('/');
-  if (segments.includes('docs')) return false;
   const basename = segments[segments.length - 1] ?? '';
   if (!basename) return false;
-  if (basename.endsWith('.lock') || LOCKFILE_BASENAMES.has(basename)) return false;
-  if (DOC_EXTENSIONS.some((ext) => basename.endsWith(ext))) return false;
-  if (DOC_BASENAME_PREFIXES.some((prefix) => basename === prefix || basename.startsWith(`${prefix}.`))) return false;
+  if (LOCKFILE_BASENAMES.has(basename) || EXACT_DOC_BASENAMES.has(basename)) return false;
+  if (NON_CODE_EXTENSIONS.some((ext) => basename.endsWith(ext))) return false;
   return true;
 }
 
@@ -108,11 +115,11 @@ function countCodeLines(files: readonly ReviewOfferFile[]): number {
   return total;
 }
 
-function diffFingerprintOf(files: readonly ReviewOfferFile[]): string {
+export function diffFingerprintOf(files: readonly ReviewOfferFile[]): string {
   const parts: string[] = [];
   for (const file of files) {
     if (file.binary || file.isGenerated || !isCodeFilePath(file.path)) continue;
-    parts.push(`${file.path}:${file.added}:${file.removed}`);
+    parts.push(`${file.path}:${file.status ?? 'M'}:${file.contentHash ?? ''}:${file.added}:${file.removed}`);
   }
   parts.sort();
   return parts.join('|');
@@ -143,8 +150,18 @@ function selectCrossLabReviewer(
   return byOrder[0]?.agent ?? null;
 }
 
-function isOfferSuppressedByReview(reviewerResult: SessionReviewResult | null): boolean {
-  return reviewerResult?.status === 'running' || reviewerResult?.status === 'done';
+function isOfferSuppressedByReview(
+  reviewerResult: SessionReviewResult | null,
+  currentDiffSig: string | null | undefined,
+  reviewedFingerprint: string | null | undefined,
+  fingerprint: string,
+): boolean {
+  if (!reviewerResult) return false;
+  if (reviewerResult.status === 'running') return true;
+  if (reviewerResult.status !== 'done') return false;
+  if (currentDiffSig !== undefined && currentDiffSig !== null) return reviewerResult.sig === currentDiffSig;
+  if (reviewedFingerprint !== undefined) return reviewedFingerprint !== null && reviewedFingerprint === fingerprint;
+  return true;
 }
 
 function isOfferSuppressedByDismissal(dismissal: ReviewOfferDismissal | null, fingerprint: string, nowMs: number): boolean {
@@ -162,10 +179,10 @@ function meetsSubstantiveThreshold(input: ReviewOfferInput, codeLines: number): 
 
 export function computeReviewOffer(input: ReviewOfferInput): ReviewOffer | null {
   if (!input.isWorktree || !SETTLED_STATES.has(input.state)) return null;
-  if (isOfferSuppressedByReview(input.reviewerResult)) return null;
   const codeLines = countCodeLines(input.files);
   if (!meetsSubstantiveThreshold(input, codeLines)) return null;
   const fingerprint = diffFingerprintOf(input.files);
+  if (isOfferSuppressedByReview(input.reviewerResult, input.currentDiffSig, input.reviewedFingerprint, fingerprint)) return null;
   if (isOfferSuppressedByDismissal(input.dismissal, fingerprint, input.nowMs)) return null;
   const agent = selectCrossLabReviewer(input.candidates, input.sessionAgent, input.preferredAgent ?? null);
   if (!agent) return null;
