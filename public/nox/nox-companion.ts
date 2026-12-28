@@ -12,20 +12,31 @@ import type { CompanionAnchor, CompanionController, CompanionNest, CompanionOpti
 import { mountNoxCompanionIsland } from './NoxCompanion.tsx';
 import {
   NOX_ARRIVAL_FALLBACK_MS,
-  NOX_COMPANION_SCALE,
-  NOX_MIN_TOP_PX,
   NOX_SLEEP_SETTLE_SECONDS,
   NOX_TICK_INTERVAL_MS,
-  computeBubblePosition,
-  computeNestTarget,
-  computeSafeEdgePerches,
-  computeSessionTarget,
   createInitialNoxBrain,
   digestNoxSessions,
   isNoxEligible,
   stepNoxBrain,
 } from './nox-brain-core.ts';
-import type { BoxBounds, NoxBrainState, NoxBubbleTone, NoxCommand } from './nox-brain-core.ts';
+import type { NoxBrainState, NoxBubbleTone, NoxCommand } from './nox-brain-core.ts';
+import {
+  NOX_COMPANION_SCALE,
+  NOX_MIN_TOP_PX,
+  NOX_STAGE_TOP_BLEED_PX,
+  computeBubblePosition,
+  computeNestTarget,
+  computeSafeEdgePerches,
+  computeScaledHeadPoint,
+  computeSessionTarget,
+  computeTargetNestScale,
+  stepNestScale,
+  toStageNest,
+  toStagePerch,
+  toStagePoint,
+  toViewportPoint,
+} from './nox-geometry-core.ts';
+import type { BoxBounds } from './nox-geometry-core.ts';
 
 interface CompanionBundleModule {
   mountCompanion: typeof mountCompanion;
@@ -59,6 +70,10 @@ let lastAnchor: CompanionAnchor | null = null;
 let pendingArrival: PendingArrival | null = null;
 let bubbleHideAtMs: number | null = null;
 let nextTickAtMs = 0;
+let lastFrameAtMs = 0;
+let currentNestScale = 1;
+let cachedNestViewport: CompanionNest = { x: 180, y: 28, facing: 'right' };
+let isRailCollapsedNow = false;
 let brainState: NoxBrainState = createInitialNoxBrain(0);
 
 function boundsOf(element: Element | null): BoxBounds | null {
@@ -74,14 +89,28 @@ function boundsOf(element: Element | null): BoxBounds | null {
   };
 }
 
+function readRailCollapsed(): boolean {
+  return document.getElementById('app-body')?.hasAttribute('data-rail-collapsed') === true;
+}
+
 function measureNest(): CompanionNest {
-  return computeNestTarget(boundsOf(nestElement), window.innerWidth);
+  isRailCollapsedNow = readRailCollapsed();
+  cachedNestViewport = computeNestTarget(boundsOf(nestElement), window.innerWidth);
+  return cachedNestViewport;
+}
+
+function applyStageScale(anchor: CompanionAnchor, scale: number): void {
+  if (!stageElement) return;
+  stageElement.style.setProperty('--nox-origin-x', `${anchor.feet.x.toFixed(1)}px`);
+  stageElement.style.setProperty('--nox-origin-y', `${anchor.feet.y.toFixed(1)}px`);
+  stageElement.style.setProperty('--nox-scale', scale.toFixed(4));
 }
 
 function updateBubblePlacement(anchor: CompanionAnchor): void {
   if (!bubbleElement || !isBubbleVisible.peek()) return;
+  const scaledHead = computeScaledHeadPoint(anchor, currentNestScale);
   const position = computeBubblePosition({
-    head: anchor.head,
+    head: scaledHead,
     viewportWidth: window.innerWidth,
     viewportHeight: window.innerHeight,
     bubbleWidth: bubbleElement.offsetWidth || 170,
@@ -136,10 +165,11 @@ function sessionTargetFor(sessionId: string) {
 function executePeckCommand(command: Extract<NoxCommand, { kind: 'peck-session' }>): void {
   if (!companion) return;
   const target = sessionTargetFor(command.sessionId);
-  companion.lookAt(target.point);
-  companion.peckAt(target.point);
+  const stagePoint = toStagePoint(target.point);
+  companion.lookAt(stagePoint);
+  companion.peckAt(stagePoint);
   pendingArrival = {
-    target: target.point,
+    target: stagePoint,
     radius: 80,
     deadlineMs: clock.nowMs() + NOX_ARRIVAL_FALLBACK_MS,
     run: () => {
@@ -152,10 +182,11 @@ function executePeckCommand(command: Extract<NoxCommand, { kind: 'peck-session' 
 function executeCelebrateCommand(command: Extract<NoxCommand, { kind: 'celebrate-session' }>): void {
   if (!companion) return;
   const target = sessionTargetFor(command.sessionId);
+  const stagePoint = toStagePoint(target.point);
   companion.lookAt(null);
-  companion.perchAt({ ...target.point, facing: target.facing });
+  companion.perchAt({ ...stagePoint, facing: target.facing });
   pendingArrival = {
-    target: target.point,
+    target: stagePoint,
     radius: 36,
     deadlineMs: clock.nowMs() + NOX_ARRIVAL_FALLBACK_MS,
     run: () => {
@@ -180,7 +211,7 @@ function executeNoxCommand(command: NoxCommand): void {
 
   if (command.kind === 'alert-session') {
     const target = sessionTargetFor(command.sessionId);
-    companion.lookAt(target.point);
+    companion.lookAt(toStagePoint(target.point));
     companion.react(command.reaction);
     showBubble(command.bubble, command.tone, command.durationMs);
     return;
@@ -191,13 +222,13 @@ function executeNoxCommand(command: NoxCommand): void {
     const chosenPerch = perches[command.edgeIndex % perches.length];
     if (!chosenPerch) return;
     companion.lookAt(null);
-    companion.perchAt(chosenPerch);
+    companion.perchAt(toStagePerch(chosenPerch));
     return;
   }
 
   if (command.kind === 'call-home') {
     companion.lookAt(null);
-    companion.setNest(measureNest());
+    companion.setNest(toStageNest(measureNest()));
     if (command.shouldWake) companion.wake();
     companion.goHome();
     if (command.reaction) companion.react(command.reaction);
@@ -206,7 +237,7 @@ function executeNoxCommand(command: NoxCommand): void {
   }
 
   companion.lookAt(null);
-  companion.setNest(measureNest());
+  companion.setNest(toStageNest(measureNest()));
   companion.sleep();
   showBubble(command.bubble, command.tone, command.durationMs);
 }
@@ -224,6 +255,13 @@ function handleCompanionFrame(anchor: CompanionAnchor, activeGeneration: number)
   if (!companion || activeGeneration !== mountGeneration) return;
   lastAnchor = anchor;
   const nowMs = clock.nowMs();
+  const elapsedMs = lastFrameAtMs > 0 ? nowMs - lastFrameAtMs : 16;
+  lastFrameAtMs = nowMs;
+
+  const targetScale = computeTargetNestScale(toViewportPoint(anchor.feet), cachedNestViewport, isRailCollapsedNow);
+  currentNestScale = stepNestScale(currentNestScale, targetScale, elapsedMs);
+  applyStageScale(anchor, currentNestScale);
+
   if (isSleeping.peek() !== anchor.isSleeping) {
     isSleeping.update(anchor.isSleeping);
     brainState = stepNoxBrain(brainState, { kind: 'sleep-sync', isSleeping: anchor.isSleeping, nowMs }).state;
@@ -248,7 +286,7 @@ function handleNestClick(): void {
 
 function syncNestPosition(): void {
   if (!companion) return;
-  companion.setNest(measureNest());
+  companion.setNest(toStageNest(measureNest()));
   if (brainState.phase === 'sleeping') {
     companion.sleep();
     return;
@@ -310,6 +348,8 @@ function teardownNoxCompanion(): void {
   mountGeneration += 1;
   isActive = false;
   pendingArrival = null;
+  lastFrameAtMs = 0;
+  currentNestScale = 1;
   hideBubble();
   isSleeping.update(false);
   unwatchSessions?.();
@@ -362,11 +402,12 @@ async function startNoxCompanion(): Promise<void> {
     return;
   }
 
+  const initialNest = measureNest();
   const options: CompanionOptions = {
     scale: NOX_COMPANION_SCALE,
-    minTop: NOX_MIN_TOP_PX,
+    minTop: NOX_MIN_TOP_PX + NOX_STAGE_TOP_BLEED_PX,
     sleepSettleSeconds: NOX_SLEEP_SETTLE_SECONDS,
-    nest: measureNest(),
+    nest: toStageNest(initialNest),
     onFrame: (anchor) => handleCompanionFrame(anchor, activeGeneration),
   };
 
@@ -387,8 +428,11 @@ async function startNoxCompanion(): Promise<void> {
   const startedAtMs = clock.nowMs();
   brainState = createInitialNoxBrain(startedAtMs);
   nextTickAtMs = startedAtMs + NOX_TICK_INTERVAL_MS;
+  lastFrameAtMs = startedAtMs;
   companion = mounted;
   lastAnchor = mounted.getAnchor();
+  currentNestScale = computeTargetNestScale(toViewportPoint(lastAnchor.feet), initialNest, isRailCollapsedNow);
+  applyStageScale(lastAnchor, currentNestScale);
   attachLayoutObservers();
   attachSessionWatcher();
 }

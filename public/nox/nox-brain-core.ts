@@ -1,10 +1,8 @@
 import type { AttentionOwner, SessionState, UnseenOutcome } from '#shared/contracts/session.ts';
 import { STATES } from '#shared/states.ts';
 import { sessionAttentionTier } from '../attention-core.ts';
-import type { CompanionFacing, CompanionNest, CompanionPerch, CompanionPoint, CompanionReaction } from './companion.d.ts';
+import type { CompanionReaction } from './companion.d.ts';
 
-export const NOX_COMPANION_SCALE = 0.58;
-export const NOX_MIN_TOP_PX = 42;
 export const NOX_SLEEP_SETTLE_SECONDS = 4;
 export const NOX_TICK_INTERVAL_MS = 3_000;
 export const NOX_ARRIVAL_FALLBACK_MS = 2_200;
@@ -17,15 +15,6 @@ const NOX_MAX_ROAMS_BEFORE_SLEEP = 2;
 
 type NoxPhase = 'nest' | 'attending' | 'celebrating' | 'alerting' | 'roaming' | 'sleeping';
 export type NoxBubbleTone = 'neutral' | 'waiting' | 'complete' | 'failed';
-
-export interface BoxBounds {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-  width: number;
-  height: number;
-}
 
 interface NoxSessionLike {
   id: string;
@@ -81,36 +70,10 @@ interface NoxEligibilityInput {
   hasReducedMotion: boolean;
 }
 
-interface BubbleLayoutInput {
-  head: CompanionPoint;
-  viewportWidth: number;
-  viewportHeight: number;
-  bubbleWidth: number;
-  bubbleHeight: number;
-}
-
-interface SafeEdgeInput {
-  railRight: number;
-  mainTop: number;
-  viewportWidth: number;
-  viewportHeight: number;
-}
-
 interface MutableDigestSlots {
   waiting: NoxSessionCandidate | null;
   failed: NoxSessionCandidate | null;
   finished: NoxSessionCandidate | null;
-}
-
-function clampNumber(value: number, minimum: number, maximum: number): number {
-  if (maximum <= minimum) return minimum;
-  return Math.max(minimum, Math.min(maximum, value));
-}
-
-function isBoundsVisible(bounds: BoxBounds | null, viewportWidth: number, viewportHeight: number): bounds is BoxBounds {
-  if (!bounds) return false;
-  if (bounds.width <= 0 || bounds.height <= 0) return false;
-  return bounds.bottom > 0 && bounds.top < viewportHeight && bounds.right > 0 && bounds.left < viewportWidth;
 }
 
 function truncateSessionLabel(rawLabel: string): string {
@@ -405,83 +368,4 @@ export function stepNoxBrain(
   if (event.kind === 'nest-clicked') return stepNestClicked(state, event.nowMs);
   if (event.kind === 'sleep-sync') return stepSleepSync(state, event.isSleeping, event.nowMs);
   return stepTick(state, event.nowMs);
-}
-
-export function computeNestTarget(bounds: BoxBounds | null, viewportWidth: number): CompanionNest {
-  if (!bounds || bounds.width <= 0 || bounds.height <= 0) {
-    return { x: clampNumber(180, 24, Math.max(24, viewportWidth - 24)), y: 46, facing: 'right' };
-  }
-  return {
-    x: clampNumber(bounds.left + bounds.width * 0.5, 24, Math.max(24, viewportWidth - 24)),
-    y: Math.max(46, bounds.bottom - 4),
-    facing: 'right',
-  };
-}
-
-export function computeSessionTarget(
-  rowBounds: BoxBounds | null,
-  bannerBounds: BoxBounds | null,
-  nest: CompanionNest,
-  viewportWidth: number,
-  viewportHeight: number,
-): { point: CompanionPoint; facing: CompanionFacing } {
-  if (isBoundsVisible(rowBounds, viewportWidth, viewportHeight)) {
-    return {
-      point: {
-        x: clampNumber(rowBounds.right - 14, 36, viewportWidth - 36),
-        y: clampNumber(rowBounds.top + 16, 48, viewportHeight - 36),
-      },
-      facing: 'right',
-    };
-  }
-  if (isBoundsVisible(bannerBounds, viewportWidth, viewportHeight)) {
-    return {
-      point: {
-        x: clampNumber(bannerBounds.right - 16, 36, viewportWidth - 36),
-        y: clampNumber(bannerBounds.top + 18, 48, viewportHeight - 36),
-      },
-      facing: 'right',
-    };
-  }
-  return {
-    point: {
-      x: clampNumber(nest.x + 24, 36, viewportWidth - 36),
-      y: clampNumber(nest.y + 18, 52, viewportHeight - 36),
-    },
-    facing: 'right',
-  };
-}
-
-export function computeSafeEdgePerches({
-  railRight,
-  mainTop,
-  viewportWidth,
-  viewportHeight,
-}: SafeEdgeInput): CompanionPerch[] {
-  const safeRailX = clampNumber(railRight + 16, 72, viewportWidth - 64);
-  const safeTopY = clampNumber(mainTop + 54, 52, viewportHeight - 48);
-  const safeRightX = clampNumber(viewportWidth - 72, 120, viewportWidth - 48);
-  const safeBottomY = clampNumber(viewportHeight - 28, 96, viewportHeight - 20);
-  return [
-    { x: safeRailX, y: safeTopY, facing: 'right' },
-    { x: safeRightX, y: safeTopY, facing: 'left' },
-    { x: safeRightX, y: safeBottomY, facing: 'left' },
-  ];
-}
-
-export function computeBubblePosition({
-  head,
-  viewportWidth,
-  viewportHeight,
-  bubbleWidth,
-  bubbleHeight,
-}: BubbleLayoutInput): CompanionPoint {
-  const aboveTop = head.y - bubbleHeight - 12;
-  const rawTop = aboveTop < 8 ? head.y + 18 : aboveTop;
-  const isNearLeftEdge = head.x < 240;
-  const rawLeft = isNearLeftEdge ? head.x + 26 : head.x - bubbleWidth * 0.5;
-  return {
-    x: Math.round(clampNumber(rawLeft, 10, Math.max(10, viewportWidth - bubbleWidth - 10))),
-    y: Math.round(clampNumber(rawTop, 8, Math.max(8, viewportHeight - bubbleHeight - 8))),
-  };
 }

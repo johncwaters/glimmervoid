@@ -15,13 +15,20 @@
   }
 
   .nox-nest {
+    --nox-twig-deep: #3d2b1d;
+    --nox-twig-mid: #6d4f36;
+    --nox-twig-warm: #936f4d;
+    --nox-twig-hi: #b8946e;
+    --nox-hollow-fill: #1b130e;
+    --nox-lining-fill: #2c2017;
+    --nox-feather-stroke: #8f84b8;
     position: relative;
     display: inline-flex;
     align-items: flex-end;
     justify-content: center;
     flex: none;
-    width: 40px;
-    height: 30px;
+    width: 56px;
+    height: 34px;
     padding: 2px;
     border: 1px solid transparent;
     border-radius: var(--radius);
@@ -42,49 +49,105 @@
     }
   }
 
-  .nox-nest-svg {
-    width: 34px;
-    height: 16px;
+  .nox-nest-back-svg,
+  .nox-nest-front-svg {
+    width: 52px;
+    height: 25px;
     pointer-events: none;
   }
 
+  .nox-nest-front-svg {
+    position: absolute;
+    left: 50%;
+    bottom: 2px;
+    transform: translateX(-50%);
+    z-index: 31;
+  }
+
+  .nox-nest-shadow {
+    fill: color-mix(in srgb, var(--shadow-tint) 65%, transparent);
+  }
+
+  .nox-nest-bowl-back {
+    fill: var(--nox-twig-deep);
+  }
+
+  .nox-nest-bowl-front {
+    fill: var(--nox-twig-mid);
+  }
+
   .nox-nest-hollow {
-    fill: var(--bg-card);
-    stroke: var(--border-hover);
-    stroke-width: 2;
+    fill: var(--nox-hollow-fill);
+    stroke: var(--nox-twig-mid);
+    stroke-width: 1.8;
   }
 
-  .nox-nest-rim {
-    stroke: var(--text-muted);
-    stroke-width: 2.8;
-    stroke-linecap: round;
+  .nox-nest-lining {
+    fill: var(--nox-lining-fill);
   }
 
-  .nox-nest-weave {
-    stroke: var(--border-hover);
+  .nox-nest-back-rim {
+    stroke: var(--nox-twig-warm);
     stroke-width: 2;
     stroke-linecap: round;
   }
 
-  .nox-nest-twigs {
-    stroke: var(--text-dim);
+  .nox-nest-back-accent {
+    stroke: var(--nox-twig-hi);
+    stroke-width: 1.3;
+    stroke-linecap: round;
+  }
+
+  .nox-nest-outer-twigs {
+    stroke: var(--nox-twig-warm);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+  }
+
+  .nox-nest-braid-deep {
+    stroke: var(--nox-twig-deep);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+  }
+
+  .nox-nest-braid-mid {
+    stroke: var(--nox-twig-warm);
+    stroke-width: 2.3;
+    stroke-linecap: round;
+  }
+
+  .nox-nest-braid-hi {
+    stroke: var(--nox-twig-hi);
     stroke-width: 1.5;
     stroke-linecap: round;
   }
 
-  .nox-nest[data-state="sleeping"] .nox-nest-rim {
+  .nox-nest-front-twigs {
+    stroke: var(--nox-twig-hi);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+  }
+
+  .nox-nest-feather {
+    stroke: var(--nox-feather-stroke);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+  }
+
+  .nox-nest[data-state="sleeping"] .nox-nest-feather {
     stroke: var(--accent-dim);
   }
 
   .app-body[data-rail-collapsed] .nox-nest {
     margin-left: 0;
-    width: 36px;
-    height: 24px;
+    width: 44px;
+    height: 28px;
   }
 
-  .app-body[data-rail-collapsed] .nox-nest-svg {
-    width: 30px;
-    height: 14px;
+  .app-body[data-rail-collapsed] .nox-nest-back-svg,
+  .app-body[data-rail-collapsed] .nox-nest-front-svg {
+    width: 40px;
+    height: 20px;
   }
 
   html[data-layout="phone"] .nox-nest,
@@ -95,17 +158,22 @@
 
   .nox-stage {
     position: fixed;
-    inset: 0;
+    left: -64px;
+    right: 0;
+    top: -64px;
+    bottom: 0;
     z-index: 30;
     pointer-events: none;
     overflow: hidden;
+    transform-origin: var(--nox-origin-x, 64px) var(--nox-origin-y, 64px);
+    transform: scale(var(--nox-scale, 1));
   }
 
   .nox-bubble {
     position: fixed;
     left: 0;
     top: 0;
-    z-index: 31;
+    z-index: 32;
     pointer-events: none;
     max-width: 220px;
     padding: 6px 8px;
