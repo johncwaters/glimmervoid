@@ -70,7 +70,7 @@
     "site:build": "npm --prefix site run build",
     "site:preview": "npm run site:build && npm --prefix site run preview",
     "test:container": "docker build -f harness/container/Dockerfile -t glimmervoid-remote-test . && docker run --rm glimmervoid-remote-test",
-    "predev": "node scripts/fetch-fnox.ts",
+    "predev": "node scripts/fetch-fnox.ts && node scripts/fetch-nox.ts",
     "dev": "vite",
     "mockup": "vite build --config scripts/mockup.vite.config.ts --base ./",
     "build": "node scripts/build.mjs",

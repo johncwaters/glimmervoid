@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { fetchFnox, hostTarget } from './fetch-fnox.ts';
+import { fetchNox, removeUnpinnedCompanionJs } from './fetch-nox.ts';
 import { assertBinariesFitGlibcFloor } from './check-glibc-floor.ts';
 import { packJsonSchemaText } from '../shared/contracts/pack.ts';
 import { shippedProgramFileNames } from '../server/core/runtime-paths.ts';
@@ -229,6 +230,16 @@ function assertLazyViewsStayOutOfEntry() {
 
 fs.rmSync(distDir, { recursive: true, force: true });
 
+let hasNoxBundle = false;
+try {
+  await fetchNox();
+  hasNoxBundle = true;
+} catch (error) {
+  removeUnpinnedCompanionJs();
+  const message = error instanceof Error ? error.message : JSON.stringify(error);
+  if (process.argv.includes('--require-nox')) fail(message);
+  console.warn(`build: skipping Nox companion bundle (${message}); the dashboard builds without /nox/companion.js until Nightglass is reachable or cached`);
+}
 await build({ configFile: path.join(repoRoot, 'vite.config.ts') });
 assertLazyViewsStayOutOfEntry();
 await build({ configFile: path.join(repoRoot, 'vite.server.config.ts') });
@@ -241,7 +252,10 @@ fs.mkdirSync(path.join(distDir, 'schema'), { recursive: true });
 fs.writeFileSync(path.join(distDir, 'schema', 'pack.v1.json'), packJsonSchemaText());
 fs.cpSync(path.join(repoRoot, 'examples', 'packs'), path.join(distDir, 'examples', 'packs'), { recursive: true });
 
-const missing = REQUIRED_OUTPUTS.filter((relativePath) => !fs.existsSync(path.join(distDir, relativePath)));
+const expectedOutputs = hasNoxBundle
+  ? [...REQUIRED_OUTPUTS, 'client/nox/companion.js', 'client/nox/companion.js.br']
+  : REQUIRED_OUTPUTS;
+const missing = expectedOutputs.filter((relativePath) => !fs.existsSync(path.join(distDir, relativePath)));
 if (missing.length > 0) fail(`missing from dist/: ${missing.join(', ')}`);
 
 const declaredBin = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')).bin;

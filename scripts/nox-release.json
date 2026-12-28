@@ -1,0 +1,12 @@
+{
+  "version": "0.2.0",
+  "repo": "johncwaters/nightglass",
+  "assets": {
+    "companion.js": {
+      "sha256": "4181dff96cf00cf52be137eef67959e0f6ffb7e64e155f627a70a7eebffdef4f"
+    },
+    "companion.d.ts": {
+      "sha256": "9889b0ed5fb86caed6b073ee043f5517d870a03243454ac167c5d8f1a87792fa"
+    }
+  }
+}
