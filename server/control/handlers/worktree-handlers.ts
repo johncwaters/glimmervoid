@@ -68,7 +68,7 @@ function createWorktreeHandlers(context: ControlContext, deps: ControlHandlerDep
         replyApplied(ws, msg, 'session-action-result', { id: session.id, ok: false, error: 'Session review is not available on this server.' });
         return;
       }
-      void deps.sessionReview.run(session);
+      void deps.sessionReview.run(session, msg.agent ? { agent: msg.agent } : undefined);
       replyApplied(ws, msg, 'session-action-result', { id: session.id, ok: true, error: null });
     },
   } satisfies ControlHandlerTable;

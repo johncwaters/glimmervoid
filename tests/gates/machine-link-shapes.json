@@ -1,5 +1,5 @@
 {
-  "protocol": 16,
+  "protocol": 17,
   "digestByShape": {
     "to-machine list-start-picks": "c96c54a80936f30a",
     "to-machine restart": "82c48c2afe2292bf",
@@ -25,7 +25,7 @@
     "to-machine switch-session-model": "6e9edc12a3bdf798",
     "to-machine watch-session-changes": "6e8686eeaca16e81",
     "to-machine request-diff-file": "6c6cae936762db43",
-    "to-machine run-session-review": "e4b762a58c13b20e",
+    "to-machine run-session-review": "0c9502e9529e25f9",
     "to-machine session-trace": "40b749e136067b71",
     "to-machine session-doc-read": "0e21e8b7703e1cf8",
     "to-machine session-doc-asset-read": "3bba0aa0be99b065",
@@ -81,7 +81,7 @@
     "from-machine session-diff-error": "85bf70a05d4bffb5",
     "from-machine diff-file": "9278989201379e3a",
     "from-machine verification-run": "c015bba6d50eb4f2",
-    "from-machine session-review": "9cd41dfd20aed9d7",
+    "from-machine session-review": "8af4fe8cc74fa6bf",
     "from-machine session-changed": "62abc7db313f9a53",
     "from-machine debug-state-response": "eefa39cb8d71d249",
     "from-machine session-trace-response": "e32896e161239aaa",

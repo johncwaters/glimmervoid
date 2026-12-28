@@ -64,8 +64,8 @@ export const MACHINE_SESSIONS: SettingsSection = {
     },
     {
       id: 'session-review-agent', path: 'sessionReview.agent', title: 'Reviewer agent',
-      description: 'Agent the Review button in Changes starts, read-only. Codex sees only the diff, not the checkout.',
-      control: 'select', options: [{ value: 'claude-code', label: 'Claude Code' }, { value: 'codex', label: 'Codex' }], keywords: ['review', 'second opinion', 'lane'], defaultValue: 'claude-code', ...MACHINE_NOW,
+      description: 'Agent the Review button in Changes starts, read-only. Codex and Antigravity see only the diff; Claude Code can also read the checkout.',
+      control: 'select', options: [{ value: 'claude-code', label: 'Claude Code' }, { value: 'codex', label: 'Codex' }, { value: 'antigravity', label: 'Antigravity' }], keywords: ['review', 'second opinion', 'lane'], defaultValue: 'claude-code', ...MACHINE_NOW,
     },
     {
       id: 'loop-guard-turns', path: 'loopGuard.maxTurnsWithoutProgress', title: 'Turns without progress',

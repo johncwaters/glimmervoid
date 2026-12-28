@@ -24,6 +24,7 @@ import type { RecordLane, SpawnGate } from './ephemeral-session.ts';
 const SETTINGS_DIR_PREFIX = 'glimmervoid-lane-settings-';
 const GH_CONFIG_DIR_PREFIX = 'glimmervoid-lane-gh-';
 const CODEX_AGENT_ID = 'codex';
+const ANTIGRAVITY_AGENT_ID = 'antigravity';
 const CODEX_LANE_PERMISSION_PROFILE = 'glimmervoid_lane';
 const CODEX_PROMPT_FILENAME = 'lane-prompt.md';
 const CODEX_PROMPT_BOOTSTRAP = `Read ${CODEX_PROMPT_FILENAME} in the current folder and follow its instructions.`;
@@ -125,7 +126,20 @@ async function makeLaneGhConfigDirectory(): Promise<{ path: string; remove(): Pr
 
 function headlessPromptLaunch(agent: string, prompt: string): { args: string[]; initialPrompt: string | null } {
   if (agent === CODEX_AGENT_ID) return { args: [CODEX_PROMPT_BOOTSTRAP], initialPrompt: null };
+  if (agent === ANTIGRAVITY_AGENT_ID) return { args: ['-p', CODEX_PROMPT_BOOTSTRAP], initialPrompt: null };
   return { args: [], initialPrompt: prompt };
+}
+
+function usesPromptFile(agent: string): boolean {
+  return agent === CODEX_AGENT_ID || agent === ANTIGRAVITY_AGENT_ID;
+}
+
+function isClaudeLaneAgent(agent: string): boolean {
+  return agent !== CODEX_AGENT_ID && agent !== ANTIGRAVITY_AGENT_ID;
+}
+
+function canPrepareLaneMcp(hookRouter: Pick<HookRouter, 'register' | 'unregister'> | null, agent: string): boolean {
+  return hookRouter !== null && agent !== ANTIGRAVITY_AGENT_ID;
 }
 
 function codexLaneExecArgs(laneDir: string, homeDir: string): string[] {
@@ -146,6 +160,7 @@ function laneAgentArgs({ agent, isClaude, isCodex, extraArgs, model, effort, pos
     return [...printFlag, ...postureArgs, ...extraArgs, ...standaloneArgs, ...modelArgs];
   }
   if (isCodex) return [...codexLaneExecArgs(laneDir, os.homedir()), ...extraArgs, ...modelArgs];
+  if (agent === ANTIGRAVITY_AGENT_ID) return ['--sandbox', '--mode', 'accept-edits', '--disable-slash-commands', ...extraArgs, ...modelArgs];
   return [...extraArgs, ...modelArgs];
 }
 
@@ -160,7 +175,7 @@ function createLaneSpawn({
     spawnEnv: callSpawnEnv, settingsPermissions: callPermissions, omitDefaultPostureArgs = false,
   }) {
     const isCodex = agent === CODEX_AGENT_ID;
-    const isClaude = !isCodex;
+    const isClaude = isClaudeLaneAgent(agent);
     const guardHookTools = hookRouter ? resolveRequiredSaneYoloHookTools(getSaneYoloUnreadablePaths()) : [];
     if (guardHookTools === null) throw new Error(GUARD_HOOK_UNAVAILABLE_ERROR);
     const laneGhConfig = await makeLaneGhConfigDirectory();
@@ -186,12 +201,12 @@ function createLaneSpawn({
       const posture = isClaude && !omitDefaultPostureArgs ? buildLanePermissions({ denyTools, allowTools: tools }) : null;
       const unscopedPermissions = effectivePermissions ?? posture?.permissions ?? null;
       const basePermissions = unscopedPermissions && isClaude ? withLaneAccessRules(unscopedPermissions, access) : unscopedPermissions;
-      const laneMcp = hookRouter ? await prepareMcp({ laneArgs: omitDefaultPostureArgs ? extraArgs : (posture?.args ?? []), agent }) : null;
+      const laneMcp = canPrepareLaneMcp(hookRouter, agent) ? await prepareMcp({ laneArgs: omitDefaultPostureArgs ? extraArgs : (posture?.args ?? []), agent }) : null;
       const permissions = basePermissions && laneMcp ? withAllowRules(basePermissions, laneMcp.posture.allowRules) : basePermissions;
       const standalone = !hookRouter && !omitDefaultPostureArgs && permissions ? await writeStandaloneDenySettings(permissions, []) : null;
       const hookTools = [...saneYoloHookTools, ...(laneMcp ? [laneMcp.posture.hookTool] : [])];
       const promptLaunch = headlessPromptLaunch(agent, prompt);
-      if (isCodex) await fsPromises.writeFile(path.join(cwd, CODEX_PROMPT_FILENAME), prompt, 'utf8');
+      if (usesPromptFile(agent)) await fsPromises.writeFile(path.join(cwd, CODEX_PROMPT_FILENAME), prompt, 'utf8');
       const agentExtraArgs = isCodex && laneMcp ? [...extraArgs, ...laneMcp.posture.args] : extraArgs;
       const extraClaudeArgs = laneAgentArgs({ agent, isClaude, isCodex, extraArgs: agentExtraArgs, model, effort, postureArgs: [...(posture?.args ?? []), ...(laneMcp?.posture.args ?? [])], standaloneArgs: standalone?.args ?? [], laneDir: cwd });
       extraClaudeArgs.push(...promptLaunch.args);

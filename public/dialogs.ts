@@ -1,6 +1,7 @@
 import { flush } from 'solid-js';
 import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from './action-status.ts';
 import { sendControlRequest } from './control-ws.ts';
+import type { ServerKey } from './server-url.ts';
 import { onSettingsPayloadChanged } from './state/collections/settings.ts';
 import { ConnectableAgent } from '#shared/contracts/control-messages.ts';
 import type { InstallDetail, ServerMessage } from '#shared/contracts/control-messages.ts';
@@ -138,13 +139,20 @@ export function openAgentAccountDialog(agent: ConnectableAgent, existingAccountI
 
 const REMOTE_SETUP_TITLE_ID = 'remote-setup-title';
 
+export async function requestResolvableAgents(server?: ServerKey): Promise<readonly { id: string; label: string }[] | null> {
+  const reply = await sendControlRequest('list-agents', {}, server ? { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS, server } : { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
+  if (reply.type !== 'agents-listed') return null;
+  if (('error' in reply && reply.error) || reply.scanning === true) return null;
+  return reply.agents.filter((agent) => agent.resolvable === true).map(({ id, label }) => ({ id, label }));
+}
+
 export async function loadInstalledAgents(): Promise<InstalledAgentList> {
   try {
-    const reply = await sendControlRequest('list-agents', {}, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
-    if (reply.type !== 'agents-listed') return { kind: 'failed', text: 'The agent list did not load.' };
-    const agents = reply.agents.flatMap((agent) => {
+    const resolvable = await requestResolvableAgents();
+    if (resolvable === null) return { kind: 'failed', text: 'The agent list did not load.' };
+    const agents = resolvable.flatMap((agent) => {
       const parsedAgent = ConnectableAgent.safeParse(agent.id);
-      if (!parsedAgent.success || !agent.resolvable) return [];
+      if (!parsedAgent.success) return [];
       return [{ id: parsedAgent.data, label: agent.label }];
     });
     return { kind: 'loaded', agents };

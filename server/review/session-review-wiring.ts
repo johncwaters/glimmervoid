@@ -12,7 +12,7 @@ import {
   SESSION_REVIEW_REPORT_MAX_BYTES, SESSION_REVIEW_TIMEOUT_MS, SESSION_REVIEW_UNTRUSTED_SOURCE,
   boundedToSeenDiff, buildSessionReviewPrompt, parseSessionReviewReport, readSessionReviewer,
 } from './core/session-review-core.ts';
-import type { SessionReviewer } from './core/session-review-core.ts';
+import type { SessionReviewer, SessionReviewerOverride } from './core/session-review-core.ts';
 
 interface ReviewerSpawnRequest {
   id: string;
@@ -42,7 +42,7 @@ interface SessionReviewDependencies {
 
 interface SessionReviewWiring {
   latest(sessionId: string): SessionReviewResult | null;
-  run(session: ReviewableSession): Promise<SessionReviewResult>;
+  run(session: ReviewableSession, override?: SessionReviewerOverride): Promise<SessionReviewResult>;
   forgetSession(sessionId: string): void;
 }
 
@@ -96,8 +96,8 @@ function createSessionReviewWiring(dependencies: SessionReviewDependencies): Ses
     }
   }
 
-  async function startReview(session: ReviewableSession, stopped: AbortSignal): Promise<SessionReviewResult> {
-    const reviewer = readSessionReviewer(dependencies.getSessionReviewConfig());
+  async function startReview(session: ReviewableSession, stopped: AbortSignal, override?: SessionReviewerOverride): Promise<SessionReviewResult> {
+    const reviewer = readSessionReviewer(dependencies.getSessionReviewConfig(), override);
     const base: SessionReviewResult = {
       sessionId: session.id, sig: '', reviewer, status: 'failed', verdict: null, summary: '', findings: [], error: null, startedAt: clock.nowMs(), finishedAt: clock.nowMs(),
     };
@@ -119,23 +119,23 @@ function createSessionReviewWiring(dependencies: SessionReviewDependencies): Ses
     return publish(result, stopped);
   }
 
-  function failedBeforeStart(session: ReviewableSession, error: unknown, stopped: AbortSignal): SessionReviewResult {
+  function failedBeforeStart(session: ReviewableSession, error: unknown, stopped: AbortSignal, override?: SessionReviewerOverride): SessionReviewResult {
     dependencies.logger.warn(`[session-review] ${session.id}: ${errorMessage(error)}`);
     const now = clock.nowMs();
     const failed: SessionReviewResult = {
-      sessionId: session.id, sig: '', reviewer: readSessionReviewer(dependencies.getSessionReviewConfig()), status: 'failed', verdict: null, summary: '', findings: [],
+      sessionId: session.id, sig: '', reviewer: readSessionReviewer(dependencies.getSessionReviewConfig(), override), status: 'failed', verdict: null, summary: '', findings: [],
       error: `The review could not start: ${errorMessage(error)}`, startedAt: now, finishedAt: now,
     };
     return publish(failed, stopped);
   }
 
-  function run(session: ReviewableSession): Promise<SessionReviewResult> {
+  function run(session: ReviewableSession, override?: SessionReviewerOverride): Promise<SessionReviewResult> {
     const inFlight = inFlightBySession.get(session.id);
     if (inFlight) return inFlight;
     const stop = new AbortController();
     stopBySession.set(session.id, stop);
-    const pending = startReview(session, stop.signal)
-      .catch((error: unknown) => failedBeforeStart(session, error, stop.signal))
+    const pending = startReview(session, stop.signal, override)
+      .catch((error: unknown) => failedBeforeStart(session, error, stop.signal, override))
       .finally(() => {
         inFlightBySession.delete(session.id);
         if (stopBySession.get(session.id) === stop) stopBySession.delete(session.id);

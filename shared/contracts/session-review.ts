@@ -18,7 +18,7 @@ export const ReviewFinding = z.object({
 });
 export type ReviewFinding = z.infer<typeof ReviewFinding>;
 
-export const SESSION_REVIEW_AGENTS = ['claude-code', 'codex'] as const;
+export const SESSION_REVIEW_AGENTS = ['claude-code', 'codex', 'antigravity'] as const;
 export const SessionReviewAgent = z.enum(SESSION_REVIEW_AGENTS);
 export type SessionReviewAgent = z.infer<typeof SessionReviewAgent>;
 

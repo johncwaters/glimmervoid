@@ -1,14 +1,16 @@
+import type { SessionReviewAgent } from '#shared/contracts/session-review.ts';
 import { defineAction } from '../define-action.ts';
 import sessionsCollection from '../collections/sessions.ts';
 import { applyOptimisticPendingRequest, sessionPendingRequestKey } from '../sessions-core.ts';
 
 interface RunSessionReviewInput {
   id: string;
+  agent?: SessionReviewAgent;
 }
 
 const runSessionReviewAction = defineAction<RunSessionReviewInput>({
   type: 'run-session-review',
-  payload: ({ id }) => ({ id }),
+  payload: ({ id, agent }) => (agent ? { id, agent } : { id }),
   optimistic: ({ id }, apply) => {
     apply(sessionsCollection, (draft) => {
       applyOptimisticPendingRequest(draft, sessionPendingRequestKey('run-session-review', id));

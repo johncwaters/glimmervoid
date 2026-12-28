@@ -19,6 +19,7 @@ import {
 } from './review-reader-core.ts';
 import type { DiffLayout, ReviewScope } from './review-reader-core.ts';
 import {
+  dismissReviewOffer,
   onReviewChange,
   reloadReview,
   reviewDiffLayoutPref,
@@ -143,9 +144,7 @@ function ReviewReader(props: {
     };
   });
 
-  const chooseLayout = (layout: DiffLayout): void => {
-    reviewDiffLayoutPref.write(layout);
-  };
+  const chooseLayout = (layout: DiffLayout): void => { reviewDiffLayoutPref.write(layout); };
 
   return (
     <div class="review-reader-body">
@@ -159,6 +158,7 @@ function ReviewReader(props: {
         onOpenFileByPath={openFileByPath}
         onReload={() => reloadReview(sessionId())}
         onRunReviewer={runSessionReview}
+        onDismissOffer={dismissReviewOffer}
       />
       <ReviewDiffPane
         sessionId={sessionId()}

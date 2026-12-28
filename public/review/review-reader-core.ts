@@ -180,6 +180,7 @@ export const REVIEW_SCOPES: readonly { value: ReviewScope; label: string }[] = [
 const REVIEWER_AGENT_NAMES: Readonly<Record<SessionReviewResult['reviewer']['agent'], string>> = Object.freeze({
   'claude-code': 'Claude Code',
   codex: 'Codex',
+  antigravity: 'Antigravity',
 });
 
 export function reviewerStatusText(reviewResult: SessionReviewResult | null): string {

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { FindingSeverity, ReviewFinding, ReviewVerdict, SessionReviewAgent } from '../../../shared/contracts/session-review.ts';
 import { UNTRUSTED_PAYLOAD_FILENAME, UNTRUSTED_PREAMBLE } from '../../../shared/contracts/untrusted-payload.ts';
 import { isRecord } from '../../../shared/coerce.ts';
-import { bulletsIn, sectionAfter as sectionAmongHeadings } from '../../../shared/lane-report-core.ts';
+import { absolutePathReadRule, bulletsIn, sectionAfter as sectionAmongHeadings } from '../../../shared/lane-report-core.ts';
 
 const SESSION_REVIEW_PROMPT_FILENAME = 'session-review-prompt.txt';
 const SESSION_REVIEW_REPORT_FILENAME = 'session-review.md';
@@ -25,15 +25,35 @@ interface SessionReviewer {
   model: string | null;
 }
 
-function readSessionReviewer(raw: unknown): SessionReviewer {
+interface SessionReviewerOverride {
+  agent?: SessionReviewAgent;
+  model?: string | null;
+}
+
+function readSessionReviewer(raw: unknown, override?: SessionReviewerOverride): SessionReviewer {
   const block = isRecord(raw) ? raw : {};
-  const agent = SessionReviewAgent.safeParse(block.agent);
-  const model = typeof block.model === 'string' ? block.model.trim().slice(0, SESSION_REVIEW_MODEL_MAX_CHARS) : '';
-  return { agent: agent.success ? agent.data : 'claude-code', model: model.length > 0 ? model : null };
+  const configuredAgent = SessionReviewAgent.safeParse(block.agent);
+  const baseAgent: SessionReviewAgent = configuredAgent.success ? configuredAgent.data : 'claude-code';
+  const configuredModel = typeof block.model === 'string' ? block.model.trim().slice(0, SESSION_REVIEW_MODEL_MAX_CHARS) : '';
+  const overrideAgent = override?.agent ? SessionReviewAgent.safeParse(override.agent) : null;
+  const agent = overrideAgent?.success ? overrideAgent.data : baseAgent;
+  if (override?.model !== undefined) {
+    const explicitModel = typeof override.model === 'string' ? override.model.trim().slice(0, SESSION_REVIEW_MODEL_MAX_CHARS) : '';
+    return { agent, model: explicitModel.length > 0 ? explicitModel : null };
+  }
+  const reuseConfiguredModel = agent === baseAgent;
+  return { agent, model: reuseConfiguredModel && configuredModel.length > 0 ? configuredModel : null };
+}
+
+function reviewerExtraArgs(agent: SessionReviewAgent, readPaths: readonly string[]): string[] {
+  if (agent === 'claude-code') return ['--allowedTools', ...readPaths.flatMap((readPath) => ['Read', 'Glob', 'Grep'].map((tool) => absolutePathReadRule(readPath).replace(/^Read/, tool)))];
+  return [];
 }
 
 function checkoutAccessLines(reviewer: SessionReviewer, worktreeDir: string): string[] {
-  if (reviewer.agent === 'claude-code') return [`The session's checkout is ${worktreeDir}. Read its files with Read, Glob and Grep to check a finding; never edit it.`];
+  if (reviewer.agent === 'claude-code') {
+    return [`The session's checkout is ${worktreeDir}. Read its files with Read, Glob and Grep to check a finding; never edit it.`];
+  }
   return ['You cannot read the session\'s checkout, only the diff. Judge from the diff, and name in OVERALL_SUMMARY what you could not check without the surrounding code.'];
 }
 
@@ -136,6 +156,6 @@ function parseSessionReviewReport(report: string | null): SessionReviewOutcome {
 export {
   SESSION_REVIEW_BOOTSTRAP_PROMPT, SESSION_REVIEW_DIFF_MAX_CHARS, SESSION_REVIEW_PROMPT_FILENAME, SESSION_REVIEW_REPORT_FILENAME,
   SESSION_REVIEW_REPORT_MAX_BYTES, SESSION_REVIEW_TIMEOUT_MS, SESSION_REVIEW_UNTRUSTED_SOURCE,
-  boundedToSeenDiff, buildSessionReviewPrompt, parseSessionReviewReport, readSessionReviewer,
+  boundedToSeenDiff, buildSessionReviewPrompt, parseSessionReviewReport, readSessionReviewer, reviewerExtraArgs,
 };
-export type { SessionReviewer };
+export type { SessionReviewer, SessionReviewerOverride };

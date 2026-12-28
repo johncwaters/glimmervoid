@@ -8,7 +8,7 @@ import { comparableDirectoryPath } from '../../shared/canonical-paths.ts';
 import { sanitizeWorktreeName } from '../../shared/paths.ts';
 import { comparablePrKey } from '../../shared/contracts/github-prs.ts';
 import { deleteRetiredAcpHomes, deleteRetiredAgentHomes, deleteRetiredArenaData, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredTeamReviewData, deleteRetiredUsageScanSnapshot, deleteRetiredWargamesSeats } from './retired-feature-data.ts';
-import { absolutePathReadRule } from '../../shared/lane-report-core.ts';
+import { reviewerExtraArgs } from '../review/core/session-review-core.ts';
 import { KILLABLE_STATES } from '../../shared/states.ts';
 import { createBranchGcWiring } from '../branch-gc-wiring.ts';
 import { ABORT_CONFIG_SAVE, glimmervoidHomeDir } from '../config-store.ts';
@@ -367,7 +367,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
       allowTools: SESSION_REVIEW_TOOLS,
     })({
       ...request, agent: reviewer.agent, model: reviewer.model,
-      extraArgs: reviewer.agent === 'claude-code' ? ['--allowedTools', ...readPaths.flatMap((readPath) => ['Read', 'Glob', 'Grep'].map((tool) => absolutePathReadRule(readPath).replace(/^Read/, tool)))] : [],
+      extraArgs: reviewerExtraArgs(reviewer.agent, readPaths),
     }),
   });
 

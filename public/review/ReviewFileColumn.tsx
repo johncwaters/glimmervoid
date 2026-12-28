@@ -1,5 +1,6 @@
 import { For, Show, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import type { SessionReviewAgent } from '#shared/contracts/session-review.ts';
 import { CHECK_STATUS_WORDS } from '#shared/contracts/verification.ts';
 import { shortSha } from '#shared/git-text.ts';
 import { Button } from '../ui/Button.tsx';
@@ -30,7 +31,8 @@ interface ReviewFileColumnProps {
   onSelectFile: (path: string) => void;
   onOpenFileByPath: (path: string) => void;
   onReload: () => void;
-  onRunReviewer: (sessionId: string) => void;
+  onRunReviewer: (sessionId: string, agent?: SessionReviewAgent) => void;
+  onDismissOffer: (sessionId: string) => void;
 }
 
 function ReviewFileCounts(props: { file: ReaderFile }): JSX.Element {
@@ -118,9 +120,42 @@ function ReviewChecksSection(props: { review: SessionReview }): JSX.Element {
   );
 }
 
+function ReviewOfferBanner(props: {
+  review: SessionReview;
+  onRunReviewer: (sessionId: string, agent?: SessionReviewAgent) => void;
+  onDismissOffer: (sessionId: string) => void;
+}): JSX.Element {
+  return (
+    <Show when={props.review.reviewOffer}>
+      {(offer) => (
+        <section class="review-offer-banner" aria-label="Cross-lab review offer">
+          <span class="review-offer-copy">{`${offer().codeLines} code lines changed.`}</span>
+          <div class="review-offer-actions">
+            <Button
+              variant="primary"
+              size="small"
+              label={offer().label}
+              action="accept-review-offer"
+              onClick={() => props.onRunReviewer(props.review.sessionId, offer().agent)}
+            />
+            <Button
+              variant="quiet"
+              size="small"
+              label="Dismiss"
+              action="dismiss-review-offer"
+              onClick={() => props.onDismissOffer(props.review.sessionId)}
+            />
+          </div>
+        </section>
+      )}
+    </Show>
+  );
+}
+
 function ReviewReviewerSection(props: {
   review: SessionReview;
-  onRunReviewer: (sessionId: string) => void;
+  onRunReviewer: (sessionId: string, agent?: SessionReviewAgent) => void;
+  onDismissOffer: (sessionId: string) => void;
   onOpenFileByPath: (path: string) => void;
 }): JSX.Element {
   const reviewerResult = () => props.review.reviewerResult;
@@ -137,6 +172,7 @@ function ReviewReviewerSection(props: {
         />
         <span class="review-reviewer-status">{reviewerStatusText(reviewerResult())}</span>
       </div>
+      <ReviewOfferBanner review={props.review} onRunReviewer={props.onRunReviewer} onDismissOffer={props.onDismissOffer} />
       <Show when={reviewerResult()?.status === 'done' ? reviewerResult() : null}>
         {(done) => (
           <>
@@ -173,7 +209,8 @@ function ReviewBodyGroups(props: {
   onSelectScope: (scope: ReviewScope) => void;
   onSelectFile: (path: string) => void;
   onOpenFileByPath: (path: string) => void;
-  onRunReviewer: (sessionId: string) => void;
+  onRunReviewer: (sessionId: string, agent?: SessionReviewAgent) => void;
+  onDismissOffer: (sessionId: string) => void;
 }): JSX.Element {
   const viewedHashByPath = () => props.review.reviewState?.viewedHashByPath ?? {};
   const grouped = createMemo(() => groupReaderFiles(props.review.files, viewedHashByPath(), props.scope));
@@ -192,11 +229,7 @@ function ReviewBodyGroups(props: {
         {(statusLine) => <p class="review-reader-status">{statusLine()}</p>}
       </Show>
       <ReviewChecksSection review={props.review} />
-      <ReviewReviewerSection
-        review={props.review}
-        onRunReviewer={props.onRunReviewer}
-        onOpenFileByPath={props.onOpenFileByPath}
-      />
+      <ReviewReviewerSection review={props.review} onRunReviewer={props.onRunReviewer} onDismissOffer={props.onDismissOffer} onOpenFileByPath={props.onOpenFileByPath} />
       <div class="review-scope">
         <Select size="small" label="Which changes to list" options={REVIEW_SCOPES} value={props.scope} onChange={props.onSelectScope} />
       </div>
@@ -275,6 +308,7 @@ export function ReviewFileColumn(props: ReviewFileColumnProps): JSX.Element {
                 onSelectFile={props.onSelectFile}
                 onOpenFileByPath={props.onOpenFileByPath}
                 onRunReviewer={props.onRunReviewer}
+                onDismissOffer={props.onDismissOffer}
               />
             </Show>
           </Show>

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { VerificationRun } from '../verification.ts';
-import { SessionReviewResult } from '../session-review.ts';
+import { SessionReviewAgent, SessionReviewResult } from '../session-review.ts';
 import { MergeStatus } from '../session.ts';
 import { sessionId, requestId, loose, looseCollection, nullableString, DiffBase, SessionCommit, timestamp, optionalError, InstallFailureKind, InstallDetail, INSTALL_DETAIL_MAX_FOLDERS } from './control-fields.ts';
 
@@ -10,7 +10,7 @@ const blobId = z.string().regex(/^[0-9a-f]{40}$|^[0-9a-f]{64}$/);
 export const worktreeClientVariants = [
   loose('watch-session-changes', { id: sessionId.nullable() }),
   loose('request-diff-file', { id: sessionId, requestId, path: diffFilePath, oldBlobId: blobId.nullable(), newBlobId: blobId }),
-  loose('run-session-review', { id: sessionId, force: z.unknown().optional(), requestId }),
+  loose('run-session-review', { id: sessionId, agent: SessionReviewAgent.optional(), force: z.unknown().optional(), requestId }),
 ] as const;
 
 export const worktreeServerVariants = [

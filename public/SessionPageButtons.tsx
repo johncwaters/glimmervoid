@@ -1,5 +1,6 @@
-import { For, createMemo, flush, onSettled } from 'solid-js';
+import { For, Show, createMemo, flush, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { FocusReviewOfferChip } from './focus-view/FocusReviewOfferChip.tsx';
 import {
   isSessionPageOpen,
   onSessionPageChange,
@@ -92,7 +93,17 @@ export function createSessionPageButtons({ style }: { style: ButtonStyle }) {
   const shownSessionId = createSyncedSignal<string | null>(null);
   mountIsland(
     element,
-    () => <SessionPageBar buttonStyle={style} shownSessionId={shownSessionId.read} />,
+    () => (
+      <>
+        <Show when={style === 'header'}>
+          <FocusReviewOfferChip
+            sessionId={shownSessionId.read()}
+            onOpenChanges={(sessionId) => openSessionPage('changes', sessionId)}
+          />
+        </Show>
+        <SessionPageBar buttonStyle={style} shownSessionId={shownSessionId.read} />
+      </>
+    ),
     { lifecycleHost: document.documentElement },
   );
   return {

@@ -51,7 +51,7 @@ Where sessions start, when they wait for you, and what is cleaned up after them.
 |-----|---------|---------|-------|
 | `repoRoots` | Repository roots | `[]` | Folders scanned for projects when adding a session. |
 | `planGate.enabled` | Approve plans on the dashboard | `false` | Hold a proposed plan from Claude Code or Codex on its card until you decide. Other agents ask in the terminal. |
-| `sessionReview.agent` | Reviewer agent | `"claude-code"` | Agent the Review button in Changes starts, read-only. Codex sees only the diff, not the checkout. |
+| `sessionReview.agent` | Reviewer agent | `"claude-code"` | Agent the Review button in Changes starts, read-only. Codex and Antigravity see only the diff; Claude Code can also read the checkout. |
 | `loopGuard.maxTurnsWithoutProgress` | Turns without progress | `null` | Act on a session after this many turns in a row change nothing and get no input. Zero turns this off. |
 | `loopGuard.onStuck` | When a session is stuck | `"flag"` | Flag asks for your attention; Stop also ends the session. |
 | `linkPreviews` | Link page previews | `true` | Fetch a page from this machine to show its title and icon when you rest the pointer on its link. |

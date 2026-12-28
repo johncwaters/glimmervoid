@@ -44,6 +44,10 @@
 .review-reviewer-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 0 var(--review-row-pad); }
 .review-reviewer-header .review-reader-group { padding: 0; }
 .review-reviewer-status { flex-basis: 100%; color: var(--text-muted); font-size: var(--type-meta); }
+.review-offer-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px var(--review-row-pad) 8px; padding: 8px 12px; background: var(--accent-faint-bg); border: 1px solid var(--accent-line); border-radius: var(--radius); font-size: var(--type-meta); }
+.review-offer-copy { flex: 1 1 140px; color: var(--text); }
+.review-offer-actions { display: flex; align-items: center; gap: 6px; }
+.focus-review-offer { display: inline-flex; align-items: center; gap: 4px; }
 .review-scope { padding: 0 var(--review-row-pad); margin-block: 8px; }
 .review-caught-up { margin: 0 var(--review-row-pad) 12px; color: var(--state-running); font-size: var(--type-meta); }
 .review-changed-again { margin-left: 8px; color: var(--state-waiting); font-size: var(--type-meta); }
