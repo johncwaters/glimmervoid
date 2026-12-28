@@ -52,6 +52,11 @@ interface SafeEdgeInput {
   viewportHeight: number;
 }
 
+interface RafterPerchInput extends SafeEdgeInput {
+  rafterBounds: readonly BoxBounds[];
+  nest: CompanionNest;
+}
+
 interface FlightPathInput {
   start: CompanionPoint;
   end: CompanionPerch;
@@ -163,12 +168,25 @@ export function stepNestScale(currentScale: number, targetScale: number, elapsed
   return currentScale + (targetScale - currentScale) * blend;
 }
 
-export function computeScaledHeadPoint(anchor: CompanionAnchor, scale: number): CompanionPoint {
-  const feetViewport = toViewportPoint(anchor.feet);
-  const headViewport = toViewportPoint(anchor.head);
+export function computeScaledAnchorPoint(
+  feetStage: CompanionPoint,
+  pointStage: CompanionPoint,
+  scale: number,
+): CompanionPoint {
+  const feetViewport = toViewportPoint(feetStage);
+  const pointViewport = toViewportPoint(pointStage);
   return {
-    x: feetViewport.x + (headViewport.x - feetViewport.x) * scale,
-    y: feetViewport.y + (headViewport.y - feetViewport.y) * scale,
+    x: feetViewport.x + (pointViewport.x - feetViewport.x) * scale,
+    y: feetViewport.y + (pointViewport.y - feetViewport.y) * scale,
+  };
+}
+
+export function computePokeHitCenter(anchor: CompanionAnchor, scale: number): CompanionPoint {
+  const feetViewport = toViewportPoint(anchor.feet);
+  const headViewport = computeScaledAnchorPoint(anchor.feet, anchor.head, scale);
+  return {
+    x: (feetViewport.x + headViewport.x) * 0.5,
+    y: (feetViewport.y + headViewport.y) * 0.5,
   };
 }
 
@@ -285,14 +303,14 @@ export function computeSessionTarget(
   }
   return {
     point: {
-      x: clampNumber(nest.x + 24, 36, viewportWidth - 36),
-      y: clampNumber(nest.y + 18, 52, viewportHeight - 36),
+      x: clampNumber(nest.x + 68, 36, viewportWidth - 36),
+      y: clampNumber(nest.y + 38, 52, viewportHeight - 36),
     },
     facing: 'right',
   };
 }
 
-export function computeSafeEdgePerches({
+function computeSafeEdgePerches({
   railRight,
   mainTop,
   viewportWidth,
@@ -307,6 +325,51 @@ export function computeSafeEdgePerches({
     { x: safeRightX, y: safeTopY, facing: 'left' },
     { x: safeRightX, y: safeBottomY, facing: 'left' },
   ];
+}
+
+function perchForRafter(
+  bounds: BoxBounds,
+  railRight: number,
+  viewportWidth: number,
+  viewportHeight: number,
+): CompanionPerch | null {
+  if (!isBoundsVisible(bounds, viewportWidth, viewportHeight)) return null;
+  const visibleLeft = Math.max(0, bounds.left);
+  const visibleRight = Math.min(viewportWidth, bounds.right);
+  if (visibleRight - visibleLeft < 110 || bounds.height < 16 || bounds.bottom < 24) return null;
+  const maxSafeX = Math.max(56, viewportWidth - 56);
+  const isSidebarRafter = visibleRight <= railRight + 24;
+  const perchX = isSidebarRafter
+    ? clampNumber(visibleRight - 26, 56, maxSafeX)
+    : clampNumber(visibleRight - 76, Math.min(maxSafeX, Math.max(56, visibleLeft + 48)), maxSafeX);
+  const perchY = clampNumber(bounds.bottom, 52, viewportHeight - 32);
+  return { x: perchX, y: perchY, facing: isSidebarRafter ? 'right' : 'left' };
+}
+
+function isDistinctPerch(candidate: CompanionPerch, existing: readonly CompanionPerch[], nest: CompanionNest): boolean {
+  if (Math.hypot(candidate.x - nest.x, candidate.y - nest.y) < 90) return false;
+  return existing.every((other) => Math.hypot(candidate.x - other.x, candidate.y - other.y) >= 80);
+}
+
+export function computeRafterPerches({
+  rafterBounds,
+  nest,
+  railRight,
+  mainTop,
+  viewportWidth,
+  viewportHeight,
+}: RafterPerchInput): CompanionPerch[] {
+  const perches: CompanionPerch[] = [];
+  for (const bounds of rafterBounds) {
+    const candidate = perchForRafter(bounds, railRight, viewportWidth, viewportHeight);
+    if (!candidate || !isDistinctPerch(candidate, perches, nest)) continue;
+    perches.push(candidate);
+  }
+  if (perches.length >= 2) return perches;
+  for (const fallback of computeSafeEdgePerches({ railRight, mainTop, viewportWidth, viewportHeight })) {
+    if (isDistinctPerch(fallback, perches, nest)) perches.push(fallback);
+  }
+  return perches;
 }
 
 export function computeBubblePosition({

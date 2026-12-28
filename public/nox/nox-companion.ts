@@ -8,10 +8,10 @@ import sessionsCollection from '../state/collections/sessions.ts';
 import { watchCollection } from '../state/define-collection.ts';
 import { isNoxCompanionEnabled } from '../ui-prefs.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-import type { CompanionAnchor, CompanionController, CompanionNest, CompanionOptions, CompanionPerch, CompanionPoint, mountCompanion } from './companion.d.ts';
+import type { CompanionAnchor, CompanionController, CompanionOptions, CompanionPerch, mountCompanion } from './companion.d.ts';
 import { mountNoxCompanionIsland } from './NoxCompanion.tsx';
 import {
-  NOX_ARRIVAL_FALLBACK_MS,
+  NOX_CELEBRATE_HOLD_MS,
   NOX_SLEEP_SETTLE_SECONDS,
   NOX_TICK_INTERVAL_MS,
   createInitialNoxBrain,
@@ -19,52 +19,36 @@ import {
   isNoxEligible,
   stepNoxBrain,
 } from './nox-brain-core.ts';
-import type { NoxBrainState, NoxBubbleTone, NoxCommand } from './nox-brain-core.ts';
+import type { NoxBrainState, NoxBubbleTone, NoxCommand, NoxShinyTone } from './nox-brain-core.ts';
+import { createNoxFlightDriver } from './nox-flight-driver.ts';
 import {
   NOX_COMPANION_SCALE,
   NOX_MIN_TOP_PX,
   NOX_STAGE_TOP_BLEED_PX,
-  advanceFlightProgress,
   computeBubblePosition,
-  computeFlightCarrot,
-  computeNestTarget,
-  computeSafeEdgePerches,
-  computeScaledHeadPoint,
-  computeSessionTarget,
+  computePokeHitCenter,
+  computeScaledAnchorPoint,
   computeTargetNestScale,
-  createFlightPath,
   stepNestScale,
   toStageNest,
   toStagePerch,
   toStagePoint,
   toViewportPoint,
 } from './nox-geometry-core.ts';
-import type { BoxBounds, NoxFlightPath, NoxFlightStyle } from './nox-geometry-core.ts';
 
 interface CompanionBundleModule {
   mountCompanion: typeof mountCompanion;
 }
 
-interface PendingArrival {
-  target: CompanionPoint;
-  radius: number;
-  deadlineMs: number;
-  run: () => void;
-}
-
-interface ActiveFlight {
-  path: NoxFlightPath;
-  progress: number;
-  phase: 'takeoff' | 'cruise';
-  deadlineMs: number;
-  onArrive?: () => void;
-}
-const NOX_FLIGHT_TAKEOFF_DISPLACEMENT_PX = 40;
-
 const bubbleText = createSyncedSignal('');
 const isBubbleVisible = createSyncedSignal(false);
 const bubbleTone = createSyncedSignal<NoxBubbleTone>('neutral');
 const isSleeping = createSyncedSignal(false);
+const carriedShiny = createSyncedSignal<NoxShinyTone | null>(null);
+const nestShinies = createSyncedSignal<readonly NoxShinyTone[]>([]);
+const isPokeActive = createSyncedSignal(false);
+
+const flightDriver = createNoxFlightDriver();
 
 let isActive = false;
 let mountGeneration = 0;
@@ -78,31 +62,19 @@ let collapseObserver: MutationObserver | null = null;
 let nestElement: HTMLButtonElement | null = null;
 let stageElement: HTMLDivElement | null = null;
 let bubbleElement: HTMLDivElement | null = null;
+let beakShinyElement: HTMLDivElement | null = null;
+let pokeElement: HTMLButtonElement | null = null;
 let lastAnchor: CompanionAnchor | null = null;
-let pendingArrival: PendingArrival | null = null;
-let activeFlight: ActiveFlight | null = null;
 let bubbleHideAtMs: number | null = null;
+let celebrateCarryAtMs: number | null = null;
 let nextTickAtMs = 0;
 let lastFrameAtMs = 0;
 let currentNestScale = 1;
-let cachedNestViewport: CompanionNest = { x: 180, y: 28, facing: 'right' };
-let isRailCollapsedNow = false;
 let brainState: NoxBrainState = createInitialNoxBrain(0);
 
-function boundsOf(element: Element | null): BoxBounds | null {
-  if (!element) return null;
-  const rect = element.getBoundingClientRect();
-  return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height };
-}
-
-function readRailCollapsed(): boolean {
-  return document.getElementById('app-body')?.hasAttribute('data-rail-collapsed') === true;
-}
-
-function measureNest(): CompanionNest {
-  isRailCollapsedNow = readRailCollapsed();
-  cachedNestViewport = computeNestTarget(boundsOf(nestElement), window.innerWidth);
-  return cachedNestViewport;
+function syncSignalsFromBrain(nextState: NoxBrainState): void {
+  if (carriedShiny.peek() !== nextState.carriedShiny) carriedShiny.update(nextState.carriedShiny);
+  if (nestShinies.peek() !== nextState.nestShinies) nestShinies.update(nextState.nestShinies);
 }
 
 function applyStageScale(anchor: CompanionAnchor, scale: number): void {
@@ -115,7 +87,7 @@ function applyStageScale(anchor: CompanionAnchor, scale: number): void {
 function updateBubblePlacement(anchor: CompanionAnchor): void {
   if (!bubbleElement || !isBubbleVisible.peek()) return;
   const position = computeBubblePosition({
-    head: computeScaledHeadPoint(anchor, currentNestScale),
+    head: computeScaledAnchorPoint(anchor.feet, anchor.head, currentNestScale),
     viewportWidth: window.innerWidth,
     viewportHeight: window.innerHeight,
     bubbleWidth: bubbleElement.offsetWidth || 170,
@@ -123,6 +95,39 @@ function updateBubblePlacement(anchor: CompanionAnchor): void {
   });
   bubbleElement.style.setProperty('--nox-bubble-x', `${position.x}px`);
   bubbleElement.style.setProperty('--nox-bubble-y', `${position.y}px`);
+}
+
+function updateBeakShinyPlacement(anchor: CompanionAnchor): void {
+  if (!beakShinyElement || !carriedShiny.peek()) return;
+  const beak = computeScaledAnchorPoint(anchor.feet, anchor.beak, currentNestScale);
+  beakShinyElement.style.setProperty('--nox-shiny-x', `${beak.x.toFixed(1)}px`);
+  beakShinyElement.style.setProperty('--nox-shiny-y', `${beak.y.toFixed(1)}px`);
+}
+
+const NOX_NEST_RADIUS_PX = 48;
+
+function isFeetInsideNest(anchor: CompanionAnchor | null): boolean {
+  if (!anchor) return false;
+  const { nest } = flightDriver.getCachedNest();
+  const feet = toViewportPoint(anchor.feet);
+  return Math.hypot(feet.x - nest.x, feet.y - nest.y) <= NOX_NEST_RADIUS_PX;
+}
+
+function updatePokeHitPlacement(anchor: CompanionAnchor): void {
+  const canPokeDirectly =
+    anchor.moveName === 'perch' &&
+    !anchor.isSleeping &&
+    !flightDriver.isTraveling() &&
+    !isFeetInsideNest(anchor) &&
+    brainState.stateId !== 'perched_nest' &&
+    brainState.stateId !== 'sleeping' &&
+    brainState.stateId !== 'celebrating' &&
+    brainState.stateId !== 'carrying_shiny';
+  if (isPokeActive.peek() !== canPokeDirectly) isPokeActive.update(canPokeDirectly);
+  if (!canPokeDirectly || !pokeElement) return;
+  const center = computePokeHitCenter(anchor, currentNestScale);
+  pokeElement.style.setProperty('--nox-poke-x', `${center.x.toFixed(1)}px`);
+  pokeElement.style.setProperty('--nox-poke-y', `${center.y.toFixed(1)}px`);
 }
 
 function hideBubble(): void {
@@ -139,165 +144,132 @@ function showBubble(text: string, tone: NoxBubbleTone, durationMs: number): void
   if (lastAnchor) updateBubblePlacement(lastAnchor);
 }
 
-function resolveSessionElement(sessionId: string): Element | null {
-  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
-    return document.querySelector(`.focus-rail button.session-row[data-id="${CSS.escape(sessionId)}"]`);
-  }
-  return null;
-}
-
-function measureSafePerches() {
-  const railHostBounds = boundsOf(document.getElementById('focus-rail-host'));
-  const mainBounds = boundsOf(document.getElementById('app-main'));
-  return computeSafeEdgePerches({
-    railRight: railHostBounds?.right ?? 280,
-    mainTop: mainBounds?.top ?? 0,
-    viewportWidth: window.innerWidth,
-    viewportHeight: window.innerHeight,
-  });
-}
-
-function sessionTargetFor(sessionId: string) {
-  return computeSessionTarget(
-    boundsOf(resolveSessionElement(sessionId)),
-    boundsOf(document.querySelector('.attention-banner')),
-    measureNest(),
-    window.innerWidth,
-    window.innerHeight,
-  );
-}
-
-function startGuidedFlight(destination: CompanionPerch, style: NoxFlightStyle, variant: number, onArrive?: () => void): boolean {
-  if (!companion) return false;
-  const start = lastAnchor ? toViewportPoint(lastAnchor.feet) : cachedNestViewport;
-  const path = createFlightPath({ start, end: destination, style, variant, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight });
-  if (!path) return false;
-  const estimatedMs = Math.round((path.estimatedLengthPx / path.speedPxPerSec) * 1000);
-  activeFlight = { path, progress: 0, phase: 'takeoff', deadlineMs: clock.nowMs() + estimatedMs + 3_500, onArrive };
-  companion.perchAt(toStagePerch(computeFlightCarrot(path, 0, false, window.innerWidth, window.innerHeight)));
-  return true;
-}
-
-function stepActiveFlight(anchor: CompanionAnchor, elapsedMs: number, nowMs: number): void {
-  if (!activeFlight || !companion) return;
-  const flight = activeFlight;
-  const feetViewport = toViewportPoint(anchor.feet);
-  const movedPx = Math.hypot(feetViewport.x - flight.path.start.x, feetViewport.y - flight.path.start.y);
-  const isAirborne = anchor.moveName === 'fly' || anchor.moveName === 'dash' || movedPx >= NOX_FLIGHT_TAKEOFF_DISPLACEMENT_PX;
-  if (flight.phase === 'takeoff' && isAirborne) {
-    flight.phase = 'cruise';
-    flight.progress = Math.max(flight.progress, Math.min(0.85, movedPx / Math.max(1, flight.path.estimatedLengthPx)));
-  }
-  if (flight.phase === 'cruise') flight.progress = advanceFlightProgress(flight.path, flight.progress, elapsedMs);
-  if (flight.progress >= 1 || nowMs >= flight.deadlineMs) {
-    const finishAction = flight.onArrive;
-    activeFlight = null;
-    companion.perchAt(toStagePerch(flight.path.end));
-    finishAction?.();
-    return;
-  }
-  companion.perchAt(toStagePerch(computeFlightCarrot(flight.path, flight.progress, flight.phase === 'cruise', window.innerWidth, window.innerHeight)));
+function dispatchBrainEvent(event: Parameters<typeof stepNoxBrain>[1]): void {
+  const stepped = stepNoxBrain(brainState, event);
+  brainState = stepped.state;
+  syncSignalsFromBrain(brainState);
+  if (stepped.command) executeNoxCommand(stepped.command);
 }
 
 function executePeckCommand(command: Extract<NoxCommand, { kind: 'peck-session' }>): void {
   if (!companion) return;
-  const target = sessionTargetFor(command.sessionId);
+  const target = flightDriver.sessionTargetFor(command.sessionId, nestElement);
   const stagePoint = toStagePoint(target.point);
   companion.lookAt(stagePoint);
   companion.peckAt(stagePoint);
-  pendingArrival = {
-    target: stagePoint,
-    radius: 80,
-    deadlineMs: clock.nowMs() + NOX_ARRIVAL_FALLBACK_MS,
-    run: () => {
-      companion?.react('croak');
-      showBubble(command.bubble, command.tone, command.durationMs);
-    },
-  };
+  flightDriver.waitForSettlement(stagePoint, 80, () => {
+    companion?.react('croak');
+    showBubble(command.bubble, command.tone, command.durationMs);
+  });
 }
 
 function executeCelebrateCommand(command: Extract<NoxCommand, { kind: 'celebrate-session' }>): void {
   if (!companion) return;
-  const target = sessionTargetFor(command.sessionId);
+  const target = flightDriver.sessionTargetFor(command.sessionId, nestElement);
   const destination: CompanionPerch = { ...target.point, facing: target.facing };
-  const stagePoint = toStagePoint(target.point);
-  const scheduleArrival = () => {
-    pendingArrival = {
-      target: stagePoint,
-      radius: 36,
-      deadlineMs: clock.nowMs() + NOX_ARRIVAL_FALLBACK_MS,
-      run: () => {
-        companion?.react(command.reaction);
-        showBubble(command.bubble, command.tone, command.durationMs);
-      },
-    };
+  const onSettled = () => {
+    companion?.react(command.reaction);
+    showBubble(command.bubble, command.tone, command.durationMs);
+    celebrateCarryAtMs = clock.nowMs() + NOX_CELEBRATE_HOLD_MS;
   };
   companion.lookAt(null);
-  if (startGuidedFlight(destination, 'glide', brainState.celebrationCount, scheduleArrival)) return;
+  if (flightDriver.startGuidedFlight({ companion, anchor: lastAnchor, destination, style: 'glide', variant: brainState.celebrationCount, onArrive: onSettled })) return;
   companion.perchAt(toStagePerch(destination));
-  scheduleArrival();
+  flightDriver.waitForSettlement(toStagePoint(target.point), 36, onSettled);
+}
+
+function executeCarryShinyHome(): void {
+  if (!companion) return;
+  const { nest } = flightDriver.measureNest(nestElement);
+  if (lastAnchor) updateBeakShinyPlacement(lastAnchor);
+  companion.lookAt(null);
+  companion.setNest(toStageNest(nest));
+  const onHome = () => {
+    if (brainState.stateId !== 'carrying_shiny') return;
+    dispatchBrainEvent({ kind: 'flight-arrived', nowMs: clock.nowMs() });
+  };
+  if (flightDriver.startGuidedFlight({ companion, anchor: lastAnchor, destination: nest, style: 'glide', variant: brainState.lineCursor, onArrive: onHome })) return;
+  companion.goHome();
+  flightDriver.waitForSettlement(toStagePoint(nest), 18, onHome);
 }
 
 function executeCallHomeCommand(command: Extract<NoxCommand, { kind: 'call-home' }>): void {
   if (!companion) return;
-  const nest = measureNest();
+  const { nest } = flightDriver.measureNest(nestElement);
   companion.lookAt(null);
   companion.setNest(toStageNest(nest));
   if (command.shouldWake) companion.wake();
   if (command.reaction) companion.react(command.reaction);
   if (command.bubble) showBubble(command.bubble, command.tone, command.durationMs);
-  if (!command.shouldWake && startGuidedFlight(nest, 'glide', brainState.lineCursor, () => companion?.goHome())) return;
+  if (!command.shouldWake && flightDriver.startGuidedFlight({ companion, anchor: lastAnchor, destination: nest, style: 'glide', variant: brainState.lineCursor, onArrive: () => companion?.goHome() })) return;
   companion.goHome();
 }
 
 function executeSleepCommand(command: Extract<NoxCommand, { kind: 'sleep-at-nest' }>): void {
   if (!companion) return;
-  const nest = measureNest();
+  const { nest } = flightDriver.measureNest(nestElement);
   companion.lookAt(null);
   companion.setNest(toStageNest(nest));
   showBubble(command.bubble, command.tone, command.durationMs);
   const settleToSleep = () => {
-    if (!companion || brainState.phase !== 'sleeping') return;
-    companion.setNest(toStageNest(measureNest()));
+    if (!companion || brainState.stateId !== 'sleeping') return;
+    companion.setNest(toStageNest(flightDriver.measureNest(nestElement).nest));
     companion.sleep();
   };
-  if (startGuidedFlight(nest, 'glide', brainState.lineCursor, settleToSleep)) return;
+  if (flightDriver.startGuidedFlight({ companion, anchor: lastAnchor, destination: nest, style: 'glide', variant: brainState.lineCursor, onArrive: settleToSleep })) return;
   companion.sleep();
 }
 
 function executeNoxCommand(command: NoxCommand): void {
   if (!companion) return;
-  pendingArrival = null;
-  activeFlight = null;
+
+  if (command.kind === 'poke-reaction') {
+    companion.react(command.reaction);
+    showBubble(command.bubble, command.tone, command.durationMs);
+    return;
+  }
+
+  flightDriver.cancel();
+  celebrateCarryAtMs = null;
 
   if (command.kind === 'peck-session') { executePeckCommand(command); return; }
   if (command.kind === 'celebrate-session') { executeCelebrateCommand(command); return; }
+  if (command.kind === 'carry-shiny-home') { executeCarryShinyHome(); return; }
   if (command.kind === 'call-home') { executeCallHomeCommand(command); return; }
   if (command.kind === 'sleep-at-nest') { executeSleepCommand(command); return; }
 
+  if (command.kind === 'deposit-shiny') {
+    companion.goHome();
+    companion.react('ruffle');
+    showBubble(command.bubble, command.tone, command.durationMs);
+    return;
+  }
+
   if (command.kind === 'alert-session') {
-    const target = sessionTargetFor(command.sessionId);
+    const target = flightDriver.sessionTargetFor(command.sessionId, nestElement);
     companion.lookAt(toStagePoint(target.point));
     companion.react(command.reaction);
     showBubble(command.bubble, command.tone, command.durationMs);
     return;
   }
 
-  const perches = measureSafePerches();
-  const chosenPerch = perches[command.edgeIndex % perches.length];
+  const perches = flightDriver.measureRafterPerches();
+  const chosenPerch = perches[command.rafterIndex % perches.length];
   if (!chosenPerch) return;
   companion.lookAt(null);
-  if (startGuidedFlight(chosenPerch, 'meander', command.edgeIndex)) return;
+  if (flightDriver.startGuidedFlight({ companion, anchor: lastAnchor, destination: chosenPerch, style: 'meander', variant: command.rafterIndex })) return;
   companion.perchAt(toStagePerch(chosenPerch));
 }
 
 function advanceFrameTimers(nowMs: number): void {
   if (bubbleHideAtMs !== null && nowMs >= bubbleHideAtMs) hideBubble();
+  if (celebrateCarryAtMs !== null && nowMs >= celebrateCarryAtMs) {
+    celebrateCarryAtMs = null;
+    dispatchBrainEvent({ kind: 'flight-arrived', nowMs });
+  }
   if (nowMs < nextTickAtMs) return;
   nextTickAtMs = nowMs + NOX_TICK_INTERVAL_MS;
-  const stepped = stepNoxBrain(brainState, { kind: 'tick', nowMs });
-  brainState = stepped.state;
-  if (stepped.command) executeNoxCommand(stepped.command);
+  dispatchBrainEvent({ kind: 'tick', nowMs });
 }
 
 function handleCompanionFrame(anchor: CompanionAnchor, activeGeneration: number): void {
@@ -307,39 +279,35 @@ function handleCompanionFrame(anchor: CompanionAnchor, activeGeneration: number)
   const elapsedMs = lastFrameAtMs > 0 ? nowMs - lastFrameAtMs : 16;
   lastFrameAtMs = nowMs;
 
-  const targetScale = computeTargetNestScale(toViewportPoint(anchor.feet), cachedNestViewport, isRailCollapsedNow);
+  const { nest, isRailCollapsed } = flightDriver.getCachedNest();
+  const targetScale = computeTargetNestScale(toViewportPoint(anchor.feet), nest, isRailCollapsed);
   currentNestScale = stepNestScale(currentNestScale, targetScale, elapsedMs);
   applyStageScale(anchor, currentNestScale);
-  stepActiveFlight(anchor, elapsedMs, nowMs);
+  flightDriver.step(companion, anchor, elapsedMs, nowMs);
 
-  if (isSleeping.peek() !== anchor.isSleeping) {
-    isSleeping.update(anchor.isSleeping);
-    brainState = stepNoxBrain(brainState, { kind: 'sleep-sync', isSleeping: anchor.isSleeping, nowMs }).state;
+  if (anchor.isSleeping && brainState.stateId !== 'sleeping') {
+    companion.wake();
+  }
+  const isActuallySleeping = anchor.isSleeping && brainState.stateId === 'sleeping';
+  if (isSleeping.peek() !== isActuallySleeping) {
+    isSleeping.update(isActuallySleeping);
+    if (!anchor.isSleeping && brainState.stateId === 'sleeping') {
+      dispatchBrainEvent({ kind: 'sleep-sync', isSleeping: false, nowMs });
+    }
   }
   updateBubblePlacement(anchor);
+  updateBeakShinyPlacement(anchor);
+  updatePokeHitPlacement(anchor);
   advanceFrameTimers(nowMs);
-  if (!pendingArrival) return;
-  const distance = Math.hypot(anchor.feet.x - pendingArrival.target.x, anchor.feet.y - pendingArrival.target.y);
-  const hasSettledAtTarget = distance <= pendingArrival.radius && anchor.moveName === 'perch';
-  if (!hasSettledAtTarget && nowMs < pendingArrival.deadlineMs) return;
-  const arrivalAction = pendingArrival.run;
-  pendingArrival = null;
-  arrivalAction();
-}
-
-function handleNestClick(): void {
-  const stepped = stepNoxBrain(brainState, { kind: 'nest-clicked', nowMs: clock.nowMs() });
-  brainState = stepped.state;
-  if (stepped.command) executeNoxCommand(stepped.command);
 }
 
 function syncNestPosition(): void {
   if (!companion) return;
-  const nest = measureNest();
+  const { nest } = flightDriver.measureNest(nestElement);
   companion.setNest(toStageNest(nest));
-  if (activeFlight) return;
-  if (brainState.phase === 'sleeping') { companion.sleep(); return; }
-  if (brainState.phase === 'nest') companion.goHome();
+  if (flightDriver.isTraveling()) return;
+  if (brainState.stateId === 'sleeping') { companion.sleep(); return; }
+  if (brainState.stateId === 'perched_nest') companion.goHome();
 }
 
 function attachLayoutObservers(): void {
@@ -359,9 +327,7 @@ function attachLayoutObservers(): void {
 
 function applyCurrentSessions(): void {
   const digest = digestNoxSessions(sessionsCollection.state.order, sessionsCollection.state.byId);
-  const stepped = stepNoxBrain(brainState, { kind: 'sessions', digest, nowMs: clock.nowMs() });
-  brainState = stepped.state;
-  if (stepped.command) executeNoxCommand(stepped.command);
+  dispatchBrainEvent({ kind: 'sessions', digest, nowMs: clock.nowMs() });
 }
 
 function attachSessionWatcher(): void {
@@ -392,12 +358,15 @@ function loadCompanionBundle(): Promise<CompanionBundleModule | null> {
 function teardownNoxCompanion(): void {
   mountGeneration += 1;
   isActive = false;
-  pendingArrival = null;
-  activeFlight = null;
+  flightDriver.cancel();
+  celebrateCarryAtMs = null;
   lastFrameAtMs = 0;
   currentNestScale = 1;
   hideBubble();
   isSleeping.update(false);
+  carriedShiny.update(null);
+  nestShinies.update([]);
+  isPokeActive.update(false);
   unwatchSessions?.();
   unwatchSessions = null;
   nestResizeObserver?.disconnect();
@@ -410,6 +379,8 @@ function teardownNoxCompanion(): void {
   nestElement = null;
   stageElement = null;
   bubbleElement = null;
+  beakShinyElement = null;
+  pokeElement = null;
   lastAnchor = null;
 }
 
@@ -434,15 +405,21 @@ async function startNoxCompanion(): Promise<void> {
     readBubbleVisible: isBubbleVisible.read,
     readBubbleTone: bubbleTone.read,
     readSleeping: isSleeping.read,
-    onNestClick: handleNestClick,
+    readCarriedShiny: carriedShiny.read,
+    readNestShinies: nestShinies.read,
+    readPokeActive: isPokeActive.read,
+    onNestClick: () => dispatchBrainEvent({ kind: 'nest-clicked', isAtNest: !flightDriver.isTraveling() && isFeetInsideNest(lastAnchor), nowMs: clock.nowMs() }),
+    onPokeClick: () => dispatchBrainEvent({ kind: 'direct-poke', nowMs: clock.nowMs() }),
     onNestRef: (element) => { nestElement = element; },
     onStageRef: (element) => { stageElement = element; },
     onBubbleRef: (element) => { bubbleElement = element; },
+    onBeakShinyRef: (element) => { beakShinyElement = element; },
+    onPokeRef: (element) => { pokeElement = element; },
   });
 
   if (!stageElement) { teardownNoxCompanion(); return; }
 
-  const initialNest = measureNest();
+  const { nest: initialNest, isRailCollapsed } = flightDriver.measureNest(nestElement);
   const options: CompanionOptions = {
     scale: NOX_COMPANION_SCALE,
     minTop: NOX_MIN_TOP_PX + NOX_STAGE_TOP_BLEED_PX,
@@ -464,11 +441,12 @@ async function startNoxCompanion(): Promise<void> {
 
   const startedAtMs = clock.nowMs();
   brainState = createInitialNoxBrain(startedAtMs);
+  syncSignalsFromBrain(brainState);
   nextTickAtMs = startedAtMs + NOX_TICK_INTERVAL_MS;
   lastFrameAtMs = startedAtMs;
   companion = mounted;
   lastAnchor = mounted.getAnchor();
-  currentNestScale = computeTargetNestScale(toViewportPoint(lastAnchor.feet), initialNest, isRailCollapsedNow);
+  currentNestScale = computeTargetNestScale(toViewportPoint(lastAnchor.feet), initialNest, isRailCollapsed);
   applyStageScale(lastAnchor, currentNestScale);
   attachLayoutObservers();
   attachSessionWatcher();

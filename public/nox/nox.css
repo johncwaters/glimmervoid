@@ -22,6 +22,11 @@
     --nox-hollow-fill: #1b130e;
     --nox-lining-fill: #2c2017;
     --nox-feather-stroke: #8f84b8;
+    --nox-shiny-violet: #c4b5fd;
+    --nox-shiny-emerald: #6ee7b7;
+    --nox-shiny-amber: #fcd34d;
+    --nox-shiny-cyan: #67e8f9;
+    --nox-shiny-rose: #f9a8d4;
     position: relative;
     display: inline-flex;
     align-items: flex-end;
@@ -138,6 +143,31 @@
     stroke: var(--accent-dim);
   }
 
+  .nox-nest-shiny {
+    stroke: var(--nox-hollow-fill);
+    stroke-width: 1;
+  }
+
+  .nox-nest-shiny[data-tone="violet"] {
+    fill: var(--nox-shiny-violet);
+  }
+
+  .nox-nest-shiny[data-tone="emerald"] {
+    fill: var(--nox-shiny-emerald);
+  }
+
+  .nox-nest-shiny[data-tone="amber"] {
+    fill: var(--nox-shiny-amber);
+  }
+
+  .nox-nest-shiny[data-tone="cyan"] {
+    fill: var(--nox-shiny-cyan);
+  }
+
+  .nox-nest-shiny[data-tone="rose"] {
+    fill: var(--nox-shiny-rose);
+  }
+
   .app-body[data-rail-collapsed] .nox-nest {
     margin-left: 0;
     width: 44px;
@@ -152,6 +182,8 @@
 
   html[data-layout="phone"] .nox-nest,
   html[data-layout="phone"] .nox-stage,
+  html[data-layout="phone"] .nox-beak-shiny,
+  html[data-layout="phone"] .nox-poke-hit,
   html[data-layout="phone"] .nox-bubble {
     display: none;
   }
@@ -167,6 +199,86 @@
     overflow: hidden;
     transform-origin: var(--nox-origin-x, 64px) var(--nox-origin-y, 64px);
     transform: scale(var(--nox-scale, 1));
+  }
+
+  .nox-beak-shiny {
+    --nox-shiny-fill: #6ee7b7;
+    --nox-shiny-outline: #1b130e;
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 14px;
+    height: 14px;
+    z-index: 31;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(var(--nox-shiny-x, -100px), var(--nox-shiny-y, -100px)) translate(-50%, -50%);
+  }
+
+  .nox-beak-shiny[data-visible="true"] {
+    opacity: 1;
+  }
+
+  .nox-beak-shiny[data-tone="violet"] {
+    --nox-shiny-fill: #c4b5fd;
+  }
+
+  .nox-beak-shiny[data-tone="emerald"] {
+    --nox-shiny-fill: #6ee7b7;
+  }
+
+  .nox-beak-shiny[data-tone="amber"] {
+    --nox-shiny-fill: #fcd34d;
+  }
+
+  .nox-beak-shiny[data-tone="cyan"] {
+    --nox-shiny-fill: #67e8f9;
+  }
+
+  .nox-beak-shiny[data-tone="rose"] {
+    --nox-shiny-fill: #f9a8d4;
+  }
+
+  .nox-beak-shiny-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .nox-beak-shiny-body {
+    fill: var(--nox-shiny-fill);
+    stroke: var(--nox-shiny-outline);
+    stroke-width: 1.4;
+  }
+
+  .nox-beak-shiny-facet {
+    fill: #ffffff;
+    fill-opacity: 0.45;
+  }
+
+  .nox-poke-hit {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    z-index: 31;
+    cursor: pointer;
+    pointer-events: none;
+    transform: translate(var(--nox-poke-x, -100px), var(--nox-poke-y, -100px)) translate(-50%, -50%);
+  }
+
+  .nox-poke-hit[data-active="true"] {
+    pointer-events: auto;
+  }
+
+  .nox-poke-hit:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
 
   .nox-bubble {
