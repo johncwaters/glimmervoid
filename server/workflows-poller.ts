@@ -9,8 +9,12 @@ import type { LaneStatusRecord, SharedClock } from './lanes/lane-runner.ts';
 import type { PrGh } from './github/pr-gh.ts';
 import type { GithubLaneStore } from './github/github-store-wiring.ts';
 import { storeReadingLaneClock } from './github/github-store-wiring.ts';
+import { comparablePrKey } from '../shared/contracts/github-prs.ts';
+import type { GithubPr } from '../shared/contracts/github-prs.ts';
+import { prKey } from '../shared/contracts/github-ids.ts';
 import { WorkflowsState } from '../shared/contracts/workflows.ts';
 import type { WorkflowAction, WorkflowRule, WorkflowsState as WorkflowsStateType } from '../shared/contracts/workflows.ts';
+import type { DeliverOptions, DeliveryOutcome } from '../session/core/input-delivery-core.ts';
 import { errorMessage } from '../shared/text.ts';
 import type { ClearIntervalFn, ClearTimeoutFn, SetIntervalFn, SetTimeoutFn } from '../shared/timer-deps.ts';
 import { clock as timeClock } from '../shared/clock.ts';
@@ -18,7 +22,90 @@ import { clock as timeClock } from '../shared/clock.ts';
 const WORKFLOWS_RATE_LIMIT_RESOURCES = ['graphql'] as const;
 
 type SpawnPlannedAction = PlannedWorkflowAction & { action: Extract<WorkflowAction, { type: 'spawn' }> };
+type DeliverPlannedAction = PlannedWorkflowAction & { action: Extract<WorkflowAction, { type: 'deliver' }> };
 type SpawnSession = (planned: SpawnPlannedAction, signal: AbortSignal) => Promise<void>;
+
+export interface WorkflowPasteTarget {
+  readonly hasLivePty?: boolean;
+  deliver(text: string, options: DeliverOptions): DeliveryOutcome;
+  hasPendingPaste(): boolean;
+}
+
+function deliverWorkflowAction({
+  planned, deliveries, githubPrsByKey, linkedSession, log,
+}: {
+  planned: DeliverPlannedAction;
+  deliveries: Readonly<Record<string, string>>;
+  githubPrsByKey: ReadonlyMap<string, GithubPr>;
+  linkedSession: (pullRequestKey: string) => WorkflowPasteTarget | null;
+  log: Pick<Console, 'warn'>;
+}): Record<string, string> | null {
+  const { action, event, rule } = planned;
+  if (!core.shouldDeliverWorkflowAction(deliveries, rule.id, event)) return null;
+  const pullRequestKey = prKey(event.pr.repo, event.pr.number);
+  const session = linkedSession(pullRequestKey);
+  if (!session || session.hasLivePty === false) {
+    log.warn(`[${core.WORKFLOWS_LANE_ID}] ${rule.id} skipped deliver for ${pullRequestKey}: no live session is linked`);
+    return null;
+  }
+  if (session.hasPendingPaste()) {
+    log.warn(`[${core.WORKFLOWS_LANE_ID}] ${rule.id} skipped deliver for ${pullRequestKey}: linked session already has a pending paste`);
+    return null;
+  }
+  const githubPr = githubPrsByKey.get(comparablePrKey(event.pr));
+  const prompt = core.workflowDeliverPrompt(event, githubPr ? { failingChecks: githubPr.checks.failing, threads: githubPr.threads } : undefined);
+  const outcome = session.deliver(prompt, { when: 'idle', submit: action.submit });
+  if (!outcome.ok) {
+    log.warn(`[${core.WORKFLOWS_LANE_ID}] ${rule.id} could not deliver to linked session for ${pullRequestKey} (${outcome.reason})`);
+    return null;
+  }
+  return core.withWorkflowDelivery(deliveries, rule.id, event);
+}
+
+async function runWorkflowActions({
+  planned, repos, deliveries, githubPrsByKey, areActionsEnabled, notify, startSession, linkedSession, github, log,
+}: {
+  planned: readonly PlannedWorkflowAction[];
+  repos: WorkflowsStateType['repos'];
+  deliveries: Readonly<Record<string, string>>;
+  githubPrsByKey: ReadonlyMap<string, GithubPr>;
+  areActionsEnabled?: () => boolean;
+  notify: (notification: { sessionName: string; message: string }) => void;
+  startSession: (planned: SpawnPlannedAction) => void;
+  linkedSession: (pullRequestKey: string) => WorkflowPasteTarget | null;
+  github: Pick<PrGh, 'addPrLabel' | 'commentOnPr'>;
+  log: Pick<Console, 'warn'>;
+}): Promise<{ repos: WorkflowsStateType['repos']; deliveries: Record<string, string> }> {
+  let reposToSave = repos;
+  let deliveriesToSave = { ...deliveries };
+  for (const plannedAction of planned) {
+    if (areActionsEnabled?.() === false) break;
+    const { action, event, rule } = plannedAction;
+    if (action.type === 'notify') {
+      notify(core.workflowNotification(plannedAction));
+      continue;
+    }
+    if (action.type === 'spawn') {
+      startSession({ ...plannedAction, action });
+      continue;
+    }
+    if (action.type === 'deliver') {
+      const nextDeliveries = deliverWorkflowAction({ planned: { ...plannedAction, action }, deliveries: deliveriesToSave, githubPrsByKey, linkedSession, log });
+      if (nextDeliveries !== null) deliveriesToSave = nextDeliveries;
+      continue;
+    }
+    const target = { repo: event.pr.repo, number: event.pr.number };
+    const outcome = action.type === 'label'
+      ? await github.addPrLabel({ ...target, name: action.name })
+      : await github.commentOnPr({ ...target, body: action.body });
+    if (!outcome.ok) {
+      log.warn(`[${core.WORKFLOWS_LANE_ID}] ${rule.id} could not ${action.type} ${event.pr.repo}#${event.pr.number}: ${firstLine(outcome.err)}`);
+      continue;
+    }
+    if (action.type === 'comment') reposToSave = core.withOwnPostedComment(reposToSave, event.pr);
+  }
+  return { repos: reposToSave, deliveries: core.pruneWorkflowDeliveries(deliveriesToSave, reposToSave) };
+}
 
 export function createWorkflowSessionQueue({ spawnSession, log = console, maxConcurrentSessions = () => core.DEFAULT_WORKFLOW_MAX_CONCURRENT_SESSIONS, isSpawnStillAllowed = () => true }: {
   spawnSession: SpawnSession; log?: Pick<Console, 'warn'>; maxConcurrentSessions?: () => number; isSpawnStillAllowed?: (planned: SpawnPlannedAction) => boolean;
@@ -94,6 +181,7 @@ interface WorkflowsPollerDependencies {
   writeState: (state: WorkflowsStateType) => Promise<void>;
   notify: (notification: { sessionName: string; message: string }) => void;
   startSession: (planned: SpawnPlannedAction) => void;
+  linkedSession?: (pullRequestKey: string) => WorkflowPasteTarget | null;
   onTickComplete: (status: LaneStatusRecord) => void;
   now?: () => number;
   intervalMinutes?: number;
@@ -108,7 +196,7 @@ interface WorkflowsPollerDependencies {
 }
 
 export function createWorkflowsPoller(dependencies: WorkflowsPollerDependencies) {
-  const { rules, teamName, maxActionsPerPoll = core.DEFAULT_WORKFLOW_MAX_ACTIONS_PER_POLL, github, store, notify, startSession, onTickComplete, now = timeClock.nowMs, intervalMinutes = core.WORKFLOWS_POLL_INTERVAL_MINUTES, log = console } = dependencies;
+  const { rules, teamName, maxActionsPerPoll = core.DEFAULT_WORKFLOW_MAX_ACTIONS_PER_POLL, github, store, notify, startSession, linkedSession = () => null, onTickComplete, now = timeClock.nowMs, intervalMinutes = core.WORKFLOWS_POLL_INTERVAL_MINUTES, log = console } = dependencies;
   let snapshot: WorkflowsStateType = core.emptyWorkflowsState();
   let stateLoad: Promise<void> | null = null;
   let viewer: string | null = null;
@@ -167,24 +255,6 @@ export function createWorkflowsPoller(dependencies: WorkflowsPollerDependencies)
     return rateLimitWaitMs === null ? { failed: true } : { failed: true, retryAfterMs: rateLimitWaitMs };
   }
 
-  async function runActionAndReportOwnComment(planned: PlannedWorkflowAction): Promise<boolean> {
-    const { action, event, rule } = planned;
-    const target = { repo: event.pr.repo, number: event.pr.number };
-    if (action.type === 'notify') {
-      notify(core.workflowNotification(planned));
-      return false;
-    }
-    if (action.type === 'spawn') {
-      startSession({ ...planned, action });
-      return false;
-    }
-    const outcome = action.type === 'label'
-      ? await github.addPrLabel({ ...target, name: action.name })
-      : await github.commentOnPr({ ...target, body: action.body });
-    if (!outcome.ok) log.warn(`[${core.WORKFLOWS_LANE_ID}] ${rule.id} could not ${action.type} ${event.pr.repo}#${event.pr.number}: ${firstLine(outcome.err)}`);
-    return outcome.ok && action.type === 'comment';
-  }
-
   async function runTick() {
     await loadState();
     if (loop.isStopped() || dependencies.areActionsEnabled?.() === false) return { failed: false };
@@ -203,6 +273,7 @@ export function createWorkflowsPoller(dependencies: WorkflowsPollerDependencies)
     registerWatches(polledAtMs);
     const githubSnapshot = store.getSnapshot();
     const nextRepos: WorkflowsStateType['repos'] = {};
+    const githubPrsByKey = new Map<string, GithubPr>();
     const searchErrors: string[] = [];
     const watchedRepos = core.watchedWorkflowRepos(rules);
     for (const repo of watchedRepos) {
@@ -220,23 +291,24 @@ export function createWorkflowsPoller(dependencies: WorkflowsPollerDependencies)
       }
       const prs = [...keys].flatMap((key) => {
         const pr = githubSnapshot.prs[key];
-        return pr ? [core.workflowPrFromGithubPr(pr)] : [];
+        if (!pr) return [];
+        githubPrsByKey.set(comparablePrKey(pr), pr);
+        return [core.workflowPrFromGithubPr(pr)];
       });
       const hasEveryPr = prs.length === keys.size;
       const isComplete = openWatch?.isComplete === true && mergedWatch?.isComplete === true && hasEveryPr;
       nextRepos[repoKey] = core.nextRepoSnapshot(previousRepo, prs, isComplete, polledAtMs);
     }
     const events = core.diffPrEvents(snapshot.repos, nextRepos);
-    const { planned, droppedCount, refusedSpawnCount } = core.matchRules(events, rules, { viewer, teamName }, maxActionsPerPoll);
+    const { planned, droppedCount, refusedSpawnCount, refusedDeliverCount } = core.matchRules(events, rules, { viewer, teamName }, maxActionsPerPoll);
     if (droppedCount > 0) log.warn(`[${core.WORKFLOWS_LANE_ID}] ${droppedCount} actions over the cap of ${maxActionsPerPoll} per poll were not run`);
     if (refusedSpawnCount > 0) log.warn(`[${core.WORKFLOWS_LANE_ID}] ${refusedSpawnCount} spawn actions on pull requests from forks were refused because their rule does not restrict authors or set mine`);
-    let reposToSave = nextRepos;
-    for (const plannedAction of planned) {
-      if (dependencies.areActionsEnabled?.() === false) break;
-      const hasPostedOwnComment = await runActionAndReportOwnComment(plannedAction);
-      if (hasPostedOwnComment) reposToSave = core.withOwnPostedComment(reposToSave, plannedAction.event.pr);
-    }
-    snapshot = WorkflowsState.parse({ repos: reposToSave });
+    if (refusedDeliverCount > 0) log.warn(`[${core.WORKFLOWS_LANE_ID}] ${refusedDeliverCount} deliver actions with submit on pull requests from forks were refused`);
+    const saved = await runWorkflowActions({
+      planned, repos: nextRepos, deliveries: snapshot.deliveries, githubPrsByKey,
+      areActionsEnabled: dependencies.areActionsEnabled, notify, startSession, linkedSession, github, log,
+    });
+    snapshot = WorkflowsState.parse(saved);
     await dependencies.writeState(snapshot);
     pollingError = searchErrors.length > 0 ? searchErrors.join('; ') : null;
     if (watchedRepos.length > 0 && searchErrors.length === watchedRepos.length) return failedOutcome(pollingError ?? '');

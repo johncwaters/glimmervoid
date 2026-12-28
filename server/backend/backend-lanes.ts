@@ -330,7 +330,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   });
   const workflowsWorkRoot = path.join(glimmervoidHome, 'workflows-work');
   const workflows = createWorkflowsWiring({
-    config, notificationManager, store: githubStore.laneStore, log: logger, clock: githubClock,
+    config, notificationManager, store: githubStore.laneStore, log: logger, clock: githubClock, linkedSession: (pullRequestKey) => sessionLinkedToPr([...sessions.values()].filter((session) => session.hasLivePty), pullRequestKey),
     github: {
       ...github,
       addPrLabel: async (action) => {

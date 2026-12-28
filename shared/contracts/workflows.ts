@@ -6,7 +6,7 @@ import { githubRepoKey } from '../git-text.ts';
 import { WORKFLOWS_MAX_CONCURRENT_SESSIONS_RANGE } from '../settings-ranges.ts';
 
 const WORKFLOW_TRIGGERS = Object.freeze(['opened', 'checks-failed', 'review-requested', 'approved', 'commented', 'merged'] as const);
-const WORKFLOW_ACTION_TYPES = Object.freeze(['notify', 'spawn', 'label', 'comment'] as const);
+const WORKFLOW_ACTION_TYPES = Object.freeze(['notify', 'spawn', 'label', 'comment', 'deliver'] as const);
 const WORKFLOW_PROMPT_TEMPLATE_MAX_CHARACTERS = 20000;
 const WORKFLOW_COMMENT_BODY_MAX_CHARACTERS = 65536;
 const WORKFLOW_LABEL_NAME_MAX_CHARACTERS = 50;
@@ -61,6 +61,10 @@ export const WorkflowAction = z.discriminatedUnion('type', [
   }),
   z.strictObject({ type: z.literal('label'), name: WorkflowLabelName }),
   z.strictObject({ type: z.literal('comment'), body: WorkflowCommentBody }),
+  z.strictObject({
+    type: z.literal('deliver'),
+    submit: z.boolean({ error: 'a deliver action submit must be a boolean' }).default(false),
+  }),
 ], { error: `workflows.rules[].actions[].type must be one of ${WORKFLOW_ACTION_TYPES.join(', ')}` });
 export type WorkflowAction = z.infer<typeof WorkflowAction>;
 
@@ -92,8 +96,12 @@ export const WorkflowRule = z.strictObject({
 }, { error: 'workflows.rules[] must be an object' }).superRefine((rule, ctx) => {
   const watchedRepoKeys = new Set(rule.repos.map(githubRepoKey));
   for (const [index, action] of rule.actions.entries()) {
-    if (action.type !== 'spawn' || !action.writes || !watchedRepoKeys.has(githubRepoKey(action.writes.repo))) continue;
-    ctx.addIssue({ code: 'custom', path: ['actions', index, 'writes', 'repo'], message: `workflows.rules[].actions[].writes.repo must not be one of the repositories the rule watches, so a pull request can never steer writes to its own repository` });
+    if (action.type === 'spawn' && action.writes && watchedRepoKeys.has(githubRepoKey(action.writes.repo))) {
+      ctx.addIssue({ code: 'custom', path: ['actions', index, 'writes', 'repo'], message: `workflows.rules[].actions[].writes.repo must not be one of the repositories the rule watches, so a pull request can never steer writes to its own repository` });
+    }
+    if (action.type === 'deliver' && action.submit && rule.filters.mine !== true) {
+      ctx.addIssue({ code: 'custom', path: ['actions', index, 'submit'], message: 'workflows.rules[].actions[].submit may be true only when filters.mine is true, so unattended auto-submit never runs on another author\'s pull request' });
+    }
   }
 });
 export type WorkflowRule = z.infer<typeof WorkflowRule>;
@@ -166,5 +174,6 @@ export type WorkflowRepoSnapshot = z.infer<typeof WorkflowRepoSnapshot>;
 
 export const WorkflowsState = z.strictObject({
   repos: z.record(z.string().regex(/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/), WorkflowRepoSnapshot),
+  deliveries: z.record(z.string(), z.string()).default({}),
 });
 export type WorkflowsState = z.infer<typeof WorkflowsState>;

@@ -24,7 +24,7 @@ import type { MergeProof } from './core/merge-proof-core.ts';
 import { makeLaneWorkDir } from './lanes/lane-spawn.ts';
 import type { GithubLaneStore } from './github/github-store-wiring.ts';
 import { createWorkflowSessionQueue, createWorkflowsPoller } from './workflows-poller.ts';
-import type { SpawnSession, WorkflowsPoller, WorkflowsPollerDependencies } from './workflows-poller.ts';
+import type { SpawnSession, WorkflowPasteTarget, WorkflowsPoller, WorkflowsPollerDependencies } from './workflows-poller.ts';
 import { clock as timeClock } from '../shared/clock.ts';
 
 type SpawnAction = Parameters<SpawnSession>[0];
@@ -230,6 +230,7 @@ interface WorkflowsWiringOptions {
   config: Pick<Config, 'github'> & { workflows?: unknown };
   notificationManager: { trigger(sessionName: string, category: string, message: string): unknown };
   spawnSession: SpawnSession;
+  linkedSession?: (pullRequestKey: string) => WorkflowPasteTarget | null;
   log?: Pick<Console, 'warn'>;
   homeDir?: string;
   github?: WorkflowsPollerDependencies['github'];
@@ -240,7 +241,7 @@ interface WorkflowsWiringOptions {
 }
 
 export function createWorkflowsWiring({
-  config, notificationManager, spawnSession, log = console, homeDir = glimmervoidHomeDir(), github = createPrGh(homeDir), store, clock, sweepLeftovers, createPoller = createWorkflowsPoller,
+  config, notificationManager, spawnSession, linkedSession, log = console, homeDir = glimmervoidHomeDir(), github = createPrGh(homeDir), store, clock, sweepLeftovers, createPoller = createWorkflowsPoller,
 }: WorkflowsWiringOptions) {
   const stateIo = createWorkflowsStateIo(path.join(homeDir, core.WORKFLOWS_STATE_FILENAME), log);
   const settings = () => core.resolveWorkflowsSettings(config.workflows);
@@ -273,6 +274,7 @@ export function createWorkflowsWiring({
         readState: stateIo.readState, writeState: stateIo.writeState,
         notify: ({ sessionName, message }) => { notificationManager.trigger(sessionName, core.WORKFLOW_NOTIFY_CATEGORY, message); },
         startSession: sessions.enqueue,
+        linkedSession,
       });
     },
   });
