@@ -11,10 +11,13 @@ const NOX_SCALE_INNER_RADIUS_PX = 16;
 const NOX_SCALE_OUTER_RADIUS_PX = 120;
 const NOX_SCALE_SMOOTH_RATE = 10;
 const NOX_FLIGHT_MIN_DISTANCE_PX = 220;
-const NOX_FLIGHT_MEANDER_SPEED_PX = 210;
-const NOX_FLIGHT_GLIDE_SPEED_PX = 300;
+const NOX_FLIGHT_MEANDER_SPEED_PX = 273;
+const NOX_FLIGHT_GLIDE_SPEED_PX = 390;
 const NOX_FLIGHT_TAKEOFF_LEAD_PX = 215;
 const NOX_FLIGHT_AIR_LEAD_PX = 48;
+const NOX_SPEED_CURVE_FLOOR = 0.68;
+const NOX_SPEED_CURVE_SWELL = 0.5;
+const NOX_SPEED_CURVE_SURGE = 0.08;
 
 export type NoxFlightStyle = 'meander' | 'glide';
 
@@ -271,9 +274,19 @@ export function computeFlightCarrot(
   };
 }
 
+function flightSpeedMultiplier(progress: number): number {
+  const clamped = clampNumber(progress, 0, 1);
+  return (
+    NOX_SPEED_CURVE_FLOOR +
+    NOX_SPEED_CURVE_SWELL * Math.sin(clamped * Math.PI) +
+    NOX_SPEED_CURVE_SURGE * Math.sin(clamped * Math.PI * 2)
+  );
+}
+
 export function advanceFlightProgress(path: NoxFlightPath, progress: number, elapsedMs: number): number {
   const elapsedSeconds = clampNumber(elapsedMs / 1000, 0, 0.1);
-  return Math.min(1, progress + (path.speedPxPerSec * elapsedSeconds) / Math.max(1, path.estimatedLengthPx));
+  const currentSpeedPxPerSec = path.speedPxPerSec * flightSpeedMultiplier(progress);
+  return Math.min(1, progress + (currentSpeedPxPerSec * elapsedSeconds) / Math.max(1, path.estimatedLengthPx));
 }
 
 export function computeSessionTarget(
