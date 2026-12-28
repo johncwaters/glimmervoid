@@ -11,7 +11,7 @@ import { AgentNeedRequest, AgentSecretsRequest, MAX_NAMES_PER_NEED } from '../..
 import { AgentWakeRequest } from '../../shared/contracts/wakes.ts';
 import { AgentMemoryRequest } from '../../shared/contracts/memory.ts';
 import { AgentClaimRequest } from '../../shared/contracts/file-claims.ts';
-import { AgentDisplayRequest } from '../../shared/contracts/session-displays.ts';
+import { AgentDisplayRequest, DISPLAY_LIMITS_SUMMARY } from '../../shared/contracts/session-displays.ts';
 import { WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
 import { optionalText, renderOverviewLine, requiredText } from './cli-spec-core.ts';
 import type { CommandSpec, OptionSpec, PositionalSpec } from './cli-spec-core.ts';
@@ -488,7 +488,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
   display: {
     usage: 'display show <json>|clear|restore',
     whenToUse: 'Use it by default to show or explain anything to the operator, such as a few metrics over a chart beside a table, a diagram as a flow, or a finding with its proof, instead of a whiteboard',
-    summary: 'Show one view in the Display pane beside this session in Focus, composed as a title, a root id and elements by id (display show \'{"title":"Signups","root":"main","elements":{"main":{"type":"stack","children":["total","trend"]},"total":{"type":"metric","label":"signups","value":4812,"change":"+12%","tone":"good"},"trend":{"type":"line-chart","title":"Signups per day","points":[{"label":"Mon","value":610},{"label":"Tue","value":702}]}}}\'); element types: stack, grid, card, tabs and compare hold children by id, and heading, text, metric, badge, progress, table, bar-chart, line-chart, flow, code, diff (git diff output of one file), tree, timeline, callout, kv, confirm, checklist, form, choices, image (a picture file by path, with alt), gallery (captioned picture files), qr (a QR code from its text) and page (a live HTML file by path, or an app by its local port, with alt and an optional height) show content; each show replaces the whole view, display clear removes it, and display restore [steps back] brings back a view that was closed, cleared or replaced',
+    summary: `Show one view in the Display pane beside this session in Focus, composed as a title, a root id and elements by id (display show '{"title":"Signups","root":"main","elements":{"main":{"type":"stack","children":["total","trend"]},"total":{"type":"metric","label":"signups","value":4812,"change":"+12%","tone":"good"},"trend":{"type":"line-chart","title":"Signups per day","points":[{"label":"Mon","value":610},{"label":"Tue","value":702}]}}}'); element types: stack, grid, card, tabs and compare hold children by id, and heading, text, metric, badge, progress, table, bar-chart, line-chart, flow, code, diff (git diff output of one file), tree, timeline, callout, kv, confirm, checklist, form, choices, image (a picture file by path, with alt), gallery (captioned picture files), qr (a QR code from its text) and page (a live HTML file by path, or an app by its local port, with alt and an optional height) show content; each show replaces the whole view, display clear removes it, and display restore [steps back] brings back a view that was closed, cleared or replaced. ${DISPLAY_LIMITS_SUMMARY}`,
     missingArgumentHint: 'this command needs show and a JSON display, clear, or restore, for example "glimmervoid display clear"',
     isPassthrough: true,
   },

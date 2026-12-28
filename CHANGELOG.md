@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Display MCP tool limits documented and callout body text widened to 240 characters.** The Display MCP tool description and CLI help now state active schema limits (string lengths, table cells, metric labels, tabs, pictures, pages, flow bounds, and tree depth) directly from the schema, and `callout.text` now accepts up to 240 characters instead of 80. Update linked machines together (link protocol 16).
+
 - **Finished Antigravity sessions stay Complete.** A background service could switch the card back to Running after the final reply.
 - **Steady session layout and simplified chrome on phones and touch tablets.** Opening and closing the soft keyboard no longer hides the phone session bar, collapses the Focus rail or session header on foldables and tablets, or resizes the PTY row count when column width is unchanged, eliminating blank-screen redraw flashes while panning the terminal smoothly to the active cursor row. Stray viewport scroll resets immediately, dismissing the keyboard or leaving a session blurs stale terminal focus so the keyboard button state stays accurate, and the phone key strip renders as a quiet borderless rail with a tighter single-line session header.
 - **Stopped Antigravity sessions from printing Glimmervoid hook notes as visible user prompts.** Antigravity `PreInvocation` replies now emit `systemMessage` steps instead of `userMessage`, and the per-turn Display reminder only fires on genuine new operator prompts rather than repeating on background task wakeups.

@@ -1,8 +1,12 @@
 import { z } from 'zod';
 
-const COMPONENT_LIMITS = Object.freeze({
+export const DISPLAY_SHARED_LIMITS = Object.freeze({
   labelChars: 80,
   detailChars: 200,
+});
+
+const COMPONENT_LIMITS = Object.freeze({
+  ...DISPLAY_SHARED_LIMITS,
   promptChars: 240,
   consequenceChars: 160,
   consequencesMax: 6,
@@ -14,10 +18,15 @@ const COMPONENT_LIMITS = Object.freeze({
   noteChars: 2000,
 });
 
-const ComponentId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
-const ComponentLabel = z.string().min(1).max(COMPONENT_LIMITS.labelChars);
-const ComponentDetail = z.string().min(1).max(COMPONENT_LIMITS.detailChars);
-const ComponentTone = z.enum(['good', 'warn', 'bad', 'neutral']);
+export const DisplayElementId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, { error: 'an element id must be 1 to 40 lowercase letters, digits or dashes, starting with a letter or digit' });
+export const DisplayLabel = z.string().min(1).max(DISPLAY_SHARED_LIMITS.labelChars);
+export const DisplayDetail = z.string().min(1).max(DISPLAY_SHARED_LIMITS.detailChars);
+export const DisplayTone = z.enum(['good', 'warn', 'bad', 'neutral']);
+export type DisplayTone = z.infer<typeof DisplayTone>;
+const ComponentId = DisplayElementId;
+const ComponentLabel = DisplayLabel;
+const ComponentDetail = DisplayDetail;
+const ComponentTone = DisplayTone;
 const ComponentCell = z.union([z.string().max(120), z.number().finite()]);
 const ComponentNote = z.string().max(COMPONENT_LIMITS.noteChars);
 

@@ -614,3 +614,32 @@ test('an MCP reply shows the in-turn notice of a waking message without quieting
     await callMcp('tools/call', { name: 'session', arguments: { action: 'close', child: childId } }, credential);
   }
 });
+
+test('display accepts callout text up to 240 characters and rejects longer callout text', async () => {
+  const { credential } = bootedBackend();
+  const bodyAtLimit = 'x'.repeat(240);
+  const shown = await resultOf(await callMcp('tools/call', {
+    name: 'display',
+    arguments: {
+      action: 'show',
+      title: 'Callout limit check',
+      root: 'note',
+      elements: { note: { type: 'callout', title: 'Summary', text: bodyAtLimit, tone: 'neutral' } },
+    },
+  }, credential));
+  assert.notEqual(shown.isError, true, JSON.stringify(shown));
+
+  const rejected = await resultOf(await callMcp('tools/call', {
+    name: 'display',
+    arguments: {
+      action: 'show',
+      title: 'Callout limit check',
+      root: 'note',
+      elements: { note: { type: 'callout', title: 'Summary', text: `${bodyAtLimit}x`, tone: 'neutral' } },
+    },
+  }, credential));
+  assert.equal(rejected.isError, true, JSON.stringify(rejected));
+  assert.match(firstTextOf(rejected.content), /callout text is at most 240 characters/);
+
+  await resultOf(await callMcp('tools/call', { name: 'display', arguments: { action: 'clear' } }, credential));
+});

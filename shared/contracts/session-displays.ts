@@ -2,19 +2,24 @@ import { z } from 'zod';
 import { encodeQrCode } from '../qr-code-core.ts';
 import { UNKNOWN_DIFF_PATH, parseUnifiedDiff } from '../unified-diff.ts';
 import {
+  DISPLAY_SHARED_LIMITS,
   DisplayChecklist,
   DisplayChecklistRequest,
   DisplayConfirm,
   DisplayConfirmRequest,
+  DisplayDetail,
+  DisplayElementId,
   DisplayForm,
   DisplayFormRequest,
   DisplayKv,
+  DisplayLabel,
   DisplaySubmission,
+  DisplayTone,
   componentShapeProblems,
 } from './display-components.ts';
 import { BoxMedia, FRAME_ROUTE } from './whiteboard.ts';
 
-const DISPLAY_LIMITS = Object.freeze({
+export const DISPLAY_LIMITS = Object.freeze({
   elements: 64,
   childrenPerElement: 12,
   depth: 6,
@@ -24,12 +29,12 @@ const DISPLAY_LIMITS = Object.freeze({
   rows: 50,
   bars: 20,
   points: 60,
-  labelChars: 80,
+  labelChars: DISPLAY_SHARED_LIMITS.labelChars,
   metricLabelChars: 32,
   cellChars: 60,
   changeChars: 40,
   textChars: 240,
-  detailChars: 200,
+  detailChars: DISPLAY_SHARED_LIMITS.detailChars,
   whenChars: 24,
   codeChars: 2000,
   codeLines: 40,
@@ -59,10 +64,10 @@ const DISPLAY_LIMITS = Object.freeze({
 
 export const DISPLAY_REQUEST_MAX_BYTES = DISPLAY_LIMITS.requestBytes;
 
-const ElementId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, { error: 'an element id must be 1 to 40 lowercase letters, digits or dashes, starting with a letter or digit' });
-export const DisplayLabel = z.string().min(1).max(DISPLAY_LIMITS.labelChars);
-const DisplayTone = z.enum(['good', 'warn', 'bad', 'neutral']);
-export type DisplayTone = z.infer<typeof DisplayTone>;
+export const DISPLAY_LIMITS_SUMMARY = `Limits: ids 1-40 lowercase [a-z0-9-]; titles, labels and alt <=${DISPLAY_LIMITS.labelChars} chars; table cells and metric values <=${DISPLAY_LIMITS.cellChars}; metric label <=${DISPLAY_LIMITS.metricLabelChars}, change <=${DISPLAY_LIMITS.changeChars}; text and callout text <=${DISPLAY_LIMITS.textChars}, detail <=${DISPLAY_LIMITS.detailChars}; flow node <=${DISPLAY_LIMITS.flowLabelChars}, edge <=${DISPLAY_LIMITS.edgeLabelChars}, <=${DISPLAY_LIMITS.flowNodesPerRank}/rank; <=${DISPLAY_LIMITS.tabs} tabs, <=${DISPLAY_LIMITS.images} pictures, <=${DISPLAY_LIMITS.pages} pages (height ${DISPLAY_LIMITS.pageHeightMin}-${DISPLAY_LIMITS.pageHeightMax}), <=${DISPLAY_LIMITS.elements} elements, depth <=${DISPLAY_LIMITS.depth}`;
+
+const ElementId = DisplayElementId;
+export { DisplayElementId, DisplayLabel, DisplayTone };
 const DisplayCell = z.union([z.string().max(DISPLAY_LIMITS.cellChars, `a table cell or metric value is a few words of at most ${DISPLAY_LIMITS.cellChars} characters; put the reasoning in a flow, compare, tree or callout`), z.number().finite()]);
 const TableCell = z.union([DisplayCell, z.strictObject({
   value: DisplayCell,
@@ -74,7 +79,6 @@ const VISIBLE_WORD = /[\p{L}\p{N}]/u;
 const ChartTitle = z.string({ error: 'a chart needs a title naming what it measures and its unit, such as Completion rate, % per day' }).max(DISPLAY_LIMITS.labelChars).regex(VISIBLE_WORD, 'a chart title names what it measures in words').describe('What it measures, with its unit');
 const Children = z.array(ElementId).max(DISPLAY_LIMITS.childrenPerElement).describe('Ids of the child elements, in order');
 const LabeledValue = z.strictObject({ label: DisplayLabel, value: z.number().finite() });
-const DisplayDetail = z.string().min(1).max(DISPLAY_LIMITS.detailChars);
 const FlowNode = z.strictObject({
   id: ElementId,
   label: z.string().min(1).max(DISPLAY_LIMITS.flowLabelChars),
@@ -144,7 +148,7 @@ const SHARED_ELEMENTS = [
     nodes: z.array(FlowNode).min(2).max(DISPLAY_LIMITS.flowNodes).describe(`At most ${DISPLAY_LIMITS.flowNodesPerRank} side by side`),
     edges: z.array(FlowEdge).min(1).max(DISPLAY_LIMITS.flowEdges).describe('No cycles'),
   }),
-  z.strictObject({ type: z.literal('callout'), title: DisplayLabel, text: DisplayLabel.optional(), tone: DisplayTone }),
+  z.strictObject({ type: z.literal('callout'), title: DisplayLabel, text: z.string().min(1).max(DISPLAY_LIMITS.textChars, `callout text is at most ${DISPLAY_LIMITS.textChars} characters`).optional(), tone: DisplayTone }),
   z.strictObject({ type: z.literal('qr'), text: z.string().min(1).max(DISPLAY_LIMITS.qrChars).describe('What the code holds, shown under it'), label: DisplayLabel.optional() }),
 ] as const;
 
@@ -402,7 +406,6 @@ export type DisplayViewMove = z.infer<typeof DisplayViewMove>;
 
 export const SessionDisplaysBySession = z.record(z.string(), SessionDisplayState);
 
-export const DisplayElementId = ElementId;
 export const DISPLAY_FIELD_SCHEMAS = Object.freeze(DISPLAY_REQUEST_TREE_SHAPE);
 
 export const DISPLAY_PICKER_MODE_MESSAGE = 'glimmervoid-display-picker-mode';
