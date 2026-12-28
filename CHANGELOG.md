@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Estimated hourly model cost in Add Session.** Removed the `$/hr` burn-rate estimates from the Add Session model picker and usage report calculation.
 - **Diagnose and Pivot Display buttons.** Removed the Diagnose and Pivot buttons from the Display reply bar (and their wire reply kinds); the bar hides when no feedback actions or delivery status apply. Linked machines must all run this version: the link protocol changed to 13.
 - **Proactive board hints for agents.** Agents no longer receive prompt hints, tool-hook hints, attached-board notices, MCP instructions, or upfront tool schemas nudging them to use the whiteboard. Display remains the default, while the board tools and unread change notices for boards already in use stay available when you ask for a board.
 
