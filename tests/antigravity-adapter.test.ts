@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { HookRouter } from '../detection/hook-source.ts';
+import { replayDetection } from '../detection/replay.ts';
 import antigravity from '../session/adapters/antigravity.ts';
 import type { GeneratedHomeInjection } from '../session/adapters/index.ts';
 import { renderAntigravityPlugin } from '../session/core/antigravity-plugin-core.ts';
@@ -126,7 +127,7 @@ test('an agy session records each new operator prompt once for auto-naming and s
   ]);
 });
 
-test('AgentState idle stays working while background tasks or subagents run and drops subagents from enriched payloads', () => {
+test('AgentState idle stays working during an open turn with background tasks or subagents', () => {
   const enrich = antigravity.hooks.createPayloadEnricher?.(createConversationOwnership());
   assert.ok(enrich);
   enrich('PreInvocation', { conversationId: 'conv-bg', invocationNum: 0, lastUserInput: 'Run tests in background' });
@@ -278,7 +279,7 @@ test('a killed agy subagent that never fires Stop does not hold the finished tur
   assert.equal(session.state, STATES.COMPLETE);
 });
 
-test('a trailing AgentState working poll after parent Stop does not cancel the COMPLETE transition', (context) => {
+test('trailing AgentState polls and background tasks after parent Stop leave the session COMPLETE', (context) => {
   context.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const session = new Session({ id: 'agy-trailing-working', name: 'agy-trailing-working', path: process.cwd(), agent: 'antigravity', statusConflictMs: 750, statusDedupMs: 10 });
   context.after(() => session.destroy());
@@ -306,8 +307,35 @@ test('a trailing AgentState working poll after parent Stop does not cancel the C
   context.mock.timers.tick(800);
   assert.equal(session.state, STATES.COMPLETE);
 
-  const signalWithRunningSubagent = antigravity.hooks.mapSignal('AgentState', enrichPayload('AgentState', { agent_state: 'working', subagents: [{ status: 'running' }] }));
-  assert.equal(signalWithRunningSubagent, 'working');
+  sendHook('AgentState', { agent_state: 'idle', task_count: 1 });
+  context.mock.timers.tick(300);
+  sendHook('AgentState', { agent_state: 'idle', task_count: 1 });
+  assert.equal(session.state, STATES.COMPLETE);
+
+  for (const state of ['working', 'idle']) {
+    const signal = antigravity.hooks.mapSignal('AgentState', enrichPayload('AgentState', { agent_state: state, subagents: [{ status: 'running' }] }));
+    assert.equal(signal, 'working');
+  }
+
+  sendHook('PreInvocation', { conversationId: 'parent-conv', invocationNum: 0 });
+  assert.equal(session.state, STATES.RUNNING);
+
+  sendHook('Stop', { fullyIdle: true });
+  context.mock.timers.tick(800);
+  assert.equal(session.state, STATES.COMPLETE);
+  sendHook('AgentState', { agent_state: 'idle', task_count: 1 });
+  assert.equal(session.state, STATES.COMPLETE);
+});
+
+test('raw Antigravity replay counts background work only until the turn ends', async () => {
+  const idle = { type: 'hook', event: 'AgentState', payload: { agent_state: 'idle', task_count: 1 } };
+  const { signals } = await replayDetection([
+    { type: 'hook', ts: 0, event: 'PreInvocation', payload: { conversationId: 'parent', invocationNum: 0 } },
+    { ...idle, ts: 1000 },
+    { type: 'hook', ts: 2000, event: 'Stop', payload: { conversationId: 'parent', fullyIdle: true } },
+    { ...idle, ts: 3000 },
+  ], { agent: 'antigravity' });
+  assert.deepEqual(signals.map(({ signal }) => signal), ['resume', 'working', 'ready']);
 });
 
 test('hooks from a nested agy conversation mid-turn never complete the main session or overwrite its resume id', (context) => {

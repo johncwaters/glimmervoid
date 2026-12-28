@@ -156,6 +156,11 @@ function subagentMetadataOf(callId: string | null, args: unknown): PendingSubage
   return { callId, typeName: rawTypeName || null, role: rawRole || null };
 }
 
+function agentStateConversationIdOf(payload: HookPayloadRecord): string | null {
+  const raw = typeof payload.conversation_id === "string" ? payload.conversation_id : payload.session_id;
+  return typeof raw === "string" && raw.length > 0 ? raw : null;
+}
+
 function createConversationTagger(ownership: ConversationOwnership, signalOf: (event: string, payload: HookPayloadRecord) => string | null): (event: string, payload: HookPayloadRecord) => HookPayloadRecord {
   const subagentConversationIds = new Set<string>();
   const subagentMetadataById = new Map<string, PendingSubagentMetadata>();
@@ -165,11 +170,6 @@ function createConversationTagger(ownership: ConversationOwnership, signalOf: (e
   let openToolCalls: ReturnType<typeof toolCallOf>[] = [];
   let lastOperatorPrompt: string | null = null;
   let lastInjectedStepInput: string | null = null;
-
-  function agentStateConversationIdOf(payload: HookPayloadRecord): string | null {
-    const raw = typeof payload.conversation_id === "string" ? payload.conversation_id : payload.session_id;
-    return typeof raw === "string" && raw.length > 0 ? raw : null;
-  }
 
   function tagAgentState(payload: HookPayloadRecord): HookPayloadRecord {
     const stateConversationId = agentStateConversationIdOf(payload);
@@ -264,13 +264,16 @@ function createConversationTagger(ownership: ConversationOwnership, signalOf: (e
     if (normalizedEvent === "agentstate") return tagAgentState(payload);
     const conversationId = typeof payload.conversationId === "string" ? payload.conversationId : null;
     const toolCallPayload = withToolCallFields(payload);
-    if (conversationId === null) return toolCallPayload;
-    if (normalizedEvent === "sessionstart" && pendingSubagentQueue.length > 0) {
+    if (!conversationId) {
+      if (normalizedEvent !== "stop" || signalOf(event, payload) !== "ready") return toolCallPayload;
+      ownership.endTurn();
+    }
+    if (conversationId && normalizedEvent === "sessionstart" && pendingSubagentQueue.length > 0) {
       const metadata = pendingSubagentQueue.shift() ?? { callId: null, typeName: null, role: null };
       subagentConversationIds.add(conversationId);
       subagentMetadataById.set(conversationId, metadata);
     }
-    if (subagentConversationIds.has(conversationId)) return tagSubagentEvent(normalizedEvent, conversationId, toolCallPayload);
+    if (conversationId && subagentConversationIds.has(conversationId)) return tagSubagentEvent(normalizedEvent, conversationId, toolCallPayload);
     const isAdmitted = ownership.admits({ conversationId, event, signal: signalOf(event, payload), payload });
     if (!isAdmitted) return { ...toolCallPayload, isForeignConversation: true };
     trackParentTurn(normalizedEvent, payload);

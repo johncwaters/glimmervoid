@@ -5,6 +5,8 @@ import type { TitleContext } from './osc-title-source.ts';
 import { createStatusSource } from './status-source.ts';
 import type { MetaStatusSignal, ResolvedStatusSignal } from './status-source.ts';
 import { resolveAdapter } from '../session/adapters/index.ts';
+import type { AgentHookProfile } from '../session/adapters/index.ts';
+import { createConversationOwnership } from '../session/core/conversation-ownership.ts';
 import type { HookPayload } from '../shared/contracts/index.ts';
 
 export interface ReplayRecord {
@@ -70,12 +72,21 @@ function createReplayClock(stabilizationMs: number, conflictWindowMs: number) {
   };
 }
 
+function createReplayPayloadReader(hooks: AgentHookProfile | null) {
+  const enrich = hooks?.createPayloadEnricher?.(createConversationOwnership());
+  return (event: string, recorded?: HookPayload) => {
+    if (!enrich) return recorded;
+    return { ...enrich(event, recorded ?? {}), ...recorded };
+  };
+}
+
 async function replayDetection(records: ReplayRecord[], opts: ReplayOptions = {}) {
   const stabilizationMs = opts.stabilizationMs ?? 1500;
   const conflictWindowMs = opts.conflictWindowMs ?? 750;
   const dedupWindowMs = opts.dedupWindowMs ?? 500;
   const adapter = resolveAdapter(opts.agent ?? null);
   if (!adapter) throw new Error(`unknown agent adapter: ${opts.agent}`);
+  const readPayload = createReplayPayloadReader(adapter.hooks);
 
   const firstRecordTimestamp = records.find((record) => typeof record.ts === 'number')?.ts ?? 0;
   const clock = createReplayClock(stabilizationMs, conflictWindowMs);
@@ -99,9 +110,10 @@ async function replayDetection(records: ReplayRecord[], opts: ReplayOptions = {}
         title.feed(r.data);
       }
       if (r.type === 'hook' && typeof r.event === 'string') {
-        const sig = adapter.hooks?.mapSignal(r.event, r.payload);
+        const payload = readPayload(r.event, r.payload);
+        const sig = adapter.hooks?.mapSignal(r.event, payload);
         if (sig) {
-          status.ingest({ signal: sig, source: 'hook', ts: recordTimestamp, event: r.event, payload: r.payload });
+          status.ingest({ signal: sig, source: 'hook', ts: recordTimestamp, event: r.event, payload });
         }
       }
     }
