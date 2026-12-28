@@ -228,14 +228,15 @@ test('a check that outlives its timeout through a grandchild is reported as time
 test('stopping verification kills a running check and the processes it started', { skip: process.platform === 'win32' }, async () => {
   const { run, verification } = gatedRepo([{ id: 'slow', command: 'node slow-check.js' }]);
   const grandchildPidFile = path.join(run.projectPath, 'grandchild.pid');
-  fs.writeFileSync(path.join(run.projectPath, 'slow-check.js'), `const grandchild = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit' });\nrequire('node:fs').writeFileSync(${JSON.stringify(grandchildPidFile)}, String(grandchild.pid));\nsetTimeout(() => {}, 60000);\n`);
-  fs.writeFileSync(path.join(run.projectPath, '.gitignore'), 'grandchild.pid\n');
+  fs.writeFileSync(path.join(run.projectPath, 'slow-check.js'), `const grandchild = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit' });\nrequire('node:fs').writeFileSync(${JSON.stringify(`${grandchildPidFile}.tmp`)}, String(grandchild.pid));\nrequire('node:fs').renameSync(${JSON.stringify(`${grandchildPidFile}.tmp`)}, ${JSON.stringify(grandchildPidFile)});\nsetTimeout(() => {}, 60000);\n`);
+  fs.writeFileSync(path.join(run.projectPath, '.gitignore'), 'grandchild.pid*\n');
   execFileSync('git', ['add', '.'], { cwd: run.projectPath });
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', 'slow check'], { cwd: run.projectPath });
   const pendingPush = run.lifecycle.mergeAndContinue({ force: true });
   const deadlineMs = Date.now() + 10000;
   while (!fs.existsSync(grandchildPidFile) && Date.now() < deadlineMs) await new Promise((resolve) => setTimeout(resolve, 50));
   const grandchildPid = Number(fs.readFileSync(grandchildPidFile, 'utf8'));
+  assert.ok(Number.isInteger(grandchildPid) && grandchildPid > 0);
   await verification.stop();
   await pendingPush;
   await new Promise((resolve) => setTimeout(resolve, 200));
