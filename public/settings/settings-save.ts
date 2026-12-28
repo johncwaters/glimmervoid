@@ -8,7 +8,7 @@ import { applyNextAttentionKeyCode } from '../shortcuts.ts';
 import { applyFlyingAnimals } from '../flying-animals.ts';
 import { applyPhoneArrowPad, applyTheme } from '../theme.ts';
 import { reportTerminalColors } from '../terminal-color-report.ts';
-import { setPhoneArrowPad, setFlyingAnimalsEnabled, setNotificationsEnabled, setPushEnabled, setInterfaceSoundsEnabled, setNextAttentionKeyCode, setSoundId, setThemeId, getNextAttentionKeyCode, isCameraGesturesEnabled, setCameraGesturesEnabled, setCameraViewEnabled, setCameraId } from '../ui-prefs.ts';
+import { setPhoneArrowPad, setFlyingAnimalsEnabled, setNoxCompanionEnabled, setNotificationsEnabled, setPushEnabled, setInterfaceSoundsEnabled, setNextAttentionKeyCode, setSoundId, setThemeId, getNextAttentionKeyCode, isCameraGesturesEnabled, setCameraGesturesEnabled, setCameraViewEnabled, setCameraId } from '../ui-prefs.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
 import { applySoundEnabled } from '../mute-button.ts';
 import { changePushEnabled } from '../web-push.ts';
@@ -28,63 +28,60 @@ async function downloadSpeechPack(setting: SettingsSetting) {
   if (packOutcome === 'language-unsupported') showPassingStatus(setting, { tone: 'error', text: DICTATION_NOTICE_TEXT['language-unsupported']('') }, PACK_TROUBLE_STATUS_MS);
 }
 
-function applyBrowserPreference(setting: SettingsSetting, value: unknown) {
-  if (setting.path === 'pref:phoneArrowPad') {
+const BROWSER_PREF_APPLIERS: Readonly<Record<string, (setting: SettingsSetting, value: unknown) => void>> = {
+  'pref:phoneArrowPad': (_setting, value) => {
     setPhoneArrowPad(value === true);
     applyPhoneArrowPad(value === true);
-    return;
-  }
-  if (setting.path === 'pref:nextAttentionKeyCode') {
+  },
+  'pref:nextAttentionKeyCode': (_setting, value) => {
     setNextAttentionKeyCode(String(value));
     applyNextAttentionKeyCode(getNextAttentionKeyCode());
     refreshShortcutGroups();
-    return;
-  }
-  if (setting.path === 'pref:cameraGesturesEnabled') {
+  },
+  'pref:cameraGesturesEnabled': (setting, value) => {
     if (value === true) void downloadSpeechPack(setting);
     setCameraGesturesEnabled(value === true);
-    return;
-  }
-  if (setting.path === 'pref:cameraViewEnabled') {
+  },
+  'pref:cameraViewEnabled': (_setting, value) => {
     setCameraViewEnabled(value === true);
-    return;
-  }
-  if (setting.path === 'pref:cameraId') {
+  },
+  'pref:cameraId': (_setting, value) => {
     setCameraId(String(value));
-    return;
-  }
-  if (setting.path === 'pref:themeId') {
+  },
+  'pref:themeId': (_setting, value) => {
     setThemeId(String(value));
     applyTheme(String(value));
     reportTerminalColors();
-    return;
-  }
-  if (setting.path === 'pref:flyingAnimalsEnabled') {
+  },
+  'pref:flyingAnimalsEnabled': (_setting, value) => {
     setFlyingAnimalsEnabled(value === true);
     applyFlyingAnimals(value === true);
-    return;
-  }
-  if (setting.path === 'pref:soundEnabled') {
+  },
+  'pref:noxCompanionEnabled': (_setting, value) => {
+    setNoxCompanionEnabled(value === true);
+  },
+  'pref:soundEnabled': (_setting, value) => {
     applySoundEnabled(value === true);
-    return;
-  }
-  if (setting.path === 'pref:interfaceSoundsEnabled') {
+  },
+  'pref:interfaceSoundsEnabled': (_setting, value) => {
     setInterfaceSoundsEnabled(value === true);
-    return;
-  }
-  if (setting.path === 'pref:soundId') {
+  },
+  'pref:soundId': (_setting, value) => {
     setSoundId(String(value));
     playAlertSound(String(value), 'needsYou');
-    return;
-  }
-  if (setting.path === 'pref:pushEnabled') {
+  },
+  'pref:pushEnabled': (_setting, value) => {
     setPushEnabled(value === true);
     changePushEnabled(value === true);
-    return;
-  }
-  if (setting.path !== 'pref:notificationsEnabled') return;
-  setNotificationsEnabled(value === true);
-  if (value === true) ensureNotificationPermission().then(() => refreshRowOrPage(setting, { force: true }));
+  },
+  'pref:notificationsEnabled': (setting, value) => {
+    setNotificationsEnabled(value === true);
+    if (value === true) ensureNotificationPermission().then(() => refreshRowOrPage(setting, { force: true }));
+  },
+};
+
+function applyBrowserPreference(setting: SettingsSetting, value: unknown) {
+  BROWSER_PREF_APPLIERS[setting.path]?.(setting, value);
 }
 
 function setSaveStatus(setting: SettingsSetting, status: SaveStatus | null) {

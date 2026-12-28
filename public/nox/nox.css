@@ -1,0 +1,140 @@
+@layer components {
+  .rail-nox-host {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    margin-left: auto;
+  }
+
+  .rail-nox-host:empty {
+    display: none;
+  }
+
+  .app-body[data-rail-collapsed] .rail-nox-host {
+    margin-left: 0;
+  }
+
+  .nox-nest {
+    position: relative;
+    display: inline-flex;
+    align-items: flex-end;
+    justify-content: center;
+    flex: none;
+    width: 40px;
+    height: 30px;
+    padding: 2px;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--text-dim);
+    cursor: pointer;
+  }
+
+  .nox-nest:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  @media (hover: hover) {
+    .nox-nest:hover {
+      border-color: var(--border-hover);
+      background: var(--bg-surface);
+    }
+  }
+
+  .nox-nest-svg {
+    width: 34px;
+    height: 16px;
+    pointer-events: none;
+  }
+
+  .nox-nest-hollow {
+    fill: var(--bg-card);
+    stroke: var(--border-hover);
+    stroke-width: 2;
+  }
+
+  .nox-nest-rim {
+    stroke: var(--text-muted);
+    stroke-width: 2.8;
+    stroke-linecap: round;
+  }
+
+  .nox-nest-weave {
+    stroke: var(--border-hover);
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  .nox-nest-twigs {
+    stroke: var(--text-dim);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+  }
+
+  .nox-nest[data-state="sleeping"] .nox-nest-rim {
+    stroke: var(--accent-dim);
+  }
+
+  .app-body[data-rail-collapsed] .nox-nest {
+    margin-left: 0;
+    width: 36px;
+    height: 24px;
+  }
+
+  .app-body[data-rail-collapsed] .nox-nest-svg {
+    width: 30px;
+    height: 14px;
+  }
+
+  html[data-layout="phone"] .nox-nest,
+  html[data-layout="phone"] .nox-stage,
+  html[data-layout="phone"] .nox-bubble {
+    display: none;
+  }
+
+  .nox-stage {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .nox-bubble {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 31;
+    pointer-events: none;
+    max-width: 220px;
+    padding: 6px 8px;
+    border: 1px solid var(--border-hover);
+    border-radius: var(--radius);
+    background: var(--bg-surface);
+    color: var(--text-head);
+    font-size: var(--type-meta);
+    font-weight: 400;
+    line-height: 1.4;
+    box-shadow: var(--shadow-lg);
+    opacity: 0;
+    transition: opacity var(--transition-fast);
+    transform: translate(var(--nox-bubble-x, 0px), var(--nox-bubble-y, 0px));
+  }
+
+  .nox-bubble[data-visible="true"] {
+    opacity: 1;
+  }
+
+  .nox-bubble[data-tone="waiting"] {
+    border-color: var(--state-waiting);
+  }
+
+  .nox-bubble[data-tone="complete"] {
+    border-color: var(--state-complete);
+  }
+
+  .nox-bubble[data-tone="failed"] {
+    border-color: var(--state-failed);
+  }
+}

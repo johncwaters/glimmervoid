@@ -297,6 +297,7 @@ Stored in each browser, not in `config.json`, so every device keeps its own. Cha
 | Interface sounds | `true` | Play quiet clicks as you press keys and flip switches. |
 | Swipe arrow pad on phone | `false` | Swap the phone arrow keys for one pad you swipe on. |
 | Flying animals | `false` | Show animated animals flying across the dashboard. |
+| Nox companion | `false` | Show Nox, a 3D raven perched beside the logo who reacts to your sessions on desktop. |
 | Alert sounds | `true` | Play a sound when a session needs you. |
 | Alert sound | `"chime"` | Played when a session needs you, fails or finishes. Add your own files to ~/.glimmervoid/sounds/. |
 | Desktop notifications | `true` | Notify you when a session needs you and the dashboard is in the background. |

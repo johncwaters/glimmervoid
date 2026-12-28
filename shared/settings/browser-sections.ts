@@ -28,6 +28,11 @@ export const BROWSER_APPEARANCE: SettingsSection = {
       description: 'Show animated animals flying across the dashboard.',
       control: 'toggle', keywords: ['animation', 'motion', 'animals'], defaultValue: false, ...BROWSER_NOW,
     },
+    {
+      id: 'nox-companion', path: 'pref:noxCompanionEnabled', title: 'Nox companion',
+      description: 'Show Nox, a 3D raven perched beside the logo who reacts to your sessions on desktop.',
+      control: 'toggle', keywords: ['nox', 'raven', 'companion', 'pet', 'nightglass', 'bird', 'mascot'], defaultValue: false, ...BROWSER_NOW,
+    },
   ],
 };
 

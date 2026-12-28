@@ -20,6 +20,7 @@ interface UiPrefs {
   themeColors: Record<string, string>;
   flyingAnimalsEnabled: boolean;
   flyingAnimalsExcludedSprites: string[];
+  noxCompanionEnabled: boolean;
   notificationsEnabled: boolean;
   pushEnabled: boolean;
   pushEndpoint: string | null;
@@ -62,6 +63,7 @@ const PREFS: { [Key in keyof UiPrefs]: (value: unknown) => UiPrefs[Key] } = {
   themeColors: asCustomPropertyMap,
   flyingAnimalsEnabled: asBoolean(false),
   flyingAnimalsExcludedSprites: normalizeExcludedSprites,
+  noxCompanionEnabled: asBoolean(false),
   notificationsEnabled: asBoolean(true),
   pushEnabled: asBoolean(false),
   pushEndpoint: asNullableString,
@@ -174,6 +176,14 @@ export const setThemeColors = (colors: Record<string, string>) => write('themeCo
 
 export const isFlyingAnimalsEnabled = () => read('flyingAnimalsEnabled');
 export const setFlyingAnimalsEnabled = (enabled: boolean) => write('flyingAnimalsEnabled', enabled);
+
+const noxCompanionListeners = new Set<() => void>();
+export const isNoxCompanionEnabled = () => read('noxCompanionEnabled');
+export const setNoxCompanionEnabled = (isEnabled: boolean) => {
+  write('noxCompanionEnabled', isEnabled);
+  for (const listener of noxCompanionListeners) listener();
+};
+export const onNoxCompanionEnabledChange = (listener: () => void) => { noxCompanionListeners.add(listener); };
 
 export const getActiveView = () => read('activeView');
 export const setActiveView = (view: string) => write('activeView', view);
