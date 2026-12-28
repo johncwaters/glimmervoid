@@ -438,7 +438,10 @@ test('director regression suite covers sync dedup, stale turns, unsent submit:fa
     assert.equal(laneSpawns, 0);
     claudePct = 20;
 
-    session.deliver('unsent draft text', { when: 'now', submit: false });
+    session.deliver('operator upload text', { when: 'now', submit: false });
+    assert.equal(output.holdsUnsentServerText(), false);
+    session.deliver('unsent draft text', { when: 'idle', submit: false });
+    assert.equal(output.holdsUnsentServerText(), true);
     assert.equal(session.hasUnsentComposerText(), true);
     session.emit('state-change', { from: STATES.RUNNING, to: STATES.IDLE, event: 'turn_end', detail: null });
     await new Promise((resolve) => setImmediate(resolve));

@@ -201,11 +201,8 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
     if (replacesUnsentText) clearUnsentText();
     noteTextRows(text);
     options.write(framePaste(text));
-    if (when !== "ready") {
-      if (!submit) notePasteLeftUnsent({ when, replacesUnsentText });
-      return submit;
-    }
-    const willSubmit = submit && !blocksNextSubmit();
+    if (when === "now") return submit;
+    const willSubmit = submit && (when !== "ready" || !blocksNextSubmit());
     if (willSubmit) return true;
     notePasteLeftUnsent({ when, replacesUnsentText });
     return false;

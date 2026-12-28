@@ -305,6 +305,7 @@ Stored in each browser, not in `config.json`, so every device keeps its own. Cha
 | Theme | `"glimmer"` | Color scheme for the dashboard. |
 | Interface sounds | `true` | Play quiet clicks as you press keys and flip switches. |
 | Swipe arrow pad on phone | `false` | Swap the phone arrow keys for one pad you swipe on. |
+| Lite performance mode | `false` | Pause Nox and flying animals and reduce dashboard animations to save CPU and GPU power. |
 | Flying animals | `false` | Show animated animals flying across the dashboard. |
 | Nox companion | `false` | Show Nox, a 3D raven perched beside the logo who reacts to your sessions on desktop. |
 | Alert sounds | `true` | Play a sound when a session needs you. |
