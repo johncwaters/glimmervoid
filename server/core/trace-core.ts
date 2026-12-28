@@ -6,10 +6,14 @@ import { parseJsonRecord } from './json-core.ts';
 import { rawTextOr, textOr } from '../../shared/coerce.ts';
 import { withoutTerminalEscapes } from '../../shared/terminal-text.ts';
 
-type SpillWrappingAgent = 'claude-code' | 'antigravity';
+type SpillWrappingAgent = 'claude-code' | 'antigravity' | 'pi';
 type UnwrappedToolOutput = { output: string; isSpilled: boolean };
 
 const CLAUDE_PERSISTED_OUTPUT = /^<persisted-output>\n[^\n]*\n\nPreview \([^)\n]*\):\n([\s\S]*?)(?:\n\.\.\.)?\n<\/persisted-output>$/;
+const PI_FULL_OUTPUT_NOTE_STARTS = ['\n\n[Showing ', '\n\n[Output truncated. '];
+const PI_FULL_OUTPUT_PATH_MARKER = '. Full output: ';
+const PI_STATUS_AFTER_NOTE = /^(?:\n\n(?:Command exited with code -?\d+|Command timed out after \d+ seconds|Command aborted))?$/;
+const PI_STATUS_MAX_CHARS = 64;
 const ANTIGRAVITY_TRUNCATED_HEADER = /^The tool's output was truncated due to being too long\.[^\n]*\n\nHere is a preview with the middle of the output truncated:\n/;
 
 function withoutMatch(output: string, pattern: RegExp): string | null {
@@ -18,9 +22,22 @@ function withoutMatch(output: string, pattern: RegExp): string | null {
   return output.slice(0, match.index) + output.slice(match.index + match[0].length);
 }
 
+function withoutPiFullOutputNote(output: string): string | null {
+  const noteStart = Math.max(...PI_FULL_OUTPUT_NOTE_STARTS.map((start) => output.lastIndexOf(start)));
+  if (noteStart < 0) return null;
+  const noteEnd = output.indexOf(']', noteStart);
+  if (noteEnd < 0) return null;
+  const note = output.slice(noteStart + 2, noteEnd);
+  if (note.includes('\n') || !note.includes(PI_FULL_OUTPUT_PATH_MARKER)) return null;
+  const statusAfterNote = output.slice(noteEnd + 1);
+  if (statusAfterNote.length > PI_STATUS_MAX_CHARS || !PI_STATUS_AFTER_NOTE.test(statusAfterNote)) return null;
+  return output.slice(0, noteStart) + statusAfterNote;
+}
+
 const UNWRAP_BY_AGENT: Record<SpillWrappingAgent, (output: string) => string | null> = {
   'claude-code': (output) => CLAUDE_PERSISTED_OUTPUT.exec(output)?.[1] ?? null,
   antigravity: (output) => withoutMatch(output, ANTIGRAVITY_TRUNCATED_HEADER),
+  pi: withoutPiFullOutputNote,
 };
 
 function unwrapSpilledToolOutput(agent: SpillWrappingAgent, output: string): UnwrappedToolOutput {

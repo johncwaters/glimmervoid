@@ -4,7 +4,6 @@ import path from "node:path";
 
 import { execFileSync } from "../../server/child-process-safe.ts";
 import { hookLaunch } from "../../server/runtime-paths.ts";
-import { expandTilde } from "../../server/core/claude-config-paths-core.ts";
 import { glimmervoidHomeDir } from "../../server/core/config-path-core.ts";
 import { compareSemver } from "../../server/core/update-core.ts";
 import { writeTextAtomicSync } from "../../server/json-file.ts";
@@ -20,6 +19,7 @@ import type {
   GeneratedHomeLaunch,
 } from "./index.ts";
 import { pathCommandLaunch } from "./path-command-launch.ts";
+import { piSessionArgs } from "./pi-sessions.ts";
 import { ASK_USER_QUESTION_TOOL_NAME } from "../../shared/contracts/session.ts";
 
 const ID = "pi";
@@ -150,15 +150,21 @@ function releaseHome(): void {}
 
 const { resolveCommand, buildSpawnCommand, buildEnv } = pathCommandLaunch(COMMAND_NAME, envProfile);
 
+function conversationArgs(cwd: string | null, resumeSessionId: string | null): string[] {
+  if (cwd) return piSessionArgs(cwd, resumeSessionId);
+  return resumeSessionId ? ["--session-id", resumeSessionId] : [];
+}
+
 function buildArgs({
   dangerouslySkipPermissions = false,
   resumeSessionId = null,
+  cwd = null,
   extraArgs = [],
   initialPrompt = null,
 }: AgentArgsOptions = {}): string[] {
   const args = ["-e", extensionFilePath()];
   if (dangerouslySkipPermissions) args.push(`--${PI_SKIP_PERMISSIONS_FLAG}`);
-  if (resumeSessionId) args.push("--session-id", resumeSessionId);
+  args.push(...conversationArgs(cwd, resumeSessionId));
   if (extraArgs.length > 0) args.push(...extraArgs);
   if (initialPrompt) args.push("--", initialPrompt.startsWith("@") ? ` ${initialPrompt}` : initialPrompt);
   return args;
@@ -210,11 +216,5 @@ const pi = {
   },
 } satisfies AgentAdapterShape;
 
-function piAgentFolder(agentEnv: Record<string, string | undefined>): string {
-  const configured = agentEnv.PI_CODING_AGENT_DIR?.trim() ?? "";
-  const expanded = configured ? expandTilde(configured, agentEnv, os.homedir()) : null;
-  return expanded ? path.resolve(expanded) : path.join(agentEnv.HOME?.trim() || os.homedir(), ".pi", "agent");
-}
-
-export { piAgentFolder, tooOldReason };
+export { tooOldReason };
 export default pi;

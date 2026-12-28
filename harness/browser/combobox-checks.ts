@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import type { Locator, Page } from 'playwright-core';
 
 const FOCUSABLE_SELECTOR = 'button:not([hidden]):not(:disabled), input:not([tabindex="-1"]), [tabindex="0"]';
+const STEP_TIMEOUT_MS = 20_000;
+const LISTED_MATCHES = 5;
+const FIND_MODEL_NAME = 'Find or type a model';
 
 export async function activeOptionKeyOf(findInput: Locator): Promise<string | null> {
   return findInput.evaluate((input) => {
@@ -64,4 +67,61 @@ export async function verifyListThemes(page: Page, panelSelector: string, findIn
     return findings;
   }, { themeModuleUrl: '/theme.ts', selector: panelSelector });
   assert.deepEqual(unstyledByTheme, [], `every theme styles the ${listNoun} list, its highlighted option and the find field`);
+}
+
+async function showSlot(dialog: Locator, slot: 'agent' | 'model'): Promise<void> {
+  const pick = dialog.locator('#add-session-pick');
+  if (await pick.getAttribute('data-slot') !== slot) await dialog.locator(`.add-session-word[data-slot="${slot}"]`).click();
+  await dialog.locator(`#add-session-pick[data-slot="${slot}"]`).waitFor({ timeout: STEP_TIMEOUT_MS });
+}
+
+async function pickAgent(dialog: Locator, agentId: string): Promise<void> {
+  await showSlot(dialog, 'agent');
+  await dialog.locator(`#add-session-pick [role="option"][data-key="${agentId}"]`).click();
+  await dialog.locator('#add-session-pick:not([data-slot="agent"])').waitFor({ timeout: STEP_TIMEOUT_MS });
+}
+
+export async function verifyModelFind(page: Page, dialog: Locator): Promise<void> {
+  await showSlot(dialog, 'model');
+  const modelPick = dialog.locator('#add-session-pick[data-slot="model"]');
+  await verifyComboboxArrows(page, modelPick, FIND_MODEL_NAME, 'model');
+  const findInput = modelPick.getByRole('combobox', { name: FIND_MODEL_NAME });
+  await verifyListThemes(page, '.add-session-dialog #add-session-pick', findInput, 'Add Session model');
+  const unpickedModel = modelPick.locator('[role="option"][aria-selected="false"][data-key^="native:"]').first();
+  const unpickedKey = await unpickedModel.getAttribute('data-key');
+  const unpickedLabel = (await unpickedModel.locator('.add-session-row-name').textContent()) ?? '';
+  await findInput.fill(unpickedLabel);
+  assert.equal(await findInput.inputValue(), unpickedLabel, 'the find field shows the typed query');
+  await page.keyboard.press('Enter');
+  await dialog.locator('#add-session-pick:not([data-slot="model"])').waitFor({ timeout: STEP_TIMEOUT_MS });
+  const pickedSlot = await dialog.locator('#add-session-pick').getAttribute('data-slot');
+  if (pickedSlot === 'effort') {
+    const effortList = dialog.getByRole('listbox', { name: 'Models' });
+    assert.equal(await effortList.getByRole('option').count() > 0, true, `typing ${unpickedKey} and Enter with nothing highlighted opens its effort step`);
+  }
+}
+
+export async function verifyLongModelList(dialog: Locator): Promise<void> {
+  await pickAgent(dialog, 'pi');
+  await showSlot(dialog, 'model');
+  const pick = dialog.locator('#add-session-pick');
+  const list = pick.locator('.add-session-list');
+  const status = pick.locator('.add-session-list-status');
+  const options = pick.locator('[role="option"]');
+  const find = pick.locator('.add-session-find');
+  await status.filter({ hasText: /^Type to find one of \d+ models$/ }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  assert.equal(await options.count(), 0, 'a long list shows no model before a search');
+  const listBox = await list.boundingBox();
+
+  await find.fill('deepseek flash');
+  await status.filter({ hasText: /match/ }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  const matchIds = await options.evaluateAll((rows) => rows.map((row) => row.textContent?.trim() ?? ''));
+  assert.ok(matchIds.length <= LISTED_MATCHES + 1, `a search lists at most ${LISTED_MATCHES} models and the typed text (${matchIds.join(', ')})`);
+  assert.deepEqual(await list.boundingBox(), listBox, 'the list keeps its place and size while it is searched');
+
+  await find.fill('no such model');
+  await status.filter({ hasText: /^No matches$/ }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  assert.deepEqual(await list.boundingBox(), listBox, 'the list keeps its place and size with no match');
+  await find.fill('');
+  await pickAgent(dialog, 'claude-code');
 }

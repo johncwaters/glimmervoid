@@ -12,10 +12,12 @@ import {
   codexHomes,
   codexRootCandidates,
   projectDirCandidates,
+  piSessionRootCandidates,
   resolveProjectsDirs,
   scopedScanRoots,
 } from './core/usage-scan-core.ts';
 import type { VendorRoot } from './core/usage-scan-core.ts';
+import { piSettingsPath } from '../core/pi-paths-core.ts';
 import type { LaneLog } from '../lanes/lane-log.ts';
 import { errorMessage, isMissingFileError } from '../../shared/text.ts';
 
@@ -36,7 +38,7 @@ interface RootSettings {
   env: NodeJS.ProcessEnv;
   homeDir: string;
   extraProjectsDirs: string[];
-  vendors: { codex: boolean; antigravity: boolean };
+  vendors: { codex: boolean; antigravity: boolean; pi: boolean };
 }
 
 interface ScanRoot {
@@ -115,11 +117,17 @@ async function codexRootsOf(access: FileAccess, { env, homeDir }: RootSettings):
   return [...roots, ...await existingVendorRoots(access, 'codex', fallbackCandidates)];
 }
 
+async function piRootsOf(access: FileAccess, { env, homeDir }: RootSettings): Promise<ScanRoot[]> {
+  const settingsText = await access.fileSystem.promises.readFile(piSettingsPath(env, homeDir), 'utf8').catch(() => '');
+  return existingVendorRoots(access, 'pi', piSessionRootCandidates(env, homeDir, settingsText));
+}
+
 async function scanRootsOf(access: FileAccess, settings: RootSettings): Promise<ScanRoots> {
   const { roots: claudeRoots, resolutionError } = await claudeRootsOf(access, settings);
   const codexRoots = settings.vendors.codex ? await codexRootsOf(access, settings) : [];
   const antigravityRoots = settings.vendors.antigravity ? await existingVendorRoots(access, 'antigravity', antigravityBrainRootCandidates(settings.env, settings.homeDir)) : [];
-  return { roots: [...claudeRoots, ...codexRoots, ...antigravityRoots], resolutionError };
+  const piRoots = settings.vendors.pi ? await piRootsOf(access, settings) : [];
+  return { roots: [...claudeRoots, ...codexRoots, ...antigravityRoots, ...piRoots], resolutionError };
 }
 
 function realDirOf({ fileSystem }: FileAccess, dir: string): string {

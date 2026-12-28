@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import type { CatalogModel, ConfiguredDefault, ModelOption, ModelSelection } from './contracts/agent-models.ts';
 import { isRecord } from './coerce.ts';
 
@@ -155,6 +157,45 @@ function parseAntigravityModels(modelsOutput: string): CatalogModel[] | null {
   return models;
 }
 
+const PI_THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+const PI_LEVELS_A_MODEL_MUST_NAME = ['xhigh', 'max'];
+const OPENROUTER_VARIANT_SUFFIX = /:[^:/]+$/;
+
+const PiModelListReply = z.object({ command: z.literal('get_available_models'), success: z.literal(true), data: z.object({ models: z.array(z.unknown()) }) });
+const PiModel = z.object({
+  id: z.string().regex(SAFE_LAUNCH_ARGUMENT_PATTERN),
+  provider: z.literal('openrouter'),
+  reasoning: z.boolean(),
+  thinkingLevelMap: z.record(z.string(), z.unknown()).nullish(),
+});
+
+function piThinkingLevelsOf({ reasoning, thinkingLevelMap }: z.infer<typeof PiModel>): string[] {
+  if (!reasoning) return [];
+  return PI_THINKING_LEVELS.filter((level) => {
+    const providerLevel = thinkingLevelMap?.[level];
+    return providerLevel !== null && (providerLevel !== undefined || !PI_LEVELS_A_MODEL_MUST_NAME.includes(level));
+  });
+}
+
+function parsePiModels(rpcOutput: string): CatalogModel[] | null {
+  const [reply] = rpcOutput.split(/\r?\n/).flatMap((line) => PiModelListReply.safeParse(parseJsonLine(line)).data ?? []);
+  if (!reply) return null;
+  const listed = reply.data.models.flatMap((model) => PiModel.safeParse(model).data ?? []);
+  const listedIds = new Set(listed.map(({ id }) => id));
+  const plainIdOf = (id: string) => {
+    const plainId = id.replace(OPENROUTER_VARIANT_SUFFIX, '');
+    return listedIds.has(plainId) ? plainId : id;
+  };
+  const variantsByPlainId = new Map<string, string[]>();
+  for (const { id } of listed) {
+    const plainId = plainIdOf(id);
+    if (plainId !== id) variantsByPlainId.set(plainId, [...(variantsByPlainId.get(plainId) ?? []), id]);
+  }
+  return listed
+    .filter(({ id }) => plainIdOf(id) === id)
+    .map((model) => ({ id: model.id, label: model.id, aliases: variantsByPlainId.get(model.id) ?? [], isDefault: false, options: effortOption(piThinkingLevelsOf(model), null) }));
+}
+
 function optionValue(selection: ModelSelection, optionId: string): string | null {
   return selection.options.find((option) => option.id === optionId)?.value ?? null;
 }
@@ -165,6 +206,7 @@ const FLAGS_BY_AGENT: Readonly<Record<string, FlagBuilder>> = Object.freeze({
   'claude-code': (model, effort) => [...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : [])],
   codex: (model, effort) => [...(model ? ['-m', model] : []), ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : [])],
   antigravity: (model) => (model ? ['--model', model] : []),
+  pi: (model, effort) => [...(model ? ['--model', `openrouter/${model}`] : []), ...(effort ? ['--thinking', effort] : [])],
 });
 
 function selectionArgs(selection: ModelSelection | null): string[] {
@@ -196,4 +238,4 @@ function choiceSelection(agent: string, choice: { model?: string | null; effort?
   return { agent, model, options: effort === null ? [] : [{ id: EFFORT_OPTION_ID, value: effort }] };
 }
 
-export { choiceSelection, claudeConfiguredDefault, codexConfiguredDefault, cleanHomeArgs, launchArgsFor, parseAntigravityModels, parseClaudeInitialize, parseCodexModels, selectionArgs, unsafeLaunchValueOf };
+export { choiceSelection, claudeConfiguredDefault, codexConfiguredDefault, cleanHomeArgs, launchArgsFor, parseAntigravityModels, parseClaudeInitialize, parseCodexModels, parsePiModels, selectionArgs, unsafeLaunchValueOf };

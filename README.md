@@ -99,7 +99,7 @@ Add another agent with a pack: its `agentClis` section names each agent's `id`, 
 - **Notifications.** Browser notifications when a session needs input, finishes or fails, with your own alert sounds if you like (drop `.ogg`, `.mp3`, `.wav`, `.m4a` or `.webm` files into `~/.glimmervoid/sounds/`). Push notifications on your phone, or Telegram, cover you when no dashboard is open.
 - **Phone layout.** Board, terminal and review screens, attention first, with a terminal that resizes around the keyboard.
 - **Sane YOLO.** It runs in every session and lane whose agent supports it, refusing commands like `git reset --hard` and `git push --force` and reads of credentials such as SSH keys and `.env` files. It catches accidents; it is not a sandbox.
-- **Usage.** Tokens and estimated cost from local Claude Code, Codex and Antigravity CLI transcripts, with optional budgets.
+- **Usage.** Tokens and estimated cost from local Claude Code, Codex, Antigravity CLI and pi transcripts, with optional budgets.
 - **Restarts.** Agents keep working while Glimmervoid restarts or crashes, and through most updates. After a stop, or an update that cannot keep them, their sessions come back with the conversation resumed.
 - **Remote access** (opt-in). Reach the dashboard from another device through single-use pairing links.
 - **Radar** (opt-in). Watches PostHog error tracking, pings Telegram on a spike, regression or new issue, and sends an agent to investigate. Optional auto-fix leaves a local branch; a pull request opens only after you approve it.

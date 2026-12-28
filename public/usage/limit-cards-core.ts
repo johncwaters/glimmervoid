@@ -26,12 +26,14 @@ const VENDOR_LABELS: Readonly<Record<string, string>> = Object.freeze({
   claude: 'Claude Code',
   codex: 'Codex',
   antigravity: 'Antigravity',
+  pi: 'pi',
 });
 
 const AGENT_ID_BY_VENDOR: Readonly<Record<string, string>> = Object.freeze({
   claude: 'claude-code',
   codex: 'codex',
   antigravity: 'antigravity',
+  pi: 'pi',
 });
 
 const MODEL_MARK_IDS: ReadonlySet<string> = new Set(['gemini']);

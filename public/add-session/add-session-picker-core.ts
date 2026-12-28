@@ -6,21 +6,19 @@ import type { RepositoryCloneJob } from '#shared/contracts/control/settings-mess
 import type { StartPicks } from '#shared/contracts/start-picks.ts';
 import { elapsedText } from '#shared/display-text.ts';
 import { decidePermissions } from '#shared/session-permissions.ts';
-import { emptyStartPicks, rememberedSelectionFor } from '#shared/start-picks-core.ts';
+import { emptyStartPicks, recentModelsFor, rememberedSelectionFor } from '#shared/start-picks-core.ts';
 import { filterRows, lastPathSegment, orderRecentRows, sessionNameBase } from '../add-session-core.ts';
 import type { LiveSession, RecentRow, ScannedProject } from '../add-session-core.ts';
 import { configuredSetup, defaultSetup, effortOf, effortsOf, modelsOf, withEffortChoice } from '../agent-setup-core.ts';
 import {
   effortPickerOptionsOf,
-  firstModelPickOf,
   hasModelEfforts,
   modelLabelOf,
-  modelPickerSectionsOf,
-  pickedModelOptionOf,
+  modelListViewOf,
   setupAfterModelPick,
   setupAfterTypedPick,
 } from './model-picker-core.ts';
-import type { ModelPickerOption } from './model-picker-core.ts';
+import type { ModelListView, ModelPickerOption } from './model-picker-core.ts';
 import type { OptionSection } from '../ui/combobox-core.ts';
 import { DEFAULT_AGENT_ID, SHELL_AGENT_ID, decideAgentAvailability, decideAgentPicker } from '../session-card/agent-core.ts';
 
@@ -585,12 +583,8 @@ export function accountSlotListboxOf(state: AddSessionPickerState, accounts: rea
   };
 }
 
-export function modelSlotComboboxOf(state: AddSessionPickerState): SlotCombobox<ModelPickerOption> {
-  const setup = shownSetupOf(state);
-  return {
-    sections: modelPickerSectionsOf(state.agentModelCatalog, state.selectedAgentId, setup, state.queryBySlot.model),
-    picked: pickedModelOptionOf(state.agentModelCatalog, state.selectedAgentId, setup),
-  };
+export function modelSlotViewOf(state: AddSessionPickerState): ModelListView {
+  return modelListViewOf(state.agentModelCatalog, shownSetupOf(state), state.queryBySlot.model, recentModelsFor(state.rememberedPicks, state.selectedAgentId));
 }
 
 export function effortSlotListboxOf(state: AddSessionPickerState): ReturnType<typeof effortPickerOptionsOf> {
@@ -693,6 +687,7 @@ export function applyPickAgent(
     ...state,
     selectedAgentId: agentId,
     target: targetForAgent(state.target, agentId),
+    queryBySlot: { ...state.queryBySlot, model: '' },
   };
   return advanceTransition({ ...withAgent, shownAccountValue: resolveShownAccountValue(withAgent, accountsForAgent) });
 }
@@ -797,15 +792,8 @@ export function applyFolderPathInput(state: AddSessionPickerState, value: string
 
 function advanceFromFind(state: AddSessionPickerState): AddSessionTransition | null {
   if (state.view === 'model') {
-    const firstPick = firstModelPickOf(state.agentModelCatalog, state.selectedAgentId, state.queryBySlot.model);
-    switch (firstPick.kind) {
-      case 'pick-listed':
-        return applyPickListedModel(state, firstPick.modelId);
-      case 'pick-typed':
-        return applyPickTypedModel(state, firstPick.modelId);
-      default:
-        return null;
-    }
+    const firstOption = modelSlotViewOf(state).sections[0]?.options[0];
+    return firstOption ? applyPickModelOption(state, firstOption) : null;
   }
   if (state.queryBySlot.project.trim() !== '') return pickFirstFoundProject(state);
   return state.target.kind === 'none' ? null : advanceTransition(state);

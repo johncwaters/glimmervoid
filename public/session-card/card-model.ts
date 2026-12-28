@@ -4,6 +4,8 @@ import switchSessionModelAction, { switchModelFailureText } from '../state/actio
 import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
 import { serverOfSession } from '../control-ws.ts';
 import { HOME_SERVER } from '../server-url.ts';
+import { listStartPicks } from '../state/actions/add-session.ts';
+import { recentModelsFor } from '#shared/start-picks-core.ts';
 import { findSessionUi } from './card-registry.ts';
 import { showSwitchModelDialog } from './SwitchModelDialog.tsx';
 
@@ -56,8 +58,13 @@ function switchSessionModel(sessionId: string, setup: AgentSetup): Promise<strin
     .then((result) => (result.ok ? null : switchModelFailureText(result.error.message, result.refusedReply)));
 }
 
+async function loadRecentModels(agent: string): Promise<readonly string[]> {
+  const reply = await listStartPicks(HOME_SERVER).catch(() => null);
+  return reply?.type === 'start-picks' ? recentModelsFor(reply.picks, agent) : [];
+}
+
 export function openSwitchModelDialog(sessionId: string): void {
   const switchable = switchableSetupOf(sessionId);
   if (switchable === null) return;
-  showSwitchModelDialog({ ...switchable, switchModel: (setup) => switchSessionModel(sessionId, setup) });
+  showSwitchModelDialog({ ...switchable, loadRecentModels: () => loadRecentModels(switchable.setup.agent), switchModel: (setup) => switchSessionModel(sessionId, setup) });
 }

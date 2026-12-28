@@ -1,8 +1,7 @@
 import { For, Match, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { ModelOptionContent } from './ModelOptionContent.tsx';
-import { modelOptionClassOf } from './model-picker-core.ts';
-import type { ModelPickerEffortOption, ModelPickerOption } from './model-picker-core.ts';
+import { ModelFindList } from './ModelFindList.tsx';
+import type { ModelListView, ModelPickerEffortOption, ModelPickerOption } from './model-picker-core.ts';
 import { markAsNotCredential } from '../dom-helpers.ts';
 import { AgentMark } from '../session-card/AgentMark.tsx';
 import { Combobox } from '../ui/Combobox.tsx';
@@ -14,7 +13,6 @@ import type {
   accountSlotListboxOf,
   agentSlotListboxOf,
   effortSlotListboxOf,
-  modelSlotComboboxOf,
   projectSlotComboboxOf,
   ProjectSlotOption,
 } from './add-session-picker-core.ts';
@@ -30,7 +28,7 @@ interface AddSessionSlotListProps {
   modelQuery: string;
   agents: ReturnType<typeof agentSlotListboxOf>;
   accounts: ReturnType<typeof accountSlotListboxOf>;
-  models: ReturnType<typeof modelSlotComboboxOf>;
+  models: ModelListView;
   efforts: ReturnType<typeof effortSlotListboxOf>;
   projects: ReturnType<typeof projectSlotComboboxOf>;
   onFindInput: (query: string) => void;
@@ -148,28 +146,17 @@ export function AddSessionSlotList(props: AddSessionSlotListProps): JSX.Element 
         </div>
       </Match>
       <Match when={props.slot === 'model'}>
-        <Combobox<ModelPickerOption>
-          class="add-session-combobox"
-          topClass="add-session-top"
+        <ModelFindList
           title={<p class="add-session-slot-title" id="add-session-slot-title">{props.slotTitle}</p>}
-          controlClass="add-session-find-control"
-          inputClass="dialog-input add-session-find"
           placeholder={props.findPlaceholder}
-          listClass="add-session-list"
           listLabel={props.listLabel}
-          sectionClass="add-session-list-label"
-          sections={props.models.sections}
-          optionKey={(option) => option.key}
-          optionText={(option) => option.label}
-          optionClass={modelOptionClassOf}
-          renderOption={(option) => <ModelOptionContent option={option} />}
-          picked={props.models.picked}
+          view={props.models}
           query={props.modelQuery}
           onQueryChange={props.onFindInput}
           onPick={props.onPickModel}
           onInputKeyDown={props.onFindKeyDown}
           onEscape={props.onEscape}
-          inputRef={(element) => props.findInputRef(markAsNotCredential(element))}
+          inputRef={props.findInputRef}
           listRef={props.listRef}
         />
       </Match>

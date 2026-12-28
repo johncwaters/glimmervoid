@@ -39,7 +39,7 @@ import { clock } from '../../shared/clock.ts';
 const USAGE_SCAN_INTERVAL_MINUTES = 5;
 const USAGE_WAREHOUSE_RETAIN_DAYS = 365;
 const USAGE_COST_MODE = 'auto';
-const USAGE_VENDORS = Object.freeze({ codex: true, antigravity: true });
+const USAGE_VENDORS = Object.freeze({ codex: true, antigravity: true, pi: true });
 
 const DEFAULT_USAGE_CONFIG = Object.freeze({
   enabled: true,

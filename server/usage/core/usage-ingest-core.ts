@@ -6,14 +6,15 @@ import { CODEX_USAGE_MARKERS, codexDedupIdentity, codexSessionIdFromPath, create
 import type { CodexRateLimitSnapshot, CodexUsageState } from './usage-codex-core.ts';
 import { CLAUDE_USAGE_MARKER, dedupKeys, expandAdvisorIterations, identityFromRelPath, parseUsageLine, shouldReplace } from './usage-entry-core.ts';
 import type { UsageEntry } from './usage-entry-core.ts';
+import { PI_SESSION_HEADER_MARKER, PI_USAGE_MARKER, parsePiSessionCwd, parsePiUsageLine } from './usage-pi-core.ts';
 import { costForEntry } from './usage-pricing-core.ts';
 import type { ModelPrice } from './usage-pricing-core.ts';
 import { parseJsonOrNull } from '../../../shared/coerce.ts';
 
-const USAGE_INGEST_DIGEST = '07bbf17f6fc383ba';
+const USAGE_INGEST_DIGEST = '578166749c8f10ce';
 const NEWLINE = 0x0a;
 
-type UsageVendor = 'claude' | 'codex' | 'antigravity';
+type UsageVendor = 'claude' | 'codex' | 'antigravity' | 'pi';
 
 interface TranscriptSource {
   vendor: UsageVendor;
@@ -31,6 +32,7 @@ interface OrderedTranscript {
 interface ReaderState {
   codexUsage: CodexUsageState;
   codexRateLimits: CodexRateLimitSnapshot[];
+  piCwd: string;
 }
 
 interface UsageCounts {
@@ -62,11 +64,13 @@ interface IngestedEntry extends UsageCounts, EntryOrigin {
 type LineReader = (source: TranscriptSource, line: string, lineStart: number, state: ReaderState) => IngestedEntry[];
 
 const StoredCodexUsage = z.strictObject({ model: z.string().nullable(), totalTokenUsage: z.record(z.string(), z.unknown()).nullable() });
+const StoredPiReader = z.strictObject({ piCwd: z.string() });
 
 const USAGE_MARKERS_BY_VENDOR: Readonly<Record<UsageVendor, readonly Buffer[]>> = {
   claude: [Buffer.from(CLAUDE_USAGE_MARKER)],
   codex: CODEX_USAGE_MARKERS.map((marker) => Buffer.from(marker)),
   antigravity: [Buffer.from(ANTIGRAVITY_USAGE_MARKER)],
+  pi: [PI_USAGE_MARKER, PI_SESSION_HEADER_MARKER].map((marker) => Buffer.from(marker)),
 };
 
 function isUsageFile(vendor: UsageVendor, fileName: string): boolean {
@@ -129,16 +133,20 @@ function visitMarkedLines(block: Buffer, markers: readonly Buffer[], onLine: (li
 }
 
 function newReaderState(): ReaderState {
-  return { codexUsage: createCodexUsageState(), codexRateLimits: [] };
+  return { codexUsage: createCodexUsageState(), codexRateLimits: [], piCwd: '' };
 }
 
 function readerStateFrom(storedState: string | null): ReaderState | null {
   if (storedState === null) return newReaderState();
-  const codexUsage = StoredCodexUsage.safeParse(parseJsonOrNull(storedState));
-  return codexUsage.success ? { codexUsage: codexUsage.data, codexRateLimits: [] } : null;
+  const stored = parseJsonOrNull(storedState);
+  const piReader = StoredPiReader.safeParse(stored);
+  if (piReader.success) return { ...newReaderState(), ...piReader.data };
+  const codexUsage = StoredCodexUsage.safeParse(stored);
+  return codexUsage.success ? { ...newReaderState(), codexUsage: codexUsage.data } : null;
 }
 
-function storedReaderStateOf(vendor: UsageVendor, { codexUsage }: ReaderState): string | null {
+function storedReaderStateOf(vendor: UsageVendor, { codexUsage, piCwd }: ReaderState): string | null {
+  if (vendor === 'pi') return JSON.stringify({ piCwd });
   return vendor === 'codex' ? JSON.stringify(codexUsage) : null;
 }
 
@@ -189,10 +197,18 @@ function antigravityEntriesOf({ filePath }: TranscriptSource, line: string): Ing
   return [ingestedEntryOf(entry, identity, null, { vendor: 'antigravity', sessionId: entry.sessionId ?? '', project: path.dirname(filePath), cwd: '' })];
 }
 
+function piEntriesOf({ filePath }: TranscriptSource, line: string, _lineStart: number, state: ReaderState): IngestedEntry[] {
+  state.piCwd = parsePiSessionCwd(line) ?? state.piCwd;
+  const entry = parsePiUsageLine(line, filePath);
+  if (!entry) return [];
+  return [ingestedEntryOf(entry, `pi:${entry.messageId}`, null, { vendor: 'pi', sessionId: entry.sessionId ?? '', project: path.basename(path.dirname(filePath)), cwd: state.piCwd })];
+}
+
 const LINE_READER_BY_VENDOR: Readonly<Record<UsageVendor, LineReader>> = {
   claude: claudeEntriesOf,
   codex: codexEntriesOf,
   antigravity: antigravityEntriesOf,
+  pi: piEntriesOf,
 };
 
 function entriesOfLine(source: TranscriptSource, line: string, lineStart: number, state: ReaderState): IngestedEntry[] {

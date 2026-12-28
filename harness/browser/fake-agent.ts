@@ -43,11 +43,17 @@ interface HookEndpoint {
 }
 
 const CLAUDE_MODEL_PROBE_FIXTURE = new URL('../../tests/fixtures/agent-models/claude-initialize.jsonl', import.meta.url);
+const PI_MODEL_LIST_FIXTURE = new URL('../../tests/fixtures/agent-models/pi-available-models.jsonl', import.meta.url);
 
 if (process.argv[2] === 'auth' && process.argv[3] === 'status') process.exit(0);
 
 if (process.argv.includes('--input-format')) {
   process.stdout.write(fs.readFileSync(CLAUDE_MODEL_PROBE_FIXTURE, 'utf8'));
+  process.exit(0);
+}
+
+if (process.argv.includes('rpc')) {
+  process.stdout.write(fs.readFileSync(PI_MODEL_LIST_FIXTURE, 'utf8'));
   process.exit(0);
 }
 

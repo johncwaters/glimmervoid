@@ -5,6 +5,12 @@ export function modelsOf(catalog: AgentModelCatalog, agent: string): CatalogMode
   return catalog.agents.find((agentModels) => agentModels.agent === agent)?.models ?? [];
 }
 
+const LONG_MODEL_LIST_MIN = 26;
+
+export function isLongModelList(models: readonly CatalogModel[]): boolean {
+  return models.length >= LONG_MODEL_LIST_MIN;
+}
+
 export function withTypedModel(setup: AgentSetup, typedModel: string): AgentSetup {
   const model = typedModel.trim();
   return { ...setup, model: model === '' ? null : model };
@@ -30,7 +36,7 @@ function withEffort(setup: AgentSetup, effort: string | null): AgentSetup {
 
 export function defaultSetup(catalog: AgentModelCatalog, agent: string): AgentSetup {
   const models = modelsOf(catalog, agent);
-  const model = models.find((candidate) => candidate.isDefault) ?? models[0] ?? null;
+  const model = models.find((candidate) => candidate.isDefault) ?? (isLongModelList(models) ? null : models[0] ?? null);
   const effort = model?.options.find((option) => option.id === EFFORT_OPTION_ID)?.defaultChoice ?? null;
   return withEffort({ agent, model: model?.id ?? null, options: [], instructions: '' }, effort);
 }

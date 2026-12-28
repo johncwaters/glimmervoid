@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { codexRolloutRoots } from '../../session/adapters/codex.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
+import { piConversationFiles, piConversationRoots } from '../../session/adapters/pi-sessions.ts';
 import { RESUME_ID_RE, resolveResumeTarget } from '../../session/core/auto-resume.ts';
 import type { Session } from '../../session/sessions.ts';
 import { codexSessionIdFromPath } from '../usage/core/usage-codex-core.ts';
@@ -52,9 +53,14 @@ function searchCodexConversation(conversationId: string): ConversationSearch {
   return { isFound: rolloutRoots.some((rolloutRoot) => hasCodexRollout(rolloutRoot, conversationId)), searchedFolders: rolloutRoots };
 }
 
+function searchPiConversation(conversationId: string): ConversationSearch {
+  return { isFound: piConversationFiles(conversationId).length > 0, searchedFolders: piConversationRoots() };
+}
+
 const conversationSearchByVendor: ReadonlyMap<string, (conversationId: string, sessionFolders: readonly string[]) => ConversationSearch> = new Map([
   ['claude', searchClaudeConversation],
   ['codex', searchCodexConversation],
+  ['pi', searchPiConversation],
 ]);
 
 function conversationHolderRefusal(conversationId: string, otherSessions: readonly ConversationHolder[]): string | null {

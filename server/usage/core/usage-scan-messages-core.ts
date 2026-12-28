@@ -19,7 +19,7 @@ const UsageScanSettings = z.strictObject({
   priceByModel: z.map(z.string(), z.record(z.string(), z.unknown())),
   retainDays: z.number().int().positive(),
   extraProjectsDirs: z.array(z.string()),
-  vendors: z.strictObject({ codex: z.boolean(), antigravity: z.boolean() }),
+  vendors: z.strictObject({ codex: z.boolean(), antigravity: z.boolean(), pi: z.boolean() }),
   warehousePath: z.string().nullable(),
   warehouseRetainDays: z.number().int().positive(),
   storeFolder: z.string(),

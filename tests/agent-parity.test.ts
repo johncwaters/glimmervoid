@@ -61,11 +61,13 @@ const CONVERSATION_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | Unpro
   'claude-code': { file: 'claude-transcript.jsonl', vendorSessionId: 'd52a3005-05a6-48f3-a913-180b01ff3daf' },
   codex: { file: 'codex-rollout.jsonl', vendorSessionId: '01a1ea8d-3204-7bf3-a022-1aedf182e1dc' },
   antigravity: { file: 'antigravity-transcript.jsonl', vendorSessionId: 'e49c4f93-2b16-498c-ac66-a509a837905c' },
+  pi: { file: 'pi-session.jsonl', vendorSessionId: '01a1eaa3-6a11-745a-8f7a-862a3b0fdbe9' },
 };
 const SPILLED_OUTPUT_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': { file: 'claude-spill.jsonl', vendorSessionId: 'b26ac462-dd87-4b37-bc79-319e6210fc72' },
   codex: { unproducible: 'Codex converts CommandExecution.aggregated_output, the raw command output, which Codex never wraps; its truncation note lives only in the model-facing tool output' },
   antigravity: { file: 'antigravity-spill.jsonl', vendorSessionId: '36aa83a7-4886-494b-80f8-9aafc4c7c16a' },
+  pi: { file: 'pi-spill.jsonl', vendorSessionId: '01a1eb36-5519-75b2-ad2e-f67b52e126e9' },
 };
 const IMAGE_RESULT_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
   'claude-code': { file: 'claude-image-result.jsonl', vendorSessionId: 'd20d65c5-7daf-4816-98db-8b99bd535ae6' },
@@ -409,9 +411,10 @@ test('every first-class v2 recording sits in a parity row or a test that asserts
   assert.deepEqual(unplacedFixtures, []);
 });
 
-function testOnEachAgent(name: string, fixtureByAgent: AgentFixtureMap<ConversationFixture | UnproducibleScenario>, run: (agent: FirstClassAgent, fixture: ConversationFixture) => void): void {
-  for (const agent of FIRST_CLASS_AGENTS) {
+function testOnEachAgent(name: string, fixtureByAgent: AgentFixtureMap<ConversationFixture | UnproducibleScenario>, run: (agent: MatrixAgent, fixture: ConversationFixture) => void): void {
+  for (const agent of MATRIX_AGENTS) {
     const fixture = fixtureByAgent[agent];
+    if (fixture === undefined) continue;
     if ('unproducible' in fixture) test(`${name} on ${agent}`, { skip: fixture.unproducible }, () => {});
     if (!('unproducible' in fixture)) test(`${name} on ${agent}`, () => run(agent, fixture));
   }

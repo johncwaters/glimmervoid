@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import codex from '../../session/adapters/codex.ts';
-import { piAgentFolder } from '../../session/adapters/pi.ts';
+import { piAgentFolder } from '../core/pi-paths-core.ts';
 import { execFileAsync } from '../child-process-safe.ts';
 import { listClaudeGlobalConfigPathCandidates } from '../core/claude-config-paths-core.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
@@ -43,7 +43,7 @@ export async function readOperatorMcpServerNames(env: NodeJS.ProcessEnv): Promis
   const [claudeText, codexNames, piText] = await Promise.all([
     readTextOrEmpty(claudeConfigPath),
     readCodexOperatorServerNames(env).then((names) => names ?? new Set<string>()),
-    readTextOrEmpty(path.join(piAgentFolder(env), PI_MCP_FILE_NAME)),
+    readTextOrEmpty(path.join(piAgentFolder(env, os.homedir()), PI_MCP_FILE_NAME)),
   ]);
   return { 'claude-code': jsonServerNames(claudeText), codex: codexNames, pi: jsonServerNames(piText) };
 }

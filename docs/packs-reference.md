@@ -123,7 +123,7 @@ A list, max items 16, of:
 | `launchers[].id` | string, matches `^[a-z0-9][a-z0-9-]{0,39}$` | yes |  | Unique within its list in this pack, and scoped to the pack name so it never clashes with another pack |
 | `launchers[].label` | string, matches `^[A-Za-z0-9_\-. ()]{1,24}$` | yes |  | The button text, also the name of the session it starts |
 | `launchers[].project` | string, max length 4096, matches `^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\|\/.+\|[A-Za-z]:[\\/].*)$` | yes |  | owner/name: the first configured project whose origin is that GitHub repository; or an absolute path of a folder on this machine. A launcher whose project matches nothing shows disabled, or as a warning on the Packs tab when it has a schedule |
-| `launchers[].agent` | one of `"claude-code"`, `"codex"`, `"antigravity"` | yes |  | The agent the session runs. Releases up to 0.73.1 also took kimi, opencode and pi, which later releases refuse, skipping the whole launchers section |
+| `launchers[].agent` | one of `"claude-code"`, `"codex"`, `"antigravity"`, `"pi"` | yes |  | The agent the session runs. Releases up to 0.73.1 also took kimi and opencode, which later releases refuse, skipping the whole launchers section; releases 0.73.2 to 0.77.0 refuse pi the same way |
 | `launchers[].model` | string, max length 200, matches `^[A-Za-z0-9._:/[\]-]+$` |  |  | The model passed to the agent, as its own --model flag takes it; absent uses the agent default |
 | `launchers[].effort` | string, max length 40, matches `^[A-Za-z0-9._:/[\]-]+$` |  |  | The reasoning effort passed to the agent, such as low, medium or high; absent uses the agent default |
 | `launchers[].prompt` | string, min length 1, max length 4000, matches `^[\P{C}\n\t]*$` | yes |  | The first prompt the session gets |
@@ -733,7 +733,7 @@ Start a session from a panel that lists sessions under acts; the reply is add-se
 |---|---|---|---|---|
 | `type` | `"pack-session-start"` | yes |  |  |
 | `project` | string, max length 4096, matches `^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\|\/.+\|[A-Za-z]:[\\/].*)$` | yes |  | owner/name: the first configured project whose origin is that GitHub repository; or an absolute path of a folder on this machine |
-| `agent` | one of `"claude-code"`, `"codex"`, `"antigravity"` | yes |  | The agent the session runs. Releases up to 0.73.1 also took kimi, opencode and pi, which later releases refuse, skipping the whole launchers section |
+| `agent` | one of `"claude-code"`, `"codex"`, `"antigravity"`, `"pi"` | yes |  | The agent the session runs. Releases up to 0.73.1 also took kimi and opencode, which later releases refuse, skipping the whole launchers section; releases 0.73.2 to 0.77.0 refuse pi the same way |
 | `model` | string, max length 200, matches `^[A-Za-z0-9._:/[\]-]+$` |  |  | The model passed to the agent, as its own --model flag takes it; absent uses the agent default |
 | `effort` | string, max length 40, matches `^[A-Za-z0-9._:/[\]-]+$` |  |  | The reasoning effort passed to the agent, such as low, medium or high; absent uses the agent default |
 | `prompt` | string, min length 1, max length 32000, matches `^[\P{C}\n\t]*$` | yes |  | The first prompt the session gets |

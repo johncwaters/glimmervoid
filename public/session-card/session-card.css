@@ -587,3 +587,14 @@ html[data-keyboard="open"] .session-card:not([data-grid="following"]) .terminal-
   gap: 8px;
   margin: 0 0 8px;
 }
+
+.session-model-find {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 100%;
+  gap: 8px;
+  min-width: 0;
+  height: 320px;
+}
+
+.session-model-status { min-height: calc(var(--type-meta) * 1.4 * 2); }

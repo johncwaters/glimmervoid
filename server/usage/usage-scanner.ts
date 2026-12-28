@@ -40,6 +40,7 @@ const COVERED_VENDORS: readonly Pick<UsageCoverageRow, 'vendor' | 'limitSource' 
   { vendor: 'claude', limitSource: 'statusline', costSource: 'list-price' },
   { vendor: 'codex', limitSource: 'transcript', costSource: 'list-price' },
   { vendor: 'antigravity', limitSource: 'agentstate', costSource: 'list-price' },
+  { vendor: 'pi', limitSource: 'none', costSource: 'reported' },
 ];
 
 interface UsageScannerOptions {
@@ -48,7 +49,7 @@ interface UsageScannerOptions {
   priceByModel?: ReadonlyMap<string, Record<string, unknown>>;
   retainDays?: number;
   extraProjectsDirs?: string[];
-  vendors?: { codex: boolean; antigravity: boolean };
+  vendors?: { codex: boolean; antigravity: boolean; pi: boolean };
   warehousePath?: string | null;
   warehouseRetainDays?: number;
   budget?: BudgetConfig;
@@ -163,7 +164,7 @@ function createWarehouse(filePath: string | null, retainDays: number, laneLog: L
 }
 
 function newScan({
-  storeFolder, laneLog, priceByModel = new Map(), retainDays = 90, extraProjectsDirs = [], vendors = { codex: true, antigravity: true },
+  storeFolder, laneLog, priceByModel = new Map(), retainDays = 90, extraProjectsDirs = [], vendors = { codex: true, antigravity: true, pi: true },
   warehousePath = null, warehouseRetainDays = 365, budget = { dailyUsd: null, monthlyUsd: null, pauseAtLimit: false },
   env = process.env, homeDir = os.homedir(), fileSystem = fs,
 }: UsageScannerOptions): Scan {

@@ -43,7 +43,7 @@ test('every catalog agent is a real adapter whose launch carries the picked mode
   for (const agent of CATALOG_AGENT_IDS) {
     assert.ok(getAdapter(agent), agent);
     const modelSelection: ModelSelection = { agent, model: 'some-model', options: [] };
-    const isModelInFlags = selectionArgs(modelSelection).includes('some-model');
+    const isModelInFlags = selectionArgs(modelSelection).some((argument) => argument === 'some-model' || argument === 'openrouter/some-model');
     const isModelInLaunchConfig = generatedLaunchConfigOf(agent, modelSelection).includes('"some-model"');
     assert.ok(isModelInFlags || isModelInLaunchConfig, agent);
   }

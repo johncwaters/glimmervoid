@@ -59,6 +59,14 @@ async function runGitForConversationHistory(args: string[], cwd: string): Promis
   return result.out;
 }
 
+function saveModelPick(projects: readonly ProjectEntry[], session: Session, pickedSetup: ClientMessageOf<'switch-session-model'>['setup']): typeof ABORT_CONFIG_SAVE | undefined {
+  const configured = projects.find((entry) => entry.id === session.id);
+  if (!configured) return ABORT_CONFIG_SAVE;
+  configured.agentSetup = { ...pickedSetup, instructions: configured.agentSetup?.instructions ?? '' };
+  if (session.resumeSessionId) configured.resumeSessionId = session.resumeSessionId;
+  return undefined;
+}
+
 interface SessionHandlerGroup extends ControlHandlerGroup {
   removeExitedSession(id: string): void;
 }
@@ -689,22 +697,16 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     const setupRefusal = addSessionSetupRefusal(msg.setup, session.agentId);
     if (setupRefusal) return setupRefusal.error;
     if (!BETWEEN_TURN_STATES.includes(session.state) || session.isDeliveryInFlight()) return 'The agent is mid-turn. Switch the model once it finishes.';
-    const conversationId = session.resumeSessionId;
-    const freshConfig = configStore.save((cfg) => {
-      const configured = cfg.projects.find((entry) => entry.id === session.id);
-      if (!configured) return ABORT_CONFIG_SAVE;
-      configured.agentSetup = { ...msg.setup, instructions: configured.agentSetup?.instructions ?? '' };
-      if (conversationId) configured.resumeSessionId = conversationId;
-      return undefined;
-    });
+    const freshConfig = configStore.save((cfg) => saveModelPick(cfg.projects, session, msg.setup));
     if (!freshConfig) return 'Could not write config.json';
     applyConfigReload(freshConfig);
     return null;
   }
 
-  function handleSwitchSessionModel(msg: ClientMessageOf<'switch-session-model'>, ws: ControlSocket): void {
+  async function handleSwitchSessionModel(msg: ClientMessageOf<'switch-session-model'>, ws: ControlSocket): Promise<void> {
     const refusal = switchSessionModel(msg);
     replyApplied(ws, msg, 'switch-session-model-result', { id: msg.id, ok: refusal === null, ...(refusal === null ? {} : { error: refusal }) });
+    if (refusal === null) await startPicks?.recordModelSwitch(msg.setup);
   }
 
   async function handleSwitchSessionAccount(msg: ClientMessageOf<'switch-session-account'>, ws: ControlSocket): Promise<void> {

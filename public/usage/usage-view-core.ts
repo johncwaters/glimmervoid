@@ -85,12 +85,12 @@ function shortProjectLabel(project: string): string {
 
 function noLocalLimitsNote(coverage: readonly UsageCoverageRow[] | null | undefined): string {
   const rows = coverage ?? [];
-  const names = rows.filter((row) => row.limitSource === 'none').map((row) => vendorLabelOf(row.vendor));
+  const names = rows.filter((row) => row.limitSource === 'none' && row.files > 0).map((row) => vendorLabelOf(row.vendor));
   if (names.length === 0) return '';
   const joined = names.length === 1
     ? names[0]
     : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
-  return `No plan limits on this machine for ${joined}: they keep no limit data locally, so only spend shows below.`;
+  return `No plan limits on this machine for ${joined}: ${names.length === 1 ? 'it keeps' : 'they keep'} no limit data locally, so only spend shows below.`;
 }
 
 function coverageRows(report: UsageReport | null | undefined): CoverageRowView[] {

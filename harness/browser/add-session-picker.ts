@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import type { Locator, Page } from 'playwright-core';
-import { verifyComboboxArrows, verifyListThemes, verifyTabStaysInside } from './combobox-checks.ts';
+import { verifyLongModelList, verifyModelFind, verifyTabStaysInside } from './combobox-checks.ts';
 import type { ControlFaultController } from './continuity.ts';
 import { expectNoLateShift } from './layout-shift.ts';
 import { doesFocusSettleOn, startMenuRecord } from './menu-record.ts';
 import { showView } from './show-view.ts';
 
 const DIALOG_TIMEOUT_MS = 20_000;
-const FIND_MODEL_NAME = 'Find or type a model';
 const FIND_PROJECT_NAME = 'Find a project, or #128 for an issue';
 const HELD_REPLY_MS = 1_500;
 const PRESS_HOLD_MS = 100;
@@ -566,27 +565,6 @@ async function verifyPathBoxEnter(page: Page, dialog: Locator, trigger: Locator,
   await closePicker(dialog);
 }
 
-async function verifyModelFind(page: Page, dialog: Locator): Promise<void> {
-  await word(dialog, 2).click();
-  const modelPick = dialog.locator('#add-session-pick[data-slot="model"]');
-  await modelPick.waitFor({ timeout: DIALOG_TIMEOUT_MS });
-  await verifyComboboxArrows(page, modelPick, FIND_MODEL_NAME, 'model');
-  const findInput = modelPick.getByRole('combobox', { name: FIND_MODEL_NAME });
-  await verifyListThemes(page, '.add-session-dialog #add-session-pick', findInput, 'Add Session model');
-  const unpickedModel = modelPick.locator('[role="option"][aria-selected="false"][data-key^="native:"]').first();
-  const unpickedKey = await unpickedModel.getAttribute('data-key');
-  const unpickedLabel = (await unpickedModel.locator('.add-session-row-name').textContent()) ?? '';
-  await findInput.fill(unpickedLabel);
-  assert.equal(await findInput.inputValue(), unpickedLabel, 'the find field shows the typed query');
-  await page.keyboard.press('Enter');
-  await dialog.locator('#add-session-pick:not([data-slot="model"])').waitFor({ timeout: DIALOG_TIMEOUT_MS });
-  const pickedSlot = await dialog.locator('#add-session-pick').getAttribute('data-slot');
-  if (pickedSlot === 'effort') {
-    const effortList = dialog.getByRole('listbox', { name: 'Models' });
-    assert.equal(await effortList.getByRole('option').count() > 0, true, `typing ${unpickedKey} and Enter with nothing highlighted opens its effort step`);
-  }
-}
-
 async function verifyEscapeReturnsFocus(page: Page, dialog: Locator, trigger: Locator): Promise<void> {
   await openPicker(page, trigger, dialog);
   await pickClaudeCodeWhenAsked(dialog);
@@ -748,6 +726,7 @@ export async function verifyAddSessionPicker(page: Page, faults: ControlFaultCon
     await verifyAgentPickCarriesNothingOver(page, dialog, faults);
     await verifyPressOutlastsReply(page, dialog, trigger, faults);
     await verifyModelFind(page, dialog);
+    await verifyLongModelList(dialog);
     const pickedSetup = await verifyEffortStep(page, dialog);
     await verifySignedOutStart(dialog, faults, pickedSetup);
     faults.clearStubbedReplies();
@@ -765,7 +744,7 @@ export async function verifyAddSessionPicker(page: Page, faults: ControlFaultCon
     await verifyPathBoxEnter(page, dialog, trigger, faults);
     const explainFailure = await startMenuRecord(page);
     await verifyAccountMenu(page, faults).catch(async (error: unknown) => { throw new Error(await explainFailure(error), { cause: error }); });
-    return { ok: true, detail: 'slot order and focus, agent and model keys, effort step and back row, signed-out hint, start request fields, find Enter on match and miss, #128 with IME, start pending and disabled, workspace one-repo error and two-repo start, refused start, remembered picks whatever reply order, list height held through the scan, no overlay scroll while opening, settings and agent load errors, path box IME and Enter, repository adder rows, folder and URL clone, pack launcher idle and in flight, every theme, Tab inside, Escape returns focus, account menu on screen, its dialogs and leaving Settings' };
+    return { ok: true, detail: 'slot order and focus, agent and model keys, long model list, effort step and back row, signed-out hint, start request fields, find Enter on match and miss, #128 with IME, start pending and disabled, workspace one-repo error and two-repo start, refused start, remembered picks whatever reply order, list height held through the scan, no overlay scroll while opening, settings and agent load errors, path box IME and Enter, repository adder rows, folder and URL clone, pack launcher idle and in flight, every theme, Tab inside, Escape returns focus, account menu on screen, its dialogs and leaving Settings' };
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };
   } finally {

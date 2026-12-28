@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { EFFORT_OPTION_ID, SAFE_LAUNCH_ARGUMENT_PATTERN } from '../agent-models-core.ts';
 
-export const CATALOG_AGENT_IDS = ['claude-code', 'codex', 'antigravity'] as const;
+export const CATALOG_AGENT_IDS = ['claude-code', 'codex', 'antigravity', 'pi'] as const;
 export const CatalogAgentId = z.enum(CATALOG_AGENT_IDS);
 export type CatalogAgentId = z.infer<typeof CatalogAgentId>;
 

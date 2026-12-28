@@ -9,13 +9,15 @@ import { traceRecordsFromTranscriptLine } from '../core/trace-core.ts';
 import { codexRecordsFromLine } from '../core/conversation/codex-core.ts';
 import { codexRolloutRoots } from '../../session/adapters/codex.ts';
 import { antigravityRecordsFromLine } from '../core/conversation/antigravity-core.ts';
+import { piRecordsFromLine } from '../core/conversation/pi-core.ts';
+import { piSessionRoots, piSettingsPath } from '../core/pi-paths-core.ts';
 import { isPathInside } from '../../shared/paths.ts';
 
 type TranscriptLineContext = Parameters<typeof traceRecordsFromTranscriptLine>[1];
 
 interface TranscriptConversationSource {
   kind: 'transcript';
-  containmentRoots(agentEnv: Record<string, string | undefined>): string[];
+  containmentRoots(agentEnv: Record<string, string | undefined>): string[] | Promise<string[]>;
   recordsFromLine(rawLine: string, context: TranscriptLineContext): TraceRecord[];
   locateTranscript?(vendorSessionId: string, agentEnv: Record<string, string | undefined>): Promise<string | null>;
 }
@@ -42,6 +44,11 @@ async function locateAntigravityTranscript(conversationId: string): Promise<stri
   return null;
 }
 
+async function piContainmentRoots(): Promise<string[]> {
+  const settingsText = await fsPromises.readFile(piSettingsPath(process.env, os.homedir()), 'utf8').catch(() => '');
+  return piSessionRoots(process.env, os.homedir(), settingsText);
+}
+
 const conversationSourceByAgentId = {
   'claude-code': {
     kind: 'transcript',
@@ -59,16 +66,21 @@ const conversationSourceByAgentId = {
     recordsFromLine: antigravityRecordsFromLine,
     locateTranscript: locateAntigravityTranscript,
   },
+  pi: {
+    kind: 'transcript',
+    containmentRoots: piContainmentRoots,
+    recordsFromLine: piRecordsFromLine,
+  },
 } satisfies Record<CatalogAgentId, ConversationSource>;
 
 const BEST_EFFORT_SOURCE: ConversationSource = { kind: 'none', reason: 'best-effort agents keep no conversation' };
 
-function isCatalogAgentId(agentId: string): agentId is CatalogAgentId {
+function hasConversationSource(agentId: string): agentId is CatalogAgentId {
   return Object.hasOwn(conversationSourceByAgentId, agentId);
 }
 
 function conversationSourceOf(agentId: string): ConversationSource {
-  if (!isCatalogAgentId(agentId)) return BEST_EFFORT_SOURCE;
+  if (!hasConversationSource(agentId)) return BEST_EFFORT_SOURCE;
   return conversationSourceByAgentId[agentId];
 }
 
@@ -77,8 +89,8 @@ function transcriptSourceOf(agentId: string): TranscriptConversationSource | nul
   return source.kind === 'transcript' ? source : null;
 }
 
-function containmentRootFor(source: TranscriptConversationSource, agentEnv: Record<string, string | undefined>, candidatePath: string): string {
-  const roots = source.containmentRoots(agentEnv);
+async function containmentRootFor(source: TranscriptConversationSource, agentEnv: Record<string, string | undefined>, candidatePath: string): Promise<string> {
+  const roots = await source.containmentRoots(agentEnv);
   return roots.find((root) => isPathInside(path.resolve(root), candidatePath, { allowEqual: false })) ?? roots[0];
 }
 

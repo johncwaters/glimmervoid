@@ -405,6 +405,12 @@ ul.add-session-list,
 }
 
 
+.add-session-list-status {
+  flex: none;
+  margin: 0;
+  border-top: 0;
+}
+
 .add-session-pick[data-slot="project"] .add-session-list-label:first-child {
   padding: 12px;
   border-top: 0;

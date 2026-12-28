@@ -118,7 +118,7 @@ function openScan(stateFolder: string, priceByModel: UsageScanSettings['priceByM
     priceByModel,
     retainDays: RETAIN_DAYS,
     extraProjectsDirs: [],
-    vendors: { codex: true, antigravity: true },
+    vendors: { codex: true, antigravity: true, pi: true },
     warehousePath: path.join(stateFolder, 'usage-warehouse.json'),
     warehouseRetainDays: 365,
     storeFolder: path.join(stateFolder, 'usage-scan'),

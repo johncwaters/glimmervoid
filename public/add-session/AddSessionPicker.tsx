@@ -62,7 +62,7 @@ import {
   decideFocusTarget,
   decidePathKeydown,
   effortSlotListboxOf,
-  modelSlotComboboxOf,
+  modelSlotViewOf,
   projectSlotComboboxOf,
   refocusTransition,
   workspaceComboboxOf,
@@ -346,7 +346,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
     const state = pickerState.read();
     return accountSlotListboxOf(state, source.accountsOf(state.selectedAgentId));
   });
-  const modelCombobox = createMemo(() => modelSlotComboboxOf(pickerState.read()));
+  const modelList = createMemo(() => modelSlotViewOf(pickerState.read()));
   const effortListbox = createMemo(() => effortSlotListboxOf(pickerState.read()));
   const projectCombobox = createMemo(() => {
     externalVersion.read();
@@ -457,7 +457,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           modelQuery={pickerState.read().queryBySlot.model}
           agents={agentListbox()}
           accounts={accountListbox()}
-          models={modelCombobox()}
+          models={modelList()}
           efforts={effortListbox()}
           projects={projectCombobox()}
           onFindInput={(query) => pickerState.update((current) => applyFindInput(current, query))}

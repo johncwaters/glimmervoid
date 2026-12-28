@@ -1,11 +1,12 @@
 import { EFFORT_OPTION_ID } from './agent-models-core.ts';
 import type { AgentModelCatalog, ConfiguredDefault, ModelSelection } from './contracts/agent-models.ts';
+import { MAX_RECENT_MODELS } from './contracts/start-picks.ts';
 import type { StartPicks } from './contracts/start-picks.ts';
 
 const MAX_REMEMBERED_STARTS = 50;
 
 export function emptyStartPicks(): StartPicks {
-  return { version: 3, agentByPath: {}, selectionByAgent: {} };
+  return { version: 3, agentByPath: {}, selectionByAgent: {}, recentModelsByAgent: {} };
 }
 
 export type RememberedStart = { path: string | null; agentId: string; selection: ModelSelection | null; configuredAtPick: ConfiguredDefault | null };
@@ -24,9 +25,20 @@ function withSelectionForAgent(picks: StartPicks, start: RememberedStart, nowMs:
   return { ...picks.selectionByAgent, [selection.agent]: { selection, pickedAtMs: nowMs, configuredAtPick } };
 }
 
+export function recentModelsFor(picks: StartPicks, agentId: string): readonly string[] {
+  return picks.recentModelsByAgent[agentId] ?? [];
+}
+
+export function withRecentModel(picks: StartPicks, selection: ModelSelection | null): StartPicks {
+  if (selection === null || selection.model === null) return picks;
+  const { agent, model } = selection;
+  const newestFirst = [model, ...recentModelsFor(picks, agent).filter((recent) => recent !== model)].slice(0, MAX_RECENT_MODELS);
+  return { ...picks, recentModelsByAgent: { ...picks.recentModelsByAgent, [agent]: newestFirst } };
+}
+
 export function rememberStart(picks: StartPicks, start: RememberedStart, nowMs: number): StartPicks {
   return {
-    version: 3,
+    ...withRecentModel(picks, start.selection),
     agentByPath: withAgentForPath(picks, start.path, start.agentId, nowMs),
     selectionByAgent: withSelectionForAgent(picks, start, nowMs),
   };

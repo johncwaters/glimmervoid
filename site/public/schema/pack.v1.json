@@ -653,9 +653,10 @@
             "enum": [
               "claude-code",
               "codex",
-              "antigravity"
+              "antigravity",
+              "pi"
             ],
-            "description": "The agent the session runs. Releases up to 0.73.1 also took kimi, opencode and pi, which later releases refuse, skipping the whole launchers section"
+            "description": "The agent the session runs. Releases up to 0.73.1 also took kimi and opencode, which later releases refuse, skipping the whole launchers section; releases 0.73.2 to 0.77.0 refuse pi the same way"
           },
           "model": {
             "description": "The model passed to the agent, as its own --model flag takes it; absent uses the agent default",

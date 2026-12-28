@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { codexHomes, configDirOverride, expandTilde, normalizeHomeCandidates, projectDirCandidates, resolveHomeDir } from '../../core/claude-config-paths-core.ts';
+import { piSessionRoots } from '../../core/pi-paths-core.ts';
 import { nextBackoffMs } from '../../../shared/backoff.ts';
 import { textOr } from '../../../shared/coerce.ts';
 import { USAGE_INGEST_DIGEST } from './usage-ingest-core.ts';
@@ -64,7 +65,7 @@ function daysOfEntriesToKeep({ retainDays, monthlyUsd }: { retainDays: number; m
 
 function usageStoreKey(
   { vendors, extraProjectsDirs, keptDays, env, homeDir }: {
-    vendors: { codex: boolean; antigravity: boolean };
+    vendors: { codex: boolean; antigravity: boolean; pi: boolean };
     extraProjectsDirs: string[];
     keptDays: number;
     env: NodeJS.ProcessEnv;
@@ -75,9 +76,11 @@ function usageStoreKey(
     ingestDigest: USAGE_INGEST_DIGEST,
     codex: vendors.codex,
     antigravity: vendors.antigravity,
+    pi: vendors.pi,
     claudeRoots: projectDirCandidates(env, extraProjectsDirs, homeDir),
     codexHomes: codexHomes(env, homeDir),
     antigravityBrainRoots: antigravityBrainRoots(env, homeDir),
+    piSessionRoots: piSessionRoots(env, homeDir, ''),
     keptDays,
   });
 }
@@ -108,6 +111,10 @@ function antigravityBrainRootCandidates(env: NodeJS.ProcessEnv = process.env, ho
   return antigravityBrainRoots(env, homeDir).map((dir) => ({ dir, kind: 'active', home: path.dirname(dir) }));
 }
 
+function piSessionRootCandidates(env: NodeJS.ProcessEnv, homeDir: string, settingsText: string): VendorRoot[] {
+  return piSessionRoots(env, homeDir, settingsText).map((dir) => ({ dir, kind: 'active', home: path.dirname(dir) }));
+}
+
 function antigravityMetadataPathForBrainRoot(brainRoot: string): string {
   return path.join(path.dirname(brainRoot), 'cache', 'conversation_metadata.json');
 }
@@ -126,4 +133,4 @@ function codexFallbackRoots(homes: string[], survivingRoots: VendorRoot[]): Vend
   return homes.filter((home) => !covered.has(home)).map((home) => ({ dir: home, kind: 'flat', home }));
 }
 
-export { antigravityBrainRootCandidates, antigravityBrainRoots, antigravityMetadataPathForBrainRoot, codexFallbackRoots, codexHomes, codexRootCandidates, continuationDelayMs, daysOfEntriesToKeep, expandTilde, passOutcome, projectDirCandidates, resolveProjectsDirs, scopedScanRoots, usageStoreKey };
+export { antigravityBrainRootCandidates, antigravityBrainRoots, antigravityMetadataPathForBrainRoot, codexFallbackRoots, codexHomes, codexRootCandidates, continuationDelayMs, daysOfEntriesToKeep, expandTilde, passOutcome, piSessionRootCandidates, projectDirCandidates, resolveProjectsDirs, scopedScanRoots, usageStoreKey };

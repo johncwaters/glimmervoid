@@ -5,6 +5,8 @@ const TRANSCRIPT_LOCATION_VARIABLES = Object.freeze([
   'CLAUDE_CONFIG_DIR',
   'CODEX_HOME',
   'ANTIGRAVITY_BRAIN_DIR',
+  'PI_CODING_AGENT_DIR',
+  'PI_CODING_AGENT_SESSION_DIR',
 ]);
 
 function isolateTranscriptHomes(dir: string, env: NodeJS.ProcessEnv = process.env): () => void {

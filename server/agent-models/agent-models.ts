@@ -2,11 +2,13 @@ import fs from 'node:fs/promises';
 
 import { execFileAsync } from '../child-process-safe.ts';
 import { commandFor, getAdapter } from '../../session/adapters/index.ts';
-import { claudeConfiguredDefault, codexConfiguredDefault, parseAntigravityModels, parseClaudeInitialize, parseCodexModels } from '../../shared/agent-models-core.ts';
+import { claudeConfiguredDefault, codexConfiguredDefault, parseAntigravityModels, parseClaudeInitialize, parseCodexModels, parsePiModels } from '../../shared/agent-models-core.ts';
 import { CATALOG_AGENT_IDS } from '../../shared/contracts/agent-models.ts';
+import os from 'node:os';
 import path from 'node:path';
 import { realAgentHome } from '../../session/agent-home.ts';
 import { CLAUDE_HOME_PROFILE, CODEX_HOME_PROFILE } from '../../session/core/agent-home-core.ts';
+import { piAgentFolder } from '../core/pi-paths-core.ts';
 import type { ConfiguredDefault, AgentModelCatalog, AgentModels, CatalogAgentId, CatalogModel } from '../../shared/contracts/agent-models.ts';
 import { clock } from '../../shared/clock.ts';
 import { watchPath } from '../path-watch.ts';
@@ -20,6 +22,9 @@ const CLAUDE_INITIALIZE_REQUEST = `${JSON.stringify({ type: 'control_request', r
 const CLAUDE_PROBE_ARGS = ['-p', '--setting-sources', '', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
 const CODEX_PROBE_ARGS = ['debug', 'models'];
 const ANTIGRAVITY_PROBE_ARGS = ['models'];
+const PI_MODEL_LIST_REQUEST = `${JSON.stringify({ type: 'get_available_models' })}\n`;
+const PI_PROBE_ARGS = ['--mode', 'rpc', '--offline', '--no-session', '--no-extensions'];
+const PI_MODEL_LIST_FILES = ['auth.json', 'models-store.json', 'models.json'];
 
 type ModelProbe = () => Promise<CatalogModel[] | null>;
 
@@ -55,6 +60,7 @@ const PROBES: Readonly<Record<CatalogAgentId, ModelProbe>> = Object.freeze({
   'claude-code': async () => parseClaudeInitialize(await runAgentCommand('claude-code', CLAUDE_PROBE_ARGS, CLAUDE_INITIALIZE_REQUEST)),
   codex: async () => parseCodexModels(await runAgentCommand('codex', CODEX_PROBE_ARGS, null)),
   antigravity: async () => parseAntigravityModels(await runAgentCommand('antigravity', ANTIGRAVITY_PROBE_ARGS, null)),
+  pi: async () => parsePiModels(await runAgentCommand('pi', PI_PROBE_ARGS, PI_MODEL_LIST_REQUEST)),
 });
 
 function firstLine(error: unknown): string {
@@ -148,19 +154,19 @@ function watchExecutable(agent: CatalogAgentId): () => void {
   return () => { for (const stop of stops) stop(); };
 }
 
-const CONFIG_FILE_WATCHES: Readonly<Partial<Record<CatalogAgentId, () => { filePath: string; onChange: () => void }>>> = Object.freeze({
-  'claude-code': () => ({ filePath: path.join(realAgentHome(CLAUDE_HOME_PROFILE), 'settings.json'), onChange: () => { void rereadConfiguredDefault('claude-code'); } }),
-  codex: () => ({ filePath: path.join(realAgentHome(CODEX_HOME_PROFILE), 'config.toml'), onChange: () => { void rereadConfiguredDefault('codex'); } }),
+const CONFIG_FILE_WATCHES: Readonly<Partial<Record<CatalogAgentId, () => { filePath: string; onChange: () => void }[]>>> = Object.freeze({
+  'claude-code': () => [{ filePath: path.join(realAgentHome(CLAUDE_HOME_PROFILE), 'settings.json'), onChange: () => { void rereadConfiguredDefault('claude-code'); } }],
+  codex: () => [{ filePath: path.join(realAgentHome(CODEX_HOME_PROFILE), 'config.toml'), onChange: () => { void rereadConfiguredDefault('codex'); } }],
+  pi: () => PI_MODEL_LIST_FILES.map((fileName) => ({ filePath: path.join(piAgentFolder(process.env, os.homedir()), fileName), onChange: () => listAgent('pi') })),
 });
 
 function watchAgent(agent: CatalogAgentId): void {
   stopWatchingByAgent.get(agent)?.();
   const stopExecutable = watchExecutable(agent);
-  const configFile = CONFIG_FILE_WATCHES[agent]?.();
-  const stopConfig = configFile ? watchPath(configFile.filePath, configFile.onChange, CATALOG_WATCH_OPTIONS) : () => {};
+  const stopConfigWatches = (CONFIG_FILE_WATCHES[agent]?.() ?? []).map(({ filePath, onChange }) => watchPath(filePath, onChange, CATALOG_WATCH_OPTIONS));
   stopWatchingByAgent.set(agent, () => {
     stopExecutable();
-    stopConfig();
+    for (const stopConfigWatch of stopConfigWatches) stopConfigWatch();
   });
 }
 

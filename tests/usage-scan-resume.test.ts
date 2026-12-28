@@ -24,7 +24,7 @@ function settingsIn(folder: string, storeName: string): UsageScanSettings {
     priceByModel: new Map([['claude-test', ONE_DOLLAR_PER_OUTPUT_TOKEN], ['codex-test', ONE_DOLLAR_PER_OUTPUT_TOKEN]]),
     retainDays: 90,
     extraProjectsDirs: [],
-    vendors: { codex: true, antigravity: true },
+    vendors: { codex: true, antigravity: true, pi: true },
     warehousePath: null,
     warehouseRetainDays: 365,
     storeFolder: path.join(folder, storeName),

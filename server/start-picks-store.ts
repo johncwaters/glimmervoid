@@ -1,13 +1,15 @@
 import { createJsonStateStore } from './json-file.ts';
 import { StartPicksFile } from '../shared/contracts/start-picks.ts';
 import type { StartPicks } from '../shared/contracts/start-picks.ts';
-import { emptyStartPicks, rememberStart } from '../shared/start-picks-core.ts';
+import type { ModelSelection } from '../shared/contracts/agent-models.ts';
+import { emptyStartPicks, rememberStart, withRecentModel } from '../shared/start-picks-core.ts';
 import type { RememberedStart } from '../shared/start-picks-core.ts';
 import { clock } from '../shared/clock.ts';
 
 type StartPicksStore = {
   current(): Promise<StartPicks>;
   record(start: RememberedStart): Promise<void>;
+  recordModelSwitch(selection: ModelSelection): Promise<void>;
 };
 
 function createStartPicksStore({ filePath, logger }: { filePath: string | null; logger: Pick<Console, 'warn'> }): StartPicksStore {
@@ -25,14 +27,18 @@ function createStartPicksStore({ filePath, logger }: { filePath: string | null; 
     return picks;
   }
 
-  async function record(start: RememberedStart): Promise<void> {
+  async function change(changed: (picks: StartPicks) => StartPicks): Promise<void> {
     await store.load();
-    picks = rememberStart(picks, start, clock.nowMs());
+    picks = changed(picks);
     const written = picks;
     await store.write(written, () => `${JSON.stringify(written, null, 2)}\n`);
   }
 
-  return { current, record };
+  return {
+    current,
+    record: (start) => change((currentPicks) => rememberStart(currentPicks, start, clock.nowMs())),
+    recordModelSwitch: (selection) => change((currentPicks) => withRecentModel(currentPicks, selection)),
+  };
 }
 
 export { createStartPicksStore };

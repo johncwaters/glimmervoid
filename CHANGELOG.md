@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **pi runs OpenRouter models.** Install pi 1.2.0 or newer with `npm install -g @earendil-works/pi-coding-agent`, run `pi` once and type `/login` to sign in to OpenRouter, then pick pi in Add session. pi sessions show working, waiting and ready like any other session, ask before every tool that can change something, resume after a restart, and run pack hooks. pi keeps its own login and does not start on a machine with the session sandbox on. Glimmervoid trusts the session folder for pi, as it does for Claude Code, unless you chose otherwise in pi.
 - If one of your packs already adds an agent with the id `pi`, the built-in one takes its place and the Packs tab says so. Remove the entry, or give it another id to keep its command and arguments.
+- **A short model list for pi.** Add session and Change model show the OpenRouter models you started before, five at most, and the five best matches while you type, with how many matched. Variants of a listed model, such as ids ending in `:free`, stay out of the list: type the full id to run one. Other agents keep the lists they had. Linked machines must all run this version: the link protocol changed to 18.
+- **pi in Session trace and Usage.** Session trace shows pi's messages, thinking and tool calls. Usage counts pi's tokens and, from pi 1.5.0, what OpenRouter billed for each reply. Older pi versions save only their own estimate, so Usage shows the list price for them, or no price when it knows none. A session folder you set in pi's own settings is read too.
 
 ## [0.77.0] - 2026-12-28
 

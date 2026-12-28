@@ -46,6 +46,8 @@ function predecessorAwaitingDrain(previous: TraceBinding | undefined): TraceBind
   return inherited;
 }
 
+const NOT_WRITTEN_YET_REASONS: ReadonlySet<string> = new Set(['missing', 'root-unresolvable']);
+
 function createTraceSessionBinding(context: TraceWiringContext, deps: TraceSessionBindingDeps) {
   const {
     laneLog,
@@ -78,9 +80,9 @@ function createTraceSessionBinding(context: TraceWiringContext, deps: TraceSessi
     const checkpointPath = checkpointFilePath(glimmervoidSessionId);
     if (!checkpointPath) return;
     const launchEnv = launchEnvByGlimmervoidSessionId.get(glimmervoidSessionId)?.() ?? process.env;
-    const containmentRoot = containmentRootFor(source, launchEnv, requestedTranscriptPath);
+    const containmentRoot = await containmentRootFor(source, launchEnv, requestedTranscriptPath);
     const containedTranscript = await openContainedFile(requestedTranscriptPath, containmentRoot, true);
-    if (!containedTranscript.ok && containedTranscript.reason === 'missing') {
+    if (!containedTranscript.ok && NOT_WRITTEN_YET_REASONS.has(containedTranscript.reason)) {
       awaitingTranscriptByGlimmervoidSessionId.set(glimmervoidSessionId, { id: vendorSessionId, vendor, transcriptPath: requestedTranscriptPath });
     }
     if (!containedTranscript.ok) {

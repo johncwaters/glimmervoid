@@ -1,5 +1,5 @@
 {
-  "protocol": 17,
+  "protocol": 18,
   "digestByShape": {
     "to-machine list-start-picks": "c96c54a80936f30a",
     "to-machine restart": "82c48c2afe2292bf",
@@ -51,7 +51,7 @@
     "to-machine request-session-review": "7ed8cd6f2eb45113",
     "to-machine debug-state": "38a5233c5ba92c4b",
     "from-machine snapshot": "300dbc23a70f1b15",
-    "from-machine start-picks": "d80da8cc6e0142d8",
+    "from-machine start-picks": "dfd406c89e4eb78e",
     "from-machine session-action-result": "e651708e537ddfed",
     "from-machine add-session-result": "b1061ddff9f3fe13",
     "from-machine switch-session-account-result": "de167d7c8bc6d8d0",
@@ -111,7 +111,7 @@
     "from-machine machine-removed": "80478d7a5e27ffe0",
     "from-machine review-state": "da0cb2434f337648",
     "from-machine review-result": "c43f5d9ce6202483",
-    "from-machine settings agentModels": "c4b6663e0cd6c0c2",
+    "from-machine settings agentModels": "36630f6062598fc9",
     "child routes": "a958912bbbf35632",
     "child from-machine": "33f5ea7ed5df2fcd",
     "child reply": "4b39debb893eb472",
