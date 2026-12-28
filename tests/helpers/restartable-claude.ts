@@ -58,7 +58,7 @@ interface TypedText {
 }
 
 function logReader<Entry>(logPath: string): () => Entry[] {
-  return () => (fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').trim().split('\n').map((line): Entry => JSON.parse(line)) : []);
+  return () => (fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').split('\n').slice(0, -1).map((line): Entry => JSON.parse(line)) : []);
 }
 
 function installRestartableClaude(binFolder: string): { launches: () => ClaudeLaunch[]; typed: () => TypedText[] } {

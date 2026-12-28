@@ -29,7 +29,7 @@ import { digestOf } from './helpers/wire-shape-digest.ts';
 const readAll = async (backend: Backend, session: Session): Promise<string[]> => AgentReadReply.parse(await post(backend, session, 'read', {})).channels.flatMap(({ entries }) => entries.map(({ text }) => text));
 
 const recordFolder = () => glimmervoidStatePath('spawned-children');
-const recordText = () => (fs.existsSync(recordFolder()) ? fs.readdirSync(recordFolder()).map((fileName) => fs.readFileSync(path.join(recordFolder(), fileName), 'utf8')).join('\n') : '');
+const recordText = () => (fs.existsSync(recordFolder()) ? fs.readdirSync(recordFolder()).filter((fileName) => fileName.endsWith('.json')).map((fileName) => fs.readFileSync(path.join(recordFolder(), fileName), 'utf8')).join('\n') : '');
 
 const keepersFolder = () => glimmervoidStatePath('terminal-keeper');
 const keeperFolder = () => path.join(keepersFolder(), HOME_OWNER_KEEPER_FOLDER_NAME);

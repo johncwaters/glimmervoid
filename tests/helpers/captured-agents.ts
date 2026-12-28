@@ -22,7 +22,7 @@ function installCapturedAgents(binFolder: string, agents: readonly CapturedAgent
     fs.writeFileSync(path.join(binFolder, commandName), `#!/bin/sh\nexec '${process.execPath}' ${agentWords.map((word) => `'${word}'`).join(' ')} "$@"\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(binFolder, `${commandName}.cmd`), `@node ${agentWords.map((word) => `"${word}"`).join(' ')} %*\r\n`);
   }
-  return { launches: () => (fs.existsSync(launchLogPath) ? fs.readFileSync(launchLogPath, 'utf8').trim().split('\n').map((line) => CapturedLaunch.parse(JSON.parse(line))) : []) };
+  return { launches: () => (fs.existsSync(launchLogPath) ? fs.readFileSync(launchLogPath, 'utf8').split('\n').slice(0, -1).map((line) => CapturedLaunch.parse(JSON.parse(line))) : []) };
 }
 
 export { installCapturedAgents };

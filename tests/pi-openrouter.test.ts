@@ -77,7 +77,7 @@ function installPi(binFolder: string): { launches: () => PiLaunch[] } {
   fs.writeFileSync(path.join(binFolder, 'pi'), `#!/bin/sh\nexec '${process.execPath}' '${programPath}' "$@"\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(binFolder, 'pi.cmd'), '@node "%~dp0pi-program.cjs" %*\r\n');
   const launchLog = path.join(binFolder, 'launches.log');
-  return { launches: () => (fs.existsSync(launchLog) ? fs.readFileSync(launchLog, 'utf8').trim().split('\n').map((line) => PiLaunch.parse(JSON.parse(line))) : []) };
+  return { launches: () => (fs.existsSync(launchLog) ? fs.readFileSync(launchLog, 'utf8').split('\n').slice(0, -1).map((line) => PiLaunch.parse(JSON.parse(line))) : []) };
 }
 
 async function dashboardOnPi(testContext: TestContext) {
