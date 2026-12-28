@@ -26,6 +26,7 @@ import {
   NOX_MIN_TOP_PX,
   NOX_STAGE_TOP_BLEED_PX,
   computeBubblePosition,
+  computeHopTarget,
   computePokeHitCenter,
   computeScaledAnchorPoint,
   computeTargetNestScale,
@@ -220,6 +221,35 @@ function executeSleepCommand(command: Extract<NoxCommand, { kind: 'sleep-at-nest
   companion.sleep();
 }
 
+function executeHopCommand(hopIndex: number): void {
+  if (!companion || !lastAnchor || flightDriver.isTraveling() || lastAnchor.moveName !== 'perch') return;
+  const target = computeHopTarget({
+    currentFeet: toViewportPoint(lastAnchor.feet),
+    rafters: flightDriver.measureRafterPerches(),
+    nest: flightDriver.getCachedNest().nest,
+    hopIndex,
+    viewportWidth: window.innerWidth,
+  });
+  if (!target) return;
+  companion.lookAt(null);
+  companion.perchAt(toStagePerch(target));
+}
+
+function executeRoamCommand(rafterIndex: number): void {
+  if (!companion) return;
+  const perches = flightDriver.measureRafterPerches();
+  const chosenPerch = perches[rafterIndex % perches.length];
+  if (!chosenPerch) return;
+  const onLanded = () => {
+    if (brainState.stateId !== 'patrol') return;
+    dispatchBrainEvent({ kind: 'flight-arrived', nowMs: clock.nowMs() });
+  };
+  companion.lookAt(null);
+  if (flightDriver.startGuidedFlight({ companion, anchor: lastAnchor, destination: chosenPerch, style: 'meander', variant: rafterIndex, onArrive: onLanded })) return;
+  companion.perchAt(toStagePerch(chosenPerch));
+  flightDriver.waitForSettlement(toStagePoint(chosenPerch), 36, onLanded);
+}
+
 function executeNoxCommand(command: NoxCommand): void {
   if (!companion) return;
 
@@ -229,6 +259,8 @@ function executeNoxCommand(command: NoxCommand): void {
     return;
   }
 
+  if (command.kind === 'hop-rafter') { executeHopCommand(command.hopIndex); return; }
+
   flightDriver.cancel();
   celebrateCarryAtMs = null;
 
@@ -237,6 +269,7 @@ function executeNoxCommand(command: NoxCommand): void {
   if (command.kind === 'carry-shiny-home') { executeCarryShinyHome(); return; }
   if (command.kind === 'call-home') { executeCallHomeCommand(command); return; }
   if (command.kind === 'sleep-at-nest') { executeSleepCommand(command); return; }
+  if (command.kind === 'roam-rafter') { executeRoamCommand(command.rafterIndex); return; }
 
   if (command.kind === 'deposit-shiny') {
     companion.goHome();
@@ -245,20 +278,10 @@ function executeNoxCommand(command: NoxCommand): void {
     return;
   }
 
-  if (command.kind === 'alert-session') {
-    const target = flightDriver.sessionTargetFor(command.sessionId, nestElement);
-    companion.lookAt(toStagePoint(target.point));
-    companion.react(command.reaction);
-    showBubble(command.bubble, command.tone, command.durationMs);
-    return;
-  }
-
-  const perches = flightDriver.measureRafterPerches();
-  const chosenPerch = perches[command.rafterIndex % perches.length];
-  if (!chosenPerch) return;
-  companion.lookAt(null);
-  if (flightDriver.startGuidedFlight({ companion, anchor: lastAnchor, destination: chosenPerch, style: 'meander', variant: command.rafterIndex })) return;
-  companion.perchAt(toStagePerch(chosenPerch));
+  const target = flightDriver.sessionTargetFor(command.sessionId, nestElement);
+  companion.lookAt(toStagePoint(target.point));
+  companion.react(command.reaction);
+  showBubble(command.bubble, command.tone, command.durationMs);
 }
 
 function advanceFrameTimers(nowMs: number): void {

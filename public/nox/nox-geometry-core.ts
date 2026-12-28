@@ -16,10 +16,24 @@ const NOX_FLIGHT_GLIDE_SPEED_PX = 390;
 const NOX_FLIGHT_TAKEOFF_LEAD_PX = 215;
 const NOX_FLIGHT_AIR_LEAD_PX = 48;
 const NOX_SPEED_CURVE_FLOOR = 0.68;
-const NOX_SPEED_CURVE_SWELL = 0.5;
+const NOX_SPEED_CURVE_SWELL = 0.48;
 const NOX_SPEED_CURVE_SURGE = 0.08;
+const NOX_SPEED_GRAVITY_DIVE = 0.65;
+const NOX_SPEED_GRAVITY_CLIMB = 0.24;
+const NOX_SPEED_MIN_PX = 175;
+const NOX_SPEED_MAX_PX = 680;
+const NOX_HOP_STRIDES_PX = [72, 108, 86, 122] as const;
+const NOX_HOP_MIN_DISTANCE_PX = 48;
+const NOX_HOP_MAX_DISTANCE_PX = 165;
+const NOX_HOP_NEST_CLEARANCE_PX = 80;
+const NOX_HOP_MAX_VERTICAL_DRIFT_PX = 24;
 
 export type NoxFlightStyle = 'meander' | 'glide';
+
+export interface NoxRafterPerch extends CompanionPerch {
+  minX: number;
+  maxX: number;
+}
 
 export interface NoxFlightPath {
   start: CompanionPoint;
@@ -60,6 +74,14 @@ interface RafterPerchInput extends SafeEdgeInput {
   nest: CompanionNest;
 }
 
+interface HopTargetInput {
+  currentFeet: CompanionPoint;
+  rafters: readonly NoxRafterPerch[];
+  nest: CompanionNest;
+  hopIndex: number;
+  viewportWidth: number;
+}
+
 interface FlightPathInput {
   start: CompanionPoint;
   end: CompanionPerch;
@@ -94,6 +116,11 @@ function isInsidePaddedViewport(point: CompanionPoint, viewportWidth: number, vi
   return point.x >= 64 && point.x <= viewportWidth - 64 && point.y >= 72 && point.y <= viewportHeight - 56;
 }
 
+function preferredCurveSign(isNearHorizontal: boolean, normalY: number, variant: number): 1 | -1 {
+  if (isNearHorizontal) return normalY >= 0 ? 1 : -1;
+  return variant % 2 === 0 ? 1 : -1;
+}
+
 function pickCurveControl({
   start,
   end,
@@ -105,7 +132,9 @@ function pickCurveControl({
 }: CurveControlInput): { control: CompanionPoint; sideSign: 1 | -1 } {
   const midX = (start.x + end.x) * 0.5;
   const midY = (start.y + end.y) * 0.5;
-  const preferredSign: 1 | -1 = variant % 2 === 0 ? 1 : -1;
+  const chord = Math.hypot(end.x - start.x, end.y - start.y);
+  const isNearHorizontal = chord > 0 && Math.abs(end.y - start.y) < chord * 0.45;
+  const preferredSign = preferredCurveSign(isNearHorizontal, normal.y, variant);
   const oppositeSign: 1 | -1 = preferredSign === 1 ? -1 : 1;
   const primary = { x: midX + normal.x * arcPx * preferredSign, y: midY + normal.y * arcPx * preferredSign };
   const alternate = { x: midX + normal.x * arcPx * oppositeSign, y: midY + normal.y * arcPx * oppositeSign };
@@ -274,6 +303,23 @@ export function computeFlightCarrot(
   };
 }
 
+function flightVerticalSlope(path: NoxFlightPath, clampedProgress: number): number {
+  const inverse = 1 - clampedProgress;
+  const baseDerivX = 2 * inverse * (path.control.x - path.start.x) + 2 * clampedProgress * (path.end.x - path.control.x);
+  const baseDerivY = 2 * inverse * (path.control.y - path.start.y) + 2 * clampedProgress * (path.end.y - path.control.y);
+  const wobbleDeriv =
+    path.wobblePx === 0
+      ? 0
+      : (2 * Math.PI * Math.cos(clampedProgress * Math.PI * 2) * Math.sin(clampedProgress * Math.PI) +
+          Math.PI * Math.sin(clampedProgress * Math.PI * 2) * Math.cos(clampedProgress * Math.PI)) *
+        path.wobblePx;
+  const tangentX = baseDerivX + path.normal.x * wobbleDeriv;
+  const tangentY = baseDerivY + path.normal.y * wobbleDeriv;
+  const tangentMag = Math.hypot(tangentX, tangentY);
+  if (tangentMag < 1e-6) return 0;
+  return clampNumber(tangentY / tangentMag, -1, 1);
+}
+
 function flightSpeedMultiplier(progress: number): number {
   const clamped = clampNumber(progress, 0, 1);
   return (
@@ -283,9 +329,19 @@ function flightSpeedMultiplier(progress: number): number {
   );
 }
 
+function computeInstantFlightSpeed(path: NoxFlightPath, progress: number): number {
+  const clamped = clampNumber(progress, 0, 1);
+  const verticalSlope = flightVerticalSlope(path, clamped);
+  const gravityFactor =
+    verticalSlope >= 0
+      ? 1 + NOX_SPEED_GRAVITY_DIVE * verticalSlope
+      : 1 + NOX_SPEED_GRAVITY_CLIMB * verticalSlope;
+  return clampNumber(path.speedPxPerSec * flightSpeedMultiplier(clamped) * gravityFactor, NOX_SPEED_MIN_PX, NOX_SPEED_MAX_PX);
+}
+
 export function advanceFlightProgress(path: NoxFlightPath, progress: number, elapsedMs: number): number {
   const elapsedSeconds = clampNumber(elapsedMs / 1000, 0, 0.1);
-  const currentSpeedPxPerSec = path.speedPxPerSec * flightSpeedMultiplier(progress);
+  const currentSpeedPxPerSec = computeInstantFlightSpeed(path, progress);
   return Math.min(1, progress + (currentSpeedPxPerSec * elapsedSeconds) / Math.max(1, path.estimatedLengthPx));
 }
 
@@ -328,15 +384,17 @@ function computeSafeEdgePerches({
   mainTop,
   viewportWidth,
   viewportHeight,
-}: SafeEdgeInput): CompanionPerch[] {
+}: SafeEdgeInput): NoxRafterPerch[] {
   const safeRailX = clampNumber(railRight + 16, 72, viewportWidth - 64);
   const safeTopY = clampNumber(mainTop + 54, 52, viewportHeight - 48);
   const safeRightX = clampNumber(viewportWidth - 72, 120, viewportWidth - 48);
   const safeBottomY = clampNumber(viewportHeight - 28, 96, viewportHeight - 20);
+  const spanMinX = Math.min(safeRailX, safeRightX);
+  const spanMaxX = Math.max(safeRailX, safeRightX);
   return [
-    { x: safeRailX, y: safeTopY, facing: 'right' },
-    { x: safeRightX, y: safeTopY, facing: 'left' },
-    { x: safeRightX, y: safeBottomY, facing: 'left' },
+    { x: safeRailX, y: safeTopY, facing: 'right', minX: spanMinX, maxX: spanMaxX },
+    { x: safeRightX, y: safeTopY, facing: 'left', minX: spanMinX, maxX: spanMaxX },
+    { x: safeRightX, y: safeBottomY, facing: 'left', minX: spanMinX, maxX: spanMaxX },
   ];
 }
 
@@ -345,18 +403,21 @@ function perchForRafter(
   railRight: number,
   viewportWidth: number,
   viewportHeight: number,
-): CompanionPerch | null {
+): NoxRafterPerch | null {
   if (!isBoundsVisible(bounds, viewportWidth, viewportHeight)) return null;
   const visibleLeft = Math.max(0, bounds.left);
   const visibleRight = Math.min(viewportWidth, bounds.right);
   if (visibleRight - visibleLeft < 110 || bounds.height < 16 || bounds.bottom < 24) return null;
   const maxSafeX = Math.max(56, viewportWidth - 56);
   const isSidebarRafter = visibleRight <= railRight + 24;
+  const edgeInset = isSidebarRafter ? 26 : 48;
+  const minX = clampNumber(visibleLeft + edgeInset, 56, maxSafeX);
+  const maxX = clampNumber(visibleRight - edgeInset, minX, maxSafeX);
   const perchX = isSidebarRafter
-    ? clampNumber(visibleRight - 26, 56, maxSafeX)
-    : clampNumber(visibleRight - 76, Math.min(maxSafeX, Math.max(56, visibleLeft + 48)), maxSafeX);
+    ? clampNumber(visibleRight - 26, minX, maxX)
+    : clampNumber(visibleRight - 76, minX, maxX);
   const perchY = clampNumber(bounds.bottom, 52, viewportHeight - 32);
-  return { x: perchX, y: perchY, facing: isSidebarRafter ? 'right' : 'left' };
+  return { x: perchX, y: perchY, facing: isSidebarRafter ? 'right' : 'left', minX, maxX };
 }
 
 function isDistinctPerch(candidate: CompanionPerch, existing: readonly CompanionPerch[], nest: CompanionNest): boolean {
@@ -371,8 +432,8 @@ export function computeRafterPerches({
   mainTop,
   viewportWidth,
   viewportHeight,
-}: RafterPerchInput): CompanionPerch[] {
-  const perches: CompanionPerch[] = [];
+}: RafterPerchInput): NoxRafterPerch[] {
+  const perches: NoxRafterPerch[] = [];
   for (const bounds of rafterBounds) {
     const candidate = perchForRafter(bounds, railRight, viewportWidth, viewportHeight);
     if (!candidate || !isDistinctPerch(candidate, perches, nest)) continue;
@@ -383,6 +444,34 @@ export function computeRafterPerches({
     if (isDistinctPerch(fallback, perches, nest)) perches.push(fallback);
   }
   return perches;
+}
+
+export function computeHopTarget({ currentFeet, rafters, nest, hopIndex, viewportWidth }: HopTargetInput): CompanionPerch | null {
+  const rafter = rafters.find(
+    (candidate) =>
+      Math.abs(candidate.y - currentFeet.y) <= NOX_HOP_MAX_VERTICAL_DRIFT_PX &&
+      currentFeet.x >= candidate.minX - NOX_HOP_MAX_VERTICAL_DRIFT_PX &&
+      currentFeet.x <= candidate.maxX + NOX_HOP_MAX_VERTICAL_DRIFT_PX,
+  );
+  if (!rafter) return null;
+  const maxSafeX = Math.max(56, viewportWidth - 56);
+  const minX = clampNumber(rafter.minX, 56, maxSafeX);
+  const maxX = clampNumber(rafter.maxX, minX, maxSafeX);
+  if (maxX - minX < NOX_HOP_MIN_DISTANCE_PX) return null;
+
+  const stride = NOX_HOP_STRIDES_PX[Math.abs(hopIndex) % NOX_HOP_STRIDES_PX.length] ?? 86;
+  const preferredDir: 1 | -1 = hopIndex % 2 === 0 ? -1 : 1;
+  const directions: readonly (1 | -1)[] = [preferredDir, preferredDir === 1 ? -1 : 1];
+
+  for (const dir of directions) {
+    const targetX = clampNumber(currentFeet.x + dir * stride, minX, maxX);
+    const horizontalDistance = Math.abs(targetX - currentFeet.x);
+    const totalDistance = Math.hypot(targetX - currentFeet.x, rafter.y - currentFeet.y);
+    if (horizontalDistance < NOX_HOP_MIN_DISTANCE_PX || totalDistance > NOX_HOP_MAX_DISTANCE_PX) continue;
+    if (Math.hypot(targetX - nest.x, rafter.y - nest.y) < NOX_HOP_NEST_CLEARANCE_PX) continue;
+    return { x: targetX, y: rafter.y, facing: targetX >= currentFeet.x ? 'right' : 'left' };
+  }
+  return null;
 }
 
 export function computeBubblePosition({

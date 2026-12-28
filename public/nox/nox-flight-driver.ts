@@ -12,7 +12,7 @@ import {
   toStagePoint,
   toViewportPoint,
 } from './nox-geometry-core.ts';
-import type { BoxBounds, NoxFlightPath, NoxFlightStyle } from './nox-geometry-core.ts';
+import type { BoxBounds, NoxFlightPath, NoxFlightStyle, NoxRafterPerch } from './nox-geometry-core.ts';
 
 const NOX_FLIGHT_TAKEOFF_DISPLACEMENT_PX = 40;
 const RAFTER_SELECTOR = '.pane-header, .attention-banner, .rail-tools';
@@ -39,7 +39,7 @@ interface GuidedFlightRequest {
 interface NoxFlightDriver {
   measureNest(nestElement: Element | null): { nest: CompanionNest; isRailCollapsed: boolean };
   getCachedNest(): { nest: CompanionNest; isRailCollapsed: boolean };
-  measureRafterPerches(): CompanionPerch[];
+  measureRafterPerches(): NoxRafterPerch[];
   sessionTargetFor(sessionId: string, nestElement: Element | null): { point: CompanionPoint; facing: 'left' | 'right' };
   isTraveling(): boolean;
   cancel(): void;
@@ -61,7 +61,7 @@ function resolveSessionElement(sessionId: string): Element | null {
   return null;
 }
 
-function queryRafterPerches(nest: CompanionNest): CompanionPerch[] {
+function queryRafterPerches(nest: CompanionNest): NoxRafterPerch[] {
   const railBounds = boundsOf(document.getElementById('focus-rail-host'));
   const mainBounds = boundsOf(document.getElementById('app-main'));
   const rafterBounds: BoxBounds[] = [];

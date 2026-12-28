@@ -11,10 +11,12 @@ export const NOX_CELEBRATE_HOLD_MS = 1_600;
 const NOX_MAX_NEST_SHINIES = 5;
 
 const NOX_ROAM_INTERVAL_MS = 24_000;
+const NOX_HOP_INTERVAL_MS = 8_000;
 const NOX_IDLE_SLEEP_MS = 75_000;
 const NOX_BUBBLE_DURATION_MS = 4_800;
 const NOX_SHORT_BUBBLE_DURATION_MS = 3_200;
 const NOX_MAX_ROAMS_BEFORE_SLEEP = 2;
+const NOX_MAX_HOPS_PER_PERCH = 2;
 
 const CELEBRATION_REACTIONS: readonly CompanionReaction[] = ['barrel', 'ruffle', 'croak'];
 const POKE_REACTIONS: readonly CompanionReaction[] = ['croak', 'ruffle'];
@@ -55,8 +57,11 @@ export interface NoxBrainState {
   activeSessionId: string | null;
   lastEventMs: number;
   lastRoamMs: number;
+  lastHopMs: number | null;
   roamStep: number;
   roamsSinceActivity: number;
+  hopStep: number;
+  hopsOnPerch: number;
   celebrationCount: number;
   pokeCount: number;
   lineCursor: number;
@@ -71,6 +76,7 @@ export type NoxCommand =
   | { kind: 'carry-shiny-home'; shiny: NoxShinyTone }
   | { kind: 'deposit-shiny'; bubble: string; tone: 'complete'; durationMs: number }
   | { kind: 'roam-rafter'; rafterIndex: number }
+  | { kind: 'hop-rafter'; hopIndex: number }
   | { kind: 'poke-reaction'; reaction: CompanionReaction; bubble: string; tone: 'neutral'; durationMs: number }
   | { kind: 'call-home'; bubble: string | null; tone: 'neutral'; shouldWake: boolean; reaction: CompanionReaction | null; durationMs: number }
   | { kind: 'sleep-at-nest'; bubble: string; tone: 'neutral'; durationMs: number };
@@ -144,8 +150,11 @@ export function createInitialNoxBrain(nowMs: number): NoxBrainState {
     activeSessionId: null,
     lastEventMs: nowMs,
     lastRoamMs: nowMs,
+    lastHopMs: null,
     roamStep: 0,
     roamsSinceActivity: 0,
+    hopStep: 0,
+    hopsOnPerch: 0,
     celebrationCount: 0,
     pokeCount: 0,
     lineCursor: 0,
@@ -163,7 +172,8 @@ function withObservedIds(state: NoxBrainState, digest: NoxAttentionDigest): NoxB
 }
 
 function withActivity(state: NoxBrainState, nowMs: number, patch: Partial<NoxBrainState>): NoxBrainState {
-  return { ...state, lastEventMs: nowMs, lastRoamMs: nowMs, roamsSinceActivity: 0, ...patch };
+  const nextLastHopMs = state.lastHopMs === null ? null : nowMs;
+  return { ...state, lastEventMs: nowMs, lastRoamMs: nowMs, lastHopMs: nextLastHopMs, roamsSinceActivity: 0, hopsOnPerch: 0, ...patch };
 }
 
 function appendHoardShiny(existing: readonly NoxShinyTone[], shiny: NoxShinyTone): readonly NoxShinyTone[] {
@@ -218,8 +228,34 @@ function transitionToSleep(state: NoxBrainState): NoxStepResult {
 
 function transitionToPatrol(state: NoxBrainState, nowMs: number): NoxStepResult {
   return {
-    state: { ...state, stateId: 'patrol', activeSessionId: null, lastRoamMs: nowMs, roamStep: state.roamStep + 1, roamsSinceActivity: state.roamsSinceActivity + 1 },
+    state: {
+      ...state,
+      stateId: 'patrol',
+      activeSessionId: null,
+      lastRoamMs: nowMs,
+      lastHopMs: null,
+      roamStep: state.roamStep + 1,
+      roamsSinceActivity: state.roamsSinceActivity + 1,
+      hopsOnPerch: 0,
+    },
     command: { kind: 'roam-rafter', rafterIndex: state.roamStep },
+  };
+}
+
+function handlePatrolArrived(state: NoxBrainState, nowMs: number): NoxStepResult {
+  if (state.lastHopMs !== null) return stayPut(state);
+  return stayPut({ ...state, lastRoamMs: nowMs, lastHopMs: nowMs });
+}
+
+function handlePatrolTick(state: NoxBrainState, nowMs: number): NoxStepResult {
+  const baseStep = handleDefaultTick(state, nowMs);
+  if (baseStep.command) return baseStep;
+  if (state.lastHopMs === null) return baseStep;
+  const canHop = state.hopsOnPerch < NOX_MAX_HOPS_PER_PERCH && nowMs - state.lastHopMs >= NOX_HOP_INTERVAL_MS;
+  if (!canHop) return baseStep;
+  return {
+    state: { ...state, lastHopMs: nowMs, hopStep: state.hopStep + 1, hopsOnPerch: state.hopsOnPerch + 1 },
+    command: { kind: 'hop-rafter', hopIndex: state.hopStep },
   };
 }
 
@@ -314,7 +350,7 @@ function handleDefaultSleepSync(state: NoxBrainState, isSleeping: boolean, nowMs
 const NOX_STATE_HANDLERS: Readonly<Record<NoxStateId, NoxStateHandler>> = {
   perched_nest: { onNestClicked: handleNestPokeOrRecall, onDirectPoke: stayPut },
   sleeping: { onTick: stayPut, onNestClicked: handleWakeFromSleep, onDirectPoke: stayPut },
-  patrol: {},
+  patrol: { onTick: handlePatrolTick, onFlightArrived: handlePatrolArrived },
   attending: { onSessions: handleAttendingSessions, onTick: handleSleepOnlyTick },
   alerting: { onNestClicked: handleNestPokeOrRecall },
   celebrating: { onTick: handleSleepOnlyTick, onDirectPoke: stayPut, onFlightArrived: handleStartCarryShiny },
