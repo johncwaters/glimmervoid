@@ -13,26 +13,68 @@ const NOX_BUBBLE_DURATION_MS = 4_800;
 const NOX_SHORT_BUBBLE_DURATION_MS = 3_200;
 const NOX_MAX_ROAMS_BEFORE_SLEEP = 2;
 
+const WAITING_LINES: readonly string[] = [
+  'This one wants a verdict.',
+  'Tap, tap. Your turn here.',
+  'Holding for your call.',
+  'Stopped talking to itself.',
+  'Waiting on you over here.',
+  'Pecking until you look.',
+];
+
+const FAILED_LINES: readonly string[] = [
+  'Bad omen over here.',
+  'This one went sideways.',
+  'Dropped the shiny thing.',
+  'Something is smoking.',
+  'Hit a wall over there.',
+];
+
+const FINISHED_LINES: readonly string[] = [
+  'Stuck the landing.',
+  'Brought back a shiny.',
+  'Wrapped up clean.',
+  'That one earned a pebble.',
+  'One less fire to watch.',
+];
+
+const WAKE_LINES: readonly string[] = [
+  'I was resting my eyes.',
+  'Awake. Mostly.',
+  'Up, up. Who broke what?',
+  'Five more minutes... fine.',
+  'Eyes open. Feathers ruffled.',
+];
+
+const CALL_HOME_LINES: readonly string[] = [
+  'Back to the twigs.',
+  'Nest check. Still mine.',
+  'Fine. Returning to base.',
+  'Claiming the good branch.',
+  'Caw. Status report filed.',
+];
+
+const SLEEP_LINES: readonly string[] = [
+  'Tucking wings. Call if it burns.',
+  'Quiet shift. Going to roost.',
+  'Back to the nest for a nap.',
+  'Roosting. Keep the build green.',
+];
+
 type NoxPhase = 'nest' | 'attending' | 'celebrating' | 'alerting' | 'roaming' | 'sleeping';
 export type NoxBubbleTone = 'neutral' | 'waiting' | 'complete' | 'failed';
 
 interface NoxSessionLike {
   id: string;
-  name: string;
   state: SessionState;
   unseenOutcome: UnseenOutcome | null;
   attentionOwner: AttentionOwner;
 }
 
-interface NoxSessionCandidate {
-  id: string;
-  label: string;
-}
-
 interface NoxAttentionDigest {
-  waiting: NoxSessionCandidate | null;
-  failed: NoxSessionCandidate | null;
-  finished: NoxSessionCandidate | null;
+  waitingId: string | null;
+  failedId: string | null;
+  finishedId: string | null;
   key: string;
 }
 
@@ -48,13 +90,14 @@ export interface NoxBrainState {
   roamStep: number;
   roamsSinceActivity: number;
   celebrationCount: number;
+  lineCursor: number;
 }
 
 export type NoxCommand =
   | { kind: 'peck-session'; sessionId: string; bubble: string; tone: 'waiting'; durationMs: number }
   | { kind: 'alert-session'; sessionId: string; bubble: string; tone: 'failed'; reaction: CompanionReaction; durationMs: number }
   | { kind: 'celebrate-session'; sessionId: string; bubble: string; tone: 'complete'; reaction: CompanionReaction; durationMs: number }
-  | { kind: 'roam-edge'; edgeIndex: number; bubble: string | null; durationMs: number }
+  | { kind: 'roam-edge'; edgeIndex: number }
   | { kind: 'call-home'; bubble: string | null; tone: 'neutral'; shouldWake: boolean; reaction: CompanionReaction | null; durationMs: number }
   | { kind: 'sleep-at-nest'; bubble: string; tone: 'neutral'; durationMs: number };
 
@@ -71,20 +114,13 @@ interface NoxEligibilityInput {
 }
 
 interface MutableDigestSlots {
-  waiting: NoxSessionCandidate | null;
-  failed: NoxSessionCandidate | null;
-  finished: NoxSessionCandidate | null;
+  waitingId: string | null;
+  failedId: string | null;
+  finishedId: string | null;
 }
 
-function truncateSessionLabel(rawLabel: string): string {
-  const trimmed = rawLabel.trim();
-  if (!trimmed) return 'Session';
-  if (trimmed.length <= 24) return trimmed;
-  return `${trimmed.slice(0, 21)}...`;
-}
-
-function candidateFromRecord(record: NoxSessionLike): NoxSessionCandidate {
-  return { id: record.id, label: truncateSessionLabel(record.name) };
+function pickLine(lines: readonly string[], cursor: number): string {
+  return lines[cursor % lines.length] ?? '';
 }
 
 function isFailedRecord(record: NoxSessionLike): boolean {
@@ -97,10 +133,10 @@ function isFinishedRecord(record: NoxSessionLike): boolean {
 
 function recordIntoDigest(slots: MutableDigestSlots, record: NoxSessionLike): boolean {
   if (record.attentionOwner !== 'operator') return false;
-  if (!slots.waiting && sessionAttentionTier(record) === 'now') slots.waiting = candidateFromRecord(record);
-  if (!slots.failed && isFailedRecord(record)) slots.failed = candidateFromRecord(record);
-  if (!slots.finished && isFinishedRecord(record)) slots.finished = candidateFromRecord(record);
-  return slots.waiting !== null && slots.failed !== null && slots.finished !== null;
+  if (!slots.waitingId && sessionAttentionTier(record) === 'now') slots.waitingId = record.id;
+  if (!slots.failedId && isFailedRecord(record)) slots.failedId = record.id;
+  if (!slots.finishedId && isFinishedRecord(record)) slots.finishedId = record.id;
+  return slots.waitingId !== null && slots.failedId !== null && slots.finishedId !== null;
 }
 
 export function isNoxEligible({ isEnabled, isPhone, hasReducedMotion }: NoxEligibilityInput): boolean {
@@ -111,7 +147,7 @@ export function digestNoxSessions(
   order: readonly string[],
   byId: Readonly<Record<string, NoxSessionLike | undefined>>,
 ): NoxAttentionDigest {
-  const slots: MutableDigestSlots = { waiting: null, failed: null, finished: null };
+  const slots: MutableDigestSlots = { waitingId: null, failedId: null, finishedId: null };
 
   for (const sessionId of order) {
     const record = byId[sessionId];
@@ -121,7 +157,7 @@ export function digestNoxSessions(
 
   return {
     ...slots,
-    key: `${slots.waiting?.id ?? ''}|${slots.failed?.id ?? ''}|${slots.finished?.id ?? ''}`,
+    key: `${slots.waitingId ?? ''}|${slots.failedId ?? ''}|${slots.finishedId ?? ''}`,
   };
 }
 
@@ -138,27 +174,29 @@ export function createInitialNoxBrain(nowMs: number): NoxBrainState {
     roamStep: 0,
     roamsSinceActivity: 0,
     celebrationCount: 0,
+    lineCursor: 0,
   };
 }
 
 function attendWaiting(
   baseState: NoxBrainState,
-  candidate: NoxSessionCandidate,
+  sessionId: string,
   nowMs: number,
 ): { state: NoxBrainState; command: NoxCommand } {
   return {
     state: {
       ...baseState,
       phase: 'attending',
-      activeSessionId: candidate.id,
+      activeSessionId: sessionId,
       lastEventMs: nowMs,
       lastRoamMs: nowMs,
       roamsSinceActivity: 0,
+      lineCursor: baseState.lineCursor + 1,
     },
     command: {
       kind: 'peck-session',
-      sessionId: candidate.id,
-      bubble: `${candidate.label} needs you.`,
+      sessionId,
+      bubble: pickLine(WAITING_LINES, baseState.lineCursor),
       tone: 'waiting',
       durationMs: NOX_BUBBLE_DURATION_MS,
     },
@@ -167,22 +205,23 @@ function attendWaiting(
 
 function alertFailed(
   baseState: NoxBrainState,
-  candidate: NoxSessionCandidate,
+  sessionId: string,
   nowMs: number,
 ): { state: NoxBrainState; command: NoxCommand } {
   return {
     state: {
       ...baseState,
       phase: 'alerting',
-      activeSessionId: candidate.id,
+      activeSessionId: sessionId,
       lastEventMs: nowMs,
       lastRoamMs: nowMs,
       roamsSinceActivity: 0,
+      lineCursor: baseState.lineCursor + 1,
     },
     command: {
       kind: 'alert-session',
-      sessionId: candidate.id,
-      bubble: `${candidate.label} hit an error.`,
+      sessionId,
+      bubble: pickLine(FAILED_LINES, baseState.lineCursor),
       tone: 'failed',
       reaction: 'croak',
       durationMs: NOX_BUBBLE_DURATION_MS,
@@ -192,7 +231,7 @@ function alertFailed(
 
 function celebrateFinished(
   baseState: NoxBrainState,
-  candidate: NoxSessionCandidate,
+  sessionId: string,
   nowMs: number,
 ): { state: NoxBrainState; command: NoxCommand } {
   const reaction: CompanionReaction = baseState.celebrationCount % 2 === 0 ? 'ruffle' : 'croak';
@@ -200,16 +239,17 @@ function celebrateFinished(
     state: {
       ...baseState,
       phase: 'celebrating',
-      activeSessionId: candidate.id,
+      activeSessionId: sessionId,
       lastEventMs: nowMs,
       lastRoamMs: nowMs,
       roamsSinceActivity: 0,
       celebrationCount: baseState.celebrationCount + 1,
+      lineCursor: baseState.lineCursor + 1,
     },
     command: {
       kind: 'celebrate-session',
-      sessionId: candidate.id,
-      bubble: `${candidate.label} finished.`,
+      sessionId,
+      bubble: pickLine(FINISHED_LINES, baseState.lineCursor),
       tone: 'complete',
       reaction,
       durationMs: NOX_BUBBLE_DURATION_MS,
@@ -240,9 +280,9 @@ function settleToNest(baseState: NoxBrainState, nowMs: number): { state: NoxBrai
 function withObservedIds(state: NoxBrainState, digest: NoxAttentionDigest): NoxBrainState {
   return {
     ...state,
-    lastWaitingId: digest.waiting?.id ?? null,
-    lastFailedId: digest.failed?.id ?? null,
-    lastFinishedId: digest.finished?.id ?? null,
+    lastWaitingId: digest.waitingId,
+    lastFailedId: digest.failedId,
+    lastFinishedId: digest.finishedId,
   };
 }
 
@@ -257,8 +297,8 @@ function stepInitialSessions(
     lastEventMs: nowMs,
     lastRoamMs: nowMs,
   };
-  if (!digest.waiting) return { state: seededState, command: null };
-  return attendWaiting(seededState, digest.waiting, nowMs);
+  if (!digest.waitingId) return { state: seededState, command: null };
+  return attendWaiting(seededState, digest.waitingId, nowMs);
 }
 
 function stepSessionsEvent(
@@ -269,10 +309,10 @@ function stepSessionsEvent(
   if (!state.isInitialized) return stepInitialSessions(state, digest, nowMs);
 
   const baseState = withObservedIds(state, digest);
-  if (digest.waiting && digest.waiting.id !== state.lastWaitingId) return attendWaiting(baseState, digest.waiting, nowMs);
-  if (digest.failed && digest.failed.id !== state.lastFailedId) return alertFailed(baseState, digest.failed, nowMs);
-  if (digest.finished && digest.finished.id !== state.lastFinishedId) return celebrateFinished(baseState, digest.finished, nowMs);
-  if (state.phase === 'attending' && !digest.waiting) return settleToNest(baseState, nowMs);
+  if (digest.waitingId && digest.waitingId !== state.lastWaitingId) return attendWaiting(baseState, digest.waitingId, nowMs);
+  if (digest.failedId && digest.failedId !== state.lastFailedId) return alertFailed(baseState, digest.failedId, nowMs);
+  if (digest.finishedId && digest.finishedId !== state.lastFinishedId) return celebrateFinished(baseState, digest.finishedId, nowMs);
+  if (state.phase === 'attending' && !digest.waitingId) return settleToNest(baseState, nowMs);
   return { state: baseState, command: null };
 }
 
@@ -286,10 +326,11 @@ function stepNestClicked(state: NoxBrainState, nowMs: number): { state: NoxBrain
       lastEventMs: nowMs,
       lastRoamMs: nowMs,
       roamsSinceActivity: 0,
+      lineCursor: state.lineCursor + 1,
     },
     command: {
       kind: 'call-home',
-      bubble: wasSleeping ? 'Awake and watching.' : 'Back at the nest.',
+      bubble: pickLine(wasSleeping ? WAKE_LINES : CALL_HOME_LINES, state.lineCursor),
       tone: 'neutral',
       shouldWake: wasSleeping,
       reaction: wasSleeping ? 'ruffle' : null,
@@ -307,10 +348,11 @@ function stepTick(state: NoxBrainState, nowMs: number): { state: NoxBrainState; 
         ...state,
         phase: 'sleeping',
         activeSessionId: null,
+        lineCursor: state.lineCursor + 1,
       },
       command: {
         kind: 'sleep-at-nest',
-        bubble: 'Heading back to the nest.',
+        bubble: pickLine(SLEEP_LINES, state.lineCursor),
         tone: 'neutral',
         durationMs: NOX_SHORT_BUBBLE_DURATION_MS,
       },
@@ -335,8 +377,6 @@ function stepTick(state: NoxBrainState, nowMs: number): { state: NoxBrainState; 
     command: {
       kind: 'roam-edge',
       edgeIndex: state.roamStep,
-      bubble: null,
-      durationMs: 0,
     },
   };
 }

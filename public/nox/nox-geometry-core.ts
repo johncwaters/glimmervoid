@@ -10,6 +10,23 @@ const NOX_NEST_SCALE_COLLAPSED = 0.42;
 const NOX_SCALE_INNER_RADIUS_PX = 16;
 const NOX_SCALE_OUTER_RADIUS_PX = 120;
 const NOX_SCALE_SMOOTH_RATE = 10;
+const NOX_FLIGHT_MIN_DISTANCE_PX = 220;
+const NOX_FLIGHT_MEANDER_SPEED_PX = 210;
+const NOX_FLIGHT_GLIDE_SPEED_PX = 300;
+const NOX_FLIGHT_TAKEOFF_LEAD_PX = 215;
+const NOX_FLIGHT_AIR_LEAD_PX = 48;
+
+export type NoxFlightStyle = 'meander' | 'glide';
+
+export interface NoxFlightPath {
+  start: CompanionPoint;
+  end: CompanionPerch;
+  control: CompanionPoint;
+  normal: CompanionPoint;
+  wobblePx: number;
+  estimatedLengthPx: number;
+  speedPxPerSec: number;
+}
 
 export interface BoxBounds {
   left: number;
@@ -35,6 +52,25 @@ interface SafeEdgeInput {
   viewportHeight: number;
 }
 
+interface FlightPathInput {
+  start: CompanionPoint;
+  end: CompanionPerch;
+  style: NoxFlightStyle;
+  variant: number;
+  viewportWidth: number;
+  viewportHeight: number;
+}
+
+interface CurveControlInput {
+  start: CompanionPoint;
+  end: CompanionPerch;
+  normal: CompanionPoint;
+  arcPx: number;
+  variant: number;
+  viewportWidth: number;
+  viewportHeight: number;
+}
+
 function clampNumber(value: number, minimum: number, maximum: number): number {
   if (maximum <= minimum) return minimum;
   return Math.max(minimum, Math.min(maximum, value));
@@ -44,6 +80,38 @@ function isBoundsVisible(bounds: BoxBounds | null, viewportWidth: number, viewpo
   if (!bounds) return false;
   if (bounds.width <= 0 || bounds.height <= 0) return false;
   return bounds.bottom > 0 && bounds.top < viewportHeight && bounds.right > 0 && bounds.left < viewportWidth;
+}
+
+function isInsidePaddedViewport(point: CompanionPoint, viewportWidth: number, viewportHeight: number): boolean {
+  return point.x >= 64 && point.x <= viewportWidth - 64 && point.y >= 72 && point.y <= viewportHeight - 56;
+}
+
+function pickCurveControl({
+  start,
+  end,
+  normal,
+  arcPx,
+  variant,
+  viewportWidth,
+  viewportHeight,
+}: CurveControlInput): { control: CompanionPoint; sideSign: 1 | -1 } {
+  const midX = (start.x + end.x) * 0.5;
+  const midY = (start.y + end.y) * 0.5;
+  const preferredSign: 1 | -1 = variant % 2 === 0 ? 1 : -1;
+  const oppositeSign: 1 | -1 = preferredSign === 1 ? -1 : 1;
+  const primary = { x: midX + normal.x * arcPx * preferredSign, y: midY + normal.y * arcPx * preferredSign };
+  const alternate = { x: midX + normal.x * arcPx * oppositeSign, y: midY + normal.y * arcPx * oppositeSign };
+  const shouldFlip =
+    !isInsidePaddedViewport(primary, viewportWidth, viewportHeight) &&
+    isInsidePaddedViewport(alternate, viewportWidth, viewportHeight);
+  const chosen = shouldFlip ? alternate : primary;
+  return {
+    sideSign: shouldFlip ? oppositeSign : preferredSign,
+    control: {
+      x: clampNumber(chosen.x, 48, Math.max(48, viewportWidth - 48)),
+      y: clampNumber(chosen.y, 56, Math.max(56, viewportHeight - 40)),
+    },
+  };
 }
 
 export function computeNestTarget(bounds: BoxBounds | null, viewportWidth: number): CompanionNest {
@@ -102,6 +170,92 @@ export function computeScaledHeadPoint(anchor: CompanionAnchor, scale: number): 
     x: feetViewport.x + (headViewport.x - feetViewport.x) * scale,
     y: feetViewport.y + (headViewport.y - feetViewport.y) * scale,
   };
+}
+
+export function createFlightPath({
+  start,
+  end,
+  style,
+  variant,
+  viewportWidth,
+  viewportHeight,
+}: FlightPathInput): NoxFlightPath | null {
+  const deltaX = end.x - start.x;
+  const deltaY = end.y - start.y;
+  const chord = Math.hypot(deltaX, deltaY);
+  if (chord <= NOX_FLIGHT_MIN_DISTANCE_PX) return null;
+
+  const isMeander = style === 'meander';
+  const unitNormal = { x: -deltaY / chord, y: deltaX / chord };
+  const arcPx = isMeander ? clampNumber(chord * 0.28, 95, 220) : clampNumber(chord * 0.14, 40, 105);
+  const wobblePx = isMeander ? clampNumber(chord * 0.08, 28, 60) : 0;
+  const { control, sideSign } = pickCurveControl({
+    start,
+    end,
+    normal: unitNormal,
+    arcPx,
+    variant,
+    viewportWidth,
+    viewportHeight,
+  });
+  const normal = { x: unitNormal.x * sideSign, y: unitNormal.y * sideSign };
+  const hullLength = Math.hypot(control.x - start.x, control.y - start.y) + Math.hypot(end.x - control.x, end.y - control.y);
+  const estimatedLengthPx = Math.max(chord, (chord + hullLength) * 0.5 + wobblePx * 1.2);
+  return {
+    start: { ...start },
+    end: { ...end },
+    control,
+    normal,
+    wobblePx,
+    estimatedLengthPx,
+    speedPxPerSec: isMeander ? NOX_FLIGHT_MEANDER_SPEED_PX : NOX_FLIGHT_GLIDE_SPEED_PX,
+  };
+}
+
+function sampleFlightPath(
+  path: NoxFlightPath,
+  progress: number,
+  viewportWidth: number,
+  viewportHeight: number,
+): CompanionPoint {
+  if (progress >= 1) return { x: path.end.x, y: path.end.y };
+  const clampedProgress = clampNumber(progress, 0, 1);
+  const inverse = 1 - clampedProgress;
+  const baseX = inverse * inverse * path.start.x + 2 * inverse * clampedProgress * path.control.x + clampedProgress * clampedProgress * path.end.x;
+  const baseY = inverse * inverse * path.start.y + 2 * inverse * clampedProgress * path.control.y + clampedProgress * clampedProgress * path.end.y;
+  const wobble = Math.sin(clampedProgress * Math.PI * 2) * Math.sin(clampedProgress * Math.PI) * path.wobblePx;
+  return {
+    x: clampNumber(baseX + path.normal.x * wobble, 40, Math.max(40, viewportWidth - 40)),
+    y: clampNumber(baseY + path.normal.y * wobble, NOX_MIN_TOP_PX + 12, Math.max(NOX_MIN_TOP_PX + 12, viewportHeight - 32)),
+  };
+}
+
+export function computeFlightCarrot(
+  path: NoxFlightPath,
+  progress: number,
+  isCruising: boolean,
+  viewportWidth: number,
+  viewportHeight: number,
+): CompanionPerch {
+  const leadPx = isCruising ? NOX_FLIGHT_AIR_LEAD_PX : NOX_FLIGHT_TAKEOFF_LEAD_PX;
+  let carrotProgress = Math.min(1, progress + leadPx / Math.max(1, path.estimatedLengthPx));
+  let point = sampleFlightPath(path, carrotProgress, viewportWidth, viewportHeight);
+  if (!isCruising) {
+    while (carrotProgress < 1 && Math.hypot(point.x - path.start.x, point.y - path.start.y) < NOX_FLIGHT_TAKEOFF_LEAD_PX) {
+      carrotProgress = Math.min(1, carrotProgress + 0.02);
+      point = sampleFlightPath(path, carrotProgress, viewportWidth, viewportHeight);
+    }
+  }
+  return {
+    x: point.x,
+    y: point.y,
+    facing: carrotProgress >= 1 ? path.end.facing : undefined,
+  };
+}
+
+export function advanceFlightProgress(path: NoxFlightPath, progress: number, elapsedMs: number): number {
+  const elapsedSeconds = clampNumber(elapsedMs / 1000, 0, 0.1);
+  return Math.min(1, progress + (path.speedPxPerSec * elapsedSeconds) / Math.max(1, path.estimatedLengthPx));
 }
 
 export function computeSessionTarget(
