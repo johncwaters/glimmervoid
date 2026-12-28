@@ -10,7 +10,7 @@ import {
 
 export const DIRECTOR_LESSON_MAX_CHARS = 400;
 export const DIRECTOR_PROMPT_MAX_CHARS = 2000;
-export const DIRECTOR_REASON_MAX_CHARS = 400;
+const DIRECTOR_REASON_MAX_CHARS = 400;
 export const DIRECTOR_MAX_LESSONS = 100;
 export const DIRECTOR_MAX_PROPOSALS = 30;
 
@@ -39,11 +39,9 @@ export type DirectorScope = z.infer<typeof DirectorScope>;
 export const DirectorLessonScope = z.enum(['general', 'project']);
 export type DirectorLessonScope = z.infer<typeof DirectorLessonScope>;
 
-export const DirectorLessonSource = z.enum(['scan', 'approval', 'rejection', 'manual']);
-export type DirectorLessonSource = z.infer<typeof DirectorLessonSource>;
+const DirectorLessonSource = z.enum(['scan', 'approval', 'rejection', 'manual']);
 
-export const DirectorConfidence = z.enum(['high', 'medium']);
-export type DirectorConfidence = z.infer<typeof DirectorConfidence>;
+const DirectorConfidence = z.enum(['high', 'medium']);
 
 export const DirectorProposalStatus = z.enum(['pending', 'approved', 'skipped', 'rejected', 'sent']);
 export type DirectorProposalStatus = z.infer<typeof DirectorProposalStatus>;

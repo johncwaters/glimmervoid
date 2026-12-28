@@ -2,7 +2,7 @@ import type { DirectorLessonScope } from '#shared/contracts/director.ts';
 import { errorMessage } from '#shared/text.ts';
 import { defineAction } from '../define-action.ts';
 
-export interface DirectorLessonActionInput {
+interface DirectorLessonActionInput {
   action: 'upsert' | 'delete';
   id?: string;
   scope?: DirectorLessonScope;

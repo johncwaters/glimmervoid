@@ -1,8 +1,8 @@
 import type { DirectorLesson, DirectorProposal, DirectorStateSnapshot } from '#shared/contracts/director.ts';
 
-export type DirectorStatusTone = 'neutral' | 'warning' | 'accent';
+type DirectorStatusTone = 'neutral' | 'warning' | 'accent';
 
-export interface DirectorSummaryView {
+interface DirectorSummaryView {
   badgeText: string;
   tone: DirectorStatusTone;
   progressText: string;

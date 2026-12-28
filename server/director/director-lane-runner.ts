@@ -11,7 +11,7 @@ const DIRECTOR_RESULT_FILE = 'director-result.json';
 const DIRECTOR_BOOTSTRAP_PROMPT = `Read ${DIRECTOR_PROMPT_FILE} and follow its instructions`;
 const DIRECTOR_UNTRUSTED_MAX_CHARS = 8000;
 
-export interface DirectorLaneRunOptions {
+interface DirectorLaneRunOptions {
   spawnLane: LaneSpawn | null | undefined;
   activeControllers: Set<AbortController>;
   controller?: AbortController;

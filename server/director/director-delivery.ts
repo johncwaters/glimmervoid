@@ -23,7 +23,7 @@ import type {
 
 const EVALUATION_LANE_AGENT_ID = 'claude-code';
 
-export interface DeliveryCallbacks {
+interface DeliveryCallbacks {
   persistState: (runtime: DirectorRuntime) => void;
   broadcastState: (runtime: DirectorRuntime) => void;
 }
@@ -32,7 +32,7 @@ export function currentConfigOf(runtime: DirectorRuntime): ResolvedDirectorConfi
   return readDirectorConfig(runtime.deps.getConfig().director);
 }
 
-export function hasUnsentPasteOrDraft(session: DirectorSession): boolean {
+function hasUnsentPasteOrDraft(session: DirectorSession): boolean {
   return session.hasPendingPaste() || session.hasUnsentComposerText?.() === true;
 }
 
@@ -43,7 +43,7 @@ export function canSafelyDeliverNow(session: DirectorSession): boolean {
   return !hasUnsentPasteOrDraft(session) && !session.isDeliveryInFlight();
 }
 
-export function checkUsageGuardFor(runtime: DirectorRuntime, session: DirectorSession): UsageGuardResult {
+function checkUsageGuardFor(runtime: DirectorRuntime, session: DirectorSession): UsageGuardResult {
   const config = currentConfigOf(runtime);
   const limitedSessions: DirectorLimitedSessionHint[] = runtime.deps.listSessions()
     .filter((candidate) => candidate.isWaitingOnRateLimit || candidate._usageLimit !== null)

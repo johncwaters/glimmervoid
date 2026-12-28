@@ -12,7 +12,7 @@ import { createDirectorWiring, type DirectorWiring } from './director-wiring.ts'
 
 const DIRECTOR_LANE_TOOLS = Object.freeze(['Read', 'Write']);
 
-export interface BackendDirectorDeps {
+interface BackendDirectorDeps {
   config: GlimmervoidConfig;
   configStore: ConfigStore;
   sessions: Map<string, Session>;

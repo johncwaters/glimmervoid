@@ -3,7 +3,7 @@ import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import { cloneValue } from '#shared/settings/registry-core.ts';
 import { defineCollection, watchCollection } from '../define-collection.ts';
 
-export interface DirectorCollectionState {
+interface DirectorCollectionState {
   snapshot: DirectorStateSnapshot | null;
   revision: number;
 }

@@ -2,7 +2,7 @@ import type { DirectorProposalDecision } from '#shared/contracts/director.ts';
 import { errorMessage } from '#shared/text.ts';
 import { defineAction } from '../define-action.ts';
 
-export interface DirectorDecideProposalActionInput {
+interface DirectorDecideProposalActionInput {
   proposalId: string;
   decision: DirectorProposalDecision;
   editedPrompt?: string;

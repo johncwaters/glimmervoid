@@ -1,16 +1,16 @@
 const FULL_PERCENT = 100;
 
-export interface PlanLimitWindowLike {
+interface PlanLimitWindowLike {
   pct?: unknown;
   resetsAtMs?: unknown;
 }
 
-export interface NormalizedLimitWindow {
+interface NormalizedLimitWindow {
   pct: number;
   resetsAtMs: number | null;
 }
 
-export interface PlanLimitBucketLike {
+interface PlanLimitBucketLike {
   label?: string | null;
   fiveHour?: PlanLimitWindowLike | null;
   sevenDay?: PlanLimitWindowLike | null;

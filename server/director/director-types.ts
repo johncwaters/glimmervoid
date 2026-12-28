@@ -76,12 +76,12 @@ export interface DirectorWiring {
   stop(): Promise<void>;
 }
 
-export interface SessionCounters {
+interface SessionCounters {
   nudgesSent: number;
   lastNudgeAtMs: number | null;
 }
 
-export type DirectorLifecycle = 'idle' | 'scanning' | 'stopped';
+type DirectorLifecycle = 'idle' | 'scanning' | 'stopped';
 
 export interface DirectorRuntime {
   deps: DirectorWiringDeps;

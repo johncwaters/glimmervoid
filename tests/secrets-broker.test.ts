@@ -1,7 +1,11 @@
 import './helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
+import { ABORT_CONFIG_SAVE, createConfigStore } from '../server/config-store.ts';
 import { createSecretsBroker } from '../server/secrets/secrets-broker.ts';
 import { needExitCode } from '../server/secrets/core/secrets-broker-core.ts';
 import { MCP_TOOL_TIMEOUT_SECONDS, mcpLaunchFor } from '../mcp/core/agent-config.ts';
@@ -196,28 +200,66 @@ test('asking again with a reason after the read was delivered opens no empty car
   assert.deepEqual(broker.requestsSnapshot(), {});
 });
 
-test('Deny saves a denial for the project that outlives a restart, lists in Settings, and Revoke lifts it', async () => {
-  const world = freshWorld({ valueByName: { API_KEY: 'the-value' } });
-  const { broker } = brokerOver(world);
+function brokerOverConfigStore(valueByName: Record<string, string>) {
+  const configStore = createConfigStore();
+  const readNames: string[] = [];
+  const broker = createSecretsBroker({
+    readSecrets: () => configStore.config.secrets,
+    writeSecrets: async (mutate) => {
+      const saved = await configStore.saveAsync((savedConfig) => {
+        const nextSecrets = mutate(savedConfig.secrets);
+        if (!nextSecrets) return ABORT_CONFIG_SAVE;
+        savedConfig.secrets = nextSecrets;
+        return undefined;
+      });
+      if (!saved) return false;
+      configStore.config.secrets = saved.secrets;
+      return true;
+    },
+    currentSource: () => SOURCE,
+    readSecret: async (_source, name) => {
+      readNames.push(name);
+      const value = valueByName[name];
+      if (value === undefined) return { failure: { kind: 'not-found', message: `No ${name}`, detail: `Missing ${name}` } };
+      return { value };
+    },
+  });
+  return { broker, readNames };
+}
+
+test('Deny saves a denial for the project that outlives a restart, lists in Settings, and Revoke lifts it', async (context) => {
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'glimmervoid-secrets-broker-'));
+  const previousConfigEnv = process.env.GLIMMERVOID_CONFIG;
+  const configPath = path.join(tempDir, 'config.json');
+  await fs.writeFile(configPath, '{"projects":[]}\n', 'utf8');
+  process.env.GLIMMERVOID_CONFIG = configPath;
+  context.after(async () => {
+    if (previousConfigEnv === undefined) delete process.env.GLIMMERVOID_CONFIG;
+    if (previousConfigEnv !== undefined) process.env.GLIMMERVOID_CONFIG = previousConfigEnv;
+    await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  const valueByName = { API_KEY: 'the-value' };
+  const { broker, readNames } = brokerOverConfigStore(valueByName);
   await broker.need(NEEDING_SESSION, ['API_KEY']);
   assert.equal(await broker.decide({ id: NEEDING_SESSION.id, choice: 'deny', names: ['API_KEY'] }), null);
   const reply = await broker.need({ ...NEEDING_SESSION, id: 'other-session' }, ['API_KEY']);
   assert.deepEqual(reply.results.map((result) => result.status), ['denied']);
   assert.deepEqual(broker.requestsSnapshot(), {});
-  assert.deepEqual(world.readNames, []);
+  assert.deepEqual(readNames, []);
 
-  const { broker: restartedBroker } = brokerOver(world);
+  const { broker: restartedBroker } = brokerOverConfigStore(valueByName);
   const afterRestart = await restartedBroker.need(NEEDING_SESSION, ['API_KEY']);
   assert.deepEqual(afterRestart.results.map((answer) => answer.status), ['denied']);
   assert.deepEqual(restartedBroker.approvalsMessage().projects, [{ project: NEEDING_SESSION.project, approvals: [{ name: 'API_KEY', isAllowed: false }] }]);
 
   assert.equal(await restartedBroker.revoke({ project: NEEDING_SESSION.project, name: 'API_KEY' }), null);
-  const afterRevoke = await restartedBroker.need(NEEDING_SESSION, ['API_KEY']);
+  const { broker: afterRevokeBroker } = brokerOverConfigStore(valueByName);
+  const afterRevoke = await afterRevokeBroker.need(NEEDING_SESSION, ['API_KEY']);
   assert.deepEqual(afterRevoke.results.map((answer) => answer.status), ['pending']);
-  assert.deepEqual(restartedBroker.requestsSnapshot()[NEEDING_SESSION.id]?.names, ['API_KEY']);
+  assert.deepEqual(afterRevokeBroker.requestsSnapshot()[NEEDING_SESSION.id]?.names, ['API_KEY']);
 
-  world.savedSecrets = { byProject: { [NEEDING_SESSION.project]: { KEPT_KEY: { isAllowed: true } } } };
-  world.source = null;
+  const world = freshWorld({ valueByName, source: null, savedSecrets: { byProject: { [NEEDING_SESSION.project]: { KEPT_KEY: { isAllowed: true } } } } });
   const { broker: sourcelessBroker } = brokerOver(world);
   await sourcelessBroker.need(NEEDING_SESSION, ['KEPT_KEY', 'API_KEY']);
   assert.equal(await sourcelessBroker.decide({ id: NEEDING_SESSION.id, choice: 'deny', names: ['KEPT_KEY', 'API_KEY'] }), null);

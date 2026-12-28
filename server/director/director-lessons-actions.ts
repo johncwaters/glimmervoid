@@ -14,7 +14,7 @@ import type {
   DirectorRuntime,
 } from './director-types.ts';
 
-export interface LessonActionCallbacks {
+interface LessonActionCallbacks {
   persistState: (runtime: DirectorRuntime) => void;
   broadcastState: (runtime: DirectorRuntime) => void;
 }

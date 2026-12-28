@@ -1513,7 +1513,6 @@ class Session extends EventEmitter {
   _clearPendingPaste(): void { this._driver.clearPendingPaste(); }
 
   hasUnmergedWork() { return this.worktreeLifecycle.hasUnmergedWork(); }
-
   getDiff() { return this.worktreeLifecycle.getDiff(); }
   getDiffFileContents(request: { path: string; oldBlobId: string | null; newBlobId: string }) { return this.worktreeLifecycle.getDiffFileContents(request); }
 

@@ -1,7 +1,7 @@
 import { errorMessage } from '#shared/text.ts';
 import { defineAction } from '../define-action.ts';
 
-export interface DirectorScanLessonsActionInput {
+interface DirectorScanLessonsActionInput {
   sessionIds?: string[];
 }
 

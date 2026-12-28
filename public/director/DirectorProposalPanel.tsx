@@ -81,7 +81,7 @@ function mountProposalPanel(proposal: DirectorProposal): HTMLElement {
   return panel;
 }
 
-export function setSessionDirectorProposal(sessionId: string, proposal: DirectorProposal | null): void {
+function setSessionDirectorProposal(sessionId: string, proposal: DirectorProposal | null): void {
   const ui = findSessionUi(sessionId);
   if (!ui) return;
   const existingPanel = ui.card.querySelector<HTMLElement>(':scope > .director-proposal-panel');

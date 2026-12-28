@@ -29,7 +29,7 @@ export {
 } from './director-lessons-core.ts';
 export type { BuildLessonOptions, LessonDeltaResult } from './director-lessons-core.ts';
 
-export type DirectorSupervisorState = 'disabled' | 'learning' | 'autonomous' | 'usage_paused';
+type DirectorSupervisorState = 'disabled' | 'learning' | 'autonomous' | 'usage_paused';
 
 export interface ResolvedDirectorConfig {
   enabled: boolean;
@@ -43,7 +43,7 @@ export interface ResolvedDirectorConfig {
   cooldownSeconds: number;
 }
 
-export interface DirectorLimitWindow {
+interface DirectorLimitWindow {
   pct: number | null;
   resetsAtMs: number | null;
 }
@@ -62,7 +62,7 @@ export interface DirectorLimitedSessionHint {
   resetsAtMs: number | null;
 }
 
-export interface UsageGuardInput {
+interface UsageGuardInput {
   agentId: string;
   accountId: string | null;
   usageThresholdPercent: number;
@@ -79,7 +79,7 @@ export interface UsageGuardResult {
   highestUsedPercent: number | null;
 }
 
-export interface DirectorSessionFacts {
+interface DirectorSessionFacts {
   id: string;
   name: string;
   path: string;
@@ -94,7 +94,7 @@ export interface DirectorSessionFacts {
   lastNudgeAtMs: number | null;
 }
 
-export interface DirectorEligibilityInput {
+interface DirectorEligibilityInput {
   config: ResolvedDirectorConfig;
   session: DirectorSessionFacts;
   pinnedSessionIds: ReadonlySet<string>;
@@ -103,7 +103,7 @@ export interface DirectorEligibilityInput {
   nowMs: number;
 }
 
-export type DirectorEligibilityRefusalReason =
+type DirectorEligibilityRefusalReason =
   | 'disabled'
   | 'ephemeral-or-lane'
   | 'shell-session'
@@ -123,7 +123,7 @@ export type DirectorEligibilityDecision =
   | { eligible: true }
   | { eligible: false; reason: DirectorEligibilityRefusalReason };
 
-export interface ProposalDecisionInput {
+interface ProposalDecisionInput {
   proposalId: string;
   decision: DirectorProposalDecision;
   editedPrompt?: string;
@@ -134,7 +134,7 @@ export interface ProposalDecisionInput {
   makeLessonId: () => string;
 }
 
-export interface ProposalDecisionOutcome {
+interface ProposalDecisionOutcome {
   ok: boolean;
   error?: string;
   nextState: DirectorPersistedState;
@@ -144,13 +144,13 @@ export interface ProposalDecisionOutcome {
   recordedLesson: DirectorLesson | null;
 }
 
-export interface TurnActionInput {
+interface TurnActionInput {
   mode: DirectorMode;
   evalResult: DirectorEvalResult;
   usageGuard: UsageGuardResult;
 }
 
-export type TurnActionDecision =
+type TurnActionDecision =
   | { kind: 'defer'; reason: string }
   | { kind: 'propose'; prompt: string; reason: string; confidence: 'high' | 'medium' }
   | { kind: 'auto-send'; prompt: string; reason: string };

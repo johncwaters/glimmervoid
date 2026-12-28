@@ -8,7 +8,7 @@ import type { UntrustedPayload } from '../../../shared/contracts/untrusted-paylo
 import { fencedUntrusted } from '../../lanes/core/lane-report-core.ts';
 import { buildLessonEntry, normalizeProjectKey } from './director-lessons-core.ts';
 
-export interface TraceSessionInput {
+interface TraceSessionInput {
   sessionId: string;
   sessionName: string;
   projectPath: string;
