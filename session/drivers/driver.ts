@@ -62,6 +62,7 @@ interface SessionDriver {
   markExited(): void;
   resize(cols: number, rows: number): number | null;
   hasPendingPaste(): boolean;
+  hasUnsentComposerText?(): boolean;
   clearPendingPaste(): void;
   isDeliveryInFlight(isPromptOpen: boolean): boolean;
   writeRaw(text: string, state: SessionState): boolean;

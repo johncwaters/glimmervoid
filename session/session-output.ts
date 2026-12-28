@@ -41,7 +41,7 @@ interface QueuedDelivery {
   text: string;
   submit: boolean;
   replacesUnsentText: boolean | undefined;
-  onSettled: SettleListener | undefined;
+  shouldSubmit?: () => boolean; onSettled: SettleListener | undefined;
   expiryTimer: NodeJS.Timeout;
 }
 
@@ -52,7 +52,7 @@ interface Landing {
   when: DeliveryWhen;
   submit: boolean;
   replacesUnsentText: boolean | undefined;
-  onSettled: SettleListener | undefined;
+  shouldSubmit?: () => boolean; onSettled: SettleListener | undefined;
 }
 
 interface ScreenSnapshot {
@@ -74,7 +74,7 @@ interface SessionOutput {
   isDeliveryInFlight(): boolean;
   onDeliveryIdle(listener: () => void): void;
   forgetUnsubmittedComposerPaste(): void;
-  holdsUnsentServerText(): boolean;
+  holdsUnsentServerText(): boolean; hasUnsentComposerText(): boolean;
   hasOperatorDraft(): boolean;
   noteInputText(text: string): void;
   noteOperatorKeystrokes(input: string): void;
@@ -201,8 +201,11 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
     if (replacesUnsentText) clearUnsentText();
     noteTextRows(text);
     options.write(framePaste(text));
-    if (when === "now") return submit;
-    const willSubmit = submit && (when !== "ready" || !blocksNextSubmit());
+    if (when !== "ready") {
+      if (!submit) notePasteLeftUnsent({ when, replacesUnsentText });
+      return submit;
+    }
+    const willSubmit = submit && !blocksNextSubmit();
     if (willSubmit) return true;
     notePasteLeftUnsent({ when, replacesUnsentText });
     return false;
@@ -212,9 +215,9 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
     return { state: options.getState(), isBetweenTurns: options.isBetweenTurns(), hasOperatorDraft: hasOperatorDraft() };
   }
 
-  function submitIfStillAllowed({ when, replacesUnsentText }: Landing, pastedAt: number, emptiedCountAtPaste: number): DeliverySettlement {
+  function submitIfStillAllowed({ when, replacesUnsentText, shouldSubmit }: Landing, pastedAt: number, emptiedCountAtPaste: number): DeliverySettlement {
     if (options.isDestroyed() || !options.hasLivePty()) return "dropped";
-    if (!canSubmit({ when, landing: landingFacts(), pastedAt, lastOperatorInputAt: options.lastOperatorInputAt() })) {
+    if (shouldSubmit?.() === false || !canSubmit({ when, landing: landingFacts(), pastedAt, lastOperatorInputAt: options.lastOperatorInputAt() })) {
       if (inputEmptiedCount === emptiedCountAtPaste) notePasteLeftUnsent({ when, replacesUnsentText });
       return "withheld";
     }
@@ -295,13 +298,13 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
     queuedDeliveries.splice(firstUnsubmittedIndex, 0, queued);
   }
 
-  function queueUntilReady({ text, submit, replacesUnsentText, onSettled }: Landing, timeoutMs: number): DeliveryOutcome {
+  function queueUntilReady({ text, submit, replacesUnsentText, shouldSubmit, onSettled }: Landing, timeoutMs: number): DeliveryOutcome {
     const stateBeforeWaiting = options.getState();
     const queued: QueuedDelivery = {
       text,
       submit,
       replacesUnsentText,
-      onSettled,
+      shouldSubmit, onSettled,
       expiryTimer: setTimeout(() => dropExpiredDelivery(queued), timeoutMs),
     };
     queued.expiryTimer.unref();
@@ -315,13 +318,13 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
     return { ok: true, kind: "queued" };
   }
 
-  function deliver(text: string, { when, submit, replacesUnsentText, timeoutMs = QUEUED_DELIVERY_TIMEOUT_MS, onSettled }: DeliverOptions): DeliveryOutcome {
+  function deliver(text: string, { when, submit, replacesUnsentText, timeoutMs = QUEUED_DELIVERY_TIMEOUT_MS, shouldSubmit, onSettled }: DeliverOptions): DeliveryOutcome {
     if (options.isDestroyed()) return { ok: false, kind: "refused", reason: "destroyed" };
     const isReadyToLand = !hasPastesAhead() && options.hasLivePty() && canLandNow(when, landingFacts());
-    if (when === "ready" && !isReadyToLand) return queueUntilReady({ text, when, submit, replacesUnsentText, onSettled }, timeoutMs);
+    if (when === "ready" && !isReadyToLand) return queueUntilReady({ text, when, submit, replacesUnsentText, shouldSubmit, onSettled }, timeoutMs);
     if (!options.hasLivePty()) return { ok: false, kind: "refused", reason: "no-pty" };
     if (when === "idle" && !isReadyToLand) return { ok: false, kind: "refused", reason: "not-idle" };
-    landPaste({ text, when, submit: submit && !hasPastesAhead(), replacesUnsentText, onSettled });
+    landPaste({ text, when, submit: submit && !hasPastesAhead(), replacesUnsentText, shouldSubmit, onSettled });
     return { ok: true, kind: "pasted" };
   }
 
@@ -406,7 +409,7 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
     isDeliveryInFlight,
     onDeliveryIdle: (listener) => { deliveryIdleListeners.add(listener); },
     forgetUnsubmittedComposerPaste,
-    holdsUnsentServerText,
+    holdsUnsentServerText, hasUnsentComposerText: () => unsentPaste !== "none" || hasOperatorDraft(),
     hasOperatorDraft,
     noteInputText: noteTextRows,
     noteOperatorKeystrokes: (input) => { operatorDraft = draftAfterKeystrokes(operatorDraft, input, clock.nowMs()); },

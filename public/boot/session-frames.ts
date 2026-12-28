@@ -177,6 +177,7 @@ function rebuildSessionCard(sessionId: string, sessionName: string, state: strin
   createSessionCard(sessionId, sessionName, state, buildSessionCardOptions(cardFields));
   if (wasSelected) setSelectedId(sessionId);
   carryOverClientSessionFields(sessionId, previousUi);
+  syncDirectorProposals();
 }
 
 function syncTraceSessionsFromCards() {

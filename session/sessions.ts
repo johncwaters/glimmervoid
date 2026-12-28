@@ -1508,6 +1508,7 @@ class Session extends EventEmitter {
 
   hasPendingPaste(): boolean { return this._driver.hasPendingPaste(); }
   holdsUnsentServerText(): boolean { return this._output?.holdsUnsentServerText() ?? false; }
+  hasUnsentComposerText(): boolean { return this._driver.hasUnsentComposerText?.() === true; }
   isDeliveryInFlight(): boolean { return this._driver.isDeliveryInFlight(false); }
   _clearPendingPaste(): void { this._driver.clearPendingPaste(); }
 

@@ -17,6 +17,7 @@ interface DeliverOptions {
   submit: boolean;
   replacesUnsentText?: boolean;
   timeoutMs?: number;
+  shouldSubmit?: () => boolean;
   onSettled?: (settlement: DeliverySettlement, detail?: string) => void;
 }
 

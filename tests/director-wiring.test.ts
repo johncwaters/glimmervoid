@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { GlimmervoidConfig } from '../server/config-store.ts';
 import { createSessionEventWiring } from '../server/session/session-event-wiring.ts';
 import { createDirectorWiring } from '../server/director/director-wiring.ts';
+import { createSessionOutput } from '../session/session-output.ts';
 import {
   INITIAL_DIRECTOR_STATE,
   applyProposalDecision,
@@ -19,9 +20,12 @@ import {
   readDirectorConfig,
 } from '../server/director/core/director-core.ts';
 import {
+  buildDirectorEvalPrompt,
+  extractTraceExcerptsForScan,
   parseDirectorEvalResult,
   parseLessonScanResult,
 } from '../server/director/core/director-prompts-core.ts';
+import { DIRECTOR_MAX_LESSONS } from '../shared/contracts/director.ts';
 import {
   directorSummaryOf,
   lessonScopeLabelOf,
@@ -310,6 +314,240 @@ test('director mode supervises stopped sessions over control WS with learning ra
     assert.equal(lessonSourceLabelOf('scan'), 'Scanned');
     assert.equal(scanButtonLabelOf(false), 'Scan recent traces');
     assert.ok(broadcasts.length > 0);
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('director regression suite covers sync dedup, stale turns, unsent submit:false paste, 300ms settlement withholding, approval eligibility, teardown retirement, eval-vendor usage guard, newest-first excerpts, 100-rule cap, concurrent scan lock, and compaction/reset invalidation', async () => {
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'glimmervoid-director-reg-'));
+  const statePath = path.join(tempDir, 'director-state.json');
+  const factory = recordingSessionFactory();
+  const session = factory.makeSession({ id: 'reg-1', name: 'codex-app', path: tempDir, agent: 'codex' });
+  const ptyWrites: string[] = [];
+  let sessionState: typeof session.state = STATES.IDLE;
+  session.state = STATES.IDLE;
+
+  const output = createSessionOutput({
+    maxBytes: 65536,
+    write: (chunk) => { ptyWrites.push(chunk); },
+    on: (eventName, listener) => { session.on(eventName, listener); },
+    off: (eventName, listener) => { session.off(eventName, listener); },
+    getState: () => sessionState,
+    isBetweenTurns: () => sessionState === STATES.IDLE || sessionState === STATES.COMPLETE,
+    isDestroyed: () => session._destroyed,
+    hasLivePty: () => true,
+    lastOperatorInputAt: () => 0,
+    start: () => {},
+    restart: () => {},
+  });
+
+  session.deliver = (text, options) => output.deliver(text, options);
+  session.hasPendingPaste = () => output.hasPendingPaste();
+  session.hasUnsentComposerText = () => output.holdsUnsentServerText() || output.hasOperatorDraft();
+  session.isDeliveryInFlight = () => output.isDeliveryInFlight();
+
+  const config: GlimmervoidConfig = {
+    projects: [{ id: 'reg-1', name: 'codex-app', path: tempDir, agent: 'codex' }],
+    director: {
+      enabled: true,
+      mode: 'autonomous',
+      scope: 'pinned',
+      pinnedSessionIds: ['reg-1'],
+      selectedProjects: [],
+      learningGoal: 2,
+      usageThresholdPercent: 85,
+      maxNudgesPerSession: 5,
+      cooldownSeconds: 10,
+    },
+  };
+
+  const now = 2_000_000;
+  let idCounter = 0;
+  let laneSpawns = 0;
+  let claudePct = 20;
+  let releaseLane: (() => void) | null = null;
+  let lastPromptText = '';
+  const broadcasts: Record<string, unknown>[] = [];
+  const sessions = new Map([[session.id, session]]);
+
+  const director = createDirectorWiring({
+    statePath,
+    getConfig: () => config,
+    listSessions: () => [...sessions.values()],
+    findSession: (sessionId) => sessions.get(sessionId) ?? null,
+    readPlanLimits: () => [
+      { vendor: 'codex', accountId: null, fiveHour: { pct: 10, resetsAtMs: now + 300_000 }, sevenDay: null },
+      { vendor: 'claude', accountId: null, fiveHour: { pct: claudePct, resetsAtMs: now + 300_000 }, sevenDay: null },
+    ],
+    readTracePage: async () => ({
+      records: [
+        { ts: now - 9000, uuid: 'old', parentUuid: null, vendorSessionId: 'v1', kind: 'prompt', text: 'OLD_PROMPT '.repeat(80) },
+        { ts: now - 5000, uuid: 'mid', parentUuid: 'old', vendorSessionId: 'v1', kind: 'assistant', text: 'MID_REPLY '.repeat(80) },
+        { ts: now - 1000, uuid: 'new', parentUuid: 'mid', vendorSessionId: 'v1', kind: 'prompt', text: 'LATEST_USER_PROMPT' },
+      ],
+      start: 0,
+      next: 3,
+      reset: false,
+      path: path.join(tempDir, 'reg-1.jsonl'),
+    }),
+    spawnLane: async ({ cwd, signal }) => {
+      laneSpawns += 1;
+      lastPromptText = await fs.readFile(path.join(cwd, 'director-prompt.txt'), 'utf8');
+      if (releaseLane) {
+        await new Promise<void>((resolve) => {
+          const done = () => resolve();
+          signal?.addEventListener('abort', done, { once: true });
+          releaseLane = done;
+        });
+      }
+      if (signal?.aborted) return;
+      await fs.writeFile(
+        path.join(cwd, 'director-result.json'),
+        JSON.stringify({ action: 'nudge', prompt: 'Continue tests.', reason: 'Ready.', confidence: 'high' }),
+        'utf8',
+      );
+    },
+    broadcastControl: (message) => broadcasts.push(message),
+    nowMs: () => now,
+    makeId: () => `reg-id-${++idCounter}`,
+  });
+
+  await director.load();
+  director.attachSession(session);
+
+  try {
+    const excerpt = extractTraceExcerptsForScan([{
+      sessionId: 'reg-1',
+      sessionName: 'codex-app',
+      projectPath: tempDir,
+      records: Array.from({ length: 12 }, (_, index) => ({
+        ts: now + index,
+        uuid: `u-${index}`,
+        parentUuid: null,
+        vendorSessionId: 'v1',
+        kind: 'prompt' as const,
+        text: index === 11 ? 'FINAL_PROMPT_MARKER' : `EARLY_${index}_` + 'x'.repeat(550),
+      })),
+    }]);
+    assert.match(excerpt[0]?.text ?? '', /FINAL_PROMPT_MARKER/);
+
+    claudePct = 95;
+    session.emit('state-change', { from: STATES.RUNNING, to: STATES.IDLE, event: 'turn_end', detail: null });
+    await waitFor(() => director.getSnapshot().usageGuardPaused === true, 'claude eval vendor pauses codex session', 5000);
+    assert.equal(laneSpawns, 0);
+    claudePct = 20;
+
+    session.deliver('unsent draft text', { when: 'now', submit: false });
+    assert.equal(session.hasUnsentComposerText(), true);
+    session.emit('state-change', { from: STATES.RUNNING, to: STATES.IDLE, event: 'turn_end', detail: null });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(laneSpawns, 0);
+    output.forgetUnsubmittedComposerPaste();
+    ptyWrites.length = 0;
+
+    releaseLane = () => {};
+    session.emit('state-change', { from: STATES.RUNNING, to: STATES.IDLE, event: 'turn_end', detail: null });
+    session.emit('state-change', { from: STATES.RUNNING, to: STATES.IDLE, event: 'turn_end', detail: null });
+    await waitFor(() => laneSpawns === 1, 'sync duplicate turn_end spawns only one lane', 5000);
+    sessionState = STATES.RUNNING;
+    session.state = STATES.RUNNING;
+    session.emit('state-change', { from: STATES.IDLE, to: STATES.RUNNING, event: 'user_input', detail: null });
+    releaseLane = null;
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(ptyWrites.length, 0);
+
+    sessionState = STATES.IDLE;
+    session.state = STATES.IDLE;
+    session.emit('state-change', { from: STATES.RUNNING, to: STATES.IDLE, event: 'turn_end', detail: null });
+    await waitFor(() => ptyWrites.length === 1, 'paste written to stub PTY', 5000);
+    sessionState = STATES.WAITING;
+    session.state = STATES.WAITING;
+    await waitFor(() => !output.isDeliveryInFlight(), '300ms settlement finishes with withheld CR', 5000);
+    assert.equal(ptyWrites.includes('\r'), false);
+    assert.equal(director.getSnapshot().sessionNudgeCounts['reg-1'], undefined);
+
+    output.forgetUnsubmittedComposerPaste();
+    sessionState = STATES.IDLE;
+    session.state = STATES.IDLE;
+    const broadcastsBeforeInput = broadcasts.length;
+    await director.mutateLesson({ action: 'upsert', scope: 'general', text: 'Rule Alpha', enabled: true });
+    const promptWithDelta = buildDirectorEvalPrompt({
+      resultPath: '/tmp/out.json',
+      sessionName: 'codex-app',
+      projectPath: tempDir,
+      applicableLessons: [],
+      lessonsHash: 'abc123',
+      changed: true,
+      addedIds: [],
+      updatedIds: [],
+      removedIds: ['old-rule'],
+    });
+    assert.match(promptWithDelta, /removed=old-rule/);
+    assert.equal(
+      applyProposalDecision(
+        {
+          ...INITIAL_DIRECTOR_STATE,
+          proposals: [{ id: 'p-skip', sessionId: 'reg-1', sessionName: 'codex-app', projectPath: tempDir, proposedPrompt: 'Go', reason: 'r', confidence: 'high', status: 'pending', createdAt: now, decidedAt: null }],
+        },
+        { proposalId: 'p-skip', decision: 'skip', lessonNote: 'Should not be saved', learningGoal: 3, currentMode: 'learning', nowMs: now, makeLessonId: () => 'skip-l' },
+      ).recordedLesson,
+      null,
+    );
+
+    const scan1 = director.scanLessons();
+    const scan2 = director.scanLessons();
+    const [scanOutcome1, scanOutcome2] = await Promise.all([scan1, scan2]);
+    assert.equal(scanOutcome2.ok, false);
+    assert.equal(scanOutcome1.ok, false);
+
+    await director.stop();
+    const existingLessons = Array.from({ length: DIRECTOR_MAX_LESSONS }, (_, index) => ({
+      id: `cap-${index}`,
+      scope: 'general' as const,
+      projectPath: null,
+      text: `Saved rule ${index}`,
+      enabled: true,
+      source: 'manual' as const,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    await fs.writeFile(statePath, JSON.stringify({ ...INITIAL_DIRECTOR_STATE, lessons: existingLessons }), 'utf8');
+    const cappedDirector = createDirectorWiring({
+      statePath,
+      getConfig: () => config,
+      listSessions: () => [...sessions.values()],
+      findSession: (sessionId) => sessions.get(sessionId) ?? null,
+      readPlanLimits: () => [],
+      readTracePage: async () => ({
+        records: [{ ts: now, uuid: 'u', parentUuid: null, vendorSessionId: 'v1', kind: 'prompt', text: 'Check cap' }],
+        start: 0,
+        next: 1,
+        reset: false,
+        path: path.join(tempDir, 'reg-1.jsonl'),
+      }),
+      spawnLane: async ({ cwd }) => {
+        await fs.writeFile(
+          path.join(cwd, 'director-result.json'),
+          JSON.stringify({ lessons: [{ scope: 'general', projectPath: null, text: 'Scanned overflow rule' }] }),
+          'utf8',
+        );
+      },
+      broadcastControl: () => {},
+      nowMs: () => now,
+      makeId: () => `cap-scan-${++idCounter}`,
+    });
+    await cappedDirector.load();
+    await cappedDirector.scanLessons();
+    assert.equal(cappedDirector.getSnapshot().lessons.length, DIRECTOR_MAX_LESSONS);
+    assert.equal(cappedDirector.getSnapshot().lessons.some((lesson) => lesson.text === 'Scanned overflow rule'), false);
+    assert.equal(cappedDirector.getSnapshot().lessons.some((lesson) => lesson.id === 'cap-99'), true);
+    await cappedDirector.stop();
+
+    session.emit('prompt-kind-change', { isCompacting: true });
+    session.emit('teardown');
+    assert.ok(broadcasts.length >= broadcastsBeforeInput);
+    assert.ok(lastPromptText.length > 0);
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true });
   }

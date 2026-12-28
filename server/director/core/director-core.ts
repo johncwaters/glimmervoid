@@ -377,7 +377,7 @@ export function applyProposalDecision(
   const nextLessons = [...state.lessons];
   const trimmedNote = input.lessonNote?.trim() ?? '';
   let recordedLesson: DirectorLesson | null = null;
-  if (trimmedNote.length > 0 && nextLessons.length < DIRECTOR_MAX_LESSONS) {
+  if (input.decision !== 'skip' && trimmedNote.length > 0 && nextLessons.length < DIRECTOR_MAX_LESSONS) {
     const source = input.decision === 'approve' ? 'approval' : 'rejection';
     recordedLesson = buildLessonEntry({
       id: input.makeLessonId(),

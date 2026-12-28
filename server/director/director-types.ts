@@ -26,7 +26,7 @@ export type DirectorSession = Pick<
   | 'isDeliveryInFlight'
   | 'deliver'
   | 'on'
->;
+> & { hasUnsentComposerText?: () => boolean };
 
 export interface DirectorWiringDeps {
   statePath: string;
@@ -94,6 +94,8 @@ export interface DirectorRuntime {
   activeControllers: Set<AbortController>;
   evalControllersBySession: Map<string, AbortController>;
   turnGenerationBySession: Map<string, number>;
+  memoryResetEpochBySession: Map<string, number>;
+  attachedSessionById: Map<string, DirectorSession>;
   evaluatingSessions: Set<string>;
   lifecycle: DirectorLifecycle;
   lastBroadcastConfigKey: string;

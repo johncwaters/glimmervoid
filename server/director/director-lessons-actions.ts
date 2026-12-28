@@ -32,10 +32,11 @@ export async function handleScanLessons(
   if (runtime.lifecycle === 'scanning') return { ok: false, error: 'Lesson scan is already running.' };
   const readTracePage = runtime.deps.readTracePage;
   if (!readTracePage) return { ok: false, error: 'Session trace reader is unavailable.' };
-  await runtime.store.load();
   runtime.lifecycle = 'scanning';
   callbacks.broadcastState(runtime);
   try {
+    await runtime.store.load();
+    if (isRuntimeStopped(runtime)) return { ok: false, error: 'Director stopped during scan.' };
     const targetIdSet = sessionIds && sessionIds.length > 0 ? new Set(sessionIds) : null;
     const candidates = runtime.deps.listSessions().filter((session) => !session.ephemeral && (!targetIdSet || targetIdSet.has(session.id)));
     const traceInputs = await Promise.all(candidates.map(async (session) => {
@@ -65,10 +66,12 @@ export async function handleScanLessons(
     }
     const timestampMs = runtime.nowMs();
     const addedLessons = parseLessonScanResult(rawScan, runtime.persisted.lessons, timestampMs, runtime.makeId);
+    const remainingSlots = Math.max(0, DIRECTOR_MAX_LESSONS - runtime.persisted.lessons.length);
+    const lessonsToAdd = addedLessons.slice(0, remainingSlots);
     runtime.persisted = {
       ...runtime.persisted,
       lastScanAt: timestampMs,
-      lessons: [...addedLessons, ...runtime.persisted.lessons].slice(0, DIRECTOR_MAX_LESSONS),
+      lessons: [...lessonsToAdd, ...runtime.persisted.lessons],
     };
     callbacks.persistState(runtime);
     return { ok: true };

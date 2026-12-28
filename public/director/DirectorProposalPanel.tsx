@@ -44,9 +44,8 @@ function DirectorProposalPanel(props: { handle: ProposalPanelHandle }): JSX.Elem
       </div>
       <p class="director-proposal-reason">{current().reason}</p>
       <textarea
-        ref={(element) => { promptInput = element; }}
+        ref={(element) => { promptInput = element; element.value = current().proposedPrompt; }}
         class="director-proposal-prompt"
-        value={current().proposedPrompt}
         maxlength={DIRECTOR_PROMPT_MAX_CHARS}
         rows={2}
         aria-label="Proposed follow-up prompt"

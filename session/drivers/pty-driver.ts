@@ -411,7 +411,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     write,
     writeRaw,
     resize,
-    hasPendingPaste: () => output.hasPendingPaste(),
+    hasPendingPaste: () => output.hasPendingPaste(), hasUnsentComposerText: () => output.hasUnsentComposerText(),
     clearPendingPaste: () => output.clearPendingPaste(),
     isDeliveryInFlight: () => output.isDeliveryInFlight(),
     dispose: () => output.disposeScreenKeeper(),
