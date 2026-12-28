@@ -182,7 +182,7 @@
 }
 
 .session-task-title:empty:is(:hover, :focus-visible)::before {
-  content: "Click to describe the task";
+  content: "Edit session title";
   opacity: 0.6;
 }
 

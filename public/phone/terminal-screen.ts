@@ -76,9 +76,7 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
     chrome.update({
       shownSession: { state, awaitingBackgroundTasks: ui.awaitingBackgroundTasks === true, pendingPromptKind: ui.pendingPromptKind ?? null, agentId: ui.agent ?? null, elapsedText: sessionElapsedText(ui), limitResetText: ui.usageLimit ? resetClockText(ui.usageLimit.resetsAtMs, clock.nowMs()) : null },
     });
-    const name = sessionName(ui);
-    nameField.show(ui.nameSource === 'configured' ? name : '');
-    titleField.show(ui.nameSource === 'configured' ? null : name);
+    titleField.show(sessionName(ui));
   }
 
   function releaseBorrowedChrome() {

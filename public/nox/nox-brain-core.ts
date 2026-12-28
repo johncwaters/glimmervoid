@@ -30,7 +30,6 @@ export interface BoxBounds {
 interface NoxSessionLike {
   id: string;
   name: string;
-  taskTitle: string | null;
   state: SessionState;
   unseenOutcome: UnseenOutcome | null;
   attentionOwner: AttentionOwner;
@@ -122,8 +121,7 @@ function truncateSessionLabel(rawLabel: string): string {
 }
 
 function candidateFromRecord(record: NoxSessionLike): NoxSessionCandidate {
-  const preferredName = record.taskTitle?.trim() || record.name;
-  return { id: record.id, label: truncateSessionLabel(preferredName) };
+  return { id: record.id, label: truncateSessionLabel(record.name) };
 }
 
 function isFailedRecord(record: NoxSessionLike): boolean {

@@ -205,8 +205,7 @@ export function renameSessionCard(sessionId: unknown, name: string, nameSource: 
   const title = nameSource === 'configured' ? null : name;
   ui.nameField.show(name);
   ui.titleField.show(title);
-  ui.lentFields?.name.show(nameSource === 'configured' ? name : '');
-  ui.lentFields?.title.show(title);
+  ui.lentFields?.title.show(name);
   noteSessionCardsChanged();
 }
 

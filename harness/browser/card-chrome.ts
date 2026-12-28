@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Locator, Page } from 'playwright-core';
 import { FORGOTTEN_RESEND_SCOPE } from '../../shared/contracts/control/control-fields.ts';
-import { TASK_TITLE_MAX_LENGTH } from '../../shared/contracts/session.ts';
+import { TASK_TITLE_MAX_LENGTH, type SessionNameSource } from '../../shared/contracts/session.ts';
 import type { ControlFaultController } from './continuity.ts';
 import { doesFocusSettleOn, startMenuRecord } from './menu-record.ts';
 
@@ -476,14 +476,20 @@ function isTerminalFocused(page: Page): Promise<boolean> {
   return page.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea') === true);
 }
 
-async function showCardName(page: Page, id: string, newName: string, nameSource: 'configured' | 'custom' = 'configured'): Promise<void> {
+async function showCardName(page: Page, id: string, newName: string, nameSource: SessionNameSource = 'configured'): Promise<void> {
   await ingestFrame(page, { type: 'session-renamed', id, newName, nameSource });
 }
 
-async function verifyNameEditor({ page, faults, sessionId, shotPrefix }: CardChromeOptions): Promise<void> {
+async function nameControls(page: Page) {
   const isPhone = await page.locator(PHONE_NAME_SELECTOR).isVisible();
-  await showCardName(page, sessionId, 'before-edit');
   const name = isPhone ? page.locator(PHONE_NAME_SELECTOR) : page.locator('.pane-header .session-name').first();
+  const heading = isPhone ? page.locator(PHONE_TITLE_SELECTOR) : name;
+  return { isPhone, name, heading, open: () => isPhone ? name.click() : name.dblclick() };
+}
+
+async function verifyNameEditor({ page, faults, sessionId, shotPrefix }: CardChromeOptions): Promise<void> {
+  await showCardName(page, sessionId, 'before-edit');
+  const { isPhone, name, heading, open } = await nameControls(page);
   const field = name.locator('input');
   const sentNames: unknown[] = [];
   let hasLiveTitle = false;
@@ -494,7 +500,7 @@ async function verifyNameEditor({ page, faults, sessionId, shotPrefix }: CardChr
     return { reply, push: { type: 'session-renamed', id: sessionId, newName: frame.newName, nameSource: 'configured' } };
   });
   await watchTerminalInput(page);
-  await name.dblclick();
+  await open();
   assert.equal(await field.inputValue(), 'before-edit');
   await page.keyboard.type('refused name/');
   await page.screenshot({ path: `${shotPrefix}--name-editing.png` });
@@ -507,13 +513,12 @@ async function verifyNameEditor({ page, faults, sessionId, shotPrefix }: CardChr
   await page.screenshot({ path: `${shotPrefix}--name-refused.png` });
   await page.keyboard.press('Escape');
   assert.equal(await field.count(), 0, 'Escape closes the name field');
-  assert.equal(await name.textContent(), 'before-edit', 'Escape restores the name');
+  assert.equal(await heading.textContent(), 'before-edit', 'Escape restores the name');
   assert.equal(await isTerminalFocused(page), !isPhone, 'a finished rename returns focus to the terminal, except on the phone');
-  await name.dblclick();
+  await open();
   await page.keyboard.type('after-enter');
   await page.keyboard.press('Enter');
-  assert.equal(await name.textContent(), 'after-enter', 'Enter shows the new name');
-  await showCardName(page, sessionId, 'after-enter');
+  assert.equal(await heading.textContent(), 'after-enter', 'Enter shows the new name');
   if (!isPhone) {
     for (const key of ['F2', 'Enter']) {
       await name.focus();
@@ -522,7 +527,7 @@ async function verifyNameEditor({ page, faults, sessionId, shotPrefix }: CardChr
       await page.keyboard.press('Escape');
     }
   }
-  await name.dblclick();
+  await open();
   await page.keyboard.type('after-blur');
   await field.evaluate((input) => input.blur());
   await page.waitForTimeout(SETTLE_MS);
@@ -536,7 +541,7 @@ async function verifyNameEditor({ page, faults, sessionId, shotPrefix }: CardChr
     await page.keyboard.press('Enter');
     await name.filter({ hasText: 'Set starting name' }).waitFor({ timeout: CHROME_TIMEOUT_MS });
     assert.equal(sentNames.at(-1), 'Revised start');
-    assert.equal(await page.locator(PHONE_TITLE_SELECTOR).textContent(), 'Live task');
+    assert.equal(await heading.textContent(), 'Live task');
   }
   await showCardName(page, sessionId, 'after-blur');
   faults.clearStubbedReplies();
@@ -557,8 +562,8 @@ async function verifyKeyStripAfterTitle(page: Page, title: Locator): Promise<voi
 }
 
 async function verifyRefusedNameAfterSwitch({ page, faults, sessionId }: CardChromeOptions): Promise<void> {
-  const name = page.locator(PHONE_NAME_SELECTOR);
-  if (!await name.isVisible()) return;
+  const { isPhone, heading, open } = await nameControls(page);
+  if (!isPhone) return;
   const otherId = 'card-chrome-other';
   await ingestFrame(page, { type: 'session-added', id: otherId, session: 'other-session', state: 'IDLE', path: '/repos/alpha', agent: 'claude-code', hasTerminal: false, stateSince: Date.now(), nameSource: 'configured', linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false });
   let refusals = 0;
@@ -568,14 +573,14 @@ async function verifyRefusedNameAfterSwitch({ page, faults, sessionId }: CardChr
     return { reply: { type: 'session-action-result', id: sessionId, ok: false, error: REFUSAL_TEXT, appliedSeq: nextSeq } };
   });
   try {
-    await name.dispatchEvent('dblclick');
+    await open();
     await page.keyboard.type('refused-after-switch');
     await page.locator('[data-action="back-to-board"]').dispatchEvent('click');
     await page.locator(`.phone-board .session-row[data-id="${otherId}"]`).click();
-    assert.equal(await name.textContent(), 'other-session', 'the phone shows the other session before the refusal arrives');
+    assert.equal(await heading.textContent(), 'other-session', 'the phone shows the other session before the refusal arrives');
     await page.waitForTimeout(HELD_REFUSAL_MS + SETTLE_MS);
     assert.equal(refusals, 1, 'leaving the session sends the name being typed once');
-    assert.equal(await name.textContent(), 'other-session', 'a refused rename of another session leaves the shown name alone');
+    assert.equal(await heading.textContent(), 'other-session', 'a refused rename of another session leaves the shown name alone');
   } finally {
     faults.reset();
   }
@@ -657,7 +662,11 @@ async function verifyTitleEditor({ page, faults, sessionId, shotPrefix }: CardCh
   if (isPhone) await verifyPhoneBarKeepsHeight(page, sessionId, shotPrefix);
 }
 
-const PHONE_BAR_TITLES = [null, 'Fix login redirect', 'Retry failed billing exports from the queue and report each batch that still fails'];
+const PHONE_BAR_TITLES = {
+  configured: 'Rust firmware',
+  automatic: 'Voice to text waveform overlay',
+  custom: 'Retry failed billing exports from the queue and report each batch that still fails',
+};
 const PHONE_BAR_THEME_IDS = ['glimmer-light', 'glimmer'];
 
 export async function saveTheme(page: Page, themeId: string): Promise<string | null> {
@@ -677,9 +686,11 @@ async function verifyPhoneBarKeepsHeight(page: Page, sessionId: string, shotPref
   const barHeights: number[] = [];
   for (const themeId of PHONE_BAR_THEME_IDS) {
     await saveTheme(page, themeId);
-    for (const [index, shownTitle] of PHONE_BAR_TITLES.entries()) {
-      await showCardName(page, sessionId, shownTitle ?? 'before-edit', shownTitle === null ? 'configured' : 'custom');
+    for (const [index, source] of (['configured', 'automatic', 'custom'] as const).entries()) {
+      await showCardName(page, sessionId, PHONE_BAR_TITLES[source], source);
       await page.waitForTimeout(SETTLE_MS);
+      assert.equal(await title.textContent(), PHONE_BAR_TITLES[source], `the phone heading shows the ${source} name`);
+      assert.equal(await page.locator(PHONE_NAME_SELECTOR).textContent(), 'Set starting name', 'the badge keeps the rename action without repeating the heading');
       const { barHeight } = await readPhoneBar(page);
       barHeights.push(barHeight);
       assert.equal(barHeight, barHeights[0], `a title change keeps the phone bar height (${themeId}, title ${index}: ${barHeights.join(', ')})`);
@@ -690,29 +701,19 @@ async function verifyPhoneBarKeepsHeight(page: Page, sessionId: string, shotPref
   }
   console.log(`phone bar heights ${JSON.stringify(barHeights)}`);
   await title.click();
-  assert.equal(await title.locator('input').inputValue(), PHONE_BAR_TITLES.at(-1), 'the title field holds the whole title the bar cuts');
+  assert.equal(await title.locator('input').inputValue(), PHONE_BAR_TITLES.custom, 'the title field holds the whole title the bar cuts');
   await page.keyboard.press('Escape');
   await showCardName(page, sessionId, 'before-edit');
   if (startingThemeId !== null) await saveTheme(page, startingThemeId);
 }
 
-function readPhoneBar(page: Page): Promise<{ isNameWhole: boolean; nameWidth: number; nameLeft: number; nameTop: number; barHeight: number }> {
-  return page.evaluate((nameSelector) => {
-    const find = (selector: string): HTMLElement => {
-      const found = document.querySelector<HTMLElement>(selector);
-      if (!found) throw new Error(`no ${selector}`);
-      return found;
-    };
-    const name = find(nameSelector);
-    const nameBox = name.getBoundingClientRect();
-    return {
-      isNameWhole: name.scrollWidth <= name.clientWidth,
-      nameWidth: nameBox.width,
-      nameLeft: nameBox.left,
-      nameTop: nameBox.top,
-      barHeight: find('.phone-terminal-bar').getBoundingClientRect().height,
-    };
-  }, PHONE_NAME_SELECTOR);
+function readPhoneBar(page: Page): Promise<{ isNameWhole: boolean; nameLeft: number; nameTop: number; barHeight: number }> {
+  return page.locator(PHONE_TITLE_SELECTOR).evaluate((name) => {
+    const bar = name.closest('.phone-terminal-bar');
+    if (!bar) throw new Error('no phone terminal bar');
+    const { left, top } = name.getBoundingClientRect();
+    return { isNameWhole: name.scrollWidth <= name.clientWidth, nameLeft: left, nameTop: top, barHeight: bar.getBoundingClientRect().height };
+  });
 }
 
 async function verifyWakeChip({ page, sessionId, shotPrefix }: CardChromeOptions): Promise<void> {
@@ -747,15 +748,14 @@ async function verifyWakeChip({ page, sessionId, shotPrefix }: CardChromeOptions
 }
 
 async function verifyServerRefusedName({ page, faults, sessionId }: CardChromeOptions): Promise<void> {
-  const isPhone = await page.locator(PHONE_NAME_SELECTOR).isVisible();
-  const name = isPhone ? page.locator(PHONE_NAME_SELECTOR) : page.locator('.pane-header .session-name').first();
-  const nameBefore = await name.textContent();
+  const { heading, open } = await nameControls(page);
+  const nameBefore = await heading.textContent();
   faults.stubRequestReply('rename-session', (_frame, nextSeq) => ({ reply: { type: 'session-action-result', id: sessionId, ok: false, error: REFUSAL_TEXT, appliedSeq: nextSeq } }));
-  await name.dispatchEvent('dblclick');
+  await open();
   await page.keyboard.type('refused-by-server');
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(SETTLE_MS);
-  assert.equal(await name.textContent(), nameBefore, 'a rename the server refuses shows the stored name again');
+  await page.locator('#header-error-notice', { hasText: REFUSAL_TEXT }).getByRole('button', { name: 'Dismiss' }).click();
+  assert.equal(await heading.textContent(), nameBefore, 'a rename the server refuses shows the stored name again');
   faults.clearStubbedReplies();
 }
 

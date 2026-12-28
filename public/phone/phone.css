@@ -97,7 +97,6 @@ html[data-layout="phone"] .session-row-item:has(> .session-row.focused) { outlin
   text-overflow: ellipsis;
   color: var(--text-head);
 }
-.phone-terminal-title:empty::before { content: attr(aria-label); color: var(--text-muted); }
 .phone-terminal-name {
   flex: 0 1 auto;
   min-width: 0;

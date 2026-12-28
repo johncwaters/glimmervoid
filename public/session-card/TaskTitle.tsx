@@ -51,7 +51,7 @@ function TaskTitle(props: TaskTitleProps): JSX.Element {
         <PressableSpan
           ref={(element) => props.ref(element)}
           class={props.className}
-          aria-label={props.title === '' ? 'Describe the task' : undefined}
+          aria-label={props.title === '' ? 'Edit session title' : undefined}
           onClick={() => props.editTitle()}
         >
           {props.title}

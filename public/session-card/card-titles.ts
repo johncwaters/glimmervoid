@@ -11,7 +11,7 @@ export function beginTitleEdit(sessionId: string): TitleEdit | null {
   if (!ui) return null;
   return {
     title: ui.nameSource === 'custom' ? sessionName(ui) : '',
-    placeholder: ui.nameSource === 'configured' ? 'What is this session working on?' : sessionName(ui),
+    placeholder: sessionName(ui),
     save: (title) => { void runSessionAction(sessionId, setSessionTitleAction({ id: sessionId, title })); },
   };
 }
@@ -37,12 +37,14 @@ export function beginRename(sessionId: string, { returnsFocusToTerminal }: { ret
       void showSessionActionFailure(sessionId, renameSessionAction({ id: sessionId, newName })).then((result) => {
         if (result.ok) return;
         ui.nameField.show(sessionName(ui));
-        ui.lentFields?.name.show(currentName());
+        ui.lentFields?.title.show(sessionName(ui));
       });
     },
     onFinished: (shownName) => {
-      if (ui.nameSource !== 'configured') return ui.lentFields?.name.show('');
+      ui.lentFields?.name.show('');
+      if (ui.nameSource !== 'configured') return;
       ui.nameField.show(shownName);
+      ui.lentFields?.title.show(shownName);
       if (returnsFocusToTerminal) ui.term?.focus();
     },
   };
