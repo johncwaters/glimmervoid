@@ -303,12 +303,6 @@
         "link info": "4781b7f19370c85e"
       },
       "reason": "MachineInfo adds only optional minProtocol with minProtocol <= protocol; v0.77.1 non-strict MachineInfo ignores unknown fields and protocol 20 defaults omitted minProtocol to protocol"
-    },
-    {
-      "digestByShape": {
-        "from-machine session-trace-response": "0122f826d1017171"
-      },
-      "reason": "inspect-handlers filters out local-only kind: 'system_delivery' provenance records before sending session-trace-response, so peers on protocol 18-20 never receive the new TraceRecord variant"
     }
   ]
 }

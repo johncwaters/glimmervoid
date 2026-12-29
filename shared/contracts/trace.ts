@@ -92,14 +92,10 @@ const TraceToolLocation = z.strictObject({
   line: z.number().int().nonnegative().optional(),
 });
 
-export const TraceRecord = z.discriminatedUnion('kind', [
+const WireTraceRecordVariants = [
   TraceRecordBase.extend({
     kind: z.literal('prompt'),
     text: z.string(),
-  }),
-  TraceRecordBase.extend({
-    kind: z.literal('system_delivery'),
-    ...SystemDeliveryFields,
   }),
   TraceRecordBase.extend({
     kind: z.literal('expansion'),
@@ -201,6 +197,16 @@ export const TraceRecord = z.discriminatedUnion('kind', [
   TraceRecordBase.extend({
     kind: z.literal('raw'),
     line: z.string().max(MAX_RAW_LINE_CHARS),
+  }),
+] as const;
+
+export const WireTraceRecord = z.discriminatedUnion('kind', WireTraceRecordVariants);
+
+export const TraceRecord = z.discriminatedUnion('kind', [
+  ...WireTraceRecordVariants,
+  TraceRecordBase.extend({
+    kind: z.literal('system_delivery'),
+    ...SystemDeliveryFields,
   }),
 ]);
 

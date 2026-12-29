@@ -169,7 +169,7 @@ function traceReplyFrom(message: unknown): TraceReply | null {
   if (typeof reply.next !== 'number' || typeof reply.start !== 'number') return null;
   return {
     id: reply.id,
-    records: reply.records as TraceRecord[],
+    records: reply.records as TraceReply['records'],
     start: reply.start,
     next: reply.next,
     reset: reply.reset === true,

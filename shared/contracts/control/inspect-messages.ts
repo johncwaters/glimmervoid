@@ -16,7 +16,7 @@ import {
   SessionDisplaysBySession,
 } from '../session-displays.ts';
 import { SessionDoc } from '../session.ts';
-import { TraceRecord } from '../trace.ts';
+import { WireTraceRecord } from '../trace.ts';
 import { requestId, sessionId, loose, looseCollection, looseMutatingReply, optionalError, opaqueObject, sessionDocPath } from './control-fields.ts';
 
 export const inspectClientVariants = [
@@ -64,7 +64,7 @@ export const inspectServerVariants = [
   loose('session-trace-response', {
     id: sessionId,
     requestId,
-    records: z.array(TraceRecord),
+    records: z.array(WireTraceRecord),
     start: z.number().int().nonnegative(),
     next: z.number().int().nonnegative(),
     reset: z.boolean(),
