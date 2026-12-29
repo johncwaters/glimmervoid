@@ -21,6 +21,8 @@ import type { MenuItemTone, MenuKeyIntent, MenuOpeningRow } from './popup-menu-c
 interface ActionMenuItem {
   key?: string;
   label: string;
+  detail?: string;
+  disabled?: boolean;
   action: string;
   tone?: MenuItemTone;
   checked?: boolean;
@@ -34,6 +36,8 @@ interface ActionMenuProps {
   label: string;
   menuLabel?: string;
   action: string;
+  triggerVariant?: 'icon' | 'outline-icon';
+  icon?: JSX.Element;
   hidden?: boolean;
   menuClass: string;
   itemClass: string;
@@ -64,6 +68,7 @@ function OpenMenuSurface(props: OpenMenuSurfaceProps): JSX.Element {
       ref={(menu: HTMLDivElement) => { unwireMenu = props.wire(menu); }}
       id={props.id}
       role="menu"
+      tabindex={-1}
       popover="auto"
       aria-label={props.menuLabel}
       aria-labelledby={props.menuLabel ? undefined : props.labelledBy}
@@ -84,8 +89,43 @@ function checkableRoleOf(item: ActionMenuItem): 'menuitem' | 'menuitemcheckbox' 
   return item.isRadio ? 'menuitemradio' : 'menuitemcheckbox';
 }
 
+function isFocusLostInMenu(menu: HTMLElement): boolean {
+  const active = document.activeElement;
+  if (active === null || active === document.body) return true;
+  return active instanceof Element && menu.contains(active) && active.matches(':disabled');
+}
+
+function ActionMenuRow(props: { item: ActionMenuItem; itemClass: string; itemTextClass?: string; onChoose: (item: ActionMenuItem) => void }): JSX.Element {
+  const row = createMemo(() => menuItemDescriptor({
+    label: props.item.label,
+    className: props.itemClass,
+    tone: props.item.tone,
+    role: checkableRoleOf(props.item),
+    checked: props.item.checked,
+  }));
+  return (
+    <>
+      <Show when={props.item.separatorBefore}><hr class="menu-divider" /></Show>
+      <Pressable
+        class={row().className}
+        tabindex={-1}
+        role={row().role}
+        aria-checked={row().ariaChecked}
+        aria-haspopup={props.item.opensDialog ? 'dialog' : undefined}
+        data-action={props.item.action}
+        data-tone={row().tone ?? undefined}
+        disabled={props.item.disabled}
+        onClick={() => props.onChoose(props.item)}
+      >
+        <span class={props.itemTextClass}>{row().label}</span>
+        <Show when={props.item.detail}>{(detail) => <span class="popup-menu-item-detail">{detail()}</span>}</Show>
+      </Pressable>
+    </>
+  );
+}
+
 export function ActionMenu(props: ActionMenuProps): JSX.Element {
-  const trigger = createMemo(() => buttonDescriptor({ variant: 'icon', size: 'small', label: props.label, action: props.action, hidden: props.hidden }));
+  const trigger = createMemo(() => buttonDescriptor({ variant: props.triggerVariant ?? 'icon', size: 'small', label: props.label, action: props.action, hidden: props.hidden }));
   const triggerId = createUniqueId();
   const menuId = createUniqueId();
   let triggerElement: HTMLButtonElement | undefined;
@@ -102,7 +142,7 @@ export function ActionMenu(props: ActionMenuProps): JSX.Element {
     const rows = shownMenuItems(menu);
     const openingRowElement = openingRow === 'last' ? rows.at(-1) : rows[0];
     openingRow = 'first';
-    openingRowElement?.focus({ preventScroll: true });
+    (openingRowElement ?? menu).focus({ preventScroll: true });
   };
 
   const chooseItem = (item: ActionMenuItem): void => {
@@ -152,7 +192,7 @@ export function ActionMenu(props: ActionMenuProps): JSX.Element {
   const jumpByTypeahead = (menu: HTMLElement, event: KeyboardEvent): void => {
     const rows = shownMenuItems(menu);
     typeahead = advanceMenuTypeahead(typeahead, event.key, event.timeStamp);
-    const matchedIndex = findTypeaheadIndex(rows.map((row) => row.textContent ?? ''), typeahead.query, focusedMenuItemIndex(rows));
+    const matchedIndex = findTypeaheadIndex(rows.map((row) => row.firstElementChild?.textContent ?? row.textContent ?? ''), typeahead.query, focusedMenuItemIndex(rows));
     if (matchedIndex === null) return;
     event.preventDefault();
     rows[matchedIndex].focus();
@@ -199,10 +239,10 @@ export function ActionMenu(props: ActionMenuProps): JSX.Element {
   };
 
   const returnLostFocus = (): void => {
-    if (!menuElement || (document.activeElement !== null && document.activeElement !== document.body)) return;
+    if (!menuElement || !isFocusLostInMenu(menuElement)) return;
     const rows = shownMenuItems(menuElement);
     const restoredIndex = restoredMenuRowIndex(lastFocusedRowIndex, rows.length);
-    if (restoredIndex !== null) rows[restoredIndex].focus();
+    (restoredIndex !== null ? rows[restoredIndex] : menuElement).focus({ preventScroll: true });
   };
 
   const wireOpenMenu = (menu: HTMLDivElement): (() => void) => {
@@ -220,7 +260,7 @@ export function ActionMenu(props: ActionMenuProps): JSX.Element {
       place();
       sizeWatcher.observe(menu);
       sizeWatcher.observe(document.documentElement);
-      rowWatcher.observe(menu, { childList: true, subtree: true });
+      rowWatcher.observe(menu, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
       focusOpeningRow(menu);
     });
 
@@ -249,7 +289,7 @@ export function ActionMenu(props: ActionMenuProps): JSX.Element {
         onClick={handleTriggerClick}
         onKeyDown={handleTriggerKeydown}
       >
-        {createLineIcon(MORE_ICON_PATH)}
+        {props.icon ?? createLineIcon(MORE_ICON_PATH)}
       </Pressable>
       <Show when={props.open}>
         <OpenMenuSurface
@@ -264,32 +304,7 @@ export function ActionMenu(props: ActionMenuProps): JSX.Element {
           onToggle={handleMenuToggle}
         >
           <For each={props.items} keyed={(item) => item.key ?? item.action}>
-            {(item) => {
-              const row = createMemo(() => menuItemDescriptor({
-                label: item().label,
-                className: props.itemClass,
-                tone: item().tone,
-                role: checkableRoleOf(item()),
-                checked: item().checked,
-              }));
-              return (
-                <>
-                  <Show when={item().separatorBefore}><hr class="menu-divider" /></Show>
-                  <Pressable
-                    class={row().className}
-                    tabindex={-1}
-                    role={row().role}
-                    aria-checked={row().ariaChecked}
-                    aria-haspopup={item().opensDialog ? 'dialog' : undefined}
-                    data-action={item().action}
-                    data-tone={row().tone ?? undefined}
-                    onClick={() => chooseItem(item())}
-                  >
-                    <span class={props.itemTextClass}>{row().label}</span>
-                  </Pressable>
-                </>
-              );
-            }}
+            {(item) => <ActionMenuRow item={item()} itemClass={props.itemClass} itemTextClass={props.itemTextClass} onChoose={chooseItem} />}
           </For>
         </OpenMenuSurface>
       </Show>

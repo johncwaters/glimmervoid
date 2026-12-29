@@ -18,6 +18,14 @@
     width: 4px;
     margin-left: auto;
   }
+
+  .popup-menu-item:is([role='menuitemcheckbox'], [role='menuitemradio']):has(> .popup-menu-item-detail)::after {
+    margin-left: 0;
+  }
+
+  .popup-menu-item-detail {
+    margin-left: auto;
+  }
 }
 
 @layer primitive-look {
@@ -75,13 +83,23 @@
   }
 
   @media (hover: hover) {
-    .popup-menu-item:hover {
+    .popup-menu-item:hover:not(:disabled) {
       background: color-mix(in srgb, var(--text) 6%, transparent);
     }
 
-    .popup-menu-item[data-tone]:hover {
+    .popup-menu-item[data-tone]:hover:not(:disabled) {
       background: color-mix(in oklab, var(--menu-item-tone) 10%, transparent);
     }
+  }
+
+  .popup-menu-item:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .popup-menu-item-detail {
+    padding-left: 16px;
+    color: var(--text-muted);
   }
 
   .action-menu {
