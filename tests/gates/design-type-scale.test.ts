@@ -72,8 +72,22 @@ function bibleRoleSizes(): Record<string, string> {
 }
 
 test('every dashboard font size is a type token', () => {
-  const offScale = styleRules(dashboardStylesheet).flatMap((rule) => declaredSizes(rule).filter((size) => !TYPE_TOKENS.has(size)).map((size) => `${rule.selector}: ${size}`));
+  const rules = styleRules(dashboardStylesheet);
+  const offScale = rules.flatMap((rule) => declaredSizes(rule).filter((size) => !TYPE_TOKENS.has(size)).map((size) => `${rule.selector}: ${size}`));
   assert.deepEqual(offScale, []);
+
+  const displayReadingRoles = [
+    'text', 'choice-prompt', 'choice-label', 'choice-context', 'choice-detail', 'callout-text',
+    'comp-prompt', 'confirm-consequences', 'checklist-label', 'checklist-detail', 'form-label',
+    'flow-detail', 'detail-text', 'code-note',
+  ];
+  for (const role of displayReadingRoles) {
+    const target = new RegExp(String.raw`\.display-${role}(?![\w-])[^\s>+~]*$`);
+    const sizes = rules.filter((rule) => rule.selector.split(/,\s*/).some((selector) =>
+      selector !== '.display-text[data-muted]' && target.test(selector),
+    )).flatMap(declaredSizes);
+    assert.deepEqual([...new Set(sizes)], ['var(--type-body)'], `.display-${role}`);
+  }
 });
 
 test('the type tokens carry the brand bible typography sizes, role for role', () => {
@@ -147,7 +161,8 @@ test('Tailwind text sizes are only the type roles, and no markup or script reach
 });
 
 test('every dashboard font weight is regular or bold, as the brand bible defines', () => {
-  const offScale = styleRules(dashboardStylesheet).flatMap((rule) => declaredWeights(rule).filter((weight) => !BIBLE_FONT_WEIGHTS.has(weight)).map((weight) => `${rule.selector}: ${weight}`));
+  const rules = styleRules(dashboardStylesheet);
+  const offScale = rules.flatMap((rule) => declaredWeights(rule).filter((weight) => !BIBLE_FONT_WEIGHTS.has(weight)).map((weight) => `${rule.selector}: ${weight}`));
   assert.deepEqual(offScale, []);
 });
 

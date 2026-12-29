@@ -45,7 +45,14 @@ const IMAGE_ELEMENTS = {
 };
 
 const STRUCTURED_ELEMENTS = {
-  main: { type: 'stack', children: ['options', 'agents', 'pair', 'screens', 'tall', 'row'] },
+  main: { type: 'stack', children: ['options', 'agents', 'pair', 'screens', 'tall', 'row', 'builds', 'checks', 'preflight'] },
+  preflight: { type: 'checklist', interactive: true, items: [{ id: 'tests', label: 'Run tests', status: 'todo', detail: 'Check the results before release.' }] },
+  builds: { type: 'bar-chart', title: 'Build duration, seconds', bars: [{ label: 'Integration tests on Linux', value: 109 }, { label: 'Integration tests on Windows', value: 99 }] },
+  checks: {
+    type: 'flow',
+    nodes: [{ id: 'start', label: 'Build' }, ...['Linux', 'Windows', 'macOS'].map((platform) => ({ id: platform.toLowerCase(), label: `Integration checks for ${platform}` }))],
+    edges: ['linux', 'windows', 'macos'].map((to) => ({ from: 'start', to })),
+  },
   options: { type: 'choices', options: [{ label: 'Keep one store', detail: 'One writer, nothing to sync.', cost: '2 files', recommended: true }, { label: 'Split per project', cost: 'migration' }] },
   agents: { type: 'table', columns: ['', 'State', 'Covered'], rows: [['Claude Code', { value: 'passed', tone: 'good' }, { value: 92, bar: 92 }], ['Codex', { value: 'failed', tone: 'bad' }, { value: 18, tone: 'bad', bar: 18 }]] },
   pair: { type: 'qr', text: 'https://example.com/pair', label: 'Pair a phone' },

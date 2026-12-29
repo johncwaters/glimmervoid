@@ -11,6 +11,7 @@ import { Select } from '../ui/Select.tsx';
 import { Switch as ToggleSwitch } from '../ui/Switch.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
+import { DisplaySubmissionStatus } from './DisplayChoices.tsx';
 import { displayCellText, tagToneOf } from './display-pane-core.ts';
 
 type FormFieldValue = string | number | boolean;
@@ -141,7 +142,7 @@ function ConfirmControls(props: {
           <Button variant={props.element.tone === 'bad' ? 'danger' : 'primary'} label={props.element.confirmLabel} action="accept-display-confirm" disabled={props.isSending} onClick={() => props.onDecide(true)} />
         </div>
       </div>
-      <p class="display-choice-error" hidden={props.errorText.length === 0}>{props.errorText}</p>
+      <DisplaySubmissionStatus isSending={props.isSending} errorText={props.errorText} />
     </>
   );
 }
@@ -204,7 +205,7 @@ function ChecklistItemRow(props: {
           </div>
         )}
       >
-        <Checkbox label={props.item.label} checked={props.isChecked} disabled={props.isSending} onChange={props.onToggle} />
+        <Checkbox label={<span class="display-checklist-label">{props.item.label}</span>} checked={props.isChecked} disabled={props.isSending} onChange={props.onToggle} />
       </Show>
       <Show when={props.item.detail}>{(detail) => <p class="display-checklist-detail">{detail()}</p>}</Show>
     </li>
@@ -260,9 +261,8 @@ function DisplayChecklistView(props: { sessionId: string | null; elementId: stri
       <Show when={isInteractive()}>
         <div class="display-choice-controls">
           <Button variant="primary" label="Send to agent" action="submit-display-checklist" disabled={isSending()} onClick={submitChecklist} />
-          <span class="display-picker-status" hidden={!isSending()}>Sending to agent</span>
         </div>
-        <p class="display-choice-error" hidden={submission().error.length === 0}>{submission().error}</p>
+        <DisplaySubmissionStatus isSending={isSending()} errorText={submission().error} />
       </Show>
     </section>
   );
@@ -358,9 +358,8 @@ function DisplayFormView(props: { sessionId: string | null; elementId: string; e
             </div>
             <div class="display-choice-controls">
               <Button variant="primary" label={props.element.submitLabel ?? 'Send to agent'} action="submit-display-form" disabled={isSending()} onClick={submitForm} />
-              <span class="display-picker-status" hidden={!isSending()}>Sending to agent</span>
             </div>
-            <p class="display-choice-error" hidden={submission().error.length === 0}>{submission().error}</p>
+            <DisplaySubmissionStatus isSending={isSending()} errorText={submission().error} />
           </Show>
         )}
       >

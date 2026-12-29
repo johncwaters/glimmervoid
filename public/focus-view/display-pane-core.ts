@@ -138,7 +138,8 @@ export function treeBranchesOf<Node extends { depth: number }>(nodes: readonly N
 }
 
 export const FLOW_NODE_HEIGHT = 44;
-const FLOW_ROW_PITCH = 96;
+const FLOW_ROW_GAP = 52;
+const FLOW_LABEL_INSET = 5;
 const FLOW_MAX_NODE_WIDTH_PERCENT = 46;
 const FLOW_NODE_GAP_PERCENT = 4;
 
@@ -149,6 +150,7 @@ interface FlowNodePlace {
   node: FlowNode;
   centerPercent: number;
   widthPercent: number;
+  height: number;
   top: number;
 }
 
@@ -167,7 +169,7 @@ interface FlowLayout {
   height: number;
 }
 
-export function flowLayoutOf(flow: FlowElement): FlowLayout {
+export function flowLayoutOf(flow: FlowElement, labelHeights?: ReadonlyMap<string, number>): FlowLayout {
   const rankById = flowRanksOf(flow.nodes, flow.edges) ?? new Map<string, number>();
   const nodesByRank = new Map<number, FlowNode[]>();
   for (const node of flow.nodes) {
@@ -175,22 +177,24 @@ export function flowLayoutOf(flow: FlowElement): FlowLayout {
     nodesByRank.set(rank, [...(nodesByRank.get(rank) ?? []), node]);
   }
   const placeById = new Map<string, FlowNodePlace>();
-  for (const [rank, rankNodes] of nodesByRank) {
+  let top = 0;
+  for (const [, rankNodes] of [...nodesByRank].sort(([leftRank], [rightRank]) => leftRank - rightRank)) {
+    const height = Math.max(FLOW_NODE_HEIGHT, ...rankNodes.map((node) => (labelHeights?.get(node.id) ?? 0) + 2 * FLOW_LABEL_INSET));
     for (const [index, node] of rankNodes.entries()) {
-      placeById.set(node.id, { node, centerPercent: ((index + 0.5) / rankNodes.length) * 100, widthPercent: Math.min(FLOW_MAX_NODE_WIDTH_PERCENT, 100 / rankNodes.length - FLOW_NODE_GAP_PERCENT), top: rank * FLOW_ROW_PITCH });
+      placeById.set(node.id, { node, centerPercent: ((index + 0.5) / rankNodes.length) * 100, widthPercent: Math.min(FLOW_MAX_NODE_WIDTH_PERCENT, 100 / rankNodes.length - FLOW_NODE_GAP_PERCENT), top, height });
     }
+    top += height + FLOW_ROW_GAP;
   }
-  const deepestRank = Math.max(...nodesByRank.keys());
   const edges = flow.edges.flatMap((edge): FlowEdgePlace[] => {
     const from = placeById.get(edge.from);
     const to = placeById.get(edge.to);
     if (!from || !to) return [];
-    return [{ fromPercent: from.centerPercent, fromTop: from.top + FLOW_NODE_HEIGHT, toPercent: to.centerPercent, toTop: to.top, label: edge.label, isDashed: edge.dashed === true }];
+    return [{ fromPercent: from.centerPercent, fromTop: from.top + from.height, toPercent: to.centerPercent, toTop: to.top, label: edge.label, isDashed: edge.dashed === true }];
   });
   return {
     nodes: flow.nodes.flatMap((node) => placeById.get(node.id) ?? []),
     edges,
-    height: deepestRank * FLOW_ROW_PITCH + FLOW_NODE_HEIGHT,
+    height: top - FLOW_ROW_GAP,
   };
 }
 

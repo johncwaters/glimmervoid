@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Display keeps chart and flow labels readable in narrow panes. Prompts, checklists and warnings use the same reading size, and sending an answer leaves room for a status message.
 - Display gives tabs, sections and choices more room. Choice descriptions now match the surrounding text size, and estimates sit below the option name in narrow panes.
 
 ## [0.77.1] - 2026-12-28

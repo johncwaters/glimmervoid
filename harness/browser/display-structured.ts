@@ -57,6 +57,24 @@ export async function verifyStructuredElements({ page, displaySelector, projectD
   const view = page.locator(`${displaySelector} .display-view[aria-label="Structured kit"]`);
   await view.waitFor({ timeout: VIEW_TIMEOUT_MS });
   await verifyPictureSizes(view);
+  const checklist = view.locator('.display-checklist');
+  assert.equal(await checklist.getByRole('checkbox', { name: 'Run tests' }).count(), 1);
+  const readingSizes = await checklist.locator('.display-checklist-label, .display-checklist-detail').evaluateAll((items) =>
+    items.map((item) => getComputedStyle(item).fontSize),
+  );
+  const bodySize = await view.evaluate((element) => getComputedStyle(element).getPropertyValue('--type-body').trim());
+  assert.deepEqual(readingSizes, [bodySize, bodySize], 'interactive checklist instructions and details use body size');
+  const labels = view.locator('.display-bar-label, .display-flow-node-label');
+  assert.equal(await labels.count(), 6, 'the chart and flow show every platform');
+  await pollFor('chart and flow labels fit without clipping their distinguishing suffixes', VIEW_TIMEOUT_MS, async () => {
+    const fit = await labels.evaluateAll((items) => items.every((item) => {
+      const box = item.getBoundingClientRect();
+      const row = item.parentElement?.getBoundingClientRect();
+      return row && box.width > 0 && item.scrollWidth <= item.clientWidth && item.scrollHeight <= item.clientHeight
+        && box.top >= row.top && box.bottom <= row.bottom;
+    }));
+    return fit ? true : null;
+  });
   const codeBox = await view.locator('.display-qr .ui-qr').boundingBox();
   assert.deepEqual([codeBox?.width, codeBox?.height], [176, 176], 'a QR code keeps one size');
   assert.equal(await view.locator('.display-qr a.display-link').getAttribute('href'), 'https://example.com/pair', 'the address in the code opens as a link under it');

@@ -3,6 +3,7 @@ import { For, Show, createSignal } from 'solid-js';
 import { isStructuredChoicesElement } from '#shared/contracts/session-displays.ts';
 import type { DisplayElement } from '#shared/contracts/session-displays.ts';
 import sessionDisplayAnswerAction from '../state/actions/session-display-answer.ts';
+import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
 import { Tag } from '../ui/Tag.tsx';
@@ -84,6 +85,14 @@ function ChoiceRow(props: {
   );
 }
 
+export function DisplaySubmissionStatus(props: { isSending: boolean; errorText: string }): JSX.Element {
+  return (
+    <div class="display-submission-status">
+      <ActionStatusLine class="display-submission-message" tone={props.isSending ? 'busy' : 'error'} text={props.isSending ? 'Sending to agent' : props.errorText} />
+    </div>
+  );
+}
+
 function ChoiceControls(props: { canWriteNote: boolean; note: string; isSending: boolean; isSubmitDisabled: boolean; errorText: string; onNoteInput: (value: string) => void; onSubmit: () => void }): JSX.Element {
   const handleNoteKeyDown = (event: KeyboardEvent): void => {
     if (event.isComposing || event.keyCode === 229 || event.key !== 'Enter' || props.isSubmitDisabled) return;
@@ -105,9 +114,8 @@ function ChoiceControls(props: { canWriteNote: boolean; note: string; isSending:
           />
         </Show>
         <Button variant="primary" label="Send to agent" action="submit-display-answer" disabled={props.isSubmitDisabled} onClick={props.onSubmit} />
-        <span class="display-picker-status" hidden={!props.isSending}>Sending to agent</span>
       </div>
-      <p class="display-choice-error" hidden={props.errorText.length === 0}>{props.errorText}</p>
+      <DisplaySubmissionStatus isSending={props.isSending} errorText={props.errorText} />
     </>
   );
 }

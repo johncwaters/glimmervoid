@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web';
-import { For, Match, Show, Switch, createSignal, onCleanup } from 'solid-js';
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import { isStructuredChoicesElement } from '#shared/contracts/session-displays.ts';
 import type { DisplayElement, SessionDisplay } from '#shared/contracts/session-displays.ts';
 import { parseUnifiedDiff } from '#shared/unified-diff.ts';
@@ -20,7 +20,7 @@ import { GalleryView, PictureView } from './DisplayPictures.tsx';
 import { mountDisplayPage } from './display-page-frame.ts';
 import type { FittedHeight } from './display-page-frame.ts';
 import type { TreeBranch } from './display-pane-core.ts';
-import { FLOW_NODE_HEIGHT, LINE_CHART_HEIGHT, LINE_CHART_WIDTH, PICTURE_MAX_HEIGHT, withBlankContextLines, codeRowsOf, flowLayoutOf, displayCellText, linePointsOf, meterToneOf, progressShare, progressText, shareOfLargest, tableCellPartsOf, tagToneOf, textRunsOf, treeBranchesOf } from './display-pane-core.ts';
+import { LINE_CHART_HEIGHT, LINE_CHART_WIDTH, PICTURE_MAX_HEIGHT, withBlankContextLines, codeRowsOf, flowLayoutOf, displayCellText, linePointsOf, meterToneOf, progressShare, progressText, shareOfLargest, tableCellPartsOf, tagToneOf, textRunsOf, treeBranchesOf } from './display-pane-core.ts';
 
 type ElementOf<Type extends DisplayElement['type']> = Extract<DisplayElement, { type: Type }>;
 type ElementsById = Readonly<Record<string, DisplayElement>>;
@@ -332,7 +332,20 @@ function TimelineView(props: { element: ElementOf<'timeline'> }): JSX.Element {
 
 function FlowView(props: { elementId: string; element: ElementOf<'flow'> }): JSX.Element {
   const [openNodeId, setOpenNodeId] = createSignal<string | null>(null);
-  const layout = () => flowLayoutOf(props.element);
+  const [labelHeights, setLabelHeights] = createSignal<ReadonlyMap<string, number>>();
+  const layout = createMemo(() => flowLayoutOf(props.element, labelHeights()));
+  let graph!: SVGSVGElement;
+  createEffect(
+    () => props.element.nodes.map((node) => [node.id, node.detail !== undefined]),
+    () => {
+      const labels = graph.querySelectorAll<HTMLSpanElement>('.display-flow-node-label');
+      const observer = new ResizeObserver(() => {
+        setLabelHeights(new Map(Array.from(labels, (label) => [label.dataset.nodeId ?? '', label.offsetHeight])));
+      });
+      for (const label of labels) observer.observe(label);
+      return () => observer.disconnect();
+    },
+  );
   const arrowId = () => `display-flow-arrow-${props.elementId}`;
   const openNode = () => props.element.nodes.find((node) => node.id === openNodeId() && node.detail !== undefined);
   const toggleNode = (nodeId: string): void => {
@@ -340,24 +353,24 @@ function FlowView(props: { elementId: string; element: ElementOf<'flow'> }): JSX
   };
   return (
     <figure class="display-flow">
-      <svg class="display-flow-graph" aria-label={props.element.nodes.map((node) => node.label).join(', ')} width="100%" height={layout().height}>
+      <svg ref={(element) => { graph = element; }} class="display-flow-graph" aria-label={props.element.nodes.map((node) => node.label).join(', ')} width="100%" height={layout().height}>
         <defs>
           <marker id={arrowId()} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path class="display-flow-arrowhead" d="M0 0L10 5L0 10z" />
           </marker>
         </defs>
-        <For each={layout().edges}>
-          {(edge) => <line class="display-flow-edge" data-dashed={edge.isDashed ? '' : undefined} x1={`${edge.fromPercent}%`} y1={edge.fromTop} x2={`${edge.toPercent}%`} y2={edge.toTop} marker-end={`url(#${arrowId()})`} />}
+        <For each={layout().edges} keyed={false}>
+          {(edge) => <line class="display-flow-edge" data-dashed={edge().isDashed ? '' : undefined} x1={`${edge().fromPercent}%`} y1={edge().fromTop} x2={`${edge().toPercent}%`} y2={edge().toTop} marker-end={`url(#${arrowId()})`} />}
         </For>
-        <For each={layout().edges.filter((edge) => edge.label !== undefined)}>
-          {(edge) => <text class="display-flow-edge-label" x={`${(edge.fromPercent + edge.toPercent) / 2}%`} y={(edge.fromTop + edge.toTop) / 2} text-anchor="middle" dominant-baseline="middle">{edge.label}</text>}
+        <For each={layout().edges.filter((edge) => edge.label !== undefined)} keyed={false}>
+          {(edge) => <text class="display-flow-edge-label" x={`${(edge().fromPercent + edge().toPercent) / 2}%`} y={(edge().fromTop + edge().toTop) / 2} text-anchor="middle" dominant-baseline="middle">{edge().label}</text>}
         </For>
-        <For each={layout().nodes}>
+        <For each={layout().nodes} keyed={(place) => place.node.id}>
           {(place) => (
-            <foreignObject x={`${place.centerPercent - place.widthPercent / 2}%`} y={place.top} width={`${place.widthPercent}%`} height={FLOW_NODE_HEIGHT}>
-              <Switch fallback={<span class="display-flow-node" data-tone={place.node.tone ?? 'neutral'}><span class="display-flow-node-label">{place.node.label}</span></span>}>
-                <Match when={place.node.detail !== undefined}>
-                  <Pressable class="display-flow-node" data-tone={place.node.tone ?? 'neutral'} data-has-detail="" aria-expanded={openNodeId() === place.node.id ? 'true' : 'false'} onClick={() => toggleNode(place.node.id)}><span class="display-flow-node-label">{place.node.label}</span></Pressable>
+            <foreignObject x={`${place().centerPercent - place().widthPercent / 2}%`} y={place().top} width={`${place().widthPercent}%`} height={place().height}>
+              <Switch fallback={<span class="display-flow-node" data-tone={place().node.tone ?? 'neutral'}><span class="display-flow-node-label" data-node-id={place().node.id}>{place().node.label}</span></span>}>
+                <Match when={place().node.detail !== undefined}>
+                  <Pressable class="display-flow-node" data-tone={place().node.tone ?? 'neutral'} data-has-detail="" aria-expanded={openNodeId() === place().node.id ? 'true' : 'false'} onClick={() => toggleNode(place().node.id)}><span class="display-flow-node-label" data-node-id={place().node.id}>{place().node.label}</span></Pressable>
                 </Match>
               </Switch>
             </foreignObject>

@@ -95,6 +95,8 @@ Each role names a `--type-*` size token in `public/style.css`, and Tailwind expo
 - **Doc** (IBM Plex Sans; `--type-doc-body` 400 at line-height 1.75, 1.5 on phone; `--type-doc-h1` and `--type-doc-h2` 700, a third heading at the Title size): The doc editor's paper only.
 
 ### Named Rules
+Display prompts, consequences, field labels and explanatory text are reading material even inside a compact card. Keep them at Body so moving the same instruction between components never shrinks it. Reserve Meta for secondary data like costs and counts. See `tests/gates/design-type-scale.test.ts` and the `display-pane` browser case for type roles and label fit.
+
 **The Weight-Not-Size Rule.** The type scale is deliberately compressed (four sizes, `--type-meta` to `--type-display`). Build hierarchy with weight, tracking, color, and case. Do not reach for larger sizes to signal importance.
 
 **The Smart Kerning Rule.** Only uppercase text is tracked. CommitMono evens out letter gaps through its `calt` contextual alternates, so lowercase text keeps normal spacing and no rule sets `font-feature-settings`, `font-variant-ligatures`, or `font-kerning`.
