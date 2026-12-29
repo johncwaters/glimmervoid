@@ -5,9 +5,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import http from 'node:http';
+import { createBackend } from '../server/backend/backend.ts';
 import { createBackendUpdateCheck } from '../server/backend/backend-update.ts';
 import { createUpdateApplyLane } from '../server/update-apply.ts';
-import { startIdleRestart } from '../server/idle-restart-wiring.ts';
+import { startBackendIdleRestart, startIdleRestart } from '../server/idle-restart-wiring.ts';
+import type { ImmediateRestartOutcome } from '../server/idle-restart-wiring.ts';
+import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
+import { settleBackendShutdown } from './helpers/lanes.ts';
 import { STATES } from '../shared/states.ts';
 import type { SessionState } from '../shared/states.ts';
 import { glimmervoidHomeDir } from '../server/config-store.ts';
@@ -275,7 +280,227 @@ test('a ready update restarts the server only once no agent is open and no dashb
   await passQuietMinutes(1);
   assert.equal(restartCount, 1);
   idleRestart.stop();
+
+  await verifyKeeperSafeImmediateRestart(context);
 });
+
+function createFakeRestartSession(overrides: {
+  state?: SessionState;
+  hasLivePty?: boolean;
+  isSandboxed?: boolean;
+  ephemeral?: boolean;
+  startPending?: Promise<unknown> | null;
+  teardownPending?: boolean;
+  canOutliveServer?: boolean;
+} = {}) {
+  return {
+    state: overrides.state ?? STATES.RUNNING,
+    hasBackgroundWork: false,
+    hasLivePty: overrides.hasLivePty ?? true,
+    isSandboxed: overrides.isSandboxed ?? false,
+    ephemeral: overrides.ephemeral ?? false,
+    _startPending: overrides.startPending ?? null,
+    _teardownPending: () => overrides.teardownPending ?? false,
+    _terminal: () => ({ canOutliveServer: () => overrides.canOutliveServer ?? true }),
+  };
+}
+
+function createDiskBackedUpdateLane(root: string) {
+  const installDirectory = path.join(root, 'bin');
+  fs.mkdirSync(installDirectory, { recursive: true });
+  const versionFile = path.join(root, 'installed-version.txt');
+  fs.writeFileSync(versionFile, '1.0.0');
+  const executablePath = path.join(installDirectory, 'glimmervoid');
+  fs.writeFileSync(executablePath, `#!/bin/sh\ncat ${JSON.stringify(versionFile)}\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(installDirectory, 'glimmervoid-update'), `#!/bin/sh\nprintf '2.0.0' > ${JSON.stringify(versionFile)}\n`, { mode: 0o755 });
+  const lane = createUpdateApplyLane({
+    gitWorkspace: { fetchOrigin: refuseGit, mergeFastForwardTo: refuseGit, probeWorktreeDirty: refuseGit, removeWorktreeByPath: refuseGit, resetKeepTo: refuseGit, stageDetachedWorktree: refuseGit },
+    packageRoot: path.join(root, 'snapshot'),
+    journalPath: path.join(root, 'update-journal.json'),
+    getUpdateStatus: () => ({ ...checkedStatus('2.0.0'), platform: 'linux', journalSummary: null, applyRefusal: null }),
+    getUpdateChannel: () => 'release',
+    broadcastControl: () => {},
+    logger: { log: () => {}, warn: () => {} },
+    platform: 'linux',
+    standaloneExecutablePath: executablePath,
+  });
+  lane.startAfterListening({ listening: true, once: () => {}, removeListener: () => {} });
+  return lane;
+}
+
+async function verifyImmediateRestartEdgeCases(context: test.TestContext, lane: ReturnType<typeof createUpdateApplyLane>, root: string): Promise<void> {
+  const keptSession = createFakeRestartSession();
+  let blocker: ReturnType<typeof createFakeRestartSession> | null = createFakeRestartSession({ state: STATES.DORMANT, hasLivePty: false, startPending: Promise.resolve() });
+  let nowMs = 0;
+  let restartCount = 0;
+  const idleFallthroughHandle = startBackendIdleRestart({
+    allLiveSessions: () => (blocker ? [blocker] : []),
+    keptSessions: () => (blocker ? [blocker] : []),
+    openDashboardCount: () => 0,
+    hasTerminalKeeper: () => true,
+    isIdleRestartAllowed: () => true,
+    getUpdateJournal: lane.getJournal,
+    noteRestartRequested: () => {},
+    broadcastControlFlushed: async () => {},
+    requestRestart: async () => { restartCount += 1; },
+    now: () => nowMs,
+    log: { log: () => {}, warn: () => {} },
+  });
+  assert.equal(idleFallthroughHandle.requestImmediateRestart(), 'waiting-for-idle');
+  for (let tickIndex = 0; tickIndex < 84; tickIndex += 1) {
+    nowMs += 15_000;
+    context.mock.timers.tick(15_000);
+    await settle();
+  }
+  assert.equal(restartCount, 0, 'waiting-for-idle must not fall through to 20-minute idle restart over a transitioning session');
+  blocker = null;
+  nowMs += 15_000;
+  context.mock.timers.tick(15_000);
+  await settle();
+  assert.equal(restartCount, 1);
+  idleFallthroughHandle.stop();
+
+  let flushBlocker: ReturnType<typeof createFakeRestartSession> | null = null;
+  let flushRelease: () => void = () => {};
+  let toctouRestarts = 0;
+  let toctouNoted = 0;
+  let shouldRejectNextRestart = true;
+  let simulatedJournal: { state: string; waiting: unknown } = { state: 'staged', waiting: null };
+  const toctouHandle = startBackendIdleRestart({
+    allLiveSessions: () => (flushBlocker ? [keptSession, flushBlocker] : [keptSession]),
+    keptSessions: () => [keptSession],
+    openDashboardCount: () => 1,
+    hasTerminalKeeper: () => true,
+    isIdleRestartAllowed: () => false,
+    getUpdateJournal: () => simulatedJournal,
+    noteRestartRequested: () => { toctouNoted += 1; },
+    broadcastControlFlushed: () => new Promise<void>((resolve) => {
+      flushRelease = resolve;
+    }),
+    requestRestart: async () => {
+      if (shouldRejectNextRestart) {
+        shouldRejectNextRestart = false;
+        throw new Error('transient restart failure');
+      }
+      toctouRestarts += 1;
+    },
+    log: { log: () => {}, warn: () => {} },
+  });
+  assert.equal(toctouHandle.requestImmediateRestart(), 'restarting');
+  flushBlocker = createFakeRestartSession({ state: STATES.DORMANT, hasLivePty: false, ephemeral: true });
+  flushRelease();
+  await settle();
+  assert.equal(toctouRestarts, 0, 'TOCTOU blocker arriving during flush must abort restart');
+  assert.equal(toctouNoted, 0);
+  assert.equal(toctouHandle.isImmediateRestartPending(), true);
+
+  simulatedJournal = { state: 'running', waiting: { toVersion: '2.0.0' } };
+  context.mock.timers.tick(15_000);
+  await settle();
+  assert.equal(toctouHandle.isImmediateRestartPending(), true, 'superseding download over staged update must not disarm pending restart');
+  assert.equal(toctouRestarts, 0);
+
+  simulatedJournal = { state: 'staged', waiting: null };
+  flushBlocker = null;
+  context.mock.timers.tick(15_000);
+  flushRelease();
+  await settle();
+  assert.equal(toctouRestarts, 0);
+  assert.equal(toctouHandle.requestImmediateRestart(), 'restarting', 'rejected requestRestart must clear isRestarting for retry');
+  flushRelease();
+  await settle();
+  assert.equal(toctouRestarts, 1);
+  toctouHandle.stop();
+
+  const previousConfig = process.env.GLIMMERVOID_CONFIG;
+  const configPath = path.join(root, 'config.json');
+  fs.writeFileSync(configPath, JSON.stringify({ checkForUpdates: false, projects: [], repoRoots: [] }));
+  let server: http.Server | null = null;
+  let backend: ReturnType<typeof createBackend> | null = null;
+  try {
+    process.env.GLIMMERVOID_CONFIG = configPath;
+    server = http.createServer();
+    backend = createBackend(server, { staticDir: null });
+    server.on('request', backend.app);
+    await listenOnLoopback(server);
+    assert.equal(backend.requestKeeperSafeRestart(), 'not-ready');
+  } finally {
+    if (backend) await settleBackendShutdown(backend);
+    if (server) {
+      server.closeAllConnections();
+      await closeServer(server);
+    }
+    if (previousConfig === undefined) delete process.env.GLIMMERVOID_CONFIG;
+    if (previousConfig !== undefined) process.env.GLIMMERVOID_CONFIG = previousConfig;
+  }
+}
+
+async function verifyKeeperSafeImmediateRestart(context: test.TestContext): Promise<void> {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-keeper-restart-'));
+  const lane = createDiskBackedUpdateLane(root);
+  const broadcasts: string[] = [];
+  let restartCount = 0;
+  const keptSession = createFakeRestartSession();
+  let blocker = createFakeRestartSession({ isSandboxed: true });
+  let includeBlockerInKept = true;
+  let hasTerminalKeeper = true;
+  const idleRestart = startBackendIdleRestart({
+    allLiveSessions: () => [keptSession, blocker],
+    keptSessions: () => (includeBlockerInKept ? [keptSession, blocker] : [keptSession]),
+    openDashboardCount: () => 1,
+    hasTerminalKeeper: () => hasTerminalKeeper,
+    isIdleRestartAllowed: () => false,
+    getUpdateJournal: lane.getJournal,
+    noteRestartRequested: () => lane.noteRestartRequested(),
+    broadcastControlFlushed: async (message) => { broadcasts.push(message.type); },
+    requestRestart: async () => { restartCount += 1; },
+    log: { log: () => {}, warn: () => {} },
+  });
+  try {
+    const beforeStage: ImmediateRestartOutcome = idleRestart.requestImmediateRestart();
+    assert.equal(beforeStage, 'not-ready');
+    assert.equal((await lane.applyUpdate()).ok, true);
+
+    for (const scenario of [
+      { session: createFakeRestartSession({ isSandboxed: true }), kept: true, keeper: true },
+      { session: createFakeRestartSession({ ephemeral: true }), kept: true, keeper: true },
+      { session: createFakeRestartSession({ state: STATES.DORMANT, hasLivePty: false, ephemeral: true }), kept: false, keeper: true },
+      { session: createFakeRestartSession(), kept: false, keeper: true },
+      { session: createFakeRestartSession({ state: STATES.DORMANT, hasLivePty: false, startPending: Promise.resolve() }), kept: true, keeper: true },
+      { session: createFakeRestartSession({ teardownPending: true }), kept: true, keeper: true },
+      { session: createFakeRestartSession({ canOutliveServer: false }), kept: true, keeper: true },
+      { session: createFakeRestartSession(), kept: true, keeper: false },
+    ]) {
+      blocker = scenario.session;
+      includeBlockerInKept = scenario.kept;
+      hasTerminalKeeper = scenario.keeper;
+      assert.equal(idleRestart.requestImmediateRestart(), 'waiting-for-idle');
+      assert.equal(idleRestart.isImmediateRestartPending(), true);
+      context.mock.timers.tick(15_000);
+      await settle();
+      assert.equal(restartCount, 0);
+    }
+
+    hasTerminalKeeper = true;
+    includeBlockerInKept = false;
+    blocker = createFakeRestartSession({ state: STATES.DONE, hasLivePty: false, canOutliveServer: false });
+    context.mock.timers.tick(15_000);
+    await settle();
+    assert.equal(restartCount, 1);
+    assert.equal(idleRestart.isImmediateRestartPending(), false);
+    assert.deepEqual(broadcasts, ['restarting']);
+
+    context.mock.timers.tick(15_000);
+    await settle();
+    assert.equal(restartCount, 1);
+
+    await verifyImmediateRestartEdgeCases(context, lane, root);
+  } finally {
+    idleRestart.stop();
+    await lane.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
 
 test('on Windows an update overwrites a copy of each running program, and a failed one puts the running programs back', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-update-windows-'));

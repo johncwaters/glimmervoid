@@ -19,6 +19,48 @@ function isNobodyHere({ sessions, openDashboardCount }: { sessions: readonly { s
   return openDashboardCount === 0 && !sessions.some((session) => KILLABLE_STATES.includes(session.state));
 }
 
+interface RestartSafetySession {
+  state: SessionState;
+  hasLivePty: boolean;
+  isKeptThroughRestart: boolean;
+  canOutliveServer: boolean;
+  isSandboxed: boolean;
+  isEphemeral: boolean;
+  isTransitioning: boolean;
+}
+
+type RestartSafetyVerdict = { ok: true } | { ok: false; blockingCount: number };
+
+const EXITED_RESTART_STATES: ReadonlySet<SessionState> = new Set([STATES.DONE, STATES.FAILED]);
+
+function isSessionActiveForRestart(
+  session: Pick<RestartSafetySession, 'state' | 'hasLivePty' | 'isTransitioning' | 'isEphemeral' | 'isKeptThroughRestart'>,
+): boolean {
+  if (KILLABLE_STATES.includes(session.state) || session.hasLivePty || session.isTransitioning) return true;
+  return !EXITED_RESTART_STATES.has(session.state) && (session.isEphemeral || !session.isKeptThroughRestart);
+}
+
+function isSessionKeeperSafe(session: RestartSafetySession, hasTerminalKeeper: boolean): boolean {
+  return hasTerminalKeeper
+    && session.isKeptThroughRestart
+    && session.canOutliveServer
+    && !session.isSandboxed
+    && !session.isEphemeral
+    && !session.isTransitioning;
+}
+
+function canRestartKeepingAllSessions(
+  sessions: readonly RestartSafetySession[],
+  hasTerminalKeeper: boolean,
+): RestartSafetyVerdict {
+  let blockingCount = 0;
+  for (const session of sessions) {
+    if (!isSessionActiveForRestart(session)) continue;
+    if (!isSessionKeeperSafe(session, hasTerminalKeeper)) blockingCount += 1;
+  }
+  return blockingCount === 0 ? { ok: true } : { ok: false, blockingCount };
+}
+
 function isIdleWindowOver(idleAwakeMs: number): boolean {
   return idleAwakeMs >= IDLE_RESTART_WINDOW_MS;
 }
@@ -31,4 +73,5 @@ function isHostWake(sleptMs: number): boolean {
   return sleptMs >= HOST_WAKE_THRESHOLD_MS;
 }
 
-export { advanceAwakeElapsed, isHostWake, isIdleWindowOver, isNobodyHere, isSessionBusy, sleptMsBetweenTicks };
+export { advanceAwakeElapsed, canRestartKeepingAllSessions, isHostWake, isIdleWindowOver, isNobodyHere, isSessionActiveForRestart, isSessionBusy, sleptMsBetweenTicks };
+export type { RestartSafetySession };

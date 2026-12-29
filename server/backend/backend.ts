@@ -52,7 +52,7 @@ import {
 } from '../session/session-registry.ts';
 import { createBackendLanes } from './backend-lanes.ts';
 import { createWatcherLink } from '../../cloud/link/watcher-link.ts';
-import { startIdleRestart } from '../idle-restart-wiring.ts';
+import { startBackendIdleRestart } from '../idle-restart-wiring.ts';
 import { startGithubConnectionAlerts } from '../github-connection-alerts.ts';
 import { createGithubSource } from '../github/github-source.ts';
 import { startDiskAlerts } from '../disk-headroom.ts';
@@ -779,21 +779,17 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const commitSigning = createCommitSigning({ store: hostSigningKeys, githubUserCredential: () => githubUserCredentialOfLink(), githubConnectionState: () => watcherLink.githubConnection('read'), onChanged: announceHostReadyChanged });
   const githubConnection = followingGithubConnection(watcherLink.githubConnection, commitSigning, announceHostReadyChanged);
   const hostReady = createHostReady({ githubConnection: () => githubConnection('read'), commitSigningStatus: () => commitSigning.act('read'), ghShimDir });
-  const idleRestart = startIdleRestart({
-    liveSessions: allLiveSessions,
+  const idleRestart = startBackendIdleRestart({
+    allLiveSessions,
+    keptSessions: () => [...sessions.values(), ...agentSessions.values()],
     openDashboardCount: viewerControlClientCount,
-    restartOntoReadyUpdate: () => {
-      if (config.checkForUpdates === false || updateCheck.getStatus()?.flavor !== 'binary' || updateApply.getJournal().state !== 'staged') return false;
-      console.log('[update] no session and no open dashboard for 20 awake minutes; restarting onto the ready update');
-      updateApply.noteRestartRequested();
-      void requestRestart();
-      return true;
-    },
-    onHostWoke: () => {
-      watcherLink.hostWoke();
-      githubConnectionAlerts.check();
-      sessionRuntime.recheckSandboxLogins();
-    },
+    hasTerminalKeeper: () => terminalKeeper.doorPort() !== null,
+    isIdleRestartAllowed: () => config.checkForUpdates !== false && updateCheck.getStatus()?.flavor === 'binary',
+    getUpdateJournal: updateApply.getJournal,
+    noteRestartRequested: () => { updateApply.noteRestartRequested(); updateCheck.refreshApplyAvailability(); },
+    broadcastControlFlushed: webSockets.broadcastControlFlushed,
+    requestRestart: () => requestRestart(),
+    onHostWoke: () => { watcherLink.hostWoke(); githubConnectionAlerts.check(); sessionRuntime.recheckSandboxLogins(); },
   });
   const githubConnectionAlerts = startGithubConnectionAlerts({
     githubConnection,
@@ -1006,7 +1002,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   return {
     shutdown,
     watcherLink,
-    requestShutdown, requestRestart,
+    requestShutdown, requestRestart, requestKeeperSafeRestart: idleRestart.requestImmediateRestart,
     holdAgents: terminalKeeper.holdAgents,
     handOffStagedUpdate: updateApply.handOffStagedUpdate,
     port,
