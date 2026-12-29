@@ -79,6 +79,7 @@ export const OperatorSteeringPrompt = z.object({
   index: z.number().int().positive(),
   ts: z.number().finite(),
   text: z.string(),
+  truncated: z.literal(true).optional(),
 }).strict();
 
 export const AgentSteeringReply = z.object({

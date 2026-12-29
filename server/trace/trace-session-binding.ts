@@ -5,7 +5,7 @@ import { createTailState } from '../core/transcript-tail-core.ts';
 import { createJsonStateWriter } from '../json-file.ts';
 import { watchPath } from '../path-watch.ts';
 import { errorMessage } from '../../shared/text.ts';
-import { AGENT_MESSAGE_SENT_EVENT, AgentMessageSignal, BACKGROUND_TASK_SIGNAL_EVENT, BackgroundTaskSignal, REBASELINE_EVENT, RebaselineSignal, SUBAGENT_SIGNAL_EVENT, SubagentSignal } from '../../shared/contracts/trace.ts';
+import { AGENT_MESSAGE_SENT_EVENT, AgentMessageSignal, BACKGROUND_TASK_SIGNAL_EVENT, BackgroundTaskSignal, REBASELINE_EVENT, RebaselineSignal, SUBAGENT_SIGNAL_EVENT, SubagentSignal, SYSTEM_DELIVERY_EVENT, SystemDeliverySignal } from '../../shared/contracts/trace.ts';
 import { MAX_REMEMBERED_CLOSED_SESSIONS, stopFollowingBinding, trimOldest } from './trace-wiring-context.ts';
 import { antigravityRecordsFromStopHook } from '../core/conversation/antigravity-core.ts';
 import { containmentRootFor, transcriptSourceOf } from './conversation-sources.ts';
@@ -328,11 +328,8 @@ function createTraceSessionBinding(context: TraceWiringContext, deps: TraceSessi
     appendSessionRecord(glimmervoidSessionId, { uuid: null, parentUuid: null, kind: 'subagent', ...parsed.data });
   }
 
-  function appendAgentMessage(glimmervoidSessionId: string, payload: Record<string, unknown>): void {
-    const parsed = AgentMessageSignal.safeParse(payload);
-    if (!parsed.success) return;
-    appendSessionRecord(glimmervoidSessionId, { uuid: null, parentUuid: null, kind: 'agent-message', ...parsed.data });
-  }
+  function appendAgentMessage(glimmervoidSessionId: string, payload: Record<string, unknown>): void { const parsed = AgentMessageSignal.safeParse(payload); if (parsed.success) appendSessionRecord(glimmervoidSessionId, { uuid: null, parentUuid: null, kind: 'agent-message', ...parsed.data }); }
+  function appendSystemDelivery(glimmervoidSessionId: string, payload: Record<string, unknown>): void { const parsed = SystemDeliverySignal.safeParse(payload); if (parsed.success) appendSessionRecord(glimmervoidSessionId, { uuid: null, parentUuid: null, kind: 'system_delivery', ...parsed.data }); }
 
   function appendBackgroundTaskSignal(glimmervoidSessionId: string, payload: Record<string, unknown>): void {
     const parsed = BackgroundTaskSignal.safeParse(payload);
@@ -365,7 +362,7 @@ function createTraceSessionBinding(context: TraceWiringContext, deps: TraceSessi
     session.on('chat-board-answer-sent', (payload) => { appendSentBoardAnswer(session.id, payload); });
     session.on(REBASELINE_EVENT, (payload) => { appendRestartRecord(session.id, payload); });
     session.on(SUBAGENT_SIGNAL_EVENT, (payload) => { appendSubagentSignal(session.id, payload); });
-    session.on(AGENT_MESSAGE_SENT_EVENT, (payload) => { appendAgentMessage(session.id, payload); });
+    session.on(AGENT_MESSAGE_SENT_EVENT, (payload) => { appendAgentMessage(session.id, payload); }); session.on(SYSTEM_DELIVERY_EVENT, (payload) => { appendSystemDelivery(session.id, payload); });
     session.on(BACKGROUND_TASK_SIGNAL_EVENT, (payload) => { appendBackgroundTaskSignal(session.id, payload); });
     session.on('exit', () => { detachSession(session.id); });
     session.on('teardown', () => { closeSession(session.id); });

@@ -1,6 +1,7 @@
 import type { TraceRecord } from '../../shared/contracts/trace.ts';
 import { isImageBlock, pastedImagesRecordOf, traceImagesField, traceImagesIn } from '../trace/core/trace-image-core.ts';
-import { ANSWERED_QUESTION_TEXT_MAX_CHARS, AnsweredQuestion, PermissionMode, MAX_ANSWERED_QUESTIONS, MAX_ANSWERED_QUESTION_OPTIONS, MAX_RAW_LINE_CHARS } from '../../shared/contracts/trace.ts';
+import { ANSWERED_QUESTION_TEXT_MAX_CHARS, AnsweredQuestion, PermissionMode, MAX_ANSWERED_QUESTIONS, MAX_ANSWERED_QUESTION_OPTIONS, MAX_RAW_LINE_CHARS, MAX_TRACE_BODY_CHARS } from '../../shared/contracts/trace.ts';
+import { isTypedSlashCommandText } from '../../shared/trace-turn.ts';
 import { z } from 'zod';
 import { parseJsonRecord } from './json-core.ts';
 import { rawTextOr, textOr } from '../../shared/coerce.ts';
@@ -46,7 +47,6 @@ function unwrapSpilledToolOutput(agent: SpillWrappingAgent, output: string): Unw
   return { output: unwrapped, isSpilled: true };
 }
 
-const MAX_TRACE_BODY_CHARS = 65536;
 const MAX_TRACE_CALL_INPUT_CHARS = MAX_TRACE_BODY_CHARS * 2;
 
 const DROPPED_LINE_TYPES = new Set([
@@ -387,7 +387,7 @@ function mapUserLine(
   if (CLAUDE_INTERRUPT_MARKERS.has(text.trim())) return [{ ...base, kind: 'notice', text: 'Interrupted' }];
   const commandOutput = typeof content === 'string' ? commandOutputRecord(base, content) : null;
   if (commandOutput) return [commandOutput];
-  if (typeof content === 'string' && isTypedCommandText(content)) {
+  if (typeof content === 'string' && isTypedSlashCommandText(content)) {
     return [{ ...base, kind: 'expansion', ...boundedTextFields(content) }];
   }
   const promptRecord: TraceRecord = { ...base, kind: 'prompt', ...boundedTextFields(text) };
@@ -468,12 +468,6 @@ function commandOutputRecord(base: TraceRecordBase & Pick<TraceRecord, 'transcri
   return { ...base, kind: 'command-output', text: output.slice(0, MAX_RAW_LINE_CHARS), isError: match[1] === 'stderr', ...(output.length > MAX_RAW_LINE_CHARS ? { truncated: true } : {}) };
 }
 
-const TYPED_COMMAND_PATTERN = /^\s*(?:<command-message>[\s\S]*?)?<command-name>[^<\r\n]+<\/command-name>/;
-
-function isTypedCommandText(content: string): boolean {
-  return TYPED_COMMAND_PATTERN.test(content);
-}
-
 function countOrNull(value: unknown, minimum: number): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= minimum ? value : null;
 }
@@ -537,7 +531,7 @@ function hookMessageRecords(line: TranscriptLine, context: TraceLineContext): Tr
 function localCommandRecords(line: TranscriptLine, context: TraceLineContext): TraceRecord[] | null {
   if (line.type !== 'system' || line.subtype !== 'local_command' || typeof line.content !== 'string') return null;
   const base = baseRecord(line, context);
-  if (isTypedCommandText(line.content)) return [{ ...base, kind: 'expansion', ...boundedTextFields(line.content) }];
+  if (isTypedSlashCommandText(line.content)) return [{ ...base, kind: 'expansion', ...boundedTextFields(line.content) }];
   const record = commandOutputRecord(base, line.content);
   return record ? [record] : [];
 }

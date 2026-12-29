@@ -6,7 +6,7 @@ import { firstCodePoints } from '../../shared/text.ts';
 const envelopePattern = (tag: string) => new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?</${tag}\\b[^>]*>`, 'gi');
 export const TASK_NOTIFICATION_ENVELOPE_PATTERN = envelopePattern('task-notification');
 const PROMPT_ENVELOPE_PATTERNS = [envelopePattern('system-reminder'), TASK_NOTIFICATION_ENVELOPE_PATTERN];
-const DELEGATED_HEADER_PATTERN = /^(?:Operator prompt #\d+ \(verbatim\):\s*|Refs:\s*(?:-\s+\S+\s*)+(?:Parent note:\s*)?|Parent note:\s*)/i;
+const DELEGATED_HEADER_PATTERN = /^(?:Operator prompt #\d+ \(verbatim(?:, truncated in trace)?\):\s*|Refs:\s*(?:-\s+\S+\s*)+(?:Parent note:\s*)?|Parent note:\s*)/i;
 
 export function normalizeTaskTitle(title: string): string | null {
   const collapsedTitle = title.replace(new RegExp(TASK_TITLE_CONTROL_CHARACTERS.source, 'g'), ' ').replace(/\s+/g, ' ').trim();

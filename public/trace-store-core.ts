@@ -1,6 +1,7 @@
 import type { TraceRecord } from '#shared/contracts/trace.ts';
 import { firstDetailLine, toolDetailLine } from '#shared/tool-detail.ts';
 import { compactionText, hookLabelOf, restartText } from '#shared/trace-event-text.ts';
+import { parseTypedSlashCommand } from '#shared/trace-turn.ts';
 
 const TRACE_MAX_RESIDENT_ROWS = 5000;
 
@@ -55,10 +56,7 @@ export interface TraceTurnAppend {
 }
 
 function commandName(text: string): string | null {
-  const match = text.match(/<command-name>([^<]*)<\/command-name>/);
-  const inner = match?.[1];
-  if (inner === undefined || /[\r\n]/.test(inner)) return null;
-  return inner.trim() || null;
+  return parseTypedSlashCommand(text)?.name ?? null;
 }
 
 function expansionName(record: ExpansionRecord, toolCallByUseId: ReadonlyMap<string, ToolCallRecord>): string {
@@ -104,6 +102,7 @@ const TRACE_TAG_BY_KIND: Record<TraceRecord['kind'], string> = {
   'agent-error': 'ERROR',
   'hook-message': 'HOOK',
   'permission-mode': 'MODE',
+  system_delivery: 'SYSTEM',
   raw: 'RAW',
 };
 
@@ -112,7 +111,7 @@ interface TraceLabelParts {
   text: string;
 }
 
-function traceLabelParts(record: TraceRecord, toolCallByUseId: ReadonlyMap<string, ToolCallRecord>): TraceLabelParts {
+function simpleTraceLabelParts(record: TraceRecord): TraceLabelParts | null {
   if (record.kind === 'prompt') return { prefix: 'Prompt: ', text: firstDetailLine(record.text) };
   if (record.kind === 'thinking') return { prefix: 'Thinking: ', text: firstDetailLine(record.text) };
   if (record.kind === 'assistant') return { prefix: 'Assistant: ', text: firstDetailLine(record.text) };
@@ -122,6 +121,13 @@ function traceLabelParts(record: TraceRecord, toolCallByUseId: ReadonlyMap<strin
   if (record.kind === 'command-output') return { prefix: 'Command output: ', text: firstDetailLine(record.text) };
   if (record.kind === 'model-change') return { prefix: 'Model: ', text: record.model };
   if (record.kind === 'permission-mode') return { prefix: 'Permission mode: ', text: record.mode };
+  if (record.kind === 'system_delivery') return { prefix: 'System delivery: ', text: record.textHash.slice(0, 12) };
+  return null;
+}
+
+function traceLabelParts(record: TraceRecord, toolCallByUseId: ReadonlyMap<string, ToolCallRecord>): TraceLabelParts {
+  const simple = simpleTraceLabelParts(record);
+  if (simple) return simple;
   if (record.kind === 'compaction') return { prefix: '', text: compactionText(record) };
   if (record.kind === 'agent-error') return { prefix: 'Agent error: ', text: firstDetailLine(record.text) };
   if (record.kind === 'hook-message') return { prefix: `${hookLabelOf(record)}: `, text: firstDetailLine(record.text) };
@@ -138,8 +144,11 @@ function traceLabelParts(record: TraceRecord, toolCallByUseId: ReadonlyMap<strin
     if (!detail) return { prefix: '', text: record.name };
     return { prefix: `${record.name}: `, text: detail };
   }
-  const toolName = toolCallByUseId.get(record.toolUseId)?.name ?? 'Tool';
-  return { prefix: `${toolName} result: `, text: `${byteCount(record.content)} bytes` };
+  if (record.kind === 'tool_result') {
+    const toolName = toolCallByUseId.get(record.toolUseId)?.name ?? 'Tool';
+    return { prefix: `${toolName} result: `, text: `${byteCount(record.content)} bytes` };
+  }
+  return { prefix: '', text: '' };
 }
 
 function traceAgentPrefix(record: TraceRecord): string {

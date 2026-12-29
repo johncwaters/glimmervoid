@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { CHAT_SEND_MAX_ATTACHMENTS, UploadFileName, UsageLimit } from './session.ts';
 
 export const MAX_RAW_LINE_CHARS = 4000;
+export const MAX_TRACE_BODY_CHARS = 65_536;
 export const MAX_RECORD_IMAGES = 8;
 
 export const MAX_ANSWERED_QUESTIONS = 8;
@@ -73,6 +74,15 @@ const AgentMessageFields = {
 export const AgentMessageSignal = z.strictObject({ ...AgentMessageFields, ts: z.number() });
 export type AgentMessageSignal = z.infer<typeof AgentMessageSignal>;
 
+export const SYSTEM_DELIVERY_EVENT = 'system-delivery';
+
+const SystemDeliveryFields = {
+  textHash: z.string().regex(/^[0-9a-f]{64}$/),
+};
+
+export const SystemDeliverySignal = z.strictObject({ ...SystemDeliveryFields, ts: z.number() });
+export type SystemDeliverySignal = z.infer<typeof SystemDeliverySignal>;
+
 const MAX_LOCATIONS = 16;
 
 const TraceToolKind = z.enum(['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'switch_mode', 'other']);
@@ -86,6 +96,10 @@ export const TraceRecord = z.discriminatedUnion('kind', [
   TraceRecordBase.extend({
     kind: z.literal('prompt'),
     text: z.string(),
+  }),
+  TraceRecordBase.extend({
+    kind: z.literal('system_delivery'),
+    ...SystemDeliveryFields,
   }),
   TraceRecordBase.extend({
     kind: z.literal('expansion'),

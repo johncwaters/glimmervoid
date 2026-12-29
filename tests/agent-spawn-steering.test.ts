@@ -42,7 +42,7 @@ test('HTTP spawn and send forward verbatim operatorMessages and validated refs, 
     path.join(tracesDir, `${rootId}.jsonl`),
     `${[
       promptLine(1000, 'Build a tactile watch puzzle game for my 5 year old'),
-      promptLine(2000, 'Keep buttons primary and avoid tiny touch targets'),
+      JSON.stringify({ ts: 2000, uuid: 'u-2000', parentUuid: null, vendorSessionId: 'v1', kind: 'prompt', text: 'Keep buttons primary and avoid tiny touch targets', truncated: true }),
     ].join('\n')}\n`,
     'utf8',
   );
@@ -163,9 +163,9 @@ test('HTTP spawn and send forward verbatim operatorMessages and validated refs, 
     assert.equal(validSpawn.status, 200);
     assert.equal(spawnedPrompts.length, 1);
     const opening = spawnedPrompts[0] ?? '';
-    assert.match(opening, /treat the operator's verbatim prompts \(glimmervoid steering \/ session steering\) as authoritative/);
+    assert.match(opening, /root operator prompts \(glimmervoid steering \/ session steering\) give the overall goal; the parent note sets your assigned slice; if they conflict, ask the parent before widening scope/);
     assert.match(opening, /Operator prompt #1 \(verbatim\):\nBuild a tactile watch puzzle game for my 5 year old/);
-    assert.match(opening, /Operator prompt #2 \(verbatim\):\nKeep buttons primary and avoid tiny touch targets/);
+    assert.match(opening, /Operator prompt #2 \(verbatim, truncated in trace\):\nKeep buttons primary and avoid tiny touch targets/);
     assert.match(opening, /Parent note:\n- focus on button ergonomics/);
     assert.match(opening, /Refs:\n- server\/agent-api\/agent-verbs\.ts:298\n- skill:specifying\n- https:\/\/github\.com\/acme\/app\/pull\/42\n- main\.\.HEAD/);
 

@@ -7,14 +7,21 @@ import { agentErrorText, compactionText, restartText } from '#shared/trace-event
 export { hasEarlierTracePages } from './trace-store-core.ts';
 export type { TracePrepend, TraceSessionOption, TraceTurn, TraceTurnAppend, TraceViewRow } from './trace-store-core.ts';
 
-export function traceRecordBody(record: TraceRecord): string {
+function simpleTraceRecordBody(record: TraceRecord): string | null {
   if (record.kind === 'prompt' || record.kind === 'expansion' || record.kind === 'thinking' || record.kind === 'assistant' || record.kind === 'notice' || record.kind === 'usage_limit' || record.kind === 'command-output' || record.kind === 'hook-message') return record.text;
   if (record.kind === 'model-change') return record.model;
   if (record.kind === 'permission-mode') return record.mode;
-  if (record.kind === 'compaction') return compactionText(record);
-  if (record.kind === 'agent-error') return agentErrorText(record);
+  if (record.kind === 'system_delivery') return record.textHash;
   if (record.kind === 'tool_result') return record.content;
   if (record.kind === 'raw') return record.line;
+  return null;
+}
+
+export function traceRecordBody(record: TraceRecord): string {
+  const simple = simpleTraceRecordBody(record);
+  if (simple !== null) return simple;
+  if (record.kind === 'compaction') return compactionText(record);
+  if (record.kind === 'agent-error') return agentErrorText(record);
   if (record.kind === 'attachments') return record.files.join('\n');
   if (record.kind === 'board-answer') return 'The next prompt answers a board question, so chat hides it.';
   if (record.kind === 'restart') return restartText(record);
@@ -22,11 +29,14 @@ export function traceRecordBody(record: TraceRecord): string {
   if (record.kind === 'subagent') return [`${record.phase} ${record.subagentType ?? 'subagent'} ${record.subagentId}`, record.task ?? ''].filter(Boolean).join('\n');
   if (record.kind === 'background-task') return `${record.phase} ${record.taskType ?? 'background task'} ${record.taskId}`;
   if (record.kind === 'tool_call') return JSON.stringify(record.input, null, 2) ?? String(record.input ?? '');
-  return [
-    `${record.vendor} ${record.vendorSessionId}`,
-    record.transcriptPath,
-    record.reason ?? '',
-  ].filter(Boolean).join('\n');
+  if (record.kind === 'session') {
+    return [
+      `${record.vendor} ${record.vendorSessionId}`,
+      record.transcriptPath,
+      record.reason ?? '',
+    ].filter(Boolean).join('\n');
+  }
+  return '';
 }
 
 export const TRACE_FILTERABLE_KINDS: readonly { kind: TraceRecord['kind']; label: string }[] = [

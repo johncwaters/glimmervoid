@@ -156,6 +156,7 @@ export function deliverPromptAndAwaitSettlement(
     const delivery: DeliveryOutcome = session.deliver(prompt, {
       when: 'idle',
       submit: true,
+      origin: 'system',
       shouldSubmit: () => isSubmissionStillValid(runtime, session, expectedGeneration),
       onSettled: (settlement: DeliverySettlement) => {
         finish(settlement === 'submitted' ? { ok: true } : { ok: false, reason: settlement });
