@@ -3,49 +3,25 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { UpdateDownloadReport, UpdateJournal as UpdateJournalSchema } from '../shared/contracts/update-journal.ts';
-import type {
-  UpdateChannel,
-  UpdateJournal,
-  UpdateStepId,
-} from '../shared/contracts/update-journal.ts';
+import type { UpdateChannel, UpdateJournal, UpdateStepId } from '../shared/contracts/update-journal.ts';
 import { execFileAsync } from './child-process-safe.ts';
 import { saveInstallRecord } from './install-report.ts';
 import type { InstallRecord } from './install-report.ts';
 import type { UpdateFailureKind } from './core/update-apply-core.ts';
 import crypto from 'node:crypto';
 import {
-  appendTail,
-  beginRun,
-  beginStep,
-  decideFastForward,
-  decideNpmGlobalLayout,
-  decidePreflight,
-  isTargetAlreadyStaged,
-  failRun,
-  finishStep,
-  markDiscarded,
-  markInterrupted,
-  markStaged,
-  markSucceeded,
-  idleJournal,
-  interruptedDisplayJournal,
-  lowPriorityCommand,
-  planHandOffRenames,
-  planSteps,
-  PREVIOUS_DEPENDENCIES_BACKUP_NAME,
-  PREVIOUS_DIST_BACKUP_NAME,
-  QUARANTINED_DEPENDENCIES_NAME,
-  QUARANTINED_DIST_NAME,
-  retireAtBoot,
-  FAILURE_KIND_BY_MERGE_OUTCOME,
-  updateFailureKind,
-  withFailureKind,
+  appendTail, beginRun, beginStep, decideFastForward, decideNpmGlobalLayout, decidePreflight,
+  FAILURE_KIND_BY_MERGE_OUTCOME, failRun, finishStep, idleJournal, interruptedDisplayJournal,
+  isTargetAlreadyStaged, lowPriorityCommand, markDiscarded, markInterrupted, markStaged, markSucceeded,
+  planHandOffRenames, planSteps, PREVIOUS_DEPENDENCIES_BACKUP_NAME, PREVIOUS_DIST_BACKUP_NAME,
+  QUARANTINED_DEPENDENCIES_NAME, QUARANTINED_DIST_NAME, retireAtBoot, updateFailureKind, withFailureKind,
 } from './core/update-apply-core.ts';
 import { STANDALONE_BINARY_PATH } from '../shared/contracts/control-messages.ts';
 import type { PreflightDecision, RenameOperation } from './core/update-apply-core.ts';
-import { BINARY_UPDATER_NAME, installerFileName, installerUrl, isBinarySwitchFlavor } from './core/update-core.ts';
+import { BINARY_UPDATER_NAME, decideInstallFlavor, installerFileName, installerUrl, isBinarySwitchFlavor } from './core/update-core.ts';
 import { decideRestartStrategy } from './core/restart-strategy.ts';
 import { compareReleaseVersions } from '../shared/build-channel.ts';
+import { shippedProgramFileNames } from './core/runtime-paths.ts';
 import type { GitWorkspaceInstance } from './git/git-workspace.ts';
 import { runCommand as execCommand, runGit } from './git/git-exec.ts';
 import type { CommandResult } from './git/git-exec.ts';
@@ -71,99 +47,149 @@ const COMMAND_MAX_BUFFER = 16 * 1024 * 1024;
 const RESTORE_MARKER_NAME = 'restore.json';
 const RELEASE_VERSION_LINE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/;
 
-type UpdateFileSystem = Pick<
-  typeof fs.promises,
-  'access' | 'appendFile' | 'mkdir' | 'mkdtemp' | 'readFile' | 'rename' | 'rm' | 'symlink' | 'writeFile'
->;
+type UpdateFileSystem = Pick<typeof fs.promises, 'access' | 'appendFile' | 'mkdir' | 'mkdtemp' | 'readFile' | 'rename' | 'rm' | 'symlink' | 'writeFile'>;
 type RunCommand = typeof execFileAsync;
-type UpdateGitWorkspace = Pick<
-  GitWorkspaceInstance,
-  'fetchOrigin' | 'mergeFastForwardTo' | 'probeWorktreeDirty' | 'removeWorktreeByPath' | 'resetKeepTo' | 'stageDetachedWorktree'
->;
-
+type UpdateGitWorkspace = Pick<GitWorkspaceInstance, 'fetchOrigin' | 'mergeFastForwardTo' | 'probeWorktreeDirty' | 'removeWorktreeByPath' | 'resetKeepTo' | 'stageDetachedWorktree'>;
 interface UpdateApplyDependencies {
-  installRecordPath?: string;
-  reportDownload?: (report: UpdateDownloadReport) => void;
-  gitWorkspace: UpdateGitWorkspace;
-  runCommand?: RunCommand;
-  fsPromises?: UpdateFileSystem;
-  packageRoot: string;
-  journalPath: string;
-  getUpdateStatus: () => UpdateStatus | null;
-  getUpdateChannel: () => UpdateChannel;
-  broadcastControl: (message: Record<string, unknown>) => void;
-  logger: Pick<Console, 'log' | 'warn'>;
-  clock?: () => number;
-  platform?: NodeJS.Platform;
-  fetchFn?: typeof fetch;
-  env?: NodeJS.ProcessEnv;
-  standaloneExecutablePath?: string | null;
+  installRecordPath?: string; reportDownload?: (report: UpdateDownloadReport) => void; gitWorkspace: UpdateGitWorkspace;
+  runCommand?: RunCommand; fsPromises?: UpdateFileSystem; packageRoot: string; journalPath: string;
+  getUpdateStatus: () => UpdateStatus | null; getUpdateChannel: () => UpdateChannel;
+  broadcastControl: (message: Record<string, unknown>) => void; logger: Pick<Console, 'log' | 'warn'>;
+  clock?: () => number; platform?: NodeJS.Platform; fetchFn?: typeof fetch; env?: NodeJS.ProcessEnv; standaloneExecutablePath?: string | null;
 }
-
-
-interface UpdateApplyOutcome {
-  ok: boolean;
-  reason: string | null;
-  message: string;
-}
-
-interface ListeningServer {
-  listening: boolean;
-  once(event: 'listening', listener: () => void): unknown;
-  removeListener(event: 'listening', listener: () => void): unknown;
-}
-
-interface CloneStagedDescriptor {
-  state: 'staged';
-  kind: 'clone';
-  fromSha: string;
-  targetSha: string;
-  lockfileChanged: boolean;
-  stagingPath: string;
-  journal: UpdateJournal;
-}
-
-interface BinaryStagedDescriptor {
-  state: 'staged';
-  kind: 'binary';
-  journal: UpdateJournal;
-}
-
+interface UpdateApplyOutcome { ok: boolean; reason: string | null; message: string; }
+interface ListeningServer { listening: boolean; once(event: 'listening', listener: () => void): unknown; removeListener(event: 'listening', listener: () => void): unknown; }
+interface CloneStagedDescriptor { state: 'staged'; kind: 'clone'; fromSha: string; targetSha: string; lockfileChanged: boolean; stagingPath: string; journal: UpdateJournal; }
+interface BinaryStagedDescriptor { state: 'staged'; kind: 'binary'; journal: UpdateJournal; }
 type StagedDescriptor = BinaryStagedDescriptor | CloneStagedDescriptor;
-
-interface CheckoutTargetProbe {
-  fastForward: PreflightDecision;
-  lockfileChanged: boolean;
-}
-
-interface StagingRebuild {
-  failure: string | null;
-  hasOwnDependencies: boolean;
-}
-
-interface CommandOutcome {
-  ok: boolean;
-  output: string;
-  reason: string | null;
-}
-
+interface CheckoutTargetProbe { fastForward: PreflightDecision; lockfileChanged: boolean; }
+interface StagingRebuild { failure: string | null; hasOwnDependencies: boolean; }
+interface CommandOutcome { ok: boolean; output: string; reason: string | null; }
+interface StagedBinariesInstallInput { incomingDir: string; fileNames: readonly string[]; targetVersion: string; }
+interface PersistedJournalRead { journal: UpdateJournal; wasPersisted: boolean; }
+interface BinarySwapHandle { cleanup(): Promise<void>; rollback(): Promise<void>; }
 interface UpdateApplyLane {
-  applyUpdate(): Promise<UpdateApplyOutcome>;
-  getJournal(): UpdateJournal;
-  isSupervised(): boolean;
-  getBinaryUpdaterPath(): string | null;
-  probeBinaryUpdater(): Promise<string | null>;
-  handOffStagedUpdate(): Promise<void>;
-  isRestartRequested(): boolean;
-  noteRestartRequested(): void;
-  startAfterListening(httpServer: ListeningServer): void;
-  stop(): Promise<void>;
-  whenIdle(): Promise<void>;
+  applyUpdate(): Promise<UpdateApplyOutcome>; installStagedBinaries(input: StagedBinariesInstallInput): Promise<UpdateApplyOutcome>;
+  standaloneExecutablePath(): string | null; isStandaloneBinaryInstall(): boolean; getJournal(): UpdateJournal; isSupervised(): boolean;
+  getBinaryUpdaterPath(): string | null; probeBinaryUpdater(): Promise<string | null>; handOffStagedUpdate(): Promise<void>;
+  isRestartRequested(): boolean; noteRestartRequested(): void; startAfterListening(httpServer: ListeningServer): void;
+  stop(): Promise<void>; whenIdle(): Promise<void>;
 }
 
-interface PersistedJournalRead {
-  journal: UpdateJournal;
-  wasPersisted: boolean;
+function preflightStagedBinaries(executablePath: string | null, isRestartRequested: boolean, fileNames: readonly string[], targetVersion: string, platform: NodeJS.Platform): UpdateApplyOutcome | null {
+  if (!executablePath) return refusal('not-binary', 'This Glimmervoid is not running as a standalone binary.');
+  if (decideInstallFlavor({ standaloneExecutablePath: executablePath }).flavor !== 'binary') return refusal('unsupported-flavor', 'Glimmervoid was installed with Homebrew. Run brew upgrade glimmervoid, then restart Glimmervoid.');
+  if (isRestartRequested) return refusal('restart-requested', 'Wait for the requested restart to finish.');
+  if (!RELEASE_VERSION_LINE.test(targetVersion)) return refusal('invalid-target-version', `Invalid target release version: ${targetVersion}`);
+  const invalidName = validateStagedFileNames(fileNames, platform);
+  return invalidName === null ? null : refusal('invalid-binary', invalidName);
+}
+
+function validateStagedFileNames(fileNames: readonly string[], platform: NodeJS.Platform): string | null {
+  const allowed = new Set(shippedProgramFileNames(platform));
+  const seen = new Set<string>();
+  for (const fileName of fileNames) {
+    if (path.basename(fileName) !== fileName || !allowed.has(fileName)) return `disallowed binary filename: ${fileName}`;
+    if (seen.has(fileName)) return `duplicate binary filename: ${fileName}`;
+    seen.add(fileName);
+  }
+  return null;
+}
+
+async function backupExistingFile(targetPath: string, backupPath: string): Promise<boolean> {
+  try { await fs.promises.access(targetPath); } catch { return false; }
+  try { await fs.promises.link(targetPath, backupPath); } catch { await fs.promises.copyFile(targetPath, backupPath); }
+  return true;
+}
+
+async function restorePosixRecords(records: readonly { targetPath: string; backupPath: string | null }[]): Promise<void> {
+  const outcomes = await Promise.allSettled([...records].reverse().map((record) => (
+    record.backupPath !== null ? fs.promises.rename(record.backupPath, record.targetPath) : fs.promises.rm(record.targetPath, { force: true })
+  )));
+  const failure = outcomes.find((outcome) => outcome.status === 'rejected');
+  if (failure) throw failure.reason;
+}
+
+async function swapPosixBinaries(executableDirectory: string, incomingDir: string, fileNames: readonly string[]): Promise<BinarySwapHandle> {
+  const runId = `${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+  const records: { targetPath: string; backupPath: string | null }[] = [];
+  const rollback = (): Promise<void> => restorePosixRecords(records);
+  try {
+    for (const fileName of fileNames) {
+      const incomingPath = path.join(incomingDir, fileName);
+      const targetPath = path.join(executableDirectory, fileName);
+      const backupPath = path.join(executableDirectory, `${fileName}.backup-${runId}`);
+      await fs.promises.chmod(incomingPath, 0o755);
+      const hadExisting = await backupExistingFile(targetPath, backupPath);
+      await fs.promises.rename(incomingPath, targetPath);
+      records.push({ targetPath, backupPath: hadExisting ? backupPath : null });
+    }
+  } catch (error) {
+    await rollback();
+    throw error;
+  }
+  return {
+    cleanup: async () => { await Promise.allSettled(records.flatMap((record) => (record.backupPath ? [fs.promises.rm(record.backupPath, { force: true })] : []))); },
+    rollback,
+  };
+}
+
+async function swapWindowsBinaries(executableDirectory: string, incomingDir: string, fileNames: readonly string[]): Promise<BinarySwapHandle> {
+  const existingNames = new Set((await fs.promises.readdir(executableDirectory).catch((): string[] => [])).map((name) => name.toLowerCase()));
+  const replaceable = await makeProgramsReplaceable(executableDirectory);
+  const addedPaths: string[] = [];
+  const rollback = async (): Promise<void> => {
+    await replaceable.restore();
+    await Promise.allSettled(addedPaths.map((addedPath) => fs.promises.rm(addedPath, { force: true })));
+  };
+  try {
+    for (const fileName of fileNames) {
+      const targetPath = path.join(executableDirectory, fileName);
+      await fs.promises.rename(path.join(incomingDir, fileName), targetPath);
+      if (!existingNames.has(fileName.toLowerCase())) addedPaths.push(targetPath);
+    }
+  } catch (error) {
+    await rollback();
+    throw error;
+  }
+  return { cleanup: async () => {}, rollback };
+}
+
+async function swapStagedBinaries({ executableDirectory, incomingDir, fileNames, isWindows }: {
+  executableDirectory: string; incomingDir: string; fileNames: readonly string[]; isWindows: boolean;
+}): Promise<BinarySwapHandle> {
+  if (fileNames.length === 0) return { cleanup: async () => {}, rollback: async () => {} };
+  return isWindows ? swapWindowsBinaries(executableDirectory, incomingDir, fileNames) : swapPosixBinaries(executableDirectory, incomingDir, fileNames);
+}
+
+async function isFolderPresent(fsPromises: UpdateFileSystem, folder: string): Promise<boolean> {
+  try { await fsPromises.access(folder); return true; } catch { return false; }
+}
+
+async function hasRestoreMarkerFile(fsPromises: UpdateFileSystem, updatePath: string): Promise<boolean> {
+  try { await fsPromises.readFile(path.join(updatePath, RESTORE_MARKER_NAME), 'utf8'); return true; } catch { return false; }
+}
+
+async function reverseRenamesWith(fsPromises: UpdateFileSystem, reversals: RenameOperation[]): Promise<RenameOperation[]> {
+  const failed: RenameOperation[] = [];
+  for (const reversal of reversals) {
+    try { await fsPromises.rename(reversal.from, reversal.to); } catch { failed.push(reversal); }
+  }
+  return failed;
+}
+
+async function noteRestoreMarkerAt(fsPromises: UpdateFileSystem, updatePath: string, failedReversals: RenameOperation[]): Promise<string> {
+  if (failedReversals.length === 0) return '';
+  const restore = failedReversals.map((operation) => ({
+    from: operation.artifact === 'node_modules' ? PREVIOUS_DEPENDENCIES_BACKUP_NAME : PREVIOUS_DIST_BACKUP_NAME,
+    to: operation.artifact,
+  }));
+  try {
+    await writeJsonAtomic(path.join(updatePath, RESTORE_MARKER_NAME), { restore }, { fsPromises, mkdir: true });
+    return '';
+  } catch (error) {
+    return `; restore marker unwritten: ${errorText(error)}`;
+  }
 }
 
 function errorText(error: unknown): string {
@@ -257,10 +283,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     return commandOutcome(await runGit(args, { cwd, timeoutMs: FETCH_TIMEOUT_MS, maxBuffer: COMMAND_MAX_BUFFER, trim: false, execFileFn: runCommand }));
   }
 
-  async function runWorkspaceStep(
-    stepId: UpdateStepId,
-    run: () => Promise<{ ok: boolean; out: string; err?: string }>,
-  ): Promise<void> {
+  async function runWorkspaceStep(stepId: UpdateStepId, run: () => Promise<{ ok: boolean; out: string; err?: string }>): Promise<void> {
     await publishRun((current) => beginStep(current, { stepId, now: clock() }));
     const outcome = await run();
     assertStillDownloading();
@@ -269,13 +292,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     await publishRun((current) => finishStep(current, { stepId, now: clock() }));
   }
 
-  async function runCommandStep(
-    stepId: UpdateStepId,
-    file: string,
-    args: string[],
-    cwd: string,
-    timeout: number,
-  ): Promise<void> {
+  async function runCommandStep(stepId: UpdateStepId, file: string, args: string[], cwd: string, timeout: number): Promise<void> {
     await publishRun((current) => beginStep(current, { stepId, now: clock() }));
     const throttled = lowPriorityCommand({ file, args, platform: dependencies.platform || process.platform });
     const outcome = await command(throttled.file, throttled.args, cwd, timeout);
@@ -400,7 +417,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
   async function removeStagingFolders(options: { admissionTimeoutMs?: number } = {}): Promise<{ admissionRefused: boolean }> {
     const removals: { admissionRefused?: boolean }[] = [];
     for (const folder of [stagingPath, newerStagingPath]) {
-      if (folder === newerStagingPath && !await isFolderPresent(folder)) continue;
+      if (folder === newerStagingPath && !await isFolderPresent(fsPromises, folder)) continue;
       removals.push(await dependencies.gitWorkspace.removeWorktreeByPath({ projectPath: dependencies.packageRoot, cause: 'update-apply', cwd: folder, ...options }));
     }
     return { admissionRefused: removals.some((removal) => removal?.admissionRefused === true) };
@@ -522,15 +539,49 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     }
   }
 
-  function applyUpdate(): Promise<UpdateApplyOutcome> {
+  function runSerializedDownload(stage: () => Promise<UpdateApplyOutcome>): Promise<UpdateApplyOutcome> {
     if (runPhase !== 'idle') return Promise.resolve(refusal('already-running', 'Wait for the current update to finish.'));
     runPhase = 'downloading';
-    const run = bootRun.then(() => stageUpdate()).then((outcome) => {
+    const run = bootRun.then(stage).then((outcome) => {
       reportDownloadEnd(outcome);
       return outcome;
     }).finally(() => { if (runPhase === 'downloading') runPhase = 'idle'; });
     activeRun = run;
     return run;
+  }
+
+  function applyUpdate(): Promise<UpdateApplyOutcome> { return runSerializedDownload(stageUpdate); }
+
+  async function stagePushedBinaries({ incomingDir, fileNames, targetVersion }: StagedBinariesInstallInput): Promise<UpdateApplyOutcome> {
+    const preflightFailure = preflightStagedBinaries(standaloneExecutablePath, restartRequested, fileNames, targetVersion, dependencies.platform || process.platform);
+    if (preflightFailure !== null || standaloneExecutablePath === null) return preflightFailure ?? refusal('not-binary', 'Not a standalone binary.');
+    const executableDirectory = path.dirname(standaloneExecutablePath);
+    let swapHandle: BinarySwapHandle | null = null;
+    try {
+      await publishBegunRun({ stepIds: ['install'], fromSha: null, toSha: null, toVersion: targetVersion, channel: dependencies.getUpdateChannel(), now: clock() });
+      await publishRun((current) => beginStep(current, { stepId: 'install', now: clock() }));
+      swapHandle = await swapStagedBinaries({ executableDirectory, incomingDir, fileNames, isWindows: isWindows() });
+      const versionOutput = await runInstallCommand(standaloneExecutablePath, ['--version'], executableDirectory, VERIFY_TIMEOUT_MS);
+      const installedVersion = versionOutput.split(/\r?\n/).map((line) => line.trim()).find((line) => RELEASE_VERSION_LINE.test(line)) ?? '';
+      if (!installedVersion || compareReleaseVersions(installedVersion, targetVersion) < 0) {
+        throw new Error(`pushed binary verification failed: reported ${installedVersion || 'no version'}, expected >= ${targetVersion}`);
+      }
+      await publishRun((current) => finishStep(current, { stepId: 'install', now: clock() }));
+      await publishStaged({ state: 'staged', kind: 'binary', journal: markStaged(journal, { now: clock() }) });
+      const completedSwap = swapHandle;
+      swapHandle = null;
+      await completedSwap.cleanup().catch((cleanupError) => dependencies.logger.warn(`[update] backup cleanup failed in ${executableDirectory}: ${errorText(cleanupError)}`));
+      dependencies.logger.log(`[update] installed pushed binaries (${fileNames.join(', ') || 'already current'}) for ${installedVersion} at ${standaloneExecutablePath}`);
+      return { ok: true, reason: null, message: 'Update installed. Restart to apply it.' };
+    } catch (error) {
+      await swapHandle?.rollback().catch((restoreError) => dependencies.logger.warn(`[update] rollback failed in ${executableDirectory}: ${errorText(restoreError)}`));
+      noteDownloadFailure(error);
+      return endFailedRun(errorText(error));
+    }
+  }
+
+  function installStagedBinaries(input: StagedBinariesInstallInput): Promise<UpdateApplyOutcome> {
+    return runSerializedDownload(() => stagePushedBinaries(input));
   }
 
   async function downloadInstaller(url: string, installerPath: string): Promise<void> {
@@ -684,36 +735,6 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     return outcome.output;
   }
 
-  async function writeRestoreMarker(failedReversals: RenameOperation[]): Promise<void> {
-    const restore = failedReversals.map((operation) => ({
-      from: operation.artifact === 'node_modules' ? PREVIOUS_DEPENDENCIES_BACKUP_NAME : PREVIOUS_DIST_BACKUP_NAME,
-      to: operation.artifact,
-    }));
-    await writeJsonAtomic(path.join(updatePath, RESTORE_MARKER_NAME), { restore }, { fsPromises, mkdir: true });
-  }
-
-  async function noteRestoreMarker(failedReversals: RenameOperation[]): Promise<string> {
-    if (failedReversals.length === 0) return '';
-    try {
-      await writeRestoreMarker(failedReversals);
-      return '';
-    } catch (error) {
-      return `; restore marker unwritten: ${errorText(error)}`;
-    }
-  }
-
-  async function reverseRenames(reversals: RenameOperation[]): Promise<RenameOperation[]> {
-    const failed: RenameOperation[] = [];
-    for (const reversal of reversals) {
-      try {
-        await fsPromises.rename(reversal.from, reversal.to);
-      } catch {
-        failed.push(reversal);
-      }
-    }
-    return failed;
-  }
-
   async function failHandOff(failureKind: UpdateFailureKind, reason: string, mergeMovedHead: boolean, mergedTo: string | null, sampledHead: string | null): Promise<void> {
     const refusedCleanupSteps: string[] = [];
     if (mergeMovedHead && mergedTo && sampledHead) {
@@ -826,8 +847,8 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
         try {
           await fsPromises.rename(rename.from, rename.to);
         } catch (error) {
-          const failedReversals = await reverseRenames(plan.reversalsByFailureIndex[renameIndex] || []);
-          const markerNote = await noteRestoreMarker(failedReversals);
+          const failedReversals = await reverseRenamesWith(fsPromises, plan.reversalsByFailureIndex[renameIndex] || []);
+          const markerNote = await noteRestoreMarkerAt(fsPromises, updatePath, failedReversals);
           await failHandOff('files', `handoff-rename-failed: ${errorText(error)}${markerNote}`, mergeMovedHead, descriptor.targetSha, sampledHead);
           return;
         }
@@ -898,26 +919,8 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     }
   }
 
-  async function isFolderPresent(folder: string): Promise<boolean> {
-    try {
-      await fsPromises.access(folder);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   async function isStagingCheckoutPresent(): Promise<boolean> {
-    return await isFolderPresent(stagingPath) || await isFolderPresent(newerStagingPath);
-  }
-
-  async function hasRestoreMarker(): Promise<boolean> {
-    try {
-      await fsPromises.readFile(path.join(updatePath, RESTORE_MARKER_NAME), 'utf8');
-      return true;
-    } catch {
-      return false;
-    }
+    return await isFolderPresent(fsPromises, stagingPath) || await isFolderPresent(fsPromises, newerStagingPath);
   }
 
   async function cleanAfterListening(): Promise<void> {
@@ -945,7 +948,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     if (wasRunInFlight || await isStagingCheckoutPresent()) await removeStagingFolders();
     await fsPromises.rm(path.join(updatePath, QUARANTINED_DIST_NAME), { recursive: true, force: true });
     await fsPromises.rm(path.join(updatePath, QUARANTINED_DEPENDENCIES_NAME), { recursive: true, force: true });
-    if (await hasRestoreMarker()) return;
+    if (await hasRestoreMarkerFile(fsPromises, updatePath)) return;
     await fsPromises.rm(path.join(updatePath, PREVIOUS_DIST_BACKUP_NAME), { recursive: true, force: true });
     await fsPromises.rm(path.join(updatePath, PREVIOUS_DEPENDENCIES_BACKUP_NAME), { recursive: true, force: true });
   }
@@ -983,19 +986,12 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
   }
 
   return {
-    applyUpdate,
-    getJournal,
-    isSupervised,
-    getBinaryUpdaterPath,
-    probeBinaryUpdater,
-    handOffStagedUpdate,
-    isRestartRequested,
-    noteRestartRequested,
-    startAfterListening,
-    stop,
-    whenIdle,
+    applyUpdate, installStagedBinaries, standaloneExecutablePath: () => standaloneExecutablePath,
+    isStandaloneBinaryInstall: () => standaloneExecutablePath !== null && decideInstallFlavor({ standaloneExecutablePath }).flavor === 'binary',
+    getJournal, isSupervised, getBinaryUpdaterPath, probeBinaryUpdater,
+    handOffStagedUpdate, isRestartRequested, noteRestartRequested, startAfterListening, stop, whenIdle,
   };
 }
 
 export { createUpdateApplyLane };
-export type { UpdateApplyOutcome };
+export type { StagedBinariesInstallInput, UpdateApplyOutcome };

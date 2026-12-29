@@ -1,6 +1,18 @@
 {
   "protocol": 20,
   "minProtocol": 18,
+  "updateMinProtocol": 20,
+  "updateFloorDigestByShape": {
+    "update routes": "9165f866596e1363",
+    "update shipped-programs": "8357c22e7a8558b2",
+    "update release-request": "bb4ef600223e723a",
+    "update release-reply": "d27bbca3a00d1ab4",
+    "update binary-plan-request": "eedae6e16c22a166",
+    "update binary-plan-reply": "24acb6a2bd785e93",
+    "update binary-upload-reply": "2a107aee0690b54a",
+    "update binary-commit-request": "07d5c48bcc7b54c5",
+    "update binary-commit-reply": "d27bbca3a00d1ab4"
+  },
   "floorDigestByShape": {
     "to-machine list-start-picks": "c96c54a80936f30a",
     "to-machine restart": "82c48c2afe2292bf",
@@ -267,7 +279,16 @@
     "session reply-outcome": "d0ddb829cc904543",
     "session routes": "daf5093315d9f51f",
     "transfer to-machine": "a8f9736bebb3e46d",
-    "transfer from-machine": "41c4d3b8e15fd3df"
+    "transfer from-machine": "41c4d3b8e15fd3df",
+    "update routes": "9165f866596e1363",
+    "update shipped-programs": "8357c22e7a8558b2",
+    "update release-request": "bb4ef600223e723a",
+    "update release-reply": "d27bbca3a00d1ab4",
+    "update binary-plan-request": "eedae6e16c22a166",
+    "update binary-plan-reply": "24acb6a2bd785e93",
+    "update binary-upload-reply": "2a107aee0690b54a",
+    "update binary-commit-request": "07d5c48bcc7b54c5",
+    "update binary-commit-reply": "d27bbca3a00d1ab4"
   },
   "readCorrectlyByOlder": [
     {

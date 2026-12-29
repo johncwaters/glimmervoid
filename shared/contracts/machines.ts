@@ -13,6 +13,19 @@ export const MACHINE_INFO_ROUTE = '/machine-link/info';
 export const MACHINE_FEED_ROUTE = '/machine-link/feed';
 export const MACHINE_CHILDREN_ROUTE = '/machine-link/children';
 export const MACHINE_SESSIONS_ROUTE = '/machine-link/sessions';
+export const MACHINE_UPDATE_ROUTE = '/machine-link/update';
+export const MACHINE_UPDATE_MIN_PROTOCOL = 20;
+export const MACHINE_UPDATE_RELEASE_ROUTE = `${MACHINE_UPDATE_ROUTE}/release`;
+export const MACHINE_UPDATE_BINARY_PLAN_ROUTE = `${MACHINE_UPDATE_ROUTE}/binary/plan`;
+export const MACHINE_UPDATE_BINARY_UPLOAD_ROUTE = `${MACHINE_UPDATE_ROUTE}/binary`;
+export const MACHINE_UPDATE_BINARY_COMMIT_SUFFIX = '/commit';
+export const MACHINE_UPDATE_ENDPOINTS = Object.freeze({
+  minProtocol: MACHINE_UPDATE_MIN_PROTOCOL,
+  release: { method: 'POST' as const, path: MACHINE_UPDATE_RELEASE_ROUTE },
+  binaryPlan: { method: 'POST' as const, path: MACHINE_UPDATE_BINARY_PLAN_ROUTE },
+  binaryUpload: { method: 'PUT' as const, prefix: MACHINE_UPDATE_BINARY_UPLOAD_ROUTE },
+  binaryCommit: { method: 'POST' as const, prefix: MACHINE_UPDATE_BINARY_UPLOAD_ROUTE, suffix: MACHINE_UPDATE_BINARY_COMMIT_SUFFIX },
+});
 export const SESSION_REPLY_PATH_SUFFIX = '/reply';
 export const LINKED_FRAME_KEY_SOURCE = '[0-9a-f]{64}';
 export const LINKED_FRAME_SCOPE_SEGMENTS = 3;
@@ -241,14 +254,92 @@ export type MachineReasonCode = z.infer<typeof MachineReasonCode>;
 const MachineReason = z.object({ code: MachineReasonCode, detail: z.string().optional() });
 export type MachineReason = z.infer<typeof MachineReason>;
 
-const MachineUpdateState = z.enum(['idle', 'syncing', 'restarting', 'waiting-for-idle', 'failed']);
+export const MachineUpdateState = z.enum(['idle', 'syncing', 'restarting', 'waiting-for-idle', 'failed']);
+export type MachineUpdateState = z.infer<typeof MachineUpdateState>;
 const MachineUpdateDirection = z.enum(['update-this-machine', 'update-that-machine']);
 export type MachineUpdateDirection = z.infer<typeof MachineUpdateDirection>;
-const MachineUpdateNotice = z.object({
+export const MachineUpdateNotice = z.object({
   direction: MachineUpdateDirection,
   state: MachineUpdateState,
   detail: printableLine(240).nullable().optional(),
 });
+export type MachineUpdateNotice = z.infer<typeof MachineUpdateNotice>;
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+const RELEASE_VERSION_TEXT = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/;
+const ReleaseVersion = z.string().max(BUILD_MAX_CHARS).regex(RELEASE_VERSION_TEXT);
+export const MACHINE_UPDATE_BINARY_MAX_FILE_BYTES = 768 * 1024 * 1024;
+const MACHINE_UPDATE_BINARY_MAX_FILES = 8;
+
+export const MachineUpdateOutcome = z.enum([
+  'restarting',
+  'waiting-for-idle',
+  'no-release',
+  'ineligible',
+  'busy',
+  'unsupported',
+  'failed',
+]);
+export type MachineUpdateOutcome = z.infer<typeof MachineUpdateOutcome>;
+
+export const MachineUpdateReleaseRequest = z.object({
+  requestedVersion: ReleaseVersion.optional(),
+});
+export type MachineUpdateReleaseRequest = z.infer<typeof MachineUpdateReleaseRequest>;
+
+export const MachineUpdateReleaseReply = z.object({
+  ok: z.boolean(),
+  outcome: MachineUpdateOutcome,
+  detail: printableLine(240).nullable().optional(),
+});
+export type MachineUpdateReleaseReply = z.infer<typeof MachineUpdateReleaseReply>;
+
+export const MachineUpdateBinaryFileSpec = z.object({
+  fileName: printableLine(128).min(1),
+  sizeBytes: z.number().int().positive().max(MACHINE_UPDATE_BINARY_MAX_FILE_BYTES),
+  sha256: z.string().regex(SHA256_HEX),
+});
+export type MachineUpdateBinaryFileSpec = z.infer<typeof MachineUpdateBinaryFileSpec>;
+
+export const MachineUpdateBinaryPlanRequest = z.object({
+  platform: printableLine(32).min(1),
+  arch: printableLine(32).min(1),
+  targetVersion: ReleaseVersion,
+  files: z.array(MachineUpdateBinaryFileSpec).min(1).max(MACHINE_UPDATE_BINARY_MAX_FILES),
+});
+export type MachineUpdateBinaryPlanRequest = z.infer<typeof MachineUpdateBinaryPlanRequest>;
+
+export const MachineUpdateBinaryPlanReply = z.union([
+  z.object({
+    ok: z.literal(true),
+    sessionId: z.uuid(),
+    neededFiles: z.array(printableLine(128).min(1)).max(MACHINE_UPDATE_BINARY_MAX_FILES),
+  }),
+  z.object({
+    ok: z.literal(false),
+    outcome: MachineUpdateOutcome,
+    detail: printableLine(240).nullable().optional(),
+  }),
+]);
+export type MachineUpdateBinaryPlanReply = z.infer<typeof MachineUpdateBinaryPlanReply>;
+
+export const MachineUpdateBinaryUploadReply = z.union([
+  z.object({ ok: z.literal(true), fileName: printableLine(128).min(1), sizeBytes: z.number().int().nonnegative() }),
+  z.object({ ok: z.literal(false), outcome: MachineUpdateOutcome, detail: printableLine(240).nullable().optional() }),
+]);
+export type MachineUpdateBinaryUploadReply = z.infer<typeof MachineUpdateBinaryUploadReply>;
+
+export const MachineUpdateBinaryCommitRequest = z.object({
+  targetVersion: ReleaseVersion,
+});
+export type MachineUpdateBinaryCommitRequest = z.infer<typeof MachineUpdateBinaryCommitRequest>;
+
+export const MachineUpdateBinaryCommitReply = z.object({
+  ok: z.boolean(),
+  outcome: MachineUpdateOutcome,
+  detail: printableLine(240).nullable().optional(),
+});
+export type MachineUpdateBinaryCommitReply = z.infer<typeof MachineUpdateBinaryCommitReply>;
 
 export const LinkedMachine = z.object({
   id: MachineId,

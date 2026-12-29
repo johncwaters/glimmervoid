@@ -7,7 +7,8 @@ import { MACHINE_MESSAGE_TYPES, TYPES_SENT_TO_MACHINE } from '../../public/state
 import { ClientMessage, ServerMessage } from '../../shared/contracts/control-messages.ts';
 import { DATA_ATTACH_HISTORY_PARAM, DATA_ATTACH_OUTPUT_PARAM, DATA_ATTACH_PAUSED_OUTPUT, DataClientMessage, InputAckFrame, OutputBeatFrame, PtySizeFrame } from '../../shared/contracts/data-messages.ts';
 import { LinkPreview } from '../../shared/contracts/link-preview.ts';
-import { ChildVerbRequest, CONTROL_ROUTE, CONTROL_TOKEN_ROUTE, LINK_PREVIEW_ROUTE, LINKED_HOME_HEADER, MACHINE_CHILDREN_ROUTE, MACHINE_FEED_ROUTE, MACHINE_INFO_ROUTE, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_SESSIONS_ROUTE, MachineChildFrame, MachineChildReply, MachineFeedFrame, MachineInfo, MachineSpawnRequest, PAGE_TOKEN_HEADER, PAGE_TOKEN_QUERY_NAME, REMOTE_REFUSAL_HEADER, RemoteRefusal, SESSION_REPLY_PATH_SUFFIX, SessionReplyOutcome, SessionReplyRequest, TERMINAL_ROUTE_PREFIX } from '../../shared/contracts/machines.ts';
+import { ChildVerbRequest, CONTROL_ROUTE, CONTROL_TOKEN_ROUTE, LINK_PREVIEW_ROUTE, LINKED_HOME_HEADER, MACHINE_CHILDREN_ROUTE, MACHINE_FEED_ROUTE, MACHINE_INFO_ROUTE, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_SESSIONS_ROUTE, MACHINE_UPDATE_ENDPOINTS, MACHINE_UPDATE_MIN_PROTOCOL, MachineChildFrame, MachineChildReply, MachineFeedFrame, MachineInfo, MachineSpawnRequest, MachineUpdateBinaryCommitReply, MachineUpdateBinaryCommitRequest, MachineUpdateBinaryPlanReply, MachineUpdateBinaryPlanRequest, MachineUpdateBinaryUploadReply, MachineUpdateReleaseReply, MachineUpdateReleaseRequest, PAGE_TOKEN_HEADER, PAGE_TOKEN_QUERY_NAME, REMOTE_REFUSAL_HEADER, RemoteRefusal, SESSION_REPLY_PATH_SUFFIX, SessionReplyOutcome, SessionReplyRequest, TERMINAL_ROUTE_PREFIX } from '../../shared/contracts/machines.ts';
+import { shippedProgramFileNames } from '../../server/core/runtime-paths.ts';
 import { TRANSFER_PATH, TransferReply, TransferRequest } from '../../shared/contracts/transfer-messages.ts';
 import { FRAME_OPEN_ROUTE, FRAME_ROUTE, WHITEBOARD_ASSET_ROUTE } from '../../shared/contracts/whiteboard.ts';
 import { COOKIE_NAME } from '../../server/core/cookie.ts';
@@ -34,7 +35,9 @@ interface CompatibleChange {
 interface RecordedShapes {
   protocol: number;
   minProtocol: number;
+  updateMinProtocol?: number;
   floorDigestByShape: DigestByShape;
+  updateFloorDigestByShape?: DigestByShape;
   digestByShape: DigestByShape;
   readCorrectlyByOlder: readonly CompatibleChange[];
 }
@@ -68,6 +71,21 @@ function currentDigestByShape(): DigestByShape {
     ['session routes', digestOf(z.literal([MACHINE_SESSIONS_ROUTE]))],
     ['transfer to-machine', digestOf(TransferRequest)],
     ['transfer from-machine', digestOf(TransferReply)],
+    ['update routes', digestOf(z.literal([
+      MACHINE_UPDATE_ENDPOINTS.minProtocol,
+      MACHINE_UPDATE_ENDPOINTS.release.method, MACHINE_UPDATE_ENDPOINTS.release.path,
+      MACHINE_UPDATE_ENDPOINTS.binaryPlan.method, MACHINE_UPDATE_ENDPOINTS.binaryPlan.path,
+      MACHINE_UPDATE_ENDPOINTS.binaryUpload.method, MACHINE_UPDATE_ENDPOINTS.binaryUpload.prefix,
+      MACHINE_UPDATE_ENDPOINTS.binaryCommit.method, MACHINE_UPDATE_ENDPOINTS.binaryCommit.prefix, MACHINE_UPDATE_ENDPOINTS.binaryCommit.suffix,
+    ]))],
+    ['update shipped-programs', digestOf(z.literal([...shippedProgramFileNames('linux'), ...shippedProgramFileNames('win32')]))],
+    ['update release-request', digestOf(MachineUpdateReleaseRequest)],
+    ['update release-reply', digestOf(MachineUpdateReleaseReply)],
+    ['update binary-plan-request', digestOf(MachineUpdateBinaryPlanRequest)],
+    ['update binary-plan-reply', digestOf(MachineUpdateBinaryPlanReply)],
+    ['update binary-upload-reply', digestOf(MachineUpdateBinaryUploadReply)],
+    ['update binary-commit-request', digestOf(MachineUpdateBinaryCommitRequest)],
+    ['update binary-commit-reply', digestOf(MachineUpdateBinaryCommitReply)],
   ]);
 }
 
@@ -101,7 +119,29 @@ function floorCompatibilityProblems(recorded: RecordedShapes, current: DigestByS
   return problems;
 }
 
-function shapeProblems(recorded: RecordedShapes, current: DigestByShape, protocol: number, minProtocol: number): string[] {
+function updateFloorProblems(recorded: RecordedShapes, current: DigestByShape, updateMinProtocol: number): string[] {
+  const floor = recorded.updateFloorDigestByShape;
+  if (floor === undefined || recorded.updateMinProtocol === undefined) return [];
+  if (updateMinProtocol < recorded.updateMinProtocol) {
+    return [`MACHINE_UPDATE_MIN_PROTOCOL (${updateMinProtocol}) cannot drop below recorded updateMinProtocol (${recorded.updateMinProtocol})`];
+  }
+  if (updateMinProtocol > recorded.updateMinProtocol) return [];
+  const accepted: Record<string, string> = { ...floor };
+  for (const entry of recorded.readCorrectlyByOlder) Object.assign(accepted, entry.digestByShape);
+  const removed = Object.keys(floor).filter((name) => !(name in current));
+  const mutated = Object.keys(floor).filter((name) => name in current && current[name] !== accepted[name]);
+  const problems: string[] = [];
+  if (removed.length > 0) {
+    problems.push(`Removed update shapes still required by peers at MACHINE_UPDATE_MIN_PROTOCOL=${updateMinProtocol}: ${removed.join(', ')}. Raise MACHINE_UPDATE_MIN_PROTOCOL alongside MACHINE_LINK_PROTOCOL_VERSION.`);
+  }
+  if (mutated.length > 0) {
+    const mutationDigests = Object.fromEntries(mutated.map((name) => [name, current[name]]));
+    problems.push(`Changed update shapes present at MACHINE_UPDATE_MIN_PROTOCOL=${updateMinProtocol}: ${mutated.join(', ')}. Raise MACHINE_UPDATE_MIN_PROTOCOL or append ${JSON.stringify({ digestByShape: mutationDigests, reason: '<why protocol-20 peers read this safely>' })} to readCorrectlyByOlder in ${SHAPES_FILE}.`);
+  }
+  return problems;
+}
+
+function shapeProblems(recorded: RecordedShapes, current: DigestByShape, protocol: number, minProtocol: number, updateMinProtocol = MACHINE_UPDATE_MIN_PROTOCOL): string[] {
   if (minProtocol < 1 || minProtocol > protocol) {
     return [`MACHINE_LINK_MIN_PROTOCOL_VERSION (${minProtocol}) must be between 1 and MACHINE_LINK_PROTOCOL_VERSION (${protocol})`];
   }
@@ -118,7 +158,7 @@ function shapeProblems(recorded: RecordedShapes, current: DigestByShape, protoco
       `MACHINE_LINK_PROTOCOL_VERSION is ${protocol} (min ${minProtocol}) and ${SHAPES_FILE} records ${recorded.protocol} (min ${recorded.minProtocol}). Replace that file with: ${JSON.stringify({ protocol, minProtocol, floorDigestByShape: current, digestByShape: current, readCorrectlyByOlder: [] }, null, 2)}`,
     ];
   }
-  const floorProblems = floorCompatibilityProblems(recorded, current, minProtocol);
+  const floorProblems = [...floorCompatibilityProblems(recorded, current, minProtocol), ...updateFloorProblems(recorded, current, updateMinProtocol)];
   if (floorProblems.length > 0) return [...unexplained, ...floorProblems];
   if (recorded.protocol !== protocol) {
     const keptCompatibility = recorded.readCorrectlyByOlder.filter(({ digestByShape }) => Object.keys(digestByShape).some((shapeName) => shapeName in recorded.floorDigestByShape));
