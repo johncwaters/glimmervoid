@@ -26,6 +26,7 @@ import { GLIMMERVOID_WORKTREE_LOCK_REASON, isWorktreeHiddenFromGuardedSessions, 
 import { ORIGIN_FETCH_REFSPEC_ARGS, REPOSITORY_PROBE_ARGS, directoryExists, doesFetchWriteLocalBranches, errResult, errorExitCode, findWorktreeForBranch, isBareRepositoryProbe, isRepositoryProbe, mainWorktreePath, markerKey, okResult, parseWorktreeBranches } from './workspace/workspace-context.ts';
 import type { GitExtraOptions, GitResult, GitRunner, GitWorkspaceContext, OwnedPathsRecorder, OwnedWorktreeArgs, ProjectGitRunner, QueuedGitResult, RemovalAdmission, RemovalArgs, RemovalGuardOptions, RemovalTarget, ResetKeepArgs, RetiredShareLinks, SessionWorktree, StageDetachedWorktreeArgs, WorkspaceHandle, WorktreeArgs, WorktreeBranch, WorktreeDirtyProbe, WorktreeOwnership } from './workspace/workspace-context.ts';
 import { createOriginOps } from './workspace/origin-ops.ts';
+import { createCloneOps } from './workspace/clone-ops.ts';
 import { githubPushAuthEnv } from '../core/repository-source-core.ts';
 import { probeOriginReachability } from './origin-probe.ts';
 import type { OriginProbe } from './origin-probe.ts';
@@ -713,16 +714,7 @@ function createGitWorkspace(opts: {
     return pruneWorktreeEntries((args) => runUntrusted(args, projectPath, { disableHooks, replaceEnv }));
   }
 
-  async function cloneRepository({ url, targetPath, timeoutMs }: { url: string; targetPath: string; timeoutMs: number }): Promise<{ ok: true } | { ok: false; error: string }> {
-    const repoRoot = path.dirname(targetPath);
-    const repoRootError = await fs.promises.mkdir(repoRoot, { recursive: true }).then(() => null, (error: unknown) => (error instanceof Error ? error.message : String(error)));
-    if (repoRootError) return { ok: false, error: `cannot create the repo root ${repoRoot}: ${repoRootError}` };
-    const existedBefore = await directoryExists(targetPath);
-    const cloned = await run(['-c', `core.hooksPath=${os.devNull}`, 'clone', '--', url, targetPath], repoRoot, { timeout: timeoutMs, disableRepoCommands: false });
-    if (cloned.ok) return { ok: true };
-    const leftover = !existedBefore && await directoryExists(targetPath);
-    return { ok: false, error: `${cloned.err || 'git clone failed'}${leftover ? `; git left ${targetPath} behind, remove it before trying again` : ''}` };
-  }
+  const { cloneRepository, hydrateFullHistory } = createCloneOps({ run, glimmervoidHome });
 
   async function removeSharedLinks(wtDir: string, shareList: string[] | null | undefined): Promise<void> {
     for (const rel of await expandShareListIn(wtDir, shareList)) {
@@ -857,6 +849,7 @@ function createGitWorkspace(opts: {
     populate: serialized(populateShare),
     originUrl: serialized(originUrl),
     cloneRepository,
+    hydrateFullHistory: serialized(hydrateFullHistory),
     pushProvenanceNotes: serialized(origin.pushProvenanceNotes),
     removeWorktreeByPath: admitted(removeWorktreeByPathBody, (args: RemovalArgs): QueuedGitResult => ({
       ok: false,

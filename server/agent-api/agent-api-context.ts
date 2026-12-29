@@ -62,7 +62,7 @@ interface AgentApiWiringOptions {
   lookupWhy?: ((request: { target: string; cwd: string }) => Promise<WhyLookup>) | null;
   secrets?: Pick<SecretsBroker, 'needWithin' | 'envFor'> | null;
   reviewComments?: Pick<ReviewPort, 'read' | 'reply' | 'resolve'> | null;
-  repoClones?: Pick<GitWorkspaceInstance, 'originUrl' | 'cloneRepository'> | null;
+  repoClones?: (Pick<GitWorkspaceInstance, 'originUrl' | 'cloneRepository'> & Partial<Pick<GitWorkspaceInstance, 'hydrateFullHistory'>>) | null;
   sessionWorktrees?: Pick<GitWorkspaceInstance, 'describeWorkspaceMemberWork' | 'discard' | 'hasUnmergedWork' | 'listOwnedPaths'> | null;
   wakesFilePath?: string | null;
   wakeSources?: WakeSourcePort | null;

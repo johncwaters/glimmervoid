@@ -366,6 +366,7 @@ export const AgentPushRequest = z.object({ ticket: StillRunningTicket.optional()
 
 export const AgentCheckoutRequest = z.object({
   repo: z.string({ error: 'repo must be a string' }).min(1, { error: 'repo must not be empty' }).max(4096, { error: 'repo must be at most 4096 characters' }),
+  full: z.boolean().optional(),
   ticket: StillRunningTicket.optional(),
 }).strict();
 

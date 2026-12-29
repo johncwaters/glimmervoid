@@ -51,35 +51,42 @@ function createCheckoutResolver({ config, repoClones }: Pick<AgentApiRuntime, 'c
     return { ok: false, error: `${folder} holds ${originUrl ?? 'a repository with no origin'}, not ${slug}; move it, or ${CLONE_BY_HAND_HINT}` };
   }
 
-  async function findOrCloneInRepoRoots(target: Extract<CheckoutTarget, { kind: 'github' }>, repoRoots: string[], cloneFolder: string, deadlineMs: number, clones: NonNullable<typeof repoClones>): Promise<CheckoutResolution> {
-    for (const root of repoRoots) {
-      const folder = path.join(root, target.name);
-      if (await pathExists(folder)) return claimRepoRootFolder(folder, target.slug, clones);
-    }
-    const remainingMs = deadlineMs - clock.nowMs();
-    if (remainingMs <= 0) return { ok: false, error: `another checkout of ${target.slug} used up this request's time and its clone failed; try again, or ${CLONE_BY_HAND_HINT}` };
-    const cloned = await clones.cloneRepository({ url: target.cloneUrl, targetPath: cloneFolder, timeoutMs: remainingMs });
-    if (!cloned.ok) return { ok: false, error: `cloning ${target.cloneUrl} into ${cloneFolder} failed: ${cloned.error}; ${CLONE_BY_HAND_HINT}` };
-    return { ok: true, repoPath: cloneFolder };
+  async function maybeHydrateFull(resolution: CheckoutResolution, isFullHistory: boolean): Promise<CheckoutResolution> {
+    if (!resolution.ok || !isFullHistory || !repoClones?.hydrateFullHistory) return resolution;
+    const hydrated = await repoClones.hydrateFullHistory({ projectPath: resolution.repoPath, timeoutMs: CHECKOUT_DEADLINE_MS });
+    return hydrated.ok ? resolution : { ok: false, error: `hydrating full history in ${resolution.repoPath} failed: ${hydrated.error}` };
   }
 
-  async function resolveGithubCheckoutRepo(target: Extract<CheckoutTarget, { kind: 'github' }>): Promise<CheckoutResolution> {
+  async function findOrCloneInRepoRoots(target: Extract<CheckoutTarget, { kind: 'github' }>, repoRoots: string[], options: { cloneFolder: string; deadlineMs: number; clones: NonNullable<typeof repoClones>; isFullHistory: boolean }): Promise<CheckoutResolution> {
+    for (const root of repoRoots) {
+      const folder = path.join(root, target.name);
+      if (await pathExists(folder)) return maybeHydrateFull(await claimRepoRootFolder(folder, target.slug, options.clones), options.isFullHistory);
+    }
+    const remainingMs = options.deadlineMs - clock.nowMs();
+    if (remainingMs <= 0) return { ok: false, error: `another checkout of ${target.slug} used up this request's time and its clone failed; try again, or ${CLONE_BY_HAND_HINT}` };
+    const cloned = await options.clones.cloneRepository({ url: target.cloneUrl, targetPath: options.cloneFolder, timeoutMs: remainingMs, isFullHistory: options.isFullHistory });
+    if (!cloned.ok) return { ok: false, error: `cloning ${target.cloneUrl} into ${options.cloneFolder} failed: ${cloned.error}; ${CLONE_BY_HAND_HINT}` };
+    return { ok: true, repoPath: options.cloneFolder };
+  }
+
+  async function resolveGithubCheckoutRepo(target: Extract<CheckoutTarget, { kind: 'github' }>, isFullHistory: boolean): Promise<CheckoutResolution> {
     if (!repoClones) return { ok: false, error: `this Glimmervoid cannot clone repositories; ${CLONE_BY_HAND_HINT}` };
     const deadlineMs = clock.nowMs() + CHECKOUT_DEADLINE_MS;
     const projectPaths = [...new Set(config.projects.flatMap((project) => (project.path ? [path.resolve(project.path)] : [])))];
     const configuredPath = await projectPathOfRepository(projectPaths, (folder) => repositoryKeyOfFolder(folder, (projectPath) => repoClones.originUrl({ projectPath })), githubRepoKey(target.slug));
-    if (configuredPath !== null) return { ok: true, repoPath: configuredPath };
+    if (configuredPath !== null) return maybeHydrateFull({ ok: true, repoPath: configuredPath }, isFullHistory);
     const repoRoots = (config.repoRoots ?? []).map((root) => path.resolve(root));
     if (repoRoots.length === 0) return { ok: false, error: `${target.slug} is not on this machine and no repo root is set to clone it into; add a folder to repoRoots in Settings, or ${CLONE_BY_HAND_HINT}` };
     const cloneFolder = path.join(repoRoots[0] ?? '', target.name);
-    return clonesByFolder.run(cloneFolder.toLowerCase(), () => findOrCloneInRepoRoots(target, repoRoots, cloneFolder, deadlineMs, repoClones));
+    return clonesByFolder.run(cloneFolder.toLowerCase(), () => findOrCloneInRepoRoots(target, repoRoots, { cloneFolder, deadlineMs, clones: repoClones, isFullHistory }));
   }
 
-  function resolveCheckoutRepo(repo: string): Promise<CheckoutResolution> {
+  async function resolveCheckoutRepo(repo: string, options?: { isFullHistory?: boolean }): Promise<CheckoutResolution> {
+    const isFullHistory = options?.isFullHistory === true;
     const target = parseCheckoutTarget(repo);
-    if (target.kind === 'unsupported') return Promise.resolve({ ok: false, error: `checkout clones GitHub repositories only; ${CLONE_BY_HAND_HINT}` });
-    if (target.kind === 'github') return resolveGithubCheckoutRepo(target);
-    return resolveLocalCheckoutRepo(target.repo);
+    if (target.kind === 'unsupported') return { ok: false, error: `checkout clones GitHub repositories only; ${CLONE_BY_HAND_HINT}` };
+    if (target.kind === 'github') return resolveGithubCheckoutRepo(target, isFullHistory);
+    return maybeHydrateFull(await resolveLocalCheckoutRepo(target.repo), isFullHistory);
   }
 
   return { resolveCheckoutRepo };

@@ -2,6 +2,7 @@ import { errorMessage } from "../shared/text.ts";
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { comparableDirectoryPath } from '../shared/canonical-paths.ts';
 import type { GitWorkspaceInstance } from '../server/git/git-workspace.ts';
 import { writeTextAtomic } from '../server/json-file.ts';
 import { holdsCheckout } from '../server/owned-paths-ledger.ts';
@@ -48,6 +49,15 @@ async function writeWorkspaceMap(folder: string, contents: string): Promise<void
   await writeTextAtomic(hashPath, `${renderedHash}\n`);
 }
 
+async function findExistingMember(members: readonly WorkspaceMember[], repoPath: string): Promise<WorkspaceMember | undefined> {
+  const targetKey = await comparableDirectoryPath(repoPath);
+  for (const member of members) {
+    const [memberRepoKey, memberDirKey] = await Promise.all([comparableDirectoryPath(member.repoPath), comparableDirectoryPath(member.dir)]);
+    if (memberRepoKey === targetKey || memberDirKey === targetKey) return member;
+  }
+  return undefined;
+}
+
 export function createSessionWorkspaceMembers({ plan, owner, sessionName, shareList, gitWorkspace }: {
   plan: WorkspacePlan;
   owner: OwnedPathOwner;
@@ -91,7 +101,7 @@ export function createSessionWorkspaceMembers({ plan, owner, sessionName, shareL
   async function addBody(repoPath: string): Promise<AddOutcome> {
     const resolvedRepoPath = path.resolve(repoPath);
     const name = path.basename(resolvedRepoPath);
-    const existing = plan.members.find((member) => caseFoldedPathKey(member.repoPath) === caseFoldedPathKey(resolvedRepoPath));
+    const existing = await findExistingMember(plan.members, resolvedRepoPath);
     if (existing && await pathExists(existing.dir)) return { ok: true, path: existing.dir, branch: plan.branch };
     if (existing) plan.members.splice(plan.members.indexOf(existing), 1);
     if (plan.members.some((member) => caseFoldedPathKey(member.name) === caseFoldedPathKey(name))) return { ok: false, error: `this session already has a checkout named ${name}` };

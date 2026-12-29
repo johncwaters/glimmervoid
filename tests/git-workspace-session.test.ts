@@ -1572,3 +1572,57 @@ test('a repository whose git config read hangs holds no other repository\'s git 
     fs.rmSync(stuckRepo, { recursive: true, force: true });
   }
 });
+
+test('cloneRepository defaults to blobless partial clone and hydrateFullHistory restores all blobs in place', async () => {
+  if (!GIT) return;
+  const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-gw-blobless-')));
+  const originDir = path.join(scratch, 'origin.git');
+  const seedDir = path.join(scratch, 'seed');
+  const clonedDir = path.join(scratch, 'cloned');
+  const fullDir = path.join(scratch, 'full');
+  try {
+    git(['init', '--bare', originDir], scratch);
+    git(['config', 'uploadpack.allowFilter', 'true'], originDir);
+    git(['init', seedDir], scratch);
+    git(['config', 'user.name', 'Test'], seedDir);
+    git(['config', 'user.email', 'test@example.com'], seedDir);
+    fs.writeFileSync(path.join(seedDir, 'notes.txt'), 'old history blob\n');
+    git(['add', 'notes.txt'], seedDir);
+    git(['commit', '-m', 'first'], seedDir);
+    const oldBlob = git(['rev-parse', 'HEAD:notes.txt'], seedDir).trim();
+    fs.writeFileSync(path.join(seedDir, 'notes.txt'), 'new head blob\n');
+    git(['commit', '-am', 'second'], seedDir);
+    git(['remote', 'add', 'origin', originDir], seedDir);
+    git(['push', 'origin', 'HEAD:refs/heads/main'], seedDir);
+
+    const gw = createGitWorkspace({ glimmervoidHome: path.join(scratch, 'gv-home') });
+    const originUrl = `file://${originDir}`;
+    const partial = await gw.cloneRepository({ url: originUrl, targetPath: clonedDir, timeoutMs: 30_000 });
+    assert.deepEqual(partial, { ok: true });
+    assert.equal(git(['config', 'remote.origin.partialclonefilter'], clonedDir).trim(), 'blob:none');
+    const localBefore = git(['cat-file', '--batch-all-objects', '--batch-check=%(objectname)'], clonedDir);
+    assert.equal(localBefore.includes(oldBlob), false);
+
+    const configLockPath = path.join(clonedDir, '.git', 'config.lock');
+    fs.writeFileSync(configLockPath, '');
+    const locked = await gw.hydrateFullHistory({ projectPath: clonedDir, timeoutMs: 30_000 });
+    fs.rmSync(configLockPath, { force: true });
+    assert.equal(locked.ok, false);
+    assert.equal(git(['config', 'remote.origin.partialclonefilter'], clonedDir).trim(), 'blob:none');
+
+    const [firstHydrate, secondHydrate] = await Promise.all([
+      gw.hydrateFullHistory({ projectPath: clonedDir, timeoutMs: 30_000 }),
+      gw.hydrateFullHistory({ projectPath: clonedDir, timeoutMs: 30_000 }),
+    ]);
+    assert.deepEqual(firstHydrate, { ok: true, isHydrated: true });
+    assert.deepEqual(secondHydrate, { ok: true, isHydrated: false });
+    const localAfter = git(['cat-file', '--batch-all-objects', '--batch-check=%(objectname)'], clonedDir);
+    assert.equal(localAfter.includes(oldBlob), true);
+
+    const full = await gw.cloneRepository({ url: originUrl, targetPath: fullDir, timeoutMs: 30_000, isFullHistory: true });
+    assert.deepEqual(full, { ok: true });
+    assert.equal(git(['cat-file', '--batch-all-objects', '--batch-check=%(objectname)'], fullDir).includes(oldBlob), true);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+});

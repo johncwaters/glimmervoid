@@ -438,11 +438,11 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     missingArgumentHint: null,
   },
   checkout: {
-    whenToUse: 'Use it instead of git worktree add or git clone when this session must change a repository it was not started in',
-    usage: 'checkout <repo>',
-    positionals: requiredText('<repo>'),
-    summary: 'Make a worktree of a configured project, a local git repository or a GitHub owner/repo, owned by this session and removed when it closes; a GitHub repo not on this machine is cloned into the first repo root first',
-    missingArgumentHint: 'this command needs a repository, for example "glimmervoid checkout dotfiles", "glimmervoid checkout ~/projects/dotfiles" or "glimmervoid checkout acme/storefront"',
+    whenToUse: 'Use it instead of git worktree add or git clone when this session must change a repository it was not started in, or with --full to hydrate full history',
+    usage: 'checkout <repo> [--full]', positionals: requiredText('<repo>'),
+    options: [{ name: 'full', type: 'boolean', summary: 'Clone with full blob history or hydrate an existing blobless repo in place' }],
+    summary: 'Make a worktree of a configured project, local git repository or GitHub owner/repo (cloning blobless by default; pass --full for full history or to hydrate an existing partial repo)',
+    missingArgumentHint: 'this command needs a repository, for example "glimmervoid checkout dotfiles", "glimmervoid checkout . --full" or "glimmervoid checkout acme/storefront"',
   },
   need: {
     whenToUse: 'Use it when the task needs an API key or other secret, instead of asking the operator to paste it into chat',

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { comparableDirectoryPath } from '../../shared/canonical-paths.ts';
 import { SPAWNED_SESSIONS_DEFAULT } from '../../shared/settings-ranges.ts';
 import { COMMAND_ROUTES, describeSessionLimits } from '../../session/core/session-routes.ts';
 import type { SessionRoleFacts } from '../../session/core/session-routes.ts';
@@ -118,6 +119,17 @@ function handleWakeVerb(session: Session, request: AgentWakeRequest, { isSpawned
   const childSession = channels.liveSessionOf(owned.channel.childId);
   if (!childSession) return refusal(409, `${owned.channel.childName} is not live, so its wakes cannot be changed`);
   return wakes.handleAgent(childSession, request, { origin: 'parent', setByName: session.name });
+}
+
+async function ownSessionCheckoutReply(session: Session, repoPath: string, isFullHistory: boolean): Promise<AgentReplyOf<'checkout'> | null> {
+  if (!isFullHistory) return null;
+  const [targetKey, sessionKey, worktreeKey] = await Promise.all([
+    comparableDirectoryPath(repoPath),
+    comparableDirectoryPath(session.path),
+    session.worktreeDir === null ? Promise.resolve(null) : comparableDirectoryPath(session.worktreeDir),
+  ]);
+  if (targetKey !== sessionKey && targetKey !== worktreeKey) return null;
+  return { status: 200, body: { ok: true, path: session.worktreeDir ?? session.path, branch: session.getWorktreeCarry()?.branch ?? '' } };
 }
 
 function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn }: AgentSpawner, { answerChild, closeChild, postSaved, sendToLiveChild }: ChildRequests, placedChildren: PlacedChildren, { resolveCheckoutRepo }: CheckoutResolver, wakes: WakeWiring, memory: MemoryStore) {
@@ -386,20 +398,20 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     return placedChildren.isPlaced(owned.channel.childId) ? placedChildren.close(owned.channel, discard) : closeChild(owned.channel, discard);
   }
 
-  async function checkout(session: Session, { repo, ticket }: AgentCheckoutRequest): Promise<AgentReplyOf<'checkout'>> {
-    const checkedOut = await waitedCalls.run(`checkout:${session.id}:${repo}`, ticket, 'joins-a-running-run', () => checkoutNow(session, repo));
+  async function checkout(session: Session, { repo, full, ticket }: AgentCheckoutRequest): Promise<AgentReplyOf<'checkout'>> {
+    const checkedOut = await waitedCalls.run(`checkout:${session.id}:${repo}${full ? ':full' : ''}`, ticket, 'joins-a-running-run', () => checkoutNow(session, repo, full === true));
     if (checkedOut.kind === 'unknown-ticket') return refusal(410, UNKNOWN_TICKET_ERROR);
     if (checkedOut.kind === 'still-running') return { status: 200, body: { ok: true, finished: false, ticket: checkedOut.ticket, note: `the checkout of ${repo} is still cloning; call checkout again with this ticket to get its outcome` } };
     return checkedOut.value;
   }
 
-  async function checkoutNow(session: Session, repo: string): Promise<AgentReplyOf<'checkout'>> {
-    const resolved = await resolveCheckoutRepo(repo);
+  async function checkoutNow(session: Session, repo: string, isFullHistory: boolean): Promise<AgentReplyOf<'checkout'>> {
+    const resolved = await resolveCheckoutRepo(repo, { isFullHistory });
     if (!resolved.ok) return refusal(404, resolved.error);
-    const checkoutRoot = configuredWorktreeRoot(config, resolved.repoPath);
-    const added = await session.addCheckout({ repoPath: resolved.repoPath, checkoutRoot });
-    if (!added.ok) return refusal(409, added.error);
-    return { status: 200, body: added };
+    const ownReply = await ownSessionCheckoutReply(session, resolved.repoPath, isFullHistory);
+    if (ownReply) return ownReply;
+    const added = await session.addCheckout({ repoPath: resolved.repoPath, checkoutRoot: configuredWorktreeRoot(config, resolved.repoPath) });
+    return added.ok ? { status: 200, body: added } : refusal(409, added.error);
   }
 
   function githubLanesUnavailable(): AgentRefusalReply {

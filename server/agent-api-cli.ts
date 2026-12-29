@@ -167,7 +167,7 @@ const BODY_BUILDERS: Record<AgentApiVerb, BodyBuilder> = {
   wake: wakeBody,
   memory: memoryBody,
   claim: claimBody,
-  checkout: ({ positionals: [repo] }) => (repo ? { repo: checkoutRepoArgument(repo) } : null),
+  checkout: ({ positionals: [repo], values }) => (repo ? { repo: checkoutRepoArgument(repo), ...(values.full === true ? { full: true } : {}) } : null),
   display: displayBody,
 };
 
