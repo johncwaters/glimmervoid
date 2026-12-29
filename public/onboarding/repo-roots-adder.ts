@@ -33,15 +33,40 @@ function copiedCloneJobs() {
   return repositoryCloneJobs().map((job) => ({ ...job }));
 }
 
+function createFolderCompletion() {
+  const folderPath = createSyncedSignal('');
+  const folderEntries = createSyncedSignal<readonly FolderEntry[]>([]);
+  let folderCompletionTimer: ReturnType<typeof setTimeout> | null = null;
+  let latestFolderQuery = '';
+
+  async function completeFolder(query: string): Promise<void> {
+    latestFolderQuery = query;
+    const reply = await sendControlRequest('list-folders', { query }).catch(() => null);
+    if (query === latestFolderQuery && reply?.type === 'folders-listed') folderEntries.update(reply.entries);
+  }
+
+  function typeFolder(path: string): void {
+    folderPath.update(path);
+    if (folderCompletionTimer) clearTimeout(folderCompletionTimer);
+    folderCompletionTimer = setTimeout(() => { void completeFolder(folderPath.peek()); }, FOLDER_COMPLETION_DELAY_MS);
+  }
+
+  function offerFolders(): void {
+    if (folderPath.peek() === '') void completeFolder('');
+  }
+
+  return { folderPath, folderEntries, typeFolder, offerFolders };
+}
+
 export function createRepoRootsAdderState({ onAdded, isInPage }: { onAdded: (source: RepoRootSource) => void; isInPage: () => boolean }) {
   const errorLine = createSyncedSignal('');
   const folderErrorLine = createSyncedSignal('');
   const isBusy = createSyncedSignal(false);
   const cloneUrl = createSyncedSignal('');
+  const isFullHistory = createSyncedSignal(false);
   const newRepoName = createSyncedSignal(FIRST_REPO_NAME);
   const createStatus = createSyncedSignal('');
-  const folderPath = createSyncedSignal('');
-  const folderEntries = createSyncedSignal<readonly FolderEntry[]>([]);
+  const { folderPath, folderEntries, typeFolder, offerFolders } = createFolderCompletion();
   const repoFilter = createSyncedSignal('');
   const repos = createSyncedSignal<readonly GithubRepo[]>([]);
   const githubHint = createSyncedSignal('');
@@ -56,8 +81,6 @@ export function createRepoRootsAdderState({ onAdded, isInPage }: { onAdded: (sou
   let githubConnection: GithubConnection | null = null;
   let listedForConnection: string | null = null;
   let githubListState: 'unloaded' | 'loading' | 'relisting' | 'loaded' = 'unloaded';
-  let folderCompletionTimer: ReturnType<typeof setTimeout> | null = null;
-  let latestFolderQuery = '';
 
   async function addRoots(roots: readonly string[], source: RepoRootSource, clearInput: () => void): Promise<void> {
     if (isBusy.peek()) return;
@@ -104,7 +127,7 @@ export function createRepoRootsAdderState({ onAdded, isInPage }: { onAdded: (sou
   async function startClones(sources: readonly string[], cloneKind: RepoRootSource): Promise<boolean> {
     errorLine.update('');
     for (const source of sources) cloneKindBySource.set(source, cloneKind);
-    const failure = await requestRepositoryClones(sources);
+    const failure = await requestRepositoryClones(sources, { fullHistory: isFullHistory.peek() });
     errorLine.update(failure ?? '');
     return failure === null;
   }
@@ -220,29 +243,13 @@ export function createRepoRootsAdderState({ onAdded, isInPage }: { onAdded: (sou
     listGithubReposAgain();
   }
 
-  async function completeFolder(query: string): Promise<void> {
-    latestFolderQuery = query;
-    const reply = await sendControlRequest('list-folders', { query }).catch(() => null);
-    if (query === latestFolderQuery && reply?.type === 'folders-listed') folderEntries.update(reply.entries);
-  }
-
-  function typeFolder(path: string): void {
-    folderPath.update(path);
-    if (folderCompletionTimer) clearTimeout(folderCompletionTimer);
-    folderCompletionTimer = setTimeout(() => { void completeFolder(folderPath.peek()); }, FOLDER_COMPLETION_DELAY_MS);
-  }
-
-  function offerFolders(): void {
-    if (folderPath.peek() === '') void completeFolder('');
-  }
-
   function setSuggestions(nextSuggestions: readonly RepoRootSuggestion[]): void {
     void loadGithubRepos();
     suggestions.update(nextSuggestions);
   }
 
   return {
-    errorLine, folderErrorLine, isBusy, newRepoName, createStatus, createRepo, cloneUrl, folderPath, folderEntries, repoFilter, repos, githubHint, suggestions, cloneJobs, pastedSource, selectedSources,
+    errorLine, folderErrorLine, isBusy, newRepoName, createStatus, createRepo, cloneUrl, isFullHistory, folderPath, folderEntries, repoFilter, repos, githubHint, suggestions, cloneJobs, pastedSource, selectedSources,
     addTypedFolder, addSuggestion, clonePastedUrl, cloneRepo, cancelClone, cancelPastedClone, setSelected, cloneSelected, shownRows,
     noteCloneJobs, noteGithubConnection, relistWhileInPage, typeFolder, offerFolders, setSuggestions,
   };

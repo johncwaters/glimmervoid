@@ -4,6 +4,7 @@ import type { GithubConnection } from '#shared/contracts/watcher-link.ts';
 import { refreshWhileShown } from '../host-ready/host-ready-changes.ts';
 import { GithubConnect } from '../secrets/GithubConnect.tsx';
 import { Button } from '../ui/Button.tsx';
+import { Checkbox } from '../ui/Checkbox.tsx';
 import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { Field } from '../ui/Field.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
@@ -41,6 +42,17 @@ function CloneUrlRow(props: { state: RepoRootsAdderState }): JSX.Element {
           onKeyDown={(event) => submitOnEnter(event, props.state.cloneUrl.peek(), clone)}
         />
         <Button variant="secondary" label="Clone" disabled={isBlank(props.state.cloneUrl.read())} onClick={() => clone(props.state.cloneUrl.peek().trim())} />
+      </div>
+      <div class="repo-roots-adder-row">
+        <Checkbox
+          label="Full history"
+          checked={props.state.isFullHistory.read()}
+          hint="Off: fast blobless clone; agents can run checkout --full later"
+          onChange={(checked) => {
+            props.state.isFullHistory.update(checked);
+            flush();
+          }}
+        />
       </div>
       <div class="repo-roots-adder-row repo-roots-adder-url-progress" hidden={pastedJob() === null}>
         <p class="repo-roots-adder-status" role="status">{pastedJob() ? `${pastedJob()?.name}: ${cloneJobStatusText(pastedJob())}` : ''}</p>

@@ -75,9 +75,9 @@ function cloneFailureText(prefix: string, failure: ActionFailure): string {
   return reply.error ?? `${prefix}: the server gave no answer`;
 }
 
-export async function requestRepositoryClones(sources: readonly string[]): Promise<string | null> {
+export async function requestRepositoryClones(sources: readonly string[], options?: { fullHistory?: boolean }): Promise<string | null> {
   const describeFailure = (failure: ActionFailure): string => cloneFailureText('Could not start the clone', failure);
-  const outcome = await startRepositoryClonesAction({ sources, describeFailure });
+  const outcome = await startRepositoryClonesAction({ sources, fullHistory: options?.fullHistory, describeFailure });
   return outcome.ok ? null : describeFailure(outcome);
 }
 

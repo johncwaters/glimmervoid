@@ -5,12 +5,13 @@ import repositoryClonesCollection from '../collections/repository-clones.ts';
 
 interface StartRepositoryClonesInput {
   sources: readonly string[];
+  fullHistory?: boolean;
   describeFailure: (failure: ActionFailure) => string;
 }
 
 const startRepositoryClonesAction = defineAction<StartRepositoryClonesInput>({
   type: 'start-repository-clones',
-  payload: ({ sources }) => ({ sources: [...sources] }),
+  payload: ({ sources, fullHistory }) => ({ sources: [...sources], ...(fullHistory ? { fullHistory: true } : {}) }),
   optimistic: ({ sources }, apply) => {
     apply(repositoryClonesCollection, (draft) => {
       for (const source of sources) {
