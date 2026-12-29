@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { execFileAsync } from '../server/child-process-safe.ts';
-import { createRepoCache } from '../server/git/repo-cache.ts';
+import { createRepoCache, findCachedRepoDir } from '../server/git/repo-cache.ts';
 import type { CommandRunner } from '../server/git/repo-cache.ts';
 
 async function git(args: string[], cwd: string, env?: Record<string, string>, timeoutMs?: number): Promise<string> {
@@ -171,6 +171,23 @@ test('repo cache refuses the range since an earlier head that a force-push left 
     const cache = createRepoCache({ rootDir: tempDir, commandRunner });
     assert.equal(await cache.hydrateSince('Acme/repo', firstPushSha, fastForwardSha), true);
     assert.equal(await cache.hydrateSince('Acme/repo', firstPushSha, rebasedSha), false);
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('findCachedRepoDir resolves only real non-symlink cached repositories by owner/repo', async () => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'glimmervoid-repo-cache-find-'));
+  try {
+    const repoDir = path.join(tempDir, 'Acme', 'repo');
+    await mkdir(path.join(repoDir, '.git'), { recursive: true });
+    const otherDir = path.join(tempDir, 'outside');
+    await mkdir(path.join(otherDir, '.git'), { recursive: true });
+    await symlink(otherDir, path.join(tempDir, 'Acme', 'linked'));
+    assert.equal(await findCachedRepoDir(tempDir, 'Acme/repo'), repoDir);
+    assert.equal(await findCachedRepoDir(tempDir, 'Acme/missing'), null);
+    assert.equal(await findCachedRepoDir(tempDir, '../outside'), null);
+    assert.equal(await findCachedRepoDir(tempDir, 'Acme/linked'), null);
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }

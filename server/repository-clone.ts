@@ -12,8 +12,11 @@ import { newRepoNameProblem } from '../shared/new-repository-name.ts';
 import type { InFlightCloneOwner } from './core/clone-jobs-core.ts';
 import { runGh, runGit } from './git/git-exec.ts';
 import { isProcessRunning } from './process-running.ts';
-import { CLONE_SAFETY_ARGS, GITHUB_INSTALLATION_REPOS_JQ_FILTER, GITHUB_USER_INSTALLATIONS_PATH, GITHUB_USER_INSTALLATION_IDS_JQ_FILTER, GITHUB_USER_REPOS_JQ_FILTER, GITHUB_USER_REPOS_PATH, chooseGithubCredential, cloneEnvOf, envOutsideAnyRepository, githubInstallationIdsFromLines, githubReposFromLines, githubUserInstallationReposPath, mergedGithubRepos, parseRepositorySource } from './core/repository-source-core.ts';
+import { CLONE_SAFETY_ARGS, GITHUB_INSTALLATION_REPOS_JQ_FILTER, GITHUB_USER_INSTALLATIONS_PATH, GITHUB_USER_INSTALLATION_IDS_JQ_FILTER, GITHUB_USER_REPOS_JQ_FILTER, GITHUB_USER_REPOS_PATH, chooseGithubCredential, cloneEnvOf, cloneModeArgs, envOutsideAnyRepository, githubInstallationIdsFromLines, githubReposFromLines, githubUserInstallationReposPath, isPartialCloneUnsupportedError, mergedGithubRepos, parseRepositorySource } from './core/repository-source-core.ts';
 import type { GithubCredential, GithubRepo, ParsedRepositorySource } from './core/repository-source-core.ts';
+import { githubRepoSlugFromRemote } from '../shared/git-text.ts';
+import { glimmervoidHomeDir } from './config-store.ts';
+import { SHARED_REPO_CACHE_DIRNAME, findCachedRepoDir } from './git/repo-cache.ts';
 import { parseJsonOrNull } from '../shared/coerce.ts';
 import { removeFolderTree } from './trash-folder.ts';
 
@@ -79,27 +82,37 @@ async function moveIntoPlace(workingFolder: string, target: string, attemptsLeft
   return moveIntoPlace(workingFolder, target, attemptsLeft - 1);
 }
 
-function cloneInto(parsed: ParsedRepositorySource, target: string, cloneRoot: string, githubToken: string | null, watch: CloneWatch): Promise<CloneRun> {
+type CloneTarget = { parsed: ParsedRepositorySource; workingFolder: string; cloneRoot: string; watch: CloneWatch };
+type CloneMode = { isFullHistory: boolean; referenceDir: string | null };
+
+function cloneInto(target: CloneTarget, githubToken: string | null, modeArgs: readonly string[]): Promise<CloneRun> {
   return new Promise((resolve) => {
     let stderrTail = '';
-    const git = spawn('git', [...CLONE_SAFETY_ARGS, 'clone', '--progress', '--', parsed.url, target], {
-      cwd: cloneRoot,
-      env: { ...process.env, ...cloneEnvOf(parsed, githubToken, process.env.GIT_SSH_COMMAND), GIT_TERMINAL_PROMPT: '0' },
+    const git = spawn('git', [...CLONE_SAFETY_ARGS, 'clone', '--progress', ...modeArgs, '--', target.parsed.url, target.workingFolder], {
+      cwd: target.cloneRoot,
+      env: { ...process.env, ...cloneEnvOf(target.parsed, githubToken, process.env.GIT_SSH_COMMAND), GIT_TERMINAL_PROMPT: '0' },
       stdio: ['ignore', 'ignore', 'pipe'],
-      signal: watch.signal,
+      signal: target.watch.signal,
       timeout: CLONE_TIMEOUT_MS,
     });
     git.stderr?.setEncoding('utf8');
     git.stderr?.on('data', (chunk: string) => {
       stderrTail = `${stderrTail}${chunk}`.slice(-CLONE_STDERR_TAIL_CHARS);
-      watch.onProgress(cloneProgressOf(stderrTail));
+      target.watch.onProgress(cloneProgressOf(stderrTail));
     });
     git.once('error', (error) => resolve({ ok: false, err: stderrTail || messageOf(error) }));
     git.once('close', (exitCode) => resolve({ ok: exitCode === 0, err: stderrTail }));
   });
 }
 
-async function cloneRepository({ source, cloneRoot, githubToken, watch }: { source: string; cloneRoot: string; githubToken: string | null; watch: CloneWatch }): Promise<CloneOutcome> {
+async function referenceDirForClone(parsed: ParsedRepositorySource, cacheRoot: string | null, isFullHistory: boolean): Promise<string | null> {
+  if (isFullHistory || !cacheRoot) return null;
+  const slug = githubRepoSlugFromRemote(parsed.url);
+  if (!slug) return null;
+  return findCachedRepoDir(cacheRoot, slug);
+}
+
+async function cloneRepository({ source, cloneRoot, githubToken, watch, isFullHistory = false, cacheRoot = null }: { source: string; cloneRoot: string; githubToken: string | null; watch: CloneWatch; isFullHistory?: boolean; cacheRoot?: string | null }): Promise<CloneOutcome> {
   const parsed = parseRepositorySource(source);
   if (!parsed.ok) return parsed;
   const target = path.join(cloneRoot, parsed.repoName);
@@ -107,7 +120,8 @@ async function cloneRepository({ source, cloneRoot, githubToken, watch }: { sour
   const claimError = await claimWorkingFolder(cloneRoot, target, workingFolder);
   if (claimError) return { ok: false, error: claimError };
   try {
-    const cloneError = await cloneWithTokenFallback(parsed, workingFolder, cloneRoot, githubToken, watch);
+    const referenceDir = await referenceDirForClone(parsed, cacheRoot, isFullHistory);
+    const cloneError = await cloneWithTokenFallback({ parsed, workingFolder, cloneRoot, watch }, githubToken, { isFullHistory, referenceDir });
     if (cloneError) return { ok: false, error: cloneError };
     const moveError = await moveIntoPlace(workingFolder, target);
     return moveError ? { ok: false, error: moveError } : { ok: true, path: target };
@@ -149,15 +163,27 @@ async function commitFirstFiles(repositoryFolder: string): Promise<string | null
   return committedWithFallback.ok ? null : lastLineOf(committedWithFallback.err);
 }
 
-async function cloneWithTokenFallback(parsed: ParsedRepositorySource, workingFolder: string, cloneRoot: string, githubToken: string | null, watch: CloneWatch): Promise<string | null> {
-  const cloned = await cloneInto(parsed, workingFolder, cloneRoot, githubToken, watch);
-  if (cloned.ok) return null;
-  const failureText = `git clone ${parsed.url} failed: ${lastLineOf(cloned.err)}`;
-  if (!githubToken || !parsed.isGithubHttps || watch.signal.aborted) return failureText;
+async function resetWorkingFolder(workingFolder: string): Promise<void> {
   await removeFolderTree(workingFolder);
   await fs.promises.mkdir(workingFolder);
-  const clonedWithoutToken = await cloneInto(parsed, workingFolder, cloneRoot, null, watch);
-  return clonedWithoutToken.ok ? null : failureText;
+}
+
+async function cloneWithModeFallback(target: CloneTarget, githubToken: string | null, mode: CloneMode): Promise<{ run: CloneRun; isFullHistory: boolean }> {
+  const cloned = await cloneInto(target, githubToken, cloneModeArgs({ fullHistory: mode.isFullHistory, referenceDir: mode.referenceDir }));
+  if (cloned.ok || mode.isFullHistory || target.watch.signal.aborted || !isPartialCloneUnsupportedError(cloned.err)) return { run: cloned, isFullHistory: mode.isFullHistory };
+  await resetWorkingFolder(target.workingFolder);
+  return { run: await cloneInto(target, githubToken, []), isFullHistory: true };
+}
+
+async function cloneWithTokenFallback(target: CloneTarget, githubToken: string | null, mode: CloneMode): Promise<string | null> {
+  const firstAttempt = await cloneWithModeFallback(target, githubToken, mode);
+  if (firstAttempt.run.ok) return null;
+  const failureText = `git clone ${target.parsed.url} failed: ${lastLineOf(firstAttempt.run.err)}`;
+  if (!githubToken || !target.parsed.isGithubHttps || target.watch.signal.aborted) return failureText;
+  await resetWorkingFolder(target.workingFolder);
+  const nextMode: CloneMode = { isFullHistory: firstAttempt.isFullHistory, referenceDir: firstAttempt.isFullHistory ? null : mode.referenceDir };
+  const withoutToken = await cloneWithModeFallback(target, null, nextMode);
+  return withoutToken.run.ok ? null : failureText;
 }
 
 async function removeInterruptedCloneFolders(cloneRoots: readonly string[], { log = console.log, nowMs = clock.nowMs }: { log?: (line: string) => void; nowMs?: () => number } = {}): Promise<void> {
@@ -177,22 +203,20 @@ async function removeInterruptedCloneFolders(cloneRoots: readonly string[], { lo
   }
 }
 
-type CloneJob = RepositoryCloneJob & { stop: AbortController };
+type CloneJob = RepositoryCloneJob & { stop: AbortController; isFullHistory: boolean };
 type CloneJobsOptions = {
   cloneRootFor: () => Promise<string>;
   tokenFor: (source: string) => Promise<string | null>;
   onCloned: (cloneRoot: string) => void;
+  cacheRoot?: string | null;
   log?: (line: string) => void;
   nowMs?: () => number;
 };
 
-function createCloneJobs({ cloneRootFor, tokenFor, onCloned, log = console.log, nowMs = clock.nowMs }: CloneJobsOptions) {
+function createCloneJobs({ cloneRootFor, tokenFor, onCloned, cacheRoot = path.join(glimmervoidHomeDir(), SHARED_REPO_CACHE_DIRNAME), log = console.log, nowMs = clock.nowMs }: CloneJobsOptions) {
   const jobsBySource = new Map<string, CloneJob>();
   const events = new EventEmitter();
-
-  function list(): RepositoryCloneJob[] {
-    return [...jobsBySource.values()].map(({ stop: _stop, ...job }) => job);
-  }
+  const list = (): RepositoryCloneJob[] => [...jobsBySource.values()].map(({ stop: _stop, isFullHistory: _isFullHistory, ...job }) => job);
 
   function announce(): void {
     events.emit(CLONE_CHANGE_EVENT);
@@ -208,12 +232,7 @@ function createCloneJobs({ cloneRootFor, tokenFor, onCloned, log = console.log, 
   async function cloneOutcomeOf(job: CloneJob): Promise<{ outcome: CloneOutcome; cloneRoot: string | null }> {
     try {
       const cloneRoot = await cloneRootFor();
-      const outcome = await cloneRepository({
-        source: job.source,
-        cloneRoot,
-        githubToken: await tokenFor(job.source),
-        watch: { signal: job.stop.signal, onProgress: (progress) => noteProgress(job, progress) },
-      });
+      const outcome = await cloneRepository({ source: job.source, cloneRoot, githubToken: await tokenFor(job.source), watch: { signal: job.stop.signal, onProgress: (progress) => noteProgress(job, progress) }, isFullHistory: job.isFullHistory, cacheRoot });
       return { outcome, cloneRoot };
     } catch (error) {
       return { outcome: { ok: false, error: messageOf(error) }, cloneRoot: null };
@@ -252,7 +271,7 @@ function createCloneJobs({ cloneRootFor, tokenFor, onCloned, log = console.log, 
     }
   }
 
-  function start(sources: readonly string[]): string | null {
+  function start(sources: readonly string[], options?: { isFullHistory?: boolean }): string | null {
     let firstRefusal: string | null = null;
     for (const source of sources) {
       const runningState = jobsBySource.get(source)?.state;
@@ -263,7 +282,7 @@ function createCloneJobs({ cloneRootFor, tokenFor, onCloned, log = console.log, 
         continue;
       }
       jobsBySource.delete(source);
-      jobsBySource.set(source, { source, name: cloneJobNameOf(parsed.url), state: 'queued', progress: '', stop: new AbortController() });
+      jobsBySource.set(source, { source, name: cloneJobNameOf(parsed.url), state: 'queued', progress: '', stop: new AbortController(), isFullHistory: options?.isFullHistory === true });
     }
     announce();
     startQueued();

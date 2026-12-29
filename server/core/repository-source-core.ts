@@ -27,6 +27,18 @@ const SCP_LIKE_RE = /^([A-Za-z0-9._-]+)@([A-Za-z0-9.-]+):([A-Za-z0-9._~/-]+)$/;
 const UNSAFE_CHARACTER_RE = /[\s\u0000-\u001f\u007f]/;
 
 const CLONE_SAFETY_ARGS: readonly string[] = ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', '-c', 'protocol.ssh.allow=always'];
+const PARTIAL_CLONE_UNSUPPORTED_RE = /filtering not recognized by server|does not support filtering|uploadpack\.allowfilter|filter.*not supported/i;
+
+function cloneModeArgs({ fullHistory = false, referenceDir = null }: { fullHistory?: boolean; referenceDir?: string | null } = {}): string[] {
+  if (fullHistory) return [];
+  const args = ['--filter=blob:none'];
+  if (referenceDir) args.push('--reference-if-able', referenceDir, '--dissociate');
+  return args;
+}
+
+function isPartialCloneUnsupportedError(stderr: string): boolean {
+  return PARTIAL_CLONE_UNSUPPORTED_RE.test(stderr);
+}
 
 function refusal(text: string): RepositorySource {
   return { ok: false, error: `${text} is not a repository URL: paste an https or ssh clone URL, such as https://github.com/owner/repo, or owner/repo for GitHub` };
@@ -133,5 +145,5 @@ function envOutsideAnyRepository(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 export { envOutsideAnyRepository, GITHUB_INSTALLATION_REPOS_JQ_FILTER, GITHUB_USER_INSTALLATIONS_PATH, GITHUB_USER_INSTALLATION_IDS_JQ_FILTER, GITHUB_USER_REPOS_JQ_FILTER, GITHUB_USER_REPOS_PATH, chooseGithubCredential, githubInstallationIdsFromLines, githubReposFromLines, githubUserInstallationReposPath, mergedGithubRepos };
-export { CLONE_SAFETY_ARGS, cloneEnvOf, cloneRootOf, defaultRepoRootOf, githubPushAuthEnv, parseRepositorySource };
+export { CLONE_SAFETY_ARGS, cloneEnvOf, cloneModeArgs, cloneRootOf, defaultRepoRootOf, githubPushAuthEnv, isPartialCloneUnsupportedError, parseRepositorySource };
 export type { GithubCredential, GithubRepo, ParsedRepositorySource, RootCheckouts };

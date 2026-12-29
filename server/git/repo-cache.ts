@@ -26,6 +26,7 @@ interface RepoCacheOptions {
 const NETWORK_GIT_ENV: Record<string, string> = { GIT_TERMINAL_PROMPT: '0' };
 const GIT_COMMAND_TIMEOUT_MS = 120000;
 const HEAD_TREE_HYDRATE_TIMEOUT_MS = 10 * 60 * 1000;
+const SHARED_REPO_CACHE_DIRNAME = 'team-review-repos';
 function isSafeBaseRef(baseRef: string): boolean {
   if (!baseRef || baseRef.startsWith('-') || baseRef.endsWith('/') || baseRef.includes('..')) return false;
   return baseRef.split('/').every((part) => GH_SEGMENT.test(part) && !part.endsWith('.lock'));
@@ -172,5 +173,17 @@ function createRepoCache({ rootDir, commandRunner = defaultCommandRunner, remote
   };
 }
 
-export { createRepoCache, prBaseRef };
+async function findCachedRepoDir(rootDir: string, repo: string): Promise<string | null> {
+  const parts = repoParts(repo);
+  if (!parts) return null;
+  const cacheRoot = path.resolve(rootDir);
+  if (await isDirectoryWithoutSymlink(cacheRoot) !== true) return null;
+  const ownerDir = path.join(cacheRoot, parts[0]);
+  if (await isDirectoryWithoutSymlink(ownerDir) !== true) return null;
+  const repoDir = path.join(ownerDir, parts[1]);
+  if (await isDirectoryWithoutSymlink(repoDir) !== true) return null;
+  return await isDirectoryWithoutSymlink(path.join(repoDir, '.git')) === true ? repoDir : null;
+}
+
+export { SHARED_REPO_CACHE_DIRNAME, createRepoCache, findCachedRepoDir, prBaseRef };
 export type { CommandResult, CommandRunner };

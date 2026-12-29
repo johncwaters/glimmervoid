@@ -405,7 +405,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
 
   async function handleStartRepositoryClones(msg: ClientMessageOf<'start-repository-clones'>, ws: ControlSocket): Promise<void> {
     await cloneJobs.forgetMissingFolders();
-    const refusal = cloneJobs.start(msg.sources);
+    const refusal = cloneJobs.start(msg.sources, { isFullHistory: msg.fullHistory === true });
     flushCloneJobsBroadcast();
     replyApplied(ws, msg, 'repository-clones-result', refusal === null ? {} : { error: refusal });
   }
