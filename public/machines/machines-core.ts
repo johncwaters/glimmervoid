@@ -25,10 +25,17 @@ export interface WakeAsk {
   problem: string | null;
 }
 
+interface MachineUpdateStatusView {
+  tone: 'busy' | 'ok' | 'error' | null;
+  text: string;
+}
+
 export interface MachineLineModel extends MachineMarkModel {
   id: string;
   reasonText: string | null;
   canUpdate: boolean;
+  canRestartSelf: boolean;
+  updateStatus: MachineUpdateStatusView | null;
   partialText: string | null;
 }
 
@@ -122,12 +129,84 @@ export function wakeStatusOf({ state, reasonText }: WakeableMachine, ask: WakeAs
   return ask ? { tone: 'error', text: wakeFailureText(ask.problem) } : null;
 }
 
+type MachineUpdateNoticeView = NonNullable<LinkedMachine['updateNotice']>;
+type NoticeState = MachineUpdateNoticeView['state'];
+
+const UPDATE_STATE_TEXT: Readonly<Record<NoticeState, string | null>> = {
+  idle: null,
+  syncing: 'Updating',
+  restarting: 'Restarting',
+  'waiting-for-idle': 'Update ready',
+  failed: 'Update failed',
+};
+
+const UPDATE_STATUS_TONE: Readonly<Record<NoticeState, MachineUpdateStatusView['tone']>> = {
+  idle: null,
+  syncing: 'busy',
+  restarting: 'busy',
+  'waiting-for-idle': null,
+  failed: 'error',
+};
+
+const UPDATE_REASON_CODES: ReadonlySet<MachineReasonCode> = new Set(['update-that-machine', 'update-this-machine']);
+const BUSY_UPDATE_STATES: ReadonlySet<NoticeState> = new Set(['syncing', 'restarting']);
+
+function defaultUpdateStatusText(state: NoticeState, isSelf: boolean, machineName: string): string {
+  switch (state) {
+    case 'syncing': return isSelf ? 'Checking for a newer Glimmervoid release.' : `Updating ${machineName} automatically. Live sessions stay open.`;
+    case 'restarting': return isSelf ? 'Restarting this machine onto the new build.' : `Restarting ${machineName} onto the new build.`;
+    case 'waiting-for-idle': return isSelf ? 'Update is ready on this machine. Restarts once sessions outside terminal keeper end.' : `Update is ready on ${machineName}. Restarts once sessions outside terminal keeper end.`;
+    case 'failed': return isSelf ? 'Automatic update did not complete. Update Glimmervoid on this machine.' : `Automatic update did not complete. Update Glimmervoid on ${machineName}.`;
+    case 'idle': return isSelf ? 'This machine runs an older link protocol. Live sessions stay open.' : `${machineName} runs an older link protocol. Live sessions stay open.`;
+  }
+}
+
+function activeUpdateNoticeOf(machine: LinkedMachine): MachineUpdateNoticeView | null {
+  const notice = machine.updateNotice ?? null;
+  if (notice === null) return null;
+  if (machine.state === 'connected') return notice;
+  if (machine.state === 'needs-update') return notice.state === 'idle' ? null : notice;
+  if (machine.state === 'reconnecting' && notice.direction === 'update-that-machine' && notice.state === 'restarting') return notice;
+  return null;
+}
+
+function updateStatusOf(machine: LinkedMachine, notice: MachineUpdateNoticeView | null): MachineUpdateStatusView | null {
+  if (notice === null) return null;
+  const isSelf = notice.direction === 'update-this-machine';
+  const detail = notice.detail?.trim();
+  return {
+    tone: UPDATE_STATUS_TONE[notice.state],
+    text: detail ? detail : defaultUpdateStatusText(notice.state, isSelf, machine.name),
+  };
+}
+
+function lineStateTextOf(machine: LinkedMachine, notice: MachineUpdateNoticeView | null): string | null {
+  if (machine.state !== 'connected') return STATE_TEXT[machine.state];
+  return notice === null ? null : UPDATE_STATE_TEXT[notice.state];
+}
+
+function canUpdateMachine(machine: LinkedMachine, notice: MachineUpdateNoticeView | null): boolean {
+  if (notice !== null && BUSY_UPDATE_STATES.has(notice.state)) return false;
+  if (machine.reason?.code === 'update-that-machine') return true;
+  return machine.state === 'connected' && notice?.direction === 'update-that-machine';
+}
+
+function visibleReasonText(machine: LinkedMachine, updateStatus: MachineUpdateStatusView | null): string | null {
+  if (updateStatus !== null && machine.reason !== null && UPDATE_REASON_CODES.has(machine.reason.code)) return null;
+  return reasonTextOf(machine);
+}
+
 function lineOf(machine: LinkedMachine): MachineLineModel {
+  const notice = activeUpdateNoticeOf(machine);
+  const updateStatus = updateStatusOf(machine, notice);
   return {
     ...markOf(machine),
+    stateText: lineStateTextOf(machine, notice),
     id: machine.id,
-    reasonText: reasonTextOf(machine),
-    canUpdate: machine.reason?.code === 'update-that-machine',
+    reasonText: visibleReasonText(machine, updateStatus),
+    canUpdate: canUpdateMachine(machine, notice),
+    canRestartSelf: notice?.direction === 'update-this-machine' && notice.state === 'waiting-for-idle',
+    updateStatus,
     partialText: machine.isPartial ? PARTIAL_TEXT : null,
   };
 }
@@ -211,7 +290,7 @@ export function machinesGroupOf(linked: readonly LinkedMachineSessions[], folded
   if (linked.length === 0) return null;
   const lines = inNameOrder(linked).map(({ machine }) => lineOf(machine));
   return {
-    header: { key: MACHINES_GROUP_KEY, label: 'Machines', projectPath: null, remoteStart: null, sessionCount: lines.length, isFolded: foldedKeys.has(MACHINES_GROUP_KEY), hasWaitingSession: lines.some(({ reasonText }) => reasonText !== null) },
+    header: { key: MACHINES_GROUP_KEY, label: 'Machines', projectPath: null, remoteStart: null, sessionCount: lines.length, isFolded: foldedKeys.has(MACHINES_GROUP_KEY), hasWaitingSession: lines.some(({ reasonText, updateStatus }) => reasonText !== null || updateStatus?.tone === 'error') },
     lines,
   };
 }

@@ -13,7 +13,7 @@ import { orderRoster } from '../public/attention-core.ts';
 import { HOME_SERVER } from '../public/server-key-core.ts';
 import { deviceOptionsOf } from '../public/session-card/switch-model-core.ts';
 import { createSessionServers, RECEIVER_BY_MESSAGE_TYPE } from '../public/state/session-servers-core.ts';
-import { isRemoteRow, joinedRosterRows } from '../public/machines/machines-core.ts';
+import { isLastKnown, isRemoteRow, isRowPressable, joinedRosterRows, machinesGroupOf } from '../public/machines/machines-core.ts';
 import { ClientMessage, type ServerMessage, type ServerMessageOf } from '../shared/contracts/control-messages.ts';
 import { LINKED_HOME_HEADER, MACHINE_CLI_VERSION, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_ROW_LIMITS, MachineReply, machineForCli } from '../shared/contracts/machines.ts';
 import type { LinkedMachine, ListedMachine, MachineFeedFrame, SessionSummary } from '../shared/contracts/machines.ts';
@@ -303,6 +303,56 @@ test('a session of a linked machine alerts when that machine decides to, under i
   assert.deepEqual(await alertsOnceRaised('failed'), [waitingAlert, finishedAlert, finishedAlert, [waitingAlert[0], 'failed', 'laptop: go on failed']]);
 });
 
+function verifyMachineUpdateLineModels(floorMachine: LinkedMachine, additiveMachine: LinkedMachine): void {
+  const linked = [
+    { machine: floorMachine, sessions: [FAKE_ROW] },
+    { machine: additiveMachine, sessions: [FAKE_ROW] },
+    { machine: { ...floorMachine, id: 'syncing-peer', name: 'Syncing', updateNotice: { direction: 'update-that-machine' as const, state: 'syncing' as const, detail: null } }, sessions: [FAKE_ROW] },
+    { machine: { ...additiveMachine, id: 'waiting-self', name: 'Waiting', updateNotice: { direction: 'update-this-machine' as const, state: 'waiting-for-idle' as const, detail: null } }, sessions: [FAKE_ROW] },
+    { machine: { ...floorMachine, id: 'failed-peer', name: 'Failed', updateNotice: { direction: 'update-that-machine' as const, state: 'failed' as const, detail: 'Platform mismatch.' } }, sessions: [FAKE_ROW] },
+    { machine: { id: 'blocked-peer', name: 'Blocked', state: 'needs-update' as const, reason: { code: 'update-that-machine' as const }, isPartial: false, canWake: false, negotiatedProtocol: null, updateNotice: null }, sessions: [FAKE_ROW] },
+  ];
+  const rowByMachine = new Map(joinedRosterRows([], linked).filter(isRemoteRow).map((row) => [row.machineId, row]));
+  for (const id of [floorMachine.id, additiveMachine.id, 'syncing-peer', 'waiting-self', 'failed-peer']) {
+    const row = rowByMachine.get(id) ?? assert.fail(`missing row ${id}`);
+    assert.equal(isLastKnown(row.mark), false);
+    assert.equal(isRowPressable(row.mark), true);
+    assert.equal(row.mark.stateText, null, 'remote session rows stay uncluttered during additive skew');
+  }
+  const blockedRow = rowByMachine.get('blocked-peer') ?? assert.fail('missing blocked row');
+  assert.equal(isLastKnown(blockedRow.mark), true);
+  assert.equal(isRowPressable(blockedRow.mark), false);
+
+  const group = machinesGroupOf(linked, new Set()) ?? assert.fail('missing machines group');
+  assert.equal(group.header.hasWaitingSession, true);
+  const lineById = new Map(group.lines.map((line) => [line.id, line]));
+  const lineOfId = (id: string) => lineById.get(id) ?? assert.fail(`missing line ${id}`);
+  assert.equal(lineOfId(floorMachine.id).canUpdate, true);
+  const syncingLine = lineOfId('syncing-peer');
+  assert.deepEqual([syncingLine.stateText, syncingLine.updateStatus?.tone, syncingLine.canUpdate, syncingLine.canRestartSelf], ['Updating', 'busy', false, false]);
+  const waitingLine = lineOfId('waiting-self');
+  assert.deepEqual([waitingLine.stateText, waitingLine.canRestartSelf, waitingLine.canUpdate], ['Update ready', true, false]);
+  const failedLine = lineOfId('failed-peer');
+  assert.deepEqual([failedLine.stateText, failedLine.updateStatus, failedLine.canUpdate], ['Update failed', { tone: 'error', text: 'Platform mismatch.' }, true]);
+  const blockedLine = lineOfId('blocked-peer');
+  assert.deepEqual([blockedLine.stateText, blockedLine.canUpdate, blockedLine.reasonText], ['Needs update', true, 'Update Glimmervoid on that machine.']);
+
+  const edgeGroup = machinesGroupOf([
+    { machine: { ...floorMachine, id: 'sleep-err', name: 'Sleepy', reason: { code: 'sleep-failed', detail: 'exit 1' } }, sessions: [FAKE_ROW] },
+    { machine: { id: 'asleep-peer', name: 'Asleep', state: 'asleep', reason: null, isPartial: false, canWake: true, updateNotice: { direction: 'update-that-machine', state: 'failed', detail: 'old failure' } }, sessions: [FAKE_ROW] },
+    { machine: { id: 'lost-peer', name: 'Lost', state: 'unreachable', reason: { code: 'pairing-lost' }, isPartial: false, canWake: false, updateNotice: { direction: 'update-that-machine', state: 'failed', detail: 'old failure' } }, sessions: [FAKE_ROW] },
+    { machine: { ...floorMachine, id: 'blank-detail', name: 'Blank', updateNotice: { direction: 'update-that-machine', state: 'failed', detail: '   ' } }, sessions: [FAKE_ROW] },
+  ], new Set()) ?? assert.fail('missing edge machines group');
+  const edgeById = new Map(edgeGroup.lines.map((line) => [line.id, line]));
+  const edgeOf = (id: string) => edgeById.get(id) ?? assert.fail(`missing edge line ${id}`);
+  assert.equal(edgeOf('sleep-err').reasonText, 'It was not put to sleep: exit 1.');
+  assert.deepEqual([edgeOf('asleep-peer').canUpdate, edgeOf('asleep-peer').updateStatus], [false, null]);
+  assert.deepEqual([edgeOf('lost-peer').canUpdate, edgeOf('lost-peer').updateStatus, edgeOf('lost-peer').reasonText], [false, null, 'Its pairing is gone. Remove this machine and link it again.']);
+  assert.equal(edgeOf('blank-detail').updateStatus?.text, 'Automatic update did not complete. Update Glimmervoid on Blank.');
+  const failedOnlyGroup = machinesGroupOf([{ machine: { ...floorMachine, id: 'only-failed', updateNotice: { direction: 'update-that-machine', state: 'failed', detail: 'boom' } }, sessions: [FAKE_ROW] }], new Set());
+  assert.equal(failedOnlyGroup?.header.hasWaitingSession, true);
+}
+
 test('a machine on another link protocol shows as needing an update with both versions', async (testContext) => {
   const { home } = linkedPair();
   const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
@@ -371,6 +421,9 @@ test('overlapping link protocol ranges stay connected with negotiatedProtocol, w
   assert.deepEqual(deviceOptionsOf('missing', [peer19]).map(({ server }) => server), [], 'missing current machine stays fail-closed');
   assert.deepEqual(deviceOptionsOf(HOME_SERVER, [peerNullProto]).map(({ server }) => server), [], 'null negotiatedProtocol stays fail-closed');
   assert.deepEqual(deviceOptionsOf(HOME_SERVER, [peer18, peer19]).map(({ server }) => server), [HOME_SERVER, 'p19']);
+
+  assert.ok(floorChange !== undefined && additiveChange !== undefined);
+  verifyMachineUpdateLineModels(floorChange.machine, additiveChange.machine);
 
   const baitPeer = await linkFakeMachine(
     testContext,
