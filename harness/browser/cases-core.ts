@@ -52,7 +52,7 @@ export type Step =
   | { kind: 'assert-rail-focus-kept'; viewer?: ViewerId }
   | { kind: 'assert-pane-layout'; viewer?: ViewerId }
   | { kind: 'assert-display-pane'; viewer?: ViewerId }
-  | { kind: 'assert-machine-alert' | 'assert-machine-picker' | 'assert-machine-power' | 'assert-machine-session'; viewer?: ViewerId }
+  | { kind: 'assert-machine-alert' | 'assert-machine-picker' | 'assert-machine-power' | 'assert-machine-session' | 'assert-rail-shell'; viewer?: ViewerId }
   | { kind: 'probe-second-enter'; viewer?: ViewerId }
   | { kind: 'probe-second-viewer'; dialog: CardDialogName; act: SecondViewerAct; viewer?: ViewerId }
   | { kind: 'assert-link-repaint'; viewer?: ViewerId }
@@ -920,11 +920,7 @@ export const SCENARIOS: readonly Scenario[] = [
     viewports: ['phone-393', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-attention' }],
   },
-  {
-    name: 'rail-minimize',
-    viewports: ['desktop-1280'],
-    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-rail-minimize' }],
-  },
+  ...(['rail-minimize', 'rail-shell'] as const).map((name): Scenario => ({ name, viewports: ['desktop-1280'], steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: `assert-${name}` }] })),
   {
     name: 'self-check-must-fail',
     proveFailure: true,
@@ -999,7 +995,7 @@ export function needsRepoScan(scenario: Scenario): boolean {
 
 export function needsGitOrigin(scenario: Scenario): boolean {
   if (scenario.projectSeed !== undefined) return true;
-  return scenario.steps.some((step) => step.kind === 'assert-review-changes' || step.kind === 'assert-board-pane' || step.kind === 'assert-phone-changes');
+  return scenario.steps.some((step) => step.kind === 'assert-review-changes' || step.kind === 'assert-board-pane' || step.kind === 'assert-phone-changes' || step.kind === 'assert-rail-shell');
 }
 
 function scenarioRunsOnViewport(scenario: Scenario, viewport: Viewport, layout: Layout, proveFailure: boolean): boolean {

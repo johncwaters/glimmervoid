@@ -8,6 +8,7 @@ import { verifyMachinePower } from './machine-power.ts';
 import { verifyMachineSession } from './machine-session.ts';
 import { verifyPaneLayout } from './pane-layout.ts';
 import { assertRailFocusKept } from './rail-parity.ts';
+import { verifyRailShell } from './rail-shell.ts';
 
 interface PaneStepOptions {
   page: Page;
@@ -27,6 +28,7 @@ const VERIFY_BY_STEP_KIND = {
   'assert-machine-picker': verifyMachinePicker,
   'assert-machine-power': verifyMachinePower,
   'assert-machine-session': verifyMachineSession,
+  'assert-rail-shell': verifyRailShell,
 } satisfies Record<string, (options: PaneStepOptions) => Promise<string>>;
 
 type PaneStepKind = keyof typeof VERIFY_BY_STEP_KIND;

@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.browser-harness.json",
+  "include": [
+    "**/*.ts",
+    "../../public/globals.d.ts",
+    "../../server/express-module.d.ts",
+    "../../server/ws-module.d.ts",
+    "../../server/fs-native-extensions-module.d.ts"
+  ],
+  "exclude": [
+    "node_modules/**"
+  ]
+}
