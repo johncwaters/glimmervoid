@@ -44,6 +44,21 @@ const IMAGE_ELEMENTS = {
   after: { type: 'image', path: 'display-after.png', alt: 'After picture' },
 };
 
+const ZONED_ELEMENTS = {
+  main: { type: 'stack', children: ['later', 'status', 'needs', 'summary', 'detail'] },
+  later: { type: 'text', text: 'Next pass at 09:22.', muted: true },
+  status: { type: 'section', zone: 'status', children: ['prs'] },
+  prs: { type: 'table', columns: ['PR', 'State'], rows: [[{ value: '#6947', detail: 'Waits on a re-review and the code owner.' }, { value: 'waiting', tone: 'warn' }], ['#219', { value: 'merged', tone: 'good' }]] },
+  needs: { type: 'section', zone: 'needs', children: ['filter', 'log'] },
+  filter: { type: 'choices', prompt: 'Where does the credential filter go?', allowNote: true, options: [{ label: 'Its own PR', detail: 'Opened after the fix merges.', cost: '1 more PR', recommended: true }, { label: 'Drop it', detail: 'Failure logs keep credentials.', cost: 'leak stays' }] },
+  log: { type: 'choices', prompt: 'Delete the failure log?', options: [{ label: 'Delete it', detail: 'Removes one file.', cost: 'irreversible', recommended: true }, { label: 'Keep it', cost: 'values stay' }] },
+  summary: { type: 'section', zone: 'summary', children: ['merged', 'open'] },
+  merged: { type: 'metric', label: 'merged', value: 5 },
+  open: { type: 'metric', label: 'open', value: 6 },
+  detail: { type: 'section', zone: 'detail', title: 'Earlier passes', children: ['history'] },
+  history: { type: 'text', text: 'Pass 09:11 reproduced the failure.' },
+};
+
 const STRUCTURED_ELEMENTS = {
   main: { type: 'stack', children: ['options', 'agents', 'pair', 'screens', 'tall', 'row', 'builds', 'checks', 'preflight'] },
   preflight: { type: 'checklist', interactive: true, items: [{ id: 'tests', label: 'Run tests', status: 'todo', detail: 'Check the results before release.' }] },
@@ -72,6 +87,9 @@ export const DISPLAY_REQUEST_BY_COMMAND: ReadonlyMap<string, unknown> = new Map(
   ['display-restore', { command: 'restore' }],
   ['display-explain', { command: 'show', title: 'Explain kit', root: 'main', elements: EXPLAIN_ELEMENTS }],
   ['display-structured', { command: 'show', title: 'Structured kit', root: 'main', elements: STRUCTURED_ELEMENTS }],
+  ['display-zones', { command: 'show', title: 'Zoned report', root: 'main', elements: ZONED_ELEMENTS }],
+  ['display-questions', { command: 'show', title: 'Two questions', root: 'main', elements: { main: { type: 'stack', children: ['note', 'first', 'second', 'more'] }, note: { type: 'text', text: 'No sections here.' }, more: { type: 'tabs', labels: ['Overview', 'Tabbed'], children: ['note2', 'tabbed'] }, note2: { type: 'text', text: 'Overview tab.' }, tabbed: { type: 'choices', prompt: 'Tabbed question?', options: [{ label: 'Yes' }, { label: 'No' }] }, first: { type: 'choices', prompt: 'First question?', options: [{ label: 'Yes' }, { label: 'No' }] }, second: { type: 'choices', prompt: 'Second question?', options: [{ label: 'Yes' }, { label: 'No' }] } } }],
+  ['display-zones-repeated', { command: 'show', title: 'Two status zones', root: 'main', elements: { main: { type: 'stack', children: ['one', 'two'] }, one: { type: 'section', zone: 'status', children: [] }, two: { type: 'section', zone: 'status', children: [] } } }],
   ['display-qr-too-long', { command: 'show', title: 'Too long', root: 'code', elements: { code: { type: 'qr', text: String.fromCharCode(0xe9).repeat(200) } } }],
   ['display-image', { command: 'show', title: 'Pictures', root: 'change', elements: IMAGE_ELEMENTS }],
   ['display-page', { command: 'show', title: 'Live page', root: 'try', elements: { try: { type: 'page', path: 'display-page/index.html', alt: 'Counter to try' } } }],

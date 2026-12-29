@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
 import { pollFor } from './review-changes.ts';
+import { AgentDisplayRequest } from '../../shared/contracts/session-displays.ts';
+import { DISPLAY_REQUEST_BY_COMMAND } from './fake-agent-display-requests.ts';
 
 const VIEW_TIMEOUT_MS = 5000;
 const REFUSAL_SETTLE_MS = 800;
@@ -86,4 +88,48 @@ export async function verifyStructuredElements({ page, displaySelector, projectD
   await showFromAgent('display-qr-too-long');
   await page.waitForTimeout(REFUSAL_SETTLE_MS);
   assert.equal(await view.count(), 1, 'a QR text over the byte limit is refused and the shown view stays');
+}
+
+async function visibleTexts(locator: Locator): Promise<string[]> {
+  return locator.evaluateAll((items) => items.filter((item) => (item as HTMLElement).offsetParent !== null).map((item) => item.textContent?.trim() ?? ''));
+}
+
+const RUNNING_SESSION_ROW = 'button.session-row[data-state="RUNNING"]';
+
+export async function verifyZonedReport({ page, displaySelector, shotPrefix, showFromAgent, endAgentTurn }: Omit<StructuredElementsOptions, 'projectDirectory'> & { endAgentTurn: () => Promise<void> }): Promise<void> {
+  await endAgentTurn();
+  await page.locator(RUNNING_SESSION_ROW).waitFor({ state: 'detached', timeout: VIEW_TIMEOUT_MS });
+  await showFromAgent('display-questions');
+  const loose = page.locator(`${displaySelector} .display-view[aria-label="Two questions"]`);
+  await loose.waitFor({ timeout: VIEW_TIMEOUT_MS });
+  assert.deepEqual(await visibleTexts(loose.locator('.display-choice-prompt')), ['First question?'], 'questions outside a section queue too');
+  assert.deepEqual(await visibleTexts(loose.locator('.display-queue-position')), ['Question 1 of 2']);
+  await showFromAgent('display-zones');
+  const view = page.locator(`${displaySelector} .display-view[aria-label="Zoned report"]`);
+  await view.waitFor({ timeout: VIEW_TIMEOUT_MS });
+  const zones = await view.locator('[data-zone]').evaluateAll((items) => items.map((item) => item.getAttribute('data-zone')));
+  assert.deepEqual(zones, ['summary', 'needs', 'status', 'detail'], 'sections draw in zone order whatever order root lists them');
+  assert.equal(await view.locator('.display-stack > .display-text').last().textContent(), 'Next pass at 09:22.', 'a root child that is not a section follows the sections');
+  assert.equal(await view.locator('details[data-zone="detail"]').evaluate((details) => (details as HTMLDetailsElement).open), false, 'the detail zone starts collapsed');
+  const needs = view.locator('[data-zone="needs"]');
+  assert.equal((await needs.locator('.display-section-title .ui-tag').textContent())?.trim(), '2', 'the needs zone counts the open questions');
+  assert.deepEqual(await visibleTexts(needs.locator('.display-queue-position')), ['Question 1 of 2'], 'one question shows at a time');
+  assert.deepEqual(await visibleTexts(needs.locator('.display-choice-prompt')), ['Where does the credential filter go?']);
+  assert.deepEqual(await visibleTexts(needs.locator('.display-choice-detail')), ['Opened after the fix merges.'], 'only the recommended option shows its detail before a pick');
+  await needs.getByRole('radio', { name: /Drop it/ }).click();
+  assert.deepEqual(await visibleTexts(needs.locator('.display-choice-detail')), ['Failure logs keep credentials.'], 'the picked option shows its detail instead');
+  await page.screenshot({ path: `${shotPrefix}--zones.png` });
+  await needs.getByRole('button', { name: 'Send to agent' }).click();
+  await page.locator(RUNNING_SESSION_ROW).waitFor({ state: 'attached', timeout: VIEW_TIMEOUT_MS });
+  await pollFor('the next question shows once the first is answered', VIEW_TIMEOUT_MS, async () => ((await visibleTexts(needs.locator('.display-queue-position'))).join() === 'Question 2 of 2' ? true : null));
+  assert.deepEqual(await visibleTexts(needs.locator('.display-choice-prompt')), ['Where does the credential filter go?', 'Delete the failure log?'], 'the answered question stays as a one-line summary above the next');
+  assert.equal(await needs.locator('.display-choices-block[data-compact] .display-choice').count(), 0, 'the answered question drops its options');
+  const status = view.locator('[data-zone="status"]');
+  assert.equal(await status.locator('.display-table-detail').count(), 0, 'row detail starts closed');
+  await status.getByRole('button', { name: '#6947' }).click();
+  assert.equal(await status.locator('.display-table-detail').textContent(), 'Waits on a re-review and the code owner.', 'a row with detail opens it under the row');
+  await page.screenshot({ path: `${shotPrefix}--zones-answered.png` });
+  await endAgentTurn();
+  await page.locator(RUNNING_SESSION_ROW).waitFor({ state: 'detached', timeout: VIEW_TIMEOUT_MS });
+  assert.equal(AgentDisplayRequest.safeParse(DISPLAY_REQUEST_BY_COMMAND.get('display-zones-repeated')).success, false, 'a view repeating a zone is refused');
 }

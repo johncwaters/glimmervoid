@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web';
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import { For, Match, Show, Switch, createContext, createEffect, createMemo, createSignal, onCleanup, useContext } from 'solid-js';
 import { isStructuredChoicesElement } from '#shared/contracts/session-displays.ts';
 import type { DisplayElement, SessionDisplay } from '#shared/contracts/session-displays.ts';
 import { parseUnifiedDiff } from '#shared/unified-diff.ts';
@@ -14,13 +14,15 @@ import { Tabs } from '../ui/Tabs.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { DisplayChoices } from './DisplayChoices.tsx';
 import { DisplayComponentView } from './DisplayComponents.tsx';
+import { LinkedText } from './DisplayLinkedText.tsx';
+import { TableView } from './DisplayTable.tsx';
 import { useDisplayPicker } from './DisplayElementPickerBar.tsx';
 import { useDisplayReply } from './DisplayReplyBar.tsx';
 import { GalleryView, PictureView } from './DisplayPictures.tsx';
 import { mountDisplayPage } from './display-page-frame.ts';
 import type { FittedHeight } from './display-page-frame.ts';
 import type { TreeBranch } from './display-pane-core.ts';
-import { LINE_CHART_HEIGHT, LINE_CHART_WIDTH, PICTURE_MAX_HEIGHT, withBlankContextLines, codeRowsOf, flowLayoutOf, displayCellText, linePointsOf, meterToneOf, progressShare, progressText, shareOfLargest, tableCellPartsOf, tagToneOf, textRunsOf, treeBranchesOf } from './display-pane-core.ts';
+import { DEFAULT_ZONE_TITLES, awaitingCountOf, orderedChildIdsOf, questionQueueOf, LINE_CHART_HEIGHT, LINE_CHART_WIDTH, PICTURE_MAX_HEIGHT, withBlankContextLines, codeRowsOf, flowLayoutOf, displayCellText, linePointsOf, progressShare, progressText, shareOfLargest, tagToneOf, treeBranchesOf } from './display-pane-core.ts';
 
 type ElementOf<Type extends DisplayElement['type']> = Extract<DisplayElement, { type: Type }>;
 type ElementsById = Readonly<Record<string, DisplayElement>>;
@@ -50,45 +52,6 @@ function TabsView(props: { sessionId: string | null; elements: ElementsById; ele
       <div class="display-tab-panel" role="tabpanel" id={`${idPrefix}-panel-${shownIndex()}`} aria-labelledby={`${idPrefix}-tab-${shownIndex()}`}>
         <ElementView sessionId={props.sessionId} elements={props.elements} elementId={props.element.children[shownIndex()] ?? ''} />
       </div>
-    </div>
-  );
-}
-
-function LinkedText(props: { text: string }): JSX.Element {
-  return (
-    <For each={textRunsOf(props.text)}>
-      {(run) => (run.kind === 'link' ? <a class="display-link" href={run.href} target="_blank" rel="noopener noreferrer">{run.text}</a> : run.text)}
-    </For>
-  );
-}
-
-function TableView(props: { element: ElementOf<'table'> }): JSX.Element {
-  return (
-    <div class="display-table-scroll">
-      <table class="display-table">
-        <thead>
-          <tr><For each={props.element.columns}>{(column) => <th>{column}</th>}</For></tr>
-        </thead>
-        <tbody>
-          <For each={props.element.rows}>
-            {(row) => (
-              <tr>
-                <For each={props.element.columns}>
-                  {(_column, columnIndex) => {
-                    const cell = () => tableCellPartsOf(row[columnIndex()]);
-                    return (
-                      <td data-numeric={typeof cell().value === 'number' ? '' : undefined} data-tone={cell().tone}>
-                        <LinkedText text={displayCellText(cell().value)} />
-                        <Show when={cell().bar !== undefined}><Meter value={(cell().bar ?? 0) / 100} tone={meterToneOf(cell().tone)} thickness="thin" /></Show>
-                      </td>
-                    );
-                  }}
-                </For>
-              </tr>
-            )}
-          </For>
-        </tbody>
-      </table>
     </div>
   );
 }
@@ -385,12 +348,68 @@ function FlowView(props: { elementId: string; element: ElementOf<'flow'> }): JSX
   );
 }
 
+const QuestionQueueContext = createContext<() => ReturnType<typeof questionQueueOf>>(() => null);
+
+function QueuedQuestion(props: { sessionId: string | null; elementId: string; element: ElementOf<'choices'> }): JSX.Element {
+  const queue = useContext(QuestionQueueContext);
+  const role = () => {
+    const shownQueue = queue();
+    if (!isStructuredChoicesElement(props.element)) return 'plain';
+    if (shownQueue === null || !shownQueue.questionIds.has(props.elementId)) return 'alone';
+    if (props.element.answer !== undefined) return 'answered';
+    return shownQueue.shownId === props.elementId ? 'shown' : 'queued';
+  };
+  return (
+    <Switch>
+      <Match when={role() === 'plain'}><ChoicesView element={props.element} /></Match>
+      <Match when={role() === 'alone'}><DisplayChoices sessionId={props.sessionId} elementId={props.elementId} element={props.element} /></Match>
+      <Match when={role() === 'answered'}><DisplayChoices sessionId={props.sessionId} elementId={props.elementId} element={props.element} isCompactWhenAnswered /></Match>
+      <Match when={role() === 'shown'}>
+        <div class="display-queue-item">
+          <span class="display-queue-position">Question {queue()?.position} of {queue()?.count}</span>
+          <DisplayChoices sessionId={props.sessionId} elementId={props.elementId} element={props.element} />
+        </div>
+      </Match>
+    </Switch>
+  );
+}
+
+function SectionView(props: { sessionId: string | null; elements: ElementsById; elementId: string; element: ElementOf<'section'> }): JSX.Element {
+  const title = () => props.element.title ?? DEFAULT_ZONE_TITLES[props.element.zone];
+  const awaitingCount = () => awaitingCountOf(props.elements, props.elementId);
+  const body = () => <ChildViews sessionId={props.sessionId} elements={props.elements} childIds={props.element.children} />;
+  return (
+    <Switch>
+      <Match when={props.element.zone === 'summary'}>
+        <section class="display-section" data-zone="summary" aria-label={title() || 'Summary'}>
+          <h3 class="display-section-title" hidden={title() === ''}>{title()}</h3>
+          <div class="display-section-row">{body()}</div>
+        </section>
+      </Match>
+      <Match when={props.element.zone === 'detail'}>
+        <Disclosure class="display-section display-detail" dataAttributes={{ 'data-zone': 'detail' }} summary={title()}>
+          <div class="display-section-body">{body()}</div>
+        </Disclosure>
+      </Match>
+      <Match when={true}>
+        <section class="display-card display-section" data-zone={props.element.zone} aria-label={title()}>
+          <h3 class="display-card-title display-section-title">
+            {title()}
+            <Tag text={props.element.zone === 'needs' && awaitingCount() > 0 ? String(awaitingCount()) : ''} tone="accent" />
+          </h3>
+          {body()}
+        </section>
+      </Match>
+    </Switch>
+  );
+}
+
 function ElementView(props: { sessionId: string | null; elements: ElementsById; elementId: string }): JSX.Element {
   const element = () => props.elements[props.elementId];
   const ofType = <Type extends DisplayElement['type']>(type: Type): ElementOf<Type> | undefined => (element()?.type === type ? element() as ElementOf<Type> : undefined);
   return (
     <Switch fallback={<DisplayComponentView sessionId={props.sessionId} elementId={props.elementId} element={element()} />}>
-      <Match when={ofType('stack')}>{(stack) => <div class="display-stack" data-direction={stack().direction ?? 'column'}><ChildViews sessionId={props.sessionId} elements={props.elements} childIds={stack().children} /></div>}</Match>
+      <Match when={ofType('stack')}>{(stack) => <div class="display-stack" data-direction={stack().direction ?? 'column'}><ChildViews sessionId={props.sessionId} elements={props.elements} childIds={orderedChildIdsOf(props.elements, stack().children)} /></div>}</Match>
       <Match when={ofType('grid')}>{(grid) => <div class="display-grid" data-columns={grid().columns}><ChildViews sessionId={props.sessionId} elements={props.elements} childIds={grid().children} /></div>}</Match>
       <Match when={ofType('card')}>
         {(card) => (
@@ -400,6 +419,7 @@ function ElementView(props: { sessionId: string | null; elements: ElementsById; 
           </section>
         )}
       </Match>
+      <Match when={ofType('section')}>{(section) => <SectionView sessionId={props.sessionId} elements={props.elements} elementId={props.elementId} element={section()} />}</Match>
       <Match when={ofType('tabs')}>{(tabs) => <TabsView sessionId={props.sessionId} elements={props.elements} elementId={props.elementId} element={tabs()} />}</Match>
       <Match when={ofType('heading')}>{(heading) => <h3 class="display-heading">{heading().text}</h3>}</Match>
       <Match when={ofType('text')}>{(text) => <p class="display-text" data-muted={text().muted ? '' : undefined}><LinkedText text={text().text} /></p>}</Match>
@@ -422,7 +442,7 @@ function ElementView(props: { sessionId: string | null; elements: ElementsById; 
           </div>
         )}
       </Match>
-      <Match when={ofType('table')}>{(table) => <TableView element={table()} />}</Match>
+      <Match when={ofType('table')}>{(table) => <TableView elementId={props.elementId} element={table()} />}</Match>
       <Match when={ofType('bar-chart')}>{(barChart) => <BarChartView element={barChart()} />}</Match>
       <Match when={ofType('line-chart')}>{(lineChart) => <LineChartView element={lineChart()} />}</Match>
       <Match when={ofType('flow')}>{(flow) => <FlowView elementId={props.elementId} element={flow()} />}</Match>
@@ -434,13 +454,7 @@ function ElementView(props: { sessionId: string | null; elements: ElementsById; 
       <Match when={ofType('image')}>{(image) => <PictureView element={image()} maxHeight={PICTURE_MAX_HEIGHT} />}</Match>
       <Match when={ofType('gallery')}>{(gallery) => <GalleryView pictures={gallery().pictures} />}</Match>
       <Match when={ofType('qr')}>{(qr) => <QrView element={qr()} />}</Match>
-      <Match when={ofType('choices')}>
-        {(choices) => (
-          <Show when={isStructuredChoicesElement(choices())} fallback={<ChoicesView element={choices()} />}>
-            <DisplayChoices sessionId={props.sessionId} elementId={props.elementId} element={choices()} />
-          </Show>
-        )}
-      </Match>
+      <Match when={ofType('choices')}>{(choices) => <QueuedQuestion sessionId={props.sessionId} elementId={props.elementId} element={choices()} />}</Match>
       <Match when={ofType('page')}>{(page) => <PageView element={page()} />}</Match>
       <Match when={ofType('callout')}>{(callout) => <CalloutView element={callout()} />}</Match>
     </Switch>
@@ -451,7 +465,9 @@ export function DisplayView(props: { sessionId?: string | null; display: Session
   return (
     <article class="display-view" aria-label={props.display.title}>
       <h2 class="display-view-title">{props.display.title}</h2>
-      <ElementView sessionId={props.sessionId ?? null} elements={props.display.elements} elementId={props.display.root} />
+      <QuestionQueueContext value={() => questionQueueOf(props.display.elements, props.display.root)}>
+        <ElementView sessionId={props.sessionId ?? null} elements={props.display.elements} elementId={props.display.root} />
+      </QuestionQueueContext>
     </article>
   );
 }

@@ -365,6 +365,9 @@ test('a machine on another link protocol shows as needing an update with both ve
   await dashboard.waitForFrame((frame) => frame.type === 'machine-removed' && frame.id === 'newer', 'the dashboard drops the removed machine');
 });
 
+const FLOOR_IS_BEHIND = MACHINE_LINK_MIN_PROTOCOL_VERSION < MACHINE_LINK_PROTOCOL_VERSION;
+const BEHIND_NOTICE = { direction: 'update-that-machine', state: 'idle', detail: null } as const;
+
 test('overlapping link protocol ranges stay connected with negotiatedProtocol, while below-floor or invalid ranges are refused', async (testContext) => {
   const { home } = linkedPair();
   const dashboard = await openDashboard(testContext, home.localPort);
@@ -381,7 +384,7 @@ test('overlapping link protocol ranges stay connected with negotiatedProtocol, w
   const floorChange = dashboard.changes().findLast((frame) => frame.machine.id === 'floor-peer');
   assert.equal(floorChange?.machine.state, 'connected');
   assert.equal(floorChange?.machine.negotiatedProtocol, MACHINE_LINK_MIN_PROTOCOL_VERSION);
-  assert.deepEqual(floorChange?.machine.updateNotice, { direction: 'update-that-machine', state: 'idle', detail: null });
+  assert.deepEqual(floorChange?.machine.updateNotice, FLOOR_IS_BEHIND ? BEHIND_NOTICE : undefined);
 
   const additiveInfo = { protocol: MACHINE_LINK_PROTOCOL_VERSION + 1, minProtocol: MACHINE_LINK_PROTOCOL_VERSION, name: 'additive-peer', build: '0.78.0+next', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
   await linkFakeMachine(testContext, home, 'additive-peer', [{ type: 'rows', info: additiveInfo, changed: [], removedIds: [] }], {
@@ -423,7 +426,7 @@ test('overlapping link protocol ranges stay connected with negotiatedProtocol, w
   assert.deepEqual(deviceOptionsOf(HOME_SERVER, [peer18, peer19]).map(({ server }) => server), [HOME_SERVER, 'p19']);
 
   assert.ok(floorChange !== undefined && additiveChange !== undefined);
-  verifyMachineUpdateLineModels(floorChange.machine, additiveChange.machine);
+  verifyMachineUpdateLineModels({ ...floorChange.machine, updateNotice: BEHIND_NOTICE }, additiveChange.machine);
 
   const baitPeer = await linkFakeMachine(
     testContext,

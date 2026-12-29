@@ -13,7 +13,7 @@ import { freePort, verifyRunningApp } from './display-live-app.ts';
 import type { LivePageOptions } from './display-live-app.ts';
 import { CARD_REGISTRY_URL, readGrid } from './probe.ts';
 import { pollFor } from './review-changes.ts';
-import { verifyStructuredElements, writePictures } from './display-structured.ts';
+import { verifyStructuredElements, verifyZonedReport, writePictures } from './display-structured.ts';
 import { LINK_ROW_NUMBER } from './frame-core.ts';
 const PANE_TIMEOUT_MS = 5000;
 const REFUSAL_SETTLE_MS = 800;
@@ -683,7 +683,7 @@ export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<st
   await verifyImages(page, projectDirectory, shotPrefix);
   await verifyStructuredElements({ page, displaySelector: DISPLAY_PANE, projectDirectory, shotPrefix, showFromAgent: (command) => sendAgentCommand(page, command) });
   await verifyLivePages({ page, sessionId, displaySelector: DISPLAY_PANE, showFromAgent: (command) => sendAgentCommand(page, command), projectDirectory, shotPrefix });
-  await verifySurfacedDoc(page, projectDirectory, shotPrefix);
+  await verifySurfacedDoc(page, projectDirectory, shotPrefix).then(() => verifyZonedReport({ page, displaySelector: DISPLAY_PANE, shotPrefix, showFromAgent: (command) => sendAgentCommand(page, command), endAgentTurn: () => page.locator(TERMINAL_INPUT).press('Escape') }));
   await sendAgentCommand(page, 'display-clear');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
   await verifySwitchKeepsGrid(page, sessionId);

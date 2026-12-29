@@ -66,6 +66,9 @@ export const DISPLAY_REQUEST_MAX_BYTES = DISPLAY_LIMITS.requestBytes;
 
 export const DISPLAY_LIMITS_SUMMARY = `Limits: ids 1-40 lowercase [a-z0-9-]; titles, labels and alt <=${DISPLAY_LIMITS.labelChars} chars; table cells and metric values <=${DISPLAY_LIMITS.cellChars}; metric label <=${DISPLAY_LIMITS.metricLabelChars}, change <=${DISPLAY_LIMITS.changeChars}; text and callout text <=${DISPLAY_LIMITS.textChars}, detail <=${DISPLAY_LIMITS.detailChars}; flow node <=${DISPLAY_LIMITS.flowLabelChars}, edge <=${DISPLAY_LIMITS.edgeLabelChars}, <=${DISPLAY_LIMITS.flowNodesPerRank}/rank; <=${DISPLAY_LIMITS.tabs} tabs, <=${DISPLAY_LIMITS.images} pictures, <=${DISPLAY_LIMITS.pages} pages (height ${DISPLAY_LIMITS.pageHeightMin}-${DISPLAY_LIMITS.pageHeightMax}), <=${DISPLAY_LIMITS.elements} elements, depth <=${DISPLAY_LIMITS.depth}`;
 
+export const DISPLAY_ZONES = ['summary', 'needs', 'status', 'detail'] as const;
+type DisplayZone = typeof DISPLAY_ZONES[number];
+
 const ElementId = DisplayElementId;
 export { DisplayElementId, DisplayLabel, DisplayTone };
 const DisplayCell = z.union([z.string().max(DISPLAY_LIMITS.cellChars, `a table cell or metric value is a few words of at most ${DISPLAY_LIMITS.cellChars} characters; put the reasoning in a flow, compare, tree or callout`), z.number().finite()]);
@@ -73,8 +76,10 @@ const TableCell = z.union([DisplayCell, z.strictObject({
   value: DisplayCell,
   tone: DisplayTone.optional(),
   bar: z.number().min(0).max(100).optional().describe('Percent, drawn as a bar under the value'),
+  detail: DisplayDetail.optional().describe('Long text, opened under the row on click'),
 })]);
 export type TableCell = z.infer<typeof TableCell>;
+
 const VISIBLE_WORD = /[\p{L}\p{N}]/u;
 const ChartTitle = z.string({ error: 'a chart needs a title naming what it measures and its unit, such as Completion rate, % per day' }).max(DISPLAY_LIMITS.labelChars).regex(VISIBLE_WORD, 'a chart title names what it measures in words').describe('What it measures, with its unit');
 const Children = z.array(ElementId).max(DISPLAY_LIMITS.childrenPerElement).describe('Ids of the child elements, in order');
@@ -96,6 +101,12 @@ const SHARED_ELEMENTS = [
   z.strictObject({ type: z.literal('stack'), direction: z.enum(['row', 'column']).optional().describe('column (default) stacks children top to bottom, row side by side'), children: Children }),
   z.strictObject({ type: z.literal('grid'), columns: z.number().int().min(1).max(DISPLAY_LIMITS.gridColumns), children: Children }),
   z.strictObject({ type: z.literal('card'), title: DisplayLabel.optional(), children: Children }),
+  z.strictObject({
+    type: z.literal('section'),
+    zone: z.enum(DISPLAY_ZONES),
+    title: DisplayLabel.optional(),
+    children: Children,
+  }),
   z.strictObject({ type: z.literal('tabs'), labels: z.array(DisplayLabel).min(1).max(DISPLAY_LIMITS.tabs).describe('One label per child, in order'), children: Children }),
   z.strictObject({ type: z.literal('heading'), text: DisplayLabel }),
   z.strictObject({ type: z.literal('text'), text: z.string().min(1).max(DISPLAY_LIMITS.textChars, `text is a caption of at most ${DISPLAY_LIMITS.textChars} characters; draw the rest as a flow, compare, tree, timeline, table or callout, or leave it in chat`), muted: z.boolean().optional() }),
@@ -331,6 +342,21 @@ function elementShapeProblems(elementId: string, element: AnyDisplayElement): st
   return componentShapeProblems(elementId, element);
 }
 
+function sectionProblems(root: string, elements: Readonly<Record<string, AnyDisplayElement>>, parentById: ReadonlyMap<string, string>): string[] {
+  const problems: string[] = [];
+  const sectionIdByZone = new Map<DisplayZone, string>();
+  for (const [elementId, element] of Object.entries(elements)) {
+    if (element.type !== 'section') continue;
+    const isUnderRootStack = parentById.get(elementId) === root && elements[root]?.type === 'stack';
+    if (elementId === root) problems.push(`section ${elementId} is the root; put sections in a root stack`);
+    if (elementId !== root && !isUnderRootStack) problems.push(`section ${elementId} must be a direct child of a root stack`);
+    const earlierId = sectionIdByZone.get(element.zone);
+    if (earlierId !== undefined) problems.push(`sections ${earlierId} and ${elementId} both have zone ${element.zone}; give each zone one section`);
+    sectionIdByZone.set(element.zone, elementId);
+  }
+  return problems;
+}
+
 function displayTreeProblems(root: string, elements: Readonly<Record<string, AnyDisplayElement>>): string[] {
   const elementIds = Object.keys(elements);
   if (elementIds.length > DISPLAY_LIMITS.elements) return [`a display holds at most ${DISPLAY_LIMITS.elements} elements, this one has ${elementIds.length}`];
@@ -355,6 +381,7 @@ function displayTreeProblems(root: string, elements: Readonly<Record<string, Any
       parentById.set(childId, elementId);
     }
   }
+  problems.push(...sectionProblems(root, elements, parentById));
   if (problems.length > 0) return problems;
   const depthById = new Map<string, number>([[root, 1]]);
   const pending = [root];

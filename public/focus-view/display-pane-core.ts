@@ -1,7 +1,7 @@
 import type { SessionDoc } from '#shared/contracts/session.ts';
 import type { DisplayElement, DisplayTone, SessionDisplay, TableCell } from '#shared/contracts/session-displays.ts';
 import type { MeterTone } from '../ui/meter-core.ts';
-import { flowRanksOf, isStructuredChoicesElement } from '#shared/contracts/session-displays.ts';
+import { DISPLAY_ZONES, flowRanksOf, isStructuredChoicesElement } from '#shared/contracts/session-displays.ts';
 import { normalizedHttpUrl } from '#shared/http-url.ts';
 import { findUrls } from '#shared/link-detect-core.ts';
 
@@ -62,6 +62,65 @@ export function tagToneOf(tone: DisplayTone | undefined): (typeof TAG_TONE_BY_DI
 
 export function meterToneOf(tone: DisplayTone | undefined): MeterTone {
   return tone === undefined ? 'accent' : METER_TONE_BY_DISPLAY_TONE[tone];
+}
+
+type ElementsById = Readonly<Record<string, DisplayElement>>;
+
+const ZONE_RANK = new Map<string, number>(DISPLAY_ZONES.map((zone, rank) => [zone, rank]));
+
+export const DEFAULT_ZONE_TITLES = { summary: '', needs: 'Needs you', status: 'Status', detail: 'Detail' } as const;
+
+export function orderedChildIdsOf(elements: ElementsById, childIds: readonly string[]): readonly string[] {
+  const zoneRankOf = (childId: string): number => {
+    const child = elements[childId];
+    return child?.type === 'section' ? (ZONE_RANK.get(child.zone) ?? 0) : DISPLAY_ZONES.length;
+  };
+  if (!childIds.some((childId) => elements[childId]?.type === 'section')) return childIds;
+  return [...childIds].sort((first, second) => zoneRankOf(first) - zoneRankOf(second));
+}
+
+function isAwaitingOperator(element: DisplayElement | undefined): boolean {
+  if (element === undefined) return false;
+  if (element.type === 'choices') return isStructuredChoicesElement(element) && element.answer === undefined;
+  if (element.type === 'confirm') return element.outcome === undefined;
+  if (element.type === 'checklist') return element.interactive === true && element.submission === undefined;
+  if (element.type === 'form') return element.submission === undefined;
+  return false;
+}
+
+type QuestionQueue = { shownId: string | null; position: number; count: number; questionIds: ReadonlySet<string> };
+
+function isAlwaysMounted(element: DisplayElement): boolean {
+  return element.type !== 'tabs' && !(element.type === 'section' && element.zone === 'detail');
+}
+
+function drawnOrderOf(elements: ElementsById, rootId: string, isWalkedInto: (element: DisplayElement) => boolean = () => true): string[] {
+  const order: string[] = [];
+  const pending = [rootId];
+  for (let elementId = pending.shift(); elementId !== undefined; elementId = pending.shift()) {
+    order.push(elementId);
+    const element = elements[elementId];
+    if (element !== undefined && 'children' in element && isWalkedInto(element)) pending.unshift(...orderedChildIdsOf(elements, element.children));
+  }
+  return order;
+}
+
+export function awaitingCountOf(elements: ElementsById, rootId: string): number {
+  return drawnOrderOf(elements, rootId).filter((elementId) => isAwaitingOperator(elements[elementId])).length;
+}
+
+export function questionQueueOf(elements: ElementsById, rootId: string): QuestionQueue | null {
+  const questionIds = drawnOrderOf(elements, rootId, isAlwaysMounted).filter((elementId) => {
+    const element = elements[elementId];
+    return element !== undefined && element.type === 'choices' && isStructuredChoicesElement(element);
+  });
+  if (questionIds.length < 2) return null;
+  const openIds = questionIds.filter((questionId) => isAwaitingOperator(elements[questionId]));
+  return { shownId: openIds[0] ?? null, position: questionIds.length - openIds.length + 1, count: questionIds.length, questionIds: new Set(questionIds) };
+}
+
+export function isChoiceDetailShown(option: { label: string; recommended?: boolean }, picked: readonly string[]): boolean {
+  return picked.length === 0 ? option.recommended === true : picked.includes(option.label);
 }
 
 export function tableCellPartsOf(cell: TableCell | undefined): Exclude<TableCell, string | number> {

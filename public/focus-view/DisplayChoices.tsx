@@ -8,18 +8,11 @@ import { Button } from '../ui/Button.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
-import { tagToneOf, textRunsOf } from './display-pane-core.ts';
+import { LinkedText } from './DisplayLinkedText.tsx';
+import { isChoiceDetailShown, tagToneOf } from './display-pane-core.ts';
 
 type ChoicesElement = Extract<DisplayElement, { type: 'choices' }>;
 type ChoiceOption = ChoicesElement['options'][number];
-
-function ChoiceLinkedText(props: { text: string }): JSX.Element {
-  return (
-    <For each={textRunsOf(props.text)}>
-      {(run) => (run.kind === 'link' ? <a class="display-link" href={run.href} target="_blank" rel="noopener noreferrer">{run.text}</a> : run.text)}
-    </For>
-  );
-}
 
 function nextSelectedLabels(current: readonly string[], label: string, canSelectMultiple: boolean): string[] {
   if (!canSelectMultiple) return current[0] === label ? [] : [label];
@@ -59,6 +52,7 @@ function ChoiceRow(props: {
   isPicked: boolean;
   isAnswered: boolean;
   isSending: boolean;
+  isDetailShown: boolean;
   onToggle: () => void;
 }): JSX.Element {
   return (
@@ -80,7 +74,7 @@ function ChoiceRow(props: {
         <span class="display-choice-label">{props.option.label}<Tag text={props.option.recommended ? 'Recommended' : ''} tone="accent" /></span>
         <span class="display-choice-cost">{props.option.cost ?? ''}</span>
       </Pressable>
-      <span class="display-choice-detail" hidden={props.option.detail === undefined}><ChoiceLinkedText text={props.option.detail ?? ''} /></span>
+      <span class="display-choice-detail" hidden={props.option.detail === undefined || !props.isDetailShown}><LinkedText text={props.option.detail ?? ''} /></span>
     </li>
   );
 }
@@ -120,7 +114,7 @@ function ChoiceControls(props: { canWriteNote: boolean; note: string; isSending:
   );
 }
 
-export function DisplayChoices(props: { sessionId: string | null; elementId: string; element: ChoicesElement }): JSX.Element {
+function OpenChoices(props: { sessionId: string | null; elementId: string; element: ChoicesElement }): JSX.Element {
   const [selected, setSelected] = createSignal<string[]>([]);
   const [note, setNote] = createSignal('');
   const [isSending, setIsSending] = createSignal(false);
@@ -145,10 +139,11 @@ export function DisplayChoices(props: { sessionId: string | null; elementId: str
     });
   };
 
+  const pickedLabels = () => props.element.answer?.choices ?? selected();
   return (
     <div class="display-choices-block">
       <Show when={props.element.prompt}>{(prompt) => <h4 class="display-choice-prompt">{prompt()}</h4>}</Show>
-      <Show when={props.element.context}>{(context) => <p class="display-choice-context"><ChoiceLinkedText text={context()} /></p>}</Show>
+      <Show when={props.element.context}>{(context) => <p class="display-choice-context"><LinkedText text={context()} /></p>}</Show>
       <ol class="display-choices">
         <For each={props.element.options}>
           {(option) => (
@@ -159,6 +154,7 @@ export function DisplayChoices(props: { sessionId: string | null; elementId: str
               isPicked={props.element.answer?.choices.includes(option.label) ?? selected().includes(option.label)}
               isAnswered={props.element.answer !== undefined}
               isSending={isSending()}
+              isDetailShown={isChoiceDetailShown(option, pickedLabels())}
               onToggle={() => toggleOption(option.label)}
             />
           )}
@@ -177,5 +173,18 @@ export function DisplayChoices(props: { sessionId: string | null; elementId: str
         />
       </Show>
     </div>
+  );
+}
+
+export function DisplayChoices(props: { sessionId: string | null; elementId: string; element: ChoicesElement; isCompactWhenAnswered?: boolean }): JSX.Element {
+  return (
+    <Show when={props.isCompactWhenAnswered === true && props.element.answer} fallback={<OpenChoices sessionId={props.sessionId} elementId={props.elementId} element={props.element} />}>
+      {(answer) => (
+        <div class="display-choices-block" data-compact="">
+          <Show when={props.element.prompt}>{(prompt) => <h4 class="display-choice-prompt">{prompt()}</h4>}</Show>
+          <AnsweredSummary answer={answer()} />
+        </div>
+      )}
+    </Show>
   );
 }
