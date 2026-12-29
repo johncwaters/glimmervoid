@@ -1,12 +1,16 @@
 import { AgentModelCatalog, type AgentSetup, type ModelSelection } from '#shared/contracts/agent-models.ts';
+import { recentModelsFor } from '#shared/start-picks-core.ts';
 import { agentsWithModels, configuredSetup, defaultSetup } from '../agent-setup-core.ts';
-import switchSessionModelAction, { switchModelFailureText } from '../state/actions/switch-session-model.ts';
-import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
 import { serverOfSession } from '../control-ws.ts';
+import { inNameOrder } from '../machines/machines-core.ts';
 import { HOME_SERVER } from '../server-url.ts';
 import { listStartPicks } from '../state/actions/add-session.ts';
-import { recentModelsFor } from '#shared/start-picks-core.ts';
+import switchSessionModelAction, { switchModelFailureText } from '../state/actions/switch-session-model.ts';
+import { transferSessionToDevice } from './card-transfer.ts';
+import { linkedMachines } from '../state/collections/machines.ts';
+import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
 import { findSessionUi } from './card-registry.ts';
+import { deviceOptionsOf } from './switch-model-core.ts';
 import { showSwitchModelDialog } from './SwitchModelDialog.tsx';
 
 const modelSelectionBySessionId = new Map<string, ModelSelection | null>();
@@ -23,7 +27,6 @@ function catalogListing(agent: string | null): AgentModelCatalog | null {
 }
 
 export function canSwitchSessionModel(sessionId: string): boolean {
-  if (serverOfSession(sessionId) !== HOME_SERVER) return false;
   const ui = findSessionUi(sessionId);
   return ui !== undefined && ui.card.dataset.ephemeral === undefined && catalogListing(ui.agent ?? null) !== null;
 }
@@ -58,13 +61,24 @@ function switchSessionModel(sessionId: string, setup: AgentSetup): Promise<strin
     .then((result) => (result.ok ? null : switchModelFailureText(result.error.message, result.refusedReply)));
 }
 
-async function loadRecentModels(agent: string): Promise<readonly string[]> {
-  const reply = await listStartPicks(HOME_SERVER).catch(() => null);
+async function loadRecentModels(agent: string, server = HOME_SERVER): Promise<readonly string[]> {
+  const reply = await listStartPicks(server).catch(() => null);
   return reply?.type === 'start-picks' ? recentModelsFor(reply.picks, agent) : [];
 }
 
 export function openSwitchModelDialog(sessionId: string): void {
   const switchable = switchableSetupOf(sessionId);
   if (switchable === null) return;
-  showSwitchModelDialog({ ...switchable, loadRecentModels: () => loadRecentModels(switchable.setup.agent), switchModel: (setup) => switchSessionModel(sessionId, setup) });
+  const currentServer = serverOfSession(sessionId);
+  const machines = inNameOrder(linkedMachines()).map(({ machine }) => machine);
+  const devices = deviceOptionsOf(currentServer, machines);
+  const label = findSessionUi(sessionId)?.card.dataset.session;
+  showSwitchModelDialog({
+    ...switchable,
+    currentServer,
+    devices,
+    loadRecentModels: () => loadRecentModels(switchable.setup.agent, currentServer),
+    switchModel: (setup) => switchSessionModel(sessionId, setup),
+    moveSession: (targetServer, setup) => transferSessionToDevice({ sessionId, targetServer, setup: selectionOf(setup), label }),
+  });
 }

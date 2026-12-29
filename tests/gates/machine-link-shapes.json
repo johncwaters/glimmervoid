@@ -1,5 +1,5 @@
 {
-  "protocol": 18,
+  "protocol": 19,
   "digestByShape": {
     "to-machine list-start-picks": "c96c54a80936f30a",
     "to-machine restart": "82c48c2afe2292bf",
@@ -23,6 +23,8 @@
     "to-machine answer-terminal-prompt": "3b7706019cb5ead2",
     "to-machine switch-session-account": "a0c8d9ffa83d3cf7",
     "to-machine switch-session-model": "6e9edc12a3bdf798",
+    "to-machine export-session-transfer": "21752c7853b7dbe1",
+    "to-machine import-session-transfer": "207696c8b7e97264",
     "to-machine watch-session-changes": "6e8686eeaca16e81",
     "to-machine request-diff-file": "6c6cae936762db43",
     "to-machine run-session-review": "0c9502e9529e25f9",
@@ -56,6 +58,8 @@
     "from-machine add-session-result": "b1061ddff9f3fe13",
     "from-machine switch-session-account-result": "de167d7c8bc6d8d0",
     "from-machine switch-session-model-result": "3897bff785afa75e",
+    "from-machine export-session-transfer-result": "356db743694dfffd",
+    "from-machine import-session-transfer-result": "9d3423c2cc377e3e",
     "from-machine remove-session-result": "2c8dd5e17107fae4",
     "from-machine workspace-repos": "d679e41f79abb324",
     "from-machine set-workspace-repos-result": "2f86a320ded568c5",

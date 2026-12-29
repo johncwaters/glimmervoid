@@ -21,6 +21,7 @@ import {
 import type { ModelListView, ModelPickerOption } from './model-picker-core.ts';
 import type { OptionSection } from '../ui/combobox-core.ts';
 import { DEFAULT_AGENT_ID, SHELL_AGENT_ID, decideAgentAvailability, decideAgentPicker } from '../session-card/agent-core.ts';
+import { perMachineResetFields, reconcileTargetAfterMachineScan } from './machine-preserve-core.ts';
 
 export type GithubRepo = ServerMessageOf<'github-repos-listed'>['repos'][number];
 type RepoRootSuggestion = NonNullable<ServerMessageOf<'repo-roots-scanned'>['suggestions']>[number];
@@ -53,6 +54,7 @@ interface PermissionSettings {
 }
 
 interface AddSessionPickerState {
+  readonly isHomeMachine: boolean;
   readonly rememberedPicks: StartPicks;
   readonly target: AddSessionTarget;
   readonly scannedProjects: readonly ScannedProject[];
@@ -395,18 +397,10 @@ function issueProjectsOf(state: AddSessionPickerState): ScannedProject[] {
 }
 
 function rebuildRecentRows(state: AddSessionPickerState, liveSessions: readonly LiveSession[]): AddSessionPickerState {
-  const recentRows = orderRecentRows(
-    state.scannedProjects,
-    state.rememberedPicks.agentByPath,
-    liveSessions,
-    (rememberedAgentId) => pickAgentIdForState(state, rememberedAgentId),
-  );
-  if (state.target.kind !== 'project') return { ...state, recentRows };
-  const pickedPath = state.target.row.path;
-  const refreshedRow = recentRows.find((row) => row.path === pickedPath) ?? null;
-  if (!refreshedRow) return { ...state, recentRows };
-  const refreshedTarget: AddSessionTarget = { kind: 'project', row: refreshedRow };
-  return { ...state, recentRows, target: refreshedTarget, errorText: '' };
+  const recentRows = orderRecentRows(state.scannedProjects, state.rememberedPicks.agentByPath, liveSessions, (id) => pickAgentIdForState(state, id));
+  const pickedPath = state.target.kind === 'project' ? state.target.row.path : null;
+  const refreshedRow = pickedPath === null ? null : recentRows.find((row) => row.path === pickedPath) ?? null;
+  return refreshedRow ? { ...state, recentRows, target: { kind: 'project', row: refreshedRow }, errorText: '' } : { ...state, recentRows };
 }
 
 function settleAgentList(state: AddSessionPickerState, isFocusAdrift: boolean): AddSessionTransition {
@@ -420,6 +414,7 @@ function settleAgentList(state: AddSessionPickerState, isFocusAdrift: boolean): 
 
 export function createInitialAddSessionState(): AddSessionPickerState {
   return {
+    isHomeMachine: true,
     rememberedPicks: emptyStartPicks(),
     target: NO_TARGET,
     scannedProjects: [],
@@ -830,12 +825,11 @@ export function beginRepoScan(state: AddSessionPickerState): { state: AddSession
   return { state: { ...state, scanCount: scanNumber, scanState: { kind: 'busy', text: 'Scanning your repository roots' } }, scanNumber };
 }
 
-export function applyRepoScanReply(
-  state: AddSessionPickerState,
-  scanNumber: number,
-  message: ServerMessage,
-  liveSessions: readonly LiveSession[],
-): AddSessionPickerState {
+export function applyMachineChanged(state: AddSessionPickerState, isHomeMachine: boolean): AddSessionPickerState {
+  return { ...state, ...perMachineResetFields(state, isHomeMachine) };
+}
+
+export function applyRepoScanReply(state: AddSessionPickerState, scanNumber: number, message: ServerMessage, liveSessions: readonly LiveSession[]): AddSessionPickerState {
   if (scanNumber !== state.scanCount) return state;
   if (message.type === 'repo-roots-scanned' && message.error) {
     return { ...state, scanState: { kind: 'error', text: `The project scan failed: ${message.error}` } };
@@ -843,10 +837,10 @@ export function applyRepoScanReply(
   const scannedProjects = scannedProjectsOf(message);
   const projectFolderNames = [...new Set(scannedProjects.map((project) => lastPathSegment(project.path).toLowerCase()))];
   const suggestions = message.type === 'repo-roots-scanned' ? (message.suggestions ?? []) : [];
-  const scanState: AddSessionScanState = scannedProjects.length === 0
-    ? { kind: 'empty', suggestions }
-    : { kind: 'idle' };
-  return rebuildRecentRows({ ...state, scannedProjects, projectFolderNames, scanState }, liveSessions);
+  const scanState: AddSessionScanState = scannedProjects.length === 0 ? { kind: 'empty', suggestions } : { kind: 'idle' };
+  const withScanned = { ...state, scannedProjects, projectFolderNames, scanState };
+  const recentRows = orderRecentRows(scannedProjects, withScanned.rememberedPicks.agentByPath, liveSessions, (id) => pickAgentIdForState(withScanned, id));
+  return { ...withScanned, recentRows, ...reconcileTargetAfterMachineScan(withScanned, recentRows) };
 }
 
 export function applyRepoScanError(state: AddSessionPickerState, scanNumber: number, reasonText: string): AddSessionPickerState {
@@ -864,7 +858,7 @@ export function applyStartPicksReply(
 }
 
 export function applyGithubReposReply(state: AddSessionPickerState, repos: readonly GithubRepo[]): AddSessionPickerState {
-  return { ...state, githubRepos: repos };
+  return state.isHomeMachine ? { ...state, githubRepos: repos } : state;
 }
 
 export function beginAgentsLoad(state: AddSessionPickerState): { state: AddSessionPickerState; loadNumber: number } {

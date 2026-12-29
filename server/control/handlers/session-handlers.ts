@@ -38,6 +38,7 @@ import { SESSION_GONE_TEXT, isExistingDirectory, missingFolderError, replyTo, se
 import type { ControlHandlerGroup, ControlHandlerTable, InvalidReplyTable } from '../core/control-dispatch-core.ts';
 import { clock } from '../../../shared/clock.ts';
 import { buildIssuePrompt, deriveIssueSessionName } from '../../github/core/github-issue-prompt-core.ts';
+import { createSessionTransferHandlers } from './session-transfer-handlers.ts';
 
 const PROMPT_GONE_TEXT = 'That prompt is no longer open. Look at the terminal and answer it by hand.';
 const UNREADABLE_SECRET_DECISION_TEXT = 'The server could not read this answer. A value may be too long to save.';
@@ -915,27 +916,16 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
 
   function handleKillSession(msg: ClientMessageOf<'kill'>, ws: ControlSocket): void {
     const session = findSession(msg);
-    if (!session) {
-      replySessionAction(ws, msg, { id: msg.id, ok: false, error: SESSION_GONE_TEXT });
-      return;
-    }
-    session.killSession();
-    replySessionAction(ws, msg, { id: session.id, ok: true });
+    if (!session) { replySessionAction(ws, msg, { id: msg.id, ok: false, error: SESSION_GONE_TEXT }); return; }
+    session.killSession(); replySessionAction(ws, msg, { id: session.id, ok: true });
   }
-
   function handleDismissSession(msg: ClientMessageOf<'dismiss'>, ws: ControlSocket): void {
     const session = findSession(msg);
-    if (!session) {
-      replySessionAction(ws, msg, { id: msg.id, ok: false, error: SESSION_GONE_TEXT });
-      return;
-    }
-    if (msg.expectedState !== undefined && session.state !== msg.expectedState) {
-      replySessionAction(ws, msg, { id: session.id, ok: true });
-      return;
-    }
-    session.dismiss();
-    replySessionAction(ws, msg, { id: session.id, ok: true });
+    if (!session) { replySessionAction(ws, msg, { id: msg.id, ok: false, error: SESSION_GONE_TEXT }); return; }
+    if (msg.expectedState !== undefined && session.state !== msg.expectedState) { replySessionAction(ws, msg, { id: session.id, ok: true }); return; }
+    session.dismiss(); replySessionAction(ws, msg, { id: session.id, ok: true });
   }
+  const transferHandlers = createSessionTransferHandlers({ context, config, readTracePage: deps.readTracePage ?? null, setupRefusal: addSessionSetupRefusal, sendFirstPrompt, rollbackCreatedSession: async (sessionId) => { await removeSession({ type: 'remove-session', id: sessionId, discardWork: true }); } });
 
   const handlers = {
     'add-session': handleAddSession,
@@ -970,6 +960,8 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     'age-file-remove': handleAgeFileRemove,
     'age-file-update': handleAgeFileUpdate,
     'secret-source-test': handleSecretSourceTest,
+    'export-session-transfer': transferHandlers.exportTransfer,
+    'import-session-transfer': async (request: ClientMessageOf<'import-session-transfer'>, socket: ControlSocket) => { replyApplied(socket, request, 'import-session-transfer-result', await transferHandlers.importTransfer(request)); },
   } satisfies ControlHandlerTable;
 
   const invalidReplies = {
@@ -986,6 +978,8 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     'switch-session-model': (msg, requestId, message) => ({ type: 'switch-session-model-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
     'secret-decision': (msg, requestId) => ({ type: 'session-action-result', requestId, ...(typeof msg?.id === 'string' ? { id: msg.id } : {}), ok: false, error: UNREADABLE_SECRET_DECISION_TEXT }),
     'secret-source-test': (_msg, requestId, message) => ({ type: 'secret-source-test-result', requestId, ok: false, message, detail: '' }),
+    'export-session-transfer': transferHandlers.invalidReplies['export-session-transfer'],
+    'import-session-transfer': transferHandlers.invalidReplies['import-session-transfer'],
   } satisfies InvalidReplyTable;
 
   packLaunchers?.attachSessionStarter(startSession, createFinishedRuns({ findSession: (id) => sessions.get(id), sessionWakes, secrets, removeSession }));

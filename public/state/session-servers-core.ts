@@ -21,6 +21,7 @@ const RECEIVER_BY_MESSAGE_TYPE = {
   'director-lesson': 'home',
   'director-reset-session': 'home',
   'dismiss': 'session-server',
+  'export-session-transfer': 'session-server',
   'force-restart': 'session-server',
   'get-workspace-repos': 'session-server',
   'link-session-pr': 'session-server',
@@ -75,6 +76,8 @@ const UNASKED_MACHINE_MESSAGE = {
   'delete-hook-result': 'dropped',
   'diff-file': 'dropped',
   'error': 'admitted',
+  'export-session-transfer-result': 'dropped',
+  'import-session-transfer-result': 'dropped',
   'machine-removed': 'dropped',
   'radar-approve-fix-result': 'dropped',
   'radar-open-session-result': 'dropped',
@@ -124,7 +127,7 @@ const UNASKED_MACHINE_MESSAGE = {
 
 const MACHINE_FULL_LISTS = ['snapshot', 'session-displays-snapshot', 'session-docs-snapshot'] as const satisfies readonly ServerMessage['type'][];
 const MACHINE_ANSWERS_NAMING_NO_SESSION = ['remove-session-result', 'review-result'] as const satisfies readonly ServerMessage['type'][];
-const PICKER_REQUESTS = ['add-session', 'get-agent-accounts', 'get-settings', 'list-agents', 'list-start-picks', 'open-issue-session', 'scan-repo-roots'] as const satisfies readonly ClientMessage['type'][];
+const PICKER_REQUESTS = ['add-session', 'get-agent-accounts', 'get-settings', 'import-session-transfer', 'list-agents', 'list-start-picks', 'open-issue-session', 'scan-repo-roots'] as const satisfies readonly ClientMessage['type'][];
 const PICKER_ANSWERS = ['agent-accounts', 'agents-listed', 'repo-roots-scanned', 'settings', 'start-picks'] as const satisfies readonly ServerMessage['type'][];
 const MACHINE_MESSAGE_TYPES: readonly string[] = [...MACHINE_FULL_LISTS, ...Object.keys(UNASKED_MACHINE_MESSAGE), ...MACHINE_ANSWERS_NAMING_NO_SESSION, ...PICKER_ANSWERS];
 const TYPES_SENT_TO_MACHINE: readonly string[] = [...Object.entries(RECEIVER_BY_MESSAGE_TYPE).flatMap(([type, receiver]) => (receiver === 'session-server' ? [type] : [])), ...PICKER_REQUESTS];

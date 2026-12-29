@@ -158,6 +158,8 @@ export const CLIENT_MESSAGE_CLASS = {
   'start-session': 'mutating',
   'switch-session-account': 'mutating',
   'switch-session-model': 'mutating',
+  'export-session-transfer': 'read',
+  'import-session-transfer': 'mutating',
   'mint-pairing-link': 'signal',
   'telegram-test': 'signal',
   'terminal-colors': 'signal',
@@ -262,6 +264,7 @@ export const MUTATION_COLLECTIONS = {
   'start-session': ['sessions'],
   'switch-session-account': ['sessions'],
   'switch-session-model': ['sessions'],
+  'import-session-transfer': ['sessions'],
   'unlink-session-pr': ['sessions'],
   'update-apply': ['update'],
   'update-check': ['update'],
@@ -396,6 +399,8 @@ export const SERVER_MESSAGE_CLASS = {
   'start-remote-setup-result': 'reply',
   'switch-session-account-result': 'reply',
   'switch-session-model-result': 'reply',
+  'export-session-transfer-result': 'reply',
+  'import-session-transfer-result': 'reply',
   'pairing-link-minted': 'reply',
   'telegram-test-result': 'reply',
   'telemetry-deletion-result': 'reply',
@@ -485,15 +490,6 @@ export function collectionNamesForServerMessage(type: CollectionServerMessageTyp
 }
 
 export function wireCollectionNames(): CollectionName[] {
-  const names = new Set<CollectionName>();
-  for (const target of Object.values(COLLECTION_OF) as readonly CollectionTarget[]) {
-    if (typeof target === 'string') {
-      names.add(target);
-      continue;
-    }
-    for (const name of target) {
-      names.add(name);
-    }
-  }
-  return [...names].sort();
+  const targets = Object.values(COLLECTION_OF) as readonly CollectionTarget[];
+  return [...new Set(targets.flatMap((target) => (typeof target === 'string' ? [target] : target)))].sort();
 }

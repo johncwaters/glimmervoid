@@ -9,8 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Move a session to another device from Change model.** Pick another connected linked machine in Change model to copy the session's branch, unpushed commits, and uncommitted changes to that device, start a fresh conversation with a handoff from the session trace, and remove the original once the new session starts. Change model now also works on sessions running on linked machines. Linked machines must all run this version: the link protocol changed to 19.
+
 ### Changed
 
+- Add session keeps your chosen agent, model, and matching project when you pick the device last.
 - Remote host setup checks Tailscale routing before pairing and after updates. Run `glimmervoid doctor --remote` on a Linux host to check it again.
 - Glimmervoid removes paired devices after more than 30 days without a recorded connection. Open dashboards and linked machines now count as connected. Older versions recorded when a connection opened. If it stayed open for more than 30 days, you may need to pair again after updating.
 - Display keeps chart and flow labels readable in narrow panes. Prompts, checklists and warnings use the same reading size, and sending an answer leaves room for a status message.

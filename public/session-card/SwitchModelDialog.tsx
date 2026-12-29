@@ -9,18 +9,34 @@ import { ErrorLine } from '../ui/ActionStatusLine.tsx';
 import { Select } from '../ui/Select.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-import { INITIAL_SWITCH_MODEL_STATE, MODEL_SWITCH_STARTED, SWITCH_MODEL_HINT, modelSwitchRefused, switchModelDisplayOf, unlistedModelChoice } from './switch-model-core.ts';
+import type { ServerKey } from '../server-key-core.ts';
+import {
+  INITIAL_SWITCH_MODEL_STATE,
+  MODEL_SWITCH_STARTED,
+  SESSION_MOVE_STARTED,
+  modelSwitchRefused,
+  switchDialogCopyOf,
+  switchModelDisplayOf,
+  unlistedModelChoice,
+} from './switch-model-core.ts';
+import type { SwitchDeviceOption } from './switch-model-core.ts';
 
 interface SwitchModelOptions {
   catalog: AgentModelCatalog;
   setup: AgentSetup;
+  currentServer: ServerKey;
+  devices: readonly SwitchDeviceOption[];
   loadRecentModels: () => Promise<readonly string[]>;
   switchModel: (setup: AgentSetup) => Promise<string | null>;
+  moveSession: (targetServer: ServerKey, setup: AgentSetup) => Promise<string | null>;
 }
 
 interface ModelPickFieldsProps {
   catalog: AgentModelCatalog;
   setup: AgentSetup;
+  devices: readonly SwitchDeviceOption[];
+  pickedServer: ServerKey;
+  onDevicePick: (server: ServerKey) => void;
   loadRecentModels: () => Promise<readonly string[]>;
   changeSetup: (change: (setup: AgentSetup) => AgentSetup) => void;
 }
@@ -77,10 +93,14 @@ function ModelPickFields(props: ModelPickFieldsProps): JSX.Element {
     return unlistedModel ? [unlistedModel, ...listedModels] : listedModels;
   });
   const effortChoices = createMemo(() => effortsOf(props.catalog, props.setup).map((effort) => ({ value: effort, label: effort })));
+  const deviceChoices = createMemo(() => props.devices.map((device) => ({ value: device.server, label: device.label })));
   const pickModel = (modelId: string): void => props.changeSetup((current) => withModel(props.catalog, current, modelId));
 
   return (
     <div class="session-model-controls">
+      <Show when={props.devices.length > 1}>
+        <Select label="Device" options={deviceChoices()} value={props.pickedServer} onChange={props.onDevicePick} />
+      </Show>
       <Show
         when={hasLongList}
         fallback={<Select label="Model" options={modelChoices()} value={props.setup.model} onChange={pickModel} />}
@@ -103,14 +123,20 @@ function ModelPickFields(props: ModelPickFieldsProps): JSX.Element {
 function SwitchModelDialog(props: SwitchModelOptions & { onClose: () => void }): JSX.Element {
   const dialogState = createSyncedSignal(INITIAL_SWITCH_MODEL_STATE);
   const pickedSetup = createSyncedSignal(props.setup);
+  const pickedServer = createSyncedSignal(props.currentServer);
   const display = () => switchModelDisplayOf(dialogState.read());
+  const copy = () => switchDialogCopyOf(props.currentServer, pickedServer.read(), props.devices);
   let isMounted = true;
 
   onSettled(() => () => { isMounted = false; });
 
-  const switchToPicked = async (): Promise<void> => {
-    dialogState.update(() => MODEL_SWITCH_STARTED);
-    const refusalText = await props.switchModel(pickedSetup.peek());
+  const confirmPicked = async (): Promise<void> => {
+    const targetServer = pickedServer.peek();
+    const isMoving = targetServer !== props.currentServer;
+    dialogState.update(() => (isMoving ? SESSION_MOVE_STARTED : MODEL_SWITCH_STARTED));
+    const refusalText = isMoving
+      ? await props.moveSession(targetServer, pickedSetup.peek())
+      : await props.switchModel(pickedSetup.peek());
     if (!isMounted) return;
     if (refusalText === null) {
       props.onClose();
@@ -122,17 +148,20 @@ function SwitchModelDialog(props: SwitchModelOptions & { onClose: () => void }):
   return (
     <Dialog
       title="Change model"
-      message={SWITCH_MODEL_HINT}
-      confirmLabel="Switch"
+      message={copy().message}
+      confirmLabel={copy().confirmLabel}
       canConfirm={display().canSwitch}
       closeOnConfirm={false}
       defaultAction="cancel"
-      onConfirm={() => { void switchToPicked(); }}
+      onConfirm={() => { void confirmPicked(); }}
       onClose={() => props.onClose()}
     >
       <ModelPickFields
         catalog={props.catalog}
         setup={pickedSetup.read()}
+        devices={props.devices}
+        pickedServer={pickedServer.read()}
+        onDevicePick={(server) => pickedServer.update(() => server)}
         loadRecentModels={props.loadRecentModels}
         changeSetup={pickedSetup.update}
       />

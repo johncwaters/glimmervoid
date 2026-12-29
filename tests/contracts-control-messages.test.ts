@@ -285,6 +285,8 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'add-session-result', requestId: 'r6', ok: false, error: '/repos/notes is not a git repository', reason: 'not-git', appliedSeq: 1 },
   { type: 'switch-session-account-result', requestId: 'r7', id: 's1', ok: false, error: 'Team Max is signed out.', needsSignIn: true, appliedSeq: 1 },
   { type: 'switch-session-model-result', requestId: 'r8', id: 's1', ok: false, error: 'The agent is mid-turn. Switch the model once it finishes.', appliedSeq: 1 },
+  { type: 'export-session-transfer-result', requestId: 'r8a', id: 's1', ok: false, error: 'The agent is mid-turn. Move the session once it finishes.' },
+  { type: 'import-session-transfer-result', requestId: 'r8b', ok: true, sessionId: 's2', appliedSeq: 1 },
   { type: 'start-remote-setup-result', requestId: 'r8', ok: true, error: null, sessionId: 'remote-setup-0b1c', sessionName: 'Remote host setup', appliedSeq: 1 },
   { type: 'remove-session-result', requestId: 'r7', ok: false, error: 'Branch feature in Coder workspace gv-0123456789ab has commits that are not pushed', canDiscardWork: true, appliedSeq: 1 },
   { type: 'delete-hook-result', requestId: 'r3', ok: false, error: 'Unknown hook', appliedSeq: 1 },

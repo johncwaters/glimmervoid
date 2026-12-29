@@ -1,26 +1,74 @@
 import type { AgentModelCatalog, AgentSetup } from '#shared/contracts/agent-models.ts';
+import type { LinkedMachine } from '#shared/contracts/machines.ts';
 import { modelsOf } from '../agent-setup-core.ts';
+import { HOME_SERVER } from '../server-key-core.ts';
+import type { ServerKey } from '../server-key-core.ts';
+
+type SwitchModelPhase = 'idle' | 'switching' | 'moving' | 'refused';
 
 interface SwitchModelState {
-  isSwitching: boolean;
-  errorText: string;
+  readonly phase: SwitchModelPhase;
+  readonly errorText: string;
+}
+
+export interface SwitchDeviceOption {
+  readonly server: ServerKey;
+  readonly label: string;
+  readonly name: string;
 }
 
 const AGENT_DEFAULT_MODEL_LABEL = "Agent's default";
-export const SWITCH_MODEL_HINT = 'Switching restarts the agent on the model you pick and resumes its conversation. Your default for new sessions stays as it is.';
+const HOME_DEVICE_NAME = 'this machine';
+const SWITCH_MODEL_HINT = 'Switching restarts the agent on the model you pick and resumes its conversation. Your default for new sessions stays as it is.';
 
-export const INITIAL_SWITCH_MODEL_STATE: SwitchModelState = { isSwitching: false, errorText: '' };
-export const MODEL_SWITCH_STARTED: SwitchModelState = { isSwitching: true, errorText: '' };
+const STATUS_BY_PHASE: Readonly<Record<SwitchModelPhase, string>> = {
+  idle: '',
+  switching: 'Restarting the agent on the new model.',
+  moving: 'Moving the session to the new device.',
+  refused: '',
+};
+
+export const INITIAL_SWITCH_MODEL_STATE: SwitchModelState = { phase: 'idle', errorText: '' };
+export const MODEL_SWITCH_STARTED: SwitchModelState = { phase: 'switching', errorText: '' };
+export const SESSION_MOVE_STARTED: SwitchModelState = { phase: 'moving', errorText: '' };
 
 export function modelSwitchRefused(errorText: string): SwitchModelState {
-  return { isSwitching: false, errorText };
+  return { phase: 'refused', errorText };
 }
 
 export function switchModelDisplayOf(state: SwitchModelState) {
   return {
-    canSwitch: !state.isSwitching,
-    statusText: state.isSwitching ? 'Restarting the agent on the new model.' : '',
+    canSwitch: state.phase === 'idle' || state.phase === 'refused',
+    statusText: STATUS_BY_PHASE[state.phase],
     errorText: state.errorText,
+  };
+}
+
+export function deviceOptionsOf(currentServer: ServerKey, machines: readonly LinkedMachine[]): SwitchDeviceOption[] {
+  const connected = machines.filter((machine) => machine.state === 'connected' || machine.id === currentServer);
+  if (connected.length === 0) return [];
+  const homeOption: SwitchDeviceOption = {
+    server: HOME_SERVER,
+    name: HOME_DEVICE_NAME,
+    label: currentServer === HOME_SERVER ? 'This machine (current)' : 'This machine',
+  };
+  const remoteOptions = connected.map((machine): SwitchDeviceOption => ({
+    server: machine.id,
+    name: machine.name,
+    label: machine.id === currentServer ? `${machine.name} (current)` : machine.name,
+  }));
+  return [homeOption, ...remoteOptions];
+}
+
+export function switchDialogCopyOf(currentServer: ServerKey, pickedServer: ServerKey, devices: readonly SwitchDeviceOption[]) {
+  if (pickedServer === currentServer) {
+    return { isMoving: false, message: SWITCH_MODEL_HINT, confirmLabel: 'Switch' };
+  }
+  const targetName = devices.find((device) => device.server === pickedServer)?.name ?? 'the other device';
+  return {
+    isMoving: true,
+    message: `Moving copies this branch and uncommitted changes to ${targetName}, starts a fresh conversation with a handoff from the trace, and removes this session once the new one starts.`,
+    confirmLabel: 'Move session',
   };
 }
 

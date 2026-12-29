@@ -12,6 +12,22 @@ import { requestId, sessionId, KeptWorkPath, PullRequestKey, loose, looseCollect
 
 const restartClientShape = { id: sessionId, force: z.unknown().optional(), fresh: z.unknown().optional(), conversationId: z.string().optional(), requestId };
 
+const SESSION_TRANSFER_MAX_BUNDLE_BASE64_CHARS = 1_400_000;
+const SESSION_TRANSFER_HANDOFF_MAX_CHARS = 12_000;
+
+const SessionTransferPayload = z.strictObject({
+  repositoryKey: z.string().min(1).max(200),
+  sessionName: z.string().min(1).max(200),
+  agent: z.string().min(1).max(64),
+  dangerouslySkipPermissions: z.boolean(),
+  saneYolo: z.boolean(),
+  branch: z.string().max(200).nullable(),
+  headSha: z.string().regex(/^[0-9a-f]{40}$/),
+  hasWip: z.boolean(),
+  bundleBase64: z.string().max(SESSION_TRANSFER_MAX_BUNDLE_BASE64_CHARS).nullable(),
+  handoffPrompt: z.string().max(SESSION_TRANSFER_HANDOFF_MAX_CHARS).nullable(),
+});
+
 export const sessionClientVariants = [
   loose('list-start-picks', { requestId }),
   loose('restart', restartClientShape),
@@ -49,6 +65,8 @@ export const sessionClientVariants = [
   loose('answer-terminal-prompt', { id: sessionId, ...AnsweredTerminalPrompt.shape, requestId }),
   loose('switch-session-account', { id: sessionId, accountId: AgentAccountId.nullable(), requestId }),
   loose('switch-session-model', { id: sessionId, setup: ModelSelection, requestId }),
+  loose('export-session-transfer', { id: sessionId, requestId }),
+  loose('import-session-transfer', { transfer: SessionTransferPayload, setup: ModelSelection.optional(), requestId }),
   loose('secret-decision', { ...SecretDecision.shape, requestId }),
   loose('secret-revoke', { ...SecretRevoke.shape, requestId }),
   loose('age-file-remove', { ...AgeFileRemove.shape, requestId }),
@@ -66,6 +84,8 @@ export const sessionServerVariants = [
   looseMutatingReply('add-session-result', { requestId, ok: z.boolean(), error: optionalError, reason: z.enum(['not-git']).optional(), sessionId: z.string().optional() }),
   looseMutatingReply('switch-session-account-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError, needsSignIn: z.boolean().optional() }),
   looseMutatingReply('switch-session-model-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
+  loose('export-session-transfer-result', { requestId, id: sessionId, ok: z.boolean(), transfer: SessionTransferPayload.optional(), error: optionalError }),
+  looseMutatingReply('import-session-transfer-result', { requestId, ok: z.boolean(), sessionId: z.string().optional(), error: optionalError }),
   looseMutatingReply('remove-session-result', { requestId, ok: z.boolean(), error: optionalError, canDiscardWork: z.boolean().optional(), keptPaths: z.array(KeptWorkPath).optional() }),
   loose('workspace-repos', { requestId, id: sessionId, ok: z.boolean(), repos: z.array(z.string()), error: optionalError }),
   looseMutatingReply('set-workspace-repos-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
