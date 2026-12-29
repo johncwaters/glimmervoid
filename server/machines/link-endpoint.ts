@@ -6,7 +6,7 @@ import type { Express } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 
 import type { Session } from '../../session/sessions.ts';
-import { MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
+import { MACHINE_INFO_ROUTE, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
 import type { MachineChildFrame, MachineFeedFrame, MachineInfo } from '../../shared/contracts/machines.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { decideControlSend } from '../core/control-send-core.ts';
@@ -146,7 +146,7 @@ function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKey
   async function readMachineInfo(): Promise<MachineInfo> {
     const memory = await readMemoryHeadroom();
     const memoryAvailableMb = memory.ok ? Math.round(memory.headroomBytes / BYTES_PER_MB) : null;
-    return { protocol: MACHINE_LINK_PROTOCOL_VERSION, name: os.hostname(), build, memoryAvailableMb, ...machineFacts() };
+    return { protocol: MACHINE_LINK_PROTOCOL_VERSION, minProtocol: MACHINE_LINK_MIN_PROTOCOL_VERSION, name: os.hostname(), build, memoryAvailableMb, ...machineFacts() };
   }
 
   const broadcast = createFeedBroadcast({

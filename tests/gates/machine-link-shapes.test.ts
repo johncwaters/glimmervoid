@@ -7,7 +7,7 @@ import { MACHINE_MESSAGE_TYPES, TYPES_SENT_TO_MACHINE } from '../../public/state
 import { ClientMessage, ServerMessage } from '../../shared/contracts/control-messages.ts';
 import { DATA_ATTACH_HISTORY_PARAM, DATA_ATTACH_OUTPUT_PARAM, DATA_ATTACH_PAUSED_OUTPUT, DataClientMessage, InputAckFrame, OutputBeatFrame, PtySizeFrame } from '../../shared/contracts/data-messages.ts';
 import { LinkPreview } from '../../shared/contracts/link-preview.ts';
-import { ChildVerbRequest, CONTROL_ROUTE, CONTROL_TOKEN_ROUTE, LINK_PREVIEW_ROUTE, LINKED_HOME_HEADER, MACHINE_CHILDREN_ROUTE, MACHINE_FEED_ROUTE, MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_SESSIONS_ROUTE, MachineChildFrame, MachineChildReply, MachineFeedFrame, MachineInfo, MachineSpawnRequest, PAGE_TOKEN_HEADER, PAGE_TOKEN_QUERY_NAME, REMOTE_REFUSAL_HEADER, RemoteRefusal, SESSION_REPLY_PATH_SUFFIX, SessionReplyOutcome, SessionReplyRequest, TERMINAL_ROUTE_PREFIX } from '../../shared/contracts/machines.ts';
+import { ChildVerbRequest, CONTROL_ROUTE, CONTROL_TOKEN_ROUTE, LINK_PREVIEW_ROUTE, LINKED_HOME_HEADER, MACHINE_CHILDREN_ROUTE, MACHINE_FEED_ROUTE, MACHINE_INFO_ROUTE, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_SESSIONS_ROUTE, MachineChildFrame, MachineChildReply, MachineFeedFrame, MachineInfo, MachineSpawnRequest, PAGE_TOKEN_HEADER, PAGE_TOKEN_QUERY_NAME, REMOTE_REFUSAL_HEADER, RemoteRefusal, SESSION_REPLY_PATH_SUFFIX, SessionReplyOutcome, SessionReplyRequest, TERMINAL_ROUTE_PREFIX } from '../../shared/contracts/machines.ts';
 import { TRANSFER_PATH, TransferReply, TransferRequest } from '../../shared/contracts/transfer-messages.ts';
 import { FRAME_OPEN_ROUTE, FRAME_ROUTE, WHITEBOARD_ASSET_ROUTE } from '../../shared/contracts/whiteboard.ts';
 import { COOKIE_NAME } from '../../server/core/cookie.ts';
@@ -33,6 +33,8 @@ interface CompatibleChange {
 
 interface RecordedShapes {
   protocol: number;
+  minProtocol: number;
+  floorDigestByShape: DigestByShape;
   digestByShape: DigestByShape;
   readCorrectlyByOlder: readonly CompatibleChange[];
 }
@@ -78,26 +80,67 @@ function undecidedChanges(recorded: RecordedShapes, current: DigestByShape): Dig
   }));
 }
 
-function shapeProblems(recorded: RecordedShapes, current: DigestByShape, protocol: number): string[] {
-  if (recorded.protocol !== protocol) {
-    return [`MACHINE_LINK_PROTOCOL_VERSION is ${protocol} and ${SHAPES_FILE} records ${recorded.protocol}. Replace that file with: ${JSON.stringify({ protocol, digestByShape: current, readCorrectlyByOlder: [] }, null, 2)}`];
+function floorCompatibilityProblems(recorded: RecordedShapes, current: DigestByShape, minProtocol: number): string[] {
+  const acceptedForFloor: Record<string, string> = { ...recorded.floorDigestByShape };
+  for (const entry of recorded.readCorrectlyByOlder) Object.assign(acceptedForFloor, entry.digestByShape);
+  const removedFloorShapes = Object.keys(recorded.floorDigestByShape).filter((shapeName) => !(shapeName in current));
+  const unapprovedFloorMutations = Object.keys(recorded.floorDigestByShape).filter(
+    (shapeName) => shapeName in current && current[shapeName] !== acceptedForFloor[shapeName],
+  );
+  const problems: string[] = [];
+  if (removedFloorShapes.length > 0) {
+    problems.push(`Removed shapes still required by peers at MACHINE_LINK_MIN_PROTOCOL_VERSION=${minProtocol}: ${removedFloorShapes.join(', ')}. Raise MACHINE_LINK_MIN_PROTOCOL_VERSION alongside MACHINE_LINK_PROTOCOL_VERSION to drop them.`);
+  }
+  if (unapprovedFloorMutations.length > 0) {
+    const mutationDigests = Object.fromEntries(unapprovedFloorMutations.map((shapeName) => [shapeName, current[shapeName]]));
+    problems.push(
+      `Changed shapes present at MACHINE_LINK_MIN_PROTOCOL_VERSION=${minProtocol}: ${unapprovedFloorMutations.join(', ')}. ` +
+      `Either raise MACHINE_LINK_MIN_PROTOCOL_VERSION alongside MACHINE_LINK_PROTOCOL_VERSION if older peers would misread them, or append ${JSON.stringify({ digestByShape: mutationDigests, reason: '<why peers at minProtocol read this safely>' })} to readCorrectlyByOlder in ${SHAPES_FILE}.`,
+    );
+  }
+  return problems;
+}
+
+function shapeProblems(recorded: RecordedShapes, current: DigestByShape, protocol: number, minProtocol: number): string[] {
+  if (minProtocol < 1 || minProtocol > protocol) {
+    return [`MACHINE_LINK_MIN_PROTOCOL_VERSION (${minProtocol}) must be between 1 and MACHINE_LINK_PROTOCOL_VERSION (${protocol})`];
+  }
+  if (minProtocol < recorded.minProtocol) {
+    return [`MACHINE_LINK_MIN_PROTOCOL_VERSION (${minProtocol}) cannot drop below recorded minProtocol (${recorded.minProtocol})`];
+  }
+  if (protocol < recorded.protocol) {
+    return [`MACHINE_LINK_PROTOCOL_VERSION (${protocol}) cannot drop below recorded protocol (${recorded.protocol})`];
   }
   const unexplained = recorded.readCorrectlyByOlder.filter(({ reason }) => reason.trim() === '').map(() => `${SHAPES_FILE}: a readCorrectlyByOlder record needs a reason that says why both sides read the change correctly`);
+  if (minProtocol > recorded.minProtocol) {
+    return [
+      ...unexplained,
+      `MACHINE_LINK_PROTOCOL_VERSION is ${protocol} (min ${minProtocol}) and ${SHAPES_FILE} records ${recorded.protocol} (min ${recorded.minProtocol}). Replace that file with: ${JSON.stringify({ protocol, minProtocol, floorDigestByShape: current, digestByShape: current, readCorrectlyByOlder: [] }, null, 2)}`,
+    ];
+  }
+  const floorProblems = floorCompatibilityProblems(recorded, current, minProtocol);
+  if (floorProblems.length > 0) return [...unexplained, ...floorProblems];
+  if (recorded.protocol !== protocol) {
+    const keptCompatibility = recorded.readCorrectlyByOlder.filter(({ digestByShape }) => Object.keys(digestByShape).some((shapeName) => shapeName in recorded.floorDigestByShape));
+    return [
+      ...unexplained,
+      `MACHINE_LINK_PROTOCOL_VERSION is ${protocol} (min ${minProtocol}) and ${SHAPES_FILE} records ${recorded.protocol} (min ${recorded.minProtocol}). Replace that file with: ${JSON.stringify({ protocol, minProtocol, floorDigestByShape: recorded.floorDigestByShape, digestByShape: current, readCorrectlyByOlder: keptCompatibility }, null, 2)}`,
+    ];
+  }
   const undecided = undecidedChanges(recorded, current);
   if (Object.keys(undecided).length === 0) return unexplained;
   return [
     ...unexplained,
-    `What linked machines send each other changed: ${Object.keys(undecided).join(', ')}. Two machines link when both say protocol ${protocol}, and one of them may run a build from before this change. ` +
-      'Decide what that build does with a new message, and what this one does with an old message. ' +
-      `If either side would drop or misread it, or you are not sure: raise MACHINE_LINK_PROTOCOL_VERSION in shared/contracts/machines.ts and run this gate again, which prints the new ${SHAPES_FILE}. ` +
-      `If both sides read it correctly: append ${JSON.stringify({ digestByShape: undecided, reason: '<why both sides read it correctly>' })} to readCorrectlyByOlder in ${SHAPES_FILE}. ` +
-      'Never edit its digestByShape while the protocol number stays the same.',
+    `What linked machines send each other changed: ${Object.keys(undecided).join(', ')}. Two machines link when their [minProtocol, protocol] ranges overlap (currently [${minProtocol}, ${protocol}]). ` +
+      'For a purely additive new shape: raise MACHINE_LINK_PROTOCOL_VERSION while keeping MACHINE_LINK_MIN_PROTOCOL_VERSION unchanged and rerun this gate. ' +
+      `For a breaking change to an existing shape at protocol ${minProtocol}: raise both MACHINE_LINK_PROTOCOL_VERSION and MACHINE_LINK_MIN_PROTOCOL_VERSION. ` +
+      `If both sides already read a changed floor shape safely: append ${JSON.stringify({ digestByShape: undecided, reason: '<why both sides read it correctly>' })} to readCorrectlyByOlder in ${SHAPES_FILE}.`,
   ];
 }
 
 test('a changed shape that crosses to or from a linked machine raises the link protocol or is recorded as read correctly by an older machine', () => {
   const recorded: RecordedShapes = JSON.parse(readTracked(SHAPES_FILE));
-  const problems = shapeProblems(recorded, currentDigestByShape(), MACHINE_LINK_PROTOCOL_VERSION);
+  const problems = shapeProblems(recorded, currentDigestByShape(), MACHINE_LINK_PROTOCOL_VERSION, MACHINE_LINK_MIN_PROTOCOL_VERSION);
   assert.ok(problems.length === 0, problems.join('\n'));
 });
 
@@ -110,14 +153,22 @@ test('the link protocol check the setup skill runs on a release yields the runni
 test('machine-link-shapes gate fails on a planted change, addition and removal until one of the two decisions is recorded', () => {
   const strictElement = digestOf(z.object({ kind: z.enum(['text']) }));
   const widerElement = digestOf(z.object({ kind: z.enum(['text', 'video']) }));
-  const recorded: RecordedShapes = { protocol: 1, digestByShape: { changed: strictElement, removed: strictElement }, readCorrectlyByOlder: [] };
+  const floorShapes = { changed: strictElement, removed: strictElement };
+  const recorded: RecordedShapes = { protocol: 1, minProtocol: 1, floorDigestByShape: floorShapes, digestByShape: floorShapes, readCorrectlyByOlder: [] };
   const current = { changed: widerElement, added: strictElement };
+  const additiveOnly = { ...floorShapes, added: strictElement };
 
   const undecided = { changed: widerElement, removed: NOT_CROSSING, added: strictElement };
   assert.deepEqual(undecidedChanges(recorded, current), undecided);
-  assert.equal(shapeProblems(recorded, current, 1).length, 1);
-  assert.deepEqual(shapeProblems({ ...recorded, readCorrectlyByOlder: [{ digestByShape: undecided, reason: 'planted' }] }, current, 1), []);
-  assert.equal(shapeProblems({ ...recorded, readCorrectlyByOlder: [{ digestByShape: undecided, reason: ' ' }] }, current, 1).length, 1);
-  assert.equal(shapeProblems(recorded, current, 2).length, 1);
-  assert.deepEqual(shapeProblems({ protocol: 2, digestByShape: current, readCorrectlyByOlder: [] }, current, 2), []);
+  assert.ok(shapeProblems(recorded, current, 1, 1).length >= 1);
+  assert.ok(shapeProblems(recorded, current, 2, 1).some((problem) => problem.includes('Removed shapes still required')), 'protocol-only bump cannot drop a floor shape');
+  assert.ok(shapeProblems(recorded, { changed: widerElement, removed: strictElement }, 2, 1).some((problem) => problem.includes('Changed shapes present at')), 'protocol-only bump cannot mutate a floor shape silently');
+  assert.equal(shapeProblems(recorded, additiveOnly, 2, 1).length, 1, 'additive bump asks to update recorded shapes');
+  assert.deepEqual(shapeProblems({ protocol: 2, minProtocol: 1, floorDigestByShape: floorShapes, digestByShape: additiveOnly, readCorrectlyByOlder: [] }, additiveOnly, 2, 1), []);
+  assert.deepEqual(shapeProblems({ protocol: 2, minProtocol: 1, floorDigestByShape: floorShapes, digestByShape: { changed: widerElement, removed: strictElement }, readCorrectlyByOlder: [{ digestByShape: { changed: widerElement }, reason: 'compatible optional field' }] }, { changed: widerElement, removed: strictElement }, 2, 1), []);
+  assert.equal(shapeProblems({ ...recorded, readCorrectlyByOlder: [{ digestByShape: { changed: widerElement }, reason: ' ' }] }, { changed: widerElement, removed: strictElement }, 1, 1).length, 1);
+  assert.deepEqual(shapeProblems({ protocol: 2, minProtocol: 2, floorDigestByShape: current, digestByShape: current, readCorrectlyByOlder: [] }, current, 2, 2), [], 'raising minProtocol allows breaking floor changes');
+  assert.equal(shapeProblems(recorded, floorShapes, 1, 0).length, 1, 'minProtocol < 1 is refused');
+  assert.equal(shapeProblems({ ...recorded, protocol: 2, minProtocol: 2 }, floorShapes, 2, 1).length, 1, 'lowering minProtocol is refused');
+  assert.equal(shapeProblems({ protocol: 2, minProtocol: 3, floorDigestByShape: current, digestByShape: current, readCorrectlyByOlder: [] }, current, 2, 3).length, 1);
 });

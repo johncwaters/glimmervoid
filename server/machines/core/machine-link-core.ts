@@ -1,6 +1,6 @@
-import { MACHINE_LINK_PROTOCOL_VERSION, MACHINE_ROW_LIMITS } from '../../../shared/contracts/machines.ts';
+import { MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_ROW_LIMITS } from '../../../shared/contracts/machines.ts';
 import type { LinkedMachineState } from '../../../shared/contracts/agent-machines.ts';
-import type { MachineFeedFrame, MachineInfo, MachineLinkState, MachineReason, MachineReasonCode, MachineVersion, SessionSummary } from '../../../shared/contracts/machines.ts';
+import type { MachineFeedFrame, MachineInfo, MachineLinkState, MachineReason, MachineReasonCode, MachineUpdateDirection, MachineVersion, SessionSummary } from '../../../shared/contracts/machines.ts';
 import { TASK_TITLE_CONTROL_CHARACTERS } from '../../../shared/contracts/session.ts';
 
 const CONTROL_CHARACTERS = new RegExp(TASK_TITLE_CONTROL_CHARACTERS.source, 'g');
@@ -106,11 +106,62 @@ function nextMachineLinkStatus(status: MachineLinkStatus, event: MachineLinkEven
   }
 }
 
+type ProtocolSkew = MachineUpdateDirection;
+
+type ProtocolCompatibility =
+  | { kind: 'compatible'; negotiatedProtocol: number; skew: ProtocolSkew | null }
+  | ({ kind: 'incompatible' } & MachineRefusal);
+
+const OWN_PROTOCOL_RANGE = Object.freeze({ protocol: MACHINE_LINK_PROTOCOL_VERSION, minProtocol: MACHINE_LINK_MIN_PROTOCOL_VERSION });
+
+function skewBetween(remoteProtocol: number, ownProtocol: number): ProtocolSkew | null {
+  if (remoteProtocol === ownProtocol) return null;
+  return remoteProtocol > ownProtocol ? 'update-this-machine' : 'update-that-machine';
+}
+
+function protocolCompatibilityOf(
+  remote: MachineVersion,
+  ownBuild: string,
+  own: { protocol: number; minProtocol: number } = OWN_PROTOCOL_RANGE,
+): ProtocolCompatibility {
+  if (remote.minProtocol !== undefined && remote.minProtocol > remote.protocol) {
+    return {
+      kind: 'incompatible',
+      reasonCode: 'not-understood',
+      problem: `advertised an invalid link protocol range (${remote.minProtocol}..${remote.protocol}). Update Glimmervoid on both machines.`,
+    };
+  }
+  const remoteMin = remote.minProtocol ?? remote.protocol;
+  if (remote.protocol < own.minProtocol) {
+    const problem = `needs an update: it runs Glimmervoid ${withoutControlCharacters(remote.build)} (link protocol ${remote.protocol}) and this machine runs ${ownBuild} (link protocol ${own.protocol}, minimum ${own.minProtocol}). Update Glimmervoid on that machine.`;
+    return { kind: 'incompatible', problem, reasonCode: 'update-that-machine' };
+  }
+  if (own.protocol < remoteMin) {
+    const problem = `needs an update: it runs Glimmervoid ${withoutControlCharacters(remote.build)} (link protocol ${remote.protocol}) and this machine runs ${ownBuild} (link protocol ${own.protocol}). Update Glimmervoid on this machine.`;
+    return { kind: 'incompatible', problem, reasonCode: 'update-this-machine' };
+  }
+  return {
+    kind: 'compatible',
+    negotiatedProtocol: Math.min(remote.protocol, own.protocol),
+    skew: skewBetween(remote.protocol, own.protocol),
+  };
+}
+
 function versionRefusalOf(remote: MachineVersion, ownBuild: string): MachineRefusal | null {
-  if (remote.protocol === MACHINE_LINK_PROTOCOL_VERSION) return null;
-  const isRemoteNewer = remote.protocol > MACHINE_LINK_PROTOCOL_VERSION;
-  const problem = `needs an update: it runs Glimmervoid ${withoutControlCharacters(remote.build)} (link protocol ${remote.protocol}) and this machine runs ${ownBuild} (link protocol ${MACHINE_LINK_PROTOCOL_VERSION}). Update Glimmervoid on ${isRemoteNewer ? 'this machine' : 'that machine'}.`;
-  return { problem, reasonCode: isRemoteNewer ? 'update-this-machine' : 'update-that-machine' };
+  const compatibility = protocolCompatibilityOf(remote, ownBuild);
+  return compatibility.kind === 'compatible' ? null : { problem: compatibility.problem, reasonCode: compatibility.reasonCode };
+}
+
+function negotiatedProtocolOf(machineVersion: MachineVersion | null, own: { protocol: number; minProtocol: number } = OWN_PROTOCOL_RANGE): number | null {
+  if (machineVersion === null) return null;
+  const compatibility = protocolCompatibilityOf(machineVersion, '', own);
+  return compatibility.kind === 'compatible' ? compatibility.negotiatedProtocol : null;
+}
+
+function protocolSkewOf(machineVersion: MachineVersion | null, own: { protocol: number; minProtocol: number } = OWN_PROTOCOL_RANGE): ProtocolSkew | null {
+  if (machineVersion === null) return null;
+  const compatibility = protocolCompatibilityOf(machineVersion, '', own);
+  return compatibility.kind === 'compatible' ? compatibility.skew : null;
 }
 
 function missingLinkRefusal(ownBuild: string): MachineRefusal {
@@ -126,5 +177,5 @@ function withoutControlCharacters(text: string): string {
   return text.replace(CONTROL_CHARACTERS, ' ');
 }
 
-export { INITIAL_MACHINE_LINK_STATUS, isOverSessionLimit, linkedMachineStateOf, machineIdFromName, missingLinkRefusal, nextMachineLinkStatus, shownReasonOf, versionRefusalOf, withoutControlCharacters };
+export { INITIAL_MACHINE_LINK_STATUS, isOverSessionLimit, linkedMachineStateOf, machineIdFromName, missingLinkRefusal, negotiatedProtocolOf, nextMachineLinkStatus, protocolSkewOf, shownReasonOf, versionRefusalOf, withoutControlCharacters };
 export type { MachineLinkEvent, MachineLinkStatus, MachinePowerEvent, MachineRefusal };

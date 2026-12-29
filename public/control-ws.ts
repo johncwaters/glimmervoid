@@ -25,6 +25,52 @@ type UnreadableServerMessageListener = () => void;
 
 export const ANSWER_UNKNOWN_TEXT = 'The connection dropped before the server answered, so this may or may not have gone through. Check before you try again.';
 const UNKNOWN_OUTCOME_CAUSES: readonly string[] = [ANSWER_UNKNOWN_TEXT, REQUEST_TIMED_OUT_TEXT];
+const KNOWN_SERVER_MESSAGE_TYPES: ReadonlySet<unknown> = new Set(ServerMessage.options.map((option) => option.shape.type.value));
+
+interface FrameParseContext {
+  server: ServerKey;
+  pendingRequests: ReadonlyMap<string, PendingRequest>;
+  failRequest: (requestId: string, reasonText: string) => void;
+  onUnreadableMessage?: UnreadableServerMessageListener;
+  onIgnoredSeq: (seq: number) => void;
+}
+
+function handleUnknownServerType(rawType: string, rawRecord: Record<string, unknown>, context: FrameParseContext): void {
+  const rawRequestId = typeof rawRecord.requestId === 'string' ? rawRecord.requestId : '';
+  if (rawRequestId !== '' && context.pendingRequests.has(rawRequestId)) {
+    reportToServerLog('control', `dropped unknown reply ${rawType}`);
+    context.failRequest(rawRequestId, UNREADABLE_SERVER_MESSAGE_TEXT);
+    if (context.server === HOME_SERVER) context.onUnreadableMessage?.();
+    return;
+  }
+  if (context.server !== HOME_SERVER) {
+    if (typeof rawRecord.seq === 'number' && Number.isSafeInteger(rawRecord.seq) && rawRecord.seq > 0) context.onIgnoredSeq(rawRecord.seq);
+    reportToServerLog('control', `ignored unknown linked-machine frame ${rawType}`);
+    return;
+  }
+  reportToServerLog('control', `dropped unknown server frame ${rawType}`);
+  context.onUnreadableMessage?.();
+}
+
+function parseIncomingServerFrame(rawText: string, context: FrameParseContext): ServerMessage | null {
+  let rawMessage: unknown;
+  try { rawMessage = JSON.parse(rawText); } catch {
+    reportToServerLog('control', 'dropped a message that is not JSON');
+    return null;
+  }
+  const rawRecord = typeof rawMessage === 'object' && rawMessage !== null ? (rawMessage as Record<string, unknown>) : null;
+  const rawType = typeof rawRecord?.type === 'string' ? rawRecord.type : null;
+  if (rawType !== null && rawRecord !== null && !KNOWN_SERVER_MESSAGE_TYPES.has(rawType)) {
+    handleUnknownServerType(rawType, rawRecord, context);
+    return null;
+  }
+  const parsedMessage = ServerMessage.safeParse(rawMessage);
+  if (parsedMessage.success) return parsedMessage.data;
+  reportToServerLog('control', `dropped ${frameTypeOf(rawMessage)}: ${describeSchemaIssues(parsedMessage.error.issues)}`);
+  if (typeof rawRecord?.requestId === 'string' && rawRecord.requestId !== '') context.failRequest(rawRecord.requestId, UNREADABLE_SERVER_MESSAGE_TEXT);
+  context.onUnreadableMessage?.();
+  return null;
+}
 
 export interface ControlRequestOptions {
   timeoutMs?: number;
@@ -162,13 +208,6 @@ export function createControlClient(options: ControlClientOptions): ControlClien
     });
   }
 
-  function rejectUnreadableReply(rawMessage: unknown) {
-    if (typeof rawMessage !== 'object' || rawMessage === null || !('requestId' in rawMessage)) return;
-    const requestId = rawMessage.requestId;
-    if (typeof requestId !== 'string') return;
-    failRequest(requestId, UNREADABLE_SERVER_MESSAGE_TEXT);
-  }
-
   function abandon() {
     const abandonedSocket = controlWs;
     controlWs = null;
@@ -212,21 +251,8 @@ export function createControlClient(options: ControlClientOptions): ControlClien
 
   function receive(ws: WebSocket, event: MessageEvent<string>) {
     if (controlWs !== ws) return;
-    let rawMessage: unknown;
-    try {
-      rawMessage = JSON.parse(event.data);
-    } catch {
-      reportToServerLog('control', 'dropped a message that is not JSON');
-      return;
-    }
-    const parsedMessage = ServerMessage.safeParse(rawMessage);
-    if (!parsedMessage.success) {
-      reportToServerLog('control', `dropped ${frameTypeOf(rawMessage)}: ${describeSchemaIssues(parsedMessage.error.issues)}`);
-      rejectUnreadableReply(rawMessage);
-      options.onUnreadableMessage?.();
-      return;
-    }
-    const msg = parsedMessage.data;
+    const msg = parseIncomingServerFrame(event.data, { server, pendingRequests, failRequest, onUnreadableMessage: options.onUnreadableMessage, onIgnoredSeq: (seq) => { if (seq > lastSeq) { lastSeq = seq; options.onAnswerSeq?.(seq); } } });
+    if (msg === null) return;
 
     if (msg.type === 'snapshot') lastSeq = 0;
 

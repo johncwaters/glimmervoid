@@ -198,6 +198,50 @@ function describeRequestFlags(request: object): string {
 
 const REPLY_LEDGER_KEEP_MS = 120_000;
 const REPLY_LEDGER_MAX_ENTRIES = 512;
+const MAX_UNKNOWN_TYPE_LOG_CHARS = 64;
+const MAX_UNSUPPORTED_REQUEST_ID_CHARS = 128;
+const KNOWN_CLIENT_MESSAGE_TYPES: ReadonlySet<unknown> = new Set(ClientMessage.options.map((option) => option.shape.type.value));
+
+function parseClientFrame(
+  raw: Buffer,
+  merged: ReturnType<typeof mergeHandlerGroups>,
+  ws: ControlSocket,
+): { frame: Record<string, unknown> | null; request: ControlRequest } | null {
+  let frame: Record<string, unknown> | null = null;
+  try {
+    frame = JSON.parse(raw.toString('utf8'));
+  } catch {
+    console.warn('[control] Dropped malformed JSON message');
+    return null;
+  }
+  const rawType = typeof frame?.type === 'string' ? frame.type : '';
+  if (rawType !== '' && !KNOWN_CLIENT_MESSAGE_TYPES.has(rawType)) {
+    console.warn(`[control] Ignored unknown client message type=${JSON.stringify(rawType.slice(0, MAX_UNKNOWN_TYPE_LOG_CHARS))}`);
+    if (typeof frame?.requestId === 'string' && frame.requestId.length > 0 && frame.requestId.length <= MAX_UNSUPPORTED_REQUEST_ID_CHARS) {
+      ws.send(JSON.stringify({
+        type: 'error',
+        requestId: frame.requestId,
+        scope: 'unsupported',
+        message: 'This machine runs an older Glimmervoid that does not support this action yet.',
+      }));
+    }
+    return null;
+  }
+  const parsedMessage = ClientMessage.safeParse(frame);
+  if (!parsedMessage.success) {
+    const message = configIssueMessage(parsedMessage.error);
+    console.warn(`[control] Dropped invalid client message ${describeDroppedClientMessage(frame, parsedMessage.error)}`);
+    const reply = validationErrorReply(merged, frame, message);
+    if (reply) {
+      const stampedReply = Object.hasOwn(MUTATION_COLLECTIONS, rawType) && !('appliedSeq' in reply)
+        ? { ...reply, appliedSeq: lastSentSeqOf(ws) }
+        : reply;
+      ws.send(JSON.stringify(stampedReply));
+    }
+    return null;
+  }
+  return { frame, request: parsedMessage.data };
+}
 
 function registerControlHandlers(onControlConnection: (handleConnection: ControlConnectionHandler) => void, deps: ControlHandlerDeps) {
   const { serverBuild = () => null, controlReplayLog = null } = deps;
@@ -284,29 +328,9 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
     }
 
     ws.on('message', (raw) => {
-      let msg: Record<string, unknown> | null = null;
-      try {
-        msg = JSON.parse(String(raw));
-      } catch {
-        console.warn('[control] Dropped malformed JSON message');
-        return;
-      }
-
-      const parsedMessage = ClientMessage.safeParse(msg);
-      if (!parsedMessage.success) {
-        const message = configIssueMessage(parsedMessage.error);
-        console.warn(`[control] Dropped invalid client message ${describeDroppedClientMessage(msg, parsedMessage.error)}`);
-        const reply = validationErrorReply(merged, msg, message);
-        if (reply) {
-          const requestType = typeof msg?.type === 'string' ? msg.type : '';
-          const stampedReply = Object.hasOwn(MUTATION_COLLECTIONS, requestType) && !('appliedSeq' in reply)
-            ? { ...reply, appliedSeq: lastSentSeqOf(ws) }
-            : reply;
-          ws.send(JSON.stringify(stampedReply));
-        }
-        return;
-      }
-      const request: ControlRequest = parsedMessage.data;
+      const parsed = parseClientFrame(raw, merged, ws);
+      if (parsed === null) return;
+      const { frame: msg, request } = parsed;
       if (!Object.hasOwn(merged.handlers, request.type)) return;
       const ledgerRequestId = typeof request.requestId === 'string' && request.requestId.length > 0 ? request.requestId : null;
       if (ledgerRequestId !== null) {

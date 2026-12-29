@@ -9,7 +9,7 @@ import { isPlainSessionId } from '../../shared/session-link.ts';
 import { unrefTimer } from '../../shared/timer-deps.ts';
 import { parseJsonRecord } from '../core/json-core.ts';
 import { LAUNCH_PROBE_TIMEOUT_MS } from '../core/open-launch-core.ts';
-import { INITIAL_MACHINE_LINK_STATUS, isOverSessionLimit, nextMachineLinkStatus } from './core/machine-link-core.ts';
+import { INITIAL_MACHINE_LINK_STATUS, isOverSessionLimit, nextMachineLinkStatus, versionRefusalOf } from './core/machine-link-core.ts';
 import type { MachineLinkEvent, MachineLinkStatus, MachinePowerEvent } from './core/machine-link-core.ts';
 import { hasSameSleepFields } from './core/machine-power-core.ts';
 import { checkMachineInfo, openMachineFeed } from './machine-client.ts';
@@ -99,8 +99,20 @@ function frameGrantAfter(attempt: LinkAttempt, grant: FrameGrant | null): FrameG
 
 const REFUSED_FRAME_ERROR_PREFIX = 'WS_ERR_';
 
-function readFeed(feed: WebSocket, { canApply, onFrame, onChildFrame, onClosed }: { canApply: (frame: MachineFeedFrame) => boolean; onFrame: (frame: MachineFeedFrame) => void; onChildFrame: (frame: MachineChildFrame) => void; onClosed: (problem: string, reasonCode: MachineReasonCode | null) => void }): void {
+type FeedEndEvent = Extract<MachineLinkEvent, { type: 'feed-closed' | 'version-refused' }>;
+
+function readFeed(
+  feed: WebSocket,
+  { ownBuild, canApply, onFrame, onChildFrame, onEnded }: {
+    ownBuild: string;
+    canApply: (frame: MachineFeedFrame) => boolean;
+    onFrame: (frame: MachineFeedFrame) => void;
+    onChildFrame: (frame: MachineChildFrame) => void;
+    onEnded: (event: FeedEndEvent) => void;
+  },
+): void {
   let isUnreadable = false;
+  let versionRefusal: FeedEndEvent | null = null;
   const firstFrameDeadline = setTimeout(() => feed.terminate(), LAUNCH_PROBE_TIMEOUT_MS);
   feed.on('message', (frameBytes) => {
     const read = readFeedFrame(String(frameBytes));
@@ -114,6 +126,12 @@ function readFeed(feed: WebSocket, { canApply, onFrame, onChildFrame, onClosed }
       feed.terminate();
       return;
     }
+    const refusal = read.frame.info === undefined ? null : versionRefusalOf(read.frame.info, ownBuild);
+    if (refusal !== null) {
+      versionRefusal = { type: 'version-refused', info: read.frame.info ?? null, ...refusal };
+      feed.terminate();
+      return;
+    }
     if (read.frame.type === 'summary') clearTimeout(firstFrameDeadline);
     onFrame(read.frame);
   });
@@ -123,11 +141,9 @@ function readFeed(feed: WebSocket, { canApply, onFrame, onChildFrame, onClosed }
   });
   feed.once('close', () => {
     clearTimeout(firstFrameDeadline);
-    if (isUnreadable) {
-      onClosed(FEED_UNREADABLE_PROBLEM, 'not-understood');
-      return;
-    }
-    onClosed(FEED_LOST_PROBLEM, null);
+    if (versionRefusal !== null) return onEnded(versionRefusal);
+    if (isUnreadable) return onEnded({ type: 'feed-closed', problem: FEED_UNREADABLE_PROBLEM, reasonCode: 'not-understood' });
+    onEnded({ type: 'feed-closed', problem: FEED_LOST_PROBLEM, reasonCode: null });
   });
 }
 
@@ -214,19 +230,18 @@ function createMachineLink({ entry, isAsleep, failedSleep, readCredential, homeI
     feed = openedFeed;
     trackFeed(openedFeed);
     readFeed(openedFeed, {
-      canApply: linkView.canHold,
+      ownBuild, canApply: linkView.canHold,
       onFrame: (frame) => {
         if (isStopped()) return;
         if (frame.type === 'summary') retries.noteLinked();
         apply({ type: 'frame-received', frame });
       },
-      onChildFrame: (frame) => {
-        if (!isStopped()) events.emit('childFrame', frame);
-      },
-      onClosed: (problem, reasonCode) => {
+      onChildFrame: (frame) => { if (!isStopped()) events.emit('childFrame', frame); },
+      onEnded: (event) => {
         feed = null;
+        if (event.type === 'version-refused' || event.reasonCode !== null) frameGrant = null;
         events.emit('feedClosed');
-        retryAfter({ type: 'feed-closed', problem, reasonCode });
+        retryAfter(event);
       },
     });
   }

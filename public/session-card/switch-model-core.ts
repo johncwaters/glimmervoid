@@ -1,4 +1,5 @@
 import type { AgentModelCatalog, AgentSetup } from '#shared/contracts/agent-models.ts';
+import { SESSION_TRANSFER_MIN_PROTOCOL } from '#shared/contracts/machines.ts';
 import type { LinkedMachine } from '#shared/contracts/machines.ts';
 import { modelsOf } from '../agent-setup-core.ts';
 import { HOME_SERVER } from '../server-key-core.ts';
@@ -44,8 +45,18 @@ export function switchModelDisplayOf(state: SwitchModelState) {
   };
 }
 
+export function supportsSessionTransfer(machine: Pick<LinkedMachine, 'state' | 'negotiatedProtocol'>): boolean {
+  return machine.state === 'connected'
+    && typeof machine.negotiatedProtocol === 'number'
+    && machine.negotiatedProtocol >= SESSION_TRANSFER_MIN_PROTOCOL;
+}
+
 export function deviceOptionsOf(currentServer: ServerKey, machines: readonly LinkedMachine[]): SwitchDeviceOption[] {
-  const connected = machines.filter((machine) => machine.state === 'connected' || machine.id === currentServer);
+  if (currentServer !== HOME_SERVER) {
+    const currentMachine = machines.find((machine) => machine.id === currentServer);
+    if (currentMachine === undefined || !supportsSessionTransfer(currentMachine)) return [];
+  }
+  const connected = machines.filter((machine) => supportsSessionTransfer(machine));
   if (connected.length === 0) return [];
   const homeOption: SwitchDeviceOption = {
     server: HOME_SERVER,

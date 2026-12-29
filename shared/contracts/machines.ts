@@ -6,7 +6,9 @@ import { ATTENTION_NOTE_MAX_CHARS, ChildStopReason, HeldAskId, SessionState, Uns
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 19;
+export const MACHINE_LINK_PROTOCOL_VERSION = 20;
+export const MACHINE_LINK_MIN_PROTOCOL_VERSION = 18;
+export const SESSION_TRANSFER_MIN_PROTOCOL = 19;
 export const MACHINE_INFO_ROUTE = '/machine-link/info';
 export const MACHINE_FEED_ROUTE = '/machine-link/feed';
 export const MACHINE_CHILDREN_ROUTE = '/machine-link/children';
@@ -80,17 +82,23 @@ export const MachineEntries = z.array(MachineEntry, { error: 'machines must be a
     }
   });
 
-export const MachineInfo = z.object({
+const MachineInfoFields = z.object({
   protocol: z.number().int(),
+  minProtocol: z.number().int().optional(),
   name: printableLine(HOST_NAME_MAX_CHARS),
   build: printableLine(BUILD_MAX_CHARS),
   liveSessionCount: z.number().int(),
   memoryAvailableMb: z.number().nullable(),
   nextSessionWakeAt: z.number().nullable(),
 });
+
+export const MachineInfo = MachineInfoFields.refine(
+  (machineInfo) => machineInfo.minProtocol === undefined || machineInfo.minProtocol <= machineInfo.protocol,
+  { error: 'minProtocol cannot exceed protocol' },
+);
 export type MachineInfo = z.infer<typeof MachineInfo>;
 
-export const MachineVersion = MachineInfo.pick({ protocol: true, build: true });
+export const MachineVersion = MachineInfoFields.pick({ protocol: true, minProtocol: true, build: true });
 export type MachineVersion = z.infer<typeof MachineVersion>;
 
 const LinkedSessionState = SessionState.or(z.literal('UNKNOWN')).catch('UNKNOWN');
@@ -233,7 +241,25 @@ export type MachineReasonCode = z.infer<typeof MachineReasonCode>;
 const MachineReason = z.object({ code: MachineReasonCode, detail: z.string().optional() });
 export type MachineReason = z.infer<typeof MachineReason>;
 
-export const LinkedMachine = z.object({ id: MachineId, name: z.string(), state: LinkedMachineState, reason: MachineReason.nullable(), isPartial: z.boolean(), canWake: z.boolean() });
+const MachineUpdateState = z.enum(['idle', 'syncing', 'restarting', 'waiting-for-idle', 'failed']);
+const MachineUpdateDirection = z.enum(['update-this-machine', 'update-that-machine']);
+export type MachineUpdateDirection = z.infer<typeof MachineUpdateDirection>;
+const MachineUpdateNotice = z.object({
+  direction: MachineUpdateDirection,
+  state: MachineUpdateState,
+  detail: printableLine(240).nullable().optional(),
+});
+
+export const LinkedMachine = z.object({
+  id: MachineId,
+  name: z.string(),
+  state: LinkedMachineState,
+  reason: MachineReason.nullable(),
+  isPartial: z.boolean(),
+  canWake: z.boolean(),
+  negotiatedProtocol: z.number().int().nullable().optional(),
+  updateNotice: MachineUpdateNotice.nullable().optional(),
+});
 export type LinkedMachine = z.infer<typeof LinkedMachine>;
 
 export const MachineView = z.object({

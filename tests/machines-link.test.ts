@@ -2,19 +2,21 @@ import './helpers/isolate-home.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import type { Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import WebSocket from 'ws';
+import WebSocket, { WebSocketServer } from 'ws';
 
 import { sessionRosterOf } from '../public/focus-view/roster-groups-core.ts';
 import { orderRoster } from '../public/attention-core.ts';
 import { HOME_SERVER } from '../public/server-key-core.ts';
+import { deviceOptionsOf } from '../public/session-card/switch-model-core.ts';
 import { createSessionServers, RECEIVER_BY_MESSAGE_TYPE } from '../public/state/session-servers-core.ts';
 import { isRemoteRow, joinedRosterRows } from '../public/machines/machines-core.ts';
 import { ClientMessage, type ServerMessage, type ServerMessageOf } from '../shared/contracts/control-messages.ts';
-import { LINKED_HOME_HEADER, MACHINE_CLI_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_ROW_LIMITS, MachineReply, machineForCli } from '../shared/contracts/machines.ts';
-import type { ListedMachine, MachineFeedFrame, SessionSummary } from '../shared/contracts/machines.ts';
+import { LINKED_HOME_HEADER, MACHINE_CLI_VERSION, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_ROW_LIMITS, MachineReply, machineForCli } from '../shared/contracts/machines.ts';
+import type { LinkedMachine, ListedMachine, MachineFeedFrame, SessionSummary } from '../shared/contracts/machines.ts';
 import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { bootLinkedPair, stopLinkedPair } from './helpers/linked-pair.ts';
 import { LINK_DEADLINE_MS, NAVIGATION, openDashboard, openForwardedSocket, openViewer, PAGE_FETCH, pairPhone, runTurn, startRecordingRelay } from './helpers/machine-frames.ts';
@@ -235,7 +237,7 @@ test('a renamed and a removed session reach the other machine over the open feed
 
   const [listed] = dashboard.machineFrames();
   assert.ok(listed.type === 'machines-snapshot');
-  assert.deepEqual(listed.machines.map(({ machine }) => machine), [{ id: 'desk-top', name: 'Desk Top', state: 'connected', reason: null, isPartial: false, canWake: false }]);
+  assert.deepEqual(listed.machines.map(({ machine }) => machine), [{ id: 'desk-top', name: 'Desk Top', state: 'connected', reason: null, isPartial: false, canWake: false, negotiatedProtocol: MACHINE_LINK_PROTOCOL_VERSION }]);
   assert.deepEqual(listed.machines[0].sessions.map(({ name }) => name).sort(), ['renderer', 'scratch']);
   const changes = dashboard.changes();
   assert.deepEqual(changes.flatMap(({ changed }) => changed.map(({ name }) => name)), ['renderer-two'], 'only the renamed row crossed');
@@ -311,6 +313,165 @@ test('a machine on another link protocol shows as needing an update with both ve
   await dashboard.waitForHeader('needs-update', 'update-this-machine');
   assert.equal((await runMachine(testContext, home, 'remove', 'newer')).exitCode, 0);
   await dashboard.waitForFrame((frame) => frame.type === 'machine-removed' && frame.id === 'newer', 'the dashboard drops the removed machine');
+});
+
+test('overlapping link protocol ranges stay connected with negotiatedProtocol, while below-floor or invalid ranges are refused', async (testContext) => {
+  const { home } = linkedPair();
+  const dashboard = await openDashboard(testContext, home.localPort);
+
+  const floorInfo = { protocol: MACHINE_LINK_MIN_PROTOCOL_VERSION, name: 'floor-peer', build: '0.77.1+floor', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
+  await linkFakeMachine(testContext, home, 'floor-peer', [{ type: 'rows', info: floorInfo, changed: [], removedIds: [] }], {
+    infoAnswer: floorInfo,
+  });
+  await waitForMachine(testContext, 'floor-peer', (view) => view.state === 'connected' && view.info?.protocol === MACHINE_LINK_MIN_PROTOCOL_VERSION, 'a pre-floor machine at minProtocol connects');
+  await dashboard.waitForFrame(
+    (frame) => frame.type === 'machine-changed' && frame.machine.id === 'floor-peer' && frame.machine.negotiatedProtocol === MACHINE_LINK_MIN_PROTOCOL_VERSION,
+    'dashboard receives connected floor-peer header',
+  );
+  const floorChange = dashboard.changes().findLast((frame) => frame.machine.id === 'floor-peer');
+  assert.equal(floorChange?.machine.state, 'connected');
+  assert.equal(floorChange?.machine.negotiatedProtocol, MACHINE_LINK_MIN_PROTOCOL_VERSION);
+  assert.deepEqual(floorChange?.machine.updateNotice, { direction: 'update-that-machine', state: 'idle', detail: null });
+
+  const additiveInfo = { protocol: MACHINE_LINK_PROTOCOL_VERSION + 1, minProtocol: MACHINE_LINK_PROTOCOL_VERSION, name: 'additive-peer', build: '0.78.0+next', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
+  await linkFakeMachine(testContext, home, 'additive-peer', [{ type: 'rows', info: additiveInfo, changed: [], removedIds: [] }], {
+    infoAnswer: additiveInfo,
+  });
+  await waitForMachine(testContext, 'additive-peer', (view) => view.state === 'connected' && view.info?.protocol === MACHINE_LINK_PROTOCOL_VERSION + 1, 'an additive newer peer connects');
+  await dashboard.waitForFrame(
+    (frame) => frame.type === 'machine-changed' && frame.machine.id === 'additive-peer' && frame.machine.updateNotice?.direction === 'update-this-machine',
+    'dashboard receives connected additive-peer header',
+  );
+  const additiveChange = dashboard.changes().findLast((frame) => frame.machine.id === 'additive-peer');
+  assert.equal(additiveChange?.machine.state, 'connected');
+  assert.equal(additiveChange?.machine.negotiatedProtocol, MACHINE_LINK_PROTOCOL_VERSION);
+  assert.deepEqual(additiveChange?.machine.updateNotice, { direction: 'update-this-machine', state: 'idle', detail: null });
+
+  await linkFakeMachine(testContext, home, 'too-old', [], {
+    infoAnswer: { protocol: MACHINE_LINK_MIN_PROTOCOL_VERSION - 1, build: '0.75.0+old' },
+  });
+  const tooOldView = (await listMachines(testContext, home)).find((candidate) => candidate.entry.name === 'too-old');
+  assert.equal(tooOldView?.state, 'incompatible');
+  assert.equal(tooOldView?.reason?.code, 'update-that-machine');
+
+  await linkFakeMachine(testContext, home, 'bad-range', [], {
+    infoAnswer: { protocol: MACHINE_LINK_PROTOCOL_VERSION, minProtocol: MACHINE_LINK_PROTOCOL_VERSION + 1, build: '0.99.0+bad' },
+  });
+  const badRangeView = (await listMachines(testContext, home)).find((candidate) => candidate.entry.name === 'bad-range');
+  assert.equal(badRangeView?.state, 'incompatible');
+  assert.equal(badRangeView?.reason?.code, 'not-understood');
+
+  const peer18: LinkedMachine = { id: 'p18', name: 'P18', state: 'connected', reason: null, isPartial: false, canWake: false, negotiatedProtocol: 18 };
+  const peer19: LinkedMachine = { id: 'p19', name: 'P19', state: 'connected', reason: null, isPartial: false, canWake: false, negotiatedProtocol: 19 };
+  const peer18Reconnecting: LinkedMachine = { id: 'p18', name: 'P18', state: 'reconnecting', reason: null, isPartial: false, canWake: false };
+  const peerNullProto: LinkedMachine = { id: 'pnull', name: 'PNull', state: 'connected', reason: null, isPartial: false, canWake: false, negotiatedProtocol: null };
+  assert.deepEqual(deviceOptionsOf(HOME_SERVER, [peer18]).map(({ server }) => server), []);
+  assert.deepEqual(deviceOptionsOf('p18', [peer18, peer19]).map(({ server }) => server), []);
+  assert.deepEqual(deviceOptionsOf('p18', [peer18Reconnecting, peer19]).map(({ server }) => server), [], 'reconnecting protocol-18 peer stays fail-closed');
+  assert.deepEqual(deviceOptionsOf('missing', [peer19]).map(({ server }) => server), [], 'missing current machine stays fail-closed');
+  assert.deepEqual(deviceOptionsOf(HOME_SERVER, [peerNullProto]).map(({ server }) => server), [], 'null negotiatedProtocol stays fail-closed');
+  assert.deepEqual(deviceOptionsOf(HOME_SERVER, [peer18, peer19]).map(({ server }) => server), [HOME_SERVER, 'p19']);
+
+  const baitPeer = await linkFakeMachine(
+    testContext,
+    home,
+    'bait-feed',
+    [{ type: 'rows', info: { protocol: MACHINE_LINK_MIN_PROTOCOL_VERSION - 1, name: 'bait-feed', build: '0.75.0+bait', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null }, changed: [], removedIds: [] }],
+  );
+  await waitForMachine(testContext, 'bait-feed', (view) => view.state === 'incompatible' && view.reason?.code === 'update-that-machine', 'below-floor feed info revokes the link');
+  const baitViewer = await openViewer(testContext, home.localPort, null);
+  assert.equal((await baitViewer.askForPath('bait-feed')).ok, false, 'frameAccess revoked after incompatible feed info');
+  assert.ok(baitPeer.url.length > 0);
+});
+
+test('unknown client control requests receive an immediate unsupported error, and linked-machine clients ignore unknown broadcasts', async (testContext) => {
+  const { home } = linkedPair();
+  const homeOrigin = `http://127.0.0.1:${home.localPort}`;
+  const { token } = await (await fetch(`${homeOrigin}/control-token`, { headers: { origin: homeOrigin } })).json() as { token: string };
+  const socket = new WebSocket(`ws://127.0.0.1:${home.localPort}/control?token=${encodeURIComponent(token)}`, { origin: homeOrigin });
+  testContext.after(() => socket.terminate());
+  const received: Record<string, unknown>[] = [];
+  socket.on('message', (bytes) => { received.push(JSON.parse(String(bytes)) as Record<string, unknown>); });
+  await waitFor(() => socket.readyState === WebSocket.OPEN, 'control socket opened');
+  socket.send(JSON.stringify({ type: 'future-additive-action', requestId: 'req-unknown-1' }));
+  await waitFor(
+    () => received.some((frame) => frame.type === 'error' && frame.requestId === 'req-unknown-1' && frame.scope === 'unsupported'),
+    'unknown client request answered immediately with unsupported error',
+  );
+  const warnings: string[] = [];
+  const warnMock = testContext.mock.method(console, 'warn', (line: unknown) => { warnings.push(typeof line === 'string' ? line : JSON.stringify(line)); });
+  const oversizedRequestId = 'r'.repeat(512);
+  socket.send(JSON.stringify({ type: `huge\n[forged]-${'x'.repeat(200)}`, requestId: oversizedRequestId }));
+  socket.send(JSON.stringify({ type: 'ping', requestId: 'ping-after-oversized' }));
+  await waitFor(() => received.some((frame) => frame.type === 'pong' && frame.requestId === 'ping-after-oversized'), 'control socket stayed healthy after oversized unknown type');
+  warnMock.mock.restore();
+  assert.ok(warnings.some((line) => line.includes('\\n[forged]') && line.length < 200), 'unknown type warning is escaped and capped');
+  assert.ok(!received.some((frame) => frame.requestId === oversizedRequestId), 'oversized requestId is not echoed');
+
+  const server = http.createServer((request, response) => {
+    if (request.url?.startsWith('/control-token')) {
+      response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ token: 'tok' }));
+      return;
+    }
+    response.writeHead(404).end();
+  });
+  const wss = new WebSocketServer({ server, path: '/control' });
+  wss.on('connection', (peerSocket) => {
+    peerSocket.send(JSON.stringify({ type: 'future-broadcast-only', seq: 7, payload: { x: 1 } }));
+    peerSocket.send(JSON.stringify({ type: 'pong', requestId: 'ping-after-unknown' }));
+    peerSocket.on('message', (bytes) => {
+      const parsed = JSON.parse(bytes.toString('utf8')) as { type?: string; requestId?: string };
+      if (parsed.type === 'ping') peerSocket.send(JSON.stringify({ type: 'pong', requestId: parsed.requestId }));
+      if (parsed.type === 'dismiss') peerSocket.send(JSON.stringify({ type: 'future-unknown-reply', requestId: parsed.requestId }));
+    });
+  });
+  const port = await listenOnLoopback(server);
+  const origin = `http://127.0.0.1:${port}`;
+  const realFetch = globalThis.fetch;
+  const previousGlobals = { location: Reflect.get(globalThis, 'location'), WebSocket: globalThis.WebSocket, fetch: globalThis.fetch };
+  Object.assign(globalThis, {
+    location: new URL(`${origin}/`),
+    WebSocket,
+    fetch: (input: string | URL | Request, init?: RequestInit) => realFetch(typeof input === 'string' ? new URL(input, origin) : input, init),
+  });
+  const { createControlClient } = await import('../public/control-ws.ts');
+  const { forgetServerToken } = await import('../public/ws-token.ts');
+  const { setForwardingPath } = await import('../public/server-url.ts');
+  setForwardingPath('peer-unknown', '/');
+  let unreadableCount = 0;
+  let lastHeardSeq = 0;
+  const client = createControlClient({
+    server: 'peer-unknown',
+    onMessage: () => {},
+    onAnswerSeq: (seq) => { lastHeardSeq = Math.max(lastHeardSeq, seq); },
+    onUnreadableMessage: () => { unreadableCount += 1; },
+  });
+  let homeUnreadableCount = 0;
+  const homeClient = createControlClient({
+    server: HOME_SERVER,
+    onMessage: () => {},
+    onUnreadableMessage: () => { homeUnreadableCount += 1; },
+  });
+  testContext.after(async () => {
+    client.close();
+    homeClient.close();
+    forgetServerToken('peer-unknown');
+    forgetServerToken(HOME_SERVER);
+    setForwardingPath('peer-unknown', null);
+    Object.assign(globalThis, previousGlobals);
+    wss.close();
+    await closeServer(server);
+  });
+  client.connect();
+  homeClient.connect();
+  await waitFor(() => client.isOpen() && homeClient.isOpen(), 'peer and home control clients connected');
+  const pong = await client.request('ping', {}, { timeoutMs: 3000 });
+  assert.equal(pong.type, 'pong');
+  assert.equal(unreadableCount, 0, 'unknown linked-machine broadcast did not trigger unreadable warning');
+  assert.equal(lastHeardSeq, 7, 'ignored unknown linked-machine frame still advances seq');
+  await assert.rejects(() => client.request('dismiss', { id: 's1' }, { timeoutMs: 3000 }), /could not read the answer|Reload the page/);
+  await assert.rejects(() => homeClient.request('dismiss', { id: 's1' }, { timeoutMs: 3000 }), /could not read the answer|Reload the page/);
+  assert.ok(homeUnreadableCount >= 1, 'unknown reply on HOME_SERVER still triggers onUnreadableMessage');
 });
 
 test('a preview nested in a linked machine loads its own files, and a machine on another protocol gets no page', async (testContext) => {
