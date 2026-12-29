@@ -10,6 +10,7 @@ import {
   summarizeWatchSessions,
 } from './core/watch-bridge-core.ts';
 import type { WatchSessionRow } from './core/watch-bridge-core.ts';
+import { createWatchVoiceHandler } from './watch-voice.ts';
 
 type WatchBridgeState = 'stopped' | 'starting' | 'listening' | 'stopping';
 
@@ -89,6 +90,7 @@ function boundPortOf(server: Server): number | null {
 interface WatchRequestContext {
   tokenHash: string;
   deps: WatchBridgeDeps;
+  voiceHandler: WatchVoiceHandler | null;
   logger: Pick<Console, 'log' | 'warn' | 'error'>;
 }
 
@@ -104,8 +106,8 @@ async function handleWatchRequest(
   if (pathname === WATCH_VOICE_PATH) {
     if (request.method !== 'POST') { writePlain(response, 405, 'method not allowed\n'); return; }
     if (!isWatchTokenAuthorized(tokenHeader, context.tokenHash)) { writePlain(response, 401, 'unauthorized\n'); return; }
-    if (!context.deps.handleVoice) { writePlain(response, 501, 'status=error\nerror=voice unavailable\nend=1\n'); return; }
-    await context.deps.handleVoice(request, response, rawUrl);
+    if (!context.voiceHandler) { writePlain(response, 501, 'status=error\nerror=voice unavailable\nend=1\n'); return; }
+    await context.voiceHandler(request, response, rawUrl);
     return;
   }
 
@@ -144,7 +146,10 @@ export function createWatchBridge(deps: WatchBridgeDeps): WatchBridge {
     }
 
     lifecycle = 'starting';
-    const server = createWatchHttpServer({ tokenHash: decision.tokenHash, deps, logger });
+    const voiceHandler = deps.handleVoice ?? (deps.transcribe && deps.deliverReply
+      ? createWatchVoiceHandler({ transcribe: deps.transcribe, deliverReply: deps.deliverReply, logger })
+      : null);
+    const server = createWatchHttpServer({ tokenHash: decision.tokenHash, deps, voiceHandler, logger });
     activeServer = server;
 
     let outcome: 'listening' | 'closed';

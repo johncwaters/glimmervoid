@@ -6,7 +6,7 @@ const DEFAULT_WATCH_BRIDGE_PORT = 8765;
 const DEFAULT_WATCH_BRIDGE_BIND_HOST = '0.0.0.0';
 const MIN_WATCH_BRIDGE_TOKEN_CHARS = 16;
 const MAX_WATCH_SESSIONS = 8;
-const MAX_WATCH_VOICE_DURATION_SECS = 600;
+export const MAX_WATCH_VOICE_DURATION_SECS = 600;
 const MAX_SLOT_CHARS = 48;
 const MAX_ID_CHARS = 64;
 const MAX_AGENT_CHARS = 16;
@@ -83,7 +83,7 @@ export function isWatchTokenAuthorized(headerValue: unknown, expectedTokenHash: 
   return crypto.timingSafeEqual(Buffer.from(candidateHash, 'utf8'), Buffer.from(expectedTokenHash, 'utf8'));
 }
 
-function sanitizeWatchAscii(text: string | null | undefined, maxLength: number): string {
+export function sanitizeWatchAscii(text: string | null | undefined, maxLength: number): string {
   let output = '';
   for (const ch of text ?? '') {
     const code = ch.charCodeAt(0);
