@@ -10,36 +10,63 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     question: 'What is Glimmervoid?',
     answerParagraphs: [
       PRODUCT_SUMMARY,
-      'Focus runs your coding agents in their own git worktrees with their terminal, and Packs add tabs.',
-      'Every agent works in its own git worktree, so you answer, review their diffs and merge from one place.',
+      'Each session gets its own terminal. In a Git repo, agents work in separate worktrees so you can review their changes and merge from the dashboard.',
+    ],
+  },
+  {
+    question: 'How do I link a Linux machine?',
+    answerParagraphs: [
+      'With Tailscale on both machines and SSH access to the Linux host, choose Set up remote host in Settings. A session installs Glimmervoid as a headless service and links it to your dashboard.',
+      'Check Machines in the session list or run glimmervoid machine list. You can update a linked machine from its row. For automatic wake, set wakeCommand and wakeDeadlineSeconds in config.json. To sleep when idle, set sleepCommand and idleSleepMinutes.',
+    ],
+  },
+  {
+    question: 'Can another agent review my changes?',
+    answerParagraphs: [
+      'After a worktree session makes changes, Focus and Changes can offer a review from another provider. Pick an available reviewer such as Codex, Claude Code, or Antigravity.',
+      'Workflow rules can send failing CI checks and pull request comments straight to the session that owns the worktree.',
+    ],
+  },
+  {
+    question: 'How do agents pick up work later?',
+    answerParagraphs: [
+      'Schedule a wake up to a year ahead, even for a sleeping session or a helper. A pack can also start a session when a job reports a new event.',
+      'Turn on Director in Settings to check stopped sessions against rules you approve. It starts in Learning mode. In Autonomous mode it can ask an agent to finish work it missed.',
+    ],
+  },
+  {
+    question: 'What can I add to my dashboard?',
+    answerParagraphs: [
+      'Try the Session Board pack to group sessions by status, or Score Studio to edit MIDI notes alongside a video in Display.',
+      'On desktop, turn on Nox in Appearance. The raven reacts when a session needs you. Lite mode pauses Nox and the flying animals and reduces motion in Focus and Usage.',
     ],
   },
   {
     question: 'What does an agent show in the Display pane?',
     answerParagraphs: [
       'Whatever is quicker to see than to read: how something works, a before and after, the lines that matter, numbers, charts and screenshots.',
-      'It opens beside the terminal without taking your cursor, and the next one replaces it. For a plan or diagram that should stay, ask for a whiteboard you can both draw on.',
+      'Point to an element on a live page, answer a question, fill in a form, or approve a vault request beside the terminal. Use the arrows to revisit earlier views, even after a restart.',
     ],
   },
   {
     question: 'Which coding agents does Glimmervoid run?',
     answerParagraphs: [
       `${CODING_AGENT_LABELS} are built in.`,
-      'Any other agent CLI that runs in a terminal can be added in the config.',
+      'Sign in to OpenRouter through pi to use its models and see calls in Trace and costs in Usage. You can add other agent CLIs with packs.',
     ],
   },
   {
     question: 'Is Glimmervoid free, and does my code leave my machine?',
     answerParagraphs: [
       'Free and open source under MIT, with no account.',
-      'It runs on your machine and binds to localhost.',
+      'The dashboard listens on localhost by default. Linked machines use their own copies of your repo. Moving a session copies your work to the device you choose.',
       'Each agent talks straight to its model provider with your own login or API key. Glimmervoid never sits in between.',
     ],
   },
   {
     question: 'Do I have to keep my computer on?',
     answerParagraphs: [
-      'Yes. Sessions run on your machine, so they stop while it sleeps.',
+      'Only the machine running the session needs to stay awake for the agent to work. To reach it through a paired dashboard, keep the dashboard host online too.',
       'To leave work running, install Glimmervoid on a machine that stays on and open it from a paired phone or browser.',
     ],
   },

@@ -14,12 +14,12 @@ const RADAR_BLIPS = [
   { angleDeg: 312, distance: 0.48 },
 ];
 const FEATURES = [
-  { area: 'notify', name: 'Notifications', line: 'Browser or Telegram', visual: 'toast' },
+  { area: 'notify', name: 'Notifications', line: 'Browser, phone, Telegram, or Slack', visual: 'toast' },
   { area: 'vault', name: 'Vault', line: 'You approve every secret an agent reads', visual: 'secret' },
   { area: 'mcp', name: 'Glimmervoid MCP', line: 'Every agent gets the same tools', visual: 'mcp' },
   { area: 'radar', name: 'Radar', line: 'PostHog errors to PRs, opt-in', visual: 'radar' },
-  { area: 'upload', name: 'File upload', line: 'Paste or drop files into a session', visual: 'file' },
-  { area: 'resume', name: 'Auto-resume', line: 'Survives restarts mid-turn', visual: 'resume' },
+  { area: 'upload', name: 'File upload', line: 'Paste or drop files up to 200 MB', visual: 'file' },
+  { area: 'resume', name: 'Auto-resume', line: 'Keep working through a restart', visual: 'resume' },
   { area: 'accounts', name: 'Switch account', line: 'Move a running session to another account', visual: 'accounts' },
   { area: 'worktrees', name: 'Worktrees', line: 'One worktree each. One-click merge.', visual: 'branch' },
 ];
@@ -27,6 +27,8 @@ const FEATURES = [
 <section id="features">
   <div class="section-head reveal">
     <h2><a href="#features">Also in the box.</a></h2>
+    <p>Ask a second agent to review the diff, or send a failed CI check back to the session that opened the pull request.</p>
+    <a href="#faq">How reviews and Director work</a>
   </div>
   <ul class="bento reveal" id="features-bento">
     <li class="tile is-feature" style="grid-area: usage">

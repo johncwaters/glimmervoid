@@ -1,20 +1,27 @@
 import { FAQ_ENTRIES } from './faq.ts';
-import { AUTHOR, PRODUCT_SUMMARY, PRODUCT_VERSION, REPOSITORY_URL } from './product-facts.ts';
+import { sitePath } from './site-path.ts';
+import { AUTHOR, HOME_DESCRIPTION, PRODUCT_SUMMARY, PRODUCT_VERSION, REPOSITORY_URL } from './product-facts.ts';
 
 export const HOME_TITLE = `Glimmervoid: ${PRODUCT_SUMMARY}`;
 
+export function previewImageUrl(site: URL | undefined): string {
+  return new URL(sitePath('capture/og.png?v=machines'), site).href;
+}
+
 export function homeStructuredData(site: URL | undefined): Record<string, unknown> {
   const homeUrl = new URL('/', site).href;
+  const image = previewImageUrl(site);
   const authorId = `${homeUrl}#author`;
   return {
     '@graph': [
-      { '@type': 'WebSite', name: 'Glimmervoid', url: homeUrl, publisher: { '@id': authorId } },
+      { '@type': 'WebSite', name: 'Glimmervoid', url: homeUrl, image, publisher: { '@id': authorId } },
       { ...AUTHOR, '@id': authorId },
       {
         '@type': 'SoftwareApplication',
         name: 'Glimmervoid',
         url: homeUrl,
-        description: PRODUCT_SUMMARY,
+        description: HOME_DESCRIPTION,
+        image,
         applicationCategory: 'DeveloperApplication',
         operatingSystem: 'Windows, macOS, Linux',
         softwareVersion: PRODUCT_VERSION,

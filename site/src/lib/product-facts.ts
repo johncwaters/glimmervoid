@@ -59,6 +59,6 @@ export const AUTHOR = { '@type': 'Person', name: 'John C. Waters', url: 'https:/
 
 export const CODING_AGENT_LABELS = labelsOfAdaptersWhere((adapter) => adapter.id !== 'shell');
 
-export const PRODUCT_SUMMARY = 'Your coding agents show what they mean, right beside the terminal.';
+export const PRODUCT_SUMMARY = 'Run coding agents across machines from one dashboard.';
 
-export const HOME_DESCRIPTION = PRODUCT_SUMMARY;
+export const HOME_DESCRIPTION = `${PRODUCT_SUMMARY} Start a session on a Linux server, review its changes on your laptop, and answer from your phone.`;

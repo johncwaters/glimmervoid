@@ -4,8 +4,8 @@
     "template": "templates/link-card.html",
     "placement": "link-card",
     "out": "out/final/og.png",
-    "alt": "GLIMMERVOID wordmark on one line beside the bracket mark, above the line Your coding agents show what they mean, right beside the terminal. Below, the real dashboard, one session answering why an invoice is off by a cent.",
-    "source": "site/src/components/Nav.astro lockup, site/src/components/next/NextHero.astro headline; screenshot cropped from site/public/capture/hero.webp",
-    "vars": { "subline": "Your coding agents show what they mean, right beside the terminal.", "image": "assets/dashboard-top.png" }
+    "alt": "Glimmervoid. Run coding agents across machines from one dashboard. A laptop and a Linux server share a session list.",
+    "source": "site/src/components/Nav.astro lockup and homepage headline with the session list from site/src/pages/index.astro at 2x",
+    "vars": { "subline": "Run coding agents across machines from one dashboard.", "image": "assets/machines.png" }
   }]
 }
