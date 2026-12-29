@@ -21,8 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- On Glimmervoid.dev, the phone demo plays automatically. Watch a request arrive on the Board and Claude Code resume on Linux after approval. Shared links show the same waiting session.
 - **Reviewer findings in Changes are a compact list.** Each finding is one padded row with a severity chip colored by how serious it is, its file and line on one line, and two lines of its text; the review summary shows two lines too. A three-finding review no longer pushes the file list off screen.
+- On Glimmervoid.dev, the dashboard video now shows a linked Linux session side by side with the phone that approves its next step. Shared links show the same waiting session.
 - Add session keeps your chosen agent, model, and matching project when you pick the device last.
 - Add session asks for a model right after you pick pi, until you have chosen one. You can still start without choosing.
 - The rail terminal button opens a shell in the selected session's repository when one is focused. When linked machines are configured, pressing it opens a menu to start the shell on this machine or a linked machine (waking asleep machines when configured).
