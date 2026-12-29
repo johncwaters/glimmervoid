@@ -62,7 +62,7 @@ function deliverWorkflowAction({
   }
   const githubPr = githubPrsByKey.get(comparablePrKey(event.pr));
   const prompt = core.workflowDeliverPrompt(event, deliverContextFor(githubPr, event.updatedThreadIds));
-  const outcome = session.deliver(prompt, { when: 'idle', submit: action.submit });
+  const outcome = session.deliver(prompt, { when: 'idle', submit: action.submit, origin: 'system' });
   if (!outcome.ok) {
     log.warn(`[${core.WORKFLOWS_LANE_ID}] ${rule.id} could not deliver to linked session for ${pullRequestKey} (${outcome.reason})`);
     return null;

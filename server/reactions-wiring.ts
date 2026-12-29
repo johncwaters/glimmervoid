@@ -34,7 +34,7 @@ function createReactionsWiring({ readReactions, logger }: { readReactions: () =>
     function typeWake(reactionId: string, text: string, trigger: ReactionTrigger): void {
       const delivery = session.deliver(text, {
         when: 'idle',
-        submit: true,
+        submit: true, origin: 'system',
         onSettled: (settlement) => {
           if (settlement === 'submitted') submittedReactionWakeCount += 1;
         },

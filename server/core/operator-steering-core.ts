@@ -1,11 +1,15 @@
+import { hashSteeringPromptText } from '../../session/core/input-delivery-core.ts';
 import { STEERING_MAX_LIMIT } from '../../shared/contracts/agent-spawn.ts';
 import type { OperatorMessageSelector } from '../../shared/contracts/agent-spawn.ts';
 import { TraceRecord } from '../../shared/contracts/trace.ts';
 import { isGlimmervoidSyntheticPrompt } from '../../shared/glimmervoid-lines.ts';
-import { opensOperatorTurn } from '../../shared/trace-turn.ts';
+import { opensOperatorTurn, parseTypedSlashCommand } from '../../shared/trace-turn.ts';
 import type { OptionSpec } from './cli-spec-core.ts';
 
 const PROMPT_MARKER = '"kind":"prompt"';
+const EXPANSION_MARKER = '"kind":"expansion"';
+const SYSTEM_DELIVERY_MARKER = '"kind":"system_delivery"';
+const SYSTEM_DELIVERY_BACKWARD_SKEW_MS = 5_000;
 const STEERING_TRACE_CHUNK_BYTES = 512 * 1024;
 const MAX_ASSEMBLED_BRIEF_CHARS = 20_000;
 
@@ -40,7 +44,19 @@ interface OperatorPromptEntry {
   index: number;
   ts: number;
   text: string;
+  truncated?: true;
 }
+
+interface RawPromptCandidate {
+  ts: number;
+  text: string;
+  hash: string;
+  truncated?: true;
+}
+
+type ParsedSteeringLine =
+  | { kind: 'system_delivery'; textHash: string; ts: number }
+  | { kind: 'prompt'; candidate: RawPromptCandidate };
 
 interface SteeringWindow {
   prompts: OperatorPromptEntry[];
@@ -48,8 +64,15 @@ interface SteeringWindow {
   truncated: boolean;
 }
 
-function parseOperatorPromptLine(line: string): { ts: number; text: string } | null {
-  if (!line.includes(PROMPT_MARKER)) return null;
+function extractTypedSlashCommand(text: string): string | null {
+  const command = parseTypedSlashCommand(text);
+  if (!command) return null;
+  return command.args ? `${command.name} ${command.args}` : command.name;
+}
+
+function parseSteeringLine(line: string): ParsedSteeringLine | null {
+  const hasMarker = line.includes(PROMPT_MARKER) || line.includes(EXPANSION_MARKER) || line.includes(SYSTEM_DELIVERY_MARKER);
+  if (!hasMarker) return null;
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(line);
@@ -57,20 +80,66 @@ function parseOperatorPromptLine(line: string): { ts: number; text: string } | n
     return null;
   }
   const parsed = TraceRecord.safeParse(parsedJson);
-  if (!parsed.success || parsed.data.kind !== 'prompt' || !opensOperatorTurn(parsed.data)) return null;
-  const text = parsed.data.text.trim();
-  if (!text || isGlimmervoidSyntheticPrompt(text)) return null;
-  return { ts: parsed.data.ts, text };
+  if (!parsed.success) return null;
+  if (parsed.data.kind === 'system_delivery') return { kind: 'system_delivery', textHash: parsed.data.textHash, ts: parsed.data.ts };
+  if (!opensOperatorTurn(parsed.data)) return null;
+  if (parsed.data.kind === 'prompt') {
+    const text = parsed.data.text.trim();
+    if (!text || isGlimmervoidSyntheticPrompt(text)) return null;
+    return {
+      kind: 'prompt',
+      candidate: { ts: parsed.data.ts, text, hash: hashSteeringPromptText(text), ...(parsed.data.truncated === true ? { truncated: true as const } : {}) },
+    };
+  }
+  if (parsed.data.kind === 'expansion') {
+    const command = extractTypedSlashCommand(parsed.data.text);
+    if (!command) return null;
+    return {
+      kind: 'prompt',
+      candidate: { ts: parsed.data.ts, text: command, hash: hashSteeringPromptText(command), ...(parsed.data.truncated === true ? { truncated: true as const } : {}) },
+    };
+  }
+  return null;
+}
+
+function findClosestMatchingCandidate(
+  candidates: readonly RawPromptCandidate[],
+  suppressed: ReadonlySet<number>,
+  textHash: string,
+  deliveryTs: number,
+): number {
+  let bestIndex = -1;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  let bestIsAfter = false;
+  for (let index = 0; index < candidates.length; index += 1) {
+    if (suppressed.has(index)) continue;
+    const candidate = candidates[index];
+    if (!candidate || candidate.hash !== textHash) continue;
+    if (candidate.ts < deliveryTs - SYSTEM_DELIVERY_BACKWARD_SKEW_MS) continue;
+    const distance = Math.abs(candidate.ts - deliveryTs);
+    const isAfter = candidate.ts >= deliveryTs;
+    if (distance < bestDistance || (distance === bestDistance && isAfter && !bestIsAfter)) {
+      bestIndex = index;
+      bestDistance = distance;
+      bestIsAfter = isAfter;
+    }
+  }
+  return bestIndex;
 }
 
 function createOperatorPromptStreamExtractor() {
-  const entries: OperatorPromptEntry[] = [];
+  const candidates: RawPromptCandidate[] = [];
+  const systemDeliveries: Array<{ textHash: string; ts: number }> = [];
   let carry = '';
 
   function consumeLine(line: string): void {
-    const prompt = parseOperatorPromptLine(line);
-    if (!prompt) return;
-    entries.push({ index: entries.length + 1, ts: prompt.ts, text: prompt.text });
+    const parsed = parseSteeringLine(line);
+    if (!parsed) return;
+    if (parsed.kind === 'system_delivery') {
+      systemDeliveries.push({ textHash: parsed.textHash, ts: parsed.ts });
+      return;
+    }
+    candidates.push(parsed.candidate);
   }
 
   function push(chunk: string): void {
@@ -87,6 +156,23 @@ function createOperatorPromptStreamExtractor() {
     if (carry.length > 0) {
       consumeLine(carry);
       carry = '';
+    }
+    const suppressed = new Set<number>();
+    for (const delivery of systemDeliveries) {
+      const matchedIndex = findClosestMatchingCandidate(candidates, suppressed, delivery.textHash, delivery.ts);
+      if (matchedIndex !== -1) suppressed.add(matchedIndex);
+    }
+    const entries: OperatorPromptEntry[] = [];
+    for (let index = 0; index < candidates.length; index += 1) {
+      if (suppressed.has(index)) continue;
+      const candidate = candidates[index];
+      if (!candidate) continue;
+      entries.push({
+        index: entries.length + 1,
+        ts: candidate.ts,
+        text: candidate.text,
+        ...(candidate.truncated === true ? { truncated: true as const } : {}),
+      });
     }
     return entries;
   }
@@ -183,7 +269,8 @@ function buildDelegatedSections(
     const resolved = resolvePromptSelectors(prompts, selectors);
     if (!resolved.ok) return resolved;
     for (const entry of resolved.entries) {
-      sections.push(`Operator prompt #${entry.index} (verbatim):\n${entry.text}`);
+      const label = entry.truncated === true ? 'verbatim, truncated in trace' : 'verbatim';
+      sections.push(`Operator prompt #${entry.index} (${label}):\n${entry.text}`);
     }
   }
   if (refs.length > 0) {

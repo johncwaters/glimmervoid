@@ -93,12 +93,12 @@ import { createSessionLaunch } from "./session-launch.ts";
 import type { HostSigningKeys, PrepareSandbox, SandboxLaunchFacts, SessionLaunch } from "./session-launch.ts";
 import { createSessionProcessReaper } from "./session-process-reaper.ts";
 import type { KillProc, SessionProcessReaper, SignalProc } from "./session-process-reaper.ts";
-import { REBASELINE_EVENT, type RebaselineSignal, SUBAGENT_SIGNAL_EVENT, type SubagentSignal } from "../shared/contracts/trace.ts";
+import { REBASELINE_EVENT, type RebaselineSignal, SUBAGENT_SIGNAL_EVENT, type SubagentSignal, SYSTEM_DELIVERY_EVENT } from "../shared/contracts/trace.ts";
 import { launchArgsFor } from "../shared/agent-models-core.ts";
 import type { PackAgentLaunch } from "./core/pack-session-core.ts";
 import type { AgentSetup } from "../shared/contracts/agent-models.ts";
 import { clock } from '../shared/clock.ts';
-import { cleanPastedText, type DeliverOptions, type DeliveryOutcome } from './core/input-delivery-core.ts';
+import { cleanPastedText, hashSystemDeliveryText, isLandedDeliverySettlement, type DeliverOptions, type DeliveryOutcome } from './core/input-delivery-core.ts';
 import { describeSpawnFailure, stopReasonOf } from './core/spawn-failure-core.ts';
 import { nextPendingPromptToolName } from './core/pending-prompt-core.ts';
 
@@ -1496,14 +1496,13 @@ class Session extends EventEmitter {
   releaseDroppedWorkspaceMembers(keepRepoPaths: string[]) { return this.worktreeLifecycle.releaseDroppedWorkspaceMembers(keepRepoPaths); }
 
   deliver(text: string, options: DeliverOptions): DeliveryOutcome {
-    return this._driver.send(cleanPastedText(text), {
-      ...options,
-      onSettled: (settlement, detail) => {
-        this._observability.recordDelivery(this.name, { ts: clock.nowMs(), kind: "delivery", settlement, when: options.when, submit: options.submit === true, state: this.state, isBetweenTurns: this.isBetweenTurns() });
-        if (settlement === "submitted") this.emit("delivered-input");
-        options.onSettled?.(settlement, detail);
-      },
-    });
+    const cleaned = cleanPastedText(text);
+    return this._driver.send(cleaned, { ...options, onSettled: (settlement, detail) => {
+      const ts = clock.nowMs();
+      this._observability.recordDelivery(this.name, { ts, kind: "delivery", settlement, when: options.when, submit: options.submit === true, state: this.state, isBetweenTurns: this.isBetweenTurns() });
+      if (settlement === "submitted") this.emit("delivered-input"); if (options.origin === "system" && isLandedDeliverySettlement(settlement)) this.emit(SYSTEM_DELIVERY_EVENT, { textHash: hashSystemDeliveryText(cleaned, this._deliveredSecretValues), ts });
+      options.onSettled?.(settlement, detail);
+    } });
   }
 
   hasPendingPaste(): boolean { return this._driver.hasPendingPaste(); }
@@ -1841,7 +1840,7 @@ class Session extends EventEmitter {
       if (this._destroyed || !this._ptyAlive) return;
       this._promptNotes.dropResumeNote();
       console.warn(`[session:${this.name}] no turn started from the resume note within ${Math.round(this._titleQuietFallbackMs / 1000)}s - pasting it into the terminal`);
-      this.deliver(resumeNote, { when: "ready", submit: true });
+      this.deliver(resumeNote, { when: "ready", submit: true, origin: "system" });
     });
   }
 

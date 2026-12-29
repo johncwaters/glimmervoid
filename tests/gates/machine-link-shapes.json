@@ -1,5 +1,5 @@
 {
-  "protocol": 19,
+  "protocol": 20,
   "digestByShape": {
     "to-machine list-start-picks": "c96c54a80936f30a",
     "to-machine restart": "82c48c2afe2292bf",
@@ -88,7 +88,7 @@
     "from-machine session-review": "8af4fe8cc74fa6bf",
     "from-machine session-changed": "62abc7db313f9a53",
     "from-machine debug-state-response": "eefa39cb8d71d249",
-    "from-machine session-trace-response": "e32896e161239aaa",
+    "from-machine session-trace-response": "0122f826d1017171",
     "from-machine session-trace-changed": "852d40a15c96b034",
     "from-machine session-docs-changed": "b4acd449a2d5d94d",
     "from-machine session-docs-snapshot": "236e6aa4493545b3",
@@ -108,7 +108,7 @@
     "from-machine delete-hook-result": "7277e01a9cb97304",
     "from-machine settings": "79ddd2d684fd95c8",
     "from-machine agents-listed": "f2f918fe797de5c8",
-    "from-machine repo-roots-scanned": "4abcce8fc79d9839",
+    "from-machine repo-roots-scanned": "0a35810f3a6462e8",
     "from-machine radar-open-session-result": "fbf1062a973aeb5f",
     "from-machine radar-approve-fix-result": "3f6cbef98ce067f5",
     "from-machine session-meter": "6356adb52248b721",
@@ -136,12 +136,5 @@
     "transfer to-machine": "a8f9736bebb3e46d",
     "transfer from-machine": "41c4d3b8e15fd3df"
   },
-  "readCorrectlyByOlder": [
-    {
-      "digestByShape": {
-        "from-machine repo-roots-scanned": "0a35810f3a6462e8"
-      },
-      "reason": "repo-roots-scanned projects use openObject so older builds ignore the optional repositoryKey field, while newer builds treat an omitted repositoryKey from an older linked machine as unmatched and open the shell in its home folder"
-    }
-  ]
+  "readCorrectlyByOlder": []
 }

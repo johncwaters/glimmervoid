@@ -161,7 +161,7 @@ function createPrFlowsWiring({ statePath, openPrs, linkedSession, readConfigFile
     if (!session) return { ok: false, error: 'No live session is linked to this pull request.' };
     if (session.hasPendingPaste()) return { ok: false, error: 'The linked session already has a prompt waiting to be pasted, so nothing was sent.' };
     const fence = (label: string, text: string) => fencedUntrusted(label, text, UNTRUSTED_COMMENT_MAX_CHARS);
-    const pasted = session.deliver(fixLocallyPrompt(pr.url, item, fence), { when: 'ready', submit: disposal.ruleName === null });
+    const pasted = session.deliver(fixLocallyPrompt(pr.url, item, fence), { when: 'ready', submit: disposal.ruleName === null, origin: 'system' });
     if (!pasted.ok) return { ok: false, error: `Could not write to the linked session (${pasted.reason}).` };
     if (pasted.kind === 'queued' && disposal.ruleName === null) return { ok: true, isPending: true };
     await recordHandled(disposal, item);
@@ -244,7 +244,7 @@ function createPrFlowsWiring({ statePath, openPrs, linkedSession, readConfigFile
     if (dueRuns.length === 0) return;
     const session = linkedSession(pr.key);
     if (!session || session.hasPendingPaste()) return;
-    const pasted = session.deliver(branchMovedNote(pr.url, [...new Set(dueRuns.map((run) => run.label))], pr.headRefOid), { when: 'ready', submit: true });
+    const pasted = session.deliver(branchMovedNote(pr.url, [...new Set(dueRuns.map((run) => run.label))], pr.headRefOid), { when: 'ready', submit: true, origin: 'system' });
     if (!pasted.ok) return;
     for (const run of dueRuns) run.isBranchMoveTold = true;
   }

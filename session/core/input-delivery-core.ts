@@ -1,3 +1,6 @@
+import crypto from "node:crypto";
+import { MAX_TRACE_BODY_CHARS } from "../../shared/contracts/trace.ts";
+import { maskSecrets } from "../../shared/secret-patterns.ts";
 import { STATES } from "../../shared/states.ts";
 import type { SessionState } from "../../shared/states.ts";
 import { isPromptSubmit, LONE_ESCAPE } from "./waiting-input-core.ts";
@@ -15,6 +18,7 @@ type DeliverySettlement = "submitted" | "withheld" | "pasted" | "expired" | "dro
 interface DeliverOptions {
   when: DeliveryWhen;
   submit: boolean;
+  origin?: 'operator' | 'system';
   replacesUnsentText?: boolean;
   timeoutMs?: number;
   shouldSubmit?: () => boolean;
@@ -64,6 +68,19 @@ function cleanPastedText(text: string): string {
   return text.replaceAll(PASTE_BREAKING_CONTROL_BYTES, "");
 }
 
+function hashSteeringPromptText(text: string): string {
+  return crypto.createHash("sha256").update(text.slice(0, MAX_TRACE_BODY_CHARS).trim(), "utf8").digest("hex");
+}
+
+function hashSystemDeliveryText(text: string, deliveredSecretValues: readonly string[] = []): string {
+  const masked = maskSecrets(text.slice(0, MAX_TRACE_BODY_CHARS), deliveredSecretValues);
+  return hashSteeringPromptText(masked);
+}
+
+function isLandedDeliverySettlement(settlement: DeliverySettlement): boolean {
+  return settlement === "submitted" || settlement === "pasted" || settlement === "withheld";
+}
+
 function framePaste(text: string): string {
   return `${PASTE_START}${text}${PASTE_END}`;
 }
@@ -99,5 +116,5 @@ function canSubmit({ when, landing, pastedAt, lastOperatorInputAt }: { when: Del
   return canLandNow(when, landing);
 }
 
-export { QUEUED_DELIVERY_TIMEOUT_MS, SUBMIT_DELAY_MS, SUBMITTED_TURN_GRACE_MS, canLandNow, canSubmit, cleanPastedText, clearInputKeys, draftAfterKeystrokes, EMPTY_OPERATOR_DRAFT, EMPTY_TEXT_EXTENT, extentWithText, framePaste, isDraftHeld, terminalRowCountOf };
+export { QUEUED_DELIVERY_TIMEOUT_MS, SUBMIT_DELAY_MS, SUBMITTED_TURN_GRACE_MS, canLandNow, canSubmit, cleanPastedText, clearInputKeys, draftAfterKeystrokes, EMPTY_OPERATOR_DRAFT, EMPTY_TEXT_EXTENT, extentWithText, framePaste, hashSteeringPromptText, hashSystemDeliveryText, isDraftHeld, isLandedDeliverySettlement, terminalRowCountOf };
 export type { DeliverOptions, DeliveryOutcome, DeliverySettlement, DeliveryWhen, LandingFacts, OperatorDraft };
