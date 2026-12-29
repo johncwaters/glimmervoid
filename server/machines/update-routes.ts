@@ -20,7 +20,7 @@ import { errorMessage, isMissingFileError } from '../../shared/text.ts';
 import { DEFAULT_TIMER_FNS, unrefTimer } from '../../shared/timer-deps.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../../shared/timer-deps.ts';
 import type { UpdateStatus } from '../backend/backend-update.ts';
-import { streamRequestToFile } from '../backend/http/backend-http-uploads.ts';
+import { streamRequestToFile, UPLOAD_FAILURE_REPLIES } from '../backend/http/backend-http-uploads.ts';
 import { shippedProgramFileNames } from '../core/runtime-paths.ts';
 import { isBinarySwitchFlavor } from '../core/update-core.ts';
 import type { ImmediateRestartOutcome } from '../idle-restart-wiring.ts';
@@ -31,13 +31,12 @@ import { isSameHome, linkedHomeOf, NOT_A_LINKED_HOME } from './linked-home-reque
 import type { AnswerHome, LinkedHome, LinkedHomeCheck } from './linked-home-requests.ts';
 
 const BINARY_SESSION_TTL_MS = 10 * 60_000;
+const BINARY_UPLOAD_MAX_DURATION_MS = 10 * 60_000;
 const DISK_HEADROOM_MARGIN_BYTES = 64 * 1024 * 1024;
 const INCOMING_DIR_PREFIX = '.glimmervoid-incoming-';
 const INCOMING_DIR_RE = /^\.glimmervoid-incoming-[0-9a-f-]+$/;
 const BINARY_UPLOAD_PATH_RE = /^\/([^/]+)\/([^/]+)$/;
 const DETAIL_MAX_CHARS = 240;
-
-const UPLOAD_ERROR_STATUS = { 'over-cap': 413, aborted: 400, 'write-failed': 500 } as const;
 
 interface MachineUpdatePort {
   checkNow(): Promise<UpdateStatus>;
@@ -55,10 +54,13 @@ interface MachineUpdatePort {
 interface MachineUpdateRoutesOptions extends LinkedHomeCheck {
   answerHome: AnswerHome;
   update: () => MachineUpdatePort;
+  currentVersion?: string;
   platform?: NodeJS.Platform;
   arch?: string;
   diskHeadroomMarginBytes?: number;
   sessionTtlMs?: number;
+  uploadIdleTimeoutMs?: number;
+  uploadMaxDurationMs?: number;
   setTimeoutFn?: SetTimeoutFn;
   clearTimeoutFn?: ClearTimeoutFn;
   log?: Pick<Console, 'log' | 'warn'>;
@@ -85,18 +87,23 @@ type UpdateRoutePhase =
 
 interface UpdateRouteState {
   options: MachineUpdateRoutesOptions;
+  currentVersion: string | null;
   platform: NodeJS.Platform;
   arch: string;
   marginBytes: number;
   sessionTtlMs: number;
+  uploadIdleTimeoutMs: number | undefined;
+  uploadMaxDurationMs: number;
   setTimeoutFn: SetTimeoutFn;
   clearTimeoutFn: ClearTimeoutFn;
   log: Pick<Console, 'log' | 'warn'>;
   phase: UpdateRoutePhase;
 }
 
-function sanitizeDetail(detail: string): string {
-  return Array.from(withoutControlCharacters(detail).trim()).slice(0, DETAIL_MAX_CHARS).join('');
+function sanitizeUpdateDetail(detail: string | null | undefined): string | null {
+  if (!detail) return null;
+  const cleaned = Array.from(withoutControlCharacters(detail).trim()).slice(0, DETAIL_MAX_CHARS).join('');
+  return cleaned.length > 0 ? cleaned : null;
 }
 
 function sha256OfFile(filePath: string): Promise<string> {
@@ -119,7 +126,7 @@ async function installedSha256OrNull(filePath: string): Promise<string | null> {
 }
 
 function outcomeReply(status: number, isOk: boolean, outcome: MachineUpdateOutcome, detail: string | null = null) {
-  return { status, body: { ok: isOk, outcome, detail: detail === null ? null : sanitizeDetail(detail) } };
+  return { status, body: { ok: isOk, outcome, detail: sanitizeUpdateDetail(detail) } };
 }
 
 function restartOutcomeReply(outcome: ImmediateRestartOutcome) {
@@ -185,6 +192,7 @@ async function findNeededFiles(binDir: string, files: readonly MachineUpdateBina
 }
 
 function sendJson(response: Response, status: number, body: object): void {
+  if (response.headersSent || response.destroyed || response.writableEnded) return;
   response.setHeader('Cache-Control', 'no-store');
   response.status(status).json(body);
 }
@@ -283,43 +291,44 @@ async function handleReleaseRequest(state: UpdateRouteState, body: ReturnType<ty
   }
 }
 
-async function handleBinaryPlanRequest(state: UpdateRouteState, home: LinkedHome, body: ReturnType<typeof MachineUpdateBinaryPlanRequest.parse>) {
-  if (state.phase.kind === 'binary-ready' && isSameHome(state.phase.session.owner, home)) {
-    await clearSession(state, state.phase.session);
-  }
-  if (state.phase.kind !== 'idle') return outcomeReply(409, false, 'busy', 'Another update is already in progress on this machine.');
-  const updatePort = state.options.update();
+function preflightBinaryPlan(state: UpdateRouteState, updatePort: MachineUpdatePort, body: ReturnType<typeof MachineUpdateBinaryPlanRequest.parse>) {
   const executablePath = updatePort.standaloneExecutablePath();
   if (executablePath === null || !updatePort.isStandaloneBinaryInstall()) {
-    return outcomeReply(200, false, 'ineligible', 'This machine is not eligible for binary updates over the machine link.');
+    return { ok: false as const, reply: outcomeReply(200, false, 'ineligible', 'This machine is not eligible for binary updates over the machine link.') };
   }
   if (body.platform !== state.platform || body.arch !== state.arch) {
-    return outcomeReply(200, false, 'ineligible', `Platform mismatch: expected ${state.platform}/${state.arch}, got ${body.platform}/${body.arch}.`);
+    return { ok: false as const, reply: outcomeReply(200, false, 'ineligible', `Platform mismatch: expected ${state.platform}/${state.arch}, got ${body.platform}/${body.arch}.`) };
+  }
+  const currentVersion = state.currentVersion ?? updatePort.getUpdateStatus()?.current ?? null;
+  if (currentVersion !== null && compareReleaseVersions(body.targetVersion, currentVersion) < 0) {
+    return { ok: false as const, reply: outcomeReply(200, false, 'ineligible', `Refusing binary downgrade from ${currentVersion} to ${body.targetVersion}.`) };
   }
   const invalidFile = validatePlanFiles(body.files, state.platform);
-  if (invalidFile !== null) return outcomeReply(400, false, 'ineligible', invalidFile);
+  if (invalidFile !== null) return { ok: false as const, reply: outcomeReply(400, false, 'ineligible', invalidFile) };
+  return { ok: true as const, binDir: path.dirname(executablePath) };
+}
+
+async function handleBinaryPlanRequest(state: UpdateRouteState, home: LinkedHome, body: ReturnType<typeof MachineUpdateBinaryPlanRequest.parse>) {
+  if (state.phase.kind === 'binary-ready' && isSameHome(state.phase.session.owner, home)) await clearSession(state, state.phase.session);
+  if (state.phase.kind !== 'idle') return outcomeReply(409, false, 'busy', 'Another update is already in progress on this machine.');
+  const updatePort = state.options.update();
+  const checked = preflightBinaryPlan(state, updatePort, body);
+  if (!checked.ok) return checked.reply;
   state.phase = { kind: 'binary-planning' };
   try {
-    const binDir = path.dirname(executablePath);
-    const needed = await findNeededFiles(binDir, body.files);
+    const needed = await findNeededFiles(checked.binDir, body.files);
     if (needed.length === 0 && isMatchingStagedJournal(updatePort.getUpdateJournal(), body.targetVersion)) {
       const outcome = updatePort.requestKeeperSafeRestart();
       const mappedOutcome: MachineUpdateOutcome = outcome === 'not-ready' ? 'failed' : outcome;
       return outcomeReply(200, false, mappedOutcome, outcome === 'waiting-for-idle' ? 'Update staged; waiting for active unkept sessions to finish before restarting.' : null);
     }
     const totalNeededBytes = needed.reduce((sum, file) => sum + file.sizeBytes, 0);
-    if (!await hasDiskHeadroom(binDir, totalNeededBytes, state.marginBytes)) {
-      return outcomeReply(507, false, 'failed', 'Not enough free disk space in the Glimmervoid binary directory.');
-    }
-    await cleanOrphanedIncomingDirs(binDir, state.log);
+    if (!await hasDiskHeadroom(checked.binDir, totalNeededBytes, state.marginBytes)) return outcomeReply(507, false, 'failed', 'Not enough free disk space in the Glimmervoid binary directory.');
+    await cleanOrphanedIncomingDirs(checked.binDir, state.log);
     const sessionId = crypto.randomUUID();
-    const incomingDir = path.join(binDir, `${INCOMING_DIR_PREFIX}${sessionId}`);
+    const incomingDir = path.join(checked.binDir, `${INCOMING_DIR_PREFIX}${sessionId}`);
     await fs.promises.mkdir(incomingDir, { mode: 0o700 });
-    const session: ActiveBinarySession = {
-      sessionId, owner: home, binDir, incomingDir, targetVersion: body.targetVersion,
-      expectedByName: new Map(needed.map((file) => [file.fileName, file])),
-      receivedNames: new Set(), ttlTimer: null,
-    };
+    const session: ActiveBinarySession = { sessionId, owner: home, binDir: checked.binDir, incomingDir, targetVersion: body.targetVersion, expectedByName: new Map(needed.map((file) => [file.fileName, file])), receivedNames: new Set(), ttlTimer: null };
     state.phase = { kind: 'binary-ready', session };
     armSessionTtl(state, session);
     return { status: 200, body: { ok: true, sessionId, neededFiles: needed.map((file) => file.fileName) } };
@@ -367,10 +376,14 @@ async function handleBinaryUploadRequest(
   const savedPath = path.join(session.incomingDir, fileName);
   let disposalMode: 'keep' | 'drop-session' = 'keep';
   try {
-    const streamOutcome = await streamRequestToFile({ req: request, savedPath, capBytes: expected.sizeBytes });
+    const streamOutcome = await streamRequestToFile({
+      req: request, res: response, savedPath, capBytes: expected.sizeBytes, maxDurationMs: state.uploadMaxDurationMs,
+      ...(state.uploadIdleTimeoutMs === undefined ? {} : { idleTimeoutMs: state.uploadIdleTimeoutMs }),
+    });
     if (!streamOutcome.ok) {
+      session.receivedNames.delete(fileName);
       if (streamOutcome.reason !== 'over-cap') disposalMode = 'drop-session';
-      const status = UPLOAD_ERROR_STATUS[streamOutcome.reason];
+      const status = UPLOAD_FAILURE_REPLIES[streamOutcome.reason].status;
       sendJson(response, status, outcomeReply(status, false, 'failed', `Binary stream failed: ${streamOutcome.reason}.`).body);
       return;
     }
@@ -437,10 +450,13 @@ async function handleBinaryCommitRequest(
 function mountMachineUpdateRoutes(app: Express, options: MachineUpdateRoutesOptions): { stop(): void } {
   const state: UpdateRouteState = {
     options,
+    currentVersion: options.currentVersion ?? null,
     platform: options.platform ?? process.platform,
     arch: options.arch ?? process.arch,
     marginBytes: options.diskHeadroomMarginBytes ?? DISK_HEADROOM_MARGIN_BYTES,
     sessionTtlMs: options.sessionTtlMs ?? BINARY_SESSION_TTL_MS,
+    uploadIdleTimeoutMs: options.uploadIdleTimeoutMs,
+    uploadMaxDurationMs: options.uploadMaxDurationMs ?? BINARY_UPLOAD_MAX_DURATION_MS,
     setTimeoutFn: options.setTimeoutFn ?? DEFAULT_TIMER_FNS.setTimeoutFn,
     clearTimeoutFn: options.clearTimeoutFn ?? DEFAULT_TIMER_FNS.clearTimeoutFn,
     log: options.log ?? console,
@@ -477,5 +493,5 @@ function mountMachineUpdateRoutes(app: Express, options: MachineUpdateRoutesOpti
   };
 }
 
-export { mountMachineUpdateRoutes, sha256OfFile };
+export { mountMachineUpdateRoutes, sanitizeUpdateDetail, sha256OfFile };
 export type { MachineUpdatePort };

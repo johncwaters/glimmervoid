@@ -629,7 +629,7 @@ async function reserveIncomingUnlessAborted(req: Request, assets: WhiteboardAsse
   return isAbortedBeforeReceive || req.destroyed ? null : incomingPath;
 }
 
-async function receiveBoardMedia({ req, assets, name }: { req: Request; assets: WhiteboardAssetStore; name: string }): ReturnType<WhiteboardAssetStore['adoptIncoming']> {
+async function receiveBoardMedia({ req, res, assets, name }: { req: Request; res: Response; assets: WhiteboardAssetStore; name: string }): ReturnType<WhiteboardAssetStore['adoptIncoming']> {
   const declaredBytes = declaredContentLength(req);
   const overCap = { ok: false as const, status: 413, error: `${name} is larger than the ${ASSET_INPUT_CAP_BYTES / (1024 * 1024)} MB a board takes` };
   if (declaredBytes !== null && declaredBytes > ASSET_INPUT_CAP_BYTES) {
@@ -639,7 +639,7 @@ async function receiveBoardMedia({ req, assets, name }: { req: Request; assets: 
   const incomingPath = await reserveIncomingUnlessAborted(req, assets);
   if (incomingPath === null) return { ok: false, ...UPLOAD_FAILURE_REPLIES.aborted };
   try {
-    const received = await streamRequestToFile({ req, savedPath: incomingPath, capBytes: ASSET_INPUT_CAP_BYTES });
+    const received = await streamRequestToFile({ req, res, savedPath: incomingPath, capBytes: ASSET_INPUT_CAP_BYTES });
     if (!received.ok) return received.reason === 'over-cap' ? overCap : { ok: false, ...UPLOAD_FAILURE_REPLIES[received.reason] };
     const adopted = await assets.adoptIncoming(incomingPath, name, null);
     if (!adopted.ok) return adopted;
@@ -1194,7 +1194,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
     const assets = dependencies.getWhiteboardAssets?.() ?? null;
     const name = path.basename(decodeHeaderText(req.headers['x-glimmervoid-upload-name']) ?? '');
     const answer = (status: number, body: Record<string, unknown>) => {
-      if (!res.headersSent) res.status(status).json(body);
+      if (!res.headersSent && !res.destroyed && !res.writableEnded) res.status(status).json(body);
     };
     const origin = req.headers.origin;
     if (origin && !decideOriginAllowed(origin, remote.allowedOrigins, { listenerPorts: listenerPortsFor(req.socket) })) {
@@ -1212,7 +1212,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
       req.resume();
       return;
     }
-    void receiveBoardMedia({ req, assets, name }).then(
+    void receiveBoardMedia({ req, res, assets, name }).then(
       (outcome) => outcome.ok ? answer(200, { ok: true, media: outcome.media }) : answer(outcome.status, { ok: false, error: outcome.error }),
       () => answer(500, { ok: false, error: `${name} could not be stored` }),
     );

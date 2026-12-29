@@ -47,13 +47,13 @@ interface MachineWiringOptions {
 
 function mountLinkedHomeRoutes(
   app: Express,
-  { homeChildren, listSessions, update, ...linkedHomeCheck }: Pick<MachineWiringOptions, 'homeChildren' | 'listSessions' | 'update'> & LinkedHomeCheck,
+  { homeChildren, listSessions, update, version, ...linkedHomeCheck }: Pick<MachineWiringOptions, 'homeChildren' | 'listSessions' | 'update' | 'version'> & LinkedHomeCheck,
 ): { stop(): void } {
   const answerHome = createAnswerHome(linkedHomeCheck);
   mountChildRoutes(app, { homeChildren, answerHome });
   mountSessionReplyRoute(app, { listSessions, answerHome });
   if (update === undefined) return { stop: () => {} };
-  return mountMachineUpdateRoutes(app, { answerHome, update, ...linkedHomeCheck });
+  return mountMachineUpdateRoutes(app, { answerHome, update, currentVersion: version, ...linkedHomeCheck });
 }
 
 function createOptionalUpdateSync({
@@ -151,7 +151,7 @@ function createMachineWiring({ configStore, build, version, remoteListenerPort, 
     sendToHome: endpoint.sendToHome,
     mountRoutes: (app: Express, refusalOfCaller: RefuseNonLocalCaller): void => {
       endpoint.mountRoutes(app);
-      stopUpdateRoutes = mountLinkedHomeRoutes(app, { homeChildren, listSessions, update, isRemoteRequest, deviceIdOf: (request) => remoteAuth.authenticate(request).device?.id ?? null }).stop;
+      stopUpdateRoutes = mountLinkedHomeRoutes(app, { homeChildren, listSessions, update, version, isRemoteRequest, deviceIdOf: (request) => remoteAuth.authenticate(request).device?.id ?? null }).stop;
       mountLinkedMachineRoutes(app, registry, refusalOfCaller);
     },
     entryOf: (machineId: string): MachineEntry | null => registry.list().find(({ entry }) => entry.id === machineId)?.entry ?? null,

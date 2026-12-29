@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -12,12 +13,17 @@ import express from 'express';
 import {
   LINKED_HOME_HEADER,
   MACHINE_LINK_PROTOCOL_VERSION,
+  MACHINE_UPDATE_BINARY_PLAN_ROUTE,
+  MACHINE_UPDATE_BINARY_UPLOAD_ROUTE,
+  MACHINE_UPDATE_RELEASE_ROUTE,
   MACHINE_UPDATE_ROUTE,
   MachineEntry,
 } from '../shared/contracts/machines.ts';
 import type { MachineFeedFrame, MachineView } from '../shared/contracts/machines.ts';
 import { STATES } from '../shared/states.ts';
 import type { SessionState } from '../shared/states.ts';
+import { DEFAULT_TIMER_FNS } from '../shared/timer-deps.ts';
+import type { TimerHandle } from '../shared/timer-deps.ts';
 import { createBackendUpdateCheck } from '../server/backend/backend-update.ts';
 import type { UpdateStatus } from '../server/backend/backend-update.ts';
 import { shippedProgramFileNames } from '../server/core/runtime-paths.ts';
@@ -39,39 +45,19 @@ async function refuseGit(): Promise<never> {
   throw new Error('binary update test must not invoke git');
 }
 
-function makeUpdateStatus(latest: string, isAvailable: boolean): UpdateStatus {
+function makeUpdateStatus(latest: string, isAvailable: boolean, current = '1.0.0'): UpdateStatus {
   return {
-    updateAvailable: isAvailable,
-    current: '1.0.0',
-    latest,
-    currentSha: null,
-    latestSha: null,
-    releaseUrl: null,
-    command: 'glimmervoid-update',
-    flavor: 'binary',
-    channel: 'release',
-    reason: null,
-    deprecation: null,
-    installedBranch: null,
-    upstream: null,
-    isTreeClean: null,
-    lastCheckAt: 0,
-    platform: process.platform,
-    journalSummary: null,
-    applyRefusal: null,
+    updateAvailable: isAvailable, current, latest, currentSha: null, latestSha: null, releaseUrl: null,
+    command: 'glimmervoid-update', flavor: 'binary', channel: 'release', reason: null, deprecation: null,
+    installedBranch: null, upstream: null, isTreeClean: null, lastCheckAt: 0, platform: process.platform, journalSummary: null, applyRefusal: null,
   };
 }
 
 function makeFakeSession(overrides: { state?: SessionState; isSandboxed?: boolean; ephemeral?: boolean } = {}) {
   return {
-    state: overrides.state ?? STATES.RUNNING,
-    hasBackgroundWork: false,
-    hasLivePty: true,
-    isSandboxed: overrides.isSandboxed ?? false,
-    ephemeral: overrides.ephemeral ?? false,
-    _startPending: null,
-    _teardownPending: () => false,
-    _terminal: () => ({ canOutliveServer: () => true }),
+    state: overrides.state ?? STATES.RUNNING, hasBackgroundWork: false, hasLivePty: true,
+    isSandboxed: overrides.isSandboxed ?? false, ephemeral: overrides.ephemeral ?? false,
+    _startPending: null, _teardownPending: () => false, _terminal: () => ({ canOutliveServer: () => true }),
   };
 }
 
@@ -103,22 +89,9 @@ function createFakeRegistry(entry: MachineEntry) {
 
 function viewOf(entry: MachineEntry, overrides: { protocol: number; minProtocol?: number; build: string; state?: MachineView['state']; reason?: MachineView['reason'] }): MachineView {
   return {
-    entry,
-    state: overrides.state ?? 'connected',
-    reason: overrides.reason ?? null,
-    info: {
-      protocol: overrides.protocol,
-      ...(overrides.minProtocol === undefined ? {} : { minProtocol: overrides.minProtocol }),
-      name: entry.name,
-      build: overrides.build,
-      liveSessionCount: 1,
-      memoryAvailableMb: 4096,
-      nextSessionWakeAt: null,
-    },
-    sessions: [],
-    isPartial: false,
-    problem: null,
-    failedSleep: null,
+    entry, state: overrides.state ?? 'connected', reason: overrides.reason ?? null,
+    info: { protocol: overrides.protocol, ...(overrides.minProtocol === undefined ? {} : { minProtocol: overrides.minProtocol }), name: entry.name, build: overrides.build, liveSessionCount: 1, memoryAvailableMb: 4096, nextSessionWakeAt: null },
+    sessions: [], isPartial: false, problem: null, failedSleep: null,
   };
 }
 
@@ -142,16 +115,18 @@ function createTestUpdateHarness(root: string, options: {
   let applyCount = 0;
   let restartCount = 0;
   let isBlockerActive = false;
+  const nextReleaseFile = path.join(root, 'next-release.txt');
+  fs.writeFileSync(nextReleaseFile, releaseLatest);
   fs.writeFileSync(
     path.join(binDir, 'glimmervoid-update'),
-    options.updaterBody ?? `#!/bin/sh\nprintf '%s' ${JSON.stringify(releaseLatest)} > ${JSON.stringify(versionFile)}\n`,
+    options.updaterBody ?? `#!/bin/sh\ncp ${JSON.stringify(nextReleaseFile)} ${JSON.stringify(versionFile)}\n`,
     { mode: 0o755 },
   );
   const lane = createUpdateApplyLane({
     gitWorkspace: { fetchOrigin: refuseGit, mergeFastForwardTo: refuseGit, probeWorktreeDirty: refuseGit, removeWorktreeByPath: refuseGit, resetKeepTo: refuseGit, stageDetachedWorktree: refuseGit },
     packageRoot: path.join(root, 'snapshot'),
     journalPath: path.join(root, 'update-journal.json'),
-    getUpdateStatus: () => makeUpdateStatus(releaseLatest, isReleaseAvailable),
+    getUpdateStatus: () => makeUpdateStatus(releaseLatest, isReleaseAvailable, options.initialVersion),
     getUpdateChannel: () => 'release',
     broadcastControl: () => {},
     logger: { log: () => {}, warn: () => {} },
@@ -165,7 +140,7 @@ function createTestUpdateHarness(root: string, options: {
     platform: process.platform,
     checkForUpdate: async () => {
       checkCount += 1;
-      return makeUpdateStatus(releaseLatest, isReleaseAvailable);
+      return makeUpdateStatus(releaseLatest, isReleaseAvailable, options.initialVersion);
     },
     getUpdateJournal: lane.getJournal,
     isRestartRequested: lane.isRestartRequested,
@@ -209,6 +184,7 @@ function createTestUpdateHarness(root: string, options: {
     setReleaseAvailable(isNextAvailable: boolean, nextLatest = releaseLatest) {
       isReleaseAvailable = isNextAvailable;
       releaseLatest = nextLatest;
+      fs.writeFileSync(nextReleaseFile, releaseLatest);
     },
     setBlockerActive(isNextBlocked: boolean) { isBlockerActive = isNextBlocked; },
     counts: () => ({ checkCount, applyCount, restartCount }),
@@ -222,8 +198,11 @@ function createTestUpdateHarness(root: string, options: {
 
 async function startPeerUpdateServer(options: {
   update: () => MachineUpdatePort;
+  currentVersion?: string;
   isRemoteRequest?: () => boolean;
   onPut?: (fileName: string) => void;
+  uploadIdleTimeoutMs?: number;
+  uploadMaxDurationMs?: number;
 }) {
   const app = express();
   app.use((request, _response, next) => {
@@ -237,22 +216,15 @@ async function startPeerUpdateServer(options: {
   const deviceIdOf = (request: http.IncomingMessage) => (request.headers.cookie === cookieHeaderOf(PEER_COOKIE) ? 'device-1' : null);
   const answerHome = createAnswerHome({ isRemoteRequest, deviceIdOf });
   const routes = mountMachineUpdateRoutes(app, {
-    answerHome,
-    isRemoteRequest,
-    deviceIdOf,
-    update: options.update,
-    diskHeadroomMarginBytes: 0,
-    log: { log: () => {}, warn: () => {} },
+    answerHome, isRemoteRequest, deviceIdOf, update: options.update, currentVersion: options.currentVersion,
+    diskHeadroomMarginBytes: 0, uploadIdleTimeoutMs: options.uploadIdleTimeoutMs, uploadMaxDurationMs: options.uploadMaxDurationMs, log: { log: () => {}, warn: () => {} },
   });
-  const server = http.createServer(app);
+  const server = http.createServer({ requestTimeout: 0, headersTimeout: 60_000 }, app);
   const port = await listenOnLoopback(server);
   return {
     url: `http://127.0.0.1:${port}`,
-    stop: async () => {
-      routes.stop();
-      server.closeAllConnections();
-      await closeServer(server);
-    },
+    port,
+    stop: async () => { routes.stop(); server.closeAllConnections(); await closeServer(server); },
   };
 }
 
@@ -481,6 +453,238 @@ test('update routes enforce pairing, remote listener, allowlist, platform/arch, 
   } finally {
     await server.stop();
     await harness.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('failure recovery: stalled and trickled PUTs time out on requestTimeout:0, over-cap clears receivedNames, downgrade and overshoot are refused, restart timeout and flips recover, and self-update handles bursts and opaque builds', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-update-failure-recovery-'));
+  const routeHarness = createTestUpdateHarness(path.join(root, 'routes'), { initialVersion: '1.0.0', releaseLatest: '2.0.0', isReleaseAvailable: false });
+  const server = await startPeerUpdateServer({ update: () => routeHarness.port, currentVersion: '1.0.0', uploadIdleTimeoutMs: 100, uploadMaxDurationMs: 240 });
+  const newerPeerHarness = createTestUpdateHarness(path.join(root, 'newer-peer'), { initialVersion: '3.0.0', releaseLatest: '3.0.0', isReleaseAvailable: false });
+  const newerPeerServer = await startPeerUpdateServer({ update: () => newerPeerHarness.port, currentVersion: '3.0.0' });
+  const overshootHarness = createTestUpdateHarness(path.join(root, 'overshoot'), { initialVersion: '1.0.0', releaseLatest: '3.0.0', isReleaseAvailable: true });
+  await overshootHarness.port.checkNow();
+  assert.equal((await overshootHarness.port.applyUpdate()).ok, true);
+  const overshootServer = await startPeerUpdateServer({ update: () => overshootHarness.port, currentVersion: '1.0.0' });
+  const headers = { cookie: cookieHeaderOf(PEER_COOKIE), 'content-type': 'application/json', [LINKED_HOME_HEADER]: HOME_ID };
+  const [, relayName] = shippedProgramFileNames(process.platform);
+  const payload = Buffer.from('good-relay-bytes');
+  const payloadHash = crypto.createHash('sha256').update(payload).digest('hex');
+
+  let releaseCalls = 0;
+  let binaryPlanCalls = 0;
+  const pendingFlip: { release: (() => void) | null } = { release: null };
+  const peerServer = http.createServer((request, response) => {
+    if (request.url === MACHINE_UPDATE_BINARY_PLAN_ROUTE) {
+      binaryPlanCalls += 1;
+      response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: false, outcome: 'ineligible', detail: 'unexpected fallback' }));
+      return;
+    }
+    if (request.url === MACHINE_UPDATE_RELEASE_ROUTE) {
+      releaseCalls += 1;
+      if (releaseCalls <= 3) {
+        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, outcome: 'restarting', detail: null }));
+        return;
+      }
+      pendingFlip.release = () => {
+        if (!response.writableEnded && !response.destroyed) {
+          response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: false, outcome: 'no-release', detail: null }));
+        }
+      };
+      return;
+    }
+    response.writeHead(404).end();
+  });
+  const peerPort = await listenOnLoopback(peerServer);
+  const selfHarness = createTestUpdateHarness(path.join(root, 'self'), { initialVersion: '1.0.0', releaseLatest: '2.0.0', isReleaseAvailable: true });
+  const burstHarness = createTestUpdateHarness(path.join(root, 'burst'), { initialVersion: '1.0.0', releaseLatest: '2.0.0', isReleaseAvailable: true });
+  let nowMs = 10_000;
+  const scheduledTimers = new Map<TimerHandle, { at: number; callback: () => void; isCleared: boolean }>();
+  const stuckEntry = MachineEntry.parse({ id: 'stuck-peer', name: 'stuck-peer', url: `http://127.0.0.1:${peerPort}` });
+  const aheadEntry = MachineEntry.parse({ id: 'ahead-1', name: 'ahead-1', url: 'http://127.0.0.1:1' });
+  const opaqueEntry = MachineEntry.parse({ id: 'opaque-1', name: 'opaque-1', url: 'http://127.0.0.1:2' });
+  const flipEntry = MachineEntry.parse({ id: 'flip-peer', name: 'flip-peer', url: `http://127.0.0.1:${peerPort}` });
+  const viewsById = new Map<string, MachineView>();
+  const registryEvents = new EventEmitter<{ change: [view: MachineView, frame: MachineFeedFrame | null]; removed: [machineId: string] }>();
+  const emitView = (view: MachineView) => { viewsById.set(view.entry.id, view); registryEvents.emit('change', view, null); };
+  const sync = createMachineUpdateSync({
+    registry: { events: registryEvents, homeId: () => HOME_ID, list: () => [...viewsById.values()] },
+    readDeviceCookie: async () => PEER_COOKIE,
+    ownBuild: '2.0.0+new',
+    ownVersion: '2.0.0',
+    now: () => nowMs,
+    setTimeoutFn: (callback, delayMs) => {
+      const handle = DEFAULT_TIMER_FNS.setTimeoutFn(() => {}, 0);
+      DEFAULT_TIMER_FNS.clearTimeoutFn(handle);
+      scheduledTimers.set(handle, { at: nowMs + delayMs, callback, isCleared: false });
+      return handle;
+    },
+    clearTimeoutFn: (handle) => {
+      const matched = scheduledTimers.get(handle);
+      if (matched) matched.isCleared = true;
+    },
+    update: () => selfHarness.port,
+    onNoticeChanged: () => {},
+    log: { log: () => {}, warn: () => {} },
+  });
+
+  const burstViews = new Map<string, MachineView>();
+  const burstEvents = new EventEmitter<{ change: [view: MachineView, frame: MachineFeedFrame | null]; removed: [machineId: string] }>();
+  const emitBurst = (view: MachineView) => { burstViews.set(view.entry.id, view); burstEvents.emit('change', view, null); };
+  const burstSync = createMachineUpdateSync({
+    registry: { events: burstEvents, homeId: () => HOME_ID, list: () => [...burstViews.values()] },
+    readDeviceCookie: async () => PEER_COOKIE,
+    ownBuild: '1.0.0+old',
+    ownVersion: '1.0.0',
+    now: () => nowMs,
+    update: () => burstHarness.port,
+    onNoticeChanged: () => {},
+    log: { log: () => {}, warn: () => {} },
+  });
+
+  let stalledSocket: net.Socket | null = null;
+  let trickleSocket: net.Socket | null = null;
+  let trickleTimer: TimerHandle | null = null;
+  try {
+    const stalledPlan = await fetch(`${server.url}${MACHINE_UPDATE_BINARY_PLAN_ROUTE}`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ platform: process.platform, arch: process.arch, targetVersion: '2.0.0', files: [{ fileName: relayName, sizeBytes: 1024, sha256: 'a'.repeat(64) }] }),
+    }).then((response) => response.json() as Promise<{ ok: true; sessionId: string }>);
+    stalledSocket = net.connect(server.port, '127.0.0.1');
+    await new Promise<void>((resolve) => stalledSocket?.once('connect', resolve));
+    const timeoutReply = new Promise<string>((resolve) => {
+      let received = '';
+      stalledSocket?.on('data', (chunk) => { received += chunk.toString('utf8'); });
+      stalledSocket?.once('close', () => resolve(received));
+    });
+    stalledSocket.write(
+      `PUT ${MACHINE_UPDATE_BINARY_UPLOAD_ROUTE}/${stalledPlan.sessionId}/${relayName} HTTP/1.1\r\n` +
+      `Host: 127.0.0.1:${server.port}\r\nCookie: ${cookieHeaderOf(PEER_COOKIE)}\r\n` +
+      `${LINKED_HOME_HEADER}: ${HOME_ID}\r\nContent-Type: application/octet-stream\r\nContent-Length: 1024\r\n\r\npartial`,
+    );
+    const stalledReplyText = await timeoutReply;
+    assert.match(stalledReplyText, /^HTTP\/1\.1 408 /, 'stalled PUT on requestTimeout:0 server must time out with 408 and close socket');
+    assert.match(stalledReplyText, /\r\nConnection: close\r\n/i);
+    await waitFor(() => fs.readdirSync(routeHarness.binDir).filter((name) => name.startsWith('.glimmervoid-incoming-')).length === 0, 'stalled PUT cleans incoming dir');
+
+    const tricklePlan = await fetch(`${server.url}${MACHINE_UPDATE_BINARY_PLAN_ROUTE}`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ platform: process.platform, arch: process.arch, targetVersion: '2.0.0', files: [{ fileName: relayName, sizeBytes: 1024, sha256: 'a'.repeat(64) }] }),
+    }).then((response) => response.json() as Promise<{ ok: true; sessionId: string }>);
+    trickleSocket = net.connect(server.port, '127.0.0.1');
+    await new Promise<void>((resolve) => trickleSocket?.once('connect', resolve));
+    const trickleReply = new Promise<string>((resolve) => {
+      let received = '';
+      trickleSocket?.on('data', (chunk) => { received += chunk.toString('utf8'); });
+      trickleSocket?.once('close', () => resolve(received));
+    });
+    trickleSocket.write(
+      `PUT ${MACHINE_UPDATE_BINARY_UPLOAD_ROUTE}/${tricklePlan.sessionId}/${relayName} HTTP/1.1\r\n` +
+      `Host: 127.0.0.1:${server.port}\r\nCookie: ${cookieHeaderOf(PEER_COOKIE)}\r\n` +
+      `${LINKED_HOME_HEADER}: ${HOME_ID}\r\nContent-Type: application/octet-stream\r\nContent-Length: 1024\r\n\r\n`,
+    );
+    const dripByte = () => {
+      if (!trickleSocket || trickleSocket.destroyed) return;
+      trickleSocket.write('x');
+      trickleTimer = DEFAULT_TIMER_FNS.setTimeoutFn(dripByte, 35);
+    };
+    dripByte();
+    const trickleReplyText = await trickleReply;
+    if (trickleTimer !== null) DEFAULT_TIMER_FNS.clearTimeoutFn(trickleTimer);
+    trickleTimer = null;
+    assert.match(trickleReplyText, /^HTTP\/1\.1 408 /, '1-byte trickle exceeding uploadMaxDurationMs must time out with 408');
+    await waitFor(() => fs.readdirSync(routeHarness.binDir).filter((name) => name.startsWith('.glimmervoid-incoming-')).length === 0, 'trickle PUT cleans incoming dir');
+
+    const downgradePlan = await fetch(`${newerPeerServer.url}${MACHINE_UPDATE_BINARY_PLAN_ROUTE}`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ platform: process.platform, arch: process.arch, targetVersion: '2.0.0', files: [{ fileName: relayName, sizeBytes: payload.length, sha256: payloadHash }] }),
+    }).then((response) => response.json() as Promise<{ ok: boolean; outcome: string; detail: string | null }>);
+    assert.equal(downgradePlan.ok, false);
+    assert.equal(downgradePlan.outcome, 'ineligible', 'peer must refuse binary downgrade below its running version');
+
+    const overshootReply = await fetch(`${overshootServer.url}${MACHINE_UPDATE_RELEASE_ROUTE}`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ requestedVersion: '2.0.0' }),
+    }).then((response) => response.json() as Promise<{ ok: boolean; outcome: string }>);
+    assert.equal(overshootReply.outcome, 'no-release', 'staged 3.0.0 must not overshoot an exact requestedVersion 2.0.0 peer release call');
+    assert.equal(overshootHarness.counts().restartCount, 0);
+
+    const overCapPlan = await fetch(`${server.url}${MACHINE_UPDATE_BINARY_PLAN_ROUTE}`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ platform: process.platform, arch: process.arch, targetVersion: '2.0.0', files: [{ fileName: relayName, sizeBytes: payload.length, sha256: payloadHash }] }),
+    }).then((response) => response.json() as Promise<{ ok: true; sessionId: string }>);
+    assert.equal((await fetch(`${server.url}${MACHINE_UPDATE_BINARY_UPLOAD_ROUTE}/${overCapPlan.sessionId}/${relayName}`, { method: 'PUT', headers: { cookie: cookieHeaderOf(PEER_COOKIE), [LINKED_HOME_HEADER]: HOME_ID }, body: payload })).status, 200);
+    assert.equal((await fetch(`${server.url}${MACHINE_UPDATE_BINARY_UPLOAD_ROUTE}/${overCapPlan.sessionId}/${relayName}`, { method: 'PUT', headers: { cookie: cookieHeaderOf(PEER_COOKIE), [LINKED_HOME_HEADER]: HOME_ID }, body: Buffer.alloc(payload.length + 64, 65) })).status, 413);
+    assert.equal((await fetch(`${server.url}${MACHINE_UPDATE_BINARY_UPLOAD_ROUTE}/${overCapPlan.sessionId}/commit`, { method: 'POST', headers, body: JSON.stringify({ targetVersion: '2.0.0' }) })).status, 400);
+
+    emitView(viewOf(stuckEntry, { protocol: 20, minProtocol: 18, build: '1.0.0+old', state: 'incompatible', reason: { code: 'update-that-machine' } }));
+    await waitFor(() => sync.noticeOf('stuck-peer')?.state === 'restarting', 'peer enters restarting');
+    const recoveryTimer = [...scheduledTimers.values()].find((entry) => !entry.isCleared);
+    assert.ok(recoveryTimer);
+    nowMs = recoveryTimer.at + 1;
+    recoveryTimer.callback();
+    assert.equal(sync.noticeOf('stuck-peer')?.state, 'failed');
+    const retryTimer = [...scheduledTimers.values()].filter((entry) => !entry.isCleared && entry !== recoveryTimer).at(-1);
+    assert.ok(retryTimer);
+    nowMs = retryTimer.at + 1;
+    retryTimer.callback();
+    await waitFor(() => releaseCalls === 2 && sync.noticeOf('stuck-peer')?.state === 'restarting', 'restart timeout overwrites cooldown so scheduled retry executes');
+    emitView(viewOf(stuckEntry, { protocol: MACHINE_LINK_PROTOCOL_VERSION, minProtocol: 18, build: '2.0.0+briefly-ok' }));
+    emitView(viewOf(stuckEntry, { protocol: 20, minProtocol: 18, build: '1.0.0+old', state: 'incompatible', reason: { code: 'update-that-machine' } }));
+    await waitFor(() => releaseCalls === 3, 'clearing restarting record must not leave orphaned Infinity cooldown');
+
+    selfHarness.setBlockerActive(true);
+    emitView(viewOf(aheadEntry, { protocol: MACHINE_LINK_PROTOCOL_VERSION + 1, minProtocol: 18, build: '2.0.0+ahead' }));
+    await waitFor(() => sync.noticeOf('ahead-1')?.state === 'waiting-for-idle', 'self-update stages 2.0.0 and waits for idle');
+    const checksAfterStage = selfHarness.counts().checkCount;
+    selfHarness.setReleaseAvailable(true, '3.0.0');
+    emitView(viewOf(aheadEntry, { protocol: MACHINE_LINK_PROTOCOL_VERSION + 2, minProtocol: 18, build: '3.0.0+newer' }));
+    await waitFor(() => selfHarness.counts().checkCount > checksAfterStage && selfHarness.port.getUpdateJournal().toVersion === '3.0.0', 'same peer upgrading 2.0.0 to 3.0.0 while waiting-for-idle re-checks and stages 3.0.0');
+
+    const checksBeforeOpaque = selfHarness.counts().checkCount;
+    selfHarness.setReleaseAvailable(false, '3.0.0');
+    emitView(viewOf(opaqueEntry, { protocol: MACHINE_LINK_PROTOCOL_VERSION + 3, minProtocol: 18, build: '3.0.0-rc-1+deadbeef' }));
+    await waitFor(() => selfHarness.counts().checkCount === checksBeforeOpaque + 1 && sync.noticeOf('opaque-1')?.state === 'idle', 'unparseable or hyphenated peer build fails closed into checkNow');
+    emitView(viewOf(opaqueEntry, { protocol: MACHINE_LINK_PROTOCOL_VERSION + 3, minProtocol: 18, build: '3.0.0-rc-1+deadbeef' }));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(selfHarness.counts().checkCount, checksBeforeOpaque + 1, 'opaque peer build stays bounded by finite cooldown');
+
+    nowMs += 15 * 60_000 + 1;
+    burstHarness.setBlockerActive(true);
+    await burstHarness.port.checkNow();
+    assert.equal((await burstHarness.port.applyUpdate()).ok, true);
+    burstHarness.setReleaseAvailable(true, '3.0.0');
+    const burstBefore = burstHarness.counts().checkCount;
+    const burstPeerA = MachineEntry.parse({ id: 'burst-a', name: 'burst-a', url: 'http://127.0.0.1:3' });
+    const burstPeerB = MachineEntry.parse({ id: 'burst-b', name: 'burst-b', url: 'http://127.0.0.1:4' });
+    emitBurst(viewOf(burstPeerA, { protocol: MACHINE_LINK_PROTOCOL_VERSION + 1, minProtocol: 18, build: '2.0.0+a' }));
+    emitBurst(viewOf(burstPeerB, { protocol: MACHINE_LINK_PROTOCOL_VERSION + 2, minProtocol: 18, build: '3.0.0+b' }));
+    await waitFor(() => burstHarness.counts().checkCount > burstBefore && burstHarness.port.getUpdateJournal().toVersion === '3.0.0', 'concurrent 2.0.0 and 3.0.0 burst does not drop 3.0.0');
+
+    emitView(viewOf(flipEntry, { protocol: 20, minProtocol: 18, build: '1.0.0+flip', state: 'incompatible', reason: { code: 'update-that-machine' } }));
+    await waitFor(() => pendingFlip.release !== null, 'flip peer request is in flight');
+    emitView(viewOf(flipEntry, { protocol: MACHINE_LINK_PROTOCOL_VERSION + 1, minProtocol: 18, build: '3.0.0+flipped' }));
+    pendingFlip.release?.();
+    await waitFor(() => sync.noticeOf('flip-peer')?.direction === 'update-this-machine' && sync.noticeOf('flip-peer')?.state === 'waiting-for-idle', 'flipped direction runs immediately and aborts stale peer run');
+    assert.equal(binaryPlanCalls, 0, 'aborted direction-flipped peer release run must never fall back to binary push');
+    assert.doesNotMatch(sync.noticeOf('flip-peer')?.detail ?? '', /Peer did not answer/);
+  } finally {
+    if (trickleTimer !== null) DEFAULT_TIMER_FNS.clearTimeoutFn(trickleTimer);
+    stalledSocket?.destroy();
+    trickleSocket?.destroy();
+    sync.stop();
+    burstSync.stop();
+    peerServer.closeAllConnections();
+    await closeServer(peerServer);
+    await server.stop();
+    await newerPeerServer.stop();
+    await overshootServer.stop();
+    await routeHarness.stop();
+    await newerPeerHarness.stop();
+    await overshootHarness.stop();
+    await selfHarness.stop();
+    await burstHarness.stop();
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

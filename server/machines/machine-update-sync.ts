@@ -4,12 +4,14 @@ import https from 'node:https';
 import path from 'node:path';
 import type { z } from 'zod';
 
+import { compareReleaseVersions } from '../../shared/build-channel.ts';
 import {
   LINKED_HOME_HEADER, MACHINE_FRAME_MAX_BYTES, MACHINE_UPDATE_BINARY_COMMIT_SUFFIX, MACHINE_UPDATE_BINARY_PLAN_ROUTE,
   MACHINE_UPDATE_BINARY_UPLOAD_ROUTE, MACHINE_UPDATE_RELEASE_ROUTE, MachineUpdateBinaryCommitReply,
   MachineUpdateBinaryPlanReply, MachineUpdateBinaryUploadReply, MachineUpdateReleaseReply,
 } from '../../shared/contracts/machines.ts';
 import type { MachineUpdateBinaryFileSpec, MachineUpdateDirection, MachineUpdateNotice, MachineUpdateState, MachineView } from '../../shared/contracts/machines.ts';
+import type { UpdateJournal } from '../../shared/contracts/update-journal.ts';
 import { clock } from '../../shared/clock.ts';
 import { errorMessage, isMissingFileError } from '../../shared/text.ts';
 import { DEFAULT_TIMER_FNS, unrefTimer } from '../../shared/timer-deps.ts';
@@ -18,14 +20,13 @@ import type { UpdateStatus } from '../backend/backend-update.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
 import { shippedProgramFileNames } from '../core/runtime-paths.ts';
 import { cappedResponseText } from '../http-body.ts';
-import { withoutControlCharacters } from './core/machine-link-core.ts';
 import {
   decideMachineSyncAction, extractSemverFromBuild, isBinariesPendingReason, isTransientCheckFailureReason,
   nextMachineUpdateState, nextSyncBackoffMs, NO_RELEASE_RETRY_MS, RESTART_RECOVERY_TIMEOUT_MS, syncKeyOf, updateDirectionOf,
 } from './core/machine-update-core.ts';
 import type { MachineSyncAction, MachineUpdateEvent } from './core/machine-update-core.ts';
 import { cookieHeaderOf } from './machine-client.ts';
-import { sha256OfFile } from './update-routes.ts';
+import { sanitizeUpdateDetail, sha256OfFile } from './update-routes.ts';
 import type { MachineUpdatePort } from './update-routes.ts';
 
 const RELEASE_TRIGGER_TIMEOUT_MS = 3 * 60_000;
@@ -34,17 +35,18 @@ const BINARY_UPLOAD_TIMEOUT_MS = 10 * 60_000;
 const BINARY_COMMIT_TIMEOUT_MS = 2 * 60_000;
 const BUSY_RETRY_MS = 30_000;
 const UPLOAD_REPLY_CAP_BYTES = 64 * 1024;
-const DETAIL_MAX_CHARS = 240;
+const ABORTED_NO_ACTION: SyncStepOutcome = { kind: 'no-action', retryAfterMs: Number.POSITIVE_INFINITY };
 
 interface LocalShippedBinary extends MachineUpdateBinaryFileSpec { filePath: string; }
 interface MachineSyncRecord {
   direction: MachineUpdateDirection; state: MachineUpdateState; detail: string | null;
-  lastSyncKey: string | null; failureCount: number; nextRetryAtMs: number;
-  activeRunId: number | null; timer: TimerHandle | null;
+  lastSyncKey: string | null; failureCount: number;
+  activeRunId: number | null; timer: TimerHandle | null; abortController: AbortController;
 }
+interface ActiveSelfUpdateRun { promise: Promise<SyncStepOutcome>; requestedVersion: string | undefined; }
 type SyncStepOutcome =
   | { kind: 'restarting'; detail: string | null }
-  | { kind: 'waiting-for-idle'; detail: string | null }
+  | { kind: 'waiting-for-idle'; detail: string | null; retryAfterMs?: number }
   | { kind: 'no-action'; retryAfterMs: number }
   | { kind: 'failed'; detail: string; retryAfterMs?: number };
 type StreamPutOutcome = { ok: true; status: number; bodyText: string } | { ok: false; detail: string };
@@ -60,14 +62,17 @@ interface SyncCoordinatorState {
   options: MachineUpdateSyncOptions; ownVersion: string | null; platform: NodeJS.Platform; arch: string;
   now: () => number; setTimeoutFn: SetTimeoutFn; clearTimeoutFn: ClearTimeoutFn; log: Pick<Console, 'log' | 'warn'>;
   recordByMachineId: Map<string, MachineSyncRecord>; cooldownUntilByKey: Map<string, number>;
-  selfUpdateNextAllowedAtMs: number; selfUpdateRun: Promise<SyncStepOutcome> | null;
+  selfUpdateNextAllowedAtMs: number; selfUpdateRun: ActiveSelfUpdateRun | null;
   nextRunId: number; lifecycle: 'running' | 'stopped'; recheckMachine: (machineId: string) => void;
 }
 
-function sanitizeDetail(text: string | null | undefined): string | null {
-  if (!text) return null;
-  const cleaned = Array.from(withoutControlCharacters(text).trim()).slice(0, DETAIL_MAX_CHARS).join('');
-  return cleaned.length > 0 ? cleaned : null;
+function isStagedAtLeast(journal: UpdateJournal, requestedVersion: string | undefined): boolean {
+  return journal.state === 'staged' && journal.toVersion !== null && requestedVersion !== undefined && compareReleaseVersions(journal.toVersion, requestedVersion) >= 0;
+}
+
+function doesRunCoverVersion(activeVersion: string | undefined, requestedVersion: string | undefined): boolean {
+  if (activeVersion === undefined) return requestedVersion === undefined;
+  return requestedVersion !== undefined && compareReleaseVersions(activeVersion, requestedVersion) >= 0;
 }
 
 function applyFailureRetryMs(reason: string | null): number | undefined {
@@ -77,23 +82,19 @@ function applyFailureRetryMs(reason: string | null): number | undefined {
 }
 
 async function postMachineUpdate<Reply>(options: {
-  machineUrl: string; deviceCookie: string; homeId: string; route: string; body: object; timeoutMs: number; replySchema: z.ZodType<Reply>;
+  machineUrl: string; deviceCookie: string; homeId: string; route: string; body: object; timeoutMs: number; signal: AbortSignal; replySchema: z.ZodType<Reply>;
 }): Promise<PeerPostOutcome<Reply>> {
+  if (options.signal.aborted) return { kind: 'unanswered' };
   try {
     const response = await fetch(new URL(options.route, options.machineUrl), {
-      method: 'POST',
+      method: 'POST', redirect: 'manual', body: JSON.stringify(options.body),
       headers: { accept: 'application/json', cookie: cookieHeaderOf(options.deviceCookie), 'content-type': 'application/json', [LINKED_HOME_HEADER]: options.homeId },
-      body: JSON.stringify(options.body),
-      redirect: 'manual',
-      signal: AbortSignal.timeout(options.timeoutMs),
+      signal: AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs)]),
     });
-    const text = await cappedResponseText(response, MACHINE_FRAME_MAX_BYTES);
-    const parsed = options.replySchema.safeParse(parseJsonOrNull(text));
+    const parsed = options.replySchema.safeParse(parseJsonOrNull(await cappedResponseText(response, MACHINE_FRAME_MAX_BYTES)));
     if (parsed.success) return { kind: 'answered', status: response.status, reply: parsed.data };
     return response.status === 404 ? { kind: 'not-found' } : { kind: 'unanswered' };
-  } catch {
-    return { kind: 'unanswered' };
-  }
+  } catch { return { kind: 'unanswered' }; }
 }
 
 async function collectLocalShippedBinaries(executablePath: string, platform: NodeJS.Platform): Promise<LocalShippedBinary[]> {
@@ -113,8 +114,9 @@ async function collectLocalShippedBinaries(executablePath: string, platform: Nod
 }
 
 function streamFilePut(options: {
-  machineUrl: string; route: string; deviceCookie: string; homeId: string; filePath: string; sizeBytes: number; timeoutMs: number;
+  machineUrl: string; route: string; deviceCookie: string; homeId: string; filePath: string; sizeBytes: number; timeoutMs: number; signal: AbortSignal;
 }): Promise<StreamPutOutcome> {
+  if (options.signal.aborted) return Promise.resolve({ ok: false, detail: 'Binary upload aborted.' });
   return new Promise((resolve) => {
     const targetUrl = new URL(options.route, options.machineUrl);
     const transport = targetUrl.protocol === 'https:' ? https : http;
@@ -122,32 +124,26 @@ function streamFilePut(options: {
     const settlePut = (putOutcome: StreamPutOutcome) => {
       if (putStatus === 'settled') return;
       putStatus = 'settled';
+      options.signal.removeEventListener('abort', onAbort);
       resolve(putOutcome);
     };
     const fileStream = fs.createReadStream(options.filePath);
     const request = transport.request(targetUrl, {
-      method: 'PUT',
-      headers: {
-        accept: 'application/json', cookie: cookieHeaderOf(options.deviceCookie), [LINKED_HOME_HEADER]: options.homeId,
-        'content-type': 'application/octet-stream', 'content-length': String(options.sizeBytes),
-      },
-      timeout: options.timeoutMs,
+      method: 'PUT', timeout: options.timeoutMs,
+      headers: { accept: 'application/json', cookie: cookieHeaderOf(options.deviceCookie), [LINKED_HOME_HEADER]: options.homeId, 'content-type': 'application/octet-stream', 'content-length': String(options.sizeBytes) },
     }, (response) => {
       const chunks: Buffer[] = [];
       let totalBytes = 0;
       response.on('data', (chunk: Buffer) => {
         totalBytes += chunk.length;
-        if (totalBytes > UPLOAD_REPLY_CAP_BYTES) {
-          response.destroy();
-          request.destroy();
-          settlePut({ ok: false, detail: 'Binary upload reply exceeded size cap.' });
-          return;
-        }
+        if (totalBytes > UPLOAD_REPLY_CAP_BYTES) { response.destroy(); request.destroy(); settlePut({ ok: false, detail: 'Binary upload reply exceeded size cap.' }); return; }
         chunks.push(chunk);
       });
       response.on('end', () => settlePut({ ok: true, status: response.statusCode ?? 0, bodyText: Buffer.concat(chunks).toString('utf8') }));
       response.on('error', (error) => settlePut({ ok: false, detail: errorMessage(error) }));
     });
+    const onAbort = () => { fileStream.destroy(); request.destroy(new Error('binary upload aborted')); settlePut({ ok: false, detail: 'Binary upload aborted.' }); };
+    options.signal.addEventListener('abort', onAbort, { once: true });
     request.on('timeout', () => request.destroy(new Error('binary upload timed out')));
     request.on('error', (error) => { fileStream.destroy(); settlePut({ ok: false, detail: errorMessage(error) }); });
     fileStream.on('error', (error) => { request.destroy(error); settlePut({ ok: false, detail: errorMessage(error) }); });
@@ -196,29 +192,34 @@ async function applyOrJoinSelfDownload(updatePort: MachineUpdatePort, status: Up
   return selfRestartOutcome(updatePort);
 }
 
-async function runSelfUpdate(updatePort: MachineUpdatePort): Promise<SyncStepOutcome> {
-  if (!updatePort.isAutoSelfUpdateAllowed()) return { kind: 'no-action', retryAfterMs: Number.POSITIVE_INFINITY };
-  if (updatePort.getUpdateJournal().state === 'staged') return selfRestartOutcome(updatePort);
+async function runSelfUpdate(updatePort: MachineUpdatePort, requestedVersion: string | undefined): Promise<SyncStepOutcome> {
+  if (!updatePort.isAutoSelfUpdateAllowed()) return ABORTED_NO_ACTION;
+  if (isStagedAtLeast(updatePort.getUpdateJournal(), requestedVersion)) return selfRestartOutcome(updatePort);
   const status = await updatePort.checkNow();
-  if (status.flavor !== 'binary') return { kind: 'no-action', retryAfterMs: Number.POSITIVE_INFINITY };
+  if (status.flavor !== 'binary') return ABORTED_NO_ACTION;
   if (!status.updateAvailable && isTransientCheckFailureReason(status.reason)) {
     return { kind: 'failed', detail: 'Could not check GitHub Releases; retrying shortly.' };
   }
   if (!status.updateAvailable) return { kind: 'no-action', retryAfterMs: NO_RELEASE_RETRY_MS };
-  return applyOrJoinSelfDownload(updatePort, status);
+  const outcome = await applyOrJoinSelfDownload(updatePort, status);
+  if (outcome.kind === 'waiting-for-idle' && !isStagedAtLeast(updatePort.getUpdateJournal(), requestedVersion)) {
+    return { ...outcome, retryAfterMs: NO_RELEASE_RETRY_MS };
+  }
+  return outcome;
 }
 
 async function uploadNeededBinaries(options: {
   machineUrl: string; deviceCookie: string; homeId: string; sessionId: string;
-  neededFiles: readonly string[]; binaryByName: ReadonlyMap<string, LocalShippedBinary>;
+  neededFiles: readonly string[]; binaryByName: ReadonlyMap<string, LocalShippedBinary>; signal: AbortSignal;
 }): Promise<string | null> {
   for (const fileName of options.neededFiles) {
+    if (options.signal.aborted) return 'Binary upload aborted.';
     const localBinary = options.binaryByName.get(fileName);
     if (localBinary === undefined) return `Peer requested unexpected binary file: ${fileName}`;
     const route = `${MACHINE_UPDATE_BINARY_UPLOAD_ROUTE}/${encodeURIComponent(options.sessionId)}/${encodeURIComponent(fileName)}`;
     const uploaded = await streamFilePut({
       machineUrl: options.machineUrl, route, deviceCookie: options.deviceCookie, homeId: options.homeId,
-      filePath: localBinary.filePath, sizeBytes: localBinary.sizeBytes, timeoutMs: BINARY_UPLOAD_TIMEOUT_MS,
+      filePath: localBinary.filePath, sizeBytes: localBinary.sizeBytes, timeoutMs: BINARY_UPLOAD_TIMEOUT_MS, signal: options.signal,
     });
     if (!uploaded.ok) return uploaded.detail;
     const parsed = MachineUpdateBinaryUploadReply.safeParse(parseJsonOrNull(uploaded.bodyText));
@@ -230,51 +231,51 @@ async function uploadNeededBinaries(options: {
 
 async function runPeerBinaryPush(options: {
   machineUrl: string; deviceCookie: string; homeId: string; targetVersion: string | null;
-  executablePath: string; platform: NodeJS.Platform; arch: string;
+  executablePath: string; platform: NodeJS.Platform; arch: string; signal: AbortSignal;
 }): Promise<SyncStepOutcome> {
   if (options.targetVersion === null) return { kind: 'failed', detail: 'Current build has no valid release version for binary push.', retryAfterMs: NO_RELEASE_RETRY_MS };
   const localBinaries = await collectLocalShippedBinaries(options.executablePath, options.platform);
   if (localBinaries.length === 0) return { kind: 'failed', detail: 'No standalone Glimmervoid binaries found to push.', retryAfterMs: NO_RELEASE_RETRY_MS };
   const planAnswer = await postMachineUpdate({
     machineUrl: options.machineUrl, deviceCookie: options.deviceCookie, homeId: options.homeId,
-    route: MACHINE_UPDATE_BINARY_PLAN_ROUTE,
+    route: MACHINE_UPDATE_BINARY_PLAN_ROUTE, timeoutMs: BINARY_PLAN_TIMEOUT_MS, signal: options.signal, replySchema: MachineUpdateBinaryPlanReply,
     body: { platform: options.platform, arch: options.arch, targetVersion: options.targetVersion, files: localBinaries.map(({ fileName, sizeBytes, sha256 }) => ({ fileName, sizeBytes, sha256 })) },
-    timeoutMs: BINARY_PLAN_TIMEOUT_MS, replySchema: MachineUpdateBinaryPlanReply,
   });
-  if (planAnswer.kind === 'not-found') return { kind: 'no-action', retryAfterMs: Number.POSITIVE_INFINITY };
+  if (options.signal.aborted || planAnswer.kind === 'not-found') return ABORTED_NO_ACTION;
   if (planAnswer.kind === 'unanswered') return { kind: 'failed', detail: 'Peer did not answer the binary update plan request.' };
   if (!planAnswer.reply.ok) return outcomeFromPeerReply(planAnswer.reply.outcome, planAnswer.reply.detail ?? null);
   const uploadFailure = await uploadNeededBinaries({
     machineUrl: options.machineUrl, deviceCookie: options.deviceCookie, homeId: options.homeId,
     sessionId: planAnswer.reply.sessionId, neededFiles: planAnswer.reply.neededFiles,
-    binaryByName: new Map(localBinaries.map((binary) => [binary.fileName, binary])),
+    binaryByName: new Map(localBinaries.map((binary) => [binary.fileName, binary])), signal: options.signal,
   });
+  if (options.signal.aborted) return ABORTED_NO_ACTION;
   if (uploadFailure !== null) return { kind: 'failed', detail: uploadFailure };
   const commitAnswer = await postMachineUpdate({
     machineUrl: options.machineUrl, deviceCookie: options.deviceCookie, homeId: options.homeId,
     route: `${MACHINE_UPDATE_BINARY_UPLOAD_ROUTE}/${encodeURIComponent(planAnswer.reply.sessionId)}${MACHINE_UPDATE_BINARY_COMMIT_SUFFIX}`,
-    body: { targetVersion: options.targetVersion }, timeoutMs: BINARY_COMMIT_TIMEOUT_MS, replySchema: MachineUpdateBinaryCommitReply,
+    body: { targetVersion: options.targetVersion }, timeoutMs: BINARY_COMMIT_TIMEOUT_MS, signal: options.signal, replySchema: MachineUpdateBinaryCommitReply,
   });
-  if (commitAnswer.kind === 'not-found') return { kind: 'no-action', retryAfterMs: Number.POSITIVE_INFINITY };
+  if (options.signal.aborted || commitAnswer.kind === 'not-found') return ABORTED_NO_ACTION;
   if (commitAnswer.kind === 'unanswered') return { kind: 'failed', detail: 'Peer did not answer the binary update commit request.' };
   return outcomeFromPeerReply(commitAnswer.reply.outcome, commitAnswer.reply.detail ?? null);
 }
 
 async function runPeerReleaseUpdate(options: {
   machineUrl: string; deviceCookie: string; homeId: string; targetVersion: string | null;
-  canFallbackToBinaryPush: boolean; executablePath: string | null; platform: NodeJS.Platform; arch: string;
+  canFallbackToBinaryPush: boolean; executablePath: string | null; platform: NodeJS.Platform; arch: string; signal: AbortSignal;
 }): Promise<SyncStepOutcome> {
   const answer = await postMachineUpdate({
     machineUrl: options.machineUrl, deviceCookie: options.deviceCookie, homeId: options.homeId,
     route: MACHINE_UPDATE_RELEASE_ROUTE, body: options.targetVersion === null ? {} : { requestedVersion: options.targetVersion },
-    timeoutMs: RELEASE_TRIGGER_TIMEOUT_MS, replySchema: MachineUpdateReleaseReply,
+    timeoutMs: RELEASE_TRIGGER_TIMEOUT_MS, signal: options.signal, replySchema: MachineUpdateReleaseReply,
   });
-  if (answer.kind === 'not-found') return { kind: 'no-action', retryAfterMs: Number.POSITIVE_INFINITY };
+  if (options.signal.aborted || answer.kind === 'not-found') return ABORTED_NO_ACTION;
   if (answer.kind === 'unanswered') return { kind: 'failed', detail: 'Peer did not answer the release update request.' };
   if (answer.reply.outcome === 'no-release' && options.canFallbackToBinaryPush && options.executablePath !== null) {
     return runPeerBinaryPush({
       machineUrl: options.machineUrl, deviceCookie: options.deviceCookie, homeId: options.homeId,
-      targetVersion: options.targetVersion, executablePath: options.executablePath, platform: options.platform, arch: options.arch,
+      targetVersion: options.targetVersion, executablePath: options.executablePath, platform: options.platform, arch: options.arch, signal: options.signal,
     });
   }
   return outcomeFromPeerReply(answer.reply.outcome, answer.reply.detail ?? null);
@@ -288,7 +289,7 @@ function clearRecordTimer(state: SyncCoordinatorState, record: MachineSyncRecord
 
 function transitionRecord(state: SyncCoordinatorState, machineId: string, record: MachineSyncRecord, event: MachineUpdateEvent, detail: string | null): void {
   const nextState = nextMachineUpdateState(record.state, event);
-  const sanitized = sanitizeDetail(detail);
+  const sanitized = sanitizeUpdateDetail(detail);
   if (nextState === record.state && sanitized === record.detail) return;
   record.state = nextState;
   record.detail = sanitized;
@@ -304,24 +305,23 @@ function scheduleMachineRecheck(state: SyncCoordinatorState, machineId: string, 
   }, Math.max(0, delayMs)));
 }
 
-function armRestartRecoveryTimeout(state: SyncCoordinatorState, machineId: string, record: MachineSyncRecord): void {
+function armRestartRecoveryTimeout(state: SyncCoordinatorState, machineId: string, record: MachineSyncRecord, syncKey: string): void {
   clearRecordTimer(state, record);
   if (state.lifecycle === 'stopped') return;
   record.timer = unrefTimer(state.setTimeoutFn(() => {
     record.timer = null;
-    if (record.state !== 'restarting') return;
+    if (record.state !== 'restarting' || state.recordByMachineId.get(machineId) !== record) return;
     record.failureCount += 1;
     const retryMs = nextSyncBackoffMs(record.failureCount);
-    record.nextRetryAtMs = state.now() + retryMs;
+    recordCooldown(state, machineId, record, syncKey, state.now() + retryMs);
     transitionRecord(state, machineId, record, 'sync-failed', 'Timed out waiting for peer to finish restarting.');
     scheduleMachineRecheck(state, machineId, record, retryMs);
   }, RESTART_RECOVERY_TIMEOUT_MS));
 }
 
 function recordCooldown(state: SyncCoordinatorState, machineId: string, record: MachineSyncRecord, syncKey: string, nextAllowedAtMs: number): void {
-  record.nextRetryAtMs = nextAllowedAtMs;
   state.cooldownUntilByKey.set(`${machineId}|${syncKey}`, nextAllowedAtMs);
-  if (record.direction === 'update-this-machine') {
+  if (record.direction === 'update-this-machine' && Number.isFinite(nextAllowedAtMs)) {
     state.selfUpdateNextAllowedAtMs = Math.max(state.selfUpdateNextAllowedAtMs, nextAllowedAtMs);
   }
 }
@@ -330,20 +330,22 @@ function applySyncOutcome(state: SyncCoordinatorState, machineId: string, record
   record.lastSyncKey = syncKey;
   if (stepOutcome.kind === 'restarting') {
     record.failureCount = 0;
-    recordCooldown(state, machineId, record, syncKey, Number.POSITIVE_INFINITY);
     transitionRecord(state, machineId, record, 'peer-restarting', stepOutcome.detail);
-    armRestartRecoveryTimeout(state, machineId, record);
+    armRestartRecoveryTimeout(state, machineId, record, syncKey);
     return;
   }
   if (stepOutcome.kind === 'waiting-for-idle') {
     record.failureCount = 0;
-    recordCooldown(state, machineId, record, syncKey, Number.POSITIVE_INFINITY);
+    if (stepOutcome.retryAfterMs !== undefined && Number.isFinite(stepOutcome.retryAfterMs)) {
+      recordCooldown(state, machineId, record, syncKey, state.now() + stepOutcome.retryAfterMs);
+      scheduleMachineRecheck(state, machineId, record, stepOutcome.retryAfterMs);
+    }
     transitionRecord(state, machineId, record, 'deferred-for-unkept', stepOutcome.detail);
     return;
   }
   if (stepOutcome.kind === 'no-action') {
     record.failureCount = 0;
-    recordCooldown(state, machineId, record, syncKey, state.now() + stepOutcome.retryAfterMs);
+    if (Number.isFinite(stepOutcome.retryAfterMs) || record.direction === 'update-that-machine') recordCooldown(state, machineId, record, syncKey, state.now() + stepOutcome.retryAfterMs);
     transitionRecord(state, machineId, record, 'no-action-needed', null);
     scheduleMachineRecheck(state, machineId, record, stepOutcome.retryAfterMs);
     return;
@@ -355,30 +357,37 @@ function applySyncOutcome(state: SyncCoordinatorState, machineId: string, record
   scheduleMachineRecheck(state, machineId, record, retryMs);
 }
 
-async function executeSyncAction(state: SyncCoordinatorState, view: MachineView, action: Exclude<MachineSyncAction, { kind: 'none' }>): Promise<SyncStepOutcome> {
-  const updatePort = state.options.update();
-  if (action.kind === 'self-update-release') {
-    state.selfUpdateRun ??= runSelfUpdate(updatePort).finally(() => { state.selfUpdateRun = null; });
-    return state.selfUpdateRun;
+async function runCoalescedSelfUpdate(state: SyncCoordinatorState, updatePort: MachineUpdatePort, requestedVersion: string | undefined): Promise<SyncStepOutcome> {
+  while (state.selfUpdateRun !== null) {
+    const existing = state.selfUpdateRun;
+    const existingOutcome = await existing.promise;
+    if (doesRunCoverVersion(existing.requestedVersion, requestedVersion) || isStagedAtLeast(updatePort.getUpdateJournal(), requestedVersion)) return existingOutcome;
   }
+  const activeRun: ActiveSelfUpdateRun = {
+    requestedVersion,
+    promise: runSelfUpdate(updatePort, requestedVersion).finally(() => { if (state.selfUpdateRun === activeRun) state.selfUpdateRun = null; }),
+  };
+  state.selfUpdateRun = activeRun;
+  return activeRun.promise;
+}
+
+async function executeSyncAction(state: SyncCoordinatorState, view: MachineView, action: Exclude<MachineSyncAction, { kind: 'none' }>, signal: AbortSignal): Promise<SyncStepOutcome> {
+  const updatePort = state.options.update();
+  if (action.kind === 'self-update-release') return runCoalescedSelfUpdate(state, updatePort, extractSemverFromBuild(view.info?.build) ?? undefined);
   const machineUrl: string | null = view.entry.url ?? null;
-  if (machineUrl === null) return { kind: 'no-action', retryAfterMs: Number.POSITIVE_INFINITY };
+  if (machineUrl === null) return { kind: 'no-action', retryAfterMs: NO_RELEASE_RETRY_MS };
   const deviceCookie = await state.options.readDeviceCookie(view.entry.id);
+  if (signal.aborted) return ABORTED_NO_ACTION;
   if (deviceCookie === null) return { kind: 'failed', detail: 'Missing pairing credential for this linked machine.', retryAfterMs: NO_RELEASE_RETRY_MS };
   if (action.kind === 'peer-update-release') {
     return runPeerReleaseUpdate({
       machineUrl, deviceCookie, homeId: state.options.registry.homeId(), targetVersion: state.ownVersion,
-      canFallbackToBinaryPush: action.fallbackToBinaryPush, executablePath: updatePort.standaloneExecutablePath(), platform: state.platform, arch: state.arch,
+      canFallbackToBinaryPush: action.fallbackToBinaryPush, executablePath: updatePort.standaloneExecutablePath(), platform: state.platform, arch: state.arch, signal,
     });
   }
   const executablePath = updatePort.standaloneExecutablePath();
-  if (executablePath === null || !updatePort.isStandaloneBinaryInstall()) {
-    return { kind: 'failed', detail: 'This machine is not eligible to push standalone binaries.', retryAfterMs: NO_RELEASE_RETRY_MS };
-  }
-  return runPeerBinaryPush({
-    machineUrl, deviceCookie, homeId: state.options.registry.homeId(), targetVersion: state.ownVersion,
-    executablePath, platform: state.platform, arch: state.arch,
-  });
+  if (executablePath === null || !updatePort.isStandaloneBinaryInstall()) return { kind: 'failed', detail: 'This machine is not eligible to push standalone binaries.', retryAfterMs: NO_RELEASE_RETRY_MS };
+  return runPeerBinaryPush({ machineUrl, deviceCookie, homeId: state.options.registry.homeId(), targetVersion: state.ownVersion, executablePath, platform: state.platform, arch: state.arch, signal });
 }
 
 function startMachineSync(state: SyncCoordinatorState, view: MachineView, record: MachineSyncRecord, syncKey: string, action: Exclude<MachineSyncAction, { kind: 'none' }>): void {
@@ -387,7 +396,7 @@ function startMachineSync(state: SyncCoordinatorState, view: MachineView, record
   record.activeRunId = runId;
   clearRecordTimer(state, record);
   transitionRecord(state, view.entry.id, record, 'start-sync', action.kind === 'self-update-release' ? 'Checking for a newer Glimmervoid release.' : 'Updating linked machine.');
-  executeSyncAction(state, view, action)
+  executeSyncAction(state, view, action, record.abortController.signal)
     .catch((error: unknown): SyncStepOutcome => {
       state.log.warn(`[machine-update] sync for ${view.entry.id} threw: ${errorMessage(error)}`);
       return { kind: 'failed', detail: errorMessage(error) };
@@ -400,31 +409,30 @@ function startMachineSync(state: SyncCoordinatorState, view: MachineView, record
     .catch((error: unknown) => state.log.warn(`[machine-update] failed to apply sync outcome for ${view.entry.id}: ${errorMessage(error)}`));
 }
 
+function retireRecord(state: SyncCoordinatorState, record: MachineSyncRecord): void {
+  clearRecordTimer(state, record);
+  record.abortController.abort();
+}
+
 function ensureSyncRecord(state: SyncCoordinatorState, machineId: string, direction: MachineUpdateDirection): MachineSyncRecord {
   const existing = state.recordByMachineId.get(machineId);
-  if (existing !== undefined) {
-    if (existing.direction !== direction) {
-      existing.direction = direction;
-      existing.state = 'idle';
-      existing.detail = null;
-      existing.lastSyncKey = null;
-      existing.failureCount = 0;
-      existing.nextRetryAtMs = 0;
-    }
-    return existing;
-  }
-  const created: MachineSyncRecord = { direction, state: 'idle', detail: null, lastSyncKey: null, failureCount: 0, nextRetryAtMs: 0, activeRunId: null, timer: null };
+  if (existing !== undefined && existing.direction === direction) return existing;
+  const created: MachineSyncRecord = { direction, state: 'idle', detail: null, lastSyncKey: null, failureCount: 0, activeRunId: null, timer: null, abortController: new AbortController() };
   state.recordByMachineId.set(machineId, created);
+  if (existing !== undefined) { retireRecord(state, existing); state.options.onNoticeChanged(machineId); }
   return created;
 }
 
-function shouldSkipSync(state: SyncCoordinatorState, machineId: string, record: MachineSyncRecord, syncKey: string): boolean {
+function shouldSkipSync(state: SyncCoordinatorState, view: MachineView, record: MachineSyncRecord, syncKey: string, updatePort: MachineUpdatePort): boolean {
   if (record.activeRunId !== null) return true;
   if (record.state === 'restarting' && record.lastSyncKey === syncKey) return true;
+  if (record.state === 'waiting-for-idle') {
+    if (record.direction === 'update-that-machine') return record.lastSyncKey === syncKey;
+    if (isStagedAtLeast(updatePort.getUpdateJournal(), extractSemverFromBuild(view.info?.build) ?? undefined)) return true;
+  }
   const nowMs = state.now();
   if (record.direction === 'update-this-machine' && nowMs < state.selfUpdateNextAllowedAtMs) return true;
-  if (nowMs < (state.cooldownUntilByKey.get(`${machineId}|${syncKey}`) ?? 0)) return true;
-  return record.lastSyncKey === syncKey && nowMs < record.nextRetryAtMs;
+  return nowMs < (state.cooldownUntilByKey.get(`${view.entry.id}|${syncKey}`) ?? 0);
 }
 
 function inspectMachineView(state: SyncCoordinatorState, view: MachineView): void {
@@ -434,15 +442,15 @@ function inspectMachineView(state: SyncCoordinatorState, view: MachineView): voi
   if (direction === null) {
     const existing = state.recordByMachineId.get(machineId);
     if (existing === undefined || view.state !== 'connected') return;
-    clearRecordTimer(state, existing);
+    retireRecord(state, existing);
     state.recordByMachineId.delete(machineId);
     state.options.onNoticeChanged(machineId);
     return;
   }
   const syncKey = syncKeyOf({ direction, ownBuild: state.options.ownBuild, remoteBuild: view.info?.build ?? null, remoteProtocol: view.info?.protocol ?? null });
   const record = ensureSyncRecord(state, machineId, direction);
-  if (shouldSkipSync(state, machineId, record, syncKey)) return;
   const updatePort = state.options.update();
+  if (shouldSkipSync(state, view, record, syncKey, updatePort)) return;
   const action = decideMachineSyncAction({
     direction, ownVersion: state.ownVersion, ownBuild: state.options.ownBuild, remoteBuild: view.info?.build ?? null, remoteProtocol: view.info?.protocol ?? null,
     canSelfUpdateFromRelease: updatePort.isAutoSelfUpdateAllowed(), canPushOwnBinary: updatePort.isStandaloneBinaryInstall(),
@@ -467,11 +475,9 @@ function createMachineUpdateSync(options: MachineUpdateSyncOptions) {
   options.registry.events.on('change', (view) => inspectMachineView(state, view));
   options.registry.events.on('removed', (machineId) => {
     const existing = state.recordByMachineId.get(machineId);
-    for (const key of state.cooldownUntilByKey.keys()) {
-      if (key.startsWith(`${machineId}|`)) state.cooldownUntilByKey.delete(key);
-    }
+    for (const key of state.cooldownUntilByKey.keys()) if (key.startsWith(`${machineId}|`)) state.cooldownUntilByKey.delete(key);
     if (existing === undefined) return;
-    clearRecordTimer(state, existing);
+    retireRecord(state, existing);
     state.recordByMachineId.delete(machineId);
   });
   return {
@@ -481,7 +487,7 @@ function createMachineUpdateSync(options: MachineUpdateSyncOptions) {
     },
     stop(): void {
       state.lifecycle = 'stopped';
-      for (const record of state.recordByMachineId.values()) clearRecordTimer(state, record);
+      for (const record of state.recordByMachineId.values()) retireRecord(state, record);
       state.recordByMachineId.clear();
     },
   };
