@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Display gives tabs, sections and choices more room. Choice descriptions now match the surrounding text size, and estimates sit below the option name in narrow panes.
+
 ## [0.77.1] - 2026-12-28
 
 ### Added
