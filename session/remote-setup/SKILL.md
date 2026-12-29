@@ -116,17 +116,25 @@ For a host with its own dashboard, skip to step 6.
    { "projects": [], "checkForUpdates": false, "remote": { "port": 3456, "publicHost": "<machine>.<tailnet>.ts.net" } }
    ```
 
+   On a fresh headless host, require explicit pairing. Check `tailscale status --peers=false --json` on both ends. Match the host name to `Self.DNSName` without its trailing dot. When neither machine has tags and both have the same nonempty `User[Self.UserID].LoginName`, set `remote.ownerLogin` to that login too. Leave `trustTailscaleLogin` off. Preserve an existing owner restriction. If the identity differs or is unclear, report it and confirm the intended access before pairing.
+
    Main updates a linked machine. With its own update check on, an idle one restarts onto a version main did not choose.
 3. Start the service (step 4), or `systemctl --user restart glimmervoid` if it already runs, and check the log for `remote listener on http://127.0.0.1:3456 (paired devices only)`.
-4. On the host, add the handler that "Before you add a Tailscale handler" settled on, in HTTP mode only.
+4. On the host, add the handler that "Before you add a Tailscale handler" settled on, in HTTP mode only. Run the remote checks below before pairing.
 5. Link it with one command on this machine. The pairing link is a password and this terminal is recorded, so it passes from the host straight into the command and is never printed. Do not run `glimmervoid pair` by itself, do not turn on `set -x`, and do not write the link anywhere. Keep the quotes around the name: a name with a space needs them:
 
    ```bash
-   <main glimmervoid> machine add "<name>" https://<publicHost> "$(ssh <host> '~/.glimmervoid/bin/glimmervoid pair --name main' | grep -o 'https://[^ ]*/pair/[^ ]*')" --port <port>
+   <main glimmervoid> machine add "<name>" https://<publicHost> "$(ssh <host> '~/.glimmervoid/bin/glimmervoid doctor --remote >&2 && ~/.glimmervoid/bin/glimmervoid pair --name main' | grep -o 'https://[^ ]*/pair/[^ ]*')" --port <port>
    ```
 
    A link works once. If the command fails, fix the cause it names and run the whole command again, which makes a new link.
 6. Run `<main glimmervoid> machine list --port <port>`. The machine must read `connected`, with main's link protocol number. If it reads `incompatible`, the side with the lower number, or the one named as having no machine links, is behind: tell the operator which. A linked machine that is behind needs main's build (step 3). If main is behind, the operator updates main; never put an older build on the linked machine to match it.
+
+### Remote checks for linked machines
+
+Run `ssh <host> '~/.glimmervoid/bin/glimmervoid doctor --remote'` after the service starts behind Serve. Stop on failure, including an unknown option on an older release. Never issue a link while routing is unverified. For headless mode, require the headless answer in step 8 before pairing too. Confirm the active service uses the same config and ports as the check.
+
+Report owner restrictions, pairing counts and any warnings. If main also uses Linux and Tailscale Serve, run `<main glimmervoid> doctor --remote --port <port>` there and report its results separately. Check whether SSH was enabled only for setup. Offer to turn it off after the link connects. Keep existing SSH, firewall rules and unrelated handlers intact unless the operator explicitly asks to change them. A Serve check cannot verify tailnet grants or firewall policy.
 
 ### Before you add a Tailscale handler
 
@@ -188,6 +196,6 @@ Your prompt names the machine and its address. Its service, config, pairings and
 1. Find the ssh target: try the host name in the address, `ssh <host name> true`, and ask the operator if that does not work. Make sure it is the right host: `Self.DNSName` in `tailscale status --peers=false --json` on it must be the host name in the address.
 2. Read `<main glimmervoid> machine list --port <port>` for the version and link protocol of both sides. If the machine has the higher number, main is behind: stop and tell the operator to update main.
 3. Treat every session running on that machine as one the restart cuts off, also in the middle of a turn: whether its agent keeps running depends on both versions, and the list does not show that. Cut off sessions resume after it unless auto-resume is off there. A host with a link protocol below 9 does not bring back the sessions that an agent started. The list does not show running sessions while the machine needs an update, so look on the host: `systemctl --user status app-glimmervoid.slice --no-pager --lines=0` prints the running processes, the agents among them. Tell the operator what is running there and get their approval before you go on. If you cannot tell, say so.
-4. `systemctl --user cat glimmervoid` on the host shows which program the service runs. If it is not the one in `~/.glimmervoid/bin`, stop and tell the operator. Then give the host main's build as in step 3.
+4. `systemctl --user cat glimmervoid` on the host shows which program the service runs. If it is not the one in `~/.glimmervoid/bin`, stop and tell the operator. Check `~/.glimmervoid/bin/glimmervoid pair --list` on the host. Warn the operator before updating if the last recorded connection is over 30 days old. Older versions recorded when a feed opened, so even a connected machine may need to pair again. Then give the host main's build as in step 3.
 5. On the host, `systemctl --user restart glimmervoid`, then check `systemctl --user is-active glimmervoid` and its log. If it does not start, put the `.previous` programs back, restart it and tell the operator.
-6. The pairing survives an update, so the link comes back by itself. `<main glimmervoid> machine list --port <port>` must show the machine `connected` with main's link protocol number. Then remove the `.previous` programs. Only if the list says its pairing is gone, run `<main glimmervoid> machine remove "<name>" --port <port>` and link it again with the link command of step 5.
+6. Run the remote checks for linked machines above before declaring success or pairing again. Check `<main glimmervoid> machine list --port <port>`. Only if the list says the pairing is gone, run `<main glimmervoid> machine remove "<name>" --port <port>` and link it again with the link command of step 5. Confirm the machine reads `connected` with main's link protocol number before removing the `.previous` programs.

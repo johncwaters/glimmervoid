@@ -27,6 +27,7 @@ const TIMER_CLASS_BY_FILE: Record<string, TimerClass> = {
   'server/hang-watchdog.ts': { awakeOnly: 'posts main-thread heartbeats to the hang watchdog worker; sleep gaps are discarded on wake' },
   'server/hang-watchdog-worker.ts': { awakeOnly: 'checks main-thread heartbeats inside the hang watchdog worker; sleep gaps are discarded on wake' },
   'server/working-tree-follow.ts': { awakeOnly: 'rechecks a local worktree only while its file watch has failed' },
+  'server/remote-auth.ts': { awakeOnly: 'refreshes open connections and removes idle pairings locally. Authentication checks elapsed time on every return.' },
   'server/pairings-store.ts': { awakeOnly: 'reloads a local file only while its file watch has failed' },
   'server/trace-wiring.ts': { awakeOnly: 'prunes local trace files' },
   'server/uploads-wiring.ts': { awakeOnly: 'prunes local uploads' },

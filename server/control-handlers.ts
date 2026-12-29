@@ -166,7 +166,7 @@ interface ControlHandlerDeps {
   telemetry?: (Pick<Telemetry, 'captureException' | 'captureClientError'> & Partial<Pick<Telemetry, 'capture' | 'requestDataDeletion'>>) | null;
   agentAccounts?: Pick<AgentAccounts, 'add' | 'cancel' | 'list' | 'refresh' | 'remove' | 'rename' | 'setDefault' | 'setLaneAccount' | 'signIn' | 'signInRefusal' | 'submitCode'> | null;
   remoteSetup?: { start: (agent: RemoteSetupAgent, machineId?: string) => Promise<RemoteSetupOutcome> } | null;
-  mintPhonePairingLink?: (() => PhonePairingOutcome) | null;
+  mintPhonePairingLink?: (() => Promise<PhonePairingOutcome>) | null;
   starHint?: Pick<StarHintWiring, 'settleStar' | 'pendingHintMessages'> | null;
   machines?: Pick<MachineWiring, 'snapshotMessage' | 'framePathFor' | 'wakeMachine'> | null;
   director?: Pick<DirectorWiring, 'getSnapshot' | 'decideProposal' | 'scanLessons' | 'mutateLesson' | 'resetSession'> | null;

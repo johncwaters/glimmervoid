@@ -19,6 +19,7 @@ interface HeldBackgroundFileWriteLock {
 
 interface FileWriteLockOptions {
   attempts: number;
+  requireLock?: boolean;
   label: string;
   warn: (message: string) => void;
 }
@@ -47,7 +48,11 @@ function heldLockOn(descriptor: number, { label, warn }: FileWriteLockOptions): 
   };
 }
 
-function writeWithoutLock({ label, warn }: FileWriteLockOptions, reason: string): HeldFileWriteLock {
+function writeWithoutLock({ label, warn, requireLock }: FileWriteLockOptions, reason: string): HeldFileWriteLock | null {
+  if (requireLock) {
+    warn(`[${label}] Skipping write without a lock: ${reason}`);
+    return null;
+  }
   if (!labelsWarnedWithoutLocks.has(label)) warn(`[${label}] Writing without a lock: ${reason}`);
   labelsWarnedWithoutLocks.add(label);
   return UNLOCKED_WRITE;

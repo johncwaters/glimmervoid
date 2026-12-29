@@ -8,6 +8,9 @@ import {
   createPairingsStore, createSeenStore, defaultPairingsPath, defaultSeenPath,
 } from './pairings-store.ts';
 import type { PairingsStore, SeenStore } from './pairings-store.ts';
+import { checkRemoteRouting } from './tailscale-serve.ts';
+import { isIdleDevice } from './core/pairing-token.ts';
+import { clock } from '../shared/clock.ts';
 import { formatTimestamp } from './text-format.ts';
 import { errorMessage } from '../shared/text.ts';
 
@@ -69,15 +72,17 @@ function runList(store: PairingsStore, seenStore: SeenStore): number {
     console.log('No paired devices.');
     return 0;
   }
-  const seen = seenStore.readAll();
+  const now = clock.nowMs();
   console.log(`${'ID'.padEnd(14)}${'NAME'.padEnd(22)}${'PAIRED'.padEnd(21)}${'LAST SEEN'.padEnd(21)}STATUS`);
   for (const device of devices) {
-    const status = device.revokedAt ? `revoked ${formatTimestamp(device.revokedAt)}` : 'active';
+    const lastSeen = seenStore.lastSeen(device.id);
+    const activity = isIdleDevice(device.createdAt, lastSeen, now) ? 'expired' : 'active';
+    const status = device.revokedAt ? `revoked ${formatTimestamp(device.revokedAt)}` : activity;
     console.log(
       device.id.padEnd(14)
       + (device.name || '-').padEnd(22)
       + formatTimestamp(device.createdAt).padEnd(21)
-      + formatTimestamp(seen[device.id]).padEnd(21)
+      + formatTimestamp(lastSeen).padEnd(21)
       + status,
     );
   }
@@ -105,13 +110,60 @@ interface PairRequest {
   deviceName: string | null;
 }
 
-function runPairCli({ isListing, revokeDeviceId, deviceName }: PairRequest): number {
-  const configPath = resolveConfigPath();
+function pairingSettings(configPath: string) {
   const config = readConfig(configPath);
-  if (!config) return 1;
+  if (!config) return null;
   const configuredRemote = normalizeRemoteConfig(config.remote);
   const localPort = resolveLocalPort({ envPort: process.env.GLIMMERVOID_PORT, configPort: config.port, defaultPort: DEFAULT_CONFIG.port });
-  const remote = { ...configuredRemote, port: configuredRemote.port ?? readBoundRemotePort(localPort) };
+  const boundPort = readBoundRemotePort(localPort);
+  return { localPort, boundPort, remote: { ...configuredRemote, port: configuredRemote.port ?? boundPort } };
+}
+
+export async function runRemoteDoctor(configPath: string | null): Promise<number> {
+  if (!configPath) {
+    console.error('No Glimmervoid configuration found.');
+    return 1;
+  }
+  const settings = pairingSettings(configPath);
+  if (!settings) return 1;
+  const { remote, localPort, boundPort } = settings;
+  if (!remote.publicHost || !remote.port || boundPort !== remote.port) {
+    console.error('Check remote.publicHost and start Glimmervoid on the configured port before checking the remote listener.');
+    return 1;
+  }
+  const problem = await checkRemoteRouting(remote.publicHost, localPort, remote.port);
+  if (problem) {
+    console.error(`Remote check failed: ${problem}`);
+    return 1;
+  }
+  console.log('Both listeners are loopback only. Tailscale Serve routes private HTTPS to the paired listener.');
+  if (remote.trustTailscaleLogin) {
+    console.error('Automatic pairing is enabled. Require explicit pairing for linked hosts.');
+    return 1;
+  }
+  console.log(remote.ownerLogin ? 'Tailscale owner check configured.' : 'Review: remote.ownerLogin is unset. Require a matching login where both machines have one.');
+  const seen = createSeenStore();
+  if (!seen.readable) {
+    console.error('Cannot verify device activity.');
+    return 1;
+  }
+  const now = clock.nowMs();
+  let isReadable = true;
+  const store = createPairingsStore({ warn: () => { isReadable = false; } });
+  if (!isReadable) {
+    console.error('Cannot verify paired devices.');
+    return 1;
+  }
+  const devices = store.listDevices().filter((device) => !device.revokedAt);
+  const idle = devices.filter((device) => isIdleDevice(device.createdAt, seen.lastSeen(device.id), now));
+  console.log(`Unrevoked pairings: ${devices.length}. Idle over 30 days: ${idle.length}.`);
+  return 0;
+}
+
+function runPairCli({ isListing, revokeDeviceId, deviceName }: PairRequest): number {
+  const settings = pairingSettings(resolveConfigPath());
+  if (!settings) return 1;
+  const { remote } = settings;
   const store = createPairingsStore({ filePath: defaultPairingsPath() });
   const seenStore = createSeenStore({ filePath: defaultSeenPath() });
 

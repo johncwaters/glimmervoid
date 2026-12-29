@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Remote host setup checks Tailscale routing before pairing and after updates. Run `glimmervoid doctor --remote` on a Linux host to check it again.
+- Glimmervoid removes paired devices after more than 30 days without a recorded connection. Open dashboards and linked machines now count as connected. Older versions recorded when a connection opened. If it stayed open for more than 30 days, you may need to pair again after updating.
 - Display keeps chart and flow labels readable in narrow panes. Prompts, checklists and warnings use the same reading size, and sending an answer leaves room for a status message.
 - Display gives tabs, sections and choices more room. Choice descriptions now match the surrounding text size, and estimates sit below the option name in narrow panes.
 

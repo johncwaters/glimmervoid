@@ -5,6 +5,8 @@ import { PAIR_PATH_PREFIX } from './request-trust.ts';
 const PAIRING_TOKEN_IN_LINK = new RegExp(`(?<=${PAIR_PATH_PREFIX})[\\w-]{43}(?![\\w-])`, 'g');
 
 const DEFAULT_TOKEN_TTL_MS = 10 * 60 * 1000;
+const ACTIVITY_CLOCK_SKEW_MS = 60_000;
+const DEVICE_IDLE_LIMIT_MS = 30 * 24 * 60 * 60 * 1000;
 const DEFAULT_DEVICE_MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000;
 
 export type RandomBytes = (size: number) => Buffer;
@@ -73,6 +75,11 @@ function mintDeviceCredential({ randomBytes = crypto.randomBytes }: { randomByte
   return { id, secret, secretHash: hashSecret(secret), cookieValue: `${id}.${secret}` };
 }
 
+function isIdleDevice(createdAt: number, lastSeen: number | undefined, now: number): boolean {
+  const lastConnection = lastSeen !== undefined && Number.isFinite(lastSeen) && lastSeen <= now + ACTIVITY_CLOCK_SKEW_MS ? Math.max(createdAt, lastSeen) : createdAt;
+  return now - lastConnection > DEVICE_IDLE_LIMIT_MS;
+}
+
 function decideDeviceAuth({
   record,
   now,
@@ -111,4 +118,4 @@ function deviceNameFromUserAgent(ua: unknown): string {
   return 'unnamed device';
 }
 
-export { DEFAULT_DEVICE_MAX_AGE_MS, hashSecret, mintPairingToken, decideRedemption, mintDeviceCredential, decideDeviceAuth, deviceNameFromUserAgent, withoutPairingTokens };
+export { DEFAULT_DEVICE_MAX_AGE_MS, isIdleDevice, hashSecret, mintPairingToken, decideRedemption, mintDeviceCredential, decideDeviceAuth, deviceNameFromUserAgent, withoutPairingTokens };

@@ -472,9 +472,9 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     replyApplied(ws, msg, 'create-repository-result', {});
   }
 
-  function handleMintPairingLink(msg: ClientMessageOf<'mint-pairing-link'>, ws: ControlSocket): void {
+  async function handleMintPairingLink(msg: ClientMessageOf<'mint-pairing-link'>, ws: ControlSocket): Promise<void> {
     if (!mintPhonePairingLink) { replyTo(ws, msg, 'pairing-link-minted', { ok: false, error: 'Pairing is not available on this server.' }); return; }
-    const outcome = mintPhonePairingLink();
+    const outcome = await mintPhonePairingLink();
     if (!outcome.ok) { replyTo(ws, msg, 'pairing-link-minted', { ok: false, error: outcome.error }); return; }
     replyTo(ws, msg, 'pairing-link-minted', { ok: true, url: outcome.url });
   }

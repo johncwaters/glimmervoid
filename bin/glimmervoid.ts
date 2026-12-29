@@ -31,7 +31,7 @@ Commands:
   open [link]         Open the dashboard in the browser, starting Glimmervoid in the background first when it is not running; with a glimmervoid:// link, only start it
   start <prompt>      Start a supervised session on a prompt, starting Glimmervoid in the background first when it is not running (--project, --name, --agent)
   shortcut            Put a Glimmervoid icon on the desktop that runs glimmervoid open; running it again replaces the icon
-  doctor              Check the install, PATH, agent CLIs and native module, then exit
+  doctor              Check the install, or use --remote to check a running Linux host behind Tailscale
   settings <cmd>      Read and change config.json: list, get, describe, set, unset, search, schema (each takes --json)
   packs <cmd>         Build a pack: guide, check <folder>, preview <folder>, list
   pr-flows check      Check PR flows sources, actions and rules; --pr <url> runs each approved source once
@@ -116,7 +116,11 @@ const OWNED_COMMAND_RUNNERS: Record<OwnedCommandName, OwnedCommandRunner> = {
     const { runShortcutCli } = await import('../server/desktop-shortcut.ts');
     return runShortcutCli();
   },
-  doctor: async () => {
+  doctor: async ({ values }) => {
+    if (values.remote === true) {
+      const { runRemoteDoctor } = await import('../server/pair-cli.ts');
+      return runRemoteDoctor(decideReadOnlyConfigPath().path);
+    }
     const isEveryNativeModuleLoading = await runDoctor();
     return isEveryNativeModuleLoading ? 0 : 1;
   },

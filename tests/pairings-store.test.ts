@@ -2,14 +2,22 @@ import './helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { EventEmitter, once } from 'node:events';
+import { createServer, IncomingMessage } from 'node:http';
+import { Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import express from 'express';
+import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
 
 import {
   createPairingsStore, createSeenStore, pairingsSignature,
 } from '../server/pairings-store.ts';
 import type { PairedDevice, PairingsStore } from '../server/pairings-store.ts';
 import { hashSecret } from '../server/core/pairing-token.ts';
+import { createRemoteAuth } from '../server/remote-auth.ts';
+import { normalizeRemoteConfig } from '../server/core/remote-config.ts';
+import { COOKIE_NAME } from '../server/core/cookie.ts';
 import { clock } from '../shared/clock.ts';
 
 interface StoreScope {
@@ -25,8 +33,8 @@ function mintedToken(store: PairingsStore, name?: string): { token: string; expi
   return minted;
 }
 
-function redeemedDevice(store: PairingsStore, token: string, options?: { fallbackName?: string }): PairedDevice {
-  const outcome = store.redeem(token, options);
+async function redeemedDevice(store: PairingsStore, token: string, options?: { fallbackName?: string }): Promise<PairedDevice> {
+  const outcome = await store.redeem(token, options);
   if (!outcome.device) throw new Error(`the redemption was refused: ${outcome.reason}`);
   return outcome.device;
 }
@@ -45,7 +53,7 @@ function readDoc(filePath: string): { version?: unknown; pending: Record<string,
   return { version, pending, devices };
 }
 
-function withTempStore<T>(run: (scope: StoreScope) => T, { clock }: { clock?: () => number } = {}): T {
+async function withTempStore(run: (scope: StoreScope) => void | Promise<void>, { clock }: { clock?: () => number } = {}): Promise<void> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-pairings-'));
   const filePath = path.join(dir, 'pairings.json');
   const warnings: string[] = [];
@@ -55,14 +63,14 @@ function withTempStore<T>(run: (scope: StoreScope) => T, { clock }: { clock?: ()
       now: clock || Date.now,
       warn: (message) => warnings.push(message),
     });
-    return run({ store, filePath, dir, warnings });
+    await run({ store, filePath, dir, warnings });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
 test('mint writes an atomic file holding only the token HASH', () => {
-  withTempStore(({ store, filePath }) => {
+  return withTempStore(({ store, filePath }) => {
     const minted = mintedToken(store, 'phone');
     const raw = fs.readFileSync(filePath, 'utf8');
     assert.equal(raw.includes(minted.token), false, 'the plaintext token is never persisted');
@@ -76,9 +84,9 @@ test('mint writes an atomic file holding only the token HASH', () => {
 });
 
 test('redeem mints a device, marks the token used, and is single use', () => {
-  withTempStore(({ store, filePath }) => {
+  return withTempStore(async ({ store, filePath }) => {
     const minted = mintedToken(store, 'phone');
-    const first = store.redeem(minted.token);
+    const first = await store.redeem(minted.token);
     assert.equal(first.ok, true);
     assert.ok(first.device, 'a device was minted');
     assert.equal(first.device.name, 'phone');
@@ -92,7 +100,7 @@ test('redeem mints a device, marks the token used, and is single use', () => {
     assert.equal(String(doc.devices[0]?.secretHash).length, 64);
     assert.equal(fs.readFileSync(filePath, 'utf8').includes(cookieValue), false, 'the cookie value is never persisted');
 
-    const replay = store.redeem(minted.token);
+    const replay = await store.redeem(minted.token);
     assert.deepEqual({ ok: replay.ok, reason: replay.reason }, { ok: false, reason: 'used' });
     assert.equal(readDoc(filePath).devices.length, 1, 'no second device from a replay');
   });
@@ -100,10 +108,10 @@ test('redeem mints a device, marks the token used, and is single use', () => {
 
 test('an expired token is rejected', () => {
   let clockValue = 1000;
-  withTempStore(({ store }) => {
+  return withTempStore(async ({ store }) => {
     const minted = mintedToken(store, 'phone');
     clockValue = minted.expiresAt + 1;
-    const outcome = store.redeem(minted.token);
+    const outcome = await store.redeem(minted.token);
     assert.deepEqual({ ok: outcome.ok, reason: outcome.reason }, { ok: false, reason: 'expired' });
   }, { clock: () => clockValue });
 });
@@ -159,8 +167,8 @@ test('a pairings file a newer version wrote is never written away: another versi
 });
 
 test('save re-reads before writing, so a concurrent revocation is not clobbered by a stale snapshot', () => {
-  withTempStore(({ store, filePath }) => {
-    const paired = redeemedDevice(store, mintedToken(store, 'phone').token);
+  return withTempStore(async ({ store, filePath }) => {
+    const paired = await redeemedDevice(store, mintedToken(store, 'phone').token);
 
     const onDisk = readDoc(filePath);
     const stored = onDisk.devices[0];
@@ -193,12 +201,13 @@ test('watch installs no reload interval while the file watch works', () => {
 });
 
 test('pairingsSignature ignores formatting and key order, tracks auth-relevant fields', () => {
-  const base = { version: 1, pending: [], devices: [{ id: 'd1', secretHash: 'h', revokedAt: null }] };
+  const paired = { id: 'd1', name: 'phone', createdAt: 1, secretHash: 'h', revokedAt: null };
+  const base = { version: 1, pending: [], devices: [paired] };
   const reserialized = JSON.parse(JSON.stringify(base));
   assert.equal(pairingsSignature(base), pairingsSignature(reserialized), 'identical content, one signature');
   assert.notEqual(
     pairingsSignature(base),
-    pairingsSignature({ version: 1, pending: [], devices: [{ id: 'd1', secretHash: 'h', revokedAt: 5 }] }),
+    pairingsSignature({ ...base, devices: [{ ...paired, revokedAt: 5 }] }),
     'a revocation must change the signature',
   );
   assert.notEqual(
@@ -214,7 +223,7 @@ test('an unchanged reload refreshes the snapshot but does NOT report a change', 
   const filePath = path.join(dir, 'pairings.json');
   try {
     const writer = createPairingsStore({ filePath });
-    const paired = redeemedDevice(writer, mintedToken(writer, 'phone').token);
+    const paired = await redeemedDevice(writer, mintedToken(writer, 'phone').token);
 
     const reader = createPairingsStore({ filePath });
     let changes = 0;
@@ -262,7 +271,7 @@ test('a write to a sibling file in the watched directory reports no change', asy
 });
 
 test('a writer whose clock calls a held write lock stale refuses rather than writing through it, so every save reported as saved is on disk', () => {
-  withTempStore(({ store: holdingStore, filePath, warnings }) => {
+  return withTempStore(({ store: holdingStore, filePath, warnings }) => {
     const skewedStore = createPairingsStore({ filePath, warn: (message) => warnings.push(message) });
     const realNowMs = clock.nowMs;
     let skewedOutcome: unknown = 'not attempted';
@@ -288,8 +297,139 @@ test('a writer whose clock calls a held write lock stale refuses rather than wri
 });
 
 test('pairing files are created 0600 on posix', { skip: process.platform === 'win32' ? 'posix modes only' : false }, () => {
-  withTempStore(({ store, filePath }) => {
+  return withTempStore(({ store, filePath }) => {
     store.mintPending({ name: 'phone' });
     assert.equal(fs.statSync(filePath).mode & 0o777, 0o600);
   });
+});
+
+test('an open feed stays paired past 30 days while an idle device cannot refresh itself before the next sweep', async (context) => {
+  const day = 86_400_000;
+  let at = day;
+  const now = () => at;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-idle-'));
+  context.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, 'pairings.json');
+  const store = createPairingsStore({ filePath, now });
+  const seenStore = createSeenStore({ filePath: path.join(dir, 'seen.json'), now });
+  async function pair() {
+    const { device: paired, cookieValue } = await store.redeem(mintedToken(store).token);
+    assert.ok(paired && cookieValue);
+    const request = new IncomingMessage(new Socket());
+    request.headers.cookie = `${COOKIE_NAME}=${cookieValue}`;
+    return { id: paired.id, request };
+  }
+  const idle = await pair();
+  const feed = await pair();
+  const neverConnected = await pair();
+  context.mock.timers.enable({ apis: ['setInterval'] });
+  const auth = createRemoteAuth({ pairingsStore: store, seenStore, remote: normalizeRemoteConfig({}), remoteListenerPort: () => 3456, now });
+  try {
+    assert.ok(auth.isUpgradeAuthorized(feed.request));
+    assert.ok(auth.authenticate(idle.request).ok);
+    await seenStore.pending;
+    at += 30 * day;
+    assert.ok(auth.isDeviceTrusted(idle.id));
+    context.mock.timers.tick(3_600_000);
+    await seenStore.pending;
+    at++;
+    assert.equal(auth.authenticate(idle.request).ok, false);
+    assert.equal(auth.isDeviceTrusted(neverConnected.id), false);
+    assert.ok(auth.isDeviceTrusted(feed.id));
+    const writer = createPairingsStore({ filePath, now });
+    const link = mintedToken(writer);
+    context.mock.timers.tick(3_600_000);
+    await auth.stop();
+    assert.deepEqual(writer.load().devices.map((paired) => paired.id), [feed.id]);
+    assert.ok((await writer.redeem(link.token)).ok);
+    assert.equal(seenStore.lastSeen(idle.id), undefined);
+  } finally {
+    feed.request.destroy();
+    await auth.stop();
+  }
+});
+
+test('unreadable activity cannot erase existing pairings on startup', async (context) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-seen-'));
+  context.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, 'pairings.json');
+  const seenPath = path.join(dir, 'seen.json');
+  const writer = createPairingsStore({ filePath, now: () => 1 });
+  const paired = await redeemedDevice(writer, mintedToken(writer).token);
+  fs.writeFileSync(seenPath, '{');
+  const store = createPairingsStore({ filePath });
+  const auth = createRemoteAuth({ pairingsStore: store, seenStore: createSeenStore({ filePath: seenPath }), remote: normalizeRemoteConfig({}), remoteListenerPort: () => 3456 });
+  assert.equal(auth.isDeviceTrusted(paired.id), false);
+  await auth.stop();
+  assert.equal(store.load().devices.length, 1);
+  assert.equal(fs.readFileSync(seenPath, 'utf8'), '{');
+});
+
+test('cleanup recovers activity written by another server after a failed read and tolerates a clock correction', async (context) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-shared-'));
+  context.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, 'pairings.json');
+  const seenPath = path.join(dir, 'seen.json');
+  const store = createPairingsStore({ filePath, now: () => 1 });
+  const paired = await redeemedDevice(store, mintedToken(store).token);
+  const now = () => 32 * 86_400_000;
+  const reader = createPairingsStore({ filePath, now });
+  const stale = createSeenStore({ filePath: seenPath, now });
+  fs.writeFileSync(seenPath, '{');
+  const recovering = createSeenStore({ filePath: seenPath, now });
+  fs.unlinkSync(seenPath);
+  const active = createSeenStore({ filePath: seenPath, now: () => now() + 1000 });
+  active.touch(paired.id);
+  await active.flush();
+  for (const seenStore of [stale, recovering]) {
+    await reader.pruneIdle(seenStore);
+    assert.equal(seenStore.lastSeen(paired.id), now() + 1000);
+    const auth = createRemoteAuth({ pairingsStore: reader, seenStore, remote: normalizeRemoteConfig({}), remoteListenerPort: () => 3456, now });
+    try {
+      assert.ok(auth.isDeviceTrusted(paired.id));
+    } finally {
+      await auth.stop();
+    }
+  }
+  assert.equal(store.load().devices.length, 1);
+});
+
+test('a fresh link redeemed during startup waits for cleanup of older pairings', { timeout: 10000 }, async (context) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-redeem-'));
+  context.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, 'pairings.json');
+  const old = createPairingsStore({ filePath, now: () => 1 });
+  const legacy = await redeemedDevice(old, mintedToken(old).token);
+  const store = createPairingsStore({ filePath });
+  const link = mintedToken(store);
+  const seenStore = createSeenStore({ filePath: path.join(dir, 'seen.json') });
+  const cleanup = new EventEmitter();
+  const refresh = seenStore.refresh;
+  seenStore.refresh = async () => {
+    cleanup.emit('locked');
+    await once(cleanup, 'resume');
+    return refresh();
+  };
+  const app = express();
+  const server = createServer(app);
+  const port = await listenOnLoopback(server);
+  const auth = createRemoteAuth({ pairingsStore: store, seenStore, remote: normalizeRemoteConfig({}), remoteListenerPort: () => port });
+  try {
+    assert.equal(auth.isDeviceTrusted(legacy.id), false);
+    await once(cleanup, 'locked');
+    app.use((_request, _response, next) => {
+      next();
+      cleanup.emit('resume');
+    });
+    auth.mountPairRoutes(app);
+    const response = await fetch(`http://127.0.0.1:${port}/pair/${link.token}`, { redirect: 'manual' });
+    assert.equal(response.status, 303);
+    assert.ok(response.headers.has('set-cookie'));
+    assert.equal(store.load().devices.length, 1);
+    assert.equal(store.findDevice(legacy.id), null);
+  } finally {
+    cleanup.emit('resume');
+    await auth.stop();
+    await closeServer(server);
+  }
 });

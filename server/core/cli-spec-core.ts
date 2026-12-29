@@ -188,7 +188,7 @@ const OWNED_COMMAND_SPECS = {
     missingArgumentHint: 'start needs a prompt, for example "glimmervoid start \\"Fix the failing test\\""',
   },
   shortcut: { name: 'shortcut', summary: 'Put a Glimmervoid icon on the desktop that runs glimmervoid open; running it again replaces the icon' },
-  doctor: { name: 'doctor', summary: 'Check the install, PATH, agent CLIs and native module, then exit', options: [CONFIG_OPTION, PORT_OPTION] },
+  doctor: { name: 'doctor', summary: 'Check the install, PATH, agent CLIs and native module, then exit', options: [{ name: 'remote', type: 'boolean', summary: 'Check a running Linux host for private Tailscale routing and explicit pairing' }, CONFIG_OPTION, PORT_OPTION] },
   pair: {
     name: 'pair',
     summary: 'Mint a single-use pairing link for a remote device, or list and revoke paired devices',
