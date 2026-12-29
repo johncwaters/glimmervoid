@@ -1610,10 +1610,13 @@ test('cloneRepository defaults to blobless partial clone and hydrateFullHistory 
     assert.equal(locked.ok, false);
     assert.equal(git(['config', 'remote.origin.partialclonefilter'], clonedDir).trim(), 'blob:none');
 
+    const uploadpackCanary = path.join(scratch, 'uploadpack-canary');
+    git(['config', 'remote.origin.uploadpack', `touch "${uploadpackCanary}"; git-upload-pack`], clonedDir);
     const [firstHydrate, secondHydrate] = await Promise.all([
       gw.hydrateFullHistory({ projectPath: clonedDir, timeoutMs: 30_000 }),
       gw.hydrateFullHistory({ projectPath: clonedDir, timeoutMs: 30_000 }),
     ]);
+    assert.equal(fs.existsSync(uploadpackCanary), false);
     assert.deepEqual(firstHydrate, { ok: true, isHydrated: true });
     assert.deepEqual(secondHydrate, { ok: true, isHydrated: false });
     const localAfter = git(['cat-file', '--batch-all-objects', '--batch-check=%(objectname)'], clonedDir);

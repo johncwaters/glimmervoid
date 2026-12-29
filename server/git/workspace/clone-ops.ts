@@ -65,7 +65,11 @@ function createCloneOps({ run, glimmervoidHome }: { run: RunGit; glimmervoidHome
         return { ok: false, error: unsetPromisor.err || 'could not unset remote.origin.promisor' };
       }
     }
-    const fetched = await run(['-c', 'remote.origin.uploadpack=git-upload-pack', 'fetch', '--refetch', 'origin'], projectPath, { timeout: timeoutMs, env: { GIT_TERMINAL_PROMPT: '0' }, disableRepoCommands: true });
+    const fetched = await run(
+      ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', '-c', 'protocol.ssh.allow=always', '-c', 'protocol.file.allow=always', '-c', 'core.askPass=', '-c', 'core.gitProxy=', 'fetch', '--no-recurse-submodules', '--upload-pack=git-upload-pack', '--refetch', 'origin'],
+      projectPath,
+      { timeout: timeoutMs, env: { GIT_TERMINAL_PROMPT: '0' }, disableRepoCommands: true },
+    );
     if (fetched.ok) return { ok: true, isHydrated: true };
     await restoreConfig();
     return { ok: false, error: fetched.err || 'git fetch --refetch origin failed' };
