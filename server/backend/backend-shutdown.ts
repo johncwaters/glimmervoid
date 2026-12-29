@@ -67,6 +67,7 @@ interface BackendShutdownDependencies {
   githubConnectionAlerts?: Stoppable | null;
   diskAlerts?: Stoppable | null;
   telegramInbound?: Stoppable | null;
+  watchBridge?: Stoppable | null;
   remoteListenerPortFile?: Stoppable | null;
   controlWss: CloseableWebSocketServer;
   dataWss: CloseableWebSocketServer;
@@ -125,6 +126,17 @@ function addTerminalKeeperStopper(stoppers: ReturnType<typeof createStopperColle
   stoppers.add('terminal-keeper', () => terminalKeeper.stop({ keepsAgents, sessionsReaped: Promise.allSettled([...pendingReaps]) }));
 }
 
+function addBackgroundServiceStoppers(stoppers: ReturnType<typeof createStopperCollector>, dependencies: BackendShutdownDependencies): void {
+  addOptionalStopper(stoppers, 'task-title', dependencies.taskTitleRefiner);
+  addOptionalStopper(stoppers, 'watcher-link', dependencies.watcherLink);
+  addOptionalStopper(stoppers, 'idle-restart', dependencies.idleRestart);
+  addOptionalStopper(stoppers, 'github-connection-alerts', dependencies.githubConnectionAlerts);
+  addOptionalStopper(stoppers, 'disk-alerts', dependencies.diskAlerts);
+  addOptionalStopper(stoppers, 'telegram-inbound', dependencies.telegramInbound);
+  addOptionalStopper(stoppers, 'watch-bridge', dependencies.watchBridge);
+  addOptionalStopper(stoppers, 'remote-listener-port-file', dependencies.remoteListenerPortFile);
+}
+
 function createBackendShutdown(dependencies: BackendShutdownDependencies): (options?: ShutdownOptions) => ShutdownOutcome {
   let isShuttingDown = false;
 
@@ -145,13 +157,7 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): (opti
     dependencies.phoneAlerts.stop();
     const pendingReaps: Promise<unknown>[] = [];
     destroySessions([dependencies.sessions], pendingReaps);
-    addOptionalStopper(stoppers, 'task-title', dependencies.taskTitleRefiner);
-    addOptionalStopper(stoppers, 'watcher-link', dependencies.watcherLink);
-    addOptionalStopper(stoppers, 'idle-restart', dependencies.idleRestart);
-    addOptionalStopper(stoppers, 'github-connection-alerts', dependencies.githubConnectionAlerts);
-    addOptionalStopper(stoppers, 'disk-alerts', dependencies.diskAlerts);
-    addOptionalStopper(stoppers, 'telegram-inbound', dependencies.telegramInbound);
-    addOptionalStopper(stoppers, 'remote-listener-port-file', dependencies.remoteListenerPortFile);
+    addBackgroundServiceStoppers(stoppers, dependencies);
     stoppers.add('branch-gc', () => dependencies.branchGc.stop());
     destroySessions([dependencies.agentSessions, dependencies.reviewSessions], pendingReaps);
     stoppers.add('posthog', () => dependencies.posthog.stopPoller());

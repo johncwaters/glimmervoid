@@ -6,6 +6,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolveLocalPort } from '../core/remote-config.ts';
 import { createMachineWiring } from '../machines/machine-wiring.ts';
+import { createBackendWatchBridge } from '../watch/watch-bridge-wiring.ts';
 import { createRemoteListenerPortFile } from './remote-listener-port-file.ts';
 import os from 'node:os';
 import path from 'node:path';
@@ -812,56 +813,23 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   let stopConfigWatch: (() => void) | null = null;
   let shouldReleaseHomeLockOnShutdown = true;
   const remoteListenerPortFile = createRemoteListenerPortFile(port);
+  const watchBridge = createBackendWatchBridge({ readConfig: () => configStore.config.watchBridge, occupiedPorts: () => [boundDashboardPort(), remoteListenerPort(), remote.port, getHookPort()], sessions, machines, transcribe: speechEngine.transcribe, logger: console });
   const stopBackend = createBackendShutdown({
     terminalKeeper, sessionsKeptThroughRestart: () => [...sessions.values(), ...agentSessions.values()], configStore, savedPlacementsSettled: agentApi.placedChildren.savedPlacementsSettled, savedSpawnedChildrenSettled: agentApi.spawnedChildren.settle,
-    bootWork,
-    ownedPaths: laneAssembly.ownedPaths,
-    cancelAutoResume: sessionRegistry.cancelAutoResume,
+    bootWork, ownedPaths: laneAssembly.ownedPaths, cancelAutoResume: sessionRegistry.cancelAutoResume,
     cancelPostTurnLeftoverCleanup: () => httpServer.off('listening', startPostTurnLeftoverCleanup),
-    health: backendHealth,
-    getStopConfigWatch: () => stopConfigWatch,
-    remoteAuth,
-    stopUpdateCheck: updateCheck.stop,
-    stopUpdateApply: updateApply.stop,
-    notificationManager,
-    phoneAlerts,
-    sessions,
-    agentSessions,
-    reviewSessions,
-    investigationSessions,
-    taskTitleSessions: laneAssembly.taskTitleSessions,
-    branchGc,
-    posthog,
-    myPrs,
-    packStore,
-    packSources: laneAssembly.packSources,
-    packLaunchers: laneAssembly.packLaunchers,
-    packEngines: laneAssembly.packEngines,
-    workflows: laneAssembly.workflows,
-    starHint: laneAssembly.starHint,
-    speechEngine,
-    usage,
+    health: backendHealth, getStopConfigWatch: () => stopConfigWatch, remoteAuth,
+    stopUpdateCheck: updateCheck.stop, stopUpdateApply: updateApply.stop,
+    notificationManager, phoneAlerts, sessions, agentSessions, reviewSessions, investigationSessions,
+    taskTitleSessions: laneAssembly.taskTitleSessions, branchGc, posthog, myPrs, packStore,
+    packSources: laneAssembly.packSources, packLaunchers: laneAssembly.packLaunchers,
+    packEngines: laneAssembly.packEngines, workflows: laneAssembly.workflows, starHint: laneAssembly.starHint,
+    speechEngine, usage, watchBridge,
     verification: { stop: () => Promise.all([verification.stop(), heavyCommandGate.stop(), director.stop()]) },
-    traceWiring,
-    uploadsWiring,
-    sessionDisplays,
-    previewUpgrades,
-    machines,
-    whiteboards,
-    traceChangeBroadcast,
-    taskTitleRefiner: laneAssembly.taskTitleRefiner,
-    heartbeat,
-    outcomes,
-    telemetry,
-    watcherLink,
-    idleRestart,
-    githubConnectionAlerts,
-    diskAlerts,
-    telegramInbound: notifications.telegramInbound,
-    remoteListenerPortFile,
-    controlWss,
-    dataWss,
-    transferWss,
+    traceWiring, uploadsWiring, sessionDisplays, previewUpgrades, machines, whiteboards, traceChangeBroadcast,
+    taskTitleRefiner: laneAssembly.taskTitleRefiner, heartbeat, outcomes, telemetry, watcherLink, idleRestart,
+    githubConnectionAlerts, diskAlerts, telegramInbound: notifications.telegramInbound, remoteListenerPortFile,
+    controlWss, dataWss, transferWss,
   });
   const shutdown = (shutdownOptions?: ShutdownOptions) => {
     httpServer.off('listening', updateHomeLockPortOnListen);
@@ -1002,6 +970,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   return {
     shutdown,
     watcherLink,
+    watchBridge,
     requestShutdown, requestRestart, requestKeeperSafeRestart: idleRestart.requestImmediateRestart,
     holdAgents: terminalKeeper.holdAgents,
     handOffStagedUpdate: updateApply.handOffStagedUpdate,
@@ -1055,6 +1024,9 @@ async function startBackendLinks(backend: Backend): Promise<Server> {
   console.log(`  proxy target for ${backend.remote.publicHost || '(remote.publicHost not set)'}; pair a device with: glimmervoid pair`);
   backend.watcherLink.start().catch((error: unknown) => {
     console.warn(`[watcher] link failed to start, lanes keep their own timers: ${errorMessage(error)}`);
+  });
+  await backend.watchBridge.start().catch((error: unknown) => {
+    console.warn(`[watch-bridge] failed to start: ${errorMessage(error)}`);
   });
   return remoteServer;
 }
