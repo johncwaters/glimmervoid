@@ -13,38 +13,12 @@ import UsedBy from '../components/UsedBy.astro';
 import NextHero from '../components/next/NextHero.astro';
 import NextPacks from '../components/next/NextPacks.astro';
 import { HOME_TITLE, homeStructuredData } from '../lib/home-structured-data.ts';
-import { HOME_DESCRIPTION, REPOSITORY_URL } from '../lib/product-facts.ts';
+import { HOME_DESCRIPTION } from '../lib/product-facts.ts';
 ---
 <Base title={HOME_TITLE} description={HOME_DESCRIPTION} structuredData={homeStructuredData(Astro.site)} markdownPath="index.md">
   <div class="next-page">
     <NextHero />
     <UsedBy />
-    <section id="machines">
-      <div class="section-head">
-        <h2><a href="#machines">Where should this run?</a></h2>
-        <p>Keep editing on your laptop while a linked Linux machine runs the test suite. Both sessions show up under the same repo.</p>
-        <a href={`${REPOSITORY_URL}#link-another-machine`}>Link a machine</a>
-      </div>
-      <div class="machine-example">
-        <div class="machine-list" role="img" aria-label="Example sessions for billing. Claude Code fixes rounding on the laptop while Codex runs tests on the Linux server.">
-          <div class="eyebrow">billing / sessions</div>
-          <div><strong>Fix invoice rounding</strong><span>Claude Code</span><code>laptop</code></div>
-          <div><strong>Run regression tests</strong><span>Codex</span><code>linux-server</code></div>
-        </div>
-        <div>
-          <h3>Start on either machine</h3>
-          <p>Pick a device in Add Session to use its projects, agents, and accounts. Your agent can also send a helper to a machine with more memory.</p>
-        </div>
-        <div>
-          <h3>Move work in progress</h3>
-          <p>In Change model, pick another device. Your branch, unpushed commits, and local edits go with you. A fresh conversation starts with a handoff from the session trace.</p>
-        </div>
-        <div>
-          <h3>Answer from your phone</h3>
-          <p>Pair your phone with the dashboard. When an alert names the machine that needs you, open the session on the Board to reply or review the diff.</p>
-        </div>
-      </div>
-    </section>
     <NextPacks />
     <Display />
     <Status />
@@ -59,20 +33,6 @@ import { HOME_DESCRIPTION, REPOSITORY_URL } from '../lib/product-facts.ts';
 </Base>
 
 <style is:global>
-  #machines .section-head > a { display: block; }
-  .machine-example { display: grid; gap: 32px; }
-  .machine-example p { margin-top: 6px; max-width: 68ch; color: var(--text-dim); }
-  .machine-list { border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--bg); }
-  .machine-list > div { padding: 14px 20px; }
-  .machine-list > div + div { border-top: 1px solid var(--border-dim); display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; }
-  .machine-list strong { color: var(--text-head); }
-  .machine-list span { grid-column: 1; color: var(--text-dim); font-size: var(--type-body); }
-  .machine-list code { grid-column: 2; grid-row: 1 / span 2; color: var(--accent); font: inherit; }
-  @media (max-width: 480px) {
-    .machine-list > div { padding: 12px; }
-    .machine-list strong { grid-column: 1 / -1; }
-    .machine-list code { grid-row: 2; font-size: var(--type-body); }
-  }
   .next-page section { padding-block: 128px; border-top: 0; }
   .next-page #status .all-clear-hint, .next-page #status .queue-row, .next-page #status .agent-row-label:has(+ .is-also), .next-page #status .agent-chips.is-also { display: none; }
   .next-page .section-head { margin-bottom: 64px; }

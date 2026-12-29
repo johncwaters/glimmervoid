@@ -21,6 +21,13 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     ],
   },
   {
+    question: 'Can I move a session to another machine?',
+    answerParagraphs: [
+      'In Change model, pick a connected machine. Your branch, unpushed commits, and local edits move with you. A fresh conversation starts with a handoff from the session trace.',
+      'For new work, pick a machine in Add Session to use its projects, agents, and accounts. Your agent can also start a helper on a linked machine.',
+    ],
+  },
+  {
     question: 'Can another agent review my changes?',
     answerParagraphs: [
       'After a worktree session makes changes, Focus and Changes can offer a review from another provider. Pick an available reviewer such as Codex, Claude Code, or Antigravity.',

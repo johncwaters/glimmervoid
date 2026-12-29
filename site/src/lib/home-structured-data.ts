@@ -5,7 +5,7 @@ import { AUTHOR, HOME_DESCRIPTION, PRODUCT_SUMMARY, PRODUCT_VERSION, REPOSITORY_
 export const HOME_TITLE = `Glimmervoid: ${PRODUCT_SUMMARY}`;
 
 export function previewImageUrl(site: URL | undefined): string {
-  return new URL(sitePath('capture/og.png?v=machines'), site).href;
+  return new URL(sitePath('capture/og.png?v=linux-board'), site).href;
 }
 
 export function homeStructuredData(site: URL | undefined): Record<string, unknown> {

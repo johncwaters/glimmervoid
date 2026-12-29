@@ -4,8 +4,8 @@
     "template": "templates/link-card.html",
     "placement": "link-card",
     "out": "out/final/og.png",
-    "alt": "Glimmervoid. Run coding agents across machines from one dashboard. A laptop and a Linux server share a session list.",
-    "source": "site/src/components/Nav.astro lockup and homepage headline with the session list from site/src/pages/index.astro at 2x",
-    "vars": { "subline": "Run coding agents across machines from one dashboard.", "image": "assets/machines.png" }
+    "alt": "Glimmervoid. Run coding agents on your machines. Answer from your phone. The phone Board flags a Linux session that needs input.",
+    "source": "site/src/components/Nav.astro lockup and homepage headline with the linked session cropped from the phone Board in site/public/capture/linux-board.webp",
+    "vars": { "subline": "Run coding agents on your machines. Answer from your phone.", "image": "assets/machines.png" }
   }]
 }

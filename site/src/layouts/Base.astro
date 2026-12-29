@@ -28,7 +28,7 @@ const {
 const structuredDataJson = structuredData ? JSON.stringify({ '@context': 'https://schema.org', ...structuredData }).replace(/</g, '\\u003c') : null;
 const canonicalUrl = new URL(unlisted ? sitePath('') : Astro.url.pathname, Astro.site).href;
 const socialImageUrl = previewImageUrl(Astro.site);
-const socialImageAlt = `Glimmervoid. ${PRODUCT_SUMMARY} A laptop and a Linux server share a session list.`;
+const socialImageAlt = `Glimmervoid. ${PRODUCT_SUMMARY} The phone Board flags a Linux session that needs input.`;
 
 const dashboardStylesheetsByPath = import.meta.glob<string>('../../../public/**/*.css', { eager: true, query: '?raw', import: 'default' });
 const dashboardStylesheet = joinDashboardStylesheet(dashboardEntryStylesheet, (publicPath) => dashboardStylesheetsByPath[`../../../public/${publicPath}`]);
