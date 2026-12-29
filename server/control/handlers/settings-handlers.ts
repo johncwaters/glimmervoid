@@ -37,9 +37,9 @@ import type { ControlContext } from '../control-context.ts';
 import { isExistingDirectory, replyTo } from '../control-context.ts';
 import type { ControlHandlerGroup, ControlHandlerTable, InvalidReplyTable } from '../core/control-dispatch-core.ts';
 import { clock } from '../../../shared/clock.ts';
-import { runCommandSafely } from '../../child-process-safe.ts';
+import { projectGitFacts } from '../../git/repository-projects.ts';
 
-type ScannedProject = { name: string; path: string; isGit?: boolean; hasCommits?: boolean; lastActivityMs?: number };
+type ScannedProject = { name: string; path: string; isGit?: boolean; hasCommits?: boolean; lastActivityMs?: number; repositoryKey?: string };
 
 function realPathOrSelf(candidate: string): string {
   try {
@@ -97,48 +97,6 @@ function scanRepoRoots(roots: string[] | undefined): { root: string; projects: S
     }
   }
   return results;
-}
-
-const GITDIR_LINE = /^gitdir:\s*(.+?)\s*$/m;
-
-async function gitDirectoryOf(projectPath: string): Promise<string | undefined> {
-  const gitEntry = path.join(projectPath, '.git');
-  const gitEntryStat = await fs.promises.stat(gitEntry);
-  if (gitEntryStat.isDirectory()) return gitEntry;
-  const linkedGitDir = GITDIR_LINE.exec(await fs.promises.readFile(gitEntry, 'utf8'))?.[1];
-  return linkedGitDir ? path.resolve(projectPath, linkedGitDir) : undefined;
-}
-
-const HEAD_REF_LINE = /^ref:\s*(\S+)/;
-
-async function hasLooseOrPackedHeadRef(gitDirectory: string): Promise<boolean> {
-  const headRef = HEAD_REF_LINE.exec(await fs.promises.readFile(path.join(gitDirectory, 'HEAD'), 'utf8'))?.[1];
-  if (!headRef) return true;
-  const commonDirectoryText = await fs.promises.readFile(path.join(gitDirectory, 'commondir'), 'utf8').catch(() => '');
-  const commonDirectory = commonDirectoryText.trim() ? path.resolve(gitDirectory, commonDirectoryText.trim()) : gitDirectory;
-  if (await fs.promises.stat(path.join(commonDirectory, headRef)).then(() => true, () => false)) return true;
-  const packedRefs = await fs.promises.readFile(path.join(commonDirectory, 'packed-refs'), 'utf8').catch(() => '');
-  return packedRefs.split('\n').some((line) => line.endsWith(` ${headRef}`));
-}
-
-const HEAD_CHECK_TIMEOUT_MS = 5000;
-const HEAD_CHECK_OUTPUT_LIMIT_BYTES = 4096;
-
-async function hasHeadCommit(projectPath: string, gitDirectory: string): Promise<boolean> {
-  if (await hasLooseOrPackedHeadRef(gitDirectory).catch(() => false)) return true;
-  const headCheck = await runCommandSafely('git', ['-C', projectPath, 'rev-parse', '--verify', '-q', 'HEAD'], { cwd: projectPath, env: process.env, timeoutMs: HEAD_CHECK_TIMEOUT_MS, maxBufferBytes: HEAD_CHECK_OUTPUT_LIMIT_BYTES });
-  return headCheck.ok;
-}
-
-async function projectGitFacts(projectPath: string): Promise<{ isGit: boolean; hasCommits?: boolean; lastActivityMs?: number }> {
-  try {
-    const gitDirectory = await gitDirectoryOf(projectPath);
-    if (!gitDirectory) return { isGit: false };
-    const [hasCommits, gitDirectoryStat] = await Promise.all([hasHeadCommit(projectPath, gitDirectory), fs.promises.stat(gitDirectory)]);
-    return { isGit: true, hasCommits, lastActivityMs: gitDirectoryStat.mtimeMs };
-  } catch {
-    return { isGit: false };
-  }
 }
 
 async function withProjectActivity(directories: { root: string; projects: ScannedProject[] }[]) {

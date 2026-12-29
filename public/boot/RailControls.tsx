@@ -1,13 +1,8 @@
-import { flush } from 'solid-js';
+import { Show, createMemo, flush } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { sessionNameBase } from '../add-session-core.ts';
 import { queryTag } from '../dom-helpers.ts';
 import { globalBoardToggle, toggleGlobalBoard } from '../focus-view/focus-view.ts';
 import { mountMuteButton } from '../mute-button.ts';
-import { revealAddedSession } from '../session-actions.ts';
-import { SHELL_AGENT_ID } from '../session-card/agent-core.ts';
-import { suggestSessionName } from '../session-card/naming.ts';
-import addSessionAction from '../state/actions/add-session.ts';
 import {
   BOARDS_ICON_PATH,
   HELP_ICON_PATH,
@@ -15,9 +10,17 @@ import {
   TERMINAL_ICON_PATH,
   createLineIcon,
 } from '../svg-dom.ts';
+import { ActionMenu } from '../ui/ActionMenu.tsx';
 import { OutlineIconButton } from '../ui/Button.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
+import {
+  railShellControlView,
+  railShellMenuOpen,
+  setRailShellMenuOpen,
+  startRailShellOption,
+} from './rail-shell.ts';
+import type { RailShellControlView } from './rail-shell.ts';
 import { openSettings } from './view-tabs.ts';
 
 const muteState = createSyncedSignal<'idle' | 'off'>('idle');
@@ -25,19 +28,45 @@ const muteState = createSyncedSignal<'idle' | 'off'>('idle');
 let btnHelp!: HTMLButtonElement;
 let btnMute!: HTMLButtonElement;
 
-async function openNewTerminal(): Promise<void> {
-  const addAttempt = await addSessionAction({
-    name: suggestSessionName(sessionNameBase(SHELL_AGENT_ID)),
-    path: '',
-    agent: SHELL_AGENT_ID,
-    failureWords: 'quick-add',
-  });
-  if (addAttempt.ok && addAttempt.reply.type === 'add-session-result' && addAttempt.reply.ok) {
-    revealAddedSession(addAttempt.reply.sessionId);
-  }
+function RailShellControl(props: { view: RailShellControlView; isMenuOpen: boolean }): JSX.Element {
+  const menuItems = createMemo(() => props.view.deviceOptions.map((option) => ({
+    key: option.key,
+    label: option.label,
+    detail: option.detail,
+    disabled: option.disabled,
+    action: `open-new-terminal-${option.key}`,
+    onSelect: () => { startRailShellOption(option); },
+  })));
+  return (
+    <Show
+      when={props.view.hasMachines}
+      fallback={(
+        <OutlineIconButton
+          label={props.view.buttonLabel}
+          icon={createLineIcon(TERMINAL_ICON_PATH, '1.6')}
+          action="open-new-terminal"
+          states={['idle']}
+          onClick={() => { startRailShellOption(props.view.homeOption); }}
+        />
+      )}
+    >
+      <ActionMenu
+        label={props.view.buttonLabel}
+        menuLabel="Open terminal on machine"
+        action="open-new-terminal"
+        triggerVariant="outline-icon"
+        icon={createLineIcon(TERMINAL_ICON_PATH, '1.6')}
+        menuClass="popup-menu rail-shell-menu"
+        itemClass="popup-menu-item"
+        items={menuItems()}
+        open={props.isMenuOpen}
+        onOpenChange={setRailShellMenuOpen}
+      />
+    </Show>
+  );
 }
 
-function RailControls(props: { muteState: 'idle' | 'off' }): JSX.Element {
+function RailControls(props: { muteState: 'idle' | 'off'; shellView: RailShellControlView; isShellMenuOpen: boolean }): JSX.Element {
   return (
     <>
       <OutlineIconButton
@@ -48,13 +77,7 @@ function RailControls(props: { muteState: 'idle' | 'off' }): JSX.Element {
         state={globalBoardToggle.read()}
         onClick={() => { void toggleGlobalBoard(); }}
       />
-      <OutlineIconButton
-        label="New terminal"
-        icon={createLineIcon(TERMINAL_ICON_PATH, '1.6')}
-        action="open-new-terminal"
-        states={['idle']}
-        onClick={() => { void openNewTerminal(); }}
-      />
+      <RailShellControl view={props.shellView} isMenuOpen={props.isShellMenuOpen} />
       <OutlineIconButton
         label="Help"
         icon={createLineIcon(HELP_ICON_PATH, '1.6')}
@@ -78,7 +101,13 @@ function RailControls(props: { muteState: 'idle' | 'off' }): JSX.Element {
 function mountRailControls(): void {
   mountIsland(
     queryTag(document, '#rail-tools', 'div'),
-    () => <RailControls muteState={muteState.read()} />,
+    () => (
+      <RailControls
+        muteState={muteState.read()}
+        shellView={railShellControlView.read()}
+        isShellMenuOpen={railShellMenuOpen.read()}
+      />
+    ),
     { lifecycleHost: document.documentElement },
   );
   mountMuteButton({

@@ -136,5 +136,12 @@
     "transfer to-machine": "a8f9736bebb3e46d",
     "transfer from-machine": "41c4d3b8e15fd3df"
   },
-  "readCorrectlyByOlder": []
+  "readCorrectlyByOlder": [
+    {
+      "digestByShape": {
+        "from-machine repo-roots-scanned": "0a35810f3a6462e8"
+      },
+      "reason": "repo-roots-scanned projects use openObject so older builds ignore the optional repositoryKey field, while newer builds treat an omitted repositoryKey from an older linked machine as unmatched and open the shell in its home folder"
+    }
+  ]
 }

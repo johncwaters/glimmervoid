@@ -60,12 +60,28 @@ function createMachineRequests(registry: MachineRegistry, frames: MachineFrames)
   };
 }
 
+function homeProjectPaths(configStore: ConfigStore, listSessions: () => Session[]): string[] {
+  return [
+    ...configStore.config.projects.flatMap((project) => (project.repos === undefined && project.path ? [project.path] : [])),
+    ...listSessions().flatMap((session) => (session.workspaceRepos === null && session.path ? [session.path] : [])),
+  ];
+}
+
+function noteHomeSessionMessage(
+  message: { type?: unknown; id?: unknown },
+  noteSessionChanged: (sessionId: string) => void,
+  noteHomeProjectsChanged: () => void,
+): void {
+  if (String(message.type).startsWith('session-') && typeof message.id === 'string') noteSessionChanged(message.id);
+  if (message.type === 'session-added' || message.type === 'session-removed') noteHomeProjectsChanged();
+}
+
 function createMachineWiring({ configStore, build, remoteListenerPort, remoteAuth, listSessions, homeChildren, pendingWakesBySession, broadcast, notifications }: MachineWiringOptions) {
   const registry = createMachineRegistry({ configStore, ownBuild: build, hasOpenView: (machineId) => frames.hasOpenForward(machineId) });
   const repositoryKeys = createRepositoryKeys((projectPath) => {
     for (const session of listSessions()) if (session.path === projectPath) endpoint.noteSessionChanged(session.id);
   });
-  const readHomeRepositories = () => repositoryKeys.repositoriesOf(configStore.config.projects.flatMap((project) => (project.repos === undefined && project.path ? [project.path] : [])));
+  const readHomeRepositories = () => repositoryKeys.repositoriesOf(homeProjectPaths(configStore, listSessions));
   const sessionAlerts = createSessionAlerts({
     isListedSession: (sessionId) => listSessions().some(({ id }) => id === sessionId),
     onChanged: (sessionId) => endpoint.noteSessionChanged(sessionId),
@@ -112,9 +128,7 @@ function createMachineWiring({ configStore, build, remoteListenerPort, remoteAut
       endpoint.closeUntrustedFeeds();
       frames.closeRefused();
     },
-    noteSessionMessage: (message: { type?: unknown; id?: unknown }): void => {
-      if (String(message.type).startsWith('session-') && typeof message.id === 'string') endpoint.noteSessionChanged(message.id);
-    },
+    noteSessionMessage: (message: { type?: unknown; id?: unknown }): void => noteHomeSessionMessage(message, endpoint.noteSessionChanged, machineBroadcast.noteHomeProjectsChanged),
     applyConfig: (config: GlimmervoidConfig): void => {
       registry.applyConfig(config);
       machineBroadcast.noteHomeProjectsChanged();

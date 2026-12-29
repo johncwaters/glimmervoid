@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AgentHookGroup, AgentNote } from '../hooks.ts';
 import { AgentAccountId, AgentAccountStatuses, LaneAccountLane } from '../agent-accounts.ts';
+import { GithubRepositoryKey } from '../machines.ts';
 import { requestId, loose, looseCollection, looseMutatingReply, openObject, nullableString, optionalTimestamp, optionalError, opaqueObject, ConnectableAgent, TelegramDeliveryStatus } from './control-fields.ts';
 
 export const MAX_CLONE_SOURCES_PER_REQUEST = 200;
@@ -74,7 +75,7 @@ export const settingsServerVariants = [
     requestId,
     directories: z.array(openObject({
       root: z.string(),
-      projects: z.array(openObject({ name: z.string(), path: z.string(), isGit: z.boolean().optional(), hasCommits: z.boolean().optional(), lastActivityMs: z.number().optional() })),
+      projects: z.array(openObject({ name: z.string(), path: z.string(), isGit: z.boolean().optional(), hasCommits: z.boolean().optional(), lastActivityMs: z.number().optional(), repositoryKey: GithubRepositoryKey.optional().catch(undefined) })),
     })),
     suggestions: z.array(openObject({ path: z.string(), label: z.string(), gitRepoCount: z.number().int().nonnegative() })).optional(),
     error: z.string().optional(),

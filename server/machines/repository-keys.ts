@@ -3,7 +3,7 @@ import type { HomeRepository } from '../../shared/contracts/machines.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { runGit } from '../git/git-exec.ts';
-import { projectPathOfRepository, repositoryKeyOfFolder } from '../git/repository-projects.ts';
+import { repositoryKeyOfFolder } from '../git/repository-projects.ts';
 
 const GIT_NO_SUCH_REMOTE_EXIT_CODE = 2;
 const ORIGIN_READS_MAX = 3;
@@ -50,11 +50,12 @@ function createRepositoryKeys(onKeyRead: (projectPath: string) => void) {
       return keyByProjectPath.get(projectPath) ?? null;
     },
     repositoriesOf: async (projectPaths: readonly string[]): Promise<HomeRepository[]> => {
-      const repositoryKeys = new Set(await Promise.all(projectPaths.map(read)));
+      const uniquePaths = [...new Set(projectPaths)];
+      const keys = await Promise.all(uniquePaths.map(read));
       const repositories: HomeRepository[] = [];
-      for (const repositoryKey of repositoryKeys) {
-        const projectPath = repositoryKey === null ? null : await projectPathOfRepository(projectPaths, read, repositoryKey);
-        if (repositoryKey !== null && projectPath !== null) repositories.push({ path: projectPath, repositoryKey });
+      for (const [index, projectPath] of uniquePaths.entries()) {
+        const repositoryKey = keys[index] ?? null;
+        if (repositoryKey !== null) repositories.push({ path: projectPath, repositoryKey });
       }
       return repositories;
     },
