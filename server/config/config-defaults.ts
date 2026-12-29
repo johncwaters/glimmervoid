@@ -76,6 +76,12 @@ const DEFAULT_CONFIG = {
 
     allowedOrigins: [] as string[],
   },
+  watchBridge: {
+    enabled: false,
+    port: 8765,
+    bindHost: '0.0.0.0',
+    token: '',
+  },
   workflows: {
     enabled: true,
     maxConcurrentSessions: DEFAULT_WORKFLOW_MAX_CONCURRENT_SESSIONS,

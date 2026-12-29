@@ -149,6 +149,12 @@ export const Config = z.object({
     ownerLogin: z.string().optional(),
     trustTailscaleLogin: z.boolean().optional(),
   }).passthrough().optional(),
+  watchBridge: z.object({
+    enabled: z.boolean().optional(),
+    port: z.number().int().min(1).max(65535).optional(),
+    bindHost: z.string().optional(),
+    token: z.string().optional(),
+  }).passthrough().optional(),
   vault: VaultFileSettings,
   projects: z.array(ProjectConfig),
 }).passthrough();
@@ -169,6 +175,7 @@ export const HIDDEN_CONFIG_KEYS = Object.freeze([
   'shareCommitProvenance',
   'hooks',
   'remote',
+  'watchBridge',
   'projects',
 ]);
 

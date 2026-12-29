@@ -18,6 +18,7 @@ const ENV_SECRET_BINDINGS: readonly EnvSecretBinding[] = Object.freeze([
   { blockName: 'telegram', secretKey: 'botToken', environmentVariable: 'GLIMMERVOID_TELEGRAM_BOT_TOKEN' },
   { blockName: 'slack', secretKey: 'webhookUrl', environmentVariable: 'GLIMMERVOID_SLACK_WEBHOOK_URL' },
   { blockName: 'github', secretKey: 'readToken', environmentVariable: 'GLIMMERVOID_GITHUB_READ_TOKEN' },
+  { blockName: 'watchBridge', secretKey: 'token', environmentVariable: 'GLIMMERVOID_WATCH_BRIDGE_TOKEN' },
 ]);
 
 

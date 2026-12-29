@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { BrowserConfig } from '../shared/contracts/config.ts';
+import { BrowserConfig, HIDDEN_CONFIG_KEYS } from '../shared/contracts/config.ts';
 import { takeConfigWriteLock } from '../server/config/config-file.ts';
 
 import {
@@ -947,7 +947,7 @@ test('a config.json still carrying the retired postTurnChecks block loads and le
 });
 
 test('the environment secret bindings shown in Settings and the password leaves of the registry are the same set, so each shows as configured and never as its value', () => {
-  const settingsBindings = ENV_SECRET_BINDINGS;
+  const settingsBindings = ENV_SECRET_BINDINGS.filter((binding) => !HIDDEN_CONFIG_KEYS.includes(binding.blockName));
   const boundPaths = settingsBindings.map((binding) => `${binding.blockName}.${binding.secretKey}`).sort();
   const passwordPaths = [...settingsOf(SETTINGS_REGISTRY.sections), ...SETTINGS_REGISTRY.fileOnly]
     .filter((setting) => setting.control === 'password')
