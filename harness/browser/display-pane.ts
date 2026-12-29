@@ -600,7 +600,7 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   await phoneEditor.waitFor({ timeout: PANE_TIMEOUT_MS });
 
   const newName = `renamed-${sessionId.slice(0, 8)}`;
-  await controlReplyOf(page, 'rename-session', { id: sessionId, newName });
+  await controlReplyOf(page, 'set-session-title', { id: sessionId, title: newName });
   await page.locator(`${PHONE_DISPLAY} .phone-display-session`, { hasText: newName }).waitFor({ timeout: PANE_TIMEOUT_MS });
 
   await typeIntoDoc(page, PHONE_DISPLAY, ' Typed on the phone.');
