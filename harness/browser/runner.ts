@@ -1723,7 +1723,7 @@ export async function runCase({
       return passedOutcome('plan-panel', 'Approve pressed on a closed control socket is never sent and keeps the panel, and the next press sends one decision');
     }
     if (step.kind === 'assert-review-changes') {
-      await verifyReviewChanges(viewer.page, projectDirectory);
+      await verifyReviewChanges(viewer.page, projectDirectory, path.join(artifacts.shotsDir, key));
       return passedOutcome('review-changes', 'the change reader opens with no Merge or Discard, j steps files, and the Changes button and Escape both close it');
     }
     if (step.kind === 'assert-phone-changes') {

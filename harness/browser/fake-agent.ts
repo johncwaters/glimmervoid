@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { BOARD_ASK_QUESTION, LONG_CHECKOUT_REPLY, SHOWN_PAGE_FILE_NAME, SHOWN_PAGE_HTML, SHOWN_PAGE_REPLY, SHOW_CARD_BELOW_COMMAND, SHOWN_CARD_SVG } from './cases-core.ts';
 import { DISPLAY_REQUEST_BY_COMMAND } from './fake-agent-display-requests.ts';
+import { REVIEWER_REPORT } from './fake-reviewer-report.ts';
+import { SESSION_REVIEW_BOOTSTRAP_PROMPT, SESSION_REVIEW_REPORT_FILENAME } from '../../server/review/core/session-review-core.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -49,6 +51,11 @@ if (process.argv[2] === 'auth' && process.argv[3] === 'status') process.exit(0);
 
 if (process.argv.includes('--input-format')) {
   process.stdout.write(fs.readFileSync(CLAUDE_MODEL_PROBE_FIXTURE, 'utf8'));
+  process.exit(0);
+}
+
+if (process.argv.includes('-p') && process.argv.at(-1)?.startsWith(SESSION_REVIEW_BOOTSTRAP_PROMPT)) {
+  fs.writeFileSync(path.join(process.cwd(), SESSION_REVIEW_REPORT_FILENAME), REVIEWER_REPORT, 'utf8');
   process.exit(0);
 }
 

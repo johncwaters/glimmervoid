@@ -57,8 +57,7 @@ async function verifyModifiedFileDiff(page: Page, worktreePath: string): Promise
   await page.locator('.session-page-bar').getByRole('button', { name: 'Changes', exact: true }).click();
   const reader = page.locator('.review-reader[data-placement="overlay"]');
   const contextRow = reader.locator(`.review-reader-file[data-path="${CONTEXT_FILE_NAME}"]`);
-  await contextRow.waitFor({ timeout: READER_TIMEOUT_MS });
-  assert.equal(await contextRow.locator('.review-file-status').textContent(), 'M', 'a file the base has reads as modified');
+  await contextRow.locator('.review-file-status', { hasText: /^M$/ }).waitFor({ timeout: READER_TIMEOUT_MS });
   await contextRow.click();
   await reader.locator(ADDED_DIFF_LINE, { hasText: EDITED_CONTEXT_LINE }).waitFor({ timeout: READER_TIMEOUT_MS });
   const layoutGroup = reader.getByRole('radiogroup', { name: 'Diff layout' });
@@ -149,7 +148,25 @@ async function verifyChangesButtonCloses(page: Page): Promise<void> {
   assert.equal(await changesButton.getAttribute('aria-pressed'), 'false', 'the Changes button reads unpressed once Changes closes');
 }
 
-export async function verifyReviewChanges(page: Page, projectDirectory: string): Promise<void> {
+async function verifyReviewerFindings(page: Page, shotsDirectory: string): Promise<void> {
+  const column = page.locator('.review-reader-files');
+  await page.locator('.review-reviewer-header').getByRole('button', { name: 'Review', exact: true }).click();
+  const findings = column.getByRole('list', { name: 'Reviewer findings' });
+  await findings.locator('.review-look-line').nth(2).waitFor({ timeout: READER_TIMEOUT_MS });
+  await fs.mkdir(shotsDirectory, { recursive: true });
+  await column.screenshot({ path: path.join(shotsDirectory, 'reviewer-findings.png') });
+  const firstFile = column.locator('.review-reader-file').first();
+  const fileBeforeSend = await firstFile.boundingBox();
+  await page.evaluate(() => window.harnessLayoutShifts.clear());
+  await column.getByRole('button', { name: 'Send to agent', exact: true }).click();
+  await column.locator('.review-findings-handback[data-status="sent"]').waitFor({ timeout: READER_TIMEOUT_MS });
+  assert.deepEqual(await firstFile.boundingBox(), fileBeforeSend, 'the file list stays put while the findings are sent');
+  const changesMoves = (await page.evaluate(() => window.harnessLayoutShifts.moves())).filter((move) => /^\S*\.review-/.test(move));
+  assert.deepEqual(changesMoves, [], 'sending findings moves nothing in Changes');
+  await column.screenshot({ path: path.join(shotsDirectory, 'reviewer-findings-sent.png') });
+}
+
+export async function verifyReviewChanges(page: Page, projectDirectory: string, shotsDirectory: string): Promise<void> {
   const worktreePath = await pollFor('the session worktree', WORKTREE_TIMEOUT_MS, () => findSessionWorktree(projectDirectory));
   await fs.writeFile(path.join(worktreePath, LOCKFILE_NAME), '{}\n', 'utf8');
   await git(worktreePath, ['add', LOCKFILE_NAME]);
@@ -162,6 +179,7 @@ export async function verifyReviewChanges(page: Page, projectDirectory: string):
   assert.equal(await reader.getByRole('button', { name: 'Merge', exact: true }).count(), 0, 'the change reader offers no Merge');
   assert.equal(await reader.getByRole('button', { name: 'Discard', exact: true }).count(), 0, 'the change reader offers no Discard');
   await verifyFileGroups(page);
+  await verifyReviewerFindings(page, shotsDirectory);
   await verifyChangesButtonCloses(page);
   await openChangesReader(page);
   await closeChangesReader(page, sessionId);

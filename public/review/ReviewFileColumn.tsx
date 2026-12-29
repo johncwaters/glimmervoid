@@ -159,7 +159,7 @@ function ReviewFindingsSend(props: { review: SessionReview; startedAt: number })
     <div class="review-findings-send">
       <Show
         when={props.review.canSendFindings}
-        fallback={<span class="review-findings-handback">This machine needs a newer Glimmervoid to send findings to its agent.</span>}
+        fallback={<span class="review-findings-unavailable">This machine needs a newer Glimmervoid to send findings to its agent.</span>}
       >
         <Button
           variant={props.review.reviewHandback === null ? 'primary' : 'secondary'}
@@ -168,9 +168,9 @@ function ReviewFindingsSend(props: { review: SessionReview; startedAt: number })
           action="send-review-findings"
           onClick={() => sendReviewFindings(props.review.sessionId, props.startedAt)}
         />
-        <Show when={reviewHandbackText(props.review.reviewHandback)}>
-          {(text) => <span class="review-findings-handback" data-status={props.review.reviewHandback?.status}>{text()}</span>}
-        </Show>
+        <span class="review-findings-handback" data-status={props.review.reviewHandback?.status}>
+          {reviewHandbackText(props.review.reviewHandback)}
+        </span>
       </Show>
     </div>
   );
@@ -212,7 +212,8 @@ function ReviewReviewerSection(props: {
                       data-severity={finding.severity}
                       onClick={() => props.onOpenFileByPath(finding.path)}
                     >
-                      {reviewerFindingLabel(finding)}
+                      <span class="review-look-severity" data-severity={finding.severity}>{finding.severity}</span>
+                      <span class="review-look-location"><bdi dir="ltr">{reviewerFindingLabel(finding)}</bdi></span>
                       <span class="review-look-detail">{finding.body}</span>
                     </Pressable>
                   )}

@@ -197,8 +197,8 @@ export function reviewerStatusText(reviewResult: SessionReviewResult | null): st
 const HANDBACK_TEXT: Readonly<Record<ReviewHandback['status'], string>> = Object.freeze({
   queued: 'Queued for the agent.',
   sent: 'Sent to the agent.',
-  unsent: "Pasted into the agent's input but not submitted.",
-  dropped: 'Not delivered: the agent never took it.',
+  unsent: 'Pasted, not submitted.',
+  dropped: 'Dropped: the agent never took it.',
 });
 
 export function reviewHandbackText(handback: ReviewHandback | null): string | null {
@@ -206,7 +206,7 @@ export function reviewHandbackText(handback: ReviewHandback | null): string | nu
 }
 
 export function reviewerFindingLabel(finding: SessionReviewResult['findings'][number]): string {
-  return `${finding.severity} ${finding.line === null ? finding.path : `${finding.path}:${finding.line}`}`;
+  return finding.line === null ? finding.path : `${finding.path}:${finding.line}`;
 }
 
 export function listedReaderFilesOf(files: readonly ReaderFile[], viewedHashByPath: ViewedHashByPath, scope: ReviewScope): ReaderFile[] {
