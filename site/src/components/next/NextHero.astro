@@ -7,12 +7,6 @@ import { INSTALL_COMMAND, WINDOWS_INSTALL_COMMAND } from '../../lib/install-comm
 import { INSTALL_PLATFORM_LABELS, INSTALL_PLATFORMS } from '../../lib/install-platform.ts';
 import { sitePath } from '../../lib/site-path.ts';
 import { PRODUCT_SUMMARY, REPOSITORY_URL } from '../../lib/product-facts.ts';
-
-const REPLAY = [
-  { frame: 'board', label: 'Board', alt: 'On the phone Board, the Linux session Move invoices to integer cents needs input.' },
-  { frame: 'answer', label: 'Open session', alt: 'Claude Code asks to create migration-plan.md. Yes is selected.' },
-  { frame: 'sent', label: 'Press Enter', alt: 'Claude Code wrote the migration plan and started reading the backfill script on Linux.' },
-];
 ---
 <header class="next-hero">
   <div class="ghost-field">
@@ -43,19 +37,13 @@ const REPLAY = [
       <a href={`${REPOSITORY_URL}#link-another-machine`}>Link a Linux machine</a>
     </div>
 
-    <figure id="machines" aria-label="Replay a linked session on a paired phone">
-      <fieldset class="demo-questions">
-        <legend class="demo-legend">Replay the migration on Linux</legend>
-        {REPLAY.map(({ frame, label }, index) => (
-          <label class="demo-question"><input type="radio" name="machine-frame" value={frame} checked={index === 0} /><span>{label}</span></label>
-        ))}
-      </fieldset>
-      <div class="phone-replay">
-        {REPLAY.map(({ frame, alt }) => (
-          <img data-frame={frame} src={sitePath(`capture/linux-${frame}.webp`)} width="393" height="508" alt={alt} />
+    <figure id="machines">
+      <div class="phone-replay" role="img" aria-label="The phone Board flags a Linux session that needs input. After approval from the phone, Claude Code writes migration-plan.md and resumes work on Linux.">
+        {['board', 'answer', 'sent'].map(frame => (
+          <img data-frame={frame} src={sitePath(`capture/linux-${frame}.webp`)} width="393" height="508" alt="" />
         ))}
       </div>
-      <figcaption>Claude Code on Linux, replayed on a phone.</figcaption>
+      <figcaption>Approve the plan on your phone. Claude Code keeps working on Linux.</figcaption>
     </figure>
   </div>
 
@@ -74,14 +62,15 @@ const REPLAY = [
 
   .hero-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 393px); align-items: center; gap: 64px; padding-top: 48px; }
   #machines { margin: 0; scroll-margin-top: 24px; }
-  #machines .demo-questions { flex-wrap: nowrap; margin-bottom: 14px; }
-  #machines .demo-question { flex: 1 1 auto; }
-  #machines .demo-question span { width: 100%; justify-content: center; padding-inline: 6px; text-align: center; line-height: 1.2; }
-  .phone-replay { border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--border); }
-  .phone-replay img { display: none; width: 100%; height: auto; }
-  #machines:has([value="board"]:checked) [data-frame="board"],
-  #machines:has([value="answer"]:checked) [data-frame="answer"],
-  #machines:has([value="sent"]:checked) [data-frame="sent"] { display: block; }
+  .phone-replay { display: grid; max-width: 150svh; margin-inline: auto; border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--border); }
+  .phone-replay img { grid-area: 1 / 1; width: 100%; height: auto; }
+  .phone-replay img:not(:first-child) { opacity: 0; }
+  @media (prefers-reduced-motion: no-preference) {
+    .phone-replay img:not(:first-child) { animation: reveal-frame 2s steps(1) forwards; }
+    .phone-replay img[data-frame="sent"] { animation-duration: 4.8s; }
+    .phone-replay:not([data-on-screen="true"]) img { animation-play-state: paused; }
+    @keyframes reveal-frame { to { opacity: 1; } }
+  }
   #machines figcaption { margin-top: 10px; color: var(--text-dim); font-size: var(--type-meta); text-align: center; }
   .hero-intro { container-type: inline-size; }
   .hero-wordmark { position: relative; margin: 0; font-size: clamp(50px, 18cqi, 120px); line-height: .9; }
@@ -116,8 +105,11 @@ const REPLAY = [
 
 <script>
   import { playMarkLock } from '../../../../public/loading-unlock.ts';
-  import { runFramesWhileVisible } from '../../lib/dom.ts';
+  import { markWhileOnScreen, runFramesWhileVisible } from '../../lib/dom.ts';
   import { wireInstallPicker } from '../../lib/install-picker.ts';
+
+  const phoneReplay = document.querySelector<HTMLElement>('.phone-replay');
+  if (phoneReplay) markWhileOnScreen(phoneReplay, 0.5);
 
   const GHOST_TURN_EVERY_MS = 5000;
   const ghostMark = document.getElementById('ghost-mark');

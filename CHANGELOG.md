@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- On Glimmervoid.dev, follow a Claude Code session on Linux from the phone Board to the prompt and see what happens when you press Enter. Shared links show the same waiting session.
+- On Glimmervoid.dev, the phone demo plays automatically. Watch a request arrive on the Board and Claude Code resume on Linux after approval. Shared links show the same waiting session.
 - Add session keeps your chosen agent, model, and matching project when you pick the device last.
 - The rail terminal button opens a shell in the selected session's repository when one is focused. When linked machines are configured, pressing it opens a menu to start the shell on this machine or a linked machine (waking asleep machines when configured).
 - Remote host setup checks Tailscale routing before pairing and after updates. Run `glimmervoid doctor --remote` on a Linux host to check it again.

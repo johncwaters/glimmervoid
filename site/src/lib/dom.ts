@@ -32,10 +32,17 @@ export function runFramesWhileVisible(element: Element, holdMsByFrame: readonly 
   document.addEventListener('visibilitychange', scheduleAdvance);
 }
 
-export function markWhileOnScreen(element: HTMLElement): void {
-  new IntersectionObserver(([entry]) => {
-    element.dataset.onScreen = String(entry.isIntersecting);
-  }).observe(element);
+export function markWhileOnScreen(element: HTMLElement, threshold = 0): void {
+  let inView = false;
+  const update = () => {
+    element.dataset.onScreen = String(inView && !document.hidden);
+  };
+  document.addEventListener('visibilitychange', update);
+  new IntersectionObserver(entries => {
+    const entry = entries[entries.length - 1];
+    inView = entry.isIntersecting && entry.intersectionRatio >= threshold;
+    update();
+  }, { threshold }).observe(element);
 }
 
 export function hasTextSelectedIn(element: Element): boolean {
