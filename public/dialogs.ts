@@ -5,7 +5,7 @@ import type { ServerKey } from './server-url.ts';
 import { onSettingsPayloadChanged } from './state/collections/settings.ts';
 import { ConnectableAgent } from '#shared/contracts/control-messages.ts';
 import type { InstallDetail, ServerMessage } from '#shared/contracts/control-messages.ts';
-import { agentAccountOf, agentAccountSummary, CONNECTABLE_AGENT_NAMES, onAgentAccountsChanged, refreshAgentAccounts } from './agent-logins.ts';
+import { agentAccountOf, agentAccountSummary, CONNECTABLE_AGENT_NAMES, onAgentAccountsChanged, refreshAgentAccounts, serverDidNotAnswerText, signInFailureText } from './agent-logins.ts';
 import { applyDialogAria, createModalOverlay } from './session-card/modal.ts';
 import { mountAddSessionPicker } from './add-session/AddSessionPicker.tsx';
 import { createMachineSlot } from './add-session/machine-slot.ts';
@@ -37,18 +37,6 @@ interface SignInDialogBinding {
   start: () => Promise<string | null>;
   cancel: () => Promise<string | null>;
   submitCode: (code: string) => Promise<string | null>;
-}
-
-const SIGN_IN_FAILED_TEXT = 'The sign-in did not go through.';
-
-function serverDidNotAnswerText(failure: ActionFailure): string {
-  return `The server did not answer (${requestFailureText(new Error(failure.cause), DEFAULT_REPLY_TIMEOUT_MS)}).`;
-}
-
-function signInFailureText(failure: ActionFailure): string {
-  const reply = failure.refusedReply;
-  if (reply === null) return serverDidNotAnswerText(failure);
-  return reply.type === 'agent-accounts-result' && reply.error ? reply.error : SIGN_IN_FAILED_TEXT;
 }
 
 export function remoteSetupFailureText(failure: ActionFailure): string {
@@ -109,7 +97,7 @@ export function openAgentAccountDialog(agent: ConnectableAgent, existingAccountI
   async function addAccount() {
     if (accountId !== null) {
       const cancelledAccountId = accountId;
-      await send((describeFailure) => agentAccountCancelAction({ accountId: cancelledAccountId, describeFailure }));
+      await send((describeFailure) => agentAccountCancelAction({ agent, accountId: cancelledAccountId, describeFailure }));
     }
     accountId = null;
     return send((describeFailure) => agentAccountAddAction({ agent, describeFailure }));
@@ -125,14 +113,14 @@ export function openAgentAccountDialog(agent: ConnectableAgent, existingAccountI
     summary: () => agentAccountSummary(readAccount()),
     subscribe: onAgentAccountsChanged,
     refresh: refreshAgentAccounts,
-    start: existingAccountId === null ? addAccount : () => send((describeFailure) => agentAccountSignInAction({ accountId: existingAccountId, describeFailure })),
+    start: existingAccountId === null ? addAccount : () => send((describeFailure) => agentAccountSignInAction({ agent, accountId: existingAccountId, describeFailure })),
     cancel: () => {
       const cancelledAccountId = accountId;
-      return cancelledAccountId === null ? Promise.resolve(null) : send((describeFailure) => agentAccountCancelAction({ accountId: cancelledAccountId, describeFailure }));
+      return cancelledAccountId === null ? Promise.resolve(null) : send((describeFailure) => agentAccountCancelAction({ agent, accountId: cancelledAccountId, describeFailure }));
     },
     submitCode: (code) => {
       const codeAccountId = accountId;
-      return codeAccountId === null ? Promise.resolve(null) : send((describeFailure) => agentAccountCodeAction({ accountId: codeAccountId, code, describeFailure }));
+      return codeAccountId === null ? Promise.resolve(null) : send((describeFailure) => agentAccountCodeAction({ agent, accountId: codeAccountId, code, describeFailure }));
     },
   });
 }

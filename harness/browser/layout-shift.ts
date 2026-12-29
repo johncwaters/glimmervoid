@@ -26,7 +26,7 @@ declare global {
 
 interface HeldChange {
   act: () => Promise<void>;
-  release: () => void;
+  release: () => void | Promise<void>;
   selector: string;
   text: string;
 }
@@ -67,7 +67,7 @@ export async function expectNoLateShift(page: Page, name: string, { act, release
   await waitTwoFrames(page);
   assert.equal(await change.count(), 0, `${name}: the change is already there before the reply is let go`);
   await page.evaluate(() => window.harnessLayoutShifts.clear());
-  release();
+  await release();
   await change.waitFor({ timeout: ARRIVAL_TIMEOUT_MS });
   await waitTwoFrames(page);
   const moves = await page.evaluate(() => window.harnessLayoutShifts.moves());

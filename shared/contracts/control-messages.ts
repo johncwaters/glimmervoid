@@ -20,6 +20,7 @@ export {
   pullRequestKeyFromReference,
   PlanLimitsVendor,
   ConnectableAgent,
+  SignInAgent,
   AgentLoginStatus,
   AgentLoginStatuses,
   DeliveryFailure, TelegramDeliveryStatus,

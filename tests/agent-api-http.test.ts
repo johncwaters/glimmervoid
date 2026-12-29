@@ -507,6 +507,7 @@ test('accounts lists the ones with room first, soonest weekly reset on top, and 
       accounts: [
         signedInAccount('claude-code', null, 'Local login'), signedInAccount('claude-code', 'late', 'Late reset'), signedInAccount('claude-code', 'soon', 'Soon reset'), signedInAccount('claude-code', 'unread', 'Unread'),
         { ...signedInAccount('claude-code', 'gone', 'Gone'), login: { state: 'signed-out', verificationUrl: null, userCode: null, needsPastedCode: false, reason: null } },
+        { ...signedInAccount('pi', null, 'pi without OpenRouter'), login: { state: 'signed-out', verificationUrl: null, userCode: null, needsPastedCode: false, reason: null } },
         { ...signedInAccount('claude-code', 'new', 'New'), isPending: true },
         signedInAccount('codex', null, 'Codex'),
       ],

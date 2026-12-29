@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import type { Locator, Page } from 'playwright-core';
+import { verifyAddSessionSignIn } from './add-session-sign-in.ts';
 import { verifyLongModelList, verifyModelFind, verifyTabStaysInside } from './combobox-checks.ts';
 import type { ControlFaultController } from './continuity.ts';
+import { expectFocusInside } from './focus-checks.ts';
 import { expectNoLateShift } from './layout-shift.ts';
 import { doesFocusSettleOn, startMenuRecord } from './menu-record.ts';
 import { showView } from './show-view.ts';
 
+const PREVIOUS_VIEW_KEY = process.platform === 'darwin' ? 'Meta+ArrowLeft' : 'Alt+PageUp';
 const DIALOG_TIMEOUT_MS = 20_000;
 const FIND_PROJECT_NAME = 'Find a project, or #128 for an issue';
 const HELD_REPLY_MS = 1_500;
@@ -46,16 +49,6 @@ async function expectHighlightedKey(list: Locator, expectedKey: string | null, m
     await new Promise((resolve) => setTimeout(resolve, HIGHLIGHT_POLL_MS));
   }
   assert.equal(highlightedKey, expectedKey, message);
-}
-
-async function expectFocusInside(locator: Locator, message: string): Promise<void> {
-  const deadline = Date.now() + HIGHLIGHT_TIMEOUT_MS;
-  let isInside = false;
-  while (Date.now() < deadline && !isInside) {
-    isInside = await locator.evaluate((element) => element.contains(document.activeElement));
-    if (!isInside) await new Promise((resolve) => setTimeout(resolve, HIGHLIGHT_POLL_MS));
-  }
-  assert.equal(isInside, true, message);
 }
 
 const WORD_SLOTS = ['agent', 'account', 'model', 'project'] as const;
@@ -709,13 +702,13 @@ async function verifyAccountMenu(page: Page, faults: ControlFaultController): Pr
   }
   await openLowestAccountMenu(page);
   if (isPhoneLayout) await page.evaluate(() => history.back());
-  if (!isPhoneLayout) await page.keyboard.press('Alt+PageUp');
+  if (!isPhoneLayout) await page.keyboard.press(PREVIOUS_VIEW_KEY);
   const isPageFree = await page.waitForFunction(() => !document.querySelector('.settings-accounts-menu-panel')?.checkVisibility()
     && getComputedStyle(document.body).pointerEvents !== 'none', undefined, { timeout: ACCOUNT_MENU_TIMEOUT_MS }).then(() => true, () => false);
   assert.equal(isPageFree, true, 'leaving Settings with an account menu open leaves no menu and a page that takes presses');
 }
 
-export async function verifyAddSessionPicker(page: Page, faults: ControlFaultController): Promise<AddSessionPickerCheckResult> {
+export async function verifyAddSessionPicker(page: Page, faults: ControlFaultController, shotPrefix: string): Promise<AddSessionPickerCheckResult> {
   const trigger = page.locator('[data-action="add-session"]:visible').first();
   const dialog = page.locator('.add-session-dialog');
   showSignedOutAccount(faults);
@@ -742,9 +735,10 @@ export async function verifyAddSessionPicker(page: Page, faults: ControlFaultCon
     await verifyLoadErrors(page, dialog, trigger, faults);
     await verifyRepoRootsAdderInPicker(page, dialog, trigger, faults);
     await verifyPathBoxEnter(page, dialog, trigger, faults);
+    await verifyAddSessionSignIn({ page, dialog, faults, shotPrefix, openPicker: () => openPicker(page, trigger, dialog), closePicker: () => closePicker(dialog) });
     const explainFailure = await startMenuRecord(page);
     await verifyAccountMenu(page, faults).catch(async (error: unknown) => { throw new Error(await explainFailure(error), { cause: error }); });
-    return { ok: true, detail: 'slot order and focus, agent and model keys, long model list, effort step and back row, signed-out hint, start request fields, find Enter on match and miss, #128 with IME, start pending and disabled, workspace one-repo error and two-repo start, refused start, remembered picks whatever reply order, list height held through the scan, no overlay scroll while opening, settings and agent load errors, path box IME and Enter, repository adder rows, folder and URL clone, pack launcher idle and in flight, every theme, Tab inside, Escape returns focus, account menu on screen, its dialogs and leaving Settings' };
+    return { ok: true, detail: 'slot order and focus, agent and model keys, long model list, effort step and back row, signed-out hint, start request fields, find Enter on match and miss, #128 with IME, start pending and disabled, workspace one-repo error and two-repo start, refused start, remembered picks whatever reply order, list height held through the scan, no overlay scroll while opening, settings and agent load errors, path box IME and Enter, repository adder rows, folder and URL clone, pack launcher idle and in flight, pi sign-in in the box with its page, pasted address, failure, stop, refusal and models, every theme, Tab inside, Escape returns focus, account menu on screen, its dialogs and leaving Settings' };
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };
   } finally {

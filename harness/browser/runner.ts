@@ -1899,7 +1899,7 @@ export async function runCase({
       return passedOutcome('lazy-views', check.detail);
     }
     if (step.kind === 'assert-add-session-picker') {
-      const check = await verifyAddSessionPicker(viewer.page, viewer.controlFaults);
+      const check = await verifyAddSessionPicker(viewer.page, viewer.controlFaults, path.join(artifacts.shotsDir, key));
       if (!check.ok) return failedOutcome('add-session-picker', check.detail);
       return passedOutcome('add-session-picker', check.detail);
     }

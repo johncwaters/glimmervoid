@@ -2,38 +2,37 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { runCommandSafely } from '../child-process-safe.ts';
+import { accountHomeRefusal, launchInHome } from './account-home.ts';
+import type { AccountHome, CommandLaunch } from './account-home.ts';
 import { createAgentConnect } from './agent-connect.ts';
-import { CONNECT_RECIPES, readAccountIdentity } from './core/agent-connect-core.ts';
+import { ADDED_ACCOUNT_RECIPES, CONNECT_RECIPES, readAccountIdentity } from './core/agent-connect-core.ts';
 import type { AccountIdentity } from './core/agent-connect-core.ts';
-import { prepareAccountHome } from '../../session/agent-home.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
 import { AgentAccount, clashingLabelOf, DEFAULT_LOCAL_ACCOUNT_LABEL, defaultAccountLabelOf, isEmailShapedLabel, LANE_ACCOUNT_AGENT_ID, LaneAccountLane, shownLocalAccountLabelOf } from '../../shared/contracts/agent-accounts.ts';
 import type { AgentAccountLogin, AgentAccountStatus, LaneAccounts } from '../../shared/contracts/agent-accounts.ts';
-import type { AgentLoginStatus, ConnectableAgent } from '../../shared/contracts/control-messages.ts';
+import { ConnectableAgent, SignInAgent } from '../../shared/contracts/control-messages.ts';
+import type { AgentLoginStatus } from '../../shared/contracts/control-messages.ts';
 import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
 
 const STATUS_TIMEOUT_MS = 20_000;
 const STATUS_OUTPUT_LIMIT_BYTES = 256 * 1024;
 
-interface CommandLaunch {
-  file: string;
-  args: string[];
-  env: NodeJS.ProcessEnv;
+interface AddedAccount extends AccountHome {
+  id: string;
+  isNew: boolean;
 }
 
-interface PendingAccount {
-  id: string;
-  agent: ConnectableAgent;
-  folder: string;
+interface PendingSignIn {
+  agent: SignInAgent;
+  account: AddedAccount | null;
   connect: ReturnType<typeof createAgentConnect>;
   login: AgentAccountLogin;
-  isExisting: boolean;
 }
 
 interface AgentAccountsOptions {
   accountsRoot: string;
   configStore: Pick<ConfigStore, 'config' | 'save'>;
-  launchFor: (agent: ConnectableAgent, agentArgs: string[]) => CommandLaunch | null;
+  launchFor: (agent: SignInAgent, agentArgs: string[]) => CommandLaunch | null;
   liveSessionNamesUsing: (accountId: string) => string[];
   onConfigSaved: (config: GlimmervoidConfig) => void;
   onChange: (accounts: AgentAccountStatus[]) => void;
@@ -41,7 +40,8 @@ interface AgentAccountsOptions {
 
 type AccountReply = { ok: true; accountId?: string } | { ok: false; error: string };
 
-const ACCOUNT_AGENTS: readonly ConnectableAgent[] = Object.freeze(['claude-code', 'codex']);
+const ACCOUNT_AGENTS: readonly ConnectableAgent[] = ConnectableAgent.options;
+const SIGN_IN_AGENTS: readonly SignInAgent[] = SignInAgent.options;
 
 const MAX_ACCOUNT_LABEL_LENGTH = 60;
 
@@ -52,6 +52,7 @@ function loginOf(state: AgentAccountLogin['state'], reason: string | null = null
 function loginFor(identity: AccountIdentity | null): AgentAccountLogin {
   if (identity === null) return loginOf('signed-out', 'Checking the sign-in.');
   if (!identity.isChecked) return loginOf('unchecked', identity.detail ?? 'Could not check the sign-in.');
+  if (identity.problem !== undefined) return loginOf('failed', identity.problem);
   return loginOf(identity.isSignedIn ? 'signed-in' : 'signed-out');
 }
 
@@ -72,11 +73,12 @@ function accountAgentOf(account: AgentAccount | undefined): ConnectableAgent | u
   return ACCOUNT_AGENTS.find((candidate) => candidate === account?.agent);
 }
 
-function accountLaunch(agent: ConnectableAgent, launch: CommandLaunch, folder: string): CommandLaunch {
-  const recipe = CONNECT_RECIPES[agent];
-  const env = { ...launch.env, [recipe.homeEnvKey]: folder };
-  for (const key of getAdapter(agent)?.credentialEnvNames ?? []) delete env[key];
-  return { ...launch, env };
+function identityKey(agent: string, accountId: string | null): string {
+  return `${agent}\u0000${accountId ?? ''}`;
+}
+
+function keyOf({ agent, account }: Pick<PendingSignIn, 'agent' | 'account'>): string {
+  return identityKey(agent, account?.id ?? null);
 }
 
 function withoutLanesOn(laneAccounts: LaneAccounts, accountId: string): LaneAccounts {
@@ -89,18 +91,18 @@ async function isFolderPresent(folder: string): Promise<boolean> {
 
 function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSessionNamesUsing, onConfigSaved, onChange }: AgentAccountsOptions) {
   const identityByKey = new Map<string, AccountIdentity>();
-  const pendingById = new Map<string, PendingAccount>();
+  const pendingByKey = new Map<string, PendingSignIn>();
   const stopProbes = new AbortController();
 
   function configuredAccounts(): AgentAccount[] {
     return configStore.config.agentAccounts ?? [];
   }
 
-  function identityKey(agent: string, accountId: string | null): string {
-    return `${agent}\u0000${accountId ?? ''}`;
+  function isStillPending(pending: PendingSignIn): boolean {
+    return pendingByKey.get(keyOf(pending)) === pending;
   }
 
-  function defaultAccountIdOf(agent: ConnectableAgent): string | null {
+  function defaultAccountIdOf(agent: SignInAgent): string | null {
     const defaultId = configStore.config.agentAccountDefaults?.[agent] ?? null;
     return configuredAccounts().some((account) => account.id === defaultId && account.agent === agent) ? defaultId : null;
   }
@@ -127,19 +129,24 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
     return { ok: false, error: `${clashingLabel} already has that name. Pick another.` };
   }
 
-  function statusOf(agent: ConnectableAgent, account: AgentAccount | null): AgentAccountStatus {
+  function statusOf(agent: SignInAgent, account: AgentAccount | null): AgentAccountStatus {
     const lanes = lanesPinnedTo(agent, account?.id ?? null);
     const isDefault = defaultAccountIdOf(agent) === (account?.id ?? null);
-    const identity = identityByKey.get(identityKey(agent, account?.id ?? null)) ?? null;
-    const login = loginFor(identity);
+    const key = identityKey(agent, account?.id ?? null);
+    const identity = identityByKey.get(key) ?? null;
+    const login = pendingByKey.get(key)?.login ?? loginFor(identity);
     if (account === null) {
       return { accountId: null, agent, label: localAccountLabelOf(agent), plan: identity?.plan ?? null, detail: identity?.detail ?? null, login, usedBy: [], isPending: false, isDefault, lanes };
     }
-    const pendingLogin = pendingById.get(account.id)?.login ?? null;
-    return { accountId: account.id, agent, label: account.label, plan: identity?.plan ?? null, detail: identity?.detail ?? null, login: pendingLogin ?? login, usedBy: liveSessionNamesUsing(account.id), isPending: false, isDefault, lanes };
+    return { accountId: account.id, agent, label: account.label, plan: identity?.plan ?? null, detail: identity?.detail ?? null, login, usedBy: liveSessionNamesUsing(account.id), isPending: false, isDefault, lanes };
   }
 
-  function uncheckedAgentStatuses(): AgentAccountStatus[] {
+  function hasMachineRow(agent: SignInAgent): boolean {
+    const key = identityKey(agent, null);
+    return ACCOUNT_AGENTS.some((candidate) => candidate === agent) || pendingByKey.has(key) || identityByKey.get(key)?.isChecked === true;
+  }
+
+  function uncheckedAgentStatuses(listedMachineAgents: readonly string[]): AgentAccountStatus[] {
     const accounts = configuredAccounts().filter((account) => !ACCOUNT_AGENTS.some((agent) => agent === account.agent));
     const agents = [...new Set(accounts.map((account) => account.agent))];
     return agents.flatMap((agent) => {
@@ -147,21 +154,24 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
       const agentAccounts = accounts.filter((account) => account.agent === agent);
       const isMachineDefault = !agentAccounts.some((account) => account.id === defaultId);
       const machineRow: AgentAccountStatus = { accountId: null, agent, label: localAccountLabelOf(agent), plan: null, detail: null, login: loginOf('unchecked'), usedBy: [], isPending: false, isDefault: isMachineDefault, lanes: [] };
-      return [machineRow, ...agentAccounts.map((account) => ({ accountId: account.id, agent, label: account.label, plan: null, detail: null, login: loginOf('unchecked'), usedBy: liveSessionNamesUsing(account.id), isPending: false, isDefault: account.id === defaultId, lanes: [] }))];
+      return [...(listedMachineAgents.includes(agent) ? [] : [machineRow]), ...agentAccounts.map((account) => ({ accountId: account.id, agent, label: account.label, plan: null, detail: null, login: loginOf('unchecked'), usedBy: liveSessionNamesUsing(account.id), isPending: false, isDefault: account.id === defaultId, lanes: [] }))];
     });
   }
 
   function list(): AgentAccountStatus[] {
     const statuses: AgentAccountStatus[] = [];
-    for (const agent of ACCOUNT_AGENTS) {
+    const machineAgents = SIGN_IN_AGENTS.filter(hasMachineRow);
+    for (const agent of machineAgents) {
       statuses.push(statusOf(agent, null));
+    }
+    for (const agent of ACCOUNT_AGENTS) {
       for (const account of configuredAccounts().filter((candidate) => candidate.agent === agent)) statuses.push(statusOf(agent, account));
-      for (const pending of pendingById.values()) {
-        if (pending.agent !== agent || pending.isExisting) continue;
-        statuses.push({ accountId: pending.id, agent, label: `New ${CONNECT_RECIPES[agent].displayName} account`, plan: null, detail: null, login: pending.login, usedBy: [], isPending: true, isDefault: false, lanes: [] });
+      for (const { account, login } of pendingByKey.values()) {
+        if (account?.agent !== agent || !account.isNew) continue;
+        statuses.push({ accountId: account.id, agent, label: `New ${CONNECT_RECIPES[agent].displayName} account`, plan: null, detail: null, login, usedBy: [], isPending: true, isDefault: false, lanes: [] });
       }
     }
-    statuses.push(...uncheckedAgentStatuses());
+    statuses.push(...uncheckedAgentStatuses(machineAgents));
     return statuses;
   }
 
@@ -169,120 +179,111 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
     onChange(list());
   }
 
-  async function readIdentity(agent: ConnectableAgent, folder: string | null): Promise<AccountIdentity> {
+  async function readIdentity(agent: SignInAgent, home: AccountHome | null): Promise<AccountIdentity> {
     const recipe = CONNECT_RECIPES[agent];
-    const launch = launchFor(agent, recipe.statusArgs);
+    const launch = launchInHome(launchFor(agent, recipe.statusArgs), home);
     if (launch === null) return { isChecked: false, isSignedIn: false, plan: null, detail: `The ${recipe.displayName} command could not be found on this machine.` };
-    const statusLaunch = folder === null ? launch : accountLaunch(agent, launch, folder);
-    const outcome = await runCommandSafely(statusLaunch.file, statusLaunch.args, { cwd: folder ?? accountsRoot, env: statusLaunch.env, timeoutMs: STATUS_TIMEOUT_MS, maxBufferBytes: STATUS_OUTPUT_LIMIT_BYTES, signal: stopProbes.signal });
+    const outcome = await runCommandSafely(launch.file, launch.args, { cwd: home?.folder ?? accountsRoot, env: launch.env, timeoutMs: STATUS_TIMEOUT_MS, maxBufferBytes: STATUS_OUTPUT_LIMIT_BYTES, signal: stopProbes.signal });
     return readAccountIdentity(agent, outcome.stdout, outcome.exitCode);
   }
 
   async function refresh(): Promise<AgentAccountStatus[]> {
     await fs.mkdir(accountsRoot, { recursive: true, mode: 0o700 }).catch(() => {});
-    const checks = ACCOUNT_AGENTS.flatMap((agent) => [
-      { agent, accountId: null, folder: null },
-      ...configuredAccounts().filter((account) => account.agent === agent).map((account) => ({ agent, accountId: account.id, folder: account.folder })),
-    ]);
-    await Promise.all(checks.map(async ({ agent, accountId, folder }) => {
-      const identity = await readIdentity(agent, folder);
-      if (!stopProbes.signal.aborted) identityByKey.set(identityKey(agent, accountId), identity);
+    const checks = [
+      ...SIGN_IN_AGENTS.map((agent) => ({ agent, accountId: null, home: null })),
+      ...ACCOUNT_AGENTS.flatMap((agent) => configuredAccounts().filter((account) => account.agent === agent).map(({ id, folder }) => ({ agent, accountId: id, home: { agent, folder } }))),
+    ];
+    await Promise.all(checks.map(async ({ agent, accountId, home }) => {
+      const identity = await readIdentity(agent, home);
+      if (stopProbes.signal.aborted) return;
+      const key = identityKey(agent, accountId);
+      identityByKey.set(key, identity);
+      if (identity.isSignedIn && pendingByKey.get(key)?.login.state === 'failed') pendingByKey.delete(key);
     }));
     if (stopProbes.signal.aborted) return list();
     announce();
     return list();
   }
 
-  async function discardPending(pending: PendingAccount): Promise<void> {
-    if (pendingById.get(pending.id) !== pending) return;
-    pendingById.delete(pending.id);
-    if (!pending.isExisting) await deleteFolder(pending.folder);
-    announce();
-  }
-
-  async function abandonPending(pending: PendingAccount): Promise<void> {
-    if (pendingById.get(pending.id) !== pending) return;
-    pendingById.delete(pending.id);
+  async function dropPending(pending: PendingSignIn): Promise<void> {
+    if (!isStillPending(pending)) return;
+    pendingByKey.delete(keyOf(pending));
     pending.connect.stop();
-    if (!pending.isExisting) await deleteFolder(pending.folder);
+    if (pending.account?.isNew) await deleteFolder(pending.account.folder);
     announce();
   }
 
-  async function keepPending(pending: PendingAccount): Promise<void> {
-    if (pendingById.get(pending.id) !== pending) return;
-    const identity = await readIdentity(pending.agent, pending.folder);
-    if (!identity.isSignedIn) {
-      pending.login = loginOf('failed', `${CONNECT_RECIPES[pending.agent].displayName} finished signing in but the new account reads as signed out. Stop and add it again.`);
-      announce();
-      return;
-    }
-    if (pending.isExisting) {
-      pendingById.delete(pending.id);
-      if (!configuredAccounts().some((account) => account.id === pending.id)) {
-        announce();
-        return;
-      }
-      identityByKey.set(identityKey(pending.agent, pending.id), identity);
-      announce();
-      return;
-    }
-    const account: AgentAccount = { id: pending.id, agent: pending.agent, label: defaultAccountLabelOf(CONNECT_RECIPES[pending.agent].displayName, shownLabelsOf(pending.agent)), folder: pending.folder };
+  function failPending(pending: PendingSignIn, reason: string): void {
+    pending.login = loginOf('failed', reason);
+    announce();
+  }
+
+  function saveNewAccount({ id, agent, folder }: AddedAccount): boolean {
+    const account: AgentAccount = { id, agent, label: defaultAccountLabelOf(CONNECT_RECIPES[agent].displayName, shownLabelsOf(agent)), folder };
     const freshConfig = configStore.save((config) => {
       config.agentAccounts = [...(config.agentAccounts ?? []), account];
     });
-    if (!freshConfig) {
-      pending.login = loginOf('failed', 'The new account signed in, but config.json could not be written. Stop and add it again.');
-      announce();
+    if (freshConfig) onConfigSaved(freshConfig);
+    return Boolean(freshConfig);
+  }
+
+  async function keepPending(pending: PendingSignIn): Promise<void> {
+    if (!isStillPending(pending)) return;
+    const { agent, account } = pending;
+    const identity = await readIdentity(agent, account);
+    if (!isStillPending(pending)) return;
+    if (!identity.isSignedIn) {
+      failPending(pending, `${CONNECT_RECIPES[agent].displayName} finished signing in but ${account === null ? 'still reads as signed out. Try again.' : 'the new account reads as signed out. Stop and add it again.'}`);
       return;
     }
-    pendingById.delete(pending.id);
-    identityByKey.set(identityKey(pending.agent, pending.id), identity);
-    onConfigSaved(freshConfig);
+    if (account?.isNew && !saveNewAccount(account)) {
+      failPending(pending, 'The new account signed in, but config.json could not be written. Stop and add it again.');
+      return;
+    }
+    pendingByKey.delete(keyOf(pending));
+    if (account === null || configuredAccounts().some(({ id }) => id === account.id)) identityByKey.set(keyOf(pending), identity);
     announce();
   }
 
-  function followPending(pending: PendingAccount, login: AgentLoginStatus | undefined): void {
-    if (!login || pendingById.get(pending.id) !== pending) return;
+  function followPending(pending: PendingSignIn, login: AgentLoginStatus | undefined): void {
+    if (!login || !isStillPending(pending)) return;
     if (login.state === 'signed-in') {
       void keepPending(pending);
       return;
     }
     if (login.state === 'signed-out') {
-      void discardPending(pending);
+      void dropPending(pending);
       return;
     }
     pending.login = accountLoginFrom(login);
     announce();
   }
 
-  async function startPending(agent: ConnectableAgent, id: string, folder: string, isExisting: boolean): Promise<AccountReply> {
-    const profile = getAdapter(agent)?.accountHomeProfile;
-    if (!profile) return { ok: false, error: `${CONNECT_RECIPES[agent].displayName} cannot hold an added account yet.` };
-    const prepared = await prepareAccountHome(profile, { env: process.env, accountFolder: folder });
-    if ('refusal' in prepared) return { ok: false, error: `Could not set up ${folder}: ${prepared.refusal}` };
-    const pendingRef: { current: PendingAccount | null } = { current: null };
-    const connect = createAgentConnect({
-      loginsRoot: accountsRoot,
-      agents: [agent],
-      homeDirOf: () => folder,
-      makeHomeDir: async () => {},
-      loginSource: async () => ((await readIdentity(agent, folder)).isSignedIn ? 'glimmervoid' : null),
-      launchFor: (_agent, loginArgs) => {
-        const launch = launchFor(agent, loginArgs);
-        return launch === null ? null : accountLaunch(agent, launch, folder);
-      },
-      onChange: (logins) => { if (pendingRef.current) followPending(pendingRef.current, logins[0]); },
-    });
-    const pending: PendingAccount = { id, agent, folder, connect, login: loginOf('connecting'), isExisting };
-    pendingRef.current = pending;
-    pendingById.set(id, pending);
-    const started = await connect.start(agent);
+  async function startSignIn(agent: SignInAgent, account: AddedAccount | null): Promise<AccountReply> {
+    const refusal = account === null ? getAdapter(agent)?.installProblem?.(CONNECT_RECIPES[agent].oldestVersion) ?? null : await accountHomeRefusal(account);
+    if (refusal !== null) return { ok: false, error: refusal };
+    const accepted: AccountReply = account === null ? { ok: true } : { ok: true, accountId: account.id };
+    if (pendingByKey.has(identityKey(agent, account?.id ?? null))) return accepted;
+    const pending: PendingSignIn = {
+      agent,
+      account,
+      login: loginOf('connecting'),
+      connect: createAgentConnect({
+        agents: [agent],
+        workingFolder: account?.folder ?? accountsRoot,
+        loginSource: async () => ((await readIdentity(agent, account)).isSignedIn ? 'glimmervoid' : null),
+        launchFor: (_agent, loginArgs) => launchInHome(launchFor(agent, loginArgs), account),
+        onChange: (logins) => followPending(pending, logins[0]),
+      }),
+    };
+    pendingByKey.set(keyOf(pending), pending);
+    const started = pending.connect.start(agent);
     if (!started.ok) {
-      await discardPending(pending);
+      await dropPending(pending);
       return started;
     }
     announce();
-    return { ok: true, accountId: id };
+    return accepted;
   }
 
   async function add(agent: ConnectableAgent): Promise<AccountReply> {
@@ -293,48 +294,48 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
     } catch (error) {
       return { ok: false, error: `Could not create ${folder}: ${error instanceof Error ? error.message : String(error)}` };
     }
-    const started = await startPending(agent, id, folder, false);
+    const started = await startSignIn(agent, { id, agent, folder, isNew: true });
     if (!started.ok) await deleteFolder(folder);
     return started;
   }
 
-  async function signIn(accountId: string): Promise<AccountReply> {
-    const pending = pendingById.get(accountId);
-    if (pending?.login.state === 'connecting') return { ok: true, accountId };
-    if (pending) await discardPending(pending);
-    if (pending && !pending.isExisting) return { ok: false, error: 'That sign-in was stopped. Add the account again.' };
-    const account = configuredAccounts().find((candidate) => candidate.id === accountId);
-    const agent = accountAgentOf(account);
-    if (!account || !agent) return { ok: false, error: 'That account is not in config.json.' };
-    return startPending(agent, account.id, account.folder, true);
+  async function signIn(agent: SignInAgent, accountId: string | null): Promise<AccountReply> {
+    const pending = pendingByKey.get(identityKey(agent, accountId));
+    if (pending?.login.state === 'connecting') return accountId === null ? { ok: true } : { ok: true, accountId };
+    if (pending) await dropPending(pending);
+    if (pending?.account?.isNew) return { ok: false, error: 'That sign-in was stopped. Add the account again.' };
+    if (accountId === null) return startSignIn(agent, null);
+    const account = configuredAccounts().find((candidate) => candidate.id === accountId && candidate.agent === agent);
+    const accountAgent = accountAgentOf(account);
+    if (!account || !accountAgent) return { ok: false, error: 'That account is not in config.json.' };
+    return startSignIn(accountAgent, { id: account.id, agent: accountAgent, folder: account.folder, isNew: false });
   }
 
-  async function cancel(accountId: string): Promise<AccountReply> {
-    const pending = pendingById.get(accountId);
+  async function cancel(agent: SignInAgent, accountId: string | null): Promise<AccountReply> {
+    const pending = pendingByKey.get(identityKey(agent, accountId));
     if (!pending) return { ok: true };
     if (pending.login.state === 'connecting') {
-      pending.connect.cancel(pending.agent);
+      pending.connect.cancel(agent);
       return { ok: true };
     }
-    await discardPending(pending);
+    await dropPending(pending);
     return { ok: true };
   }
 
-  function submitCode(accountId: string, code: string): AccountReply {
-    const pending = pendingById.get(accountId);
+  function submitCode(agent: SignInAgent, accountId: string | null, code: string): AccountReply {
+    const pending = pendingByKey.get(identityKey(agent, accountId));
     if (!pending) return { ok: false, error: 'That account is not waiting for a code.' };
-    return pending.connect.submitCode(pending.agent, code);
+    return pending.connect.submitCode(agent, code);
   }
 
   async function signOut(agent: ConnectableAgent, account: AgentAccount): Promise<string | null> {
     if (!(await isFolderPresent(account.folder))) return null;
-    const recipe = CONNECT_RECIPES[agent];
-    const launch = launchFor(agent, recipe.logoutArgs);
-    if (launch === null) return `The ${recipe.displayName} command could not be found, so ${account.label} cannot be signed out.`;
-    const logoutLaunch = accountLaunch(agent, launch, account.folder);
-    const outcome = await runCommandSafely(logoutLaunch.file, logoutLaunch.args, { cwd: account.folder, env: logoutLaunch.env, timeoutMs: STATUS_TIMEOUT_MS, maxBufferBytes: STATUS_OUTPUT_LIMIT_BYTES });
+    const { displayName } = CONNECT_RECIPES[agent];
+    const launch = launchInHome(launchFor(agent, ADDED_ACCOUNT_RECIPES[agent].logoutArgs), { agent, folder: account.folder });
+    if (launch === null) return `The ${displayName} command could not be found, so ${account.label} cannot be signed out.`;
+    const outcome = await runCommandSafely(launch.file, launch.args, { cwd: account.folder, env: launch.env, timeoutMs: STATUS_TIMEOUT_MS, maxBufferBytes: STATUS_OUTPUT_LIMIT_BYTES });
     if (outcome.ok) return null;
-    return `${recipe.displayName} could not sign ${account.label} out: ${outcome.stderr.trim() || `exit code ${outcome.exitCode}`}`;
+    return `${displayName} could not sign ${account.label} out: ${outcome.stderr.trim() || `exit code ${outcome.exitCode}`}`;
   }
 
   function inUseRefusal(account: AgentAccount): string | null {
@@ -344,16 +345,16 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
   }
 
   async function remove(accountId: string): Promise<AccountReply> {
-    const pending = pendingById.get(accountId);
+    const pending = [...pendingByKey.values()].find((candidate) => candidate.account?.id === accountId);
     const account = configuredAccounts().find((candidate) => candidate.id === accountId);
     if (!account && pending) {
-      await abandonPending(pending);
+      await dropPending(pending);
       return { ok: true };
     }
     if (!account) return { ok: false, error: 'That account is not in config.json.' };
     const firstRefusal = inUseRefusal(account);
     if (firstRefusal !== null) return { ok: false, error: firstRefusal };
-    if (pending) await abandonPending(pending);
+    if (pending) await dropPending(pending);
     const agent = accountAgentOf(account);
     const isOwnedFolder = isInside(accountsRoot, account.folder);
     const signOutRefusal = agent && isOwnedFolder ? await signOut(agent, account) : null;
@@ -451,7 +452,7 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
     if (!accountAgent) return null;
     const account = accountId === null ? null : configuredAccounts().find((candidate) => candidate.id === accountId && candidate.agent === agent);
     if (account === undefined) return { error: 'That account is not in config.json.', needsSignIn: false };
-    const identity = await readIdentity(accountAgent, account?.folder ?? null);
+    const identity = await readIdentity(accountAgent, account === null ? null : { agent: accountAgent, folder: account.folder });
     const label = account?.label ?? localAccountLabelOf(accountAgent);
     if (!identity.isChecked) return { error: `Could not check whether ${label} is signed in${identity.detail ? `: ${identity.detail}` : '.'} Try again.`, needsSignIn: false };
     identityByKey.set(identityKey(accountAgent, account?.id ?? null), identity);
@@ -462,7 +463,7 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
 
   function stop(): void {
     stopProbes.abort();
-    for (const pending of pendingById.values()) pending.connect.stop();
+    for (const pending of pendingByKey.values()) pending.connect.stop();
   }
 
   return { add, cancel, list, refresh, remove, rename, setDefault, setLaneAccount, signIn, signInRefusal, stop, submitCode };

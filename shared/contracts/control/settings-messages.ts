@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AgentHookGroup, AgentNote } from '../hooks.ts';
 import { AgentAccountId, AgentAccountStatuses, LaneAccountLane } from '../agent-accounts.ts';
 import { GithubRepositoryKey } from '../machines.ts';
-import { requestId, loose, looseCollection, looseMutatingReply, openObject, nullableString, optionalTimestamp, optionalError, opaqueObject, ConnectableAgent, TelegramDeliveryStatus } from './control-fields.ts';
+import { requestId, loose, looseCollection, looseMutatingReply, openObject, nullableString, optionalTimestamp, optionalError, opaqueObject, ConnectableAgent, SignInAgent, TelegramDeliveryStatus } from './control-fields.ts';
 
 export const MAX_CLONE_SOURCES_PER_REQUEST = 200;
 
@@ -22,9 +22,9 @@ export const settingsClientVariants = [
   loose('start-remote-setup', { agent: ConnectableAgent, machineId: z.string().max(64).optional(), requestId }),
   loose('get-agent-accounts', { requestId }),
   loose('agent-account-add', { agent: ConnectableAgent, requestId }),
-  loose('agent-account-sign-in', { accountId: AgentAccountId, requestId }),
-  loose('agent-account-cancel', { accountId: AgentAccountId, requestId }),
-  loose('agent-account-code', { accountId: AgentAccountId, code: z.string(), requestId }),
+  loose('agent-account-sign-in', { agent: SignInAgent, accountId: AgentAccountId.nullable(), requestId }),
+  loose('agent-account-cancel', { agent: SignInAgent, accountId: AgentAccountId.nullable(), requestId }),
+  loose('agent-account-code', { agent: SignInAgent, accountId: AgentAccountId.nullable(), code: z.string(), requestId }),
   loose('agent-account-remove', { accountId: AgentAccountId, requestId }),
   loose('agent-account-rename', { accountId: AgentAccountId.nullable(), agent: z.string().min(1).optional(), label: z.string(), requestId }),
   loose('agent-account-default', { agent: z.string().min(1), accountId: AgentAccountId.nullable(), requestId }),

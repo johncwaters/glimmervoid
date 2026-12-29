@@ -67,8 +67,10 @@ export const trailSteps = z.array(z.union([
 export { PlanLimitsVendor } from '../plan-limit-readings.ts';
 export const ConnectableAgent = z.enum(['claude-code', 'codex']);
 export type ConnectableAgent = z.infer<typeof ConnectableAgent>;
+export const SignInAgent = z.enum([...ConnectableAgent.options, 'pi']);
+export type SignInAgent = z.infer<typeof SignInAgent>;
 export const AgentLoginStatus = z.object({
-  agent: ConnectableAgent,
+  agent: SignInAgent,
   state: z.enum(['signed-in', 'signed-out', 'connecting', 'failed']),
   source: z.enum(['host', 'glimmervoid']).nullable(),
   verificationUrl: z.string().nullable(),

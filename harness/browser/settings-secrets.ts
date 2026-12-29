@@ -358,7 +358,7 @@ async function announceHostReadyChange(page: Page): Promise<void> {
   });
 }
 
-async function catchExternalOpens(page: Page): Promise<() => Promise<string[]>> {
+export async function catchExternalOpens(page: Page): Promise<() => Promise<string[]>> {
   await page.evaluate(() => {
     const openedUrls: string[] = [];
     Reflect.set(window, '__openedSigningUrls', openedUrls);

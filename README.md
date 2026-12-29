@@ -87,7 +87,7 @@ To update, run `git pull --ff-only && npm ci && npm run build` and restart. The 
 
 Claude Code, Codex and Antigravity CLI are first-class: every feature is checked against live recordings of each, so a waiting prompt, a plan, a question, compaction, sub-agents and `/clear` look the same on each card. Antigravity CLI has no compaction to show.
 
-To run OpenRouter models, install pi 1.2.0 or newer with `npm install -g @earendil-works/pi-coding-agent`, run `pi` once in a terminal and type `/login` to sign in to OpenRouter. pi keeps that login itself; Glimmervoid never stores it. pi does not start on a machine with the session sandbox on.
+To run OpenRouter models, install pi 1.5.1 or newer with `npm install -g @earendil-works/pi-coding-agent`, pick pi in Add session and press **Sign in with OpenRouter**. On a linked machine, type `/login` in the pi session instead. pi keeps that login itself; Glimmervoid never stores it. pi does not start on a machine with the session sandbox on.
 
 Add another agent with a pack: its `agentClis` section names each agent's `id`, `label` and `command`, plus optional `args`, `idleTitle` and `busyTitle`, and the agent appears once you approve the pack. The **+ Session** dialog offers only the agents it finds on PATH, and a project can default to one with `projects[].agent`.
 

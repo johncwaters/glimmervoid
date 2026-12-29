@@ -1,4 +1,4 @@
-import { Show, createSignal } from 'solid-js';
+import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { AgentLoginStatus } from '#shared/contracts/control-messages.ts';
 import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
@@ -6,6 +6,8 @@ import { Button } from '../ui/Button.tsx';
 import { mountIsland } from '../ui/island.ts';
 import type { createSyncedSignal } from '../ui/store-signal.ts';
 import { TextInput } from '../ui/TextInput.tsx';
+import { createSignInPresses } from './sign-in-presses.ts';
+import type { SignInPress, SignInRequest } from './sign-in-presses.ts';
 
 type SyncedSignal<Value> = ReturnType<typeof createSyncedSignal<Value>>;
 
@@ -15,8 +17,6 @@ export interface AgentSignInView {
   summary: string;
   login: SignInLogin | null;
 }
-
-type SignInRequest = () => Promise<string | null>;
 
 interface AgentSignInActions {
   start: SignInRequest;
@@ -34,8 +34,6 @@ interface AgentSignInDialogProps {
   actions: AgentSignInActions;
 }
 
-type SignInPress = 'start' | 'stop' | 'submit';
-
 const PASTE_LABEL_ID = 'agent-connect-paste-label';
 
 const BUSY_TEXT_BY_PRESS: Readonly<Record<SignInPress, string>> = {
@@ -45,35 +43,24 @@ const BUSY_TEXT_BY_PRESS: Readonly<Record<SignInPress, string>> = {
 };
 
 function AgentSignInDialog(props: AgentSignInDialogProps): JSX.Element {
-  const [pressesInFlight, setPressesInFlight] = createSignal<readonly SignInPress[]>([]);
-  const [failureText, setFailureText] = createSignal('');
+  const { run, isInFlight, failureText, latestInFlight } = createSignInPresses();
   let pasteInput: HTMLInputElement | undefined;
   const login = () => props.view.read().login;
   const isConnecting = () => login()?.state === 'connecting';
   const showsStart = () => !isConnecting() && !(props.hidesStartWhenSignedIn && login()?.state === 'signed-in');
   const verificationUrl = () => (isConnecting() ? login()?.verificationUrl ?? null : null);
   const needsPastedCode = () => isConnecting() && login()?.needsPastedCode === true;
-  const latestPressInFlight = () => pressesInFlight().at(-1) ?? null;
-  const isInFlight = (press: SignInPress) => pressesInFlight().includes(press);
-  const statusTone = () => (latestPressInFlight() !== null ? 'busy' : (failureText() ? 'error' : null));
+  const statusTone = () => (latestInFlight() !== null ? 'busy' : (failureText() ? 'error' : null));
   const statusText = () => {
-    const press = latestPressInFlight();
+    const press = latestInFlight();
     return press === null ? failureText() : BUSY_TEXT_BY_PRESS[press];
-  };
-
-  const run = async (press: SignInPress, request: SignInRequest): Promise<void> => {
-    setPressesInFlight((presses) => [...presses, press]);
-    setFailureText('');
-    const error = await request();
-    setFailureText(error ?? '');
-    setPressesInFlight((presses) => presses.filter((pressed) => pressed !== press));
   };
 
   const submitCode = (): void => {
     if (!pasteInput || isInFlight('submit')) return;
     const code = pasteInput.value;
     pasteInput.value = '';
-    void run('submit', () => props.actions.submitCode(code));
+    run('submit', () => props.actions.submitCode(code));
   };
 
   return (
@@ -115,13 +102,13 @@ function AgentSignInDialog(props: AgentSignInDialogProps): JSX.Element {
         <ActionStatusLine tone={statusTone()} text={statusText()} class="dialog-action-status" />
         <Button variant="secondary" label="Close" action="close-agent-sign-in" onClick={() => props.actions.close()} />
         <Show when={isConnecting()}>
-          <Button variant="secondary" label="Stop sign-in" action="stop-agent-sign-in" disabled={isInFlight('stop')} onClick={() => { void run('stop', props.actions.cancel); }} />
+          <Button variant="secondary" label="Stop sign-in" action="stop-agent-sign-in" disabled={isInFlight('stop')} onClick={() => run('stop', props.actions.cancel)} />
         </Show>
         <Show when={needsPastedCode()}>
           <Button variant="primary" label="Submit code" action="submit-agent-sign-in-code" disabled={isInFlight('submit')} onClick={submitCode} />
         </Show>
         <Show when={showsStart()}>
-          <Button variant="primary" label="Start sign-in" action="start-agent-sign-in" disabled={isInFlight('start')} onClick={() => { void run('start', props.actions.start); }} />
+          <Button variant="primary" label="Start sign-in" action="start-agent-sign-in" disabled={isInFlight('start')} onClick={() => run('start', props.actions.start)} />
         </Show>
       </div>
     </>

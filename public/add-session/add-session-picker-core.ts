@@ -1,4 +1,4 @@
-import type { AgentAccountStatus } from '#shared/contracts/agent-accounts.ts';
+import type { AgentAccountLogin, AgentAccountStatus } from '#shared/contracts/agent-accounts.ts';
 import { AgentModelCatalog } from '#shared/contracts/agent-models.ts';
 import type { AgentSetup, ModelSelection } from '#shared/contracts/agent-models.ts';
 import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-messages.ts';
@@ -21,7 +21,10 @@ import {
 import type { ModelListView, ModelPickerOption } from './model-picker-core.ts';
 import type { OptionSection } from '../ui/combobox-core.ts';
 import { DEFAULT_AGENT_ID, SHELL_AGENT_ID, decideAgentAvailability, decideAgentPicker } from '../session-card/agent-core.ts';
+import { accountForStartOf, pickableAccountsOf, resolveShownAccountValue } from './account-choice-core.ts';
 import { perMachineResetFields, reconcileTargetAfterMachineScan } from './machine-preserve-core.ts';
+import { AGENT_SIGNED_IN_FOR_MODELS, missingModelTextOf, modelSignInHintOf, signInBoxOf, startSignInHintOf } from './sign-in-slot-core.ts';
+import type { SignInBox } from './sign-in-slot-core.ts';
 
 export type GithubRepo = ServerMessageOf<'github-repos-listed'>['repos'][number];
 type RepoRootSuggestion = NonNullable<ServerMessageOf<'repo-roots-scanned'>['suggestions']>[number];
@@ -88,7 +91,7 @@ interface AddSessionPickerState {
   readonly scanState: AddSessionScanState;
 }
 
-type AddSessionFocusTarget = 'none' | 'dialog' | 'find' | 'selected-row' | 'workspace-find' | 'path' | 'confirm';
+type AddSessionFocusTarget = 'none' | 'dialog' | 'find' | 'sign-in' | 'selected-row' | 'workspace-find' | 'path' | 'confirm';
 
 export interface AddSessionTransition {
   readonly state: AddSessionPickerState;
@@ -113,7 +116,8 @@ interface AddSessionDisplay {
   readonly repoWordDisabled: boolean;
   readonly expandedBySlot: Readonly<Record<AddSessionSlot, 'true' | 'false'>>;
   readonly pickHidden: boolean;
-  readonly pickDataSlot: AddSessionView | undefined;
+  readonly pickDataSlot: AddSessionView | 'sign-in' | undefined;
+  readonly signInBox: SignInBox | null;
   readonly slotTitle: string;
   readonly listAriaLabel: string;
   readonly findPlaceholder: string;
@@ -156,20 +160,13 @@ export interface AgentSlotOption {
   readonly label: string;
 }
 
-export interface AccountSlotOption {
-  readonly key: string;
-  readonly value: string;
-  readonly label: string;
-  readonly metaText: string | null;
-}
-
 export interface WorkspaceRepoOption {
   readonly key: string;
   readonly name: string;
   readonly path: string;
 }
 
-interface SlotListbox<Option> {
+export interface SlotListbox<Option> {
   readonly options: readonly Option[];
   readonly pickedKeys: readonly string[];
 }
@@ -214,7 +211,6 @@ const LIST_LABEL_BY_SLOT: Readonly<Record<AddSessionSlot, string>> = {
 };
 const NO_TARGET: AddSessionTarget = { kind: 'none' };
 const UNPROTECTED_ASKS_TEXT = 'Sane YOLO is not available here, so the agent asks before acting.';
-const SIGN_IN_ON_START_TEXT = 'The session opens on its sign-in; follow it in the terminal once.';
 const UNPROTECTED_SKIPS_TEXT = 'Sane YOLO is not available here, so this session skips permission prompts unprotected.';
 
 function isSaneYoloAvailable(settings: unknown): boolean {
@@ -289,23 +285,24 @@ function setupForStartOf(state: AddSessionPickerState): ModelSelection | null {
   return selection;
 }
 
-function pickableAccountsOf(accounts: readonly AgentAccountStatus[]): AgentAccountStatus[] {
-  const nonPending = accounts.filter((account) => !account.isPending);
-  return nonPending.some((account) => account.accountId !== null) ? nonPending : [];
+function loginWithoutModelsOf(state: AddSessionPickerState, accounts: readonly AgentAccountStatus[]): AgentAccountLogin | null {
+  if (state.selectedAgentId !== AGENT_SIGNED_IN_FOR_MODELS || state.settingsState === 'loading') return null;
+  if (isModelPickable(state.agentModelCatalog, state.selectedAgentId)) return null;
+  return accountForStartOf(state, accounts)?.login ?? null;
 }
 
-function resolveShownAccountValue(state: AddSessionPickerState, accounts: readonly AgentAccountStatus[]): string {
-  const pickable = pickableAccountsOf(accounts);
-  const chosenValue = state.operatorAccountChoice?.agentId === state.selectedAgentId ? state.operatorAccountChoice.accountId : null;
-  const defaultValue = pickable.find((account) => account.isDefault)?.accountId ?? '';
-  const isChosenListed = chosenValue !== null && pickable.some((account) => (account.accountId ?? '') === chosenValue);
-  return isChosenListed ? chosenValue : defaultValue;
+function shownSignInBoxOf(state: AddSessionPickerState, accounts: readonly AgentAccountStatus[]): SignInBox | null {
+  const login = state.isHomeMachine ? loginWithoutModelsOf(state, accounts) : null;
+  return signInBoxOf(login, state.agentModelCatalog.agents.find(({ agent }) => agent === state.selectedAgentId)?.error ?? null);
 }
 
-function accountForStartOf(state: AddSessionPickerState, accounts: readonly AgentAccountStatus[]): AgentAccountStatus | null {
-  const nonPending = accounts.filter((account) => !account.isPending);
-  if (pickableAccountsOf(accounts).length <= 1) return nonPending.find((account) => account.isDefault) ?? null;
-  return nonPending.find((account) => (account.accountId ?? '') === state.shownAccountValue) ?? null;
+function asksForModel(state: AddSessionPickerState, accounts: readonly AgentAccountStatus[]): boolean {
+  if (shownSignInBoxOf(state, accounts) !== null) return true;
+  return isModelPickable(state.agentModelCatalog, state.selectedAgentId) && shownSetupOf(state).model === null;
+}
+
+function pickSlotOf(view: AddSessionView, signInBox: SignInBox | null): AddSessionView | 'sign-in' {
+  return view === 'model' && signInBox !== null ? 'sign-in' : view;
 }
 
 function slotOfView(view: AddSessionView): AddSessionSlot {
@@ -316,7 +313,7 @@ function isSentenceComplete(state: AddSessionPickerState): boolean {
   return firstEmptySlotOf(state) === null && state.target.kind !== 'workspace' && state.target.kind !== 'folder';
 }
 
-function advanceTransition(state: AddSessionPickerState): AddSessionTransition {
+export function advanceTransition(state: AddSessionPickerState): AddSessionTransition {
   const nextState: AddSessionPickerState = { ...state, view: firstEmptySlotOf(state) ?? 'project', errorText: '' };
   return refocusTransition(nextState);
 }
@@ -466,8 +463,9 @@ export function addSessionDisplayOf(
   const modelPickable = isModelPickable(state.agentModelCatalog, state.selectedAgentId);
   const setup = shownSetupOf(state);
   const modelEffort = effortsOf(state.agentModelCatalog, setup).length === 0 ? null : effortOf(setup);
+  const signInBox = shownSignInBoxOf(state, accounts);
   const modelText = !modelPickable
-    ? (state.selectedAgentId === NO_AGENT_ID ? 'a model' : 'no model')
+    ? (state.selectedAgentId === NO_AGENT_ID ? 'a model' : missingModelTextOf(signInBox))
     : (modelEffort === null ? modelLabelOf(state.agentModelCatalog, setup) : `${modelLabelOf(state.agentModelCatalog, setup)} ${modelEffort}`);
   const accountText = accountPickable
     ? (pickableAccounts.find((account) => (account.accountId ?? '') === state.shownAccountValue)?.label ?? pickableAccounts[0]?.label ?? '')
@@ -485,11 +483,9 @@ export function addSessionDisplayOf(
     isSaneYoloSettingOn: state.permissions.isSaneYoloSettingOn,
     isShell,
   });
-  const startAccount = accountForStartOf(state, accounts);
-  const isSignedOut = startAccount?.login.state === 'signed-out' && startAccount.login.reason === null;
-  const signedOutPrefix = startAccount?.accountId === null
-    ? `${agentLabel} is not signed in yet.`
-    : formatAccountSummary(startAccount);
+  const signInHintText = state.selectedAgentId === AGENT_SIGNED_IN_FOR_MODELS
+    ? modelSignInHintOf(loginWithoutModelsOf(state, accounts), { isHomeMachine: state.isHomeMachine, isBoxShown: state.view === 'model' })
+    : startSignInHintOf(accountForStartOf(state, accounts), agentLabel, formatAccountSummary);
   const openSlot = slotOfView(state.view);
   const slotTitle = state.view === 'effort'
     ? `${modelLabelOf(state.agentModelCatalog, setup)} effort`
@@ -511,7 +507,7 @@ export function addSessionDisplayOf(
     accountWordDisabled: isBusy || !accountPickable,
     modelWordText: modelText,
     modelWordPlaceholder: modelPickable ? 'false' : 'true',
-    modelWordDisabled: isBusy || !modelPickable,
+    modelWordDisabled: isBusy || (!modelPickable && signInBox === null),
     repoWordText: repoWordByKind[state.target.kind],
     repoWordPlaceholder: state.target.kind === 'none' ? 'true' : 'false',
     repoWordDisabled: isBusy,
@@ -522,7 +518,8 @@ export function addSessionDisplayOf(
       project: openSlot === 'project' ? 'true' : 'false',
     },
     pickHidden: isPickHidden,
-    pickDataSlot: isPickHidden ? undefined : state.view,
+    pickDataSlot: isPickHidden ? undefined : pickSlotOf(state.view, signInBox),
+    signInBox,
     slotTitle,
     listAriaLabel: LIST_LABEL_BY_SLOT[openSlot],
     findPlaceholder: FIND_PLACEHOLDER_BY_SLOT[findSlot],
@@ -532,8 +529,8 @@ export function addSessionDisplayOf(
     confirmDisabled: state.spawnGate === 'blocked' || isBusy,
     unprotectedHintHidden: state.errorText !== '' || state.settingsState !== 'loaded' || !permissionChoice.isUnprotectedHintShown,
     unprotectedHintText: state.permissions.skipsPermissionsByDefault ? UNPROTECTED_SKIPS_TEXT : UNPROTECTED_ASKS_TEXT,
-    signInHintHidden: state.errorText !== '' || !isSignedOut,
-    signInHintText: isSignedOut ? `${signedOutPrefix} ${SIGN_IN_ON_START_TEXT}` : '',
+    signInHintHidden: state.errorText !== '' || signInHintText === '',
+    signInHintText,
     scanAgainHidden: state.scanState.kind !== 'error',
     scanAgainDisabled: state.scanState.kind === 'busy',
     repoRootsHidden: state.scanState.kind !== 'empty',
@@ -556,25 +553,6 @@ export function agentSlotListboxOf(state: AddSessionPickerState): SlotListbox<Ag
   return {
     options: state.agentOptions.map((option) => ({ key: option.id, id: option.id, label: option.label })),
     pickedKeys: [state.selectedAgentId],
-  };
-}
-
-function accountKeyOf(accountValue: string): string {
-  return `account:${accountValue}`;
-}
-
-export function accountSlotListboxOf(state: AddSessionPickerState, accounts: readonly AgentAccountStatus[]): SlotListbox<AccountSlotOption> {
-  return {
-    options: pickableAccountsOf(accounts).map((account) => {
-      const value = account.accountId ?? '';
-      return {
-        key: accountKeyOf(value),
-        value,
-        label: account.label,
-        metaText: account.login.state === 'signed-out' ? 'signed out' : null,
-      };
-    }),
-    pickedKeys: [accountKeyOf(state.shownAccountValue)],
   };
 }
 
@@ -684,7 +662,9 @@ export function applyPickAgent(
     target: targetForAgent(state.target, agentId),
     queryBySlot: { ...state.queryBySlot, model: '' },
   };
-  return advanceTransition({ ...withAgent, shownAccountValue: resolveShownAccountValue(withAgent, accountsForAgent) });
+  const withAccount: AddSessionPickerState = { ...withAgent, shownAccountValue: resolveShownAccountValue(withAgent, accountsForAgent) };
+  if (!asksForModel(withAccount, accountsForAgent)) return advanceTransition(withAccount);
+  return applyReopenSlot({ ...withAccount, errorText: '' }, 'model');
 }
 
 export function applyPickAccount(
@@ -1141,10 +1121,11 @@ export function buildPackLaunchSubmission(
   };
 }
 
-export function decideFocusTarget(state: AddSessionPickerState, isPhoneLayout: boolean): AddSessionFocusTarget {
+export function decideFocusTarget(state: AddSessionPickerState, accounts: readonly AgentAccountStatus[], isPhoneLayout: boolean): AddSessionFocusTarget {
   if (state.view === 'project' && state.target.kind === 'workspace') return 'workspace-find';
   if (state.view === 'project' && state.target.kind === 'folder') return 'path';
   if (isPhoneLayout) return 'dialog';
+  if (state.view === 'model' && shownSignInBoxOf(state, accounts) !== null) return 'sign-in';
   return state.view === 'project' || state.view === 'model' ? 'find' : 'selected-row';
 }
 

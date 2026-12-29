@@ -185,7 +185,7 @@ interface AgentAdapter {
   accountHomeEnvName?: string;
   credentialEnvNames?: readonly string[];
   unavailableReason?: string;
-  installProblem?(): string | null;
+  installProblem?(oldestVersion?: string): string | null;
   browserExtension?: AgentBrowserExtension;
 }
 

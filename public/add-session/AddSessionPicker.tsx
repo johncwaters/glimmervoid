@@ -5,7 +5,7 @@ import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import type { ApprovedPackLauncher } from '#shared/contracts/control/pack-messages.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from '../action-status.ts';
 import { agentAccountSummary } from '../agent-logins.ts';
-import { markAsNotCredential } from '../dom-helpers.ts';
+import { isClickOfEarlierPress, markAsNotCredential } from '../dom-helpers.ts';
 import { cloneJobOf, cloneJobStatusText, isCloneJobUnsettled, onCloneJobsChanged, requestRepositoryClones } from '../onboarding/clone-jobs.ts';
 import { createRepoRootsAdder } from '../onboarding/RepoRootsAdder.tsx';
 import { addSessionRefusalText, revealAddedSession } from '../session-actions.ts';
@@ -21,9 +21,10 @@ import { createSyncedSignal } from '../ui/store-signal.ts';
 import { AddSessionNotes } from './AddSessionNotes.tsx';
 import { AddSessionSentence } from './AddSessionSentence.tsx';
 import { AddSessionSlotList } from './AddSessionSlotList.tsx';
+import { accountSlotListboxOf } from './account-choice-core.ts';
 import {
-  accountSlotListboxOf,
   addSessionDisplayOf,
+  advanceTransition,
   agentSlotListboxOf,
   applyAccountsChanged,
   applyAgentsLoadError,
@@ -72,6 +73,8 @@ import type { AddSessionRequestPayload, AddSessionSlot, AddSessionTransition, Gi
 import { MachineSlotPanel } from './MachineSlotPanel.tsx';
 import { displayBesideMachine, machineFocusTargetOf } from './machine-slot-core.ts';
 import type { MachineSlot } from './machine-slot.ts';
+import { focusPickerTarget, isPickerFocusAdrift } from './picker-focus.ts';
+import type { PickerFocusables } from './picker-focus.ts';
 import { createPickerMachineController } from './picker-machine-controller.ts';
 import type { PickerSource } from './picker-source.ts';
 
@@ -96,55 +99,16 @@ interface AddSessionPickerProps extends AddSessionPickerOptions {
 
 const HANDLE_OF_NO_PICKER: AddSessionPickerHandle = { refresh: () => {}, applyLiveSettings: () => {}, applyAgentsBroadcast: () => {}, focus: () => {} };
 
-function isClickOfEarlierPress(event: MouseEvent): boolean {
-  return event.detail > 1;
-}
-
-type PickerFocusTarget = ReturnType<typeof decideFocusTarget> | NonNullable<ReturnType<typeof machineFocusTargetOf>>;
-
-function focusElementByTarget(
-  target: PickerFocusTarget,
-  refs: {
-    dialog: HTMLElement;
-    machineWord?: HTMLButtonElement;
-    findInput?: HTMLInputElement;
-    listEl?: HTMLElement;
-    workspaceFindInput?: HTMLInputElement;
-    pathInput?: HTMLInputElement;
-    confirmBtn?: HTMLButtonElement;
-  },
-): void {
-  const focusByTarget: Record<PickerFocusTarget, () => void> = {
-    none: () => {},
-    dialog: () => refs.dialog.focus(),
-    'machine-word': () => refs.machineWord?.focus(),
-    find: () => refs.findInput?.focus(),
-    'selected-row': () => {
-      const picked = refs.listEl?.querySelector<HTMLElement>('.add-session-row[aria-selected="true"]');
-      (picked ?? refs.listEl?.querySelector<HTMLElement>('.add-session-row:not(:disabled)'))?.focus();
-    },
-    'workspace-find': () => refs.workspaceFindInput?.focus(),
-    path: () => refs.pathInput?.focus(),
-    confirm: () => refs.confirmBtn?.focus(),
-  };
-  focusByTarget[target]();
-}
-
 function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   const pickerState = createSyncedSignal(createInitialAddSessionState());
   const externalVersion = createSyncedSignal(0);
 
   let pickEl: HTMLDivElement | undefined;
-  let findInputEl: HTMLInputElement | undefined;
-  let listEl: HTMLElement | undefined;
-  let machineListEl: HTMLElement | undefined;
   let workspacePanelEl: HTMLDivElement | undefined;
-  let workspaceFindInputEl: HTMLInputElement | undefined;
   let folderPanelEl: HTMLDivElement | undefined;
-  let pathInputEl: HTMLInputElement | undefined;
   let launchersEl: HTMLFieldSetElement | undefined;
-  let confirmBtnEl: HTMLButtonElement | undefined;
   let repoRootsHostEl: HTMLDivElement | undefined;
+  const focusables: PickerFocusables = {};
   const wordElements = new Set<HTMLButtonElement>();
   let isPickerOpen = true;
 
@@ -152,15 +116,11 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   const focusCurrent = () => {
     const isPhone = document.documentElement.dataset.layout === 'phone';
     const machine = props.machineSlot.peek();
-    focusElementByTarget(
-      machineFocusTargetOf(machine, isPhone) ?? decideFocusTarget(pickerState.peek(), isPhone),
-      { dialog: props.dialog, machineWord: [...wordElements].find((word) => word.dataset.slot === 'machine' && word.isConnected), findInput: findInputEl, listEl: machine.panel ? machineListEl : listEl, workspaceFindInput: workspaceFindInputEl, pathInput: pathInputEl, confirmBtn: confirmBtnEl },
-    );
+    const state = pickerState.peek();
+    const target = machineFocusTargetOf(machine, isPhone) ?? decideFocusTarget(state, machineController.source().accountsOf(state.selectedAgentId), isPhone);
+    focusPickerTarget(target, focusables, { dialog: props.dialog, words: wordElements, isMachineListOpen: machine.panel !== null });
   };
-  const isFocusAdrift = () => {
-    const focused = document.activeElement;
-    return focused === null || focused === document.body || focused === props.dialog || (focused instanceof HTMLButtonElement && wordElements.has(focused));
-  };
+  const isFocusAdrift = () => isPickerFocusAdrift(props.dialog, wordElements);
 
   const applyTransition = (transition: AddSessionTransition, shouldFlush: boolean): void => {
     pickerState.update(transition.state);
@@ -172,7 +132,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
         focusCurrent();
         return;
       case 'focus-start':
-        queueMicrotask(() => confirmBtnEl?.focus());
+        queueMicrotask(() => focusables.confirmButton?.focus());
         return;
     }
   };
@@ -302,6 +262,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   };
   const registerHandleFor = (active: PickerSource) => props.onHandle(active.isHome ? { refresh, applyLiveSettings, applyAgentsBroadcast: applyAgentsBroadcastMessage, focus: focusCurrent } : { ...HANDLE_OF_NO_PICKER, focus: focusCurrent });
   const loadEveryList = () => { machineController.source().refreshAccounts(); refresh(); };
+  const repoRootsAdder = createRepoRootsAdder({ onAdded: () => { void fillProjectList(); }, lifecycleHost: props.dialog });
   const machineController = createPickerMachineController({
     machineSlot: props.machineSlot,
     onMachineChanged: (isHomeMachine) => { pickerState.update((current) => applyMachineChanged(current, isHomeMachine)); bumpExternal(); },
@@ -331,7 +292,6 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   });
   const workspaceCombobox = createMemo(() => workspaceComboboxOf(pickerState.read()));
   const launchers = createMemo<readonly ApprovedPackLauncher[]>(() => { externalVersion.read(); return machineController.source().launchers(); });
-  const repoRootsAdder = createRepoRootsAdder({ onAdded: () => { void fillProjectList(); }, lifecycleHost: props.dialog });
 
   createEffect(() => pickerState.read().scanState, (scanState) => { if (machineController.isHome() && scanState.kind === 'empty') repoRootsAdder.setSuggestions(scanState.suggestions); });
   createEffect(
@@ -342,6 +302,9 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
       for (const region of regions) region.inert = isLocked;
     },
   );
+
+  const signInStep = createMemo(() => display().signInBox?.kind ?? null);
+  createEffect(() => signInStep(), () => { if (pickerState.peek().view === 'model' && isFocusAdrift()) focusCurrent(); }, { defer: true });
 
   onSettled(() => {
     const stopMachine = machineController.start();
@@ -390,7 +353,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           )}
         </For>
       </fieldset>
-      <MachineSlotPanel panel={props.machineSlot.read().panel} onPick={props.onPickMachine} onEscape={props.onCancel} listRef={(element) => { machineListEl = element; }} />
+      <MachineSlotPanel panel={props.machineSlot.read().panel} onPick={props.onPickMachine} onEscape={props.onCancel} listRef={(element) => { focusables.machineList = element; }} />
       <div
         ref={(element) => { pickEl = element; }}
         class="add-session-pick"
@@ -410,6 +373,8 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           models={modelList()}
           efforts={effortListbox()}
           projects={projectCombobox()}
+          signInBox={display().signInBox}
+          onSkipSignIn={() => applyTransition(advanceTransition(pickerState.peek()), true)}
           onFindInput={(query) => pickerState.update((current) => applyFindInput(current, query))}
           onFindKeyDown={(event, hasHighlightedOption) => {
             const transition = applyFindKeydown(pickerState.peek(), event.key, event.isComposing, hasHighlightedOption);
@@ -424,8 +389,9 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           onBackToModels={() => applyTransition(applyBackToModels(pickerState.peek()), true)}
           onPickProject={(option) => applyTransition(applyPickProjectOption(pickerState.peek(), option), true)}
           onEscape={props.onCancel}
-          findInputRef={(element) => { findInputEl = element; }}
-          listRef={(element) => { listEl = element; }}
+          findInputRef={(element) => { focusables.findInput = element; }}
+          listRef={(element) => { focusables.list = element; }}
+          signInRef={(element) => { focusables.signInPanel = element; }}
         />
         <div class="add-session-scan flex items-center gap-2">
           <ActionStatusLine
@@ -493,7 +459,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           onQueryChange={(query) => pickerState.update((current) => applyWorkspaceFindInput(current, query))}
           onPick={(option) => pickerState.update((current) => applyToggleWorkspaceRepo(current, option.path))}
           onEscape={props.onCancel}
-          inputRef={(element) => { workspaceFindInputEl = markAsNotCredential(element); }}
+          inputRef={(element) => { focusables.workspaceFindInput = markAsNotCredential(element); }}
         />
       </div>
       <div
@@ -504,7 +470,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
       >
         <div class="add-session-top">
           <input
-            ref={(element) => { pathInputEl = markAsNotCredential(element); }}
+            ref={(element) => { focusables.pathInput = markAsNotCredential(element); }}
             type="text"
             class="dialog-input"
             id="add-session-path"
@@ -542,7 +508,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           {(onCancel) => <Button variant="secondary" label="Cancel" onClick={() => onCancel()()} />}
         </Show>
         <Button
-          ref={(element) => { confirmBtnEl = element; }}
+          ref={(element) => { focusables.confirmButton = element; }}
           variant="primary"
           label="Start session"
           disabled={display().confirmDisabled}

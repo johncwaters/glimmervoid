@@ -77,8 +77,8 @@ const CONNECTING_WITH_CODE: LoginShape = { state: 'connecting', verificationUrl:
 const CONNECTING_WITH_PASTE: LoginShape = { state: 'connecting', verificationUrl: null, userCode: null, needsPastedCode: true };
 const SIGNED_IN: LoginShape = { state: 'signed-in', verificationUrl: null, userCode: null, needsPastedCode: false };
 
-function acceptedReply(nextSeq: number): Record<string, unknown> {
-  return { type: 'agent-accounts-result', ok: true, accountId: ACCOUNT_ID, appliedSeq: nextSeq };
+function acceptedAnswer(nextSeq: number): { reply: Record<string, unknown>; push: Record<string, unknown> } {
+  return { reply: { type: 'agent-accounts-result', ok: true, accountId: ACCOUNT_ID, appliedSeq: nextSeq }, push: { type: 'hooks-updated', count: 0 } };
 }
 
 async function showTheme(page: Page, themeId: string | null): Promise<string | null> {
@@ -274,7 +274,7 @@ export async function verifyAgentSignIn(options: AgentSignInOptions): Promise<Si
     const signInFrames: Record<string, unknown>[] = [];
     faults.stubRequestReply('agent-account-sign-in', (frame, nextSeq) => {
       signInFrames.push(frame);
-      return { reply: acceptedReply(nextSeq) };
+      return acceptedAnswer(nextSeq);
     });
     const releaseSignIn = faults.holdReplyUntilReleased('agent-account-sign-in');
     const startButton = actions.getByRole('button', { name: 'Start sign-in', exact: true });
@@ -286,7 +286,7 @@ export async function verifyAgentSignIn(options: AgentSignInOptions): Promise<Si
     await status.waitFor({ state: 'hidden', timeout: STEP_TIMEOUT_MS });
     await showAccounts(page, faults, CONNECTING_WITH_CODE);
     await state.filter({ hasText: 'The sign-in is waiting for you.' }).waitFor({ timeout: STEP_TIMEOUT_MS });
-    assert.deepEqual(signInFrames.map((frame) => frame.accountId), [ACCOUNT_ID], 'Start sign-in sends one sign-in request for the account');
+    assert.deepEqual(signInFrames.map(({ agent, accountId }) => ({ agent, accountId })), [{ agent: 'claude-code', accountId: ACCOUNT_ID }], 'Start sign-in sends one sign-in request for the account');
     const link = dialog.locator('#agent-connect-link');
     assert.equal(await link.getAttribute('href'), VERIFICATION_URL_MARKER, 'the link opens the verification page');
     assert.equal(await textOf(link), VERIFICATION_URL_MARKER, 'the link names the verification page');
@@ -312,7 +312,7 @@ export async function verifyAgentSignIn(options: AgentSignInOptions): Promise<Si
     await pasteInput.press('Enter');
     await status.filter({ hasText: SIGN_IN_FAILED_TEXT }).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
     assert.equal(codeFrames.length, 1, 'Enter in the paste field sends one code request');
-    assert.equal(codeFrames[0]?.code, PASTED_CODE_MARKER, 'the code request carries the pasted code');
+    assert.deepEqual([codeFrames[0]?.agent, codeFrames[0]?.code], ['claude-code', PASTED_CODE_MARKER], 'the code request names the agent and carries the pasted code');
     assert.equal(await pasteInput.inputValue(), '', 'the paste field empties once the code is sent');
     assert.equal(await status.getAttribute('data-tone'), 'error', 'a refused code shows as an error beside the buttons');
     await expectButtons(actions, ['Close', 'Stop sign-in', 'Submit code'], 'refused code');
@@ -320,12 +320,12 @@ export async function verifyAgentSignIn(options: AgentSignInOptions): Promise<Si
 
     faults.stubRequestReply('agent-account-code', (frame, nextSeq) => {
       codeFrames.push(frame);
-      return { reply: acceptedReply(nextSeq) };
+      return acceptedAnswer(nextSeq);
     });
     const cancelFrames: Record<string, unknown>[] = [];
     faults.stubRequestReply('agent-account-cancel', (frame, nextSeq) => {
       cancelFrames.push(frame);
-      return { reply: acceptedReply(nextSeq) };
+      return acceptedAnswer(nextSeq);
     });
     const submitButton = actions.getByRole('button', { name: 'Submit code', exact: true });
     const stopButton = actions.getByRole('button', { name: 'Stop sign-in', exact: true });
@@ -337,7 +337,7 @@ export async function verifyAgentSignIn(options: AgentSignInOptions): Promise<Si
     await pasteInput.press('Enter');
     await stopButton.click();
     await status.filter({ hasText: STOPPING_TEXT }).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
-    assert.equal(cancelFrames.length, 1, 'Stop sign-in reaches the server while the code request is out');
+    assert.deepEqual(cancelFrames.map(({ agent }) => agent), ['claude-code'], 'Stop sign-in reaches the server once and names the agent while the code request is out');
     assert.equal(codeFrames.length, 2, 'Enter again while the code request is out sends no second code');
     assert.equal(await submitButton.isDisabled(), true, 'Submit code stays disabled while its own request is out, after Stop sign-in is pressed');
     releaseCode();

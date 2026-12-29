@@ -22,6 +22,10 @@ const PASSWORD_MANAGER_OPT_OUT_ATTRIBUTES: readonly (readonly [string, string])[
   ['data-form-type', 'other'],
 ];
 
+export function isClickOfEarlierPress(event: Pick<MouseEvent, 'detail'>): boolean {
+  return event.detail > 1;
+}
+
 export function markAsNotCredential(input: HTMLInputElement): HTMLInputElement {
   input.autocomplete = 'off';
   for (const [attributeName, value] of PASSWORD_MANAGER_OPT_OUT_ATTRIBUTES) input.setAttribute(attributeName, value);

@@ -1,6 +1,6 @@
 import type { AgentAccountLimitWindow, AgentAccountRow } from '../../shared/contracts/agent-account-limits.ts';
 import type { AgentAccountStatus } from '../../shared/contracts/agent-accounts.ts';
-import type { PlanLimitsVendor } from '../../shared/contracts/control-messages.ts';
+import type { PlanLimitsVendor, SignInAgent } from '../../shared/contracts/control-messages.ts';
 import { NOT_LIMITED, earliestMomentOf, poolsOfReading, verdictOfPools } from '../../shared/plan-limits-core.ts';
 import type { LimitPool, LimitVerdict } from '../../shared/plan-limits-core.ts';
 import type { PlanLimitBucket, RateLimitWindow } from '../usage/core/usage-statusline-core.ts';
@@ -12,6 +12,8 @@ const VENDOR_BY_AGENT: Readonly<Record<string, PlanLimitsVendor>> = Object.freez
   codex: 'codex',
   antigravity: 'antigravity',
 });
+
+const AGENT_CHECKED_FOR_ONE_PROVIDER: SignInAgent = 'pi';
 
 const STATUS_ORDER: readonly AgentAccountRow['status'][] = ['open', 'unknown', 'limited', 'signed-out'];
 
@@ -105,8 +107,12 @@ function rankedRowOf(account: AccountOwnerRow, { planLimits, limitedSessions, ca
   return { row, resetsAtMs: limitedUntilMs ?? earliestMomentOf(pools.map(({ sevenDay }) => sevenDay?.resetsAtMs ?? null)) ?? Number.MAX_SAFE_INTEGER };
 }
 
+function isListed({ agent, isPending, login }: AgentAccountStatus): boolean {
+  return !isPending && (agent !== AGENT_CHECKED_FOR_ONE_PROVIDER || login.state === 'signed-in');
+}
+
 function accountLimitRows(facts: AccountLimitFacts): AgentAccountRow[] {
-  return [...facts.accounts.filter(({ isPending }) => !isPending), ...unlistedMachineLogins(facts)]
+  return [...facts.accounts.filter(isListed), ...unlistedMachineLogins(facts)]
     .map((account) => rankedRowOf(account, facts))
     .sort((left, right) => STATUS_ORDER.indexOf(left.row.status) - STATUS_ORDER.indexOf(right.row.status) || left.resetsAtMs - right.resetsAtMs)
     .map(({ row }) => row);

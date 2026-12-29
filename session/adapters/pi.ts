@@ -108,19 +108,16 @@ function installedVersion(): string | null {
   }
 }
 
-function tooOldReason(version: string | null): string | null {
-  if (version === null || compareSemver(version, OLDEST_WORKING_VERSION) >= 0) return null;
-  return `pi ${version} is too old: Glimmervoid needs pi ${OLDEST_WORKING_VERSION} or newer. Update it with npm install -g @earendil-works/pi-coding-agent@latest`;
+function tooOldReason(version: string | null, oldestVersion: string = OLDEST_WORKING_VERSION): string | null {
+  if (version === null || compareSemver(version, oldestVersion) >= 0) return null;
+  return `pi ${version} is too old: pi ${oldestVersion} or newer is needed. Update it with npm install -g @earendil-works/pi-coding-agent@latest`;
 }
 
-let isInstalledVersionNewEnough = false;
+let lastReadVersion: string | null = null;
 
-function installProblem(): string | null {
-  if (isInstalledVersionNewEnough) return null;
-  const version = installedVersion();
-  const problem = tooOldReason(version);
-  isInstalledVersionNewEnough = version !== null && problem === null;
-  return problem;
+function installProblem(oldestVersion: string = OLDEST_WORKING_VERSION): string | null {
+  if (lastReadVersion === null || tooOldReason(lastReadVersion, oldestVersion) !== null) lastReadVersion = installedVersion();
+  return tooOldReason(lastReadVersion, oldestVersion);
 }
 
 function writeExtension(extensionFolder: string, extensionSource: string): string | null {

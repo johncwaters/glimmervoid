@@ -190,7 +190,7 @@ html:is([data-layout="phone"], [data-keyboard="open"]) .add-session-dialog .dial
 }
 
 .add-session-pick:is([data-slot="project"], [data-slot="model"]) .add-session-slot-title,
-.add-session-pick:is([data-slot="machine"], [data-slot="agent"], [data-slot="account"], [data-slot="effort"]) .add-session-find {
+.add-session-pick:is([data-slot="machine"], [data-slot="agent"], [data-slot="account"], [data-slot="effort"], [data-slot="sign-in"]) .add-session-find {
   visibility: hidden;
 }
 
@@ -218,6 +218,59 @@ html:is([data-layout="phone"], [data-keyboard="open"]) .add-session-dialog .dial
   overflow-y: auto;
   border: 1px solid var(--border-dim);
   border-radius: var(--radius);
+}
+
+.add-session-sign-in {
+  gap: 12px;
+  padding: 24px;
+  outline: none;
+  font-family: var(--font-mono);
+}
+
+.add-session-sign-in > * {
+  flex: none;
+}
+
+.add-session-sign-in-heading {
+  margin: 0;
+  color: var(--text-head);
+  font-size: var(--type-body);
+  font-weight: 700;
+}
+
+.add-session-sign-in-text {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--type-meta);
+  line-height: 1.6;
+}
+
+.add-session-sign-in-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.add-session-sign-in-status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--type-meta);
+  line-height: 1.5;
+}
+
+.add-session-sign-in-paste {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.add-session-sign-in-paste[hidden] {
+  display: none;
+}
+
+.add-session-sign-in-paste > label {
+  grid-column: 1 / -1;
 }
 
 .add-session-row {

@@ -1,6 +1,9 @@
 import { For, Match, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { ModelFindList } from './ModelFindList.tsx';
+import { SignInSlot } from './SignInSlot.tsx';
+import type { AccountSlotOption, accountSlotListboxOf } from './account-choice-core.ts';
+import type { SignInBox } from './sign-in-slot-core.ts';
 import type { ModelListView, ModelPickerEffortOption, ModelPickerOption } from './model-picker-core.ts';
 import { markAsNotCredential } from '../dom-helpers.ts';
 import { AgentMark } from '../session-card/AgentMark.tsx';
@@ -8,16 +11,14 @@ import { Combobox } from '../ui/Combobox.tsx';
 import { Listbox } from '../ui/Listbox.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
 import type {
-  AccountSlotOption,
   AgentSlotOption,
-  accountSlotListboxOf,
   agentSlotListboxOf,
   effortSlotListboxOf,
   projectSlotComboboxOf,
   ProjectSlotOption,
 } from './add-session-picker-core.ts';
 
-type SlotBody = 'agent' | 'account' | 'model' | 'effort' | 'project' | undefined;
+type SlotBody = 'agent' | 'account' | 'model' | 'sign-in' | 'effort' | 'project' | undefined;
 
 interface AddSessionSlotListProps {
   slot: SlotBody;
@@ -31,6 +32,8 @@ interface AddSessionSlotListProps {
   models: ModelListView;
   efforts: ReturnType<typeof effortSlotListboxOf>;
   projects: ReturnType<typeof projectSlotComboboxOf>;
+  signInBox: SignInBox | null;
+  onSkipSignIn: () => void;
   onFindInput: (query: string) => void;
   onFindKeyDown: (event: KeyboardEvent & { currentTarget: HTMLInputElement }, hasHighlightedOption: boolean) => void;
   onPickAgent: (option: AgentSlotOption) => void;
@@ -42,6 +45,7 @@ interface AddSessionSlotListProps {
   onEscape?: () => void;
   findInputRef: (element: HTMLInputElement) => void;
   listRef: (element: HTMLElement) => void;
+  signInRef: (element: HTMLElement) => void;
 }
 
 function ProjectOptionContent(props: { option: ProjectSlotOption }): JSX.Element {
@@ -70,13 +74,17 @@ function ProjectOptionContent(props: { option: ProjectSlotOption }): JSX.Element
   );
 }
 
-export function AddSessionSlotList(props: AddSessionSlotListProps): JSX.Element {
-  const slotTop = () => (
+function SlotTop(props: { title: string; findPlaceholder: string }): JSX.Element {
+  return (
     <div class="add-session-top">
-      <p class="add-session-slot-title" id="add-session-slot-title">{props.slotTitle}</p>
+      <p class="add-session-slot-title" id="add-session-slot-title">{props.title}</p>
       <input class="dialog-input add-session-find" type="text" tabindex={-1} aria-label={props.findPlaceholder} placeholder={props.findPlaceholder} readonly />
     </div>
   );
+}
+
+export function AddSessionSlotList(props: AddSessionSlotListProps): JSX.Element {
+  const slotTop = () => <SlotTop title={props.slotTitle} findPlaceholder={props.findPlaceholder} />;
   return (
     <Switch>
       <Match when={props.slot === 'agent'}>
@@ -144,6 +152,9 @@ export function AddSessionSlotList(props: AddSessionSlotListProps): JSX.Element 
             onEscape={props.onEscape}
           />
         </div>
+      </Match>
+      <Match when={props.slot === 'sign-in' ? props.signInBox : null}>
+        {(box) => <>{slotTop()}<SignInSlot box={box()} onSkip={props.onSkipSignIn} panelRef={props.signInRef} /></>}
       </Match>
       <Match when={props.slot === 'model'}>
         <ModelFindList
