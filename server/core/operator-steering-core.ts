@@ -1,6 +1,7 @@
 import { STEERING_MAX_LIMIT } from '../../shared/contracts/agent-spawn.ts';
 import type { OperatorMessageSelector } from '../../shared/contracts/agent-spawn.ts';
 import { TraceRecord } from '../../shared/contracts/trace.ts';
+import { isGlimmervoidSyntheticPrompt } from '../../shared/glimmervoid-lines.ts';
 import { opensOperatorTurn } from '../../shared/trace-turn.ts';
 import type { OptionSpec } from './cli-spec-core.ts';
 
@@ -13,11 +14,16 @@ const PR_URL_PATTERN = new RegExp(`^https:\\/\\/github\\.com\\/${GITHUB_SEGMENT}
 const PR_SHORTHAND_PATTERN = new RegExp(`^${GITHUB_SEGMENT}\\/${GITHUB_SEGMENT}#\\d+$`);
 const SKILL_REF_PATTERN = /^skill:[a-z0-9][a-z0-9-]{0,63}$/;
 const GIT_SHA_RANGE_PATTERN = /^[0-9a-f]{7,40}(?:\.{2,3}[0-9a-f]{7,40})?$/i;
-const GIT_REF_ENDPOINT = '[A-Za-z0-9][A-Za-z0-9_./~^-]*';
+const GIT_REF_ENDPOINT = '[A-Za-z0-9](?:[A-Za-z0-9_./~^-]*[A-Za-z0-9_~^-])?';
 const GIT_REF_RANGE_PATTERN = new RegExp(`^(${GIT_REF_ENDPOINT})\\.{2,3}(${GIT_REF_ENDPOINT})$`);
 const RELATIVE_FILE_PATH_PATTERN = /^[A-Za-z0-9._@][A-Za-z0-9._@/-]*(?::\d+(?:-\d+)?)?$/;
 
 type DelegationRefKind = 'pr-url' | 'git-range' | 'file-path' | 'skill';
+
+const DELEGATION_CLI_OPTIONS: readonly OptionSpec[] = Object.freeze([
+  { name: 'operator-messages', type: 'string', valueName: 'list', summary: 'Comma-separated root operator prompt indices (1-based or "latest") to forward verbatim' },
+  { name: 'ref', type: 'string', valueName: 'list', summary: 'Comma-separated typed refs (GitHub PR/issue URL, owner/repo#n, git range, file path, or skill:<name>)' },
+]);
 
 const STEERING_COMMAND_HELP = Object.freeze({
   whenToUse: "Use it in a spawned session to read the operator's verbatim prompts from the root session",
@@ -53,7 +59,7 @@ function parseOperatorPromptLine(line: string): { ts: number; text: string } | n
   const parsed = TraceRecord.safeParse(parsedJson);
   if (!parsed.success || parsed.data.kind !== 'prompt' || !opensOperatorTurn(parsed.data)) return null;
   const text = parsed.data.text.trim();
-  if (!text) return null;
+  if (!text || isGlimmervoidSyntheticPrompt(text)) return null;
   return { ts: parsed.data.ts, text };
 }
 
@@ -121,11 +127,11 @@ function classifyDelegationRef(rawRef: string): DelegationRefKind | null {
   if (PR_URL_PATTERN.test(ref) || PR_SHORTHAND_PATTERN.test(ref)) return 'pr-url';
   if (SKILL_REF_PATTERN.test(ref)) return 'skill';
   if (GIT_SHA_RANGE_PATTERN.test(ref)) return 'git-range';
-  const gitRangeMatch = GIT_REF_RANGE_PATTERN.exec(ref);
+  const gitRangeMatch = !ref.includes('....') ? GIT_REF_RANGE_PATTERN.exec(ref) : null;
   if (gitRangeMatch && !gitRangeMatch[1].includes('..') && !gitRangeMatch[2].includes('..')) return 'git-range';
   const pathPart = ref.replace(/:\d+(?:-\d+)?$/, '');
   const segments = pathPart.split('/');
-  if (RELATIVE_FILE_PATH_PATTERN.test(ref) && !segments.some((segment) => segment === '' || /^\.+$/.test(segment))) return 'file-path';
+  if (RELATIVE_FILE_PATH_PATTERN.test(ref) && !segments.some((segment) => segment === '' || segment === '.' || segment.includes('..'))) return 'file-path';
   return null;
 }
 
@@ -211,10 +217,54 @@ function assembleDelegatedBrief(input: {
   return { ok: true, text: assembled };
 }
 
+function parseDelegationCliValues(values: Record<string, string | boolean | undefined>): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  if (typeof values['operator-messages'] === 'string') {
+    fields.operatorMessages = values['operator-messages'].split(',').map((token) => token.trim()).filter((token) => token.length > 0).map((token) => {
+      if (token === 'latest') return 'latest';
+      return /^\d+$/.test(token) ? Number(token) : token;
+    });
+  }
+  if (typeof values.ref === 'string') {
+    fields.refs = values.ref.split(',').map((token) => token.trim()).filter((token) => token.length > 0);
+  }
+  return fields;
+}
+
+function buildSpawnCliBody(prompt: string, values: Record<string, string | boolean | undefined>): Record<string, unknown> | null {
+  const delegation = parseDelegationCliValues(values);
+  if (!prompt && delegation.operatorMessages === undefined) return null;
+  return {
+    ...(prompt ? { prompt } : {}),
+    ...delegation,
+    ...(typeof values.model === 'string' ? { model: values.model } : {}),
+    ...(typeof values.effort === 'string' ? { effort: values.effort } : {}),
+    ...(typeof values.done === 'string' ? { done: values.done.split(';').map((line) => line.trim()).filter((line) => line.length > 0) } : {}),
+    ...(typeof values.account === 'string' ? { account: values.account } : {}),
+    ...(typeof values.resume === 'string' ? { resume: values.resume } : {}),
+    ...(values.chrome === true ? { chrome: true } : {}),
+    ...(typeof values.machine === 'string' ? { machine: values.machine } : {}),
+  };
+}
+
+function buildSendCliBody(positionals: readonly string[], values: Record<string, string | boolean | undefined>): Record<string, unknown> | null {
+  const delegation = parseDelegationCliValues(values);
+  const hasText = positionals.some((word) => word.trim().length > 0);
+  if (!hasText && delegation.operatorMessages === undefined) return null;
+  return {
+    ...(hasText ? { words: [...positionals] } : {}),
+    ...(typeof values.to === 'string' ? { to: values.to } : {}),
+    ...delegation,
+  };
+}
+
 export {
+  DELEGATION_CLI_OPTIONS,
   STEERING_COMMAND_HELP,
   STEERING_TRACE_CHUNK_BYTES,
   assembleDelegatedBrief,
+  buildSendCliBody,
+  buildSpawnCliBody,
   createOperatorPromptStreamExtractor,
   parseSteeringCliValues,
   selectSteeringWindow,

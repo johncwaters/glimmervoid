@@ -7,7 +7,7 @@ import {
 import type { AgentApiVerb, SessionCommand, AgentPrsReply, AgentRefusal, AgentReplyBodyOf } from '../../shared/contracts/session.ts';
 import type { MyPrsSnapshot } from '../../shared/contracts/my-prs.ts';
 import { SECRETS_COMMAND_HELP, verbOfRoute } from '../secrets/core/secrets-command-core.ts';
-import { STEERING_COMMAND_HELP } from './operator-steering-core.ts';
+import { DELEGATION_CLI_OPTIONS, STEERING_COMMAND_HELP } from './operator-steering-core.ts';
 import { AgentNeedRequest, AgentSecretsRequest, MAX_NAMES_PER_NEED } from '../../shared/contracts/secrets.ts';
 import { AgentWakeRequest } from '../../shared/contracts/wakes.ts';
 import { AgentMemoryRequest } from '../../shared/contracts/memory.ts';
@@ -331,8 +331,8 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
   spawn: {
     whenToUse: 'An option beside an in-process subagent when the work should run in its own supervised session and worktree, here or, with --machine <name>, on a linked machine',
     usage: 'spawn <prompt>',
-    positionals: requiredText('<prompt>'),
-    options: [
+    positionals: optionalText('<prompt>'),
+    options: [...DELEGATION_CLI_OPTIONS,
       { name: 'model', type: 'string', valueName: 'model', summary: "The model the new session runs, by the agent's own model id; defaults to the agent's configured model" },
       { name: 'effort', type: 'string', valueName: 'level', summary: 'The reasoning effort the new session runs at, where the agent takes one' },
       { name: 'done', type: 'string', valueName: 'lines', summary: "What finished means, as lines split by ';'; they join the new session's prompt, which proves them with its own done commands" },
@@ -347,8 +347,8 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
   send: {
     whenToUse: 'Use it to steer a spawned session, or to report back to the parent',
     usage: 'send [child] <text>',
-    positionals: requiredText('[child] <text>'),
-    options: [{ name: 'to', type: 'string', valueName: 'sibling', summary: 'From a spawned session, message a sibling the same parent spawned instead of the parent' }],
+    positionals: optionalText('[child] <text>'),
+    options: [{ name: 'to', type: 'string', valueName: 'sibling', summary: 'From a spawned session, message a sibling the same parent spawned instead of the parent' }, ...DELEGATION_CLI_OPTIONS],
     summary: 'Message a session this one spawned; a spawned session messages its parent with send <text>, or a sibling with send --to <sibling> <text>',
     missingArgumentHint: 'this command needs text, for example "glimmervoid send the tests pass" or, to a spawned session, "glimmervoid send <child> fix the failing test"',
   },

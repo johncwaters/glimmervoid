@@ -14,7 +14,7 @@ import { layoutBoard } from '../shared/whiteboard-layout-core.ts';
 import type { BoardLayout } from '../shared/whiteboard-layout-core.ts';
 import { dependencyWireId, dependencyWireIdsInto, planSteps, stepBoxesOf } from '../shared/whiteboard-plan-core.ts';
 import { boardSvgDocument } from '../shared/whiteboard-svg-core.ts';
-import { AGENT_COMMAND_HELP, REMOTE_URL_PATTERN, agentCommandSpec, isAgentApiVerb } from './core/agent-api-core.ts'; import { parseSteeringCliValues } from './core/operator-steering-core.ts';
+import { AGENT_COMMAND_HELP, REMOTE_URL_PATTERN, agentCommandSpec, isAgentApiVerb } from './core/agent-api-core.ts'; import { buildSendCliBody, buildSpawnCliBody, parseSteeringCliValues } from './core/operator-steering-core.ts';
 import { parseCommand } from './core/cli-spec-core.ts';
 import type { ParsedCommand } from './core/cli-spec-core.ts';
 import { displayBody } from './core/display-command-core.ts';
@@ -127,24 +127,8 @@ function doneLinesOf(text: string): { text: string; command?: string }[] {
 }
 
 const BODY_BUILDERS: Record<AgentApiVerb, BodyBuilder> = {
-  spawn: ({ positionals, values }) => {
-    const prompt = joinedText(positionals);
-    if (!prompt) return null;
-    return {
-      prompt,
-      ...(typeof values.model === 'string' ? { model: values.model } : {}),
-      ...(typeof values.effort === 'string' ? { effort: values.effort } : {}),
-      ...(typeof values.done === 'string' ? { done: values.done.split(';').map((line) => line.trim()).filter((line) => line.length > 0) } : {}),
-      ...(typeof values.account === 'string' ? { account: values.account } : {}),
-      ...(typeof values.resume === 'string' ? { resume: values.resume } : {}),
-      ...(values.chrome === true ? { chrome: true } : {}),
-      ...(typeof values.machine === 'string' ? { machine: values.machine } : {}),
-    };
-  },
-  send: ({ positionals, values }) => {
-    if (!joinedText(positionals)) return null;
-    return typeof values.to === 'string' ? { words: positionals, to: values.to } : { words: positionals };
-  },
+  spawn: ({ positionals, values }) => buildSpawnCliBody(joinedText(positionals), values),
+  send: ({ positionals, values }) => buildSendCliBody(positionals, values),
   read: ({ positionals }) => { const child = joinedText(positionals); return child ? { child } : {}; },
   steering: ({ values }) => parseSteeringCliValues(values),
   close: ({ values, positionals }) => {

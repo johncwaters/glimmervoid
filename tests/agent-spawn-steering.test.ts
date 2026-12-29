@@ -6,9 +6,11 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
+import { runAgentApiCli } from '../server/agent-api-cli.ts';
 import { createAgentApiWiring } from '../server/agent-api-wiring.ts';
 import { createSessionDocsWiring } from '../server/session/session-docs-wiring.ts';
 import { DEFAULT_CONFIG } from '../server/config-store.ts';
+import { AGENT_URL_ENV } from '../shared/contracts/session.ts';
 import { Session } from '../session/sessions.ts';
 import { fakePty } from './helpers/fake-pty.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
@@ -125,13 +127,16 @@ test('HTTP spawn and send forward verbatim operatorMessages and validated refs, 
     });
     assert.equal(proseRefSpawn.status, 400);
 
-    for (const malformedRef of ['/etc/passwd..HEAD', '....', 'https://github.com/../../pull/1']) {
+    for (const malformedRef of ['/etc/passwd..HEAD', '....', 'a..b..c', 'server/..env', 'a/..b/c.ts', 'a....b', 'https://github.com/../../pull/1']) {
       const malformedReply = await postAgentVerb(port, rootId, 'spawn', {
         operatorMessages: ['latest'],
         refs: [malformedRef],
       });
       assert.equal(malformedReply.status, 400, `expected 400 for malformed ref ${malformedRef}`);
     }
+
+    const dashOnlySpawn = await postAgentVerb(port, rootId, 'spawn', { prompt: '-bad-flag' });
+    assert.equal(dashOnlySpawn.status, 400);
 
     const whitespaceWithRefsSpawn = await postAgentVerb(port, rootId, 'spawn', {
       prompt: '   ',
@@ -146,6 +151,7 @@ test('HTTP spawn and send forward verbatim operatorMessages and validated refs, 
 
     const validSpawn = await postAgentVerb(port, rootId, 'spawn', {
       name: 'worker-1',
+      prompt: '- focus on button ergonomics',
       operatorMessages: [1, 'latest'],
       refs: [
         'server/agent-api/agent-verbs.ts:298',
@@ -160,10 +166,29 @@ test('HTTP spawn and send forward verbatim operatorMessages and validated refs, 
     assert.match(opening, /treat the operator's verbatim prompts \(glimmervoid steering \/ session steering\) as authoritative/);
     assert.match(opening, /Operator prompt #1 \(verbatim\):\nBuild a tactile watch puzzle game for my 5 year old/);
     assert.match(opening, /Operator prompt #2 \(verbatim\):\nKeep buttons primary and avoid tiny touch targets/);
+    assert.match(opening, /Parent note:\n- focus on button ergonomics/);
     assert.match(opening, /Refs:\n- server\/agent-api\/agent-verbs\.ts:298\n- skill:specifying\n- https:\/\/github\.com\/acme\/app\/pull\/42\n- main\.\.HEAD/);
 
     const childId = typeof validSpawn.body.sessionId === 'string' ? validSpawn.body.sessionId : '';
     assert.ok(childId);
+    const spawnedChild = agentSessions.get(childId);
+    assert.ok(spawnedChild);
+    assert.equal(spawnedChild.name.startsWith('Operator prompt #'), false, `expected clean task title, got ${spawnedChild.name}`);
+    assert.match(spawnedChild.name, /^Build a tactile watch puzzle game/);
+
+    const previousUrl = process.env[AGENT_URL_ENV];
+    const previousLog = console.log;
+    const cliLines: string[] = [];
+    process.env[AGENT_URL_ENV] = `http://127.0.0.1:${port}/agent/${rootId}?t=tok`;
+    console.log = (line: unknown) => { cliLines.push(typeof line === 'string' ? line : JSON.stringify(line)); };
+    try {
+      const cliSendExit = await runAgentApiCli(['send', childId, '--operator-messages', '2', '--ref', 'server/core/operator-steering-core.ts']);
+      assert.equal(cliSendExit, 0);
+    } finally {
+      console.log = previousLog;
+      if (previousUrl == null) delete process.env[AGENT_URL_ENV];
+      if (previousUrl != null) process.env[AGENT_URL_ENV] = previousUrl;
+    }
 
     const refsOnlySend = await postAgentVerb(port, rootId, 'send', {
       words: [childId],

@@ -9,3 +9,12 @@ export function relayNewsLine(childName: string, childId: string): string {
 export function wakeLine(wakeId: string, origin: string, text: string): string {
   return `Glimmervoid wake ${wakeId} (${origin}): ${text}`;
 }
+
+export function isGlimmervoidSyntheticPrompt(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed === SIBLING_MESSAGE_LINE) return true;
+  if (trimmed.startsWith('Glimmervoid restarted ')) return true;
+  if (/^Glimmervoid: [\s\S]+?, the session you spawned, has news\. Run glimmervoid read /.test(trimmed)) return true;
+  if (/^Glimmervoid wake \S+ \(.+\): /.test(trimmed)) return true;
+  return false;
+}

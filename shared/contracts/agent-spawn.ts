@@ -55,12 +55,18 @@ export const DelegationRefs = z.array(DelegationRef, { error: 'refs must be a li
   .max(DELEGATION_REF_MAX_COUNT, { error: `refs takes at most ${DELEGATION_REF_MAX_COUNT} entries` });
 
 export const AgentSpawnInput = AgentSpawnRequest.extend({
-  prompt: AgentSpawnRequest.shape.prompt.optional(),
+  prompt: z.string({ error: 'prompt must be a string' })
+    .min(1, { error: 'prompt must not be empty' })
+    .max(20000, { error: 'prompt must be at most 20000 characters' })
+    .optional(),
   operatorMessages: OperatorMessageSelectors.optional(),
   refs: DelegationRefs.optional(),
 }).strict().superRefine((value, context) => {
   if (!value.prompt?.trim() && !value.operatorMessages) {
     context.addIssue({ code: 'custom', path: ['prompt'], message: 'spawn needs prompt or operatorMessages' });
+  }
+  if (!value.operatorMessages && value.prompt && /^\s*-/.test(value.prompt)) {
+    context.addIssue({ code: 'custom', path: ['prompt'], message: 'prompt must not start with a dash, which the agent CLI would read as an option' });
   }
 });
 

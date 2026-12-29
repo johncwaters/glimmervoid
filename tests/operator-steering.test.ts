@@ -60,6 +60,10 @@ test('glimmervoid steering CLI walks parent lineage to root session and streams 
     `${[
       toolLine(900, 'read_file'),
       promptLine(1000, 'Build a tilt puzzle game for a 5 year old'),
+      promptLine(1100, 'Glimmervoid restarted while you were working and resumed this conversation. This is not a new request from the user.'),
+      promptLine(1120, 'Glimmervoid: worker agent, the session you spawned, has news. Run glimmervoid read agent-spawn-1 and act on it.'),
+      promptLine(1140, 'Glimmervoid: the session that spawned you, or a sibling it spawned, sent a message. Run glimmervoid read and act on it.'),
+      promptLine(1160, 'Glimmervoid wake wake-1 (agent): check status'),
       JSON.stringify({ ts: 1200, uuid: 'sub-1', parentUuid: null, vendorSessionId: 'v1', agentId: 'subagent-1', agentType: 'Explore', kind: 'prompt', text: 'Parent-written subagent brief that must be excluded' }),
       'corrupt json line that must be skipped',
       promptLine(2000, 'Avoid touch controls where possible'),

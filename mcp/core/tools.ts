@@ -121,7 +121,7 @@ const SESSION_TOOL: GroupedTool = {
   description: "Spawn, message and manage Glimmervoid sessions. spawn starts a new supervised session with its own card, worktree and context: prefer goal-oriented briefs using operatorMessages + refs + done over step-by-step orders; keep short read-only lookups to yourself or your subagent. send and read message a child/parent/sibling; steering reads the root session's verbatim operator prompts; answer replies to a child question; close ends a child; sessions lists live sessions; accounts lists accounts with room; machines lists linked machines; edit opens a file for the operator; done sets finish checks; check runs them; limits reports permissions.",
   loadsUpfront: true,
   fields: {
-    prompt: AgentSpawnRequest.shape.prompt.optional().describe('spawn: goal/note (optional when operatorMessages is set; avoid step-by-step orders)'),
+    prompt: AgentSpawnInput.shape.prompt.describe('spawn: goal/note (optional when operatorMessages is set; avoid step-by-step orders)'),
     operatorMessages: AgentSpawnInput.shape.operatorMessages.describe('spawn/send: root operator prompt indices (1-based or "latest") to forward verbatim'),
     refs: AgentSpawnInput.shape.refs.describe('spawn/send: typed refs (GitHub PR/issue URL, owner/repo#n, git range, file path, or skill:<name>)'),
     name: AgentSpawnRequest.shape.name.describe('spawn: a display name for the new session'),
