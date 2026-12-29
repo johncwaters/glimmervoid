@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import {
-  AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPacksRequest, AgentPullRequestRequest, AgentPushRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentWhyRequest, AgentCommentsRequest,
+  AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPacksRequest, AgentPullRequestRequest, AgentPushRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentSteeringRequest, AgentWhyRequest, AgentCommentsRequest, STEERING_MAX_LIMIT,
 } from '../../shared/contracts/session.ts';
 import { AgentNeedRequest } from '../../shared/contracts/secrets.ts';
 import { HeldAskId, type AgentApiVerb } from '../../shared/contracts/session.ts';
@@ -128,6 +128,8 @@ const SESSION_TOOL: GroupedTool = {
     machine: AgentSpawnRequest.shape.machine.describe("spawn: a linked machine to run it on, by its name in machines, in that machine's own copy of this session's GitHub repository; one that is off and has a wake command is turned on first, which can take minutes; takes no resume or chrome"),
     child: ChildField.optional(),
     cursor: AgentReadRequest.shape.cursor.describe('read: nextCursor from a cut message page'),
+    sinceIndex: AgentSteeringRequest.shape.sinceIndex.describe('steering: return operator prompts after this 1-based index'),
+    limit: AgentSteeringRequest.shape.limit.describe(`steering: max operator prompts to return (default ${STEERING_MAX_LIMIT})`),
     text: z.string().min(1).max(20000).optional().describe('send: the message'),
     to: AgentSendRequest.shape.to.describe('send, from a spawned session: a sibling the same parent spawned, by id or name, to message instead of the parent'),
     discard: AgentCloseRequest.shape.discard.describe('close: drop the child\'s unpushed work instead of refusing'),
@@ -141,6 +143,7 @@ const SESSION_TOOL: GroupedTool = {
     spawn: routeTo('spawn', ['prompt', 'name', 'agent', 'model', 'effort', 'done', 'account', 'resume', 'chrome', 'machine'], { required: ['prompt'], hints: WRITES, presenter: 'spawn-reply' }),
     send: { verb: 'send', required: ['text'], accepts: ['child', 'text', 'to'], hints: WRITES, toPayload: sendPayload },
     read: routeTo('read', ['child', 'cursor'], { hints: WRITES }),
+    steering: routeTo('steering', ['sinceIndex', 'limit'], { hints: READS }),
     close: routeTo('close', ['child', 'discard'], { required: ['child'], hints: DESTROYS }),
     answer: { verb: 'answer', required: ['child', 'ask'], accepts: ['child', 'ask', 'answers', 'toOperator'], hints: WRITES, toPayload: answerPayload },
     sessions: routeTo('sessions', [], { hints: READS }),

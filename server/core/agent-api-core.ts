@@ -2,11 +2,12 @@ import crypto from 'node:crypto';
 import type { z } from 'zod';
 import { pullRequestKeyFromReference } from '../../shared/contracts/control-messages.ts';
 import {
-  AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AgentAnswerRequest, AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPullRequestRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentWhyRequest, AgentCheckoutRequest, AgentCommentsRequest, AgentPacksRequest, AgentPushRequest,
+  AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AgentAnswerRequest, AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPullRequestRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentSteeringRequest, AgentWhyRequest, AgentCheckoutRequest, AgentCommentsRequest, AgentPacksRequest, AgentPushRequest,
 } from '../../shared/contracts/session.ts';
 import type { AgentApiVerb, SessionCommand, AgentPrsReply, AgentRefusal, AgentReplyBodyOf } from '../../shared/contracts/session.ts';
 import type { MyPrsSnapshot } from '../../shared/contracts/my-prs.ts';
 import { SECRETS_COMMAND_HELP, verbOfRoute } from '../secrets/core/secrets-command-core.ts';
+import { STEERING_COMMAND_HELP } from './operator-steering-core.ts';
 import { AgentNeedRequest, AgentSecretsRequest, MAX_NAMES_PER_NEED } from '../../shared/contracts/secrets.ts';
 import { AgentWakeRequest } from '../../shared/contracts/wakes.ts';
 import { AgentMemoryRequest } from '../../shared/contracts/memory.ts';
@@ -48,8 +49,7 @@ interface PullRequestKeyRequest {
 
 interface AgentRequestByVerb {
   spawn: AgentSpawnRequest;
-  send: AgentSendRequest;
-  read: AgentReadRequest;
+  send: AgentSendRequest; read: AgentReadRequest; steering: AgentSteeringRequest;
   close: AgentCloseRequest;
   answer: AgentAnswerRequest;
   attention: AgentAttentionRequest;
@@ -192,8 +192,7 @@ const parsePullRequestBody: RequestParser<PullRequestKeyRequest> = (payload) => 
 
 const REQUEST_PARSERS: { readonly [V in AgentApiVerb]: RequestParser<AgentRequestOf<V>> } = Object.freeze({
   spawn: bodyParser(AgentSpawnRequest),
-  send: bodyParser(AgentSendRequest),
-  read: bodyParser(AgentReadRequest),
+  send: bodyParser(AgentSendRequest), read: bodyParser(AgentReadRequest), steering: bodyParser(AgentSteeringRequest),
   close: bodyParser(AgentCloseRequest),
   answer: bodyParser(AgentAnswerRequest),
   attention: bodyParser(AgentAttentionRequest),
@@ -360,6 +359,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     summary: "Read what this session's spawned sessions sent; a spawned session reads its parent's messages",
     missingArgumentHint: null,
   },
+  steering: STEERING_COMMAND_HELP,
   close: {
     whenToUse: "Use it once a spawned session's work has landed or is no longer wanted",
     usage: 'close <child>',

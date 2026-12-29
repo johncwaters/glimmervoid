@@ -9,7 +9,7 @@ import type { AgentWakeRequest } from '../../shared/contracts/wakes.ts';
 import { manualPrLink } from '../../session/core/session-pr-links-core.ts';
 import { crowdedSpawnNote, describePushLanding, projectMyPrs } from '../core/agent-api-core.ts';
 import { parseChannelReadCursor } from '../core/child-channel-core.ts';
-import { accountsReply } from './account-limits.ts';
+import { accountsReply } from './account-limits.ts'; import { handleSteeringVerb } from './operator-steering.ts';
 import { openComments } from '../review/review-state-core.ts';
 import type { AgentRefusalReply, AgentReplyOf } from '../core/agent-api-core.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
@@ -409,7 +409,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
   const handlers: AgentVerbHandlers = {
     spawn: spawnReply,
     send,
-    read,
+    read, steering: (session, request) => handleSteeringVerb(session, request, runtime),
     close,
     answer,
     attention,

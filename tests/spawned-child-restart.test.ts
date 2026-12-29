@@ -36,8 +36,8 @@ const keeperFolder = () => path.join(keepersFolder(), HOME_OWNER_KEEPER_FOLDER_N
 const keeperPid = (): number => TerminalKeeperAddress.parse(JSON.parse(fs.readFileSync(path.join(keeperFolder(), TERMINAL_KEEPER_ADDRESS_FILE_NAME), 'utf8'))).pid;
 const parentPidOf = (pid = 0): number => Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' }));
 
-const SHIPPED_HANDOVER = { version: 1, digest: 'c4a333c854f2012c' };
-const SHIPPED_LAUNCH = { version: 1, digest: '2101db404dca21e4' };
+const SHIPPED_HANDOVER = { version: 2, digest: '4bb8d452ab99db06' };
+const SHIPPED_LAUNCH = { version: 2, digest: '328257596d76c49f' };
 
 const reportHook = async (backend: Backend, session: Session, event: string, payload: object): Promise<void> => {
   const reply = await fetch(`${await agentIngressBase(backend)}/hook/${session.id}/${event}?t=${session._hooks.handover().token}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: session.resumeSessionId, ...payload }) });

@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { ChatOutboxEntry, SessionState, UnseenOutcome, UsageLimit } from './session.ts';
 
-const SESSION_HANDOVER_VERSION = 1;
-const AGENT_LAUNCH_VERSION = 1;
+const SESSION_HANDOVER_VERSION = 2;
+const AGENT_LAUNCH_VERSION = 2;
 
 const EpochMs = z.number().nonnegative();
 const Token = z.string().min(1).nullable();

@@ -148,6 +148,7 @@ const COMMAND_ROUTES: Readonly<Record<AgentApiVerb | SessionCommand, (facts: Ses
   spawn: spawnRoute,
   send: channelRoute,
   read: channelRoute,
+  steering: () => ANSWERS,
   close: closeRoute,
   answer: closeRoute,
   attention: attentionRoute,

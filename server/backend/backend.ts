@@ -566,7 +566,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     machines: machines.childMachines,
     linkedHomes: { send: machines.sendToHome, isTrusted: remoteAuth.isDeviceTrusted },
     secrets: secretsBroker,
-    wakesFilePath: glimmervoidStatePath('wakes.json'), memoryFilePath: glimmervoidStatePath('memory.json'), placementRecord: { filePath: glimmervoidStatePath('placed-children.json'), configPath: configStore.configPath }, spawnedChildRecord: { folderPath: glimmervoidStatePath('spawned-children'), configPath: configStore.configPath },
+    wakesFilePath: glimmervoidStatePath('wakes.json'), memoryFilePath: glimmervoidStatePath('memory.json'), placementRecord: { filePath: glimmervoidStatePath('placed-children.json'), configPath: configStore.configPath }, spawnedChildRecord: { folderPath: glimmervoidStatePath('spawned-children'), configPath: configStore.configPath }, tracesDirectory: glimmervoidStatePath('traces'),
     fileClaims,
     sessionDisplays,
     verification,

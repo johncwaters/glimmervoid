@@ -30,3 +30,28 @@ export const AgentSpawnRequest = z.object({
   machine: z.string({ error: 'machine must be a string' }).trim().min(1, { error: 'machine must not be empty' }).max(40, { error: 'machine must be at most 40 characters' }).optional(),
 }).strict();
 export type AgentSpawnRequest = z.infer<typeof AgentSpawnRequest>;
+
+export const STEERING_MAX_LIMIT = 50;
+
+export const AgentSteeringRequest = z.object({
+  sinceIndex: z.number().int().nonnegative({ error: 'sinceIndex must be a non-negative integer' }).optional(),
+  limit: z.number().int().positive({ error: 'limit must be a positive integer' }).max(STEERING_MAX_LIMIT, { error: `limit must be at most ${STEERING_MAX_LIMIT}` }).optional(),
+}).strict();
+
+export const OperatorSteeringPrompt = z.object({
+  index: z.number().int().positive(),
+  ts: z.number().finite(),
+  text: z.string(),
+}).strict();
+
+export const AgentSteeringReply = z.object({
+  ok: z.literal(true),
+  rootSessionId: z.string(),
+  prompts: z.array(OperatorSteeringPrompt),
+  total: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+}).strict();
+
+export type AgentSteeringRequest = z.infer<typeof AgentSteeringRequest>;
+export type OperatorSteeringPrompt = z.infer<typeof OperatorSteeringPrompt>;
+export type AgentSteeringReply = z.infer<typeof AgentSteeringReply>;

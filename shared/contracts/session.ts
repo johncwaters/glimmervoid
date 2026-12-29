@@ -4,7 +4,7 @@ import { PlanGate } from './plan-gate.ts';
 import { STATES } from '../states.ts';
 import { ModelSelection } from './agent-models.ts';
 import { AgentMachinesReply } from './agent-machines.ts';
-import { DONE_MEANS_MAX_LINES, DoneMeansLine } from './agent-spawn.ts';
+import { AgentSteeringReply, DONE_MEANS_MAX_LINES, DoneMeansLine } from './agent-spawn.ts';
 import { LinkedPr, MyPr } from './my-prs.ts';
 import { AgentAccountId } from './agent-accounts.ts';
 import { AgentAccountsReply } from './agent-account-limits.ts';
@@ -16,7 +16,7 @@ import { AgentDisplayReply } from './session-displays.ts';
 import { REVIEW_TEXT_MAX_CHARS, ReviewCommentId } from './review-state.ts';
 import { WhiteboardAgentReply } from './whiteboard.ts';
 
-export { AgentSpawnRequest, DONE_MEANS_MAX_LINES, RESUME_ID_RE } from './agent-spawn.ts';
+export { AgentSpawnRequest, AgentSteeringReply, AgentSteeringRequest, DONE_MEANS_MAX_LINES, OperatorSteeringPrompt, RESUME_ID_RE, STEERING_MAX_LIMIT } from './agent-spawn.ts';
 
 export const ParentLink = z.object({
   sessionId: z.string().min(1),
@@ -237,7 +237,7 @@ export const GitCredentialReply = z.union([
 
 export type GitCredentialRequest = z.infer<typeof GitCredentialRequest>;
 export type GitCredentialReply = z.infer<typeof GitCredentialReply>;
-const CLI_SESSION_COMMANDS = ['push', 'spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check', 'accounts', 'machines'] as const;
+const CLI_SESSION_COMMANDS = ['push', 'spawn', 'send', 'read', 'steering', 'close', 'attention', 'sessions', 'edit', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'comments', 'wake', 'memory', 'claim', 'display', 'done', 'check', 'accounts', 'machines'] as const;
 export const SESSION_COMMANDS = [...CLI_SESSION_COMMANDS, 'show'] as const;
 export const AGENT_API_VERBS = [...CLI_SESSION_COMMANDS, 'limits', 'answer'] as const;
 export const AGENT_COMMANDS = [...AGENT_API_VERBS, 'show'] as const;
@@ -436,8 +436,7 @@ const AgentCheckReply = z.object({
 export const AGENT_REPLY_SCHEMAS = Object.freeze({
   push: z.union([z.object({ ok: z.literal(true), landedOn: z.string().nullable(), pushed: z.boolean(), note: z.string().optional() }).strict(), AgentStillRunningReply, AgentRefusal]),
   spawn: z.union([z.object({ ok: z.literal(true), sessionId: z.string(), name: z.string(), note: z.string(), advice: z.string().optional() }).strict(), AgentRefusal]),
-  send: z.union([AgentOkReply, AgentRefusal]),
-  read: z.union([AgentReadReply, AgentRefusal]),
+  send: z.union([AgentOkReply, AgentRefusal]), read: z.union([AgentReadReply, AgentRefusal]), steering: z.union([AgentSteeringReply, AgentRefusal]),
   close: z.union([z.object({ ok: z.literal(true), closed: z.string() }).strict(), AgentRefusal]),
   attention: z.union([AgentAttentionReply, AgentRefusal]),
   sessions: z.union([z.object({ ok: z.literal(true), sessions: z.array(AgentBoardRow) }).strict(), AgentRefusal]),

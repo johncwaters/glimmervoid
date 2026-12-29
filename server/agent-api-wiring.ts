@@ -62,30 +62,50 @@ function liveSessionLookup(findSessionById: ((sessionId: string) => Session | nu
   };
 }
 
-function createAgentApiWiring({
-  config, agentSessions, findSessionById, listAllSessions, listBoardSessions, makeSession, wireSessionEvents, closeSessionDataClients,
-  broadcastControl, spawnGate, sessionDocs,
-  recordLane = null,
-  memoryAdmission = null,
-  operatorState = null,
-  whiteboards = null,
-  lookupWhy = null,
-  secrets = null,
-  reviewComments = null,
-  repoClones = null,
-  sessionWorktrees = null, wakesFilePath = null, wakeSources, placementRecord = null, spawnedChildRecord = null, memoryFilePath = null,
-  fileClaims = null,
-  sessionDisplays = null,
-  verification = null,
-  machines = null,
-  linkedHomes = NO_LINKED_HOMES,
-  budgetHoldReason = () => null,
-  readBudgetHoldReason = async () => budgetHoldReason(),
-  logger = console,
-  setTimeoutFn = DEFAULT_TIMER_FNS.setTimeoutFn,
-  clearTimeoutFn = DEFAULT_TIMER_FNS.clearTimeoutFn,
-  now = clock.nowMs,
-}: AgentApiWiringOptions): AgentApi {
+const DEFAULT_RUNTIME_OPTIONALS = Object.freeze({
+  recordLane: null,
+  memoryAdmission: null,
+  operatorState: null,
+  whiteboards: null,
+  lookupWhy: null,
+  secrets: null,
+  reviewComments: null,
+  repoClones: null,
+  sessionWorktrees: null,
+  wakesFilePath: null,
+  placementRecord: null,
+  spawnedChildRecord: null,
+  tracesDirectory: null,
+  memoryFilePath: null,
+  fileClaims: null,
+  sessionDisplays: null,
+  verification: null,
+  machines: null,
+  linkedHomes: NO_LINKED_HOMES,
+  budgetHoldReason: () => null,
+  logger: console,
+  setTimeoutFn: DEFAULT_TIMER_FNS.setTimeoutFn,
+  clearTimeoutFn: DEFAULT_TIMER_FNS.clearTimeoutFn,
+  now: clock.nowMs,
+});
+
+function definedOptions(options: AgentApiWiringOptions): Partial<AgentApiWiringOptions> {
+  return Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as Partial<AgentApiWiringOptions>;
+}
+
+function buildAgentApiRuntime(options: AgentApiWiringOptions, collections: AgentApiCollections): AgentApiRuntime {
+  const merged = { ...DEFAULT_RUNTIME_OPTIONALS, ...definedOptions(options) } as Omit<AgentApiRuntime, keyof AgentApiCollections | 'childRecord' | 'findSessionById' | 'readBudgetHoldReason'>;
+  const readBudgetHoldReason = options.readBudgetHoldReason ?? (async () => merged.budgetHoldReason());
+  return {
+    ...merged,
+    findSessionById: liveSessionLookup(options.findSessionById, options.listAllSessions),
+    readBudgetHoldReason,
+    ...collections,
+    childRecord: createSpawnedChildRecord({ ...collections, spawnedChildRecord: merged.spawnedChildRecord, logger: merged.logger }),
+  };
+}
+
+function createAgentApiWiring(options: AgentApiWiringOptions): AgentApi {
   const collections: AgentApiCollections = {
     channelsByChildId: new Map<string, AgentChannel>(),
     linksByChildId: new Map<string, ChannelLink>(),
@@ -96,16 +116,12 @@ function createAgentApiWiring({
     childIdsToDiscard: new Set<string>(),
     endCauseByChildId: new Map<string, ChildEndCause>(),
   };
-  const runtime: AgentApiRuntime = {
-    config, agentSessions, listAllSessions, listBoardSessions, makeSession, wireSessionEvents, closeSessionDataClients,
-    broadcastControl, spawnGate, sessionDocs, recordLane, memoryAdmission, operatorState, whiteboards, lookupWhy, secrets, reviewComments, repoClones, sessionWorktrees, wakesFilePath, memoryFilePath, placementRecord, spawnedChildRecord, fileClaims, sessionDisplays, verification, machines, linkedHomes, budgetHoldReason, readBudgetHoldReason,
-    logger, setTimeoutFn, clearTimeoutFn, now,
-    ...collections, childRecord: createSpawnedChildRecord({ ...collections, spawnedChildRecord, logger }),
-  };
-  const { childIdsToDiscard } = runtime;
+  const runtime = buildAgentApiRuntime(options, collections);
+  const { config, childIdsToDiscard, wakesFilePath, memoryFilePath, findSessionById: findLiveSession, spawnGate, budgetHoldReason, broadcastControl, setTimeoutFn, clearTimeoutFn, now, logger } = runtime;
+  const { wakeSources } = options;
   const channels = createChildChannels(runtime);
   const wakes = createWakeWiring({
-    filePath: wakesFilePath, findLiveSession: liveSessionLookup(findSessionById, listAllSessions), wakeLines: channels, wakeSources, spawnGate, budgetHoldReason,
+    filePath: wakesFilePath, findLiveSession, wakeLines: channels, wakeSources, spawnGate, budgetHoldReason,
     onSessionWakesChange: (sessionId, sessionWakes) => broadcastControl({ type: 'session-wakes', id: sessionId, wakes: sessionWakes }),
     setTimeoutFn,
     clearTimeoutFn,

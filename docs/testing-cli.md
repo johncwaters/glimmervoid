@@ -64,6 +64,7 @@ Inside a Glimmervoid session:
   spawn <prompt>      Start a session on that prompt, with its own dashboard card, that this session owns until its task is done. An option beside an in-process subagent when the work should run in its own supervised session and worktree, here or, with --machine <name>, on a linked machine
   send [child] <text> Message a session this one spawned; a spawned session messages its parent with send <text>, or a sibling with send --to <sibling> <text>. Use it to steer a spawned session, or to report back to the parent
   read [child]        Read what this session's spawned sessions sent; a spawned session reads its parent's messages. Use it when a spawned session or the parent has messaged this session
+  steering [--since <index>] [--limit <count>] Read the root session's verbatim operator prompts in order, separate from any parent-written brief. Use it in a spawned session to read the operator's verbatim prompts from the root session
   close <child>       End a session this one spawned and discard its worktree; refused while it holds unpushed work unless --discard. Use it once a spawned session's work has landed or is no longer wanted
   answer <child> <ask> <json>|--operator Answer a spawned session's held question, or pass it to the operator with --operator. Use it when a spawned session waits on a question this session can settle
   attention <note>    Flag this session as needing the operator. Use it when the task is blocked on the operator, such as a refused call a retry will not change

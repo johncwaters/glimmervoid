@@ -14,7 +14,7 @@ import { layoutBoard } from '../shared/whiteboard-layout-core.ts';
 import type { BoardLayout } from '../shared/whiteboard-layout-core.ts';
 import { dependencyWireId, dependencyWireIdsInto, planSteps, stepBoxesOf } from '../shared/whiteboard-plan-core.ts';
 import { boardSvgDocument } from '../shared/whiteboard-svg-core.ts';
-import { AGENT_COMMAND_HELP, REMOTE_URL_PATTERN, agentCommandSpec, isAgentApiVerb } from './core/agent-api-core.ts';
+import { AGENT_COMMAND_HELP, REMOTE_URL_PATTERN, agentCommandSpec, isAgentApiVerb } from './core/agent-api-core.ts'; import { parseSteeringCliValues } from './core/operator-steering-core.ts';
 import { parseCommand } from './core/cli-spec-core.ts';
 import type { ParsedCommand } from './core/cli-spec-core.ts';
 import { displayBody } from './core/display-command-core.ts';
@@ -145,10 +145,8 @@ const BODY_BUILDERS: Record<AgentApiVerb, BodyBuilder> = {
     if (!joinedText(positionals)) return null;
     return typeof values.to === 'string' ? { words: positionals, to: values.to } : { words: positionals };
   },
-  read: ({ positionals }) => {
-    const child = joinedText(positionals);
-    return child ? { child } : {};
-  },
+  read: ({ positionals }) => { const child = joinedText(positionals); return child ? { child } : {}; },
+  steering: ({ values }) => parseSteeringCliValues(values),
   close: ({ values, positionals }) => {
     const child = joinedText(positionals);
     if (!child) return null;

@@ -69,6 +69,7 @@ interface AgentApiWiringOptions {
   memoryFilePath?: string | null;
   spawnedChildRecord?: { folderPath: string; configPath: string } | null;
   placementRecord?: { filePath: string; configPath: string } | null;
+  tracesDirectory?: string | null;
   fileClaims?: Pick<FileClaims, 'handle'> | null;
   sessionDisplays?: Pick<SessionDisplays, 'handle'> | null;
   verification?: Pick<VerificationWiring, 'checkNow' | 'latestRun' | 'isSessionSandboxOn'> | null;
@@ -135,7 +136,7 @@ interface AgentApiCollections {
   endCauseByChildId: Map<string, ChildEndCause>;
 }
 
-type AgentApiRuntime = Required<Omit<AgentApiWiringOptions, 'findSessionById' | 'wakeSources'>> & AgentApiCollections & { childRecord: SpawnedChildRecord };
+type AgentApiRuntime = Required<Omit<AgentApiWiringOptions, 'wakeSources'>> & AgentApiCollections & { childRecord: SpawnedChildRecord };
 
 export { AGENT_LANE_TAG, NO_LINKED_HOMES };
 export type { AgentApiCollections, AgentApiRuntime, AgentApiWiringOptions, AgentVerbHandlers, ChannelLink, ChildChannelOptions, PlacedLink, StoredMailboxes, WakeLink };
