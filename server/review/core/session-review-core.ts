@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { FindingSeverity, ReviewFinding, ReviewVerdict, SessionReviewAgent } from '../../../shared/contracts/session-review.ts';
+import type { SessionReviewResult } from '../../../shared/contracts/session-review.ts';
 import { UNTRUSTED_PAYLOAD_FILENAME, UNTRUSTED_PREAMBLE } from '../../../shared/contracts/untrusted-payload.ts';
 import { isRecord } from '../../../shared/coerce.ts';
 import { absolutePathReadRule, bulletsIn, sectionAfter as sectionAmongHeadings } from '../../../shared/lane-report-core.ts';
@@ -153,9 +154,18 @@ function parseSessionReviewReport(report: string | null): SessionReviewOutcome {
   return { ok: true, verdict: parsed.data.verdict, summary: parsed.data.summary, findings: parsed.data.findings };
 }
 
+function sessionReviewPasteText(review: SessionReviewResult): string {
+  const reviewerName = review.reviewer.model ? `${review.reviewer.agent} (${review.reviewer.model})` : review.reviewer.agent;
+  const count = review.findings.length;
+  const head = `A read-only reviewer, ${reviewerName}, reviewed this session's diff: ${review.verdict ?? 'no verdict'}, ${count} finding${count === 1 ? '' : 's'}. The operator read them and is passing them on. Judge each one against the code: fix what holds, and say why for any that does not.`;
+  const summary = review.summary.trim() ? [`Summary: ${review.summary.trim()}`] : [];
+  const findings = review.findings.map((finding, index) => `${index + 1}. ${finding.severity} ${finding.line === null ? finding.path : `${finding.path}:${finding.line}`}\n${finding.body}`);
+  return [head, ...summary, ...findings].join('\n\n');
+}
+
 export {
   SESSION_REVIEW_BOOTSTRAP_PROMPT, SESSION_REVIEW_DIFF_MAX_CHARS, SESSION_REVIEW_PROMPT_FILENAME, SESSION_REVIEW_REPORT_FILENAME,
   SESSION_REVIEW_REPORT_MAX_BYTES, SESSION_REVIEW_TIMEOUT_MS, SESSION_REVIEW_UNTRUSTED_SOURCE,
-  boundedToSeenDiff, buildSessionReviewPrompt, parseSessionReviewReport, readSessionReviewer, reviewerExtraArgs,
+  boundedToSeenDiff, buildSessionReviewPrompt, parseSessionReviewReport, readSessionReviewer, reviewerExtraArgs, sessionReviewPasteText,
 };
 export type { SessionReviewer, SessionReviewerOverride };

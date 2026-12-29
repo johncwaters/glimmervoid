@@ -1,12 +1,17 @@
+import { errorMessage } from '#shared/text.ts';
 import { CHANGES_POLL_INTERVAL_MS } from '#shared/contracts/control-messages.ts';
 import { ReviewState } from '#shared/contracts/review-state.ts';
 import type { VerificationRun } from '#shared/contracts/verification.ts';
-import type { SessionReviewAgent, SessionReviewResult } from '#shared/contracts/session-review.ts';
+import type { ReviewHandback, SessionReviewAgent, SessionReviewResult } from '#shared/contracts/session-review.ts';
 import { sendControlMsg, sendControlRequest, sendToOpenServer, serverOfSession } from '../control-ws.ts';
 import type { ServerKey } from '../server-url.ts';
+import { HOME_SERVER } from '../server-url.ts';
+import { SESSION_REVIEW_SEND_MIN_PROTOCOL } from '#shared/contracts/machines.ts';
+import { linkedMachines } from '../state/collections/machines.ts';
 import { definePersisted } from '../state/persist.ts';
 import runSessionReviewAction from '../state/actions/run-session-review.ts';
-import { onSessionReviewResult, sessionReviewResultOf } from '../state/collections/session-review.ts';
+import sendSessionReviewAction from '../state/actions/send-session-review.ts';
+import { onSessionReviewResult, sessionReviewHandbackOf, sessionReviewResultOf } from '../state/collections/session-review.ts';
 import { onVerificationRun, verificationRunOf } from '../state/collections/verification.ts';
 import { sessionIdOf, sessionUIs } from '../session-card/card-registry.ts';
 import { shouldDropDiffCache } from './diff-core.ts';
@@ -28,6 +33,8 @@ export interface SessionReview extends ReviewView {
   verification: VerificationRun | null;
   reviewerResult: SessionReviewResult | null;
   reviewOffer: ReviewOffer | null;
+  canSendFindings: boolean;
+  reviewHandback: ReviewHandback | null;
 }
 
 const statusById = new Map<string, string>();
@@ -90,6 +97,7 @@ export function reviewOf(sessionId: string): SessionReview | null {
   const payload = diffById.get(sessionId) ?? null;
   const files = filesOf(payload);
   const diffError = diffErrorById.get(sessionId) ?? null;
+  const reviewerResult = sessionReviewResultOf(sessionId);
   const view = reviewViewOf({
     status: statusById.get(sessionId) || 'none',
     reason: reasonById.get(sessionId) ?? null,
@@ -109,8 +117,10 @@ export function reviewOf(sessionId: string): SessionReview | null {
     isWorkspace: isWorkspaceSession(sessionId),
     reviewState: reviewStateById.get(sessionId) ?? null,
     verification: verificationRunOf(sessionId),
-    reviewerResult: sessionReviewResultOf(sessionId),
+    reviewerResult,
     reviewOffer: reviewOfferOf(sessionId),
+    canSendFindings: canSendFindingsFor(sessionId),
+    reviewHandback: sessionReviewHandbackOf(sessionId),
   };
 }
 
@@ -189,6 +199,19 @@ onSessionReviewResult((sessionId) => {
 
 export function runSessionReview(sessionId: string, agent?: SessionReviewAgent) {
   void runSessionReviewAction(agent ? { id: sessionId, agent } : { id: sessionId });
+}
+
+function canSendFindingsFor(sessionId: string): boolean {
+  const server = serverOfSession(sessionId);
+  if (server === HOME_SERVER) return true;
+  const machine = linkedMachines().find((entry) => entry.machine.id === server)?.machine;
+  return typeof machine?.negotiatedProtocol === 'number' && machine.negotiatedProtocol >= SESSION_REVIEW_SEND_MIN_PROTOCOL;
+}
+
+export function sendReviewFindings(sessionId: string, startedAt: number): void {
+  sendSessionReviewAction({ id: sessionId, startedAt }).catch((error: unknown) => {
+    console.warn(`[review] sending findings for ${sessionId} failed: ${errorMessage(error)}`);
+  });
 }
 
 export function noteWorktreeChanged(id: unknown) {

@@ -3,14 +3,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { writeUntrustedPayload } from '../lanes/untrusted-payload.ts';
+import type { DeliverOptions, DeliveryOutcome, DeliverySettlement } from '../../session/core/input-delivery-core.ts';
 import type { ControlMessageRecord } from '../core/control-replay-core.ts';
-import type { SessionReviewResult } from '../../shared/contracts/session-review.ts';
+import type { ReviewHandback, SessionReviewResult } from '../../shared/contracts/session-review.ts';
 import { clock } from '../../shared/clock.ts';
 import { errorMessage } from '../../shared/text.ts';
 import {
   SESSION_REVIEW_BOOTSTRAP_PROMPT, SESSION_REVIEW_DIFF_MAX_CHARS, SESSION_REVIEW_PROMPT_FILENAME, SESSION_REVIEW_REPORT_FILENAME,
   SESSION_REVIEW_REPORT_MAX_BYTES, SESSION_REVIEW_TIMEOUT_MS, SESSION_REVIEW_UNTRUSTED_SOURCE,
-  boundedToSeenDiff, buildSessionReviewPrompt, parseSessionReviewReport, readSessionReviewer,
+  boundedToSeenDiff, buildSessionReviewPrompt, parseSessionReviewReport, readSessionReviewer, sessionReviewPasteText,
 } from './core/session-review-core.ts';
 import type { SessionReviewer, SessionReviewerOverride } from './core/session-review-core.ts';
 
@@ -33,6 +34,17 @@ interface ReviewableSession {
   worktreeLifecycle: { computeWorktreeSignature(): Promise<{ sig: string; ahead?: string } | null> };
 }
 
+interface FindingsTarget {
+  id: string;
+  deliverOperatorText(text: string, options: Pick<DeliverOptions, 'onSettled'>): DeliveryOutcome;
+}
+
+type SendOutcome = { ok: true } | { ok: false; error: string };
+
+const HANDBACK_STATUS_BY_SETTLEMENT: Readonly<Record<DeliverySettlement, ReviewHandback['status']>> = {
+  submitted: 'sent', pasted: 'unsent', withheld: 'unsent', expired: 'dropped', dropped: 'dropped',
+};
+
 interface SessionReviewDependencies {
   spawnReviewer: (request: ReviewerSpawnRequest) => Promise<void>;
   getSessionReviewConfig: () => unknown;
@@ -42,8 +54,10 @@ interface SessionReviewDependencies {
 
 interface SessionReviewWiring {
   latest(sessionId: string): SessionReviewResult | null;
+  latestHandback(sessionId: string): ReviewHandback | null;
   conflictError?(sessionId: string, override?: SessionReviewerOverride): string | null;
   run(session: ReviewableSession, override?: SessionReviewerOverride): Promise<SessionReviewResult>;
+  deliverFindings(session: FindingsTarget, shownStartedAt: number): SendOutcome;
   forgetSession(sessionId: string): void;
 }
 
@@ -99,7 +113,44 @@ async function executeReviewLane({ spawnReviewer, session, started, worktreeDir,
   }
 }
 
-function createSessionReviewWiring(dependencies: SessionReviewDependencies): SessionReviewWiring {
+function createFindingsHandback(
+  latestReviewOf: (sessionId: string) => SessionReviewResult | null,
+  broadcastControl: SessionReviewDependencies['broadcastControl'],
+) {
+  const handbackBySession = new Map<string, ReviewHandback>();
+
+  function note(sessionId: string, startedAt: number, status: ReviewHandback['status']): void {
+    if (latestReviewOf(sessionId)?.startedAt !== startedAt) return;
+    const handback: ReviewHandback = { startedAt, status, at: clock.nowMs() };
+    handbackBySession.set(sessionId, handback);
+    broadcastControl({ type: 'session-review-handback', id: sessionId, handback });
+  }
+
+  function deliver(session: FindingsTarget, shownStartedAt: number): SendOutcome {
+    const shownReview = latestReviewOf(session.id);
+    if (shownReview?.status !== 'done') return { ok: false, error: 'There is no finished review to send.' };
+    if (shownReview.startedAt !== shownStartedAt) return { ok: false, error: 'A newer review replaced the one shown, so nothing was sent. Read the new findings first.' };
+    if (shownReview.findings.length === 0) return { ok: false, error: 'The review found nothing to send.' };
+    let isSettled = false;
+    const delivered = session.deliverOperatorText(sessionReviewPasteText(shownReview), {
+      onSettled: (settlement) => {
+        isSettled = true;
+        note(session.id, shownStartedAt, HANDBACK_STATUS_BY_SETTLEMENT[settlement]);
+      },
+    });
+    if (!delivered.ok) return { ok: false, error: `The findings could not be sent to the agent (${delivered.reason}).` };
+    if (!isSettled) note(session.id, shownStartedAt, 'queued');
+    return { ok: true };
+  }
+
+  return {
+    latest: (sessionId: string): ReviewHandback | null => handbackBySession.get(sessionId) ?? null,
+    deliver,
+    forget: (sessionId: string): void => { handbackBySession.delete(sessionId); },
+  };
+}
+
+function createReviewRuns(dependencies: SessionReviewDependencies): Omit<SessionReviewWiring, 'latestHandback' | 'deliverFindings'> {
   const latestBySession = new Map<string, SessionReviewResult>();
   const inFlightBySession = new Map<string, { reviewer: SessionReviewer; promise: Promise<SessionReviewResult> }>();
   const stopBySession = new Map<string, AbortController>();
@@ -177,5 +228,20 @@ function createSessionReviewWiring(dependencies: SessionReviewDependencies): Ses
   return { latest: (sessionId) => latestBySession.get(sessionId) ?? null, conflictError, run, forgetSession };
 }
 
+function createSessionReviewWiring(dependencies: SessionReviewDependencies): SessionReviewWiring {
+  const reviews = createReviewRuns(dependencies);
+  const handback = createFindingsHandback(reviews.latest, dependencies.broadcastControl);
+  return {
+    ...reviews,
+    latestHandback: handback.latest,
+    deliverFindings: handback.deliver,
+    forgetSession: (sessionId) => {
+      reviews.forgetSession(sessionId);
+      handback.forget(sessionId);
+    },
+  };
+}
+
 export { createSessionReviewWiring };
+
 export type { SessionReviewWiring };

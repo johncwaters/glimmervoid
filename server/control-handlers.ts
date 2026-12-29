@@ -97,7 +97,7 @@ interface ControlHandlerDeps {
   agentSessions?: Map<string, Session>;
   listAllSessions: () => Session[];
   verification?: Pick<VerificationWiring, 'shownRun'> | null;
-  sessionReview?: Pick<SessionReviewWiring, 'latest' | 'conflictError' | 'run'> | null;
+  sessionReview?: Pick<SessionReviewWiring, 'latest' | 'latestHandback' | 'conflictError' | 'run' | 'deliverFindings'> | null;
   markChildWorktreeDiscard?: ((childId: string) => void) | null;
   sessionWakes?: SessionWakesControl | null;
   githubUserCredential?: () => Promise<{ token: string } | null>;

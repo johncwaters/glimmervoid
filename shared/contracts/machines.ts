@@ -6,9 +6,10 @@ import { ATTENTION_NOTE_MAX_CHARS, ChildStopReason, HeldAskId, SessionState, Uns
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 20;
+export const MACHINE_LINK_PROTOCOL_VERSION = 21;
 export const MACHINE_LINK_MIN_PROTOCOL_VERSION = 18;
 export const SESSION_TRANSFER_MIN_PROTOCOL = 19;
+export const SESSION_REVIEW_SEND_MIN_PROTOCOL = 21;
 export const MACHINE_INFO_ROUTE = '/machine-link/info';
 export const MACHINE_FEED_ROUTE = '/machine-link/feed';
 export const MACHINE_CHILDREN_ROUTE = '/machine-link/children';

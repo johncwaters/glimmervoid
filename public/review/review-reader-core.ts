@@ -1,5 +1,5 @@
 import type { ReviewComment, ReviewState } from '#shared/contracts/review-state.ts';
-import type { SessionReviewResult } from '#shared/contracts/session-review.ts';
+import type { ReviewHandback, SessionReviewResult } from '#shared/contracts/session-review.ts';
 import { STATES } from '#shared/states.ts';
 import type { DiffFile } from '#shared/unified-diff.ts';
 import { parseUnifiedDiff } from '#shared/unified-diff.ts';
@@ -192,6 +192,17 @@ export function reviewerStatusText(reviewResult: SessionReviewResult | null): st
   if (reviewResult.status === 'failed') return reviewResult.error ?? 'The review did not finish.';
   const findingCount = reviewResult.findings.length;
   return `${reviewerName}: ${reviewResult.verdict ?? 'no verdict'}, ${findingCount} finding${findingCount === 1 ? '' : 's'}.`;
+}
+
+const HANDBACK_TEXT: Readonly<Record<ReviewHandback['status'], string>> = Object.freeze({
+  queued: 'Queued for the agent.',
+  sent: 'Sent to the agent.',
+  unsent: "Pasted into the agent's input but not submitted.",
+  dropped: 'Not delivered: the agent never took it.',
+});
+
+export function reviewHandbackText(handback: ReviewHandback | null): string | null {
+  return handback ? HANDBACK_TEXT[handback.status] : null;
 }
 
 export function reviewerFindingLabel(finding: SessionReviewResult['findings'][number]): string {

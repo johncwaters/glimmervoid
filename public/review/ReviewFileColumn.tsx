@@ -16,10 +16,12 @@ import {
   groupReaderFiles,
   readerStateOf,
   reviewerFindingLabel,
+  reviewHandbackText,
   reviewerStatusText,
 } from './review-reader-core.ts';
 import type { ReaderFile, ReviewScope } from './review-reader-core.ts';
 import type { SessionReview } from './review-store.ts';
+import { sendReviewFindings } from './review-store.ts';
 
 
 interface ReviewFileColumnProps {
@@ -152,6 +154,28 @@ function ReviewOfferBanner(props: {
   );
 }
 
+function ReviewFindingsSend(props: { review: SessionReview; startedAt: number }): JSX.Element {
+  return (
+    <div class="review-findings-send">
+      <Show
+        when={props.review.canSendFindings}
+        fallback={<span class="review-findings-handback">This machine needs a newer Glimmervoid to send findings to its agent.</span>}
+      >
+        <Button
+          variant={props.review.reviewHandback === null ? 'primary' : 'secondary'}
+          size="small"
+          label="Send to agent"
+          action="send-review-findings"
+          onClick={() => sendReviewFindings(props.review.sessionId, props.startedAt)}
+        />
+        <Show when={reviewHandbackText(props.review.reviewHandback)}>
+          {(text) => <span class="review-findings-handback" data-status={props.review.reviewHandback?.status}>{text()}</span>}
+        </Show>
+      </Show>
+    </div>
+  );
+}
+
 function ReviewReviewerSection(props: {
   review: SessionReview;
   onRunReviewer: (sessionId: string, agent?: SessionReviewAgent) => void;
@@ -194,6 +218,7 @@ function ReviewReviewerSection(props: {
                   )}
                 </For>
               </ul>
+              <ReviewFindingsSend review={props.review} startedAt={done().startedAt} />
             </Show>
           </>
         )}

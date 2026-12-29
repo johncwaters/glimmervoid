@@ -22,6 +22,14 @@ export const SESSION_REVIEW_AGENTS = ['claude-code', 'codex', 'antigravity'] as 
 export const SessionReviewAgent = z.enum(SESSION_REVIEW_AGENTS);
 export type SessionReviewAgent = z.infer<typeof SessionReviewAgent>;
 
+const REVIEW_HANDBACK_STATUSES = ['queued', 'sent', 'unsent', 'dropped'] as const;
+export const ReviewHandback = z.strictObject({
+  startedAt: z.number().int().nonnegative(),
+  status: z.enum(REVIEW_HANDBACK_STATUSES),
+  at: z.number().int().nonnegative(),
+});
+export type ReviewHandback = z.infer<typeof ReviewHandback>;
+
 export const SessionReviewResult = z.strictObject({
   sessionId: z.string().min(1),
   sig: z.string(),

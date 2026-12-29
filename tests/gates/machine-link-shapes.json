@@ -1,5 +1,5 @@
 {
-  "protocol": 20,
+  "protocol": 21,
   "minProtocol": 18,
   "updateMinProtocol": 20,
   "updateFloorDigestByShape": {
@@ -173,6 +173,7 @@
     "to-machine watch-session-changes": "6e8686eeaca16e81",
     "to-machine request-diff-file": "6c6cae936762db43",
     "to-machine run-session-review": "0c9502e9529e25f9",
+    "to-machine send-session-review": "f84f7a701ea6c1c8",
     "to-machine session-trace": "40b749e136067b71",
     "to-machine session-doc-read": "0e21e8b7703e1cf8",
     "to-machine session-doc-asset-read": "3bba0aa0be99b065",
@@ -231,6 +232,7 @@
     "from-machine diff-file": "9278989201379e3a",
     "from-machine verification-run": "c015bba6d50eb4f2",
     "from-machine session-review": "8af4fe8cc74fa6bf",
+    "from-machine session-review-handback": "8d893125d85b1f4f",
     "from-machine session-changed": "62abc7db313f9a53",
     "from-machine debug-state-response": "eefa39cb8d71d249",
     "from-machine session-trace-response": "e32896e161239aaa",

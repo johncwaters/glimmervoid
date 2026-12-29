@@ -37,6 +37,21 @@ function runSessionReviewForMessage(
   context.replyApplied(ws, message, 'session-action-result', { id: session.id, ok: true, error: null });
 }
 
+function sendSessionReviewForMessage(
+  message: ClientMessageOf<'send-session-review'>,
+  ws: ControlSocket,
+  context: ControlContext,
+  deps: ControlHandlerDeps,
+): void {
+  const session = context.findSession(message);
+  if (!session) {
+    context.replyApplied(ws, message, 'session-action-result', { id: message.id, ok: false, error: SESSION_GONE_TEXT });
+    return;
+  }
+  const sent = deps.sessionReview ? deps.sessionReview.deliverFindings(session, message.startedAt) : { ok: false as const, error: 'Session review is not available on this server.' };
+  context.replyApplied(ws, message, 'session-action-result', { id: session.id, ok: sent.ok, error: sent.ok ? null : sent.error });
+}
+
 function createWorktreeHandlers(context: ControlContext, deps: ControlHandlerDeps): ControlHandlerGroup {
   const { sessions, agentSessions, findSession } = context;
 
@@ -82,13 +97,16 @@ function createWorktreeHandlers(context: ControlContext, deps: ControlHandlerDep
       const s = findSession(msg);
       if (!s) return;
       ws.send(JSON.stringify({ type: 'session-review', id: s.id, result: deps.sessionReview?.latest(s.id) ?? null }));
+      ws.send(JSON.stringify({ type: 'session-review-handback', id: s.id, handback: deps.sessionReview?.latestHandback(s.id) ?? null }));
     },
     'run-session-review': (message: ClientMessageOf<'run-session-review'>, ws: ControlSocket) => runSessionReviewForMessage(message, ws, context, deps),
+    'send-session-review': (message: ClientMessageOf<'send-session-review'>, ws: ControlSocket) => sendSessionReviewForMessage(message, ws, context, deps),
   } satisfies ControlHandlerTable;
 
   const invalidReplies = {
     'request-diff-file': (msg, requestId, message) => ({ type: 'diff-file', requestId, id: typeof msg?.id === 'string' ? msg.id : '', path: typeof msg?.path === 'string' ? msg.path : '', ok: false, oldContents: null, newContents: null, error: message }),
     'run-session-review': (msg, requestId, message) => ({ type: 'session-action-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
+    'send-session-review': (clientMessage, requestId, message) => ({ type: 'session-action-result', requestId, id: typeof clientMessage?.id === 'string' ? clientMessage.id : '', ok: false, error: message }),
   } satisfies InvalidReplyTable;
 
   return { handlers, invalidReplies, genericErrorTypes: ['request-session-diff'] };

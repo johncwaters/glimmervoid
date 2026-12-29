@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { VerificationRun } from '../verification.ts';
-import { SessionReviewAgent, SessionReviewResult } from '../session-review.ts';
+import { ReviewHandback, SessionReviewAgent, SessionReviewResult } from '../session-review.ts';
 import { MergeStatus } from '../session.ts';
 import { sessionId, requestId, loose, looseCollection, nullableString, DiffBase, SessionCommit, timestamp, optionalError, InstallFailureKind, InstallDetail, INSTALL_DETAIL_MAX_FOLDERS } from './control-fields.ts';
 
@@ -11,6 +11,7 @@ export const worktreeClientVariants = [
   loose('watch-session-changes', { id: sessionId.nullable() }),
   loose('request-diff-file', { id: sessionId, requestId, path: diffFilePath, oldBlobId: blobId.nullable(), newBlobId: blobId }),
   loose('run-session-review', { id: sessionId, agent: SessionReviewAgent.optional(), force: z.unknown().optional(), requestId }),
+  loose('send-session-review', { id: sessionId, startedAt: z.number().int().nonnegative(), requestId }),
 ] as const;
 
 export const worktreeServerVariants = [
@@ -66,5 +67,6 @@ export const worktreeServerVariants = [
   }),
   looseCollection('verification-run', { id: sessionId, run: VerificationRun.nullable() }),
   looseCollection('session-review', { id: sessionId, result: SessionReviewResult.nullable() }),
+  looseCollection('session-review-handback', { id: sessionId, handback: ReviewHandback.nullable() }),
   loose('session-changed', { id: sessionId }),
 ] as const;
