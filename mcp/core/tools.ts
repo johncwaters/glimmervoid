@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import {
-  AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPacksRequest, AgentPullRequestRequest, AgentPushRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentSteeringRequest, AgentWhyRequest, AgentCommentsRequest, STEERING_MAX_LIMIT,
+  AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPacksRequest, AgentPullRequestRequest, AgentPushRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnInput, AgentSpawnRequest, AgentSteeringRequest, AgentWhyRequest, AgentCommentsRequest, STEERING_MAX_LIMIT,
 } from '../../shared/contracts/session.ts';
 import { AgentNeedRequest } from '../../shared/contracts/secrets.ts';
 import { HeldAskId, type AgentApiVerb } from '../../shared/contracts/session.ts';
@@ -73,8 +73,13 @@ function routeTo(verb: AgentApiVerb, keys: readonly string[], { required = [], h
 function sendPayload(toolArguments: ToolArguments): Record<string, unknown> {
   const text = typeof toolArguments.text === 'string' ? toolArguments.text : '';
   const child = typeof toolArguments.child === 'string' ? toolArguments.child : null;
-  const words = child === null ? [text] : [child, text];
-  return typeof toolArguments.to === 'string' ? { words, to: toolArguments.to } : { words };
+  const words: string[] = [];
+  if (child !== null) words.push(child);
+  if (text) words.push(text);
+  return {
+    ...(words.length > 0 ? { words } : {}),
+    ...definedEntries(toolArguments, ['to', 'operatorMessages', 'refs']),
+  };
 }
 
 function answerPayload(toolArguments: ToolArguments): Record<string, unknown> {
@@ -113,10 +118,12 @@ function boardRenderRoute(): ActionRoute {
 const SESSION_TOOL: GroupedTool = {
   name: 'session',
   title: 'Glimmervoid sessions',
-  description: 'Spawn, message and manage Glimmervoid sessions. spawn starts a new supervised session with its own dashboard card, worktree and context, which the operator can watch, message or stop: spawn one for work that edits files or runs long, and keep a short read-only job, such as a search, reading docs or a quick lookup, to yourself or your own subagent, since a child costs a process, a worktree and a startup and answers by message. send and read talk with a spawned child (or, from a child, its parent, or with to a sibling the same parent spawned); answer replies to a question a child asked; close ends a child; sessions lists every live session; accounts lists the agent accounts with usage, reset times and which have room; machines lists the linked machines a spawn may name, with state, live session count and available memory; edit opens a file for the operator to write or correct, such as a plan or a prompt; done says what finished means for the request, and in a session with its own worktree the command of each line runs as a check, listed under Checks on the Changes page; check runs the repo checks and the done commands now and returns each result; limits reports what this session may do.',
+  description: "Spawn, message and manage Glimmervoid sessions. spawn starts a new supervised session with its own card, worktree and context: prefer goal-oriented briefs using operatorMessages + refs + done over step-by-step orders; keep short read-only lookups to yourself or your subagent. send and read message a child/parent/sibling; steering reads the root session's verbatim operator prompts; answer replies to a child question; close ends a child; sessions lists live sessions; accounts lists accounts with room; machines lists linked machines; edit opens a file for the operator; done sets finish checks; check runs them; limits reports permissions.",
   loadsUpfront: true,
   fields: {
-    prompt: AgentSpawnRequest.shape.prompt.optional().describe('spawn: the task for the new session'),
+    prompt: AgentSpawnRequest.shape.prompt.optional().describe('spawn: goal/note (optional when operatorMessages is set; avoid step-by-step orders)'),
+    operatorMessages: AgentSpawnInput.shape.operatorMessages.describe('spawn/send: root operator prompt indices (1-based or "latest") to forward verbatim'),
+    refs: AgentSpawnInput.shape.refs.describe('spawn/send: typed refs (GitHub PR/issue URL, owner/repo#n, git range, file path, or skill:<name>)'),
     name: AgentSpawnRequest.shape.name.describe('spawn: a display name for the new session'),
     agent: AgentSpawnRequest.shape.agent.describe(`spawn: the agent to run, one of ${SPAWNABLE_AGENT_IDS} or a custom agent id; defaults to this session's`),
     model: AgentSpawnRequest.shape.model.describe("spawn: the model the new session runs, by the agent's own model id; defaults to the agent's configured model"),
@@ -140,8 +147,8 @@ const SESSION_TOOL: GroupedTool = {
     lines: AgentDoneRequest.shape.lines.optional().describe("done: what finished means for the operator's request, one line each, every line with the command that proves it (a plain program and arguments, no shell syntax, exiting 0 when the line holds); session check runs them in the worktree and returns each result, and a later done call replaces these lines"),
   },
   actions: {
-    spawn: routeTo('spawn', ['prompt', 'name', 'agent', 'model', 'effort', 'done', 'account', 'resume', 'chrome', 'machine'], { required: ['prompt'], hints: WRITES, presenter: 'spawn-reply' }),
-    send: { verb: 'send', required: ['text'], accepts: ['child', 'text', 'to'], hints: WRITES, toPayload: sendPayload },
+    spawn: routeTo('spawn', ['prompt', 'operatorMessages', 'refs', 'name', 'agent', 'model', 'effort', 'done', 'account', 'resume', 'chrome', 'machine'], { hints: WRITES, presenter: 'spawn-reply' }),
+    send: { verb: 'send', required: [], accepts: ['child', 'text', 'to', 'operatorMessages', 'refs'], hints: WRITES, toPayload: sendPayload },
     read: routeTo('read', ['child', 'cursor'], { hints: WRITES }),
     steering: routeTo('steering', ['sinceIndex', 'limit'], { hints: READS }),
     close: routeTo('close', ['child', 'discard'], { required: ['child'], hints: DESTROYS }),
@@ -425,6 +432,13 @@ function namedList(names: readonly string[]): string {
 
 const CHILD_TARGETING_ACTIONS: ReadonlySet<string> = new Set(['send', 'read']);
 
+function delegationFieldProblem(callName: string, verb: AgentApiVerb, toolArguments: ToolArguments): string | null {
+  if (toolArguments.operatorMessages !== undefined) return null;
+  if (verb === 'send' && toolArguments.text === undefined) return `${callName} needs text`;
+  if (verb === 'spawn' && toolArguments.prompt === undefined) return `${callName} needs prompt`;
+  return null;
+}
+
 function argumentProblem(callName: string, route: ActionRoute, toolArguments: ToolArguments, context: CallContext): string | null {
   if (!context.ownsSpawnedSessions && route.verb === 'wake' && toolArguments.child !== undefined) {
     return 'a spawned session can only manage its own wakes, so drop child';
@@ -441,7 +455,7 @@ function argumentProblem(callName: string, route: ActionRoute, toolArguments: To
   const required = route.verb === 'send' && context.ownsSpawnedSessions ? ['child', ...route.required] : route.required;
   const missingKeys = required.filter((key) => toolArguments[key] === undefined);
   if (missingKeys.length > 0) return `${callName} needs ${namedList(missingKeys)}`;
-  return null;
+  return delegationFieldProblem(callName, route.verb, toolArguments);
 }
 
 function routeToolCall(tool: GroupedTool, toolArguments: ToolArguments, context: CallContext): ToolCallRoute {

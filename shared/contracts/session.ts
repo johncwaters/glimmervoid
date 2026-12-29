@@ -4,7 +4,7 @@ import { PlanGate } from './plan-gate.ts';
 import { STATES } from '../states.ts';
 import { ModelSelection } from './agent-models.ts';
 import { AgentMachinesReply } from './agent-machines.ts';
-import { AgentSteeringReply, DONE_MEANS_MAX_LINES, DoneMeansLine } from './agent-spawn.ts';
+import { AgentSteeringReply, DONE_MEANS_MAX_LINES, DelegationRefs, DoneMeansLine, OperatorMessageSelectors } from './agent-spawn.ts';
 import { LinkedPr, MyPr } from './my-prs.ts';
 import { AgentAccountId } from './agent-accounts.ts';
 import { AgentAccountsReply } from './agent-account-limits.ts';
@@ -16,7 +16,7 @@ import { AgentDisplayReply } from './session-displays.ts';
 import { REVIEW_TEXT_MAX_CHARS, ReviewCommentId } from './review-state.ts';
 import { WhiteboardAgentReply } from './whiteboard.ts';
 
-export { AgentSpawnRequest, AgentSteeringReply, AgentSteeringRequest, DONE_MEANS_MAX_LINES, OperatorSteeringPrompt, RESUME_ID_RE, STEERING_MAX_LIMIT } from './agent-spawn.ts';
+export { AgentSpawnInput, AgentSpawnRequest, AgentSteeringReply, AgentSteeringRequest, DONE_MEANS_MAX_LINES, DelegationRefs, OperatorMessageSelector, OperatorMessageSelectors, OperatorSteeringPrompt, RESUME_ID_RE, STEERING_MAX_LIMIT } from './agent-spawn.ts';
 
 export const ParentLink = z.object({
   sessionId: z.string().min(1),
@@ -249,11 +249,9 @@ export const STILL_RUNNING_VERBS: readonly AgentApiVerb[] = ['push', 'checkout',
 const SessionTarget = z.string({ error: 'the session must be a string' }).min(1, { error: 'the session must not be empty' }).max(300, { error: 'the session must be at most 300 characters' });
 
 export const AgentSendRequest = z.object({
-  words: z.array(z.string({ error: 'each word must be a string' }).max(20000, { error: 'each word must be at most 20000 characters' }), { error: 'words must be a list' })
-    .min(1, { error: 'send needs text' })
-    .max(5000, { error: 'send takes at most 5000 words' }),
-  to: SessionTarget.optional(),
-}).strict();
+  words: z.array(z.string({ error: 'each word must be a string' }).max(20000, { error: 'each word must be at most 20000 characters' }), { error: 'words must be a list' }).max(5000, { error: 'send takes at most 5000 words' }).optional(),
+  to: SessionTarget.optional(), operatorMessages: OperatorMessageSelectors.optional(), refs: DelegationRefs.optional(),
+}).strict().superRefine((value, context) => { if ((!value.words || value.words.length === 0) && !value.operatorMessages) context.addIssue({ code: 'custom', path: ['words'], message: 'send needs text or operatorMessages' }); });
 
 const ChannelReadCursor = z.string({ error: 'cursor must be a string' })
   .max(120, { error: 'cursor must be at most 120 characters' })

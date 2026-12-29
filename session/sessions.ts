@@ -550,7 +550,7 @@ class Session extends EventEmitter {
     });
     this._spawnCommand = spawnCommand;
     this._requiresWorktree = requireWorktree === true;
-    this._initialPrompt = promptWithDoneMeans(initialPrompt, doneMeans);
+    this._initialPrompt = promptWithDoneMeans(initialPrompt, doneMeans, parent !== null);
     this._extraClaudeArgs = Array.isArray(extraClaudeArgs) ? extraClaudeArgs : [];
     this._agentSetup = agentSetup;
     this._isCleanHome = isCleanHome === true;

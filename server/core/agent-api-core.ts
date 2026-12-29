@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { z } from 'zod';
 import { pullRequestKeyFromReference } from '../../shared/contracts/control-messages.ts';
 import {
-  AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AgentAnswerRequest, AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPullRequestRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentSteeringRequest, AgentWhyRequest, AgentCheckoutRequest, AgentCommentsRequest, AgentPacksRequest, AgentPushRequest,
+  AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AgentAnswerRequest, AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPullRequestRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnInput, AgentSteeringRequest, AgentWhyRequest, AgentCheckoutRequest, AgentCommentsRequest, AgentPacksRequest, AgentPushRequest,
 } from '../../shared/contracts/session.ts';
 import type { AgentApiVerb, SessionCommand, AgentPrsReply, AgentRefusal, AgentReplyBodyOf } from '../../shared/contracts/session.ts';
 import type { MyPrsSnapshot } from '../../shared/contracts/my-prs.ts';
@@ -48,7 +48,7 @@ interface PullRequestKeyRequest {
 }
 
 interface AgentRequestByVerb {
-  spawn: AgentSpawnRequest;
+  spawn: AgentSpawnInput;
   send: AgentSendRequest; read: AgentReadRequest; steering: AgentSteeringRequest;
   close: AgentCloseRequest;
   answer: AgentAnswerRequest;
@@ -191,7 +191,7 @@ const parsePullRequestBody: RequestParser<PullRequestKeyRequest> = (payload) => 
 };
 
 const REQUEST_PARSERS: { readonly [V in AgentApiVerb]: RequestParser<AgentRequestOf<V>> } = Object.freeze({
-  spawn: bodyParser(AgentSpawnRequest),
+  spawn: bodyParser(AgentSpawnInput),
   send: bodyParser(AgentSendRequest), read: bodyParser(AgentReadRequest), steering: bodyParser(AgentSteeringRequest),
   close: bodyParser(AgentCloseRequest),
   answer: bodyParser(AgentAnswerRequest),

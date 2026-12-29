@@ -32,6 +32,37 @@ export const AgentSpawnRequest = z.object({
 export type AgentSpawnRequest = z.infer<typeof AgentSpawnRequest>;
 
 export const STEERING_MAX_LIMIT = 50;
+const OPERATOR_MESSAGES_MAX_COUNT = 10;
+const DELEGATION_REF_MAX_COUNT = 20;
+
+export const OperatorMessageSelector = z.union([
+  z.literal('latest'),
+  z.number().int().positive({ error: 'operatorMessages entry must be a positive integer or "latest"' }),
+]);
+
+const DelegationRef = z.string({ error: 'each ref must be a string' })
+  .trim()
+  .min(1, { error: 'a ref must not be empty' })
+  .max(300, { error: 'a ref must be at most 300 characters' })
+  .regex(/^[^\r\n]*$/, { error: 'a ref must be one line' });
+
+export const OperatorMessageSelectors = z.array(OperatorMessageSelector, { error: 'operatorMessages must be a list' })
+  .min(1, { error: 'operatorMessages needs at least one selector' })
+  .max(OPERATOR_MESSAGES_MAX_COUNT, { error: `operatorMessages takes at most ${OPERATOR_MESSAGES_MAX_COUNT} selectors` });
+
+export const DelegationRefs = z.array(DelegationRef, { error: 'refs must be a list' })
+  .min(1, { error: 'refs needs at least one entry' })
+  .max(DELEGATION_REF_MAX_COUNT, { error: `refs takes at most ${DELEGATION_REF_MAX_COUNT} entries` });
+
+export const AgentSpawnInput = AgentSpawnRequest.extend({
+  prompt: AgentSpawnRequest.shape.prompt.optional(),
+  operatorMessages: OperatorMessageSelectors.optional(),
+  refs: DelegationRefs.optional(),
+}).strict().superRefine((value, context) => {
+  if (!value.prompt?.trim() && !value.operatorMessages) {
+    context.addIssue({ code: 'custom', path: ['prompt'], message: 'spawn needs prompt or operatorMessages' });
+  }
+});
 
 export const AgentSteeringRequest = z.object({
   sinceIndex: z.number().int().nonnegative({ error: 'sinceIndex must be a non-negative integer' }).optional(),
@@ -52,6 +83,8 @@ export const AgentSteeringReply = z.object({
   truncated: z.boolean(),
 }).strict();
 
+export type AgentSpawnInput = z.infer<typeof AgentSpawnInput>;
+export type OperatorMessageSelector = z.infer<typeof OperatorMessageSelector>;
 export type AgentSteeringRequest = z.infer<typeof AgentSteeringRequest>;
 export type OperatorSteeringPrompt = z.infer<typeof OperatorSteeringPrompt>;
 export type AgentSteeringReply = z.infer<typeof AgentSteeringReply>;

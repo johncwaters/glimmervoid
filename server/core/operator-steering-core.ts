@@ -1,10 +1,23 @@
 import { STEERING_MAX_LIMIT } from '../../shared/contracts/agent-spawn.ts';
+import type { OperatorMessageSelector } from '../../shared/contracts/agent-spawn.ts';
 import { TraceRecord } from '../../shared/contracts/trace.ts';
 import { opensOperatorTurn } from '../../shared/trace-turn.ts';
 import type { OptionSpec } from './cli-spec-core.ts';
 
 const PROMPT_MARKER = '"kind":"prompt"';
 const STEERING_TRACE_CHUNK_BYTES = 512 * 1024;
+const MAX_ASSEMBLED_BRIEF_CHARS = 20_000;
+
+const GITHUB_SEGMENT = '[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?';
+const PR_URL_PATTERN = new RegExp(`^https:\\/\\/github\\.com\\/${GITHUB_SEGMENT}\\/${GITHUB_SEGMENT}\\/(?:pull|issues)\\/\\d+(?:\\/files)?(?:#[^\\s]+)?$`);
+const PR_SHORTHAND_PATTERN = new RegExp(`^${GITHUB_SEGMENT}\\/${GITHUB_SEGMENT}#\\d+$`);
+const SKILL_REF_PATTERN = /^skill:[a-z0-9][a-z0-9-]{0,63}$/;
+const GIT_SHA_RANGE_PATTERN = /^[0-9a-f]{7,40}(?:\.{2,3}[0-9a-f]{7,40})?$/i;
+const GIT_REF_ENDPOINT = '[A-Za-z0-9][A-Za-z0-9_./~^-]*';
+const GIT_REF_RANGE_PATTERN = new RegExp(`^(${GIT_REF_ENDPOINT})\\.{2,3}(${GIT_REF_ENDPOINT})$`);
+const RELATIVE_FILE_PATH_PATTERN = /^[A-Za-z0-9._@][A-Za-z0-9._@/-]*(?::\d+(?:-\d+)?)?$/;
+
+type DelegationRefKind = 'pr-url' | 'git-range' | 'file-path' | 'skill';
 
 const STEERING_COMMAND_HELP = Object.freeze({
   whenToUse: "Use it in a spawned session to read the operator's verbatim prompts from the root session",
@@ -102,9 +115,106 @@ function parseSteeringCliValues(values: Record<string, string | boolean | undefi
   return { ...(sinceIndex !== undefined ? { sinceIndex } : {}), ...(limit !== undefined ? { limit } : {}) };
 }
 
+function classifyDelegationRef(rawRef: string): DelegationRefKind | null {
+  const ref = rawRef.trim();
+  if (!ref || /\s/.test(ref)) return null;
+  if (PR_URL_PATTERN.test(ref) || PR_SHORTHAND_PATTERN.test(ref)) return 'pr-url';
+  if (SKILL_REF_PATTERN.test(ref)) return 'skill';
+  if (GIT_SHA_RANGE_PATTERN.test(ref)) return 'git-range';
+  const gitRangeMatch = GIT_REF_RANGE_PATTERN.exec(ref);
+  if (gitRangeMatch && !gitRangeMatch[1].includes('..') && !gitRangeMatch[2].includes('..')) return 'git-range';
+  const pathPart = ref.replace(/:\d+(?:-\d+)?$/, '');
+  const segments = pathPart.split('/');
+  if (RELATIVE_FILE_PATH_PATTERN.test(ref) && !segments.some((segment) => segment === '' || /^\.+$/.test(segment))) return 'file-path';
+  return null;
+}
+
+function validateDelegationRefs(refs: readonly string[]): { ok: true; refs: string[] } | { ok: false; error: string } {
+  const normalized: string[] = [];
+  for (const rawRef of refs) {
+    const trimmed = rawRef.trim();
+    if (classifyDelegationRef(trimmed) === null) {
+      return {
+        ok: false,
+        error: `invalid ref "${trimmed}": expected a GitHub PR/issue URL, owner/repo#number, git commit/range, repo-relative file path, or skill:<name>`,
+      };
+    }
+    normalized.push(trimmed);
+  }
+  return { ok: true, refs: normalized };
+}
+
+function resolvePromptSelectors(
+  prompts: readonly OperatorPromptEntry[],
+  selectors: readonly OperatorMessageSelector[],
+): { ok: true; entries: OperatorPromptEntry[] } | { ok: false; error: string } {
+  const seen = new Set<number>();
+  const resolved: OperatorPromptEntry[] = [];
+  for (const selector of selectors) {
+    const found = selector === 'latest' ? prompts.at(-1) : prompts[selector - 1];
+    if (!found) {
+      const detail = selector === 'latest'
+        ? 'operatorMessages requested "latest", but the root session has no recorded operator prompts yet'
+        : `operatorMessages index ${selector} is out of range (root session has ${prompts.length} recorded operator prompts)`;
+      return { ok: false, error: detail };
+    }
+    if (!seen.has(found.index)) {
+      seen.add(found.index);
+      resolved.push(found);
+    }
+  }
+  return { ok: true, entries: resolved };
+}
+
+function buildDelegatedSections(
+  prompts: readonly OperatorPromptEntry[],
+  selectors: readonly OperatorMessageSelector[],
+  refs: readonly string[],
+  trimmedNote: string,
+): { ok: true; sections: string[] } | { ok: false; error: string } {
+  const sections: string[] = [];
+  if (selectors.length > 0) {
+    const resolved = resolvePromptSelectors(prompts, selectors);
+    if (!resolved.ok) return resolved;
+    for (const entry of resolved.entries) {
+      sections.push(`Operator prompt #${entry.index} (verbatim):\n${entry.text}`);
+    }
+  }
+  if (refs.length > 0) {
+    const validated = validateDelegationRefs(refs);
+    if (!validated.ok) return validated;
+    sections.push(`Refs:\n${validated.refs.map((ref) => `- ${ref}`).join('\n')}`);
+  }
+  if (trimmedNote) sections.push(`Parent note:\n${trimmedNote}`);
+  return { ok: true, sections };
+}
+
+function assembleDelegatedBrief(input: {
+  prompts: readonly OperatorPromptEntry[];
+  selectors?: readonly OperatorMessageSelector[];
+  refs?: readonly string[];
+  note?: string;
+  maxChars?: number;
+}): { ok: true; text: string } | { ok: false; error: string } {
+  const { prompts, selectors = [], refs = [], note = '', maxChars = MAX_ASSEMBLED_BRIEF_CHARS } = input;
+  const trimmedNote = note.trim();
+  if (selectors.length === 0 && !trimmedNote) {
+    return { ok: false, error: 'prompt or operatorMessages is required' };
+  }
+  if (selectors.length === 0 && refs.length === 0) return { ok: true, text: trimmedNote };
+  const built = buildDelegatedSections(prompts, selectors, refs, trimmedNote);
+  if (!built.ok) return built;
+  const assembled = built.sections.join('\n\n');
+  if (assembled.length > maxChars) {
+    return { ok: false, error: `assembled delegated prompt is ${assembled.length} characters, past the ${maxChars} character limit` };
+  }
+  return { ok: true, text: assembled };
+}
+
 export {
   STEERING_COMMAND_HELP,
   STEERING_TRACE_CHUNK_BYTES,
+  assembleDelegatedBrief,
   createOperatorPromptStreamExtractor,
   parseSteeringCliValues,
   selectSteeringWindow,

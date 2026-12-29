@@ -4,12 +4,12 @@ import { SPAWNED_SESSIONS_DEFAULT } from '../../shared/settings-ranges.ts';
 import { COMMAND_ROUTES, describeSessionLimits } from '../../session/core/session-routes.ts';
 import type { SessionRoleFacts } from '../../session/core/session-routes.ts';
 import type { Session } from '../../session/sessions.ts';
-import type { AgentAnswerRequest, AgentCheckoutRequest, AgentAttentionReply, AgentAttentionRequest, AgentBoardRow, AgentCloseRequest, AgentCommentsRequest, AgentDoneRequest, AgentEditRequest, AgentLimitsReply, AgentPacksRequest, AgentPushRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest } from '../../shared/contracts/session.ts';
+import type { AgentAnswerRequest, AgentCheckoutRequest, AgentAttentionReply, AgentAttentionRequest, AgentBoardRow, AgentCloseRequest, AgentCommentsRequest, AgentDoneRequest, AgentEditRequest, AgentLimitsReply, AgentPacksRequest, AgentPushRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnInput } from '../../shared/contracts/session.ts';
 import type { AgentWakeRequest } from '../../shared/contracts/wakes.ts';
 import { manualPrLink } from '../../session/core/session-pr-links-core.ts';
 import { crowdedSpawnNote, describePushLanding, projectMyPrs } from '../core/agent-api-core.ts';
 import { parseChannelReadCursor } from '../core/child-channel-core.ts';
-import { accountsReply } from './account-limits.ts'; import { handleSteeringVerb } from './operator-steering.ts';
+import { accountsReply } from './account-limits.ts'; import { handleSteeringVerb, resolveSendWords, resolveSpawnInput } from './operator-steering.ts';
 import { openComments } from '../review/review-state-core.ts';
 import type { AgentRefusalReply, AgentReplyOf } from '../core/agent-api-core.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
@@ -295,12 +295,12 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     return planRuns.run(request.board, planRunPortsOf(session, whiteboards));
   }
 
-  async function spawnReply(session: Session, request: AgentSpawnRequest): Promise<AgentReplyOf<'spawn'>> {
-    const outcome = request.machine === undefined ? await spawn(session, request) : await placedChildren.place(session, request, request.machine);
+  async function spawnReply(session: Session, request: AgentSpawnInput): Promise<AgentReplyOf<'spawn'>> {
+    const resolved = await resolveSpawnInput(session, request, runtime); if (!resolved.ok) return refusal(resolved.status, resolved.error);
+    const outcome = resolved.request.machine === undefined ? await spawn(session, resolved.request) : await placedChildren.place(session, resolved.request, resolved.request.machine);
     if (!outcome.ok) return { status: outcome.status, body: { ok: false, error: outcome.error } };
     const note = `this session owns ${outcome.name} until the task is done: glimmervoid read ${outcome.sessionId} reads its messages, glimmervoid send ${outcome.sessionId} <text> steers it, and glimmervoid close ${outcome.sessionId} ends it and discards its worktree, refusing while it holds work that is not on the integration branch unless you add --discard`;
-    const crowdedNote = crowdedSpawnNote(session.agentSpawnBudget().liveChildren, config.spawnedSessionsMax ?? SPAWNED_SESSIONS_DEFAULT, 'spawned sessions');
-    const advice = [outcome.unpushedNote, crowdedNote].filter(Boolean).join('. ');
+    const advice = [outcome.unpushedNote, crowdedSpawnNote(session.agentSpawnBudget().liveChildren, config.spawnedSessionsMax ?? SPAWNED_SESSIONS_DEFAULT, 'spawned sessions')].filter(Boolean).join('. ');
     return { status: 200, body: { ok: true, sessionId: outcome.sessionId, name: outcome.name, note, ...(advice ? { advice } : {}) } };
   }
 
@@ -314,13 +314,13 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     if (reply.body.ok) { limit.commit(); noteAgentMessage(session, sibling.channel.childId, 'toSibling'); } return reply;
   }
 
-  function send(session: Session, { words, to }: AgentSendRequest): AgentReplyOf<'send'> | Promise<AgentReplyOf<'send'>> {
-    if (to !== undefined) return sendToSibling(session, to, words.join(' ').trim());
-    const [target = ''] = words;
-    if (!channelsByChildId.has(session.id) || findChildOf(session, target).ok) return sendToChild(session, words);
-    const parentId = channelsByChildId.get(session.id)?.parentId;
-    if (parentId) noteAgentMessage(session, parentId, 'toParent');
-    return postSaved(session.id, 'toParent', 'child', words.join(' '));
+  async function send(session: Session, request: AgentSendRequest): Promise<AgentReplyOf<'send'>> {
+    const isChildTarget = request.to === undefined && (!channelsByChildId.has(session.id) || findChildOf(session, request.words?.[0] ?? '').ok);
+    const resolved = await resolveSendWords(session, request, isChildTarget, runtime); if (!resolved.ok) return refusal(resolved.status, resolved.error);
+    if (request.to !== undefined) return sendToSibling(session, request.to, resolved.words.join(' ').trim());
+    if (isChildTarget) return sendToChild(session, resolved.words);
+    const parentId = channelsByChildId.get(session.id)?.parentId; if (parentId) noteAgentMessage(session, parentId, 'toParent');
+    return postSaved(session.id, 'toParent', 'child', resolved.words.join(' '));
   }
 
   async function sendToChild(session: Session, words: readonly string[]): Promise<AgentReplyOf<'send'>> {

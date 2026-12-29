@@ -89,7 +89,7 @@ test('spawned sessions come back after a server restart with their parent, workt
   const idler = sessionOf(before, idlerId);
   await waitFor(() => worker.state === STATES.RUNNING && idler.isBetweenTurns() && idler.resumeSessionId !== null && sessionOf(before, unsavedId).state === STATES.RUNNING, 'the children took their prompts', AGENT_DEADLINE_MS);
   await waitFor(() => before.getSession(workerId) !== null && launches().some(({ prompt }) => prompt.startsWith('Report')), 'the ender ran', AGENT_DEADLINE_MS);
-  const { conversationId: workerConversationId, cwd: workerFolder } = launches().find(({ prompt }) => prompt === 'Build the index') ?? assert.fail('the worker never launched');
+  const { conversationId: workerConversationId, cwd: workerFolder } = launches().find(({ prompt }) => prompt.startsWith('Build the index')) ?? assert.fail('the worker never launched');
   git(['switch', '-q', '-c', 'fix/index'], workerFolder);
   fs.writeFileSync(path.join(workerFolder, 'half-done.txt'), 'half');
   await post(before, worker, 'send', { words: ['halfway there'] });

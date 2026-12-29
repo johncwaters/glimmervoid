@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Move a session to another device from Change model.** Pick another connected linked machine in Change model to copy the session's branch, unpushed commits, and uncommitted changes to that device, start a fresh conversation with a handoff from the session trace, and remove the original once the new session starts. Change model now also works on sessions running on linked machines. Linked machines must all run this version: the link protocol changed to 19.
+- Agents can now read the root session's verbatim operator prompts with `session steering` (`glimmervoid steering`), and orchestrators can forward verbatim `operatorMessages` plus validated `refs` directly on `session spawn` and `session send` instead of rewriting operator intent.
 
 ### Changed
 
