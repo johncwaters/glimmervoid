@@ -1,33 +1,5 @@
 import type { ClientMessage, ServerMessage } from '../control-messages.ts';
-
-export const COLLECTION_NAMES = [
-  'agent-accounts',
-  'board-tiles',
-  'client-trust',
-  'director',
-  'github-prs',
-  'hooks',
-  'machines',
-  'my-prs',
-  'pack-data',
-  'packs',
-  'pr-flows',
-  'radar',
-  'repository-clones',
-  'review-state',
-  'secret-approvals',
-  'secrets',
-  'session-displays',
-  'session-docs',
-  'session-review',
-  'session-wakes',
-  'sessions',
-  'settings',
-  'update',
-  'usage',
-  'verification',
-  'whiteboards',
-] as const;
+import type { COLLECTION_NAMES } from './collection-names.ts';
 
 export type CollectionName = (typeof COLLECTION_NAMES)[number];
 
@@ -141,6 +113,7 @@ export const CLIENT_MESSAGE_CLASS = {
   'secret-revoke': 'mutating',
   'secret-source-test': 'read',
   'session-display-answer': 'mutating',
+  'session-display-check': 'mutating',
   'session-display-close': 'mutating',
   'session-display-pick-deliver': 'mutating',
   'session-display-reply-deliver': 'mutating',
@@ -252,6 +225,7 @@ export const MUTATION_COLLECTIONS = {
   'secret-decision': ['secrets'],
   'secret-revoke': ['secret-approvals'],
   'session-display-answer': ['session-displays', 'sessions'],
+  'session-display-check': ['session-displays'],
   'session-display-close': ['session-displays'],
   'session-display-pick-deliver': ['sessions'],
   'session-display-reply-deliver': ['sessions'],
@@ -361,6 +335,7 @@ export const SERVER_MESSAGE_CLASS = {
   'session-diff': 'reply',
   'session-diff-error': 'reply',
   'session-display-answer-result': 'reply',
+  'session-display-check-result': 'reply',
   'session-display-close-result': 'reply',
   'session-display-pick-deliver-result': 'reply',
   'session-display-reply-deliver-result': 'reply',

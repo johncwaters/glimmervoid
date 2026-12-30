@@ -106,7 +106,7 @@ interface BackendControlDependencies {
   usage: UsageControl;
   readTracePage: ((glimmervoidSessionId: string, request: TracePageRequest) => Promise<TracePage>) | null;
   sessionDocs: SessionDocsPort;
-  sessionDisplays?: Pick<SessionDisplays, 'snapshotMessage' | 'close' | 'reopen' | 'hasShownPage' | 'answerChoice' | 'submitElement'> | null;
+  sessionDisplays?: Pick<SessionDisplays, 'snapshotMessage' | 'close' | 'reopen' | 'hasShownPage' | 'answerChoice' | 'checkItem' | 'submitElement'> | null;
   secrets: SecretsBroker;
   testSecretSource: (lookIn: string) => Promise<SecretSourceTestResult>;
   githubConnection: (action: GithubConnectionAction) => Promise<GithubConnection | null>;

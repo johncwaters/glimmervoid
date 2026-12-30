@@ -14,6 +14,7 @@ import { HOME_SERVER } from '../public/server-key-core.ts';
 import { deviceOptionsOf } from '../public/session-card/switch-model-core.ts';
 import { createSessionServers, RECEIVER_BY_MESSAGE_TYPE } from '../public/state/session-servers-core.ts';
 import { isLastKnown, isRemoteRow, isRowPressable, joinedRosterRows, machinesGroupOf } from '../public/machines/machines-core.ts';
+import { packageVersion } from '../server/runtime-paths.ts';
 import { ClientMessage, type ServerMessage, type ServerMessageOf } from '../shared/contracts/control-messages.ts';
 import { LINKED_HOME_HEADER, MACHINE_CLI_VERSION, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_ROW_LIMITS, MachineReply, machineForCli } from '../shared/contracts/machines.ts';
 import type { LinkedMachine, ListedMachine, MachineFeedFrame, SessionSummary } from '../shared/contracts/machines.ts';
@@ -372,7 +373,7 @@ test('overlapping link protocol ranges stay connected with negotiatedProtocol, w
   const { home } = linkedPair();
   const dashboard = await openDashboard(testContext, home.localPort);
 
-  const floorInfo = { protocol: MACHINE_LINK_MIN_PROTOCOL_VERSION, name: 'floor-peer', build: '0.77.1+floor', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
+  const floorInfo = { protocol: MACHINE_LINK_MIN_PROTOCOL_VERSION, name: 'floor-peer', build: `${packageVersion()}+floor`, liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
   await linkFakeMachine(testContext, home, 'floor-peer', [{ type: 'rows', info: floorInfo, changed: [], removedIds: [] }], {
     infoAnswer: floorInfo,
   });

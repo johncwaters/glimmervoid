@@ -117,11 +117,42 @@ function deliverDisplayAnswer(
   context.replyApplied(ws, message, 'session-display-answer-result', outcome.ok ? { id: session.id, ok: true } : { id: session.id, ok: false, error: outcome.error });
 }
 
+function checkDisplayItem(
+  context: ControlContext,
+  sessionDisplays: ControlHandlerDeps['sessionDisplays'],
+  message: ClientMessageOf<'session-display-check'>,
+  ws: ControlSocket,
+): void {
+  const session = context.findSession(message);
+  if (!sessionDisplays || !session) {
+    context.replyApplied(ws, message, 'session-display-check-result', { id: message.id, ok: false, error: 'Session not found' });
+    return;
+  }
+  const { elementId, itemId, label, isChecked } = message;
+  context.replyApplied(ws, message, 'session-display-check-result', { id: session.id, ...sessionDisplays.checkItem(session.id, { elementId, itemId, label, isChecked }) });
+}
+
+function closeDisplay(
+  context: ControlContext,
+  sessionDisplays: ControlHandlerDeps['sessionDisplays'],
+  message: ClientMessageOf<'session-display-close'>,
+  ws: ControlSocket,
+): void {
+  const session = context.findSession(message);
+  if (!sessionDisplays || !session) {
+    context.replyApplied(ws, message, 'session-display-close-result', { id: message.id, ok: false, error: 'Session not found' });
+    return;
+  }
+  sessionDisplays.close(session.id, message.shownAt);
+  context.replyApplied(ws, message, 'session-display-close-result', { id: session.id, ok: true });
+}
+
 const INSPECT_INVALID_REPLIES = {
   'session-doc-read': (msg, requestId, message) => ({ type: 'session-doc-response', requestId, id: typeof msg?.id === 'string' ? msg.id : '', path: typeof msg?.path === 'string' ? msg.path : '', ok: false, error: message }),
   'session-doc-asset-read': (msg, requestId, message) => ({ type: 'session-doc-asset-response', requestId, id: typeof msg?.id === 'string' ? msg.id : '', path: typeof msg?.path === 'string' ? msg.path : '', src: typeof msg?.src === 'string' ? msg.src : '', ok: false, error: message }),
   'session-doc-open': (msg, requestId, message) => ({ type: 'session-doc-open-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', path: typeof msg?.path === 'string' ? msg.path : '', ok: false, error: message }),
   'session-doc-save': (msg, requestId, message) => ({ type: 'session-doc-save-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', path: typeof msg?.path === 'string' ? msg.path : '', ok: false, error: message }),
+  'session-display-check': (rawMessage, requestId, message) => ({ type: 'session-display-check-result', requestId, id: typeof rawMessage?.id === 'string' ? rawMessage.id : '', ok: false, error: message }),
   'session-display-close': (msg, requestId, message) => ({ type: 'session-display-close-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
   'session-display-reopen': (msg, requestId, message) => ({ type: 'session-display-reopen-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
   'session-display-pick-deliver': (msg, requestId, message) => ({ type: 'session-display-pick-deliver-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
@@ -199,15 +230,8 @@ function createInspectHandlers(context: ControlContext, deps: ControlHandlerDeps
         replyApplied(ws, message, 'session-doc-open-result', { ...basePayload, ok: false, error: `Open failed: ${errorMessage(error)}` });
       }
     },
-    'session-display-close': (message: ClientMessageOf<'session-display-close'>, ws: ControlSocket) => {
-      const session = findSession(message);
-      if (!sessionDisplays || !session) {
-        replyApplied(ws, message, 'session-display-close-result', { id: message.id, ok: false, error: 'Session not found' });
-        return;
-      }
-      sessionDisplays.close(session.id, message.shownAt);
-      replyApplied(ws, message, 'session-display-close-result', { id: session.id, ok: true });
-    },
+    'session-display-check': (message: ClientMessageOf<'session-display-check'>, ws: ControlSocket) => checkDisplayItem(context, sessionDisplays, message, ws),
+    'session-display-close': (message: ClientMessageOf<'session-display-close'>, ws: ControlSocket) => closeDisplay(context, sessionDisplays, message, ws),
     'session-display-reopen': (message: ClientMessageOf<'session-display-reopen'>, ws: ControlSocket) => {
       const session = findSession(message);
       if (!sessionDisplays || !session) {

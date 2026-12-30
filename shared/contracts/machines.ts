@@ -6,7 +6,7 @@ import { ATTENTION_NOTE_MAX_CHARS, ChildStopReason, HeldAskId, SessionState, Uns
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 22;
+export const MACHINE_LINK_PROTOCOL_VERSION = 23;
 export const MACHINE_LINK_MIN_PROTOCOL_VERSION = 22;
 export const SESSION_TRANSFER_MIN_PROTOCOL = 19;
 export const SESSION_REVIEW_SEND_MIN_PROTOCOL = 21;

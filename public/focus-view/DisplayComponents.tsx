@@ -3,6 +3,7 @@ import { For, Match, Show, Switch, createSignal } from 'solid-js';
 import type { DisplayChecklist, DisplayConfirm, DisplayForm, DisplayFormField, DisplayKv, DisplaySubmission } from '#shared/contracts/display-components.ts';
 import type { DisplayElement } from '#shared/contracts/session-displays.ts';
 import sessionDisplayAnswerAction from '../state/actions/session-display-answer.ts';
+import sessionDisplayCheckAction from '../state/actions/session-display-check.ts';
 import { Button } from '../ui/Button.tsx';
 import { Checkbox } from '../ui/Checkbox.tsx';
 import { CopyButton } from '../ui/CopyButton.tsx';
@@ -213,19 +214,20 @@ function ChecklistItemRow(props: {
 }
 
 function DisplayChecklistView(props: { sessionId: string | null; elementId: string; element: DisplayChecklist }): JSX.Element {
-  const [checkedIds, setCheckedIds] = createSignal<string[]>(
-    props.element.items.filter((item) => item.status === 'done').map((item) => item.id),
-  );
   const [submission, setSubmission] = createSignal<SubmissionState>(IDLE_SUBMISSION);
 
   const isInteractive = () => props.element.interactive === true && props.sessionId !== null && props.element.submission === undefined;
   const isSending = () => submission().phase === 'sending';
-  const doneCount = () => (isInteractive() ? checkedIds().length : props.element.items.filter((item) => item.status === 'done').length);
+  const checkedIds = () => props.element.items.filter((item) => item.status === 'done').map((item) => item.id);
+  const doneCount = () => checkedIds().length;
   const totalCount = () => props.element.items.length;
 
-  const toggleItem = (itemId: string, isChecked: boolean): void => {
+  const toggleItem = (item: DisplayChecklist['items'][number], isChecked: boolean): void => {
+    const sessionId = props.sessionId;
+    if (!isInteractive() || sessionId === null) return;
     setSubmission(IDLE_SUBMISSION);
-    setCheckedIds((current) => (isChecked ? [...new Set([...current, itemId])] : current.filter((id) => id !== itemId)));
+    sessionDisplayCheckAction({ sessionId, elementId: props.elementId, itemId: item.id, label: item.label, isChecked })
+      .catch(() => { setSubmission({ phase: 'idle', error: 'Could not save the check' }); });
   };
 
   const submitChecklist = (): void => {
@@ -246,8 +248,8 @@ function DisplayChecklistView(props: { sessionId: string | null; elementId: stri
       </div>
       <Meter value={totalCount() === 0 ? 0 : doneCount() / totalCount()} label={props.element.title ?? 'Checklist progress'} valueText={`${doneCount()} of ${totalCount()}`} thickness="thin" />
       <ul class="display-checklist-items">
-        <For each={props.element.items}>
-          {(item) => <ChecklistItemRow item={item} isInteractive={isInteractive()} isChecked={checkedIds().includes(item.id)} isSending={isSending()} onToggle={(isChecked) => toggleItem(item.id, isChecked)} />}
+        <For each={props.element.items} keyed={(item) => item.id}>
+          {(item) => <ChecklistItemRow item={item()} isInteractive={isInteractive()} isChecked={item().status === 'done'} isSending={isSending()} onToggle={(isChecked) => toggleItem(item(), isChecked)} />}
         </For>
       </ul>
       <Show when={props.element.submission}>

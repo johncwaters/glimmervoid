@@ -3,6 +3,7 @@ import { SessionDisplay } from '../../shared/contracts/session-displays.ts';
 import type { DisplayElement } from '../../shared/contracts/session-displays.ts';
 import { withoutControlCharacters } from '../../shared/lane-report-core.ts';
 import { maskSecrets } from '../../shared/secret-patterns.ts';
+import { withSentMarks } from './core/checklist-marks-core.ts';
 import { shownViewOf, withReplacedView } from './core/kept-views-core.ts';
 import type { KeptViews } from './core/kept-views-core.ts';
 
@@ -140,5 +141,6 @@ export function submitDisplayElement({ kept, elementId, submission, answeredAt, 
   if (!checkedDisplay.success) return { ok: false, error: checkedDisplay.error.issues.map((issue) => issue.message).join('; ') };
   const delivery = deliver(validated.text);
   if (!delivery.ok) return delivery;
-  return { ok: true, next: withReplacedView(kept, kept.shownIndex, { ...view, display: checkedDisplay.data }) };
+  const next = withReplacedView(kept, kept.shownIndex, { ...view, display: checkedDisplay.data });
+  return { ok: true, next: validated.next.type === 'checklist' ? withSentMarks(next, elementId, validated.next) : next };
 }

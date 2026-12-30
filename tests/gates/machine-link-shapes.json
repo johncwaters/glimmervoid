@@ -1,5 +1,5 @@
 {
-  "protocol": 22,
+  "protocol": 23,
   "minProtocol": 22,
   "updateMinProtocol": 20,
   "updateFloorDigestByShape": {
@@ -194,6 +194,7 @@
     "to-machine session-doc-asset-read": "3bba0aa0be99b065",
     "to-machine session-doc-save": "13dfc11de997dc81",
     "to-machine session-doc-open": "30e05c4bec96d36c",
+    "to-machine session-display-check": "e4518ae205a162af",
     "to-machine session-display-close": "dd565f765a61572e",
     "to-machine session-display-reopen": "4a91d1a54aa4f7b4",
     "to-machine session-display-pick-deliver": "670de2b8b295da32",
@@ -259,6 +260,7 @@
     "from-machine session-doc-open-result": "9f8d93d3e7764b8b",
     "from-machine session-doc-save-result": "e90434f5839baf1e",
     "from-machine session-displays-changed": "2caa24f4c42c8af1",
+    "from-machine session-display-check-result": "9baec00c4dd828f9",
     "from-machine session-display-close-result": "51a070a17c57cf47",
     "from-machine session-display-reopen-result": "faec72ed10698b60",
     "from-machine session-display-pick-deliver-result": "36d2e29685cd8538",

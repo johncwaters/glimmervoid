@@ -15,8 +15,9 @@ import type { SubmitElementArgs } from './display-submit-core.ts';
 import { createDisplayPageFollow } from './display-page-follow.ts';
 import { createSessionPortDiscoverer } from './session-dev-server.ts';
 import type { DiscoverableSession } from './session-dev-server.ts';
+import { heldMarksNotes, markedStateOf, withCheckedItem, withHeldMarks } from './core/checklist-marks-core.ts';
 import { followedPageFilesOf, shownViewOf, stateOfKept, viewIndexAfter, withNewView, withReplacedView, withShownIndex } from './core/kept-views-core.ts';
-import type { KeptViews, PageFiles } from './core/kept-views-core.ts';
+import type { KeptViews, OperatorMark, PageFiles } from './core/kept-views-core.ts';
 import { createKeptViewsStore } from './kept-views-store.ts';
 
 type DisplayRefusal = { ok: false; status: number; error: string };
@@ -234,6 +235,24 @@ function applyChoiceAnswer(
   return outcome.ok ? { ok: true } : outcome;
 }
 
+async function followedPathsOf(sourcePath: string, memberPaths: readonly string[], unloaded: Parameters<typeof loadableLaterFilePathsOf>[1]): Promise<string[]> {
+  const memberFilePaths = memberPaths.map((memberPath) => path.resolve(path.dirname(sourcePath), memberPath));
+  const namedPaths = [path.dirname(sourcePath), sourcePath, ...memberFilePaths, ...loadableLaterFilePathsOf(sourcePath, unloaded)];
+  const linkTargets = await Promise.all(namedPaths.map((namedPath) => realpath(namedPath).catch(() => namedPath)));
+  return [...new Set([...namedPaths, ...linkTargets])];
+}
+
+function applyItemCheck(
+  store: (sessionId: string, kept: KeptViews) => void,
+  kept: KeptViews,
+  sessionId: string,
+  mark: OperatorMark,
+): { ok: true } | { ok: false; error: string } {
+  const outcome = withCheckedItem(kept, mark);
+  if (outcome.ok) store(sessionId, outcome.next);
+  return outcome.ok ? { ok: true } : outcome;
+}
+
 export function createSessionDisplays({ broadcastControl, isSessionLive, ingestFile, memberPathsOf, previewBasePathOf, probePreview, findSession, glimmervoidPorts, onShownPortsChanged, dashboardOrigin, keptViewsFolder = null, logger, now = clock.nowMs }: SessionDisplaysDependencies) {
   const discoverPorts = findSession ? createSessionPortDiscoverer({ findSession, glimmervoidPorts: glimmervoidPorts ?? (() => []), logger }) : async () => [];
   const keptViews = createKeptViewsStore({ folder: keptViewsFolder, logger });
@@ -251,7 +270,7 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
   function announce(sessionId: string): void {
     followShownPages(sessionId);
     onShownPortsChanged();
-    broadcastControl({ type: 'session-displays-changed', id: sessionId, ...stateOfKept(keptOf(sessionId)) });
+    broadcastControl({ type: 'session-displays-changed', id: sessionId, ...markedStateOf(keptOf(sessionId)) });
   }
 
   function followShownPages(sessionId: string): void {
@@ -263,10 +282,7 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
     if (!ingested.ok) return ingested;
     const { kind, asset } = ingested.media;
     if (kind !== 'page') return { ok: false, status: 400, error: `${path.basename(sourcePath)} is not an HTML page; show a picture as an image element` };
-    const memberFilePaths = memberPathsOf(asset).map((memberPath) => path.resolve(path.dirname(sourcePath), memberPath));
-    const namedPaths = [path.dirname(sourcePath), sourcePath, ...memberFilePaths, ...loadableLaterFilePathsOf(sourcePath, ingested.unloaded)];
-    const linkTargets = await Promise.all(namedPaths.map((namedPath) => realpath(namedPath).catch(() => namedPath)));
-    const filePaths = [...new Set([...namedPaths, ...linkTargets])];
+    const filePaths = await followedPathsOf(sourcePath, memberPathsOf(asset), ingested.unloaded);
     return { ok: true, asset, note: unloadedNote(ingested.unloaded), pageFiles: { sourcePath, filePaths } };
   }
 
@@ -341,7 +357,9 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
     if (!isLatest()) return { ok: true, reply: { ok: true, note: 'a later display command of this session replaced this view before it was shown' } };
     if (!isSessionLive(caller.id)) return REMOVED_SESSION_OUTCOME;
     const previous = keptOf(caller.id);
-    store(caller.id, withNewView(previous, { display: display.data, pageFilesByElementId: stored.pageFilesByElementId }));
+    const { kept: shown, heldMarks } = withHeldMarks(withNewView(previous, { display: display.data, pageFilesByElementId: stored.pageFilesByElementId }));
+    store(caller.id, shown);
+    stored.notes.push(...heldMarksNotes(heldMarks));
     pageFollow.refreshSoon(caller.id);
     const verb = shownViewOf(previous) !== null ? 'replaced the display' : 'showed the display';
     const linkText = display.data.title.replace(/[[\]\\]/g, '\\$&');
@@ -353,7 +371,7 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
     const restored = withShownIndex(kept, kept.shownIndex + stepsBack, now());
     const display = restored === null ? undefined : shownViewOf(restored)?.display;
     if (restored === null || display === undefined) return refuse(restoreRefusalOf(kept));
-    store(caller.id, restored);
+    store(caller.id, withHeldMarks(restored).kept);
     const problems = await portProblemsOf(caller.id, display.elements, previewBasePathOf, probePreview);
     return { ok: true, reply: { ok: true, note: [`showed the view "${display.title}" again in the Display pane`, ...problems].join('. ') } };
   }
@@ -367,7 +385,7 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
     const kept = keptOf(sessionId);
     const reopened = withShownIndex(kept, viewIndexAfter(kept, view), now());
     if (reopened === null) return shownViewOf(kept) !== null;
-    store(sessionId, reopened);
+    store(sessionId, withHeldMarks(reopened).kept);
     return true;
   }
 
@@ -383,11 +401,12 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
   return {
     handle, close, reopen, forget, forgetClosedSessions,
     answerChoice: (sessionId: string, elementId: string, choices: readonly string[], note: string | undefined, deliver: AnswerChoiceArgs['deliver']) => applyChoiceAnswer(store, keptOf(sessionId), sessionId, { elementId, choices, note, answeredAt: now(), deliver }),
+    checkItem: (sessionId: string, mark: OperatorMark) => applyItemCheck(store, keptOf(sessionId), sessionId, mark),
     submitElement: (sessionId: string, elementId: string, submission: DisplaySubmission, deliver: SubmitElementArgs['deliver']) => applyElementSubmission(store, keptOf(sessionId), sessionId, { elementId, submission, answeredAt: now(), deliver }),
     assetIds: () => (keptViews.isEveryFileRead ? assetIdsOfKept(keptViews.entries().map(([, kept]) => kept)) : null),
     isPortShown: (sessionId: string, port: number) => shownDisplayHasPort(keptOf(sessionId), port), hasShownPage: (sessionId: string) => shownDisplayHasPage(keptOf(sessionId)),
     stop: (): Promise<void> => { pageFollow.stop(); return keptViews.stop(); },
-    snapshotMessage: () => ({ type: 'session-displays-snapshot', sessions: Object.fromEntries(keptViews.entries().map(([sessionId, kept]) => [sessionId, stateOfKept(kept)])) }),
+    snapshotMessage: () => ({ type: 'session-displays-snapshot', sessions: Object.fromEntries(keptViews.entries().map(([sessionId, kept]) => [sessionId, markedStateOf(kept)])) }),
   };
 }
 

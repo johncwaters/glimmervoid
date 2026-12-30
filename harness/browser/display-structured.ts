@@ -66,6 +66,13 @@ export async function verifyStructuredElements({ page, displaySelector, projectD
   );
   const bodySize = await view.evaluate((element) => getComputedStyle(element).getPropertyValue('--type-body').trim());
   assert.deepEqual(readingSizes, [bodySize, bodySize], 'interactive checklist instructions and details use body size');
+  await checklist.getByRole('checkbox', { name: 'Run tests' }).click();
+  await checklist.locator('.display-checklist-count', { hasText: '1/1 done' }).waitFor({ timeout: VIEW_TIMEOUT_MS });
+  assert.equal(await checklist.getByRole('checkbox', { name: 'Run tests' }).evaluate((box) => box === document.activeElement), true, 'a tick keeps the keyboard focus on its box');
+  const tickedList = await checklist.elementHandle();
+  await showFromAgent('display-structured');
+  await pollFor('the agent shows the view again', VIEW_TIMEOUT_MS, async () => ((await tickedList?.evaluate((list) => list.isConnected)) === false ? true : null));
+  assert.equal(await checklist.getByRole('checkbox', { name: 'Run tests' }).isChecked(), true, 'a tick survives the agent showing the view again with the step still to do');
   const labels = view.locator('.display-bar-label, .display-flow-node-label');
   assert.equal(await labels.count(), 6, 'the chart and flow show every platform');
   await pollFor('chart and flow labels fit without clipping their distinguishing suffixes', VIEW_TIMEOUT_MS, async () => {

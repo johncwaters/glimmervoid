@@ -155,7 +155,7 @@ interface ControlHandlerDeps {
   conversationProjectsDir?: string;
   readTracePage?: ((glimmervoidSessionId: string, request: TracePageRequest) => Promise<TracePage>) | null;
   sessionDocs?: SessionDocsPort | null;
-  sessionDisplays?: Pick<SessionDisplays, 'close' | 'reopen' | 'hasShownPage' | 'answerChoice' | 'submitElement'> | null;
+  sessionDisplays?: Pick<SessionDisplays, 'close' | 'reopen' | 'hasShownPage' | 'answerChoice' | 'checkItem' | 'submitElement'> | null;
   secrets?: Pick<SecretsBroker, 'requestsSnapshot' | 'decide' | 'revoke' | 'removeAgeFileName' | 'updateAgeFileValue'> | null;
   testSecretSource?: ((lookIn: string) => Promise<SecretSourceTestResult>) | null;
   githubConnection?: ((action: GithubConnectionAction) => Promise<GithubConnection | null>) | null;

@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ClientMessage, ServerMessage } from '../shared/contracts/control-messages.ts';
+import { COLLECTION_NAMES } from '../shared/contracts/control/collection-names.ts';
 import { requestId as controlRequestId } from '../shared/contracts/control/control-fields.ts';
 import {
   CLIENT_MESSAGE_CLASS,
-  COLLECTION_NAMES,
   COLLECTION_OF,
   MUTATION_COLLECTIONS,
   SERVER_MESSAGE_CLASS,
