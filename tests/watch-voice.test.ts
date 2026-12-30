@@ -30,6 +30,14 @@ function makeToneBody(byteLength: number): Uint8Array<ArrayBuffer> {
   return copy;
 }
 
+test('PCM samples split across chunks keep their low byte, including zero', () => {
+  const pcm = Buffer.from([0, 1, 255, 254]);
+  const accumulator = createPcmAccumulator(pcm.length);
+  for (const byte of pcm) accumulator.append(Buffer.from([byte]));
+  assert.deepEqual(accumulator.snapshotStats(), { peak: 257, centeredPeak: 257, rms: 257, sampleCount: 2 });
+  assert.deepEqual(accumulator.finalizeWav().subarray(44), pcm);
+});
+
 test('PCM accumulator produces valid WAV under SPEECH_PHRASE_CAP_BYTES and splits segments cleanly', async () => {
   const accumulator = createPcmAccumulator(SEGMENT_HARD_BYTES);
   const tone = makeTonePcm(4000);

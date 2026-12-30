@@ -38,7 +38,7 @@ import { SESSION_GONE_TEXT, isExistingDirectory, missingFolderError, replyTo, se
 import type { ControlHandlerGroup, ControlHandlerTable, InvalidReplyTable } from '../core/control-dispatch-core.ts';
 import { clock } from '../../../shared/clock.ts';
 import { buildIssuePrompt, deriveIssueSessionName } from '../../github/core/github-issue-prompt-core.ts';
-import { createSessionTransferHandlers } from './session-transfer-handlers.ts';
+import { createSessionTransferHandlers } from './session-transfer.ts';
 
 const PROMPT_GONE_TEXT = 'That prompt is no longer open. Look at the terminal and answer it by hand.';
 const UNREADABLE_SECRET_DECISION_TEXT = 'The server could not read this answer. A value may be too long to save.';

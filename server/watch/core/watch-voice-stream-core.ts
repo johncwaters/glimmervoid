@@ -36,8 +36,7 @@ interface SampleStatsAccumulator {
   sum: number;
   sumSq: number;
   sampleCount: number;
-  hasCarryByte: boolean;
-  carryByte: number;
+  carryByte: number | null;
 }
 
 interface PcmAccumulator {
@@ -83,8 +82,7 @@ function createStatsAccumulator(): SampleStatsAccumulator {
     sum: 0,
     sumSq: 0,
     sampleCount: 0,
-    hasCarryByte: false,
-    carryByte: 0,
+    carryByte: null,
   };
 }
 
@@ -100,10 +98,10 @@ function recordSample(state: SampleStatsAccumulator, sample: number): void {
 
 function appendSamples(state: SampleStatsAccumulator, chunk: Buffer): void {
   let offset = 0;
-  if (state.hasCarryByte && chunk.length > 0) {
+  if (state.carryByte !== null && chunk.length > 0) {
     const unsigned = (chunk[0] << 8) | state.carryByte;
     recordSample(state, unsigned >= 32768 ? unsigned - 65536 : unsigned);
-    state.hasCarryByte = false;
+    state.carryByte = null;
     offset = 1;
   }
   while (offset + 1 < chunk.length) {
@@ -111,7 +109,6 @@ function appendSamples(state: SampleStatsAccumulator, chunk: Buffer): void {
     offset += 2;
   }
   if (offset < chunk.length) {
-    state.hasCarryByte = true;
     state.carryByte = chunk[offset];
   }
 }
