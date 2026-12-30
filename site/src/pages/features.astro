@@ -1,0 +1,163 @@
+---
+import Nav from '../components/Nav.astro';
+import Footer from '../components/Footer.astro';
+import Base from '../layouts/Base.astro';
+import { FEATURE_TOPICS } from '../lib/feature-catalog.ts';
+import { PRODUCT_VERSION } from '../lib/product-facts.ts';
+
+const featureCount = FEATURE_TOPICS.reduce((total, topic) => total + topic.features.length, 0);
+const numberOf = (index: number) => String(index + 1).padStart(2, '0');
+const featureId = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+---
+<Base title="Features | Glimmervoid" description="Find out how to run agents across linked machines, answer questions from a phone, review changes and automate work in Glimmervoid.">
+  <Nav />
+  <main id="features">
+    <header>
+      <h1>Features<em>.</em></h1>
+      <div class="search">
+        <label for="query" class="demo-legend">Search features</label>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="m12 12 6 6"/></svg>
+        <input type="search" id="query" placeholder="Search features" autocomplete="off" disabled />
+        <output for="query">{featureCount} features</output>
+      </div>
+    </header>
+    <div class="catalog">
+      <details class="topics">
+        <summary>Browse {FEATURE_TOPICS.length} topics</summary>
+        <nav aria-label="Feature topics">
+          <p class="eyebrow">Glimmervoid v{PRODUCT_VERSION}</p>
+          {FEATURE_TOPICS.map(({ id, title }, i) => (
+            <a href={`#${id}`}><span>{numberOf(i)}</span>{title}</a>
+          ))}
+        </nav>
+      </details>
+      <div class="entries">
+        <div id="empty" hidden>
+          <h2>No matching features</h2>
+          <p>Try a shorter search or <button type="button">show all features</button>.</p>
+        </div>
+        <div id="results">
+          {FEATURE_TOPICS.map(({ id, title, features }, i) => (
+            <section id={id}>
+              <h2><a href={`#${id}`}><span>{numberOf(i)}</span>{title}</a></h2>
+              {features.map(([name, detail]) => (
+                <article id={featureId(name)}>
+                  <h3><a href={`#${featureId(name)}`}>{name}</a></h3>{' '}
+                  <p>{detail}</p>
+                </article>
+              ))}
+              <a class="back" href="#features">Back to topics</a>
+            </section>
+          ))}
+        </div>
+      </div>
+    </div>
+  </main>
+  <Footer />
+</Base>
+
+<script>
+  const input = document.querySelector<HTMLInputElement>('#query');
+  const output = document.querySelector('.search output');
+  const index = document.querySelector<HTMLDetailsElement>('.topics');
+  const results = document.querySelector('#results');
+  const empty = document.querySelector<HTMLElement>('#empty');
+  if (input && output && index && results && empty) {
+    const desktop = window.matchMedia('(min-width: 901px)');
+    const topics = Array.from(results.querySelectorAll('section'), (section) => {
+      const title = section.querySelector('h2')?.textContent ?? '';
+      const rows = Array.from(section.querySelectorAll('article'), (row) => ({
+        row, text: `${title} ${row.textContent}`.toLowerCase(),
+      }));
+      return { section, rows };
+    });
+
+    const filter = () => {
+      const words = input.value.trim().toLowerCase().split(/\s+/);
+      const matches: HTMLElement[] = [];
+      let count = 0;
+      for (const { section, rows } of topics) {
+        let visible = 0;
+        for (const { row, text } of rows) {
+          row.hidden = !words.every((word) => text.includes(word));
+          if (!row.hidden) visible++;
+        }
+        if (visible) matches.push(section);
+        count += visible;
+      }
+      results.replaceChildren(...matches);
+      output.textContent = `${count} ${count === 1 ? 'feature' : 'features'}`;
+      empty.hidden = count > 0;
+    };
+
+    const clear = () => {
+      if (!input.value) return;
+      input.value = '';
+      filter();
+    };
+
+    input.disabled = false;
+    index.open = desktop.matches;
+    desktop.addEventListener('change', () => { index.open = desktop.matches; });
+    index.addEventListener('click', (event) => {
+      if (!(event.target instanceof Element && event.target.closest('a'))) return;
+      clear();
+      if (!desktop.matches) index.open = false;
+    });
+    input.addEventListener('input', filter);
+    empty.querySelector('button')?.addEventListener('click', () => {
+      clear();
+      input.focus();
+    });
+    window.addEventListener('pageshow', () => { if (input.value) filter(); });
+  }
+</script>
+
+<style>
+  main { min-height: 100vh; padding-block: 56px 88px; overflow-wrap: anywhere; }
+  header, .catalog { display: grid; grid-template-columns: 28% minmax(0, 1fr); column-gap: 5%; }
+  header { align-items: center; margin-bottom: 48px; }
+  .search { display: flex; gap: 14px; align-items: center; padding-inline: 16px; background: var(--bg-header); border: 1px solid var(--border); border-radius: var(--radius); }
+  .search:has(input:disabled) { visibility: hidden; }
+  .search:focus-within { border-color: var(--accent); }
+  .search svg { width: 18px; fill: none; stroke: var(--accent); stroke-width: 1.75; }
+  input { font: inherit; color: var(--text-head); background: transparent; border: 0; padding: 0; outline: 0; flex: 1; min-width: 0; height: 50px; }
+  input::placeholder, output, .topics a { color: var(--text-dim); }
+  output { font-size: var(--type-body); min-width: 12ch; text-align: right; }
+  summary { cursor: pointer; color: var(--accent); font-size: var(--type-body); padding-block: 10px; }
+  summary:focus-visible { outline-offset: -2px; }
+  @media (min-width: 901px) { .topics[open] summary { display: none; } }
+  .topics { position: sticky; top: 24px; align-self: start; max-height: calc(100vh - 48px); overflow-y: auto; scrollbar-gutter: stable; }
+  .topics p { margin: 0 0 12px 4px; font-size: var(--type-meta); }
+  .topics a, h2 a { display: flex; align-items: baseline; gap: 14px; text-decoration: none; }
+  .topics a { padding: 9px 4px; font-size: var(--type-body); }
+  .topics a:focus-visible { outline-offset: -2px; }
+  .topics a:hover { color: var(--text-head); background: var(--bg-surface); }
+  .topics span, h2 span { color: var(--accent); font-size: var(--type-body); font-weight: 500; }
+  section { padding: 0 0 64px; border: 0; }
+  section, article { scroll-margin-top: 28px; }
+  h2 { margin-bottom: 12px; }
+  h2 a, h3 a { color: inherit; text-decoration: none; }
+  article { padding-block: 20px; border-top: 1px solid var(--border-dim); }
+  article p, #empty p { margin-top: 6px; max-width: 72ch; color: var(--text-dim); }
+  h3 a:hover, h2 a:hover, article:target h3, section:target h2 { color: var(--accent); }
+  h3 a::after { content: ' #'; opacity: 0; color: var(--accent); }
+  h3 a:hover::after, h3 a:focus-visible::after, article:target h3 a::after { opacity: 1; }
+  .back { display: none; }
+  button { cursor: pointer; background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+  @media (max-width: 360px) { .search svg { display: none; } }
+  @media (max-width: 900px) {
+    main { padding-block: 36px; }
+    header, .catalog { display: block; }
+    header { margin-bottom: 10px; }
+    .search { margin-top: 24px; gap: 8px; padding-inline: 10px; }
+    input { font-size: var(--type-field); }
+    output { font-size: var(--type-meta); }
+    .topics { position: static; max-height: none; overflow: visible; margin-bottom: 28px; }
+    .topics nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 224px), 1fr)); column-gap: 10px; }
+    .topics p { grid-column: 1 / -1; margin-bottom: 6px; }
+    .topics a { align-items: center; min-height: 44px; }
+    .back { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--type-body); }
+    section { padding-bottom: 28px; }
+  }
+</style>
