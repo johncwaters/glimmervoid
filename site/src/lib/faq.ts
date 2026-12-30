@@ -45,7 +45,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     question: 'What can I add to my dashboard?',
     answerParagraphs: [
       'Try the Session Board pack to group sessions by status, or Score Studio to edit MIDI notes alongside a video in Display.',
-      'On desktop, turn on Nox in Appearance. The raven reacts when a session needs you. Lite mode pauses Nox and the flying animals and reduces motion in Focus and Usage.',
+      'If your build includes Nox, turn it on in Appearance. The raven reacts to your sessions on desktop when Lite mode and reduced motion are off.',
     ],
   },
   {

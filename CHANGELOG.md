@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The feature list and FAQ on glimmervoid.dev now explain that Nox is optional and when the raven appears.
+
 ## [0.78.0] - 2026-12-30
 
 ### Added
