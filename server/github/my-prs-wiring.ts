@@ -65,7 +65,10 @@ export function createMyPrsStateIo(statePath: string, log: Pick<Console, 'warn'>
 }
 
 type KeepMergeableGitRunner = (args: string[], cwd: string, signal?: AbortSignal, env?: Record<string, string>) => Promise<CommandResult>;
-type KeepMergeableSessionOutcome = 'finished' | 'timed-out' | 'stopped' | 'failed';
+export interface KeepMergeableSessionOutcome {
+  outcome: 'finished' | 'timed-out' | 'stopped' | 'failed';
+  earlyExit: string | null;
+}
 
 function runTrustedGit(args: string[], cwd: string, signal?: AbortSignal, env: Record<string, string> = {}): Promise<CommandResult> {
   return runGit(args, { cwd, signal, env, timeoutMs: TRUSTED_GIT_TIMEOUT_MS });
@@ -159,8 +162,8 @@ export function createGuardedPrStaging({
   }): Promise<KeepMergeableSessionOutcome> {
     return raceWithAbort<KeepMergeableSessionOutcome>({
       timeoutMs: timeoutSeconds() * 1000, setTimeoutFn, clearTimeoutFn, onPending,
-      onTimeout: () => 'timed-out',
-      onEmpty: () => 'failed',
+      onTimeout: () => ({ outcome: 'timed-out', earlyExit: null }),
+      onEmpty: () => ({ outcome: 'failed', earlyExit: null }),
       start: (deadlineSignal) => {
         const sessionSignal = AbortSignal.any([deadlineSignal, signal]);
         return spawnSession({
@@ -170,7 +173,7 @@ export function createGuardedPrStaging({
           settingsPermissions: core.keepMergeablePermissions(),
           omitDefaultPostureArgs: true,
           signal: sessionSignal, prompt: initialPrompt,
-        }).then((): KeepMergeableSessionOutcome => (sessionSignal.aborted ? 'stopped' : 'finished'));
+        }).then((earlyExit): KeepMergeableSessionOutcome => ({ outcome: sessionSignal.aborted ? 'stopped' : 'finished', earlyExit: earlyExit ?? null }));
       },
     });
   }
@@ -258,6 +261,10 @@ export async function fetchSessionCommits({ runGit }: GuardedCommitGit, staged: 
   }
 }
 
+function missingCommitReport(earlyExit: string | null): [message: string, outcome: 'failed' | 'no-change'] {
+  return earlyExit === null ? ['not pushed: the session committed nothing', 'no-change'] : [`not pushed: ${earlyExit}`, 'failed'];
+}
+
 export function createMyPrMergeabilityFix({
   spawnSession, repoCache, workRoot, makeWorkDir = makeLaneWorkDir, runGit = runTrustedGit, log = console,
   timeoutSeconds = defaultSessionTimeoutSeconds, setTimeoutFn, clearTimeoutFn,
@@ -279,11 +286,11 @@ export function createMyPrMergeabilityFix({
   const { stageCheckout, runSession } = createGuardedPrStaging({ spawnSession, repoCache, runGit, timeoutSeconds, setTimeoutFn, clearTimeoutFn });
   const commitGit: GuardedCommitGit = { runGit, signingAgentEnv };
 
-  async function handOff(pr: MyPr, staged: { projectPath: string; baseSha: string }, checkoutPath: string, handoffRef: string, signal: AbortSignal, onPushStarted: (repairSha: string) => Promise<void>, latestListedPr: () => MyPr | undefined): Promise<MyPrMergeabilityFixResult> {
+  async function handOff(pr: MyPr, staged: { projectPath: string; baseSha: string; earlyExit: string | null }, checkoutPath: string, handoffRef: string, signal: AbortSignal, onPushStarted: (repairSha: string) => Promise<void>, latestListedPr: () => MyPr | undefined): Promise<MyPrMergeabilityFixResult> {
     const sessionHead = await runGit(['rev-parse', '--verify', `${KEEP_MERGEABLE_WORK_BRANCH_REF}^{commit}`], checkoutPath, signal);
     if (signal.aborted) return stopped;
     if (!sessionHead.ok) return reportRepairFailure(pr, `not pushed: could not read the session commit ${sessionHead.err}`);
-    if (sessionHead.out === pr.headRefOid) return reportRepairFailure(pr, 'not pushed: the session committed nothing', 'no-change');
+    if (sessionHead.out === pr.headRefOid) return reportRepairFailure(pr, ...missingCommitReport(staged.earlyExit));
     const fetched = await fetchSessionCommits(commitGit, staged, checkoutPath, pr.headRefOid, handoffRef, signal);
     if (signal.aborted) return stopped;
     if (!fetched.ok) return reportRepairFailure(pr, `not pushed: could not read the session commit ${fetched.err}`);
@@ -335,7 +342,7 @@ export function createMyPrMergeabilityFix({
       projectPath = staged.projectPath;
       if (signal.aborted) return stopped;
       await fs.writeFile(path.join(workDir.dir, core.MY_PRS_FIX_PROMPT_FILENAME), core.keepMergeablePrompt(pr), 'utf8');
-      const outcome = await runSession({
+      const { outcome, earlyExit } = await runSession({
         idPrefix: core.MY_PRS_LANE_ID, name: `Keep mergeable ${pr.key}`, workDir: workDir.dir, signal,
         onPending: (pending) => { pendingSession = pending; }, initialPrompt: core.MY_PRS_FIX_BOOTSTRAP_PROMPT,
       });
@@ -343,7 +350,7 @@ export function createMyPrMergeabilityFix({
       if (signal.aborted || outcome === 'stopped') return stopped;
       if (outcome === 'timed-out') return reportRepairFailure(pr, `not pushed: the session ran past its ${timeoutSeconds()}s deadline`, 'timed-out');
       if (outcome === 'failed') return reportRepairFailure(pr, 'not pushed: the repair session failed');
-      return await handOff(pr, staged, path.join(workDir.dir, core.MY_PRS_FIX_CHECKOUT_DIRNAME), handoffRef, signal, onPushStarted, latestListedPr);
+      return await handOff(pr, { ...staged, earlyExit }, path.join(workDir.dir, core.MY_PRS_FIX_CHECKOUT_DIRNAME), handoffRef, signal, onPushStarted, latestListedPr);
     } finally {
       await drainPending(pendingSession);
       if (projectPath) await runGit(['update-ref', '-d', handoffRef], projectPath);

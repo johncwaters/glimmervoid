@@ -38,7 +38,7 @@ interface AgentStartPort {
 
 type DriverEvent =
   | { kind: "output"; data: string }
-  | { kind: "exit"; exitCode: number; signal: number | undefined };
+  | { kind: "exit"; exitCode: number; signal: number | undefined; earlyExit?: string | null };
 
 type DriverListener = (event: DriverEvent) => void;
 

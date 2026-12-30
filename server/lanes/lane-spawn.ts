@@ -85,7 +85,7 @@ type LaneSpawn = (options: {
   spawnEnv?: Readonly<Record<string, string>>;
   settingsPermissions?: { deny: string[]; defaultMode: string; allow?: string[] };
   omitDefaultPostureArgs?: boolean;
-}) => Promise<void>;
+}) => Promise<string | null | undefined>;
 
 interface LaneSpawnOptions {
   sessions?: Map<string, unknown>;
@@ -180,12 +180,12 @@ function createLaneSpawn({
     if (guardHookTools === null) throw new Error(GUARD_HOOK_UNAVAILABLE_ERROR);
     const laneGhConfig = await makeLaneGhConfigDirectory();
     try {
-      await runLaneSession(guardHookTools, laneGhConfig.path);
+      return await runLaneSession(guardHookTools, laneGhConfig.path);
     } finally {
       await laneGhConfig.remove();
     }
 
-    async function runLaneSession(saneYoloHookTools: readonly ResolvedHookTool[], laneGhConfigDir: string): Promise<void> {
+    async function runLaneSession(saneYoloHookTools: readonly ResolvedHookTool[], laneGhConfigDir: string): Promise<string | null> {
       const mergedSpawnEnv = { ...spawnEnv, ...callSpawnEnv };
       const effectivePermissions = callPermissions ?? settingsPermissions;
       const skipPermissions = effectivePermissions?.defaultMode === 'bypassPermissions';
@@ -235,7 +235,7 @@ function createLaneSpawn({
         registerEphemeralSession({
           map: sessions, id, sess: laneSession, closeSessionDataClients, logPrefix: laneName, name, recordLane,
         });
-        await awaitSessionExit(laneSession, { signal, spawnGate });
+        return await awaitSessionExit(laneSession, { signal, spawnGate });
       } finally {
         if (standalone) await standalone.cleanup();
         if (laneMcp) await laneMcp.cleanup();

@@ -700,6 +700,10 @@ test('keep mergeable returns no-change with the logged reason when the session c
     assert.deepEqual(harness.pushes, []);
     assert.ok(harness.warnings.some((warning) => warning.endsWith('not pushed: the session committed nothing')));
     assert.deepEqual(await fs.readdir(harness.workRoot), []);
+    const deadAgentRoot = path.join(root, 'dead-agent');
+    await fs.mkdir(deadAgentRoot);
+    const deadAgent = await fixHarness(deadAgentRoot, { spawnSession: async () => 'claude-code exited on its own: Invalid API key' });
+    assert.deepEqual(await deadAgent.fix(conflictingPr(deadAgent.headSha), new AbortController().signal), { outcome: 'failed', reason: 'not pushed: claude-code exited on its own: Invalid API key' });
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

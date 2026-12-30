@@ -1958,7 +1958,7 @@ class Session extends EventEmitter {
         return;
       case "exit":
         if (!this._driver.hasTerminal && this.state === STATES.INITIALIZING) return;
-        void this._handleSpawnedPtyExit(event.exitCode, event.signal);
+        void this._handleSpawnedPtyExit(event.exitCode, event.signal, event.earlyExit);
         return;
     }
   }
@@ -1969,13 +1969,13 @@ class Session extends EventEmitter {
     return stateTransitions?.[event] === STATES.FAILED;
   }
 
-  _handleSpawnedPtyExit(exitCode: number, signal: ExitSignal): Promise<void> {
+  _handleSpawnedPtyExit(exitCode: number, signal: ExitSignal, earlyExit: string | null = null): Promise<void> {
     this._launch.disposeSandbox();
     this._approvals.releaseAll();
-    return this._handlePtyExit(exitCode, signal);
+    return this._handlePtyExit(exitCode, signal, earlyExit);
   }
 
-  async _handlePtyExit(exitCode: number, signal: ExitSignal): Promise<void> {
+  async _handlePtyExit(exitCode: number, signal: ExitSignal, earlyExit: string | null = null): Promise<void> {
     const exitedPid = this._driver.pid;
     const exitedPty = exitedPid === null ? null : { pid: exitedPid, scopeUnit: this._driver.scopeUnit };
     this._resetDetectionSources({ quiet: false, clearTracking: true });
@@ -2005,7 +2005,7 @@ class Session extends EventEmitter {
     catch {}
 
     const exitedOnItsOwn = isUnsignalledCleanExit && this.state === STATES.DONE && !this._teardownPending() && !this._destroyed;
-    this.emit("exit", { exitCode, signal, reason, exitedOnItsOwn });
+    this.emit("exit", { exitCode, signal, reason, exitedOnItsOwn, earlyExit });
     this._dispatchTeardown({ kind: "pty_exited" });
   }
 

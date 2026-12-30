@@ -22,20 +22,20 @@ interface SpawnGate {
 async function awaitSessionExit(sess: Session, { signal = null, spawnGate = null }: {
   signal?: AbortSignal | null;
   spawnGate?: SpawnGate | null;
-} = {}): Promise<void> {
+} = {}): Promise<string | null> {
   let onAbort: (() => void) | null = null;
   try {
-    await new Promise<void>((resolve, reject) => {
+    return await new Promise<string | null>((resolve, reject) => {
       let settled = false;
-      const done = () => { if (settled) return; settled = true; resolve(); };
+      const done = (earlyExit: string | null = null) => { if (settled) return; settled = true; resolve(earlyExit); };
       const fail = (error: unknown) => { if (settled) return; settled = true; reject(error); };
-      sess.on('exit', done);
+      sess.on('exit', ({ earlyExit = null }: { earlyExit?: string | null } = {}) => done(earlyExit));
       sess.on('error', fail);
       if (signal) {
         onAbort = () => {
           try { sess.destroy(); } catch {  }
           if (!sess._killReap) { done(); return; }
-          void awaitBounded([sess._killReap], { capMs: ABORT_REAP_CAP_MS }).then(done, done);
+          void awaitBounded([sess._killReap], { capMs: ABORT_REAP_CAP_MS }).then(() => done(), () => done());
         };
         if (signal.aborted) onAbort();
         if (!signal.aborted) signal.addEventListener('abort', onAbort, { once: true });

@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { writeUntrustedPayload } from '../lanes/untrusted-payload.ts';
+import type { LaneSpawn } from '../lanes/lane-spawn.ts';
 import type { DeliverOptions, DeliveryOutcome, DeliverySettlement } from '../../session/core/input-delivery-core.ts';
 import type { ControlMessageRecord } from '../core/control-replay-core.ts';
 import type { ReviewHandback, SessionReviewResult } from '../../shared/contracts/session-review.ts';
@@ -46,7 +47,7 @@ const HANDBACK_STATUS_BY_SETTLEMENT: Readonly<Record<DeliverySettlement, ReviewH
 };
 
 interface SessionReviewDependencies {
-  spawnReviewer: (request: ReviewerSpawnRequest) => Promise<void>;
+  spawnReviewer: (request: ReviewerSpawnRequest) => ReturnType<LaneSpawn>;
   getSessionReviewConfig: () => unknown;
   broadcastControl: (message: ControlMessageRecord) => void;
   logger: Pick<Console, 'warn'>;
@@ -99,13 +100,13 @@ async function executeReviewLane({ spawnReviewer, session, started, worktreeDir,
     }, SESSION_REVIEW_DIFF_MAX_CHARS);
     await fs.writeFile(path.join(workDir, SESSION_REVIEW_PROMPT_FILENAME), buildSessionReviewPrompt({ worktreeDir, reportPath, reviewer: started.reviewer, diffChars: patch.length }), 'utf8');
     const signal = AbortSignal.any([AbortSignal.timeout(SESSION_REVIEW_TIMEOUT_MS), stopped]);
-    await spawnReviewer({
+    const earlyExit = await spawnReviewer({
       id: `session-review:${session.id}:${randomUUID().slice(0, 8)}`,
       name: `Review ${session.name}`.slice(0, 64),
       cwd: workDir, prompt: SESSION_REVIEW_BOOTSTRAP_PROMPT, reviewer: started.reviewer, readPaths: [worktreeDir], signal,
     });
     const outcome = parseSessionReviewReport(await readReport(reportPath));
-    if (!outcome.ok) return finishedReview(started, { status: 'failed', verdict: null, summary: '', findings: [], error: signal.aborted ? 'the reviewer ran out of time' : outcome.reason });
+    if (!outcome.ok) return finishedReview(started, { status: 'failed', verdict: null, summary: '', findings: [], error: signal.aborted ? 'the reviewer ran out of time' : (earlyExit ?? outcome.reason) });
     const { verdict, summary } = boundedToSeenDiff(outcome, patch.length);
     return finishedReview(started, { status: 'done', verdict, summary, findings: outcome.findings, error: null });
   } finally {

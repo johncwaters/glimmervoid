@@ -96,9 +96,10 @@ function guardInputSocket(spawned: SessionPty, sessionId: string): void {
 
 const LAUNCHED_BY_AN_EARLIER_SERVER_MS = 0;
 
-function logEarlyExit(sessionId: string, output: PtyDriver["output"], exit: Omit<Parameters<typeof describeEarlyExit>[0], "output">): void {
+function noteEarlyExit(sessionId: string, output: PtyDriver["output"], exit: Omit<Parameters<typeof describeEarlyExit>[0], "output">): string | null {
   const earlyExit = describeEarlyExit({ ...exit, output: output.since(Math.max(0, output.stats().total - EXIT_OUTPUT_READ_CHARS)).data });
   if (earlyExit) console.warn(`[session ${sessionId}] ${earlyExit}`);
+  return earlyExit;
 }
 
 async function redrawScreen(terminal: SessionPty, output: PtyDriver["output"]): Promise<void> {
@@ -163,8 +164,8 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     guardInputSocket(spawned, options.sessionId);
     guardUnixSocket();
     spawned.onExit(({ exitCode, signal }) => {
-      logEarlyExit(options.sessionId, output, { agentId: options.startPort.agentId(), exitCode, signal, aliveMs: clock.nowMs() - launchedAtMs, wasStopRequested: lifecycle === "exited" });
-      emit({ kind: "exit", exitCode, signal });
+      const earlyExit = noteEarlyExit(options.sessionId, output, { agentId: options.startPort.agentId(), exitCode, signal, aliveMs: clock.nowMs() - launchedAtMs, wasStopRequested: lifecycle === "exited" });
+      emit({ kind: "exit", exitCode, signal, earlyExit });
     });
   }
 

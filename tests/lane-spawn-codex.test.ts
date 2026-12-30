@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { createLaneSpawn } from '../server/lanes/lane-spawn.ts';
+import { Session } from '../session/sessions.ts';
 import type { SessionOptions } from '../session/sessions.ts';
 import { laneAccountHomeFor } from '../session/core/agent-account-core.ts';
 import { SESSION_REVIEW_REPORT_FILENAME, readSessionReviewer, reviewerExtraArgs } from '../server/review/core/session-review-core.ts';
@@ -67,6 +68,20 @@ test('a Claude Code lane runs under the account its lane names, else the Claude 
     assert.deepEqual(launchedAccountsByLane.get('packs:claude-code'), { kind: 'account', account: config.agentAccounts[1] });
     assert.deepEqual(launchedAccountsByLane.get('radar:claude-code'), { kind: 'machine-login' });
     assert.equal(launchedAccountsByLane.get('task-title:codex'), null);
+  } finally {
+    fs.rmSync(laneDir, { recursive: true, force: true });
+  }
+});
+
+test('a lane whose agent dies at launch hands back the exit code and what the agent printed', async () => {
+  const laneDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-lane-early-exit-'));
+  const spawn = createLaneSpawn({
+    laneName: 'task-title', getSaneYoloUnreadablePaths: () => [],
+    createSession: (options) => new Session({ ...options, requiresHooks: false, extraClaudeArgs: ['--no-such-option'] }),
+  });
+  try {
+    const earlyExit = await spawn({ id: 'dead-lane', name: 'Dead lane', prompt: 'Title this.', cwd: laneDir });
+    assert.match(earlyExit ?? '', /exited on its own \d+ ms after launch: exit code [1-9]\d*, .*output tail: \S/s);
   } finally {
     fs.rmSync(laneDir, { recursive: true, force: true });
   }

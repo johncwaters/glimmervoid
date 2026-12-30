@@ -7,6 +7,7 @@ import path from 'node:path';
 import { Session } from '../session/sessions.ts';
 import { extractPromptTaskTitle, resolveTaskTitle } from '../session/core/task-title-core.ts';
 import { createTaskTitleRefiner } from '../server/task-title-refiner.ts';
+import type { LaneSpawn } from '../server/lanes/lane-spawn.ts';
 import { connectControl, controlDeps, createControlServer } from './helpers/control-harness.ts';
 import type { GlimmervoidConfig } from '../server/config-store.ts';
 
@@ -164,5 +165,110 @@ test('a refined title may start with the session name, since a session row shows
   } finally {
     await refiner.stop();
     session.destroy();
+  }
+});
+
+function titleHarness(laneOutcome: LaneSpawn) {
+  const clock = { nowMs: 1_000_000 };
+  const laneNames: string[] = [];
+  const boardTitles: string[] = [];
+  const sessions: Session[] = [];
+  const refiner = createTaskTitleRefiner({
+    getConfig: () => ({}),
+    nowFn: () => clock.nowMs,
+    logger: { warn: () => {} },
+    retitleBoard: async (_boardId, _provisionalTitle, title) => { boardTitles.push(title); return true; },
+    spawnLane: async (options) => {
+      laneNames.push(options.name);
+      return laneOutcome(options);
+    },
+  });
+  const promptNewSession = () => {
+    const session = new Session({ id: `s${sessions.length}`, name: 'project', path: '/project' });
+    sessions.push(session);
+    refiner.attachSession(session);
+    const outcome = new Promise<string>((resolve) => {
+      session.applyTaskTitleRefinement = (refinement) => resolve(refinement.action);
+    });
+    session.ingestHookSignal({ event: 'userpromptsubmit', signal: 'resume', source: 'hook', ts: 1, payload: { prompt: 'Fix the cassette key spacing' } });
+    return { outcome };
+  };
+  const stop = async () => {
+    await refiner.stop();
+    for (const session of sessions) session.destroy();
+  };
+  return { refiner, clock, laneNames, boardTitles, promptNewSession, stop };
+}
+
+const DEAD_AGENT_TEXT = 'claude-code exited on its own: Invalid API key';
+
+async function writeLaneTitle(cwd: string): Promise<void> {
+  await writeFile(path.join(cwd, 'task-title-result.json'), JSON.stringify({ title: 'Named after sign in' }));
+}
+
+test('a title agent that dies at launch holds back every title, longer after each failure, and a board made meanwhile is named once the hold ends', async () => {
+  let isSignedIn = false;
+  const harness = titleHarness(async ({ cwd }) => {
+    if (!isSignedIn) return DEAD_AGENT_TEXT;
+    await writeLaneTitle(cwd);
+    return null;
+  });
+  try {
+    await harness.promptNewSession().outcome;
+    assert.equal(harness.laneNames.length, 1);
+
+    harness.clock.nowMs += 30_000;
+    harness.promptNewSession();
+    harness.clock.nowMs += 31_000;
+    await harness.promptNewSession().outcome;
+    assert.equal(harness.laneNames.length, 2);
+
+    harness.clock.nowMs += 119_990;
+    harness.promptNewSession();
+    isSignedIn = true;
+    const boardNamed = harness.refiner.nameBoard({ boardId: 'b1', provisionalTitle: 'Board', sessionId: 's0', cardTitle: 'Board', caption: null, sessionName: null });
+    await Promise.resolve();
+    assert.equal(harness.laneNames.length, 2);
+    harness.clock.nowMs += 10;
+    await boardNamed;
+    assert.deepEqual(harness.boardTitles, ['Named after sign in']);
+    assert.equal(await harness.promptNewSession().outcome, 'replace');
+    assert.equal(harness.laneNames.length, 4);
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('a title written before its agent exits with an error is used and holds nothing back', async () => {
+  const harness = titleHarness(async ({ cwd }) => {
+    await writeLaneTitle(cwd);
+    return DEAD_AGENT_TEXT;
+  });
+  try {
+    assert.equal(await harness.promptNewSession().outcome, 'replace');
+    assert.equal(await harness.promptNewSession().outcome, 'replace');
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('a title agent that hangs until its deadline holds back the next title', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let markStarted = () => {};
+  const started = new Promise<void>((resolve) => { markStarted = resolve; });
+  const harness = titleHarness(({ signal }) => new Promise((resolve) => {
+    signal?.addEventListener('abort', () => resolve(null), { once: true });
+    markStarted();
+  }));
+  try {
+    const timedOut = harness.promptNewSession().outcome;
+    await started;
+    t.mock.timers.tick(60_000);
+    assert.equal(await timedOut, 'invalid');
+    harness.promptNewSession();
+    await harness.refiner.stop();
+    assert.equal(harness.laneNames.length, 1);
+  } finally {
+    await harness.stop();
   }
 });

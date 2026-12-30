@@ -14,6 +14,7 @@ import { createJsonStateStore } from './json-file.ts';
 import { createLaneRunner } from './lanes/lane-runner.ts';
 import type { SharedClock } from './lanes/lane-runner.ts';
 import { EMPTY_TREE_SHA, fetchSessionCommits, signSessionCommits, trustedGuardedCommitGit } from './github/my-prs-wiring.ts';
+import type { KeepMergeableSessionOutcome } from './github/my-prs-wiring.ts';
 import type { createGuardedPrStaging, GuardedCommitGit } from './github/my-prs-wiring.ts';
 import { createPrGh } from './github/pr-gh.ts';
 import type { PrGh } from './github/pr-gh.ts';
@@ -73,6 +74,15 @@ function createWorkflowsStateIo(statePath: string, log: Pick<Console, 'warn'>) {
       loaded = parsed;
     },
   };
+}
+
+function missingCommitOutcome(earlyExit: string | null): { skipped: string } | { error: string } {
+  return earlyExit === null ? { skipped: 'the session committed nothing' } : { error: earlyExit };
+}
+
+function warnOfSessionProblem({ outcome, earlyExit }: KeepMergeableSessionOutcome, warn: (message: string) => void): void {
+  if (outcome === 'timed-out') warn('the session ran past its deadline');
+  if (earlyExit !== null) warn(earlyExit);
 }
 
 export function createWorkflowSpawn({
@@ -149,10 +159,10 @@ export function createWorkflowSpawn({
     return [...new Set(listed.out.split('\0').map((changedPath) => changedPath.trim()).filter(Boolean))];
   }
 
-  async function handOffWrite(writes: WriteTarget, staged: StagedWrite, checkoutPath: string, runRefPrefix: string, signal: AbortSignal): Promise<{ pushedSha: string } | { skipped: string } | { error: string }> {
+  async function handOffWrite(writes: WriteTarget, staged: StagedWrite & Pick<KeepMergeableSessionOutcome, 'earlyExit'>, checkoutPath: string, runRefPrefix: string, signal: AbortSignal): Promise<{ pushedSha: string } | { skipped: string } | { error: string }> {
     const sessionHead = await runGit(['rev-parse', '--verify', `${WORK_BRANCH_REF}^{commit}`], checkoutPath, signal);
     if (!sessionHead.ok) return { error: `not pushed: could not read the session commit ${sessionHead.err}` };
-    if (sessionHead.out === staged.startSha) return { skipped: 'the session committed nothing' };
+    if (sessionHead.out === staged.startSha) return missingCommitOutcome(staged.earlyExit);
     const handoffRef = `${runRefPrefix}handoff`;
     const fetched = await fetchSessionCommits(commitGit, { projectPath: staged.projectPath, baseSha: staged.startSha }, checkoutPath, staged.startSha, handoffRef, signal);
     if (!fetched.ok) return { error: `not pushed: could not read the session commit ${fetched.err}` };
@@ -205,14 +215,14 @@ export function createWorkflowSpawn({
       if (stagedWrite && 'error' in stagedWrite) return reportWriteFailure(`not started: ${writes?.repo}: ${stagedWrite.error}`);
       const writeTarget = writes ? { directory: core.WORKFLOW_WRITE_CHECKOUT_DIRNAME, branch: MY_PRS_FIX_WORK_BRANCH, writes } : null;
       await fs.writeFile(path.join(workDir.dir, core.WORKFLOW_PROMPT_FILENAME), core.workflowSpawnPrompt(action.promptTemplate, event, MY_PRS_FIX_CHECKOUT_DIRNAME, writeTarget), 'utf8');
-      const outcome = await staging.runSession({
+      const session = await staging.runSession({
         idPrefix: core.WORKFLOWS_LANE_ID, name: sessionName, workDir: workDir.dir, signal,
         onPending: (pending) => { pendingSession = pending; }, initialPrompt: core.WORKFLOW_BOOTSTRAP_PROMPT,
       });
       await drainPending(pendingSession);
-      if (outcome === 'timed-out') warn('the session ran past its deadline');
-      if (!writes || !stagedWrite || signal.aborted || outcome !== 'finished') return;
-      const handedOff = await handOffWrite(writes, stagedWrite, path.join(workDir.dir, core.WORKFLOW_WRITE_CHECKOUT_DIRNAME), runRefPrefix, signal);
+      warnOfSessionProblem(session, warn);
+      if (!writes || !stagedWrite || signal.aborted || session.outcome !== 'finished') return;
+      const handedOff = await handOffWrite(writes, { ...stagedWrite, earlyExit: session.earlyExit }, path.join(workDir.dir, core.WORKFLOW_WRITE_CHECKOUT_DIRNAME), runRefPrefix, signal);
       if ('skipped' in handedOff) return log.log(`[${core.WORKFLOWS_LANE_ID}] ${rule.id} session for ${pr.key} pushed nothing: ${handedOff.skipped}`);
       if ('error' in handedOff) return reportWriteFailure(handedOff.error);
       log.log(`[${core.WORKFLOWS_LANE_ID}] ${rule.id} pushed ${handedOff.pushedSha} to ${branch} of ${writes.repo} for ${pr.key}`);

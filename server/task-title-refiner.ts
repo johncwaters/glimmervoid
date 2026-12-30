@@ -11,6 +11,7 @@ import type { BoardNamingContext } from './core/board-title-core.ts';
 import type { Session } from '../session/sessions.ts';
 import { BrowserConfig } from '../shared/contracts/config.ts';
 import { STATES } from '../shared/states.ts';
+import { TIMEOUT_REASON, createLaneHold } from './lanes/lane-hold.ts';
 import { readLaneResultFile } from './lanes/lane-spawn.ts';
 import type { LaneSpawn } from './lanes/lane-spawn.ts';
 import { errorMessage } from '../shared/text.ts';
@@ -67,12 +68,14 @@ async function runTitleLane(laneName: string, promptFor: (resultPath: string) =>
   try {
     await fs.writeFile(path.join(workDir, PROMPT_FILE), promptFor(resultPath), 'utf8');
     if (signal.aborted) return null;
-    await spawnLane({
+    const earlyExit = await spawnLane({
       id: `task-title:${crypto.randomUUID()}`, name: laneName,
       cwd: workDir, prompt: BOOTSTRAP_PROMPT, agent: 'claude-code', model, signal,
     });
     if (signal.aborted) return null;
-    return await readLaneResultFile(resultPath);
+    const laneResult = await readLaneResultFile(resultPath);
+    if (laneResult === null) throw new Error(earlyExit ?? `the agent ended without writing ${RESULT_FILE}`);
+    return laneResult;
   } finally {
     await fs.rm(workDir, { recursive: true, force: true });
   }
@@ -89,6 +92,7 @@ async function refineTaskTitle(request: RefinementRequest, model: string, spawnL
 function createTaskTitleRefiner({ getConfig, spawnLane, retitleBoard, nowFn = () => clock.nowMs(), logger = console }: TaskTitleRefinerOptions) {
   const statesBySession = new Map<Session, SessionRefinementState>();
   const queuedBySession = new Map<Session, RefinementRequest>();
+  const lane = createLaneHold({ baseMs: DEFAULT_REFINER_SETTINGS.minIntervalSeconds * 1000, nowFn });
   let active: ActiveRefinement | null = null;
   let isStopped = false;
   let boardNamingQueue: Promise<void> = Promise.resolve();
@@ -97,11 +101,7 @@ function createTaskTitleRefiner({ getConfig, spawnLane, retitleBoard, nowFn = ()
   function settings() {
     const parsed = BrowserConfig.shape.taskTitle.safeParse(getConfig().taskTitle);
     if (!parsed.success) return { ...DEFAULT_REFINER_SETTINGS, enabled: false };
-    const refiner = parsed.data?.refiner;
-    return {
-      ...DEFAULT_REFINER_SETTINGS,
-      enabled: refiner?.enabled ?? DEFAULT_REFINER_SETTINGS.enabled,
-    };
+    return { ...DEFAULT_REFINER_SETTINGS, enabled: parsed.data?.refiner?.enabled ?? DEFAULT_REFINER_SETTINGS.enabled };
   }
 
   function canRefine(session: Session): boolean {
@@ -119,7 +119,7 @@ function createTaskTitleRefiner({ getConfig, spawnLane, retitleBoard, nowFn = ()
     const state = statesBySession.get(session);
     if (!state) return;
     clearRecheck(session);
-    const cooldownEndsAt = (state.lastRefinementAt ?? nowFn()) + settings().minIntervalSeconds * 1000;
+    const cooldownEndsAt = Math.max((state.lastRefinementAt ?? nowFn()) + settings().minIntervalSeconds * 1000, lane.endsAt());
     state.recheckTimer = setTimeout(() => {
       state.recheckTimer = null;
       if (session.state !== STATES.IDLE && session.state !== STATES.COMPLETE) return;
@@ -132,7 +132,7 @@ function createTaskTitleRefiner({ getConfig, spawnLane, retitleBoard, nowFn = ()
     const state = statesBySession.get(session);
     return decideTaskTitleRefinement({
       substantivePromptsSinceRefinement: state?.substantivePromptsSinceRefinement ?? 0,
-      lastRefinementAt: state?.lastRefinementAt ?? null, now: nowFn(),
+      lastRefinementAt: lane.isHeld() ? nowFn() : (state?.lastRefinementAt ?? null), now: nowFn(),
       minIntervalMs: settings().minIntervalSeconds * 1000,
       hasCustomTitle: Boolean(session.customTitle), isEphemeral: session.ephemeral,
     });
@@ -144,7 +144,7 @@ function createTaskTitleRefiner({ getConfig, spawnLane, retitleBoard, nowFn = ()
       queuedBySession.delete(session);
       if (session.taskTitlePromptRevision !== request.revision) continue;
       if (!canRefine(session)) continue;
-      if (request.currentTitle !== null && session.state !== STATES.IDLE && session.state !== STATES.COMPLETE) {
+      if (lane.isHeld() || (request.currentTitle !== null && session.state !== STATES.IDLE && session.state !== STATES.COMPLETE)) {
         scheduleRecheck(session);
         continue;
       }
@@ -164,10 +164,10 @@ function createTaskTitleRefiner({ getConfig, spawnLane, retitleBoard, nowFn = ()
     let hasTimedOut = false;
     const timeout = setTimeout(() => {
       hasTimedOut = true;
-      controller.abort();
+      controller.abort(new DOMException('timed out', TIMEOUT_REASON));
     }, timeoutSeconds * 1000);
     timeout.unref();
-    const settled = Promise.resolve().then(() => refineTaskTitle(request, model, spawnLane, controller.signal)).then(
+    const settled = Promise.resolve().then(() => lane.run(controller.signal, () => refineTaskTitle(request, model, spawnLane, controller.signal))).then(
       (outcome) => {
         if (hasTimedOut) logger.warn(`[task-title] refinement timed out after ${timeoutSeconds}s`);
         if (!controller.signal.aborted && outcome.action === 'invalid') logger.warn('[task-title] refinement returned no usable title');
@@ -254,10 +254,11 @@ function createTaskTitleRefiner({ getConfig, spawnLane, retitleBoard, nowFn = ()
   }
 
   async function nameBoardNow(request: BoardNamingRequest): Promise<void> {
+    await lane.untilReleased(boardNamingController.signal);
     const { enabled, model, timeoutSeconds } = settings();
     if (isStopped || !enabled || !retitleBoard) return;
     const signal = AbortSignal.any([boardNamingController.signal, AbortSignal.timeout(timeoutSeconds * 1000)]);
-    const laneResult = await runTitleLane('Board naming', (resultPath) => buildBoardTitlePrompt(request, resultPath), model, spawnLane, signal);
+    const laneResult = await lane.run(signal, () => runTitleLane('Board naming', (resultPath) => buildBoardTitlePrompt(request, resultPath), model, spawnLane, signal));
     if (signal.aborted) return;
     const title = parseBoardTitle(laneResult, request);
     if (title === null || title === request.provisionalTitle) return;
@@ -266,7 +267,7 @@ function createTaskTitleRefiner({ getConfig, spawnLane, retitleBoard, nowFn = ()
 
   function nameBoard(request: BoardNamingRequest): Promise<void> {
     boardNamingQueue = boardNamingQueue.then(() => nameBoardNow(request)).catch((error: unknown) => {
-      logger.warn(`[task-title] board naming failed: ${errorMessage(error)}`);
+      if (!isStopped) logger.warn(`[task-title] board naming failed: ${errorMessage(error)}`);
     });
     return boardNamingQueue;
   }

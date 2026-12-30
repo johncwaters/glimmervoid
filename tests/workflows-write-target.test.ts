@@ -55,7 +55,7 @@ function mergedPr(number: number): WorkflowPr {
   };
 }
 
-function writeHarness(root: string, originDir: string, editPlan: (targetPath: string, prNumber: number) => Promise<void>) {
+function writeHarness(root: string, originDir: string, editPlan: (targetPath: string, prNumber: number) => Promise<void>, earlyExit: string | null = null) {
   const openedPrs: { repo: string; head: string; base: string; title: string }[] = [];
   const notices: string[] = [];
   const warnings: string[] = [];
@@ -68,7 +68,7 @@ function writeHarness(root: string, originDir: string, editPlan: (targetPath: st
       const prompt = await fs.readFile(path.join(workDir, 'workflow-prompt.md'), 'utf8');
       const prNumber = Number(/Acme\/app#(\d+)/.exec(prompt)?.[1]);
       await editPlan(path.join(workDir, WORKFLOW_WRITE_CHECKOUT_DIRNAME), prNumber);
-      return 'finished';
+      return { outcome: 'finished', earlyExit };
     },
   };
   const spawn = createWorkflowSpawn({
@@ -143,6 +143,20 @@ test('a session commit that changes a file outside the write paths is never push
     const rollingBranchLookup = await tryGit(['rev-parse', '--verify', `refs/heads/${workflowWriteBranch(RULE.id)}`], originDir);
     assert.equal(rollingBranchLookup.ok, false);
     assert.match(harness.notices.join('\n'), /outside goals\/team\/, first "README\.md"/);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a workflow whose agent died at launch tells the operator why nothing was pushed', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'workflows-write-dead-agent-'));
+  try {
+    const originDir = await planOrigin(root);
+    const harness = writeHarness(root, originDir, async () => {}, 'claude-code exited on its own: Invalid API key');
+    await harness.run(41);
+    assert.equal(harness.notices.length, 1);
+    assert.match(harness.notices[0] ?? '', /was not pushed: claude-code exited on its own: Invalid API key/);
+    assert.deepEqual(harness.openedPrs, []);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

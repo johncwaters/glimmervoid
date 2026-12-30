@@ -21,6 +21,7 @@ import type { LaneAccessConfig } from '../lanes/core/lane-permissions-core.ts';
 import { drainPending, firstLine, raceWithAbort } from '../lanes/ephemeral-session.ts';
 import type { RecordLane, SpawnGate } from '../lanes/ephemeral-session.ts';
 import { LANE_SPAWN_DENY_TOOLS, RESEARCH_LANE_DENY_RULES, createLaneSpawn } from '../lanes/lane-spawn.ts';
+import type { LaneSpawn } from '../lanes/lane-spawn.ts';
 import { writeUntrustedPayload } from '../lanes/untrusted-payload.ts';
 import { packFileText, workerPromptText, workerRunRef } from './core/pack-core.ts';
 import { failedRun, firstCharacters } from './pack-command.ts';
@@ -48,7 +49,7 @@ export function researchWorkerBlocker({ readToken }: Pick<LaneAccessConfig, 'rea
 }
 
 type WorkerRun = { pack: PackOnDisk; worker: PackWorker; items: readonly UntrustedItem[]; signal: AbortSignal };
-type WorkerSpawn = (options: { worker: PackWorker; name: string; workDir: string; signal: AbortSignal }) => Promise<void>;
+type WorkerSpawn = (options: { worker: PackWorker; name: string; workDir: string; signal: AbortSignal }) => ReturnType<LaneSpawn>;
 
 interface PackWorkerSpawnDependencies {
   sessions: Map<string, unknown>;
@@ -74,7 +75,7 @@ export function createPackWorkerSpawn(dependencies: PackWorkerSpawnDependencies)
     sessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane, allowTools: CLOSED_WORKER_TOOLS, settingsPermissions: { deny: [...CLOSED_WORKER_DENY_RULES], defaultMode: ACCEPT_EDITS_MODE }, accountHomeFor, prepareMcp: withoutMcp, createSession: makeSession,
   });
 
-  async function spawnResearch({ worker, name, workDir, signal }: Parameters<WorkerSpawn>[0]): Promise<void> {
+  async function spawnResearch({ worker, name, workDir, signal }: Parameters<WorkerSpawn>[0]) {
     const spawn = createLaneSpawn({
       sessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane, laneName: PACK_WORKER_LANE_NAME,
       getSaneYoloUnreadablePaths: () => hookToolConfig.saneYoloUnreadablePaths ?? [],
@@ -85,7 +86,7 @@ export function createPackWorkerSpawn(dependencies: PackWorkerSpawnDependencies)
       },
     });
     const workDirReadRules = ['Read', 'Glob', 'Grep'].map((tool) => absolutePathReadRule(workDir).replace(/^Read/, tool));
-    await spawn({
+    return spawn({
       id: `${PACK_WORKER_LANE_NAME}:${randomUUID()}`, name, cwd: workDir,
       spawnEnv: { GLIMMERVOID_POSTHOG_API_KEY: '', GLIMMERVOID_TELEGRAM_BOT_TOKEN: '', CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0' },
       extraArgs: ['-p', ...selectionArgs(choiceSelection(WORKER_AGENT_ID, { model: worker.model ?? null, effort: null })), ...LANE_ENVIRONMENT_ARGS, '--tools', RESEARCH_WORKER_TOOLS.join(','), '--allowedTools', ...workDirReadRules, '--disallowedTools', ...RESEARCH_WORKER_DENY_RULES],
@@ -142,8 +143,10 @@ export function createPackWorkerRunner({ spawn, commandSettings, researchBlocker
         start: async (timeoutSignal) => {
           const runSignal = AbortSignal.any([signal, timeoutSignal]);
           if (runSignal.aborted) return undefined;
-          await spawn({ worker, name: `${pack.header.name}: ${worker.label}`, workDir, signal: runSignal });
-          return runSignal.aborted ? undefined : readResult(workDir);
+          const earlyExit = await spawn({ worker, name: `${pack.header.name}: ${worker.label}`, workDir, signal: runSignal });
+          if (runSignal.aborted) return undefined;
+          const workerOutcome = await readResult(workDir);
+          return workerOutcome.ok || !earlyExit ? workerOutcome : failedRun(firstCharacters(earlyExit));
         },
       });
     } catch (error) {
