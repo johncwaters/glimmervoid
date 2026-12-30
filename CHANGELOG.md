@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.78.1] - 2026-12-30
+
 ### Added
 
 - **The server log now shows when a dashboard page dies.** A phone can end a page without any error, for example when it runs out of memory. The next time that tab loads, `server.log` gets a `page-lost` line with the browser, whether the page was on screen, and the last few steps, such as pressing Attach and the type and size of the picked file. The line never holds a file name or anything typed on the phone's own keyboard.
