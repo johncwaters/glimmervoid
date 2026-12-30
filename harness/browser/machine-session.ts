@@ -122,6 +122,11 @@ async function verifySecretRequest(scene: Scene, card: Locator): Promise<void> {
   await request.getByText(`Agent on ${MACHINE_NAME} wants HARNESS_KEY`).waitFor({ timeout: VIEW_TIMEOUT_MS });
   await request.getByText(`commands on ${MACHINE_NAME}`).waitFor({ timeout: ACT_TIMEOUT_MS });
   await page.screenshot({ path: `${shotPrefix}--secret-request.png` });
+  const isFieldInside = await request.evaluate((element) => {
+    const field = element.querySelector('.secret-request-field-input') ?? element;
+    return field.getBoundingClientRect().right <= element.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(element).paddingRight);
+  });
+  assert.ok(isFieldInside, 'the value field stays inside the card');
   await request.locator('.secret-request-field-input').fill('made-up-harness-value');
   await request.getByRole('button', { name: 'Always allow' }).click();
   await request.waitFor({ state: 'detached', timeout: VIEW_TIMEOUT_MS });

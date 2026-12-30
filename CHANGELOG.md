@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Reconnecting the dashboard no longer flashes "This machine is no longer linked" for a machine that is still linked.
 - **A secret request from an agent on a linked machine now shows on the main machine.** Before, the card appeared only on the linked machine's own dashboard, so the agent waited and nothing told you.
+- The value field on a secret request card stays inside the card when the Display pane is narrow.
 - An agent waiting for a secret no longer sits out its full wait after you answered, when another session was asking for one at the same moment.
 - **A session whose worktree cannot be created no longer runs in your main checkout.** It stays stopped and its card shows the git error; start it again to retry. An agent that spawned it gets the same error. Checking out a very large repository on a busy machine now has 5 minutes, not 20 seconds, and no longer holds up other sessions an agent starts meanwhile.
 - My PRs and workflows no longer stall on GitHub's 502 errors when you have many open pull requests: their details are now read ten at a time instead of 25. When a workflow check does fail, the server log says why.
