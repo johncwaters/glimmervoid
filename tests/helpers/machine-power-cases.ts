@@ -8,6 +8,7 @@ import WebSocket from 'ws';
 import { POWER_CHECK_INTERVAL_MS } from '../../server/machines/core/machine-power-core.ts';
 import { clock } from '../../shared/clock.ts';
 import type { ServerMessageOf } from '../../shared/contracts/control-messages.ts';
+import { MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
 import { dashboardClient, openRecordingSocket, waitForMessage } from './dashboard-ws.ts';
 import { restartHomeBackend } from './linked-pair.ts';
 import { LINK_DEADLINE_MS, openDashboard, openViewer, PAGE_FETCH } from './machine-frames.ts';
@@ -197,7 +198,10 @@ function registerMachinePowerTests(linkedPair: () => LinkedPair): void {
     const alertCount = dashboard.alerts().length;
     await idleUntilRan('sleep-when-repaired');
     await waitFor(() => reasonShown()?.code === 'sleep-failed', 'the line says that the sleep failed', LINK_DEADLINE_MS);
-    assert.deepEqual(dashboard.changes().at(-1)?.machine, { id: 'desk-top', name: 'Desk Top', state: 'connected', reason: exitReason, isPartial: false, canWake: false });
+    assert.deepEqual(dashboard.changes().at(-1)?.machine, {
+      id: 'desk-top', name: 'Desk Top', state: 'connected', reason: exitReason,
+      isPartial: false, canWake: false, negotiatedProtocol: MACHINE_LINK_PROTOCOL_VERSION,
+    });
     const spawned = await post('spawn', { prompt: 'Build the index', name: 'after', machine: 'Desk Top' });
     assert.equal(spawned.status, 200, JSON.stringify(spawned.body));
     assert.equal((await post('close', { child: 'after agent', discard: true })).status, 200);
