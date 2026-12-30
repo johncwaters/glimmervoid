@@ -39,7 +39,7 @@ function showLine<Model>(linesBySessionId: Map<string, CardLine<Model>>, session
 export function setSessionFailureReason(sessionId: unknown, failureReason: string | null | undefined) {
   const ui = findSessionUi(sessionId);
   if (!ui || typeof sessionId !== 'string') return;
-  if (ui.currentState !== STATES.FAILED || !failureReason) {
+  if ((ui.currentState !== STATES.FAILED && ui.currentState !== STATES.DORMANT) || !failureReason) {
     closeLine(failureLineBySessionId, sessionId);
     return;
   }

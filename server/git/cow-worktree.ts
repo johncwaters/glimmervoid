@@ -388,7 +388,7 @@ export async function addCowWorktree(options: CowWorktreeAddOptions): Promise<Co
   }
 }
 
-async function cleanupFailedWorktree(options: CowWorktreeAddOptions, branchExistedBefore: boolean): Promise<void> {
+export async function cleanupFailedWorktree(options: Pick<CowWorktreeAddOptions, 'worktreePath' | 'branch' | 'createBranch' | 'gitOps'>, branchExistedBefore: boolean): Promise<void> {
   await removeWorktreeDir(options.gitOps, options.worktreePath);
   if (options.createBranch && !branchExistedBefore && options.branch) {
     await options.gitOps.deleteBranchForce(options.branch).catch(() => {});

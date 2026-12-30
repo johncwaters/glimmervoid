@@ -12,7 +12,7 @@ import type { OriginProbeTarget, OriginReachability } from '../core/origin-probe
 
 const fsp = fs.promises;
 
-type GitResult = { ok: boolean; out: string; err?: string };
+type GitResult = { ok: boolean; out: string; err?: string; timedOut?: boolean };
 
 type IntegrationSyncResult = {
   outcome: IntegrationSyncOutcome;
@@ -213,6 +213,7 @@ function errResult(err: unknown): GitResult {
     ok: false,
     out: String(failure.stdout || '').trim(),
     err: wasKilledByTimeout ? `timed out (killed): ${detail}` : detail,
+    ...(wasKilledByTimeout ? { timedOut: true } : {}),
   };
 }
 
@@ -308,7 +309,7 @@ type ResolvedMarkerBase = { base: string | null; measureRef: string | null };
 
 type RetiredShareLinks = { projectRealPath: string; shareList: readonly string[] };
 
-type ProjectGitRunner = (args: string[]) => Promise<GitResult>;
+type ProjectGitRunner = (args: string[], cwd?: string) => Promise<GitResult>;
 
 type WorktreePort = {
   listWorktreePorcelain(projectPath: string): Promise<GitResult>;

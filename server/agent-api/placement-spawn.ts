@@ -22,7 +22,7 @@ import type { PlacementChannels } from './placement-channel.ts';
 import type { PlacementNews } from './placement-news.ts';
 import type { Placement, PlacementStore } from './placement-store.ts';
 
-const SPAWN_ANSWER_TIMEOUT_MS = 45_000;
+const SPAWN_ANSWER_TIMEOUT_MS = 6 * 60_000;
 const UNPUSHED_CHECK_TIMEOUT_MS = 5000;
 const NAME_SUFFIX_ROOM_CHARS = 20;
 const NAME_BASE_CHARS = CHILD_MESSAGE_LIMITS.nameChars - NAME_SUFFIX_ROOM_CHARS;

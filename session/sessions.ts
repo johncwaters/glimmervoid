@@ -99,7 +99,7 @@ import type { PackAgentLaunch } from "./core/pack-session-core.ts";
 import type { AgentSetup } from "../shared/contracts/agent-models.ts";
 import { clock } from '../shared/clock.ts';
 import { cleanPastedText, hashSystemDeliveryText, isLandedDeliverySettlement, type DeliverOptions, type DeliveryOutcome } from './core/input-delivery-core.ts';
-import { describeSpawnFailure, stopReasonOf } from './core/spawn-failure-core.ts';
+import { failureReasonAfter } from './core/spawn-failure-core.ts';
 import { nextPendingPromptToolName } from './core/pending-prompt-core.ts';
 
 const DISMISSIBLE_STATES: Set<SessionState> = new Set([STATES.WAITING, STATES.COMPLETE]);
@@ -1643,9 +1643,7 @@ class Session extends EventEmitter {
 
     this.state = to;
     this.snoozeCause = event === "user_snooze" ? (detail as { snoozeCause?: SnoozeCause } | null | undefined)?.snoozeCause ?? null : null;
-    if (event === "spawn_fail") this.failureReason = describeSpawnFailure(detail);
-    if (to === STATES.FAILED && event !== "spawn_fail") this.failureReason = stopReasonOf(detail);
-    if (to === STATES.INITIALIZING) this.failureReason = null;
+    this.failureReason = failureReasonAfter(this.failureReason, { event, to, detail, worktreeNotice: this.worktreeNotice });
     if (to === STATES.INITIALIZING) this._stopReason = null;
     const unseenOutcomeOnEntry = UNSEEN_OUTCOME_ON_ENTRY.get(to);
     if (unseenOutcomeOnEntry !== undefined && !isCompactionRestoreEvent(event)) this._setUnseenOutcome(unseenOutcomeOnEntry);

@@ -219,6 +219,7 @@ function applySessionTransition(msg: SessionStatusMessage, transition: SessionTr
   const authoritativePreviousState = transition.from ?? uiPreviousState;
   if (transition.to === STATES.DORMANT && uiPreviousState !== STATES.DORMANT) {
     rebuildAsDormantCard(msg);
+    setSessionFailureReason(msg.id, msg.failureReason);
     refreshReview(msg.id);
     return;
   }

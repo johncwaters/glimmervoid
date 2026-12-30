@@ -25,6 +25,7 @@ import { appendRemovalRecord, appendRemovalRecordSync, removalsJournalPath } fro
 import { GLIMMERVOID_WORKTREE_LOCK_REASON, isWorktreeHiddenFromGuardedSessions, listHomeWorktreePathsMissingLock, listOwnLockedWorktreePaths } from './core/worktree-lock-core.ts';
 import { ORIGIN_FETCH_REFSPEC_ARGS, REPOSITORY_PROBE_ARGS, directoryExists, doesFetchWriteLocalBranches, errResult, errorExitCode, findWorktreeForBranch, isBareRepositoryProbe, isRepositoryProbe, mainWorktreePath, markerKey, okResult, parseWorktreeBranches } from './workspace/workspace-context.ts';
 import type { GitExtraOptions, GitResult, GitRunner, GitWorkspaceContext, OwnedPathsRecorder, OwnedWorktreeArgs, ProjectGitRunner, QueuedGitResult, RemovalAdmission, RemovalArgs, RemovalGuardOptions, RemovalTarget, ResetKeepArgs, RetiredShareLinks, SessionWorktree, StageDetachedWorktreeArgs, WorkspaceHandle, WorktreeArgs, WorktreeBranch, WorktreeDirtyProbe, WorktreeOwnership } from './workspace/workspace-context.ts';
+import { UNTRANSLATED_GIT, canBranchHoldWork, discardFailedCheckout, keepCompleteCheckout, runWithinCheckoutBudget, whyHeadUnreadable, whyNotRepository } from './workspace/worktree-creation.ts';
 import { createOriginOps } from './workspace/origin-ops.ts';
 import { createCloneOps } from './workspace/clone-ops.ts';
 import { githubPushAuthEnv } from '../core/repository-source-core.ts';
@@ -281,10 +282,10 @@ function createGitWorkspace(opts: {
     catch (err) { return errResult(err); }
   }
 
-  const runInProject = (projectPath: string): ProjectGitRunner => (args) => run(args, projectPath);
+  const runInProject = (projectPath: string): ProjectGitRunner => (args, cwd = projectPath) => run(args, cwd);
 
   async function addWorktreeEntry(runGitInProject: ProjectGitRunner, worktreePath: string, addArgs: string[], ownership: WorktreeOwnership): Promise<GitResult> {
-    const added = await runGitInProject(['worktree', 'add', ...addArgs]);
+    const added = await keepCompleteCheckout(run, worktreePath, await runGitInProject(['worktree', 'add', ...addArgs]), log);
     if (!added.ok) return added;
     await opts.ownedPaths?.record({ path: worktreePath, kind: 'git-worktree', ...ownership });
     if (!isWorktreeHiddenFromGuardedSessions(worktreePath, glimmervoidHomes)) return added;
@@ -294,7 +295,7 @@ function createGitWorkspace(opts: {
 
   function cowGitOpsFor(runGitInProject: ProjectGitRunner): CowWorktreeGitOps {
     return {
-      runGit: (args, cwd) => run(args, cwd),
+      runGit: runGitInProject,
       addNoCheckoutWorktree: (worktreePath, branch, startRef) => {
         const args = branch
           ? ['worktree', 'add', '--no-checkout', '-b', branch, worktreePath, startRef]
@@ -456,8 +457,8 @@ function createGitWorkspace(opts: {
     return runGitInProject(['worktree', 'prune']);
   }
   async function refuseSessionBranches(projectPath: string): Promise<WorkspaceHandle | null> {
-    const probe = await run(REPOSITORY_PROBE_ARGS, projectPath);
-    if (!isRepositoryProbe(probe)) return { cwd: projectPath, isGit: false, reason: 'not-git' };
+    const probe = await run(REPOSITORY_PROBE_ARGS, projectPath, UNTRANSLATED_GIT);
+    if (!isRepositoryProbe(probe)) return { cwd: projectPath, isGit: false, ...whyNotRepository(probe) };
     if (!isBareRepositoryProbe(probe)) return null;
     if (!doesFetchWriteLocalBranches(await run(ORIGIN_FETCH_REFSPEC_ARGS, projectPath))) return null;
     return { cwd: projectPath, isGit: false, error: `${projectPath} is a mirror clone: its fetch overwrites and prunes local branches, so a session branch there would be lost; use a bare clone made without --mirror` };
@@ -476,8 +477,8 @@ function createGitWorkspace(opts: {
   }: OwnedWorktreeArgs): Promise<WorkspaceHandle> {
     const branchRefusal = await refuseSessionBranches(projectPath);
     if (branchRefusal) return branchRefusal;
-    const head = await run(['rev-parse', 'HEAD'], projectPath);
-    if (!head.ok) return { cwd: projectPath, isGit: false };
+    const head = await run(['rev-parse', 'HEAD'], projectPath, UNTRANSLATED_GIT);
+    if (!head.ok) return { cwd: projectPath, isGit: false, ...await whyHeadUnreadable(run, projectPath, head) };
 
     if (rerereEnabled) {
       const configured = await run(['config', '--get', 'rerere.enabled'], projectPath);
@@ -519,9 +520,10 @@ function createGitWorkspace(opts: {
     const diskRefusal = await readDiskShortRefusal(location.parent);
     if (diskRefusal) return { cwd: projectPath, isGit: false, reason: 'disk-short', error: diskRefusal };
     const wtDir = mkdtemp(path.join(location.parent, location.prefix));
+    const isBranchKept = await canBranchHoldWork(run, projectPath, branch);
     const add = await addWorktreeWithCowFallback({
       projectPath,
-      runGitInProject: runInProject(projectPath),
+      runGitInProject: runWithinCheckoutBudget(run, projectPath),
       worktreePath: wtDir,
       branch,
       createBranch: true,
@@ -530,10 +532,7 @@ function createGitWorkspace(opts: {
       fallbackArgs: ['-b', branch, wtDir, baseSha],
       ownership: { owner, projectPath, branch },
     });
-    if (!add.ok) {
-      await removeFolderTree(wtDir).catch(() => {});
-      return { cwd: projectPath, isGit: false, error: add.err };
-    }
+    if (!add.ok) return discardFailedCheckout({ projectPath, worktreePath: wtDir, branch, isBranchKept, gitOps: cowGitOpsFor(runInProject(projectPath)), error: add.err });
 
     await run(['config', markerKey(branch), base], projectPath);
 
@@ -581,7 +580,7 @@ function createGitWorkspace(opts: {
     if (existingBranch.ok) {
       const attached = await addWorktreeWithCowFallback({
         projectPath,
-        runGitInProject: runInProject(projectPath),
+        runGitInProject: runWithinCheckoutBudget(run, projectPath),
         worktreePath: wtDir,
         branch,
         createBranch: false,
@@ -604,7 +603,7 @@ function createGitWorkspace(opts: {
     if (!baseSha) return { cwd: projectPath, isGit: false, reason: 'no-base-branch' };
     const added = await addWorktreeWithCowFallback({
       projectPath,
-      runGitInProject: runInProject(projectPath),
+      runGitInProject: runWithinCheckoutBudget(run, projectPath),
       worktreePath: wtDir,
       branch,
       createBranch: true,

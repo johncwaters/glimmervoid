@@ -15,10 +15,9 @@ import { isQueueAdmissionTimeout } from '../spawn-gate.ts';
 import { clock } from '../../shared/clock.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
+import { checkOutThenStart, describeStoppedStart, SPAWN_FAILED_MESSAGE } from './child-start.ts';
 import type { AttachmentFor } from './child-attachment.ts';
 import { type ChildParent, isHomeParent } from './home-parent.ts';
-
-const SPAWN_FAILED_MESSAGE = 'could not spawn the session';
 
 interface ChosenByHome {
   id: string;
@@ -156,19 +155,11 @@ function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentF
     parent.beginAgentSpawn();
     try {
       const spawned = attachment.open();
-      const isStartStillWanted = () => !spawned._destroyed && clock.nowMs() < startDeadlineMs;
-      const gatedStart = spawnGate.run(async () => {
-        if (!isStartStillWanted()) return spawned._destroyed ? 'gone' : 'outwaited';
-        broadcastControl({
-          type: 'session-added',
-          ...projectSessionCard(spawned),
-        });
-        await spawned.start();
-        return 'started';
-      }, { claimant: spawned, isStillWanted: isStartStillWanted, admissionTimeoutMs: Math.max(0, startDeadlineMs - clock.nowMs()) });
-      attachment.trackStart(gatedStart);
-      if (await gatedStart === 'outwaited') return await abandonOutwaitedChild();
-      if (!spawned.hasLivePty) return abandonChild('the child never reached a live terminal');
+      const announce = () => broadcastControl({ type: 'session-added', ...projectSessionCard(spawned) });
+      const startAttempt = checkOutThenStart({ child: spawned, spawnGate, startDeadlineMs, announce });
+      attachment.trackStart(startAttempt);
+      if (await startAttempt === 'outwaited') return await abandonOutwaitedChild();
+      if (!spawned.hasLivePty) return abandonChild(...describeStoppedStart(spawned));
       attachment.noteStarted();
       const saveProblem = await childRecord.saveProblemOf(id);
       return saveProblem === null ? { ok: true, sessionId: id, name } : abandonChild(`the child cannot be saved: ${saveProblem}`, unrecordableSpawn(saveProblem));

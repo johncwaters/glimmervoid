@@ -7,12 +7,39 @@ import type { DependencySeedOutcome } from "../../server/git/dependency-clone.ts
 import type { AdoptWorktreeOptions, GitWorkspace, IntegrationSyncResult, Workspace, WorkspaceMembersSetup, WorktreeLifecycleContext, WorktreeSignature } from "./worktree-lifecycle-context.ts";
 import { clock } from '../../shared/clock.ts';
 
+const CREATION_ERROR_CHARS = 2000;
+
 type WorktreeProvisioningDeps = {
   adoptWorktree(options: AdoptWorktreeOptions): void;
   resolveCommonGitDir(): string | null;
   runAutoRebase(trigger: string, signature: WorktreeSignature): Promise<void>;
   api: { computeWorktreeSignature(): Promise<WorktreeSignature | null> };
 };
+
+function forkSyncWarning(sync: IntegrationSyncResult | null, branch: string | null): string | null {
+  if (!sync || !branch) return null;
+  if (sync.outcome === "diverged") return `base ${branch} has diverged from origin/${branch}; forked from local`;
+  if (sync.outcome === "fetch-failed") return `could not fetch origin/${branch}; forked from local`;
+  if (sync.outcome === "checked-out") {
+    return `${branch} is checked out with local changes and behind origin/${branch}; forked from local`;
+  }
+  if (sync.outcome === "update-failed") return `could not fast-forward ${branch} from origin/${branch}; forked from local`;
+  return null;
+}
+
+function creationRefusalOf({ isGit, reason, error }: Workspace, integrationBranch: string | null): string | null {
+  if (reason === "no-base-branch") {
+    return integrationBranch
+      ? `Integration branch "${integrationBranch}" not found. Create it, then start this session.`
+      : "No default branch found. Configure integrationBranch or create main or master, then start this session.";
+  }
+  if (isGit || !error) return null;
+  return reason === "disk-short" ? error : describeCreationError(error);
+}
+
+function describeCreationError(cause: string): string {
+  return `Could not create a worktree for this session: ${cause.trim().slice(-CREATION_ERROR_CHARS)}`;
+}
 
 function createWorktreeProvisioning(context: WorktreeLifecycleContext, deps: WorktreeProvisioningDeps) {
   const { id, integrationBranch, gitWorkspace, worktreeRoot, worktreeShare, seedDependencies, port, workspaceMembers, lifecycleState, currentProjectPath, effectiveIntegrationBranch, setMergeStatus } = context;
@@ -62,17 +89,6 @@ function createWorktreeProvisioning(context: WorktreeLifecycleContext, deps: Wor
     }
   }
 
-  function forkSyncWarning(sync: IntegrationSyncResult | null, branch: string | null): string | null {
-    if (!sync || !branch) return null;
-    if (sync.outcome === "diverged") return `base ${branch} has diverged from origin/${branch}; forked from local`;
-    if (sync.outcome === "fetch-failed") return `could not fetch origin/${branch}; forked from local`;
-    if (sync.outcome === "checked-out") {
-      return `${branch} is checked out with local changes and behind origin/${branch}; forked from local`;
-    }
-    if (sync.outcome === "update-failed") return `could not fast-forward ${branch} from origin/${branch}; forked from local`;
-    return null;
-  }
-
   async function syncFreshWorktree(): Promise<void> {
 
     if (!syncableGitWorkspace()) return;
@@ -100,10 +116,23 @@ function createWorktreeProvisioning(context: WorktreeLifecycleContext, deps: Wor
     return false;
   }
 
-  async function provision(options: { fresh?: boolean } = {}): Promise<boolean> {
+  function provision({ fresh = false, timing = "at-start" }: { fresh?: boolean; timing?: "at-start" | "ahead-of-start" } = {}): Promise<boolean> {
+    const provisioned = provisionedAhead ?? provisionAnew({ fresh });
+    provisionedAhead = timing === "ahead-of-start" ? provisioned : null;
+    return provisioned;
+  }
+
+  function provisionAnew(options: Parameters<typeof provisionWorktree>[0]): Promise<boolean> {
     provisionAbort.abort();
     provisionAbort = new AbortController();
     return provisionWorktree(options);
+  }
+
+  function blockStart(notice: string): boolean {
+    console.warn(`[session ${id}] start blocked: ${notice}`);
+    lifecycleState.worktreeNotice = notice;
+    port.emit("worktree-blocked", { id, branch: integrationBranch, notice });
+    return false;
   }
 
   async function provisionWorktree({ fresh = false }: { fresh?: boolean }): Promise<boolean> {
@@ -135,21 +164,10 @@ function createWorktreeProvisioning(context: WorktreeLifecycleContext, deps: Wor
         shareList: worktreeShare,
       });
     } catch (error) {
-      console.warn(`[session ${id}] worktree create failed: ${errorMessage(error)} - running in place`);
-      return true;
+      return blockStart(describeCreationError(errorMessage(error)));
     }
-    if (workspace?.reason === "disk-short") {
-      lifecycleState.worktreeNotice = workspace.error ?? null;
-      port.emit("worktree-blocked", { id, branch: integrationBranch, notice: lifecycleState.worktreeNotice });
-      return false;
-    }
-    if (workspace?.reason === "no-base-branch") {
-      lifecycleState.worktreeNotice = integrationBranch
-        ? `Integration branch "${integrationBranch}" not found. Create it, then start this session.`
-        : "No default branch found. Configure integrationBranch or create main or master, then start this session.";
-      port.emit("worktree-blocked", { id, branch: integrationBranch, notice: lifecycleState.worktreeNotice });
-      return false;
-    }
+    const refusal = creationRefusalOf(workspace, integrationBranch);
+    if (refusal !== null) return blockStart(refusal);
     if (workspace?.reason === "branch-in-use") {
       let adopted = false;
       if (workspace.branch && workspace.conflictPath && fs.existsSync(workspace.conflictPath)
@@ -201,6 +219,7 @@ function createWorktreeProvisioning(context: WorktreeLifecycleContext, deps: Wor
   }
 
   let provisionAbort = new AbortController();
+  let provisionedAhead: Promise<boolean> | null = null;
   const seedsInFlight = new Set<Promise<unknown>>();
 
   async function stopSeeding(): Promise<void> {
