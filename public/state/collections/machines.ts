@@ -26,10 +26,6 @@ const machinesCollection = defineCollection<MachinesCollectionState>({
   key: null,
   initial: { homeRepositories: [], linkedById: {} },
   apply(draft, message) {
-    if (message.type === 'snapshot') {
-      draft.linkedById = {};
-      return;
-    }
     if (message.type === 'machines-snapshot') {
       draft.homeRepositories = message.homeRepositories;
       draft.linkedById = Object.fromEntries(message.machines.map((linked) => [linked.machine.id, linked]));

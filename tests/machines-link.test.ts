@@ -1,6 +1,7 @@
 import './helpers/isolate-home.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { Socket } from 'node:net';
@@ -51,8 +52,8 @@ test('two machines link through a pairing and list each other\'s sessions', asyn
   const { home, desktop } = linkedPair();
   const dashboard = await openDashboard(testContext, linkedPair().home.localPort);
   await waitFor(() => dashboard.received.some((frame) => String(frame.type) === 'snapshot'), 'the snapshot arrived');
+  await dashboard.waitForFrame((frame) => frame.type === 'machines-snapshot' && frame.machines.length === 0, 'an empty list clears links removed offline');
   const pairingLink = mintPairingLink(desktop);
-  assert.deepEqual(dashboard.machineFrames(), [], 'a dashboard hears nothing about machines while none is linked');
   const added = await runMachine(testContext, home, 'add', 'Desk Top', remoteUrl(desktop), pairingLink);
   assert.equal(added.exitCode, 0, added.output);
   await dashboard.waitForHeader('connected', null);
@@ -221,6 +222,23 @@ test('the local machine CLI preserves a live name across either upgrade order', 
   const reply = MachineReply.parse({ machine: { ...machine, sessions: [{ ...legacy, name: 'Configured' }] } });
   assert.deepEqual(reply.machine.sessions, machine.sessions);
   assert.deepEqual(machineForCli(machine, MACHINE_CLI_VERSION).sessions, machine.sessions);
+});
+
+test('a session refresh keeps the linked machine until its replacement list arrives', () => {
+  const machine: LinkedMachine = { id: 'desk-top', name: 'Desk Top', state: 'connected', reason: null, isPartial: false, canWake: false, negotiatedProtocol: MACHINE_LINK_PROTOCOL_VERSION, updateNotice: null };
+  execFileSync(process.execPath, ['--conditions=browser', '--input-type=module', '--eval', `
+    import assert from 'node:assert/strict';
+    import { readFileSync } from 'node:fs';
+    import { linkedMachines } from './public/state/collections/machines.ts';
+    import { applyCollectionServerMessage } from './public/state/define-collection.ts';
+    const machine = JSON.parse(readFileSync(0, 'utf8'));
+    const listed = { type: 'machines-snapshot', homeRepositories: [], machines: [{ machine, sessions: [] }] };
+    applyCollectionServerMessage('machines', listed);
+    applyCollectionServerMessage('machines', { type: 'snapshot', sessions: [] });
+    assert.deepEqual(linkedMachines().map(({ machine }) => machine.id), ['desk-top']);
+    applyCollectionServerMessage('machines', { ...listed, machines: [] });
+    assert.equal(linkedMachines().length, 0);
+  `], { cwd: path.join(import.meta.dirname, '..'), input: JSON.stringify(machine) });
 });
 
 test('a renamed and a removed session reach the other machine over the open feed', async (testContext) => {

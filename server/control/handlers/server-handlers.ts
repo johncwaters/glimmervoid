@@ -17,8 +17,7 @@ function connectFramesOf({ getUpdateStatus, getUpdateJournal, getPostTurnLeftove
   const postTurnLeftoversNotice = getPostTurnLeftoversNotice?.() ?? null;
   if (postTurnLeftoversNotice) frames.push(postTurnLeftoversNotice);
   frames.push(...(starHint?.pendingHintMessages() ?? []));
-  const machinesSnapshot = machines?.snapshotMessage() ?? null;
-  if (machinesSnapshot) frames.push(machinesSnapshot);
+  if (machines) frames.push(machines.snapshotMessage() ?? { type: 'machines-snapshot', machines: [], homeRepositories: [] });
   return frames;
 }
 

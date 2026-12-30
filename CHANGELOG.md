@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reconnecting the dashboard no longer flashes "This machine is no longer linked" for a machine that is still linked.
 - **A session whose worktree cannot be created no longer runs in your main checkout.** It stays stopped and its card shows the git error; start it again to retry. An agent that spawned it gets the same error. Checking out a very large repository on a busy machine now has 5 minutes, not 20 seconds, and no longer holds up other sessions an agent starts meanwhile.
 - My PRs and workflows no longer stall on GitHub's 502 errors when you have many open pull requests: their details are now read ten at a time instead of 25. When a workflow check does fail, the server log says why.
 - **An agent waiting on a child is no longer woken each time the child goes to sleep on its own timer.** A child that set a wake and ended its turn is still at work, so its parent stays quiet until the child sends a message, asks something, hits its usage limit, loses the wake it was sleeping on, stops without a wake, or exits.
