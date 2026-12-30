@@ -2,10 +2,11 @@
 import Nav from '../components/Nav.astro';
 import Footer from '../components/Footer.astro';
 import Base from '../layouts/Base.astro';
-import { FEATURE_TOPICS } from '../lib/feature-catalog.ts';
+import { citedTopics } from '../lib/feature-catalog.ts';
 import { PRODUCT_VERSION } from '../lib/product-facts.ts';
 
-const featureCount = FEATURE_TOPICS.reduce((total, topic) => total + topic.features.length, 0);
+const topics = citedTopics();
+const featureCount = topics.reduce((total, topic) => total + topic.features.length, 0);
 const numberOf = (index: number) => String(index + 1).padStart(2, '0');
 const featureId = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 ---
@@ -23,10 +24,10 @@ const featureId = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-
     </header>
     <div class="catalog">
       <details class="topics">
-        <summary>Browse {FEATURE_TOPICS.length} topics</summary>
+        <summary>Browse {topics.length} topics</summary>
         <nav aria-label="Feature topics">
           <p class="eyebrow">Glimmervoid v{PRODUCT_VERSION}</p>
-          {FEATURE_TOPICS.map(({ id, title }, i) => (
+          {topics.map(({ id, title }, i) => (
             <a href={`#${id}`}><span>{numberOf(i)}</span>{title}</a>
           ))}
         </nav>
@@ -37,13 +38,17 @@ const featureId = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-
           <p>Try a shorter search or <button type="button">show all features</button>.</p>
         </div>
         <div id="results">
-          {FEATURE_TOPICS.map(({ id, title, features }, i) => (
+          {topics.map(({ id, title, features }, i) => (
             <section id={id}>
               <h2><a href={`#${id}`}><span>{numberOf(i)}</span>{title}</a></h2>
-              {features.map(([name, detail]) => (
+              {features.map(({ name, facts }) => (
                 <article id={featureId(name)}>
                   <h3><a href={`#${featureId(name)}`}>{name}</a></h3>{' '}
-                  <p>{detail}</p>
+                  <p>{facts.map(({ text, sources }, index) => (
+                    <>{index > 0 && ' '}<span class="claim">{text}</span><span class="sources">&nbsp;{sources.map(({ number, href, label }) => (
+                      <a href={href} title={label} aria-label={`${name}, source ${number}. ${label}`}>[{number}]</a>
+                    ))}</span></>
+                  ))}</p>
                 </article>
               ))}
               <a class="back" href="#features">Back to topics</a>
@@ -67,7 +72,7 @@ const featureId = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-
     const topics = Array.from(results.querySelectorAll('section'), (section) => {
       const title = section.querySelector('h2')?.textContent ?? '';
       const rows = Array.from(section.querySelectorAll('article'), (row) => ({
-        row, text: `${title} ${row.textContent}`.toLowerCase(),
+        row, text: [title, ...Array.from(row.querySelectorAll('h3, .claim'), (part) => part.textContent)].join(' ').toLowerCase(),
       }));
       return { section, rows };
     });
@@ -140,6 +145,10 @@ const featureId = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-
   h2 a, h3 a { color: inherit; text-decoration: none; }
   article { padding-block: 20px; border-top: 1px solid var(--border-dim); }
   article p, #empty p { margin-top: 6px; max-width: 72ch; color: var(--text-dim); }
+  .sources { font-size: var(--type-meta); line-height: 1; vertical-align: 0.25em; white-space: nowrap; }
+  .sources a { padding-block: 5px; text-decoration: none; }
+  .sources a + a { margin-left: 0.35em; }
+  .sources a:hover, .sources a:focus-visible { text-decoration: underline; }
   h3 a:hover, h2 a:hover, article:target h3, section:target h2 { color: var(--accent); }
   h3 a::after { content: ' #'; opacity: 0; color: var(--accent); }
   h3 a:hover::after, h3 a:focus-visible::after, article:target h3 a::after { opacity: 1; }

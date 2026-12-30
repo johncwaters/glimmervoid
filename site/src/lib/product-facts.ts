@@ -1,7 +1,7 @@
 import { getAdapter, isFirstClassAgent, listAgentIds } from '../../../session/adapters/index.ts';
 import type { AgentAdapter } from '../../../session/adapters/index.ts';
 import { SETTINGS_INDEX } from '../../../shared/settings/registry-core.ts';
-import rootPackage from '../../../package.json';
+import rootPackage from '../../../package.json' with { type: 'json' };
 
 export interface AgentCard {
   id: string;

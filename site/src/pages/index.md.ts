@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { AGENT_COMMAND_HELP } from '../../../server/core/agent-api-core.ts';
 import { agentMarkdownPage, markdownResponse } from '../lib/agent-markdown.ts';
-import { FEATURE_TOPICS } from '../lib/feature-catalog.ts';
+import { citedTopics } from '../lib/feature-catalog.ts';
 import { FAQ_ENTRIES } from '../lib/faq.ts';
 import { INSTALL_COMMAND, WINDOWS_INSTALL_COMMAND } from '../lib/install-command.ts';
 import { AGENT_CARDS, DEFAULT_PORT, PRODUCT_SUMMARY, PRODUCT_VERSION, REPOSITORY_URL } from '../lib/product-facts.ts';
@@ -24,10 +24,16 @@ export const GET: APIRoute = ({ site }) => {
       '- Packs can add other agent CLIs.',
     ].join('\n'),
     '## Features',
-    ...FEATURE_TOPICS.map(({ id, title, features }) => [
+    ...citedTopics().map(({ id, title, features }) => [
       `### [${title}](${urlOf('features/')}#${id})`,
       '',
-      ...features.map(([name, detail]) => `- **${name}** ${detail}`),
+      ...features.map(({ name, facts }) => {
+        const detail = facts.map(({ text, sources }) => {
+          const links = sources.map(({ number, href }) => `[[${number}]](${href})`).join(' ');
+          return `${text} ${links}`;
+        }).join(' ');
+        return `- **${name}** ${detail}`;
+      }),
     ].join('\n')),
     '## Commands inside a session',
     Object.values(AGENT_COMMAND_HELP).map(({ usage, summary }) => `- \`glimmervoid ${usage}\`: ${summary}`).join('\n'),
