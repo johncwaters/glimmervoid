@@ -32,7 +32,7 @@ let currentTimeline: WakeTimeline | null = null;
 const PLATFORM_TOKENS = ['Android', 'iPhone', 'iPad', 'Windows', 'Mac OS X', 'Linux'];
 const ENGINE_PATTERNS = [/Firefox\/\d+/, /Edg\/\d+/, /Chrome\/\d+/, /Version\/\d+/];
 
-function describeBrowser() {
+export function describeBrowser() {
   const userAgent = navigator.userAgent;
   const platform = PLATFORM_TOKENS.find((token) => userAgent.includes(token)) ?? 'unknown platform';
   const engine = ENGINE_PATTERNS.map((pattern) => pattern.exec(userAgent)?.[0]).find((match) => match !== undefined)?.replace('Version', 'Safari') ?? 'unknown browser';

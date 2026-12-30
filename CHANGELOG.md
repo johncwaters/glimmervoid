@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The server log now shows when a dashboard page dies.** A phone can end a page without any error, for example when it runs out of memory. The next time that tab loads, `server.log` gets a `page-lost` line with the browser, whether the page was on screen, and the last few steps, such as pressing Attach and the type and size of the picked file. The line never holds a file name or anything typed on the phone's own keyboard.
+
 ### Fixed
 
 - **Checklist ticks in the Display pane stay when an agent updates its view.** What you check or uncheck is now saved as you click, so it stays through a new view from the agent, a page reload or a restart, and shows on your other devices. The agent is told which marks were kept. On a linked machine this needs the update on that machine too.

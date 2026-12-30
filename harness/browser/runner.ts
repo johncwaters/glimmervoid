@@ -39,6 +39,7 @@ import { verifyFirstRun } from './first-run.ts';
 import { verifyTracePanel } from './trace-panel.ts';
 import { verifyAgentSignIn } from './agent-sign-in.ts';
 import { verifyAttention } from './attention.ts';
+import { verifyPageLost } from './page-lost.ts';
 import { verifyRailMinimize } from './rail-minimize.ts';
 import { showView } from './show-view.ts';
 import { verifyViewKeys } from './view-keys.ts';
@@ -234,6 +235,19 @@ function describeStep(step: Step): string {
 
 function sourceOf(step: Step): string {
   return `${step.viewer ?? 'a'} ${describeStep(step)}`;
+}
+
+const SHOWN_PAGE_CHECKS = {
+  'assert-page-lost': verifyPageLost,
+  'assert-view-keys': verifyViewKeys,
+  'assert-camera-gestures': verifyCameraGestures,
+  'assert-attention': verifyAttention,
+  'assert-rail-minimize': verifyRailMinimize,
+  'assert-trace-panel': verifyTracePanel,
+};
+
+function isShownPageStep<AnyStep extends { kind: string }>(step: AnyStep): step is Extract<AnyStep, { kind: keyof typeof SHOWN_PAGE_CHECKS }> {
+  return Object.hasOwn(SHOWN_PAGE_CHECKS, step.kind);
 }
 
 function passedOutcome(predicate: string, detail: string): StepOutcome {
@@ -1883,15 +1897,10 @@ export async function runCase({
       if (!check.ok) return failedOutcome('confirm-dialog', check.detail);
       return passedOutcome('confirm-dialog', check.detail);
     }
-    if (step.kind === 'assert-view-keys') {
-      const check = await verifyViewKeys({ page: viewer.page, shotPrefix: path.join(artifacts.shotsDir, key) });
-      if (!check.ok) return failedOutcome('view-keys', check.detail);
-      return passedOutcome('view-keys', check.detail);
-    }
-    if (step.kind === 'assert-camera-gestures') {
-      const check = await verifyCameraGestures({ page: viewer.page, shotPrefix: path.join(artifacts.shotsDir, key) });
-      if (!check.ok) return failedOutcome('camera-gestures', check.detail);
-      return passedOutcome('camera-gestures', check.detail);
+    if (isShownPageStep(step)) {
+      const check = await SHOWN_PAGE_CHECKS[step.kind]({ page: viewer.page, shotPrefix: path.join(artifacts.shotsDir, key) });
+      const checkName = step.kind.replace('assert-', '');
+      return check.ok ? passedOutcome(checkName, check.detail) : failedOutcome(checkName, check.detail);
     }
     if (step.kind === 'assert-lazy-views') {
       const check = await verifyLazyViews(viewer.page);
@@ -1912,21 +1921,6 @@ export async function runCase({
       const check = await verifyAgentSignIn({ page: viewer.page, faults: viewer.controlFaults, shotPrefix: path.join(artifacts.shotsDir, key) });
       if (!check.ok) return failedOutcome('agent-sign-in', check.detail);
       return passedOutcome('agent-sign-in', check.detail);
-    }
-    if (step.kind === 'assert-attention') {
-      const check = await verifyAttention({ page: viewer.page, shotPrefix: path.join(artifacts.shotsDir, key) });
-      if (!check.ok) return failedOutcome('attention', check.detail);
-      return passedOutcome('attention', check.detail);
-    }
-    if (step.kind === 'assert-rail-minimize') {
-      const check = await verifyRailMinimize({ page: viewer.page, shotPrefix: path.join(artifacts.shotsDir, key) });
-      if (!check.ok) return failedOutcome('rail-minimize', check.detail);
-      return passedOutcome('rail-minimize', check.detail);
-    }
-    if (step.kind === 'assert-trace-panel') {
-      const check = await verifyTracePanel({ page: viewer.page, shotPrefix: path.join(artifacts.shotsDir, key) });
-      if (!check.ok) return failedOutcome('trace-panel', check.detail);
-      return passedOutcome('trace-panel', check.detail);
     }
     if (step.kind === 'assert-added-session-shown') return runAssertAddedSessionShown(viewer, deadlines);
     if (step.kind === 'remove-from-phone-terminal') return runRemoveFromPhoneTerminal(viewer, sessionId, deadlines);

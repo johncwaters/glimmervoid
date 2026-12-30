@@ -439,6 +439,10 @@ export function reportEveryLineToServerLog(scope: string, text: string): void {
   everyLogLineSender.sendOrHold({ type: 'client-log', scope: scope.slice(0, CLIENT_LOG_SCOPE_MAX_CHARS), text: text.slice(0, CLIENT_LOG_TEXT_MAX_CHARS) });
 }
 
+export function sendLogLineIfConnected(scope: string, text: string): boolean {
+  return localClient.send({ type: 'client-log', scope: scope.slice(0, CLIENT_LOG_SCOPE_MAX_CHARS), text: text.slice(0, CLIENT_LOG_TEXT_MAX_CHARS) });
+}
+
 export function reportNoticeShown(report: NoticeShownReport): void {
   clientLogReporter.report(`notice ${report.notice}`, report.message);
   noticeTelemetryReporter.report(report);

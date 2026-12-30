@@ -1,7 +1,9 @@
+import type { OperatorActionOf } from '#shared/contracts/control-messages.ts';
 import type { MobileKey, TerminalTextAction } from '../mobile-keys.ts';
 import type { StickyModifierEvent } from '../mobile-keys.ts';
 import { ALT_SLOT, CONTROL_SLOT, isClipboardKey, terminalTextActionOf, mobileKeyBytes, nextStickyModifierState } from '../mobile-keys.ts';
 import { reportDashboardTelemetry } from '../control-ws.ts';
+import { notePageStep } from '../page-life.ts';
 import { uploadFileToSession } from '../session-upload.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { mountKeyStrip } from './KeyStrip.tsx';
@@ -39,6 +41,11 @@ const DOUBLE_TAP_WINDOW_MS = 350;
 function applyModifiers(bytes: string, { isControlHeld, isAltHeld }: { isControlHeld: boolean; isAltHeld: boolean }) {
   const controlled = isControlHeld ? controlBytesForCharacter(bytes) ?? bytes : bytes;
   return isAltHeld ? `\x1b${controlled}` : controlled;
+}
+
+function countPress(keyId: OperatorActionOf<'phone-keys'>): void {
+  notePageStep(`key ${keyId}`);
+  reportDashboardTelemetry('operator_action', { surface: 'phone-keys', action: keyId });
 }
 
 export function createMobileKeyStrip({ send, getSessionId, reportProblem, toggleKeyboard, pasteText, runTextAction }: MobileKeyStripOptions) {
@@ -124,7 +131,7 @@ export function createMobileKeyStrip({ send, getSessionId, reportProblem, toggle
       setMoreOpen: (isOpen) => { strip.update((state) => ({ ...state, isMoreOpen: isOpen })); },
       toggleKeyboard,
       uploadFile: (file) => { void uploadFile(file); },
-      countPress: (keyId) => { reportDashboardTelemetry('operator_action', { surface: 'phone-keys', action: keyId }); },
+      countPress,
     },
   });
 

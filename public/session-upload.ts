@@ -1,5 +1,6 @@
 import { clearHeaderError, reportHeaderError } from './action-status.ts';
 import { serverOfSession } from './control-ws.ts';
+import { notePageStep } from './page-life.ts';
 import { transferOverSocket } from './transfer-socket.ts';
 
 const UPLOAD_ERROR_SOURCE = 'Upload';
@@ -50,10 +51,12 @@ export async function uploadFilesToSession(sessionId: string, files: readonly Fi
 }
 
 async function attemptFileUpload(sessionId: string, file: File, source: 'drop' | 'paste', signal?: AbortSignal): Promise<UploadAttemptResult> {
+  notePageStep(`upload started (${file.type || 'no type'}, ${Math.ceil(file.size / 1024)} KB)`);
   const outcome = await transferOverSocket(
     { kind: 'upload', sessionId, encodedFileName: encodeURIComponent(file.name), contentType: file.type, sizeBytes: file.size },
     { server: serverOfSession(sessionId), silenceLimitMs: UPLOAD_SILENCE_LIMIT_MS, file, ...(signal ? { signal } : {}) },
   );
+  notePageStep(`upload ended (${outcome.kind === 'lost' ? 'connection lost' : outcome.status})`);
   if (outcome.kind === 'lost') {
     const message = source === 'paste'
       ? 'The connection dropped before the server confirmed the pasted text. If its path is not in the terminal, paste again.'

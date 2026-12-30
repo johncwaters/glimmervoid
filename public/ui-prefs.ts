@@ -288,6 +288,14 @@ export const pruneHomeTerminalDrafts = (liveSessionIds: ReadonlySet<string>): vo
   removeSessionKeysWithPrefix(TERMINAL_DRAFT_KEY_PREFIX, (key) => liveSessionIds.has(key.slice(TERMINAL_DRAFT_KEY_PREFIX.length)));
 };
 
+const PAGE_LIFE_KEY = 'glimmervoid-page-life';
+export const getPageLife = (): string => getSessionString(PAGE_LIFE_KEY);
+export const setPageLife = (record: string): void => setSessionString(PAGE_LIFE_KEY, record);
+
+const UNSENT_LOST_PAGES_KEY = 'glimmervoid-unsent-lost-pages';
+export const getUnsentLostPages = (): string[] => getSessionString(UNSENT_LOST_PAGES_KEY).split('\n').filter((line) => line !== '');
+export const setUnsentLostPages = (lines: readonly string[]): void => setSessionString(UNSENT_LOST_PAGES_KEY, lines.join('\n'));
+
 const STAR_REQUEST_CLAIM_KEY = claimKey('star-hint', 'card');
 export const isStarRequestClaimed = (now: number) => isNotificationClaimed(localStorageBackend, STAR_REQUEST_CLAIM_KEY, now, Number.POSITIVE_INFINITY);
 export const claimStarRequest = (now: number) => claimNotification(localStorageBackend, STAR_REQUEST_CLAIM_KEY, now, Number.POSITIVE_INFINITY);

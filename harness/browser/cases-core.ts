@@ -25,6 +25,7 @@ export type Step =
   | { kind: 'assert-attention'; viewer?: ViewerId }
   | { kind: 'assert-rail-minimize'; viewer?: ViewerId }
   | { kind: 'assert-view-keys'; viewer?: ViewerId }
+  | { kind: 'assert-page-lost'; viewer?: ViewerId }
   | { kind: 'assert-camera-gestures'; viewer?: ViewerId }
   | { kind: 'assert-lazy-views'; viewer?: ViewerId }
   | { kind: 'assert-added-session-shown'; viewer?: ViewerId }
@@ -881,19 +882,14 @@ export const SCENARIOS: readonly Scenario[] = [
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-usage-limits-steady' }],
   },
   {
+    name: 'page-lost',
+    viewports: ['phone-393'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-page-lost' }],
+  },
+  {
     name: 'view-keys',
     viewports: ['desktop-800', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-view-keys' }],
-  },
-  {
-    name: 'camera-gestures',
-    viewports: ['desktop-1280'],
-    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-camera-gestures' }],
-  },
-  {
-    name: 'lazy-views',
-    viewports: ['desktop-1280'],
-    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-lazy-views' }],
   },
   {
     name: 'add-session-picker',
@@ -920,7 +916,7 @@ export const SCENARIOS: readonly Scenario[] = [
     viewports: ['phone-393', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-attention' }],
   },
-  ...(['rail-minimize', 'rail-shell'] as const).map((name): Scenario => ({ name, viewports: ['desktop-1280'], steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: `assert-${name}` }] })),
+  ...(['rail-minimize', 'rail-shell', 'camera-gestures', 'lazy-views'] as const).map((name): Scenario => ({ name, viewports: ['desktop-1280'], steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: `assert-${name}` }] })),
   {
     name: 'self-check-must-fail',
     proveFailure: true,

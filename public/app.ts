@@ -8,6 +8,7 @@ import { connectControl, reportDashboardTelemetry, reportNoticeShown, reportToSe
 import { isEmbedded, silenceEmbeddedPage } from './embed/embed-frame.ts';
 import { routeExternalAnchorsThroughHost } from './external-link.ts';
 import { applyFlyingAnimals } from './flying-animals.ts';
+import { watchPageLife } from './page-life.ts';
 import { trackVisibleViewport } from './visible-viewport.ts';
 import { initFormFactor, isPhoneLayout, onLayoutChange } from './form-factor.ts';
 import { sessionRowPrSignals } from './github/SessionPrChips.tsx';
@@ -56,6 +57,7 @@ syncLiteModeFromStorage();
 onLiteModeChange(applyLiteMode);
 applyLiteMode();
 
+watchPageLife();
 initFormFactor();
 trackVisibleViewport();
 silenceEmbeddedPage();

@@ -4,6 +4,7 @@ import { abandonControlSocket, dropLiveControlRace, onControlSocketChange, probe
 import { noteOutageStart, reportRecovery } from './reconnect-report-core.ts';
 import type { Outage } from './reconnect-report-core.ts';
 import { offlinePageKind } from './offline-page-kind-core.ts';
+import { beginPageLife, endPageLife, notePageStep } from './page-life.ts';
 import { reportTerminalColors } from './terminal-color-report.ts';
 import { startWakeTimeline, noteWakeMark, noteNetworkMark } from './wake-timeline.ts';
 import { holdTerminalInputDuringWakeCheck, releaseHeldTerminalInput } from './session-card/terminal.ts';
@@ -152,6 +153,7 @@ function dispatchConnectionEvent(event: ConnectionEvent) {
 }
 
 function noteVisibilityChange() {
+  notePageStep(document.hidden ? 'hidden' : 'shown');
   if (document.visibilityState !== 'visible') {
     flushAllPendingTerminalDrafts();
     hiddenSinceMs = clock.nowMs();
@@ -205,10 +207,13 @@ export function superviseConnection() {
   document.addEventListener('resume', noteResume);
   window.addEventListener('pagehide', (event) => {
     flushAllPendingTerminalDrafts();
+    endPageLife();
     if (event.persisted) dispatchConnectionEvent({ kind: 'frozen' });
   });
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted) noteResume();
+    if (!event.persisted) return;
+    beginPageLife();
+    noteResume();
   });
   window.addEventListener('online', () => {
     noteNetworkMark('online');
