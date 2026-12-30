@@ -154,3 +154,17 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm ci --prefix site
       - run: npm run build --prefix site
+      - name: Check built modules against the site's script policy
+        shell: python
+        run: |
+          from html.parser import HTMLParser
+          from pathlib import Path
+
+          class CheckModules(HTMLParser):
+              def handle_starttag(self, tag, attrs):
+                  attributes = dict(attrs)
+                  if tag == 'script' and attributes.get('type') == 'module' and not attributes.get('src'):
+                      raise SystemExit(f"{page} contains an inline module blocked by script-src 'self'")
+
+          for page in Path('site/dist').rglob('*.html'):
+              CheckModules().feed(page.read_text(encoding='utf-8'))

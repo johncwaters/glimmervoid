@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Feature search and the clickable invoice diagram on glimmervoid.dev now work with the site's script policy.
+
 ## [0.78.0] - 2026-12-29
 
 ### Added
