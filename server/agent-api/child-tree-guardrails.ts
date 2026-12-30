@@ -38,6 +38,7 @@ interface GuardrailDeps {
   channelsByChildId: ReadonlyMap<string, AgentChannel>;
   verification: GuardrailVerification | null;
   isSandboxConfigOn: boolean;
+  isAsleepUntilWake: (childId: string) => boolean;
   now: () => number;
   postRecoveryNote: (childId: string, text: string) => void;
 }
@@ -57,7 +58,7 @@ function isUnfinishedDone(link: GuardrailLink, verification: GuardrailVerificati
 
 function collectTreeState(
   childIds: ReadonlySet<string>,
-  deps: Pick<GuardrailDeps, 'linksByChildId' | 'placedLinksByChildId' | 'channelsByChildId' | 'verification' | 'isSandboxConfigOn'>,
+  deps: Pick<GuardrailDeps, 'linksByChildId' | 'placedLinksByChildId' | 'channelsByChildId' | 'verification' | 'isSandboxConfigOn' | 'isAsleepUntilWake'>,
 ): { children: IdleTreeChildSummary[]; parentHasWakingUnread: boolean; firstChildId: string | null; hasPlacedChild: boolean } {
   const children: IdleTreeChildSummary[] = [];
   let parentHasWakingUnread = false;
@@ -78,6 +79,7 @@ function collectTreeState(
       childName: channel.childName,
       state: link.child.state,
       hasUnfinishedDone: isUnfinishedDone(link, deps.verification, deps.isSandboxConfigOn),
+      isAsleepUntilWake: deps.isAsleepUntilWake(childId),
     });
   }
   return { children, parentHasWakingUnread, firstChildId, hasPlacedChild };

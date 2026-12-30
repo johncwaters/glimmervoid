@@ -305,10 +305,10 @@ function formatEndNoteWithUnfinishedReason(endNote: string, unfinishedReason: st
   return unfinishedReason === null ? endNote : `${endNote} (${unfinishedReason})`;
 }
 
-function classifyChildStateStop({ state, reportPhase, doneStatus, endCause }: { state: SessionState; reportPhase: ChildReportPhase; doneStatus: ChildDoneStatus; endCause: ChildEndCause | null }): ChildStopClassification {
+function classifyChildStateStop({ state, reportPhase, doneStatus, endCause, isAsleepUntilWake }: { state: SessionState; reportPhase: ChildReportPhase; doneStatus: ChildDoneStatus; endCause: ChildEndCause | null; isAsleepUntilWake: boolean }): ChildStopClassification {
   if (endCause === 'parent-closed' || endCause === 'parent-ended') return { stopReason: undefined, wakes: false, unfinishedReason: null };
   if (state === STATES.WAITING) return { stopReason: undefined, wakes: true, unfinishedReason: null };
-  const unfinishedReason = describeUnfinishedReason(reportPhase === 'reported', doneStatus);
+  const unfinishedReason = isAsleepUntilWake ? null : describeUnfinishedReason(reportPhase === 'reported', doneStatus);
   return unfinishedReason === null ? { stopReason: undefined, wakes: false, unfinishedReason: null } : { stopReason: 'lost', wakes: true, unfinishedReason };
 }
 

@@ -4,6 +4,7 @@ import type { AgentWakeRequest, DeliveredWakeEntry, Wake, WakeKind, WakeOrigin, 
 import { MAX_ALARMS } from '../../shared/contracts/watcher-link.ts';
 import type { Alarm } from '../../shared/contracts/watcher-link.ts';
 import { clock } from '../../shared/clock.ts';
+import { WAKE_LOST_EVENT } from '../../shared/glimmervoid-lines.ts';
 import { STATES } from '../../shared/states.ts';
 import { unrefTimer } from '../../shared/timer-deps.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../../shared/timer-deps.ts';
@@ -179,6 +180,12 @@ function refusal(status: number, error: string): AgentRefusalReply {
   return { status, body: { ok: false, error } };
 }
 
+const LOST_STATUSES: ReadonlySet<Wake['status']> = new Set(['missed', 'failed', 'cancelled']);
+
+function tellSessionOfLostWake(session: Session | null | undefined, status: Wake['status']): void {
+  if (LOST_STATUSES.has(status)) session?.emit(WAKE_LOST_EVENT);
+}
+
 function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = null, limits = DEFAULT_WAKE_LIMITS, spawnGate = null, budgetHoldReason = () => null, onSessionWakesChange = () => {}, setTimeoutFn, clearTimeoutFn, now, logger }: WakeWiringOptions) {
   let wakes: Wake[] = [];
   let lastWakeNumber = 0;
@@ -300,7 +307,7 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = 
   function settleWake(wake: Wake, settled: Wake, { shouldPersist = true }: { shouldPersist?: boolean } = {}): void {
     recheckAtById.delete(wake.id); replaceWake(settled);
     if (shouldPersist) void persistUntilWritten();
-    noteAlarmsMayHaveChanged(); announce(wake.sessionId);
+    noteAlarmsMayHaveChanged(); announce(wake.sessionId); tellSessionOfLostWake(findLiveSession(wake.sessionId), settled.status);
   }
 
   function settleDelivery(wakeId: string, isSubmitted: boolean): void {
@@ -428,7 +435,7 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = 
         if (!removals.isRemoved(sessionId)) { wakes = [...wakes, wake]; if (previousDelivered) recordDeliveredEvents(deliveredByWakeKey, deliveredKey, previousDelivered); }
         return refusal(503, `Glimmervoid could not save the change, so wake ${wakeId} is still set`);
       }
-      recheckAtById.delete(wakeId); noteAlarmsMayHaveChanged(); armTimer(); announce(sessionId);
+      recheckAtById.delete(wakeId); noteAlarmsMayHaveChanged(); armTimer(); announce(sessionId); tellSessionOfLostWake(findLiveSession(sessionId), 'cancelled');
       return { status: 200, body: { ok: true, cancelled: wakeId } };
     });
   }
@@ -471,7 +478,7 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, wakeSources = 
     if (!removals.isLoaded() && filePath !== null) unrefTimer(setTimeoutFn(() => void start(), WAKE_RECHECK_MS));
   }
 
-  return { alarms, cancelForOperator, handleAgent, scheduleAtLimitReset, onAlarm: evaluateSoon, onAlarmsMayHaveChanged, noteBudgetHoldReleased, pendingWakesBySession, start, watchSession };
+  return { alarms, cancelForOperator, handleAgent, scheduleAtLimitReset, onAlarm: evaluateSoon, onAlarmsMayHaveChanged, noteBudgetHoldReleased, hasPendingWake: (sessionId: string) => pendingWakesOf(sessionId).length > 0, pendingWakesBySession, start, watchSession };
 }
 
 type WakeWiring = ReturnType<typeof createWakeWiring>;

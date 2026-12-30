@@ -119,7 +119,7 @@ function createAgentApiWiring(options: AgentApiWiringOptions): AgentApi {
   const runtime = buildAgentApiRuntime(options, collections);
   const { config, childIdsToDiscard, wakesFilePath, memoryFilePath, findSessionById: findLiveSession, spawnGate, budgetHoldReason, broadcastControl, setTimeoutFn, clearTimeoutFn, now, logger } = runtime;
   const { wakeSources } = options;
-  const channels = createChildChannels(runtime);
+  const channels = createChildChannels(runtime, (childId) => wakes.hasPendingWake(childId));
   const wakes = createWakeWiring({
     filePath: wakesFilePath, findLiveSession, wakeLines: channels, wakeSources, spawnGate, budgetHoldReason,
     onSessionWakesChange: (sessionId, sessionWakes) => broadcastControl({ type: 'session-wakes', id: sessionId, wakes: sessionWakes }),

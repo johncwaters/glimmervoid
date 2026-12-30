@@ -1,4 +1,5 @@
 export const CHILD_NEWS_TURN_EVENT = 'glimmervoid-news-turn';
+export const WAKE_LOST_EVENT = 'glimmervoid-wake-lost';
 const RELAY_NEWS_SUFFIX = ', the session you spawned, has news.';
 export const SIBLING_MESSAGE_LINE = 'Glimmervoid: the session that spawned you, or a sibling it spawned, sent a message. Run glimmervoid read and act on it.';
 

@@ -8,10 +8,10 @@ import { errorMessage } from '../../shared/text.ts';
 import { STATES, type SessionState } from '../../shared/states.ts';
 import { unrefTimer, type TimerHandle } from '../../shared/timer-deps.ts';
 import { SUBMIT_DELAY_MS } from '../../session/core/input-delivery-core.ts';
-import { CHILD_NEWS_TURN_EVENT } from '../../shared/glimmervoid-lines.ts';
+import { CHILD_NEWS_TURN_EVENT, WAKE_LOST_EVENT } from '../../shared/glimmervoid-lines.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
-import { buildLinkEndEntry, clearLinkEndedRun, glimmervoidNoteEntry, recheckTurnEndDoneStatus, resolveExitDoneStatus, resolveLinkStateStop, snapshotLinkEndedRun } from './child-done-check.ts';
-import { watchChildLimit } from './child-limit-watch.ts';
+import { buildLinkEndEntry, clearLinkEndedRun, glimmervoidNoteEntry, relayLostWake, relayStateStop, resolveExitDoneStatus, snapshotLinkEndedRun } from './child-done-check.ts';
+import { watchChildLimit } from './child-limit-watch.ts'; import { isAsleepUntilWake } from './child-sleep.ts';
 import { AGENT_LANE_TAG, type AgentApiRuntime, type ChannelLink, type ChildChannelOptions, type StoredMailboxes, type WakeLink } from './agent-api-context.ts';
 import { canStartAsleep, onParentStopped, startAsleepRecipient } from './parent-stop.ts';
 import { isHomeParent } from './home-parent.ts';
@@ -25,9 +25,9 @@ type HookEvent = { event: string; payload: Record<string, unknown> };
 const recipientIdOf = (channel: AgentChannel, side: ChannelSide): string => (side === 'toChild' ? channel.childId : channel.parentId);
 const recipientOf = (link: WakeLink, side: ChannelSide): ChildParent | null => (side === 'toParent' ? link.parent : link.child);
 
-function createChildChannels(runtime: AgentApiRuntime) {
+function createChildChannels(runtime: AgentApiRuntime, hasPendingWake: (childId: string) => boolean) {
   const { listAllSessions, logger, setTimeoutFn, clearTimeoutFn, now, channelsByChildId, linksByChildId, placedLinksByChildId, parentsWithChannelCleanup, sessionsWithOperatorWatch, lastOperatorInputAtBySession, childIdsToDiscard, endCauseByChildId, childRecord: { storeChannel, dropChannel, isWaiting } } = runtime;
-  const { clearFlagErrorAfterSync, syncUnreadFlag } = createUnreadFlags(runtime); const guardrails = createChildTreeGuardrails({ linksByChildId, placedLinksByChildId, channelsByChildId, verification: runtime.verification, isSandboxConfigOn: runtime.config.sessionSandbox === true, now, postRecoveryNote: (childId, text) => { tellParent(childId, text); } });
+  const { clearFlagErrorAfterSync, syncUnreadFlag } = createUnreadFlags(runtime); const guardrails = createChildTreeGuardrails({ linksByChildId, placedLinksByChildId, channelsByChildId, verification: runtime.verification, isSandboxConfigOn: runtime.config.sessionSandbox === true, isAsleepUntilWake: (childId) => isAsleepUntilWake(linksByChildId.get(childId), runtime), now, postRecoveryNote: (childId, text) => { tellParent(childId, text); } });
 
   const noteDoneChecked = (childId: string) => { const link = linksByChildId.get(childId); if (link) link.staleDoneRun = null; };
   function noteEndCause(childId: string, cause: ChildEndCause, hadWorktree = false): void {
@@ -376,21 +376,19 @@ function createChildChannels(runtime: AgentApiRuntime) {
       link.waitingStopNoteText = to === STATES.WAITING ? text : null;
     };
     const relayStateChange = ({ from, to, event }: StateChange) => {
-      const endCause = endCauseByChildId.get(childId) ?? null;
-      const classification = resolveLinkStateStop(link, from, to, event, endCause, runtime.verification, runtime.config.sessionSandbox === true);
-      if (classification !== null) {
-        postStopNote(to, classification);
-        if (classification.stopReason === undefined) recheckTurnEndDoneStatus(link, to, runtime, endCause, (stale) => { if (linksByChildId.get(childId) === link && link.child.state === to && !link.child._destroyed) postStopNote(to, stale); });
-      }
+      relayStateStop(link, { from, to, event }, runtime, postStopNote);
       if (from === STATES.WAITING) lastToolRequest = null;
       wakeBothSides(); guardrails.checkParentTree(link.parent);
     };
+    const relayWakeLost = () => relayLostWake(link, runtime, postStopNote);
+    link.child.on(WAKE_LOST_EVENT, relayWakeLost);
     link.child.on('conversation-change', relayQuestion);
     link.child.on('hook-event', keepHookFacts);
     link.child.on('state-change', relayStateChange);
     link.child.on('turn-end-held', wakeBothSides);
     return () => {
       limitWatch.stopWatching();
+      link.child.off(WAKE_LOST_EVENT, relayWakeLost);
       link.child.off('conversation-change', relayQuestion);
       link.child.off('hook-event', keepHookFacts);
       link.child.off('state-change', relayStateChange);
@@ -419,7 +417,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
   function openChildChannel(parent: ChildParent, child: Session, childName: string, { hasRequestedDone = false, reportPhase = 'open', mailboxes = {} }: ChildChannelOptions = {}): () => void {
     storeChannel({ ...openChannel({ parentId: parent.id, childId: child.id, childName }), ...mailboxes });
     const link: ChannelLink = {
-      parent, child, lastChildMessage: null, waitingStopNoteText: null, stateOnlyStopNoteText: null, hasRequestedDone, worktreeOwnership: child.hasOwnWorktree ? 'own' : 'none', reportPhase, staleDoneRun: null, endedDoneStatus: null, pendingWakeSides: new Set(), retryTimersBySide: new Map(), stopWatchingChild: () => {},
+      parent, child, lastChildMessage: null, waitingStopNoteText: null, stateOnlyStopNoteText: null, hasRequestedDone, hasPendingWake: () => hasPendingWake(child.id), worktreeOwnership: child.hasOwnWorktree ? 'own' : 'none', reportPhase, staleDoneRun: null, endedDoneStatus: null, pendingWakeSides: new Set(), retryTimersBySide: new Map(), stopWatchingChild: () => {},
     };
     linksByChildId.get(child.id)?.stopWatchingChild();
     linksByChildId.set(child.id, link); guardrails.trackChild(parent.id, child.id);

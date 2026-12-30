@@ -109,6 +109,7 @@ interface ChannelLink extends WakeLink {
   waitingStopNoteText: string | null;
   stateOnlyStopNoteText: string | null;
   hasRequestedDone: boolean;
+  hasPendingWake: () => boolean;
   worktreeOwnership: 'own' | 'none';
   reportPhase: ChildReportPhase;
   staleDoneRun: VerificationRun | null;

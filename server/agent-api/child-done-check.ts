@@ -8,6 +8,10 @@ import { buildChildEndEntry, classifyChildStateStop, evaluateChildDoneStatus, sh
 import type { ChannelEntry, ChildDoneStatus, ChildStopClassification } from '../core/child-channel-core.ts';
 import { isAtUsageLimit } from './account-limits.ts';
 import type { AgentApiRuntime, ChannelLink } from './agent-api-context.ts';
+import { isAsleepUntilWake, isRestingWithoutWake } from './child-sleep.ts';
+
+interface LinkStateChange { from: SessionState; to: SessionState; event?: string }
+type PostStopNote = (state: SessionState, classification: ChildStopClassification) => void;
 
 const endedRunByLink = new WeakMap<ChannelLink, VerificationRun | null>();
 
@@ -41,32 +45,45 @@ function clearLinkEndedRun(link: ChannelLink): void {
   endedRunByLink.delete(link);
 }
 
-function resolveLinkStateStop(
-  link: ChannelLink,
-  from: SessionState,
-  to: SessionState,
-  event: string | undefined,
-  endCause: ChildEndCause | null,
-  verification: AgentApiRuntime['verification'],
-  isSandboxConfigOn: boolean,
-): ChildStopClassification | null {
+function resolveLinkStateStop(link: ChannelLink, { from, to, event }: LinkStateChange, runtime: AgentApiRuntime): ChildStopClassification | null {
   if (link.child.hasOwnWorktree) link.worktreeOwnership = 'own';
   if (to === STATES.DONE || to === STATES.FAILED) {
-    snapshotLinkEndedRun(link, verification, isSandboxConfigOn);
+    snapshotLinkEndedRun(link, runtime.verification, runtime.config.sessionSandbox === true);
     return null;
   }
   if ((to === STATES.WAITING && link.child._conversationApproval?.kind === 'question') || !shouldPostStopNote(from, to, event)) return null;
-  const doneStatus = link.endedDoneStatus ?? evaluateLinkDoneStatus(link, verification, isSandboxConfigOn);
-  return classifyChildStateStop({ state: to, reportPhase: link.reportPhase, doneStatus, endCause });
+  return classifyLinkStop(link, to, runtime);
 }
 
-function recheckTurnEndDoneStatus(
-  link: ChannelLink,
-  to: SessionState,
-  runtime: AgentApiRuntime,
-  endCause: ChildEndCause | null,
-  onStale: (classification: ChildStopClassification) => void,
-): void {
+function classifyLinkStop(link: ChannelLink, state: SessionState, runtime: AgentApiRuntime, freshDoneStatus?: ChildDoneStatus): ChildStopClassification {
+  return classifyChildStateStop({
+    state,
+    reportPhase: link.reportPhase,
+    doneStatus: freshDoneStatus ?? link.endedDoneStatus ?? evaluateLinkDoneStatus(link, runtime.verification, runtime.config.sessionSandbox === true),
+    endCause: runtime.endCauseByChildId.get(link.child.id) ?? null,
+    isAsleepUntilWake: isAsleepUntilWake(link, runtime),
+  });
+}
+
+function relayStateStop(link: ChannelLink, change: LinkStateChange, runtime: AgentApiRuntime, postStopNote: PostStopNote): void {
+  const classification = resolveLinkStateStop(link, change, runtime);
+  if (classification === null) return;
+  postStopNote(change.to, classification);
+  if (classification.stopReason === undefined) recheckTurnEndDoneStatus(link, change.to, runtime, postStopNote);
+}
+
+function relayLostWake(link: ChannelLink, runtime: AgentApiRuntime, postStopNote: PostStopNote): void {
+  if (!isRestingWithoutWake(link)) return;
+  const { state } = link.child;
+  const classification = classifyLinkStop(link, state, runtime);
+  if (classification.stopReason === undefined) {
+    recheckTurnEndDoneStatus(link, state, runtime, postStopNote);
+    return;
+  }
+  postStopNote(state, classification);
+}
+
+function recheckTurnEndDoneStatus(link: ChannelLink, to: SessionState, runtime: AgentApiRuntime, postStopNote: PostStopNote): void {
   if ((to !== STATES.IDLE && to !== STATES.COMPLETE) || link.child.worktreeDir === null || link.child.agentDoneLines.length === 0) return;
   const isSandboxOn = runtime.config.sessionSandbox === true;
   if (runtime.verification === null || isSandboxOn || runtime.verification.isSessionSandboxOn()) return;
@@ -76,8 +93,9 @@ function recheckTurnEndDoneStatus(
     if (tree === null) return;
     const doneStatus = evaluateLinkDoneStatus(link, runtime.verification, isSandboxOn, false, latestRun);
     if (doneStatus.status !== 'unmet') return;
-    const classification = classifyChildStateStop({ state: to, reportPhase: link.reportPhase, doneStatus, endCause });
-    if (classification.stopReason !== undefined) onStale(classification);
+    const classification = classifyLinkStop(link, to, runtime, doneStatus);
+    const isStillResting = runtime.linksByChildId.get(link.child.id) === link && link.child.state === to && !link.child._destroyed;
+    if (isStillResting && classification.stopReason !== undefined) postStopNote(to, classification);
   }).catch((error: unknown) => {
     runtime.logger.warn(`[child-channels] turn-end freshness check failed for ${link.child.id}: ${errorMessage(error)}`);
   });
@@ -132,4 +150,4 @@ function glimmervoidNoteEntry(text: string, at: number, wakes: boolean, stopReas
   return { author: 'glimmervoid', text, at, wakes, ...(stopReason === undefined ? {} : { stopReason }) };
 }
 
-export { buildLinkEndEntry, clearLinkEndedRun, evaluateLinkDoneStatus, glimmervoidNoteEntry, recheckTurnEndDoneStatus, resolveExitDoneStatus, resolveLinkStateStop, snapshotLinkEndedRun };
+export { buildLinkEndEntry, clearLinkEndedRun, evaluateLinkDoneStatus, glimmervoidNoteEntry, relayLostWake, relayStateStop, resolveExitDoneStatus, snapshotLinkEndedRun };

@@ -23,6 +23,7 @@ export interface IdleTreeChildSummary {
   childName: string;
   state: SessionState;
   hasUnfinishedDone: boolean;
+  isAsleepUntilWake: boolean;
 }
 
 interface IdleTreeDeadlockInput {
@@ -64,7 +65,7 @@ export function evaluateIdleTreeDeadlock(input: IdleTreeDeadlockInput): string |
   if (!SETTLED_STATES.has(input.parentState) || input.parentHasWakingUnread) return null;
   if (input.lastRecoveryAt !== null && input.nowMs - input.lastRecoveryAt < IDLE_TREE_RECOVERY_COOLDOWN_MS) return null;
   if (!input.children.every((child) => SETTLED_STATES.has(child.state))) return null;
-  if (!input.children.some((child) => child.hasUnfinishedDone)) return null;
+  if (!input.children.some((child) => child.hasUnfinishedDone) || input.children.some((child) => child.isAsleepUntilWake)) return null;
   const summary = input.children
     .map((child) => `${child.childName} (${child.state}${child.hasUnfinishedDone ? ', unfinished done checks' : ''})`)
     .join('; ');
