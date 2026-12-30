@@ -55,7 +55,7 @@ const QUESTIONS = [
 <section id="display">
   <div class="section-head reveal">
     <h2><a href="#display">Ask. See the answer.</a></h2>
-    <p>Your agent answers with a picture in the Display pane, right beside its terminal. Look, reply, keep going. The next answer takes its place.</p>
+    <p>See the diagram, the code or the fix beside your terminal. When your agent asks a question, answer right in Display.</p>
   </div>
   <div class="display-demo reveal" id="display-demo">
     <fieldset class="demo-questions">
@@ -64,65 +64,98 @@ const QUESTIONS = [
         <label class="demo-question"><input type="radio" name="display-question" value={value} checked={index === 0} /><span>{question}</span></label>
       ))}
     </fieldset>
-    {QUESTIONS.map(({ value, question, answer, title }) => (
-      <div class="demo-panes" data-answer={value}>
-        <div class="demo-terminal">
-          <p class="demo-prompt">{question}</p>
-          <p class="demo-answer">{answer}</p>
-          <p class="demo-link">{title}</p>
+    <div class="demo-conversation">
+      {QUESTIONS.map(({ value, question, answer, title }) => (
+        <div class="demo-panes" data-answer={value}>
+          <div class="demo-terminal">
+            <p class="demo-prompt">{question}</p>
+            <p class="demo-answer">{answer}</p>
+            <p class="demo-link">{title}</p>
+          </div>
+          <article class="demo-display display-view" aria-label={title}>
+            <h3 class="display-view-title">{title}</h3>
+            {value === 'flow' && (
+              <figure class="display-flow">
+                <svg class="display-flow-graph" aria-label={FLOW.nodes.map((node) => node.label).join(', ')} width="100%" height={flowLayout.height}>
+                  <defs><marker id="demo-flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="display-flow-arrowhead" d="M0 0L10 5L0 10z" /></marker></defs>
+                  {flowLayout.edges.map((edge) => <line class="display-flow-edge" x1={`${edge.fromPercent}%`} y1={edge.fromTop} x2={`${edge.toPercent}%`} y2={edge.toTop} marker-end="url(#demo-flow-arrow)" />)}
+                  {flowLayout.edges.filter((edge) => edge.label).map((edge) => <text class="display-flow-edge-label" x={`${(edge.fromPercent + edge.toPercent) / 2}%`} y={(edge.fromTop + edge.toTop) / 2} text-anchor="middle" dominant-baseline="middle">{edge.label}</text>)}
+                  {flowLayout.nodes.map(({ node, centerPercent, widthPercent, top }) => (
+                    <foreignObject x={`${centerPercent - widthPercent / 2}%`} y={top} width={`${widthPercent}%`} height={FLOW_NODE_HEIGHT}>
+                      <button type="button" class="display-flow-node" data-tone={node.tone ?? 'neutral'} data-has-detail data-label={node.label} data-detail={node.detail} aria-expanded="false"><span class="display-flow-node-label">{node.label}</span></button>
+                    </foreignObject>
+                  ))}
+                </svg>
+                <figcaption class="display-flow-detail" hidden><span class="display-flow-detail-label"></span><span class="display-flow-detail-text"></span></figcaption>
+              </figure>
+            )}
+            {value === 'code' && (
+              <figure class="display-code">
+                <figcaption class="display-code-head"><span class="display-code-path">{CODE_PATH}</span></figcaption>
+                <div class="display-code-well">
+                  {codeRows.map(({ lineNumber, text, pinNumber }) => (
+                    <div class="display-code-row" data-marked={pinNumber === null ? undefined : ''}><span class="display-code-number">{lineNumber}</span><code class="display-code-text">{text}{pinNumber !== null && <span class="display-code-pin">{pinNumber}</span>}</code></div>
+                  ))}
+                </div>
+                <ol class="display-code-notes">
+                  {CODE_MARKS.map(({ note }, markIndex) => <li class="display-code-note"><span class="display-code-pin">{markIndex + 1}</span><span>{note}</span></li>)}
+                </ol>
+              </figure>
+            )}
+            {value === 'diff' && (
+              <figure class="display-code">
+                <figcaption class="display-code-head display-diff-head">
+                  <span class="display-code-path">{fixedFile.path}</span>
+                  <span class="review-file-counts"><span class="review-add">+{fixedFile.added}</span><span class="review-del">-{fixedFile.removed}</span></span>
+                </figcaption>
+                <div class="display-code-well display-diff-well review-diff-body"><diffs-container><template shadowrootmode="open" set:html={fixDiffHtml} /></diffs-container></div>
+              </figure>
+            )}
+            {value === 'diff' && (
+              <aside class="display-callout" data-tone="good"><span class="display-callout-icon" aria-hidden="true"></span><span class="display-callout-title">Invoice 1042 drops from $17.53 to $17.52</span></aside>
+            )}
+          </article>
         </div>
-        <article class="demo-display display-view" aria-label={title}>
-          <h3 class="display-view-title">{title}</h3>
-          {value === 'flow' && (
-            <figure class="display-flow">
-              <svg class="display-flow-graph" aria-label={FLOW.nodes.map((node) => node.label).join(', ')} width="100%" height={flowLayout.height}>
-                <defs><marker id="demo-flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="display-flow-arrowhead" d="M0 0L10 5L0 10z" /></marker></defs>
-                {flowLayout.edges.map((edge) => <line class="display-flow-edge" x1={`${edge.fromPercent}%`} y1={edge.fromTop} x2={`${edge.toPercent}%`} y2={edge.toTop} marker-end="url(#demo-flow-arrow)" />)}
-                {flowLayout.edges.filter((edge) => edge.label).map((edge) => <text class="display-flow-edge-label" x={`${(edge.fromPercent + edge.toPercent) / 2}%`} y={(edge.fromTop + edge.toTop) / 2} text-anchor="middle" dominant-baseline="middle">{edge.label}</text>)}
-                {flowLayout.nodes.map(({ node, centerPercent, widthPercent, top }) => (
-                  <foreignObject x={`${centerPercent - widthPercent / 2}%`} y={top} width={`${widthPercent}%`} height={FLOW_NODE_HEIGHT}>
-                    <button type="button" class="display-flow-node" data-tone={node.tone ?? 'neutral'} data-has-detail data-label={node.label} data-detail={node.detail} aria-expanded="false"><span class="display-flow-node-label">{node.label}</span></button>
-                  </foreignObject>
-                ))}
-              </svg>
-              <figcaption class="display-flow-detail" hidden><span class="display-flow-detail-label"></span><span class="display-flow-detail-text"></span></figcaption>
-            </figure>
-          )}
-          {value === 'code' && (
-            <figure class="display-code">
-              <figcaption class="display-code-head"><span class="display-code-path">{CODE_PATH}</span></figcaption>
-              <div class="display-code-well">
-                {codeRows.map(({ lineNumber, text, pinNumber }) => (
-                  <div class="display-code-row" data-marked={pinNumber === null ? undefined : ''}><span class="display-code-number">{lineNumber}</span><code class="display-code-text">{text}{pinNumber !== null && <span class="display-code-pin">{pinNumber}</span>}</code></div>
-                ))}
-              </div>
-              <ol class="display-code-notes">
-                {CODE_MARKS.map(({ note }, markIndex) => <li class="display-code-note"><span class="display-code-pin">{markIndex + 1}</span><span>{note}</span></li>)}
-              </ol>
-            </figure>
-          )}
-          {value === 'diff' && (
-            <figure class="display-code">
-              <figcaption class="display-code-head display-diff-head">
-                <span class="display-code-path">{fixedFile.path}</span>
-                <span class="review-file-counts"><span class="review-add">+{fixedFile.added}</span><span class="review-del">-{fixedFile.removed}</span></span>
-              </figcaption>
-              <div class="display-code-well display-diff-well review-diff-body"><diffs-container><template shadowrootmode="open" set:html={fixDiffHtml} /></diffs-container></div>
-            </figure>
-          )}
-          {value === 'diff' && (
-            <aside class="display-callout" data-tone="good"><span class="display-callout-icon" aria-hidden="true"></span><span class="display-callout-title">Invoice 1042 is $108.25, not $108.26</span></aside>
-          )}
-        </article>
-      </div>
-    ))}
+      ))}
+      <fieldset class="follow-up">
+        <legend class="display-choice-prompt"><span>Your agent asks</span> Which invoices should I check?</legend>
+        <div class="replies">
+          <label class="display-choice" data-interactive>
+            <input type="radio" name="invoice-check" value="one" />
+            <span class="display-choice-label">Just invoice 1042</span>
+          </label>
+          <label class="display-choice" data-interactive>
+            <input type="radio" name="invoice-check" value="all" />
+            <span class="display-choice-label">All open invoices</span>
+          </label>
+        </div>
+        <output aria-live="polite">
+          <span class="pending">Pick an answer to try it here.</span>
+          <span class="one">I checked invoice 1042. Rounding once brings it to $17.52.</span>
+          <span class="all">I checked 1,248 invoices. Only 1042 changed, by one cent.</span>
+        </output>
+      </fieldset>
+    </div>
   </div>
-  <p class="display-more reveal">Also before and after, charts, tables, timelines, file trees and screenshots, on your phone too. For a plan that should stay, ask for a whiteboard.</p>
+  <p class="display-more reveal">Compare screenshots, explore charts and tables, or review a diff from your phone. Save a plan on a whiteboard.</p>
 </section>
 
 <style>
   .display-demo { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-  .demo-panes { display: none; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); min-height: 360px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+  .demo-panes { display: none; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); min-height: 330px; overflow: hidden; border-bottom: 1px solid var(--border); }
+  .demo-conversation { border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--bg-card); }
+  .follow-up { border: 0; min-inline-size: 0; margin: 16px 0 0; padding: 0 18px 16px; }
+  .follow-up legend { padding: 0; }
+  .follow-up legend span { color: var(--accent); margin-right: 10px; }
+  .replies { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26ch), 1fr)); gap: 8px; margin-block: 12px; }
+  .replies input { width: 16px; height: 16px; accent-color: var(--accent); margin: 2px 0 0; cursor: pointer; }
+  .replies .display-choice:has(:checked) { border-color: var(--accent); background: var(--accent-bg); }
+  .replies .display-choice:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .follow-up output { display: grid; font-size: var(--type-body); color: var(--text); }
+  .follow-up output span { grid-area: 1 / 1; visibility: hidden; }
+  .follow-up:not(:has(:checked)) .pending { visibility: visible; color: var(--text-dim); }
+  .follow-up:has([value="one"]:checked) .one,
+  .follow-up:has([value="all"]:checked) .all { visibility: visible; }
   .display-demo:has([value="flow"]:checked) [data-answer="flow"],
   .display-demo:has([value="code"]:checked) [data-answer="code"],
   .display-demo:has([value="diff"]:checked) [data-answer="diff"] { display: grid; }

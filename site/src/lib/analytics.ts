@@ -13,8 +13,7 @@ type SiteEvent =
   | { event: 'install_platform_picked'; properties: { platform: InstallPlatform; detected_platform: InstallPlatform | 'unknown'; location: InstallLocation } }
   | { event: 'landing_section_viewed'; properties: { section: string; order: number } }
   | { event: 'github_star_clicked'; properties: { location: InstallLocation } }
-  | { event: 'send_to_desktop'; properties: { location: InstallLocation; outcome: SendToDesktopOutcome } }
-  | { event: 'easter_egg_found'; properties: { egg: 'animal_flight'; animal: string } };
+  | { event: 'send_to_desktop'; properties: { location: InstallLocation; outcome: SendToDesktopOutcome } };
 
 const POSTHOG_PROJECT_TOKEN = 'phc_s68t9vWmeGcrWkx4NkLQaEiVZ9sMBxv8GjQBbAcix2Sf';
 export const CONSENT_CHANGE_EVENT = 'glimmervoid:consent-change';
