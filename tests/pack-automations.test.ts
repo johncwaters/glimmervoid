@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { createPackLaunchers } from '../server/packs/launchers.ts';
 import { createPackJobRunner } from '../server/packs/pack-command.ts';
 import { PACKS_DIR_NAME, packLauncherRunsPath, packsStatePath } from '../server/packs/pack-files.ts';
@@ -26,6 +27,15 @@ const waitFor = (predicate: () => boolean | Promise<boolean>) => waitForConditio
 
 type StartedSession = Parameters<Parameters<Launchers['attachSessionStarter']>[0]>[0] & { id: string };
 
+async function stopAfterLastSave(packLaunchers: Launchers): Promise<void> {
+  let settledSaves: Promise<void> | null = null;
+  while (packLaunchers.stop() !== settledSaves) {
+    settledSaves = packLaunchers.stop();
+    await settledSaves;
+    await setImmediate();
+  }
+}
+
 async function automationPack(context: TestContext, launchers: (projectDir: string) => object[]) {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-automations-'));
   const projectDir = path.join(homeDir, 'project');
@@ -43,6 +53,7 @@ async function automationPack(context: TestContext, launchers: (projectDir: stri
   let fireArmedTimer: () => unknown = () => {};
   let jobRun: Promise<unknown> = Promise.resolve();
   const started: StartedSession[] = [];
+  const bootedLaunchers: Launchers[] = [];
   const endedSessionIds = new Set<string>();
   const warnings: string[] = [];
   const settingsEnv: Record<string, string> = {};
@@ -66,6 +77,7 @@ async function automationPack(context: TestContext, launchers: (projectDir: stri
         return setTimeout(() => {}, 0);
       },
     });
+    bootedLaunchers.push(packLaunchers);
     packLaunchers.attachSessionStarter(async (request) => {
       const id = `session-${started.length + 1}`;
       started.push({ ...request, id });
@@ -77,10 +89,10 @@ async function automationPack(context: TestContext, launchers: (projectDir: stri
       packLaunchers.onAlarmsMayHaveChanged(resolveOnceArmed);
       resolveOnceArmed();
     });
-    context.after(() => packLaunchers.stop());
     return packLaunchers;
   };
-  context.after(() => {
+  context.after(async () => {
+    await Promise.all(bootedLaunchers.map(stopAfterLastSave));
     packStore.stop();
     fs.rmSync(homeDir, { recursive: true, force: true });
   });
