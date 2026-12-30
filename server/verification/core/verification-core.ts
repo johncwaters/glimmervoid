@@ -1,6 +1,6 @@
 import { isRecord } from '../../../shared/coerce.ts';
-import { VerificationSettings } from '../../../shared/contracts/verification.ts';
-import type { CheckOutcome } from '../../../shared/contracts/verification.ts';
+import { AGENT_DONE_CHECK_ID_PREFIX, VerificationSettings } from '../../../shared/contracts/verification.ts';
+import type { CheckOutcome, VerificationRun } from '../../../shared/contracts/verification.ts';
 
 const SHELL_METACHARACTERS = /[;&|<>$`'"\\*?(){}[\]~%^!\x00-\x08\x0b-\x1f\x7f-\x9f]/;
 const SECRET_LINE_PATTERN = /(api[_-]?key|secret|token|password|passwd|authorization|bearer)\s*[:=]/i;
@@ -45,4 +45,27 @@ export function readVerificationSettings(verificationConfig: unknown, repoPath: 
   if (!parsed.success) return { kind: 'invalid', message: parsed.error.issues.map((issue) => `${issue.path.join('.') || 'entry'}: ${issue.message}`).join('; ') };
   if (parsed.data.checks.length === 0) return { kind: 'none' };
   return { kind: 'ok', settings: parsed.data };
+}
+
+export interface CachedRun {
+  key: string;
+  agentKey: string;
+  run: VerificationRun;
+}
+
+interface RunKeys {
+  tree: string;
+  agent: string;
+  identity: string;
+}
+
+export function runKeysOf(treeKey: string, agentChecks: readonly unknown[]): RunKeys {
+  const agent = JSON.stringify(agentChecks);
+  return { tree: treeKey, agent, identity: `${treeKey}\0${agent}` };
+}
+
+export function reusedRunOf(cached: CachedRun | undefined, keys: RunKeys, { reuseFailed, freshAgentChecks }: { reuseFailed: boolean; freshAgentChecks: boolean }): { run: VerificationRun | null; treeChecks: CheckOutcome[] | null } {
+  if (cached?.key !== keys.tree || !(reuseFailed || cached.run.status === 'passed')) return { run: null, treeChecks: null };
+  if (!freshAgentChecks || (keys.agent === '[]' && cached.agentKey === keys.agent)) return { run: cached.run, treeChecks: null };
+  return { run: null, treeChecks: cached.run.checks.filter((check) => !check.id.startsWith(AGENT_DONE_CHECK_ID_PREFIX)) };
 }

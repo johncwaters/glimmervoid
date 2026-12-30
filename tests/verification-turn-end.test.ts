@@ -186,6 +186,65 @@ test('an agent command runs at turn end with no operator step, reruns when chang
   assert.match(refusedCheck?.outputTail ?? '', /Sane YOLO refused to run it/);
 });
 
+test('session check and turn end rerun a done line under an unchanged tree and command, so a done line that reads outside state reports its current result, while repo checks reuse theirs', async (context) => {
+  const repoPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-fresh-done-'));
+  const probeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-fresh-done-probe-'));
+  context.after(() => { fs.rmSync(repoPath, { recursive: true, force: true }); fs.rmSync(probeDir, { recursive: true, force: true }); });
+  git(repoPath, ['init', '--quiet']);
+  writeFiles(repoPath, { 'README.md': 'base\n' });
+  git(repoPath, ['add', '-A']);
+  git(repoPath, ['commit', '--quiet', '-m', 'base']);
+  const headSha = git(repoPath, ['rev-parse', 'HEAD']);
+  writeFiles(repoPath, { 'README.md': Array.from({ length: PANEL_MIN_CHANGED_LINES + 1 }, (_, lineIndex) => `line ${lineIndex}`).join('\n') });
+  const mergedFlag = path.join(probeDir, 'merged');
+  const repoCheckRuns = path.join(probeDir, 'repo-check-runs');
+  writeFiles(probeDir, {
+    'probe.mjs': `import fs from 'node:fs';\nif (!fs.existsSync(${JSON.stringify(mergedFlag)})) { console.log('error: {"mergedAt":null}'); process.exit(1); }\n`,
+    'repo-check.mjs': `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stringify(repoCheckRuns)}, 'x');\n`,
+  });
+  const broadcastRuns: VerificationRun[] = [];
+  let onTurnEnd = () => {};
+  const verification = createVerificationWiring({
+    getVerificationConfig: () => ({ repos: { [repoPath]: { checks: [{ id: 'repo', command: `node ${path.join(probeDir, 'repo-check.mjs')}` }] } } }),
+    isSessionSandboxOn: () => false,
+    broadcastControl: (message) => { if (message.type === 'verification-run') broadcastRuns.push(VerificationRun.parse(message.run)); },
+    logger: console,
+  });
+  verification.attachSession({
+    id: 'fresh-done',
+    path: repoPath,
+    ephemeral: false,
+    agentDoneLines: [{ text: 'the pull request merged', command: `node ${path.join(probeDir, 'probe.mjs')}` }],
+    hasOwnWorktree: true,
+    worktreeDir: repoPath,
+    on: (_event, listener) => { onTurnEnd = listener; },
+    worktreeLifecycle: {
+      computeGateTree: async () => ({ sig: 'unchanged-tree', dirty: false, headSha }),
+      snapshot: () => ({ baseSha: headSha, effectiveBase: null }),
+      setMergeGate: () => {},
+    },
+  });
+  const statusesOf = (outcome: Awaited<ReturnType<typeof verification.checkNow>>) => (outcome.ok ? outcome.run?.checks.map((check) => `${check.id} ${check.status}`) : []);
+  const repoCheckRunCount = () => fs.readFileSync(repoCheckRuns, 'utf8').length;
+
+  assert.deepEqual(statusesOf(await verification.checkNow('fresh-done', 10_000)), ['repo pass', 'agent-done-1 fail']);
+  assert.deepEqual(statusesOf(await verification.checkNow('fresh-done', 10_000)), ['repo pass', 'agent-done-1 fail']);
+  fs.writeFileSync(mergedFlag, '');
+  assert.deepEqual(statusesOf(await verification.checkNow('fresh-done', 10_000)), ['repo pass', 'agent-done-1 pass'], 'a check after the outside state changed reruns the done line under the same tree and command');
+  fs.rmSync(mergedFlag);
+  const runsBeforeTurnEnd = broadcastRuns.length;
+  onTurnEnd();
+  await waitForFinishedRun(broadcastRuns, runsBeforeTurnEnd, 'turn-end run under an unchanged tree');
+  assert.deepEqual(broadcastRuns.at(-1)?.checks.map((check) => `${check.id} ${check.status}`), ['repo pass', 'agent-done-1 fail'], 'a turn end reruns the done line too');
+  assert.equal(repoCheckRunCount(), 1, 'the repo check ran once and every later run under the same tree reused it');
+  fs.writeFileSync(mergedFlag, '');
+  writeFiles(probeDir, { 'probe.mjs': `await new Promise((resolve) => setTimeout(resolve, 700));\n` });
+  const runsBeforeSlowCheck = broadcastRuns.length;
+  assert.deepEqual(await verification.checkNow('fresh-done', 200), { ok: true, run: null });
+  await waitForFinishedRun(broadcastRuns, runsBeforeSlowCheck, 'slow done-line run a timed-out check started');
+  assert.deepEqual(statusesOf(await verification.checkNow('fresh-done', 200)), ['repo pass', 'agent-done-1 pass'], 'a check after one that ran out of wait returns the run that one started, so a done line slower than the wait still reports');
+});
+
 test('a built-in check gates a merge with no verification entry in config.json, judges the commit that lands afresh at every merge, and a passing one lets the merge through', async (context) => {
   const repoPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-built-in-gate-'));
   context.after(() => fs.rmSync(repoPath, { recursive: true, force: true }));

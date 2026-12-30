@@ -17,7 +17,9 @@ import { classifyHeavyCommand } from '../spawn-gate.ts';
 import type { HeavyCommandGate } from '../spawn-gate.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { createShownRunsStore } from './shown-runs-store.ts';
-import { launchArgvFor, overallStatus, parseCheckCommand, readVerificationSettings, redactSecretLines, settingsFingerprint } from './core/verification-core.ts';
+import { launchArgvFor, overallStatus, parseCheckCommand, readVerificationSettings, redactSecretLines, reusedRunOf, runKeysOf, settingsFingerprint } from './core/verification-core.ts';
+import type { CachedRun } from './core/verification-core.ts';
+import { createUndeliveredCheckRuns } from './undelivered-check-runs.ts';
 
 const SECRET_ENV_NAME_PATTERN = /(TOKEN|SECRET|KEY|PASSWORD|CREDENTIAL)/i;
 const UNREAD_TREE_SKIP_REASON = 'the worktree could not be read at turn end, so the checks did not run for this turn';
@@ -85,11 +87,6 @@ interface AgentCheck {
   id: string;
   command: string;
   doneLineText: string;
-}
-
-interface CachedRun {
-  key: string;
-  run: VerificationRun;
 }
 
 interface CheckProcessResult {
@@ -194,6 +191,11 @@ async function worktreeChangedLineCount({ worktreeDir, startSha }: { worktreeDir
 
 const GLIMMERVOID_PROGRAM = 'glimmervoid';
 
+function withInvalidConfigCheck(run: VerificationRun, message: string): VerificationRun {
+  const invalidConfig: CheckOutcome = { id: INVALID_CONFIG_CHECK_ID, command: 'config.json verification.repos', status: 'fail', exitCode: null, outputTail: `this repository's verification entry is invalid, so its checks did not run and merges are refused: ${message}` };
+  return { ...run, status: 'failed', checks: [invalidConfig, ...run.checks] };
+}
+
 function skippedOutcome(spec: { id: string; command: string }, reason: string): CheckOutcome {
   return { id: spec.id, command: spec.command, status: 'skipped', exitCode: null, outputTail: reason };
 }
@@ -222,6 +224,7 @@ function createVerificationWiring(dependencies: VerificationWiringDependencies):
   const builtInChecks = dependencies.builtInChecks ?? NO_BUILT_IN_CHECKS;
   const cachedRunBySession = new Map<string, CachedRun>();
   const inFlightBySession = new Map<string, { key: string; promise: Promise<VerificationRun> }>();
+  const undeliveredChecks = createUndeliveredCheckRuns();
   const publishedRunBySession = new Map<string, VerificationRun>();
   const turnEndCountBySession = new Map<string, number>();
   const turnEndCountOf = (sessionId: string) => turnEndCountBySession.get(sessionId) ?? 0;
@@ -301,15 +304,15 @@ function createVerificationWiring(dependencies: VerificationWiringDependencies):
     return session.agentDoneLines.map((line, index) => ({ id: agentDoneCheckIdOf(index), command: line.command, doneLineText: line.text }));
   }
 
-  async function runChecks(session: VerifiableSession, settings: VerificationSettings, agentChecks: readonly AgentCheck[], key: string, sig: string): Promise<VerificationRun> {
+  async function runChecks(session: VerifiableSession, settings: VerificationSettings, agentChecks: readonly AgentCheck[], { key, sig, reusedTreeChecks }: { key: string; sig: string; reusedTreeChecks: CheckOutcome[] | null }): Promise<VerificationRun> {
     const worktreeDir = session.worktreeDir;
     const turnEndCountAtStart = turnEndCountOf(session.id);
     publish({ sessionId: session.id, sig, status: 'running', checks: [], finishedAt: null });
-    const checks: CheckOutcome[] = await builtInChecks.outcomesOf(session, null).catch((error: unknown) => {
+    const checks: CheckOutcome[] = reusedTreeChecks ?? await builtInChecks.outcomesOf(session, null).catch((error: unknown) => {
       dependencies.logger.warn(`[verification] ${session.id}: the built-in checks did not run: ${errorMessage(error)}`);
       return [];
     });
-    for (const spec of settings.checks) {
+    for (const spec of reusedTreeChecks ? [] : settings.checks) {
       if (!attachedSessionIds.has(session.id)) break;
       checks.push(worktreeDir ? await runCheck(session.id, worktreeDir, spec, settings.timeoutSeconds * 1000, { gateUnclassifiedAsHeavy: true }) : skippedOutcome(spec, 'the session has no worktree'));
     }
@@ -320,29 +323,29 @@ function createVerificationWiring(dependencies: VerificationWiringDependencies):
     }
     const run: VerificationRun = { sessionId: session.id, sig, status: overallStatus(checks.filter((check) => !check.id.startsWith(AGENT_DONE_CHECK_ID_PREFIX))), checks, finishedAt: clock.nowMs() };
     if (!attachedSessionIds.has(session.id)) return run;
-    cachedRunBySession.set(session.id, { key, run });
+    cachedRunBySession.set(session.id, { key, agentKey: JSON.stringify(agentChecks), run });
     if (turnEndCountOf(session.id) === turnEndCountAtStart) publish(run);
     return run;
   }
 
   function runKeyOf(session: VerifiableSession, settings: VerificationSettings, sig: string): string {
-    return `${sig}\0${settingsFingerprint(settings)}\0${JSON.stringify(agentChecksOf(session))}\0${builtInChecks.freshnessOf(session)}`;
+    return `${sig}\0${settingsFingerprint(settings)}\0${builtInChecks.freshnessOf(session)}`;
   }
 
-  function ensureRun(session: VerifiableSession, settings: VerificationSettings, sig: string, { reuseFailed }: { reuseFailed: boolean }): Promise<VerificationRun> {
+  function ensureRun(session: VerifiableSession, settings: VerificationSettings, sig: string, reuse: { reuseFailed: boolean; freshAgentChecks: boolean }): Promise<VerificationRun> {
     const agentChecks = agentChecksOf(session);
-    const key = runKeyOf(session, settings, sig);
-    const cached = cachedRunBySession.get(session.id);
-    if (cached?.key === key && (reuseFailed || cached.run.status === 'passed')) return Promise.resolve(cached.run);
+    const keys = runKeysOf(runKeyOf(session, settings, sig), agentChecks);
+    const reused = reusedRunOf(cachedRunBySession.get(session.id), keys, reuse);
+    if (reused.run) return Promise.resolve(reused.run);
     const inFlight = inFlightBySession.get(session.id);
-    if (inFlight?.key === key) return inFlight.promise;
+    if (inFlight?.key === keys.identity) return inFlight.promise;
     const waitForCurrent = inFlight ? inFlight.promise.catch(() => null) : Promise.resolve(null);
     const promise: Promise<VerificationRun> = waitForCurrent
-      .then(() => runChecks(session, settings, agentChecks, key, sig))
+      .then(() => runChecks(session, settings, agentChecks, { key: keys.tree, sig, reusedTreeChecks: reused.treeChecks }))
       .finally(() => {
         if (inFlightBySession.get(session.id)?.promise === promise) inFlightBySession.delete(session.id);
       });
-    inFlightBySession.set(session.id, { key, promise });
+    inFlightBySession.set(session.id, { key: keys.identity, promise });
     return promise;
   }
 
@@ -358,11 +361,6 @@ function createVerificationWiring(dependencies: VerificationWiringDependencies):
   function publishUnreadTree(settings: VerificationSettings, sessionId: string): void {
     const checks = settings.checks.map((spec) => skippedOutcome(spec, UNREAD_TREE_SKIP_REASON));
     publish({ sessionId, sig: '', status: overallStatus(checks), checks, finishedAt: clock.nowMs() });
-  }
-
-  function withInvalidConfigCheck(run: VerificationRun, message: string): VerificationRun {
-    const invalidConfig: CheckOutcome = { id: INVALID_CONFIG_CHECK_ID, command: 'config.json verification.repos', status: 'fail', exitCode: null, outputTail: `this repository's verification entry is invalid, so its checks did not run and merges are refused: ${message}` };
-    return { ...run, status: 'failed', checks: [invalidConfig, ...run.checks] };
   }
 
   async function verifyAtTurnEnd(session: VerifiableSession): Promise<void> {
@@ -381,7 +379,7 @@ function createVerificationWiring(dependencies: VerificationWiringDependencies):
     const hasShownRun = panelSessionIds.has(session.id) || await shownRuns.shownRun(session.id) !== null;
     if (!hasShownRun && await isBelowPanelChangedLines(session)) return;
     panelSessionIds.add(session.id);
-    const run = await ensureRun(session, settings, tree.sig, { reuseFailed: true });
+    const run = await ensureRun(session, settings, tree.sig, { reuseFailed: true, freshAgentChecks: true });
     if (isLatestTurnEnd()) publish(run);
   }
 
@@ -402,10 +400,12 @@ function createVerificationWiring(dependencies: VerificationWiringDependencies):
     const settings = lookup.kind === 'ok' ? lookup.settings : SETTINGS_WITHOUT_CHECKS;
     const tree = await session.worktreeLifecycle.computeGateTree();
     if (!tree) return { ok: false, reason: 'the worktree could not be read, so the checks did not run' };
-    const finishedRun = ensureRun(session, settings, tree.sig, { reuseFailed: true });
+    const identity = runKeysOf(runKeyOf(session, settings, tree.sig), agentChecksOf(session)).identity;
+    const finishedRun = undeliveredChecks.take(sessionId, identity) ?? ensureRun(session, settings, tree.sig, { reuseFailed: true, freshAgentChecks: true });
     let waitTimer: ReturnType<typeof setTimeout> | undefined;
     const waitLimit = new Promise<null>((resolve) => { waitTimer = setTimeout(() => resolve(null), waitLimitMs); });
     const run = await Promise.race([finishedRun, waitLimit]).finally(() => clearTimeout(waitTimer));
+    if (run === null) undeliveredChecks.keep(sessionId, identity, finishedRun);
     if (run === null || lookup.kind !== 'invalid') return { ok: true, run };
     return { ok: true, run: withInvalidConfigCheck(run, lookup.message) };
   }
@@ -431,7 +431,7 @@ function createVerificationWiring(dependencies: VerificationWiringDependencies):
   }
 
   async function landingRunOf(session: VerifiableSession, settings: VerificationSettings, tree: WorktreeTree, isConfigGateOn: boolean, isBuiltInGateOn: boolean): Promise<VerificationRun> {
-    const configRun = isConfigGateOn ? await ensureRun(session, settings, tree.sig, { reuseFailed: false }) : null;
+    const configRun = isConfigGateOn ? await ensureRun(session, settings, tree.sig, { reuseFailed: false, freshAgentChecks: false }) : null;
     const builtInOutcomes = isBuiltInGateOn ? await builtInChecks.outcomesOf(session, tree.headSha) : [];
     const builtInIds = new Set(builtInOutcomes.map((check) => check.id));
     const checks = [...builtInOutcomes, ...(configRun?.checks ?? []).filter((check) => !builtInIds.has(check.id))];
@@ -474,6 +474,7 @@ function createVerificationWiring(dependencies: VerificationWiringDependencies):
       turnEndCountBySession.delete(sessionId);
       invalidConfigMessageBySession.delete(sessionId);
       inFlightBySession.delete(sessionId);
+      undeliveredChecks.forget(sessionId);
       shownRuns.forget(sessionId);
     },
     stop: () => {
