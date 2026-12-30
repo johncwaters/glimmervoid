@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-29
+
 ### Added
 
 - Search [Glimmervoid features](https://glimmervoid.dev/features/) by name or task. Share a link to any feature or follow the numbered references to the code and tests behind it.
