@@ -11,12 +11,13 @@ import Wordmark from './Wordmark.astro';
 
 const sessions = [
   { host: 'MacBook', id: 'claude-code', icon: claude, task: 'Trace the extra cent', state: STATES.RUNNING },
-  { host: 'Linux', id: 'codex', icon: codex, task: 'Migrate invoices', state: STATES.WAITING },
   { host: 'Windows', id: 'antigravity', icon: antigravity, task: 'Run checkout tests', state: STATES.COMPLETE },
-].map(session => ({
+  { host: 'Linux', id: 'codex', icon: codex, task: 'Migrate invoices', state: STATES.WAITING, question: 'Apply the migration to 1,248 invoices?' },
+].map((session, index) => ({
   ...session,
   label: AGENT_CARDS.find(agent => agent.id === session.id)?.label ?? session.id,
   color: agentBrandColorReference(session.id),
+  timing: { '--start': `${index * 1150}ms`, '--ink': `var(--state-${session.state.toLowerCase()})` },
 }));
 ---
 <section id="machines">
@@ -26,8 +27,8 @@ const sessions = [
   </div>
   <figure class="machine-map reveal" style={brandCssColors('dark')} aria-label="Three machines linked to one Glimmervoid dashboard">
     <div class="hosts">
-      {sessions.map(({ host, label, icon, color }) => (
-        <div class="machine">
+      {sessions.map(({ host, label, icon, color, timing }) => (
+        <div class="machine" data-host={host} style={timing}>
           <div class="device">
             <svg aria-hidden="true" viewBox="0 0 144 94" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
               {host === 'MacBook' && <>
@@ -56,28 +57,34 @@ const sessions = [
         </div>
       ))}
     </div>
-    <svg class="links" viewBox="0 0 600 86" preserveAspectRatio="none" aria-hidden="true">
-      <path d="M100 0v18l22 22h156l22 22v24M300 0v62M500 0v18l-22 22H322l-22 22" fill="none" stroke="var(--accent-line)" stroke-width="2" />
-      {sessions.map(({ state }, index) => (
-        <g transform={index === 2 ? 'translate(600 0) scale(-1 1)' : undefined}>
-          <path class:list={['signal', { direct: index === 1 }]} style={{ animationDelay: `${index * 1.6}s` }} fill={`var(--state-${state.toLowerCase()})`} d="M0 -5L5 0L0 5L-5 0Z" />
-        </g>
+    <div class="links">
+      <svg aria-hidden="true" class="rails" viewBox="0 0 600 96" preserveAspectRatio="none" fill="none" stroke-width="2" stroke="var(--accent-line)">
+        <path d="M100 6v20l20 20h160l20 20v30M300 6v60M500 6v20l-20 20H320l-20 20" />
+      </svg>
+      {sessions.map(({ timing, state }, index) => (
+        <div class="link" style={{ ...timing, '--travel': `${(1 - index) * 100}%` }}>
+          <div class="signal">
+            <svg aria-hidden="true" viewBox="0 0 16 16">{STATUS_ICON_SHAPES[STATE_ICONS[state]].map(({ tag: Shape, attributes }) => <Shape {...attributes} />)}</svg>
+          </div>
+        </div>
       ))}
-    </svg>
-    <div class="sessions">
-      <div class="dashboard">
-        <svg viewBox={BRAND_MARK_VIEWBOX} aria-hidden="true" set:html={brandMarkMarkup({ frame: 'currentColor', light: 'var(--accent)' })} />
-        <Wordmark />
+      <div class="hub">
+        <svg aria-hidden="true" viewBox={BRAND_MARK_VIEWBOX} set:html={brandMarkMarkup({ frame: 'currentColor', light: 'var(--accent)' })} />
+        {sessions.map(({ timing }) => <span class="pulse" style={timing}></span>)}
       </div>
-      {sessions.map(({ host, task, state, icon, color }) => (
-        <div class="linked-session">
+    </div>
+    <div class="sessions">
+      <div class="dashboard"><Wordmark /></div>
+      {sessions.map(({ host, task, state, icon, color, timing, question }) => (
+        <div class:list={['linked-session', { waiting: question }]} style={timing}>
           <span class="session-icon" style={{ color }} set:html={icon} />
           <span>{task}</span>
           <span class="host">{host}</span>
-          <span class="status" style={{ color: `var(--state-${state.toLowerCase()})` }}>
+          <span class="status">
             <svg viewBox="0 0 16 16" aria-hidden="true">{STATUS_ICON_SHAPES[STATE_ICONS[state]].map(({ tag: Shape, attributes }) => <Shape {...attributes} />)}</svg>
             {BADGE_LABELS[state]}
           </span>
+          {question && <p class="question">{question}</p>}
         </div>
       ))}
     </div>
@@ -93,51 +100,96 @@ const sessions = [
   .machine { display: flex; flex-direction: column; align-items: center; gap: 2px; }
   .device { position: relative; width: min(84%, 144px); margin-bottom: 8px; color: var(--text-muted); }
   .device svg { display: block; width: 100%; }
+  .device::after { content: ''; position: absolute; inset: 0; border-inline: 2px solid var(--ink); opacity: 0; }
   .screen { fill: var(--bg-card); stroke: var(--border-hover); }
   .agent { position: absolute; width: 25%; aspect-ratio: 1; left: 50%; top: 48%; transform: translate(-50%, -50%); }
   .agent :global(svg) { display: block; width: 100%; height: 100%; }
-  .machine:nth-child(2) .agent { padding: 3%; top: 51%; background: var(--bg-card); }
-  .machine:last-child .agent { top: 45%; }
+  .machine[data-host="Linux"] .agent { padding: 3%; top: 51%; background: var(--bg-card); }
+  .machine[data-host="Windows"] .agent { top: 45%; }
   .machine strong { color: var(--text-head); font-size: var(--type-doc-body); }
   .agent-name, .host { color: var(--text-dim); }
-  .links { display: block; width: 100%; height: 86px; margin-top: 12px; }
-  .signal { opacity: 0; }
+  .links { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); height: 96px; margin-top: 12px; }
+  .rails { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .link { position: relative; }
+  .link::before { content: ''; position: absolute; left: 50%; width: 8px; height: 8px; transform: translateX(-50%); border-radius: 50%; background: var(--text-muted); }
+  .signal { position: absolute; inset: -14px 0 auto; display: grid; place-items: center; opacity: 0; }
+  .signal svg { width: 28px; padding: 4px; color: var(--ink); border: 1px solid; background: var(--bg); border-radius: 50%; }
+  .hub { position: absolute; bottom: 0; left: 50%; width: 42px; height: 42px; transform: translate(-50%, 50%); display: grid; place-items: center; background: var(--bg); border: 1px solid var(--accent-line); border-radius: 50%; color: var(--text-head); }
+  .hub svg { width: 32px; }
+  .pulse { position: absolute; inset: -1px; border: 2px solid var(--ink); border-radius: inherit; opacity: 0; }
   .sessions { width: min(100%, 544px); margin: auto; text-align: left; border: 1px solid var(--border); background: var(--bg-header); }
-  .dashboard, .status { display: flex; align-items: center; gap: 8px; }
-  .dashboard { justify-content: center; padding: 12px; color: var(--text-head); background: var(--bg-card); }
-  .dashboard svg { width: 20px; }
-  .linked-session { display: grid; grid-template-columns: auto 1fr 9ch 14ch; align-items: center; gap: 0 10px; padding: 12px 16px; border-top: 1px solid var(--border-dim); }
+  .status { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+  .dashboard { text-align: center; padding: 26px 12px 12px; color: var(--text-head); background: var(--bg-card); }
+  .linked-session::before { content: ''; position: absolute; inset: 0; z-index: -1; border-left: 3px solid var(--ink); background: color-mix(in oklab, var(--ink) 12%, transparent); opacity: 0; transform-origin: left; }
+  .waiting::before { opacity: 1; }
+  .question { text-wrap: balance; grid-column: 2 / -1; margin-top: 6px; font-size: var(--type-body); color: var(--text-head); }
+  .question::before { content: '> '; color: var(--ink); }
+  .linked-session { position: relative; isolation: isolate; display: grid; grid-template-columns: auto 1fr 9ch 14ch; align-items: center; gap: 0 10px; padding: 12px 16px; border-top: 1px solid var(--border-dim); }
   .session-icon { display: flex; }
   .status svg { width: 14px; }
   @container (max-width: 500px) {
     .machine strong { font-size: var(--type-body); }
     .agent-name { font-size: var(--type-meta); overflow-wrap: anywhere; text-wrap: balance; }
-    .links { height: 56px; }
+    .question { font-size: var(--type-meta); }
+    .machine[data-host="Windows"] .agent-name { width: min(116%, 16ch); }
     .linked-session { grid-template-columns: auto 1fr auto; padding: 10px; column-gap: 6px; }
     .host { grid-column: 2; font-size: var(--type-meta); }
     .status { grid-column: 3; grid-row: 1 / 3; gap: 4px; font-size: var(--type-meta); }
   }
+
   @media (prefers-reduced-motion: no-preference) {
-    .machine-map[data-on-screen="true"] .signal { animation: machine-converge 1.44s linear both; }
-    .machine-map[data-on-screen="true"] .direct { animation-name: machine-descend; }
+    .machine-map[data-on-screen="true"] { --machine-play: running; }
+    .machine-map[data-on-screen] {
+      .device::after { animation: machine-send 680ms var(--ease-out-expo) var(--start) both var(--machine-play, paused); }
+      .device { animation: machine-lift 520ms var(--ease-out-expo) var(--start) both var(--machine-play, paused); }
+      .signal { animation: machine-transmit 610ms linear calc(var(--start) + 140ms) both var(--machine-play, paused); }
+      .link:nth-of-type(2) .signal { animation-name: machine-direct; }
+      .pulse { animation: machine-receive 400ms var(--ease-out-expo) calc(var(--start) + 690ms) both var(--machine-play, paused); }
+      .linked-session::before { animation: machine-highlight 560ms var(--ease-out-expo) calc(var(--start) + 730ms) both var(--machine-play, paused); }
+      .status, .question { animation: machine-arrive 320ms var(--ease-out-expo) calc(var(--start) + 760ms) both var(--machine-play, paused); }
+      .question { animation-delay: calc(var(--start) + 970ms); }
+    }
   }
-  @keyframes machine-converge {
-    0% { transform: translate(100px, 0); opacity: 0; }
-    10% { transform: translate(100px, 18px); opacity: 1; }
-    23% { transform: translate(122px, 40px); }
-    73% { transform: translate(278px, 40px); }
-    87% { transform: translate(300px, 62px); opacity: 1; }
-    100% { transform: translate(300px, 86px); opacity: 0; }
+  @keyframes machine-send {
+    0% { transform: scale(0.7); opacity: 0; }
+    32% { transform: scale(1); opacity: 1; }
+    100% { transform: scale(1.08); opacity: 0; }
   }
-  @keyframes machine-descend {
-    0% { transform: translate(300px, 0); opacity: 0; }
-    13%, 83% { opacity: 1; }
-    100% { transform: translate(300px, 86px); opacity: 0; }
+  @keyframes machine-lift {
+    0%, 100% { transform: translateY(0); }
+    22% { transform: translateY(3px); }
+    46% { transform: translateY(-5px); }
+  }
+  @keyframes machine-transmit {
+    0% { transform: translate(0, 4px) scale(0.5); opacity: 0; }
+    14% { transform: translate(0, 26px); opacity: 1; }
+    27% { transform: translate(calc(var(--travel) * 0.1), 46px); }
+    69% { transform: translate(calc(var(--travel) * 0.9), 46px); }
+    82% { transform: translate(var(--travel), 66px); opacity: 1; }
+    100% { transform: translate(var(--travel), 96px) scale(0.5); opacity: 0; }
+  }
+  @keyframes machine-direct {
+    0% { transform: translateY(4px) scale(0.5); opacity: 0; }
+    14% { transform: translateY(17px); opacity: 1; }
+    82% { opacity: 1; }
+    100% { transform: translateY(96px); opacity: 0; }
+  }
+  @keyframes machine-receive {
+    0% { transform: scale(0.8); opacity: 0; }
+    22% { transform: scale(1); opacity: 1; }
+    100% { transform: scale(1.7); opacity: 0; }
+  }
+  @keyframes machine-highlight {
+    0% { transform: scaleX(0); opacity: 0; }
+    32% { transform: scaleX(1); opacity: 1; }
+  }
+  @keyframes machine-arrive {
+    from { opacity: 0; transform: translateY(-6px); }
   }
 </style>
 
 <script>
   import { markWhileOnScreen } from '../lib/dom.ts';
   const map = document.querySelector<HTMLElement>('.machine-map');
-  if (map) markWhileOnScreen(map);
+  if (map) markWhileOnScreen(map, 0.3);
 </script>

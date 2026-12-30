@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Reviewer findings in Changes are a compact list.** Each finding is one padded row with a severity chip colored by how serious it is, its file and line on one line, and two lines of its text; the review summary shows two lines too. A three-finding review no longer pushes the file list off screen.
 - Repository clones in the dashboard and `glimmervoid checkout` now default to blobless partial clones (`--filter=blob:none`) reusing matching local caches in `team-review-repos`, falling back to a plain clone when a remote rejects partial filtering. Opt into full history with the **Full history** checkbox when cloning, or run `glimmervoid checkout <repo> --full` from a session to clone full or hydrate an existing partial checkout in place.
-- On Glimmervoid.dev, Machines shows three linked computers in one dashboard. Try answering an agent in Display and watch Sane YOLO block a destructive command. The flying animals showcase is gone.
+- On Glimmervoid.dev, follow each machine's status into the dashboard and see which agent needs an answer. Try answering an agent in Display and watch Sane YOLO let a diff through and stop a hard reset. The flying animals showcase is gone.
 - The Glimmervoid.dev video shows 11 Claude Code and Codex sessions in a narrower sidebar, including four child sessions. Watch Alt+J jump to a linked Linux session for phone approval and then to a finished bundle report. Shared links show the same waiting session.
 - Add session keeps your chosen agent, model, and matching project when you pick the device last.
 - Add session asks for a model right after you pick pi, until you have chosen one. You can still start without choosing.

@@ -28,9 +28,7 @@ const commands = [
           <svg class="track" viewBox="0 0 600 110" fill="none" stroke-width="2" aria-hidden="true">
             <path stroke="var(--border)" d="M6 32h176l12-12h68m76 0h68l12 12h176M6 78h176l12 12h68m76 0h68l12-12h176" />
             <path stroke="var(--border-hover)" stroke-dasharray="3 9" d="M6 55h588" />
-            <path class="trace" stroke="currentColor" d={blocked ? 'M6 55h270' : 'M6 55h588'} />
-            <path fill="var(--bg)" stroke="var(--accent)" d="M1 48l14 7-14 7z" />
-            <path fill="var(--bg)" stroke={blocked ? 'var(--border-hover)' : 'currentColor'} d="M584 55l7-7 7 7-7 7z" />
+            <path fill="var(--bg)" stroke={blocked ? 'var(--border-hover)' : 'currentColor'} d="M581 55l7-7 7 7-7 7z" />
             {[false, true].map(bottom => (
               <g transform={bottom ? 'translate(600 110) rotate(180)' : undefined}>
                 <g class="jaw">
@@ -44,10 +42,12 @@ const commands = [
               </g>
             ))}
             <g class="packet" fill="var(--bg)" stroke="currentColor" stroke-width="3">
-              <path d="M-28-8l8 8-8 8m10-16 8 8-8 8" />
+              <path stroke-width="2" d="M-594 0H-9" />
+              <path d="M-32-7l7 7-7 7m10-14 7 7-7 7" />
               <path fill="currentColor" d="M-6-9L3 0l-9 9-9-9z" />
             </g>
-            {blocked && <path class="impact" stroke="currentColor" stroke-width="3" d="M270 45l-13-10m13 30-13 10m4-27-17-3m17 17-17 3" />}
+            <path fill="var(--bg)" stroke="var(--accent)" d="M1 48l14 7-14 7z" />
+            {blocked && <path class="impact" stroke="currentColor" stroke-width="3" d="M275 45l-11-16m11 36-11 16m3-34-22-7m22 23-22 7" />}
           </svg>
           <p>{detail}</p>
         </div>
@@ -126,72 +126,66 @@ const commands = [
   .yolo-copy { display: flex; flex-direction: column; gap: 14px; max-width: 60ch; }
   .command-check { min-width: 0; margin: 0; }
   .lane { --ink: var(--state-complete); --wait: 0ms; color: var(--ink); }
-  .blocked { --ink: var(--state-failed); --wait: 2400ms; margin-top: 40px; }
+  .blocked { --ink: var(--state-failed); --wait: 1120ms; margin-top: 40px; }
   .command-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .command-line code { font: 700 clamp(var(--type-body), 2vw, 22px) var(--font-mono); }
   .command-line code::before { content: '$ '; color: var(--accent); }
   .command-line .verdict { display: flex; align-items: center; gap: 6px; font-size: var(--type-body); font-weight: 700; }
   .command-line svg { width: 18px; }
   .lane p { font-size: var(--type-body); color: var(--text-dim); text-align: right; }
-  .track { display: block; width: 100%; margin: 8px auto; }
+  .track { display: block; overflow: hidden; width: 100%; margin: 8px auto; }
   .jaw { transform: translateY(-22px); }
   .blocked .jaw { transform: none; }
-  .trace { transform-origin: 6px 55px; }
-  .packet { transform: translate(580px, 55px); }
+  .packet { transform: translate(594px, 55px); }
   .blocked .packet { transform: translate(276px, 55px); }
   .impact { opacity: 0; transform-origin: 276px 55px; }
 
   @media (prefers-reduced-motion: no-preference) {
-    .command-check[data-on-screen="true"] .lane { --motion: 2100ms linear var(--wait) both; }
-    .command-check[data-on-screen="true"] .packet { animation: yolo-pass var(--motion); }
-    .command-check[data-on-screen="true"] .blocked .packet { animation-name: yolo-stop; }
-    .command-check[data-on-screen="true"] .trace { animation: yolo-draw var(--motion); }
-    .command-check[data-on-screen="true"] .blocked .trace { animation-name: yolo-halt; }
-    .command-check[data-on-screen="true"] .jaw { animation: yolo-open var(--motion); }
-    .command-check[data-on-screen="true"] .blocked .jaw { animation-name: yolo-lock; }
-    .command-check[data-on-screen="true"] .impact { animation: yolo-strike var(--motion); }
-    .command-check[data-on-screen="true"] :is(.verdict, p) { animation: yolo-result var(--motion); }
-    .command-check[data-on-screen="true"] .blocked :is(.verdict, p) { animation-name: yolo-refused; }
+    .command-check[data-on-screen="true"] { --gate-play: running; }
+    .command-check[data-on-screen] {
+      .lane { --motion: 1100ms var(--ease-out-expo) var(--wait) both var(--gate-play, paused); }
+      .packet { animation: yolo-pass var(--motion); }
+      .blocked .packet { animation-name: yolo-stop; }
+      .jaw { animation: yolo-open var(--motion); }
+      .blocked .jaw { animation-name: yolo-lock; }
+      .impact { animation: yolo-strike var(--motion); }
+      :is(.verdict, p) { animation: yolo-result var(--motion); }
+      .blocked :is(.verdict, p) { animation-name: yolo-refused; }
+    }
   }
   @keyframes yolo-pass {
-    0%, 12% { transform: translate(32px, 55px); opacity: 0; }
-    21% { opacity: 1; }
-    88%, 100% { transform: translate(580px, 55px); }
-  }
-  @keyframes yolo-draw {
-    0%, 12% { transform: scaleX(0); }
-    88%, 100% { transform: scaleX(1); }
+    0% { transform: translate(44px, 55px); opacity: 0; }
+    16% { transform: translate(36px, 55px); opacity: 1; animation-timing-function: linear; }
+    81%, 100% { transform: translate(594px, 55px); }
   }
   @keyframes yolo-open {
-    0%, 30% { transform: translateY(0); }
-    43%, 100% { transform: translateY(-22px); }
+    0%, 32% { transform: translateY(0); }
+    52% { transform: translateY(-25px); }
+    70%, 100% { transform: translateY(-22px); }
   }
   @keyframes yolo-lock {
-    0%, 24% { transform: translateY(-22px); }
-    40%, 100% { transform: translateY(0); }
+    0%, 26% { transform: translateY(-22px); }
+    44%, 100% { transform: translateY(0); }
   }
   @keyframes yolo-stop {
-    0%, 12% { transform: translate(32px, 55px); opacity: 0; }
-    21% { opacity: 1; }
-    46%, 64%, 100% { transform: translate(276px, 55px); }
-    52% { transform: translate(261px, 55px); }
-  }
-  @keyframes yolo-halt {
-    0%, 12% { transform: scaleX(0); }
-    46%, 100% { transform: scaleX(1); }
+    0% { transform: translate(44px, 55px); opacity: 0; }
+    16% { transform: translate(36px, 55px); opacity: 1; animation-timing-function: linear; }
+    46% { transform: translate(280px, 55px) scale(0.8, 1.2); }
+    60% { transform: translate(246px, 55px) scale(1.08, 0.94); }
+    86%, 100% { transform: translate(276px, 55px); }
   }
   @keyframes yolo-strike {
-    0%, 44% { transform: scale(0.5); opacity: 0; }
-    46% { opacity: 1; }
-    64%, 100% { transform: scale(1.6); opacity: 0; }
+    0%, 45% { transform: scale(0.45); opacity: 0; }
+    47% { transform: scale(0.8); opacity: 1; }
+    72%, 100% { transform: scale(1.7); opacity: 0; }
   }
   @keyframes yolo-result {
-    0%, 85% { opacity: 0; }
-    100% { opacity: 1; }
+    0%, 81% { opacity: 0; transform: translateY(5px); }
+    100% { opacity: 1; transform: translateY(0); }
   }
   @keyframes yolo-refused {
-    0%, 46% { opacity: 0; }
-    61%, 100% { opacity: 1; }
+    0%, 49% { opacity: 0; transform: translateX(-6px); }
+    72%, 100% { opacity: 1; transform: translateX(0); }
   }
   @media (max-width: 820px) { .yolo { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 720px) {
@@ -209,5 +203,5 @@ const commands = [
 <script>
   import { markWhileOnScreen } from '../lib/dom.ts';
   const check = document.querySelector<HTMLElement>('.command-check');
-  if (check) markWhileOnScreen(check, 0.25);
+  if (check) markWhileOnScreen(check, 0.3);
 </script>
