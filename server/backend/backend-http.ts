@@ -15,7 +15,7 @@ import { HOOK_EVENTS } from '../../detection/settings-injector.ts';
 import { sendRefusal } from '../remote-auth.ts';
 import { CONVERSATION_TOOL_RESULT_HOOK_EVENT } from '../../shared/contracts/session.ts';
 import { CONTROL_TOKEN_ROUTE, LINK_PREVIEW_ROUTE, PAGE_TOKEN_HEADER } from '../../shared/contracts/machines.ts';
-import { HELD_HOOK_ROUTES } from '../../shared/contracts/held-hook-routes.ts';
+import { HELD_HOOK_ROUTES, isHeldHookRoute } from '../../shared/contracts/held-hook-routes.ts';
 import { holdOpenerFor } from '../core/held-hook-dispatch-core.ts';
 import { sparseBoardReply, WHITEBOARD_LIMITS } from '../../shared/contracts/whiteboard.ts';
 import type { Session } from '../../session/sessions.ts';
@@ -69,16 +69,10 @@ import { UPLOAD_FAILURE_REPLIES, UPLOAD_OVER_CAP_ERROR, receiveUpload, streamReq
 import { mountFrameOpenRoute, mountKeyedFrameRoutes } from './http/backend-http-frames.ts';
 import type { PackFileSource } from './http/backend-http-frames.ts';
 import { serveClientDir } from './http/backend-http-static.ts';
-import { HOOK_BODY_CAP_BYTES, SILENT_OVERSIZE_HOOK_EVENTS } from '../../shared/hook-oversize-core.ts';
+import { HOOK_BODY_CAP_BYTES, LONG_TEXT_HOOK_BODY_CAP_BYTES, SILENT_OVERSIZE_HOOK_EVENTS, hookBodyCapBytes } from '../../shared/hook-oversize-core.ts';
 import { clock } from '../../shared/clock.ts';
 
 const AGENT_OVERSIZE_DRAIN_BYTES = 4 * 1024 * 1024;
-const PERMISSION_BODY_CAP_BYTES = 512 * 1024;
-const HOOK_BODY_CAP_BYTES_BY_EVENT: ReadonlyMap<string, number> = new Map([
-  ['agentstate', PERMISSION_BODY_CAP_BYTES],
-  ['permissionrequest', PERMISSION_BODY_CAP_BYTES],
-  ...HELD_HOOK_ROUTES.map(({ route }) => [route, PERMISSION_BODY_CAP_BYTES] as const),
-]);
 const AGENT_BODY_CAP_BYTES_BY_VERB: ReadonlyMap<string, number> = new Map([['whiteboard', WHITEBOARD_LIMITS.putBytes + HOOK_BODY_CAP_BYTES], ['display', DISPLAY_REQUEST_MAX_BYTES + HOOK_BODY_CAP_BYTES]]);
 const UNNAMED_HOOK_EVENT = 'an unknown event';
 const KNOWN_HOOK_EVENTS: ReadonlySet<string> = new Set([
@@ -741,8 +735,8 @@ function mountAgentIngressRoutes(app: Express, dependencies: AgentIngressDepende
       res.status(403).end();
       return;
     }
-    const bodyCapBytes = HOOK_BODY_CAP_BYTES_BY_EVENT.get(req.params.event.toLowerCase()) ?? HOOK_BODY_CAP_BYTES;
     const hookEventName = knownHookEventName(req.params.event);
+    const bodyCapBytes = isHeldHookRoute(hookEventName) ? LONG_TEXT_HOOK_BODY_CAP_BYTES : hookBodyCapBytes(hookEventName);
     const overCap = (declaredBytes: string) => {
       if (SILENT_OVERSIZE_HOOK_EVENTS.has(hookEventName)) return;
       logger.warn(`[hook] ${hookEventName} body of ${declaredBytes} bytes is over the ${bodyCapBytes} byte cap and was refused`);

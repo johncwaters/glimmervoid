@@ -1,6 +1,15 @@
-import { CONVERSATION_TOOL_RESULT_HOOK_EVENT } from './question-tool-hold.ts';
+import { CONVERSATION_PERMISSION_HOOK_EVENT, CONVERSATION_TOOL_RESULT_HOOK_EVENT } from './question-tool-hold.ts';
 
 const HOOK_BODY_CAP_BYTES = 64 * 1024;
+const LONG_TEXT_HOOK_BODY_CAP_BYTES = 512 * 1024;
+const LONG_TEXT_HOOK_EVENTS: ReadonlySet<string> = new Set([
+  'agentstate',
+  'permissionrequest',
+  CONVERSATION_PERMISSION_HOOK_EVENT,
+  'postcompact',
+  'stop',
+  'subagentstop',
+]);
 const SILENT_OVERSIZE_HOOK_EVENTS: ReadonlySet<string> = new Set([
   'posttooluse',
   'posttoolusefailure',
@@ -16,6 +25,10 @@ const CLOSE_BRACKET_BYTE = 0x5d;
 const COLON_BYTE = 0x3a;
 const COMMA_BYTE = 0x2c;
 const TARGET_KEY = 'agent_id';
+
+function hookBodyCapBytes(eventName: string): number {
+  return LONG_TEXT_HOOK_EVENTS.has(eventName) ? LONG_TEXT_HOOK_BODY_CAP_BYTES : HOOK_BODY_CAP_BYTES;
+}
 
 function isJsonWhitespace(byte: number): boolean {
   return byte === 0x20 || byte === 0x09 || byte === 0x0a || byte === 0x0d;
@@ -120,4 +133,4 @@ function hasTopLevelAgentId(body: Buffer): boolean {
   return scanner.hasTopLevelAgentId();
 }
 
-export { HOOK_BODY_CAP_BYTES, SILENT_OVERSIZE_HOOK_EVENTS, createTopLevelAgentIdScanner, hasTopLevelAgentId };
+export { HOOK_BODY_CAP_BYTES, LONG_TEXT_HOOK_BODY_CAP_BYTES, SILENT_OVERSIZE_HOOK_EVENTS, createTopLevelAgentIdScanner, hasTopLevelAgentId, hookBodyCapBytes };

@@ -304,9 +304,9 @@ test('malformed JSON body is tolerated (route answers, does not throw)', async (
   assert.equal(res.status, 404, 'body parse failure falls back to {} and the route still answers');
 });
 
-test('oversize body (>64KB) is aborted and the server survives', async () => {
+test('a body over its event cap is aborted and the server survives', async () => {
   const { base } = ctx();
-  const big = 'x'.repeat(70 * 1024);
+  const big = 'x'.repeat(600 * 1024);
 
   await fetch(`${base}/hook/no-such-session/Stop`, { method: 'POST', body: big })
     .then((res) => assert.notEqual(res.status, 200, 'oversize never yields 200'))
@@ -328,7 +328,7 @@ test('a hook event or agent verb named after an Object prototype key gets the de
   }
 });
 
-test('a PermissionRequest over 64 KB reaches the hook router on its plain route and on the held permission route', async () => {
+test('a PermissionRequest, Stop, SubagentStop or PostCompact over 64 KB reaches the hook router, on the held permission route too', async () => {
   const routedEvents: string[] = [];
   const app = createAgentIngressApp({
     allowedHosts: [],
@@ -339,8 +339,8 @@ test('a PermissionRequest over 64 KB reaches the hook router on its plain route 
   const server = http.createServer(app);
   await listenOnLoopback(server);
   try {
-    const largeBody = JSON.stringify({ hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode', tool_input: { plan: 'x'.repeat(100 * 1024) } });
-    const routes = ['permissionrequest', CONVERSATION_PERMISSION_HOOK_EVENT];
+    const largeBody = JSON.stringify({ tool_name: 'ExitPlanMode', tool_input: { plan: 'x'.repeat(100 * 1024) }, last_assistant_message: 'x'.repeat(100 * 1024) });
+    const routes = ['permissionrequest', CONVERSATION_PERMISSION_HOOK_EVENT, 'stop', 'subagentstop', 'postcompact'];
     for (const route of routes) {
       const response = await fetch(`http://127.0.0.1:${boundPort(server)}/hook/${SESSION_ID}/${route}?t=accepted`, {
         method: 'POST', body: largeBody, headers: { 'content-type': 'application/json' },

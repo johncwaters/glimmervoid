@@ -7,11 +7,11 @@ import type { AddressInfo } from 'node:net';
 import { main } from '../session/hook-relay.ts';
 import {
   HOOK_URL_ENV,
-  MAX_PAYLOAD_BYTES,
   MAX_RESPONSE_BYTES,
   POST_TIMEOUT_MS,
 } from '../session/core/hook-relay-core.ts';
 import { CONVERSATION_PERMISSION_HOOK_EVENT } from '../shared/question-tool-hold.ts';
+import { HOOK_BODY_CAP_BYTES, LONG_TEXT_HOOK_BODY_CAP_BYTES } from '../shared/hook-oversize-core.ts';
 
 interface IngressRequest {
   method: string | undefined;
@@ -128,21 +128,25 @@ test('a refused target posts nothing and still exits 0', async () => {
   }
 });
 
-test('an oversize payload is dropped locally rather than cut off mid-JSON by the ingress', async () => {
+test('a report with a long message passes the relay up to the larger cap, and an oversize one is dropped locally rather than cut off mid-JSON by the ingress', async () => {
   const { server, received, port } = await startIngress();
   try {
-    const huge = `{"pad":"${'x'.repeat(MAX_PAYLOAD_BYTES)}"}`;
+    const paddedTo = (bytes: number) => fakeStdin(`{"pad":"${'x'.repeat(bytes)}"}`);
     const env = { [HOOK_URL_ENV]: `http://127.0.0.1:${port}/hook/s?t=t` };
-    const stopOutcome = await main(['Stop'], fakeStdin(huge), env);
-    assert.equal(stopOutcome.code, 0);
-    assert.equal(stopOutcome.reason, 'payload-too-large');
+    for (const [event, bytes] of [['Notification', HOOK_BODY_CAP_BYTES], ['Stop', LONG_TEXT_HOOK_BODY_CAP_BYTES]] as const) {
+      const dropped = await main([event], paddedTo(bytes), env);
+      assert.equal(dropped.code, 0);
+      assert.equal(dropped.reason, 'payload-too-large');
+    }
     assert.equal(received.length, 0);
 
-    const agentStateOutcome = await main(['AgentState'], fakeStdin(huge), env);
-    assert.equal(agentStateOutcome.code, 0);
-    assert.equal(agentStateOutcome.reason, 'status-200');
-    assert.equal(received.length, 1);
-    assert.equal(received[0].url, '/hook/s/agentstate?t=t');
+    const longTextEvents = ['AgentState', 'PermissionRequest', 'Stop', 'SubagentStop', 'PostCompact'];
+    for (const event of longTextEvents) {
+      const delivered = await main([event], paddedTo(HOOK_BODY_CAP_BYTES), env);
+      assert.equal(delivered.code, 0);
+      assert.equal(delivered.reason, 'status-200');
+    }
+    assert.deepEqual(received.map(({ url }) => url), longTextEvents.map((event) => `/hook/s/${event.toLowerCase()}?t=t`));
   } finally {
     server.close();
   }
