@@ -9,11 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- Feature search and the clickable invoice diagram on glimmervoid.dev now work with the site's script policy.
-
-## [0.78.0] - 2026-12-29
+## [0.78.0] - 2026-12-30
 
 ### Added
 
@@ -42,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Feature search and the clickable invoice diagram on glimmervoid.dev now work with the site's script policy.
 - `session check` runs every done line again each time, so a done line that reads something outside the worktree, such as whether a pull request merged, reports its current result. Before, an unchanged worktree and an unchanged command returned the first result until the command text changed. Repository checks still reuse their result while the worktree is unchanged.
 
 ## [0.77.1] - 2026-12-28
