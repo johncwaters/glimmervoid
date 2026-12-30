@@ -138,7 +138,7 @@ const commands = [
   .blocked .jaw { transform: none; }
   .packet { transform: translate(594px, 55px); }
   .blocked .packet { transform: translate(276px, 55px); }
-  .impact { opacity: 0; transform-origin: 276px 55px; }
+  .impact { opacity: 0; }
 
   @media (prefers-reduced-motion: no-preference) {
     .command-check[data-on-screen="true"] { --gate-play: running; }
@@ -154,38 +154,36 @@ const commands = [
     }
   }
   @keyframes yolo-pass {
-    0% { transform: translate(44px, 55px); opacity: 0; }
+    0% { transform: translate(36px, 55px); opacity: 0; }
     16% { transform: translate(36px, 55px); opacity: 1; animation-timing-function: linear; }
     81%, 100% { transform: translate(594px, 55px); }
   }
   @keyframes yolo-open {
     0%, 32% { transform: translateY(0); }
-    52% { transform: translateY(-25px); }
-    70%, 100% { transform: translateY(-22px); }
+    52%, 100% { transform: translateY(-22px); }
   }
   @keyframes yolo-lock {
     0%, 26% { transform: translateY(-22px); }
     44%, 100% { transform: translateY(0); }
   }
   @keyframes yolo-stop {
-    0% { transform: translate(44px, 55px); opacity: 0; }
+    0% { transform: translate(36px, 55px); opacity: 0; }
     16% { transform: translate(36px, 55px); opacity: 1; animation-timing-function: linear; }
-    46% { transform: translate(280px, 55px) scale(0.8, 1.2); }
-    60% { transform: translate(246px, 55px) scale(1.08, 0.94); }
-    86%, 100% { transform: translate(276px, 55px); }
+    46% { transform: translate(280px, 55px); }
+    60%, 100% { transform: translate(276px, 55px); }
   }
   @keyframes yolo-strike {
-    0%, 45% { transform: scale(0.45); opacity: 0; }
-    47% { transform: scale(0.8); opacity: 1; }
-    72%, 100% { transform: scale(1.7); opacity: 0; }
+    0%, 45% { opacity: 0; }
+    47% { opacity: 1; }
+    72%, 100% { opacity: 0; }
   }
   @keyframes yolo-result {
-    0%, 81% { opacity: 0; transform: translateY(5px); }
-    100% { opacity: 1; transform: translateY(0); }
+    0%, 81% { opacity: 0; }
+    100% { opacity: 1; }
   }
   @keyframes yolo-refused {
-    0%, 49% { opacity: 0; transform: translateX(-6px); }
-    72%, 100% { opacity: 1; transform: translateX(0); }
+    0%, 49% { opacity: 0; }
+    72%, 100% { opacity: 1; }
   }
   @media (max-width: 820px) { .yolo { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 720px) {
