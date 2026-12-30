@@ -17,6 +17,15 @@ export function isHomeSession(sessionId: string): boolean {
   return sessionServers.serverOf(sessionId) === HOME_SERVER;
 }
 
+export function machineNameOf(machineId: string): string {
+  return linkedMachines().find(({ machine }) => machine.id === machineId)?.machine.name ?? 'A linked machine';
+}
+
+export function machineNameOfSession(sessionId: string): string | null {
+  const server = sessionServers.serverOf(sessionId);
+  return server === HOME_SERVER ? null : machineNameOf(server);
+}
+
 onMachinesApplied((message) => {
   if (!MACHINE_LIST_MESSAGES.has(message.type)) return;
   sessionServers.listMachineSessions(linkedMachines().map(({ machine, sessions }) => ({ machineId: machine.id, sessionIds: sessions.map(({ id }) => id) })));

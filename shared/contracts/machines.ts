@@ -3,13 +3,17 @@ import { z } from 'zod';
 import { LinkedMachineState } from './agent-machines.ts';
 import { AgentSpawnRequest } from './agent-spawn.ts';
 import { ATTENTION_NOTE_MAX_CHARS, ChildStopReason, HeldAskId, SessionState, UnseenOutcome } from './session.ts';
+import { AgentNeedReply, AgentNeedRequest, AgentSecretsEnvReply, SecretName, SecretValue } from './secrets.ts';
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 23;
+export const MACHINE_LINK_PROTOCOL_VERSION = 24;
 export const MACHINE_LINK_MIN_PROTOCOL_VERSION = 22;
 export const SESSION_TRANSFER_MIN_PROTOCOL = 19;
 export const SESSION_REVIEW_SEND_MIN_PROTOCOL = 21;
+export const HOME_VAULT_MIN_PROTOCOL = 24;
+export const MACHINE_VAULT_ANSWER_ROUTE = '/machine-link/vault/answer';
+export const MACHINE_VAULT_CARD_ROUTE = '/machine-link/vault/card';
 export const MACHINE_INFO_ROUTE = '/machine-link/info';
 export const MACHINE_FEED_ROUTE = '/machine-link/feed';
 export const MACHINE_CHILDREN_ROUTE = '/machine-link/children';
@@ -31,6 +35,7 @@ export const SESSION_REPLY_PATH_SUFFIX = '/reply';
 export const LINKED_FRAME_KEY_SOURCE = '[0-9a-f]{64}';
 export const LINKED_FRAME_SCOPE_SEGMENTS = 3;
 export const LINKED_HOME_HEADER = 'x-glimmervoid-linked-home';
+export const LINKED_HOME_PROTOCOL_HEADER = 'x-glimmervoid-home-protocol';
 export const LINKED_MACHINES_ROUTE = '/linked-machines';
 export const REMOTE_REFUSAL_HEADER = 'x-glimmervoid-refusal';
 export const CONTROL_ROUTE = '/control';
@@ -183,6 +188,48 @@ export const MachineChildFrame = z.discriminatedUnion('type', [
 ]);
 export type MachineChildFrame = z.infer<typeof MachineChildFrame>;
 export type ChildNewsFrame = Extract<MachineChildFrame, { type: 'child-news' }>;
+
+const VAULT_LIMITS = { projectChars: 4096, launchNames: 256, storeIdChars: 256, waitMs: 60_000, errorChars: 4000 } as const;
+const VaultAskingSession = z.object({ id: LinkedSessionId, project: z.string().min(1).max(VAULT_LIMITS.projectChars) });
+const VaultValues = z.record(SecretName, z.string());
+
+export const VaultAsk = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('need'),
+    session: VaultAskingSession,
+    names: AgentNeedRequest.shape.names,
+    reason: AgentNeedRequest.shape.reason.unwrap().nullable(),
+    waitMs: z.number().int().nonnegative().max(VAULT_LIMITS.waitMs),
+    rejected: AgentNeedRequest.shape.rejected.unwrap(),
+  }),
+  z.object({ kind: z.literal('env'), session: VaultAskingSession, only: AgentNeedRequest.shape.names }),
+  z.object({ kind: z.literal('launch'), session: VaultAskingSession, names: z.array(SecretName).min(1).max(VAULT_LIMITS.launchNames) }),
+  z.object({ kind: z.literal('move'), name: SecretName, value: SecretValue, storeId: z.string().min(1).max(VAULT_LIMITS.storeIdChars) }),
+  z.object({ kind: z.literal('cards') }),
+]);
+export type VaultAsk = z.infer<typeof VaultAsk>;
+
+export const MachineVaultFrame = z.object({ type: z.literal('vault-ask'), askId: z.uuid(), ask: VaultAsk });
+export type MachineVaultFrame = z.infer<typeof MachineVaultFrame>;
+
+export const ReceivedVaultFrame = MachineVaultFrame.extend({ ask: VaultAsk.nullable().catch(null) });
+export type ReceivedVaultFrame = z.infer<typeof ReceivedVaultFrame>;
+
+export const VaultReply = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('need'), reply: AgentNeedReply }),
+  z.object({ kind: z.literal('env'), reply: AgentSecretsEnvReply }),
+  z.object({ kind: z.literal('launch'), valuesByName: VaultValues }),
+  z.object({ kind: z.literal('move'), isHeld: z.boolean() }),
+  z.object({ kind: z.literal('cards'), sessionIds: z.array(LinkedSessionId) }),
+  z.object({ kind: z.literal('refused'), error: z.string().max(VAULT_LIMITS.errorChars) }),
+]);
+export type VaultReply = z.infer<typeof VaultReply>;
+
+export const VaultAnswer = z.object({ askId: z.uuid(), reply: VaultReply });
+export type VaultAnswer = z.infer<typeof VaultAnswer>;
+
+export const VaultCardNotice = z.object({ sessionId: LinkedSessionId, newNames: z.array(SecretName), isOpen: z.boolean() });
+export type VaultCardNotice = z.infer<typeof VaultCardNotice>;
 
 const StoredPlacement = z.strictObject({
   childId: PlacedChildId,

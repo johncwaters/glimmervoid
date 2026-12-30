@@ -189,5 +189,12 @@ function withoutApproval(rawSecrets: unknown, project: string, name: string): Re
   return withProjectEntries(rawSecrets, project, remaining);
 }
 
-export { NOTE_BY_STATUS, READER_CRASHED_MESSAGE, approvalRowsOf, approvalsOf, decideNeed, needExitCode, sourceLabel, withAllowedNames, withoutApproval };
+function withoutProjects(rawSecrets: unknown, isDropped: (project: string) => boolean): Record<string, unknown> | null {
+  const secretsRecord = secretsRecordOf(rawSecrets);
+  const byProject = byProjectOf(rawSecrets);
+  if (!secretsRecord || !byProject) return null;
+  return { ...secretsRecord, byProject: Object.fromEntries(Object.entries(byProject).filter(([project]) => !isDropped(project))) };
+}
+
+export { NOTE_BY_STATUS, READER_CRASHED_MESSAGE, approvalRowsOf, approvalsOf, decideNeed, needExitCode, sourceLabel, withAllowedNames, withoutApproval, withoutProjects };
 export type { CardFailure, LaunchHold, LaunchSecretsHold, LaunchSecretsOutcome, NeedingSession, ProjectSecretState, RequestCard };

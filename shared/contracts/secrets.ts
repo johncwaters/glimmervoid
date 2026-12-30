@@ -96,13 +96,13 @@ export const SecretApproval = z.object({
   isAllowed: z.boolean(),
 }).strict();
 
-const SavedValue = z.string().min(1, { error: 'a saved value must not be empty' }).max(MAX_SAVED_VALUE_LENGTH, { error: `a saved value must be at most ${MAX_SAVED_VALUE_LENGTH} characters` });
+export const SecretValue = z.string().min(1, { error: 'a saved value must not be empty' }).max(MAX_SAVED_VALUE_LENGTH, { error: `a saved value must be at most ${MAX_SAVED_VALUE_LENGTH} characters` });
 
 export const SecretDecision = z.object({
   id: z.string().min(1),
   choice: z.enum(['deny', 'allow-once', 'allow-always']),
   names: z.array(SecretName).min(1).max(MAX_NAMES_PER_NEED),
-  newValuesByName: z.record(SecretName, SavedValue).optional(),
+  newValuesByName: z.record(SecretName, SecretValue).optional(),
 }).strict();
 
 const SECRET_REQUEST_PHASES = ['needs-source', 'asking', 'reading', 'failed'] as const;
@@ -122,7 +122,7 @@ export const AgeFileRemove = z.object({
   name: SecretName,
 }).strict();
 
-export const AgeFileUpdate = AgeFileRemove.extend({ value: SavedValue }).strict();
+export const AgeFileUpdate = AgeFileRemove.extend({ value: SecretValue }).strict();
 
 export const SecretRevoke = z.object({
   project: z.string().min(1),

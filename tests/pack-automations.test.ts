@@ -262,7 +262,7 @@ test('a scheduled run replaces its last session once that finished, and leaves i
   let secretCards: Record<string, SecretRequestCard> = {};
   createControlServer(controlDeps(config, {
     packLaunchers, sessions,
-    secrets: { requestsSnapshot: () => secretCards, decide: async () => null, revoke: async () => null, removeAgeFileName: async () => null, updateAgeFileValue: async () => null },
+    secrets: { isAsking: (sessionId) => secretCards[sessionId] !== undefined, decide: async () => null, revoke: async () => null, removeAgeFileName: async () => null, updateAgeFileValue: async () => null },
     sessionWakes: { pendingWakesBySession: () => (wakingSessionId === '' ? [] : [{ sessionId: wakingSessionId, wakes: [] }]), cancelForOperator: async () => null, scheduleAtLimitReset: async () => null },
     generateProjectId: () => {
       addedCount += 1;

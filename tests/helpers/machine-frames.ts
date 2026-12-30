@@ -96,14 +96,15 @@ function openForwardedSocket(testContext: TestContext, port: number, rawPath: st
 type MachineFrame = ServerMessageOf<'home-repositories'> | ServerMessageOf<'machines-snapshot'> | ServerMessageOf<'machine-changed'> | ServerMessageOf<'machine-removed'>;
 
 async function openDashboard(testContext: TestContext, localPort: number) {
-  const { ws, received } = await openRecordingSocket<MachineFrame | ServerMessageOf<'notify'>>(await dashboardClient(localPort), '/control');
+  const { ws, received } = await openRecordingSocket<MachineFrame | ServerMessageOf<'notify'> | ServerMessageOf<'session-secret-request'>>(await dashboardClient(localPort), '/control');
   testContext.after(() => ws.terminate());
   const machineFrames = () => received.filter((frame): frame is MachineFrame => frame.type.startsWith('machine'));
   const alerts = () => received.filter((frame) => frame.type === 'notify');
+  const secretCards = () => received.filter((frame) => frame.type === 'session-secret-request');
   const changes = () => machineFrames().filter((frame) => frame.type === 'machine-changed');
   const waitForFrame = (isExpected: (frame: MachineFrame) => boolean, label: string) => waitFor(() => machineFrames().some(isExpected), label, LINK_DEADLINE_MS);
   const waitForHeader = (state: string, reasonCode: string | null) => waitForFrame((frame) => frame.type === 'machine-changed' && frame.machine.state === state && (frame.machine.reason?.code ?? null) === reasonCode, `the dashboard shows ${state}`);
-  return { received, alerts, machineFrames, changes, waitForFrame, waitForHeader };
+  return { received, alerts, secretCards, machineFrames, changes, waitForFrame, waitForHeader };
 }
 
 async function runTurn(session: Session, prompt: string, { changes }: Pick<Awaited<ReturnType<typeof openDashboard>>, 'changes'>): Promise<void> {

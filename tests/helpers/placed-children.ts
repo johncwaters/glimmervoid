@@ -14,7 +14,7 @@ import { capturingPty } from './fake-pty.ts';
 import { git } from './git-fixture.ts';
 import { restartHomeBackend } from './linked-pair.ts';
 import { LINK_DEADLINE_MS, openDashboard } from './machine-frames.ts';
-import { editConfig, FAKE_ROW, linkFakeMachine, listMachines, startDesktopProcess, stopDesktopProcess } from './machine-pair.ts';
+import { editConfig, FAKE_ROW, linkFakeMachine, listMachines, mintPairingLink, remoteUrl, runMachine, startDesktopProcess, stopDesktopProcess } from './machine-pair.ts';
 import type { LinkedPair, Machine } from './machine-pair.ts';
 import { waitFor } from './wait-for.ts';
 
@@ -55,7 +55,13 @@ const workOnBrief = async () => {
   if (resumedId === null) await workOnBrief();
   const isPhoned = path.basename(process.cwd()).startsWith('phoned');
   const sayPath = path.join(__dirname, isPhoned ? 'note.txt' : 'say.txt');
+  const needPath = path.join(__dirname, 'need.txt');
   setInterval(async () => {
+    if (fs.existsSync(needPath)) {
+      const name = fs.readFileSync(needPath, 'utf8');
+      fs.rmSync(needPath);
+      log({ needed: await call(process.env.GLIMMERVOID_AGENT_URL, 'need', { names: [name] }) });
+    }
     if (!fs.existsSync(sayPath)) return;
     const text = fs.readFileSync(sayPath, 'utf8');
     fs.rmSync(sayPath);
@@ -158,6 +164,7 @@ function registerPlacedChildTests(linkedPair: () => LinkedPair): void {
     const agentLogPath = installFakeClaude(desktop);
     const agentLog = () => (fs.existsSync(agentLogPath) ? fs.readFileSync(agentLogPath, 'utf8') : '');
     await stopDesktopProcess(pair.desktopProcess);
+    editConfig(desktop, (config) => { delete config.machines; });
     pair.desktopProcess = await startDesktopProcess(desktop);
     const dashboard = await openDashboard(testContext, home.localPort);
     await waitFor(async () => (await listMachines(testContext, home)).some(({ entry, state }) => entry.id === 'desk-top' && state === 'connected'), 'the desktop is linked', LINK_DEADLINE_MS);
@@ -195,6 +202,10 @@ function registerPlacedChildTests(linkedPair: () => LinkedPair): void {
     assert.deepEqual((await post('send', { words: ['indexer agent', 'Add a test'] })).body, { ok: true });
     await waitDescribing(() => agentLog().includes('typed'), () => `the child is woken: ${agentLog()}`);
 
+    fs.writeFileSync(path.join(desktop.folder, 'bin', 'need.txt'), 'LINKED_KEY');
+    await waitDescribing(() => dashboard.secretCards().some(({ id, card }) => id === childId && card?.names.includes('LINKED_KEY') === true), () => `home asks the operator for the secret: ${agentLog()}`);
+    await waitDescribing(() => agentLog().includes('"needed"') && agentLog().includes('pending'), () => `the agent hears what home answered: ${agentLog()}`);
+
     await linkFakeMachine(testContext, home, 'intruder', [
       { type: 'child-news', childId, message: { seq: 1000, author: 'child', text: 'INTRUDER', at: 1, wakes: true }, withdrawnSeqs: [1, 2, 3], droppedCount: 0, oldestUnreadSeq: 1000, hasEnded: true, isWorktreeKept: true },
       { type: 'children-listed', childIds: [] },
@@ -209,6 +220,9 @@ function registerPlacedChildTests(linkedPair: () => LinkedPair): void {
     assert.match((await post('send', { words: ['indexer agent', 'more'] })).body.error, /indexer agent has ended/);
     assert.deepEqual(dashboard.alerts().filter(({ session }) => session?.includes(childId)), [], 'a child of a home session raises no alert of its own');
     assert.ok(!typed.join('').includes('the index is built'));
+
+    const linkedBack = await runMachine(testContext, desktop, 'add', 'laptop', remoteUrl(home), mintPairingLink(home));
+    assert.equal(linkedBack.exitCode, 0, linkedBack.output);
   });
 
   test('a machine cannot flood the channel of its child or type into the parent', async (testContext) => {

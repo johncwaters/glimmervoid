@@ -15,7 +15,7 @@ export interface FinishedRuns {
 interface FinishedRunsDeps {
   findSession: (sessionId: string) => Session | null | undefined;
   sessionWakes: Pick<NonNullable<ControlHandlerDeps['sessionWakes']>, 'pendingWakesBySession'> | null;
-  secrets: Pick<NonNullable<ControlHandlerDeps['secrets']>, 'requestsSnapshot'> | null;
+  secrets: Pick<NonNullable<ControlHandlerDeps['secrets']>, 'isAsking'> | null;
   removeSession: (request: { type: 'remove-session'; id: string; checkOnly?: boolean }, findLateRefusal: () => string | null) => Promise<{ ok: true } | { ok: false; error: string }>;
 }
 
@@ -32,7 +32,7 @@ export function createFinishedRuns({ findSession, sessionWakes, secrets, removeS
   function inUseReason(sessionId: string): string | null {
     const session = findSession(sessionId);
     if (!session) return 'its last session is still open';
-    if (secrets?.requestsSnapshot()[sessionId]) return 'its last session waits for a secret you have not allowed or denied';
+    if (secrets?.isAsking(sessionId)) return 'its last session waits for a secret you have not allowed or denied';
     if (sessionWakes?.pendingWakesBySession().some((pending) => pending.sessionId === sessionId)) return 'its last session waits for a wake';
     return openWorkReason(session, clock.nowMs());
   }

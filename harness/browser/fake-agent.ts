@@ -210,6 +210,11 @@ function osc8Link(url: string, text: string): string {
 
 let isNarrating = false;
 
+const AGENT_REQUEST_BY_COMMAND = new Map<string, { verb: string; body: unknown }>([
+  ...[...DISPLAY_REQUEST_BY_COMMAND].map(([command, body]) => [command, { verb: 'display', body }] as const),
+  ['need-secret', { verb: 'need', body: { names: ['HARNESS_KEY'], reason: 'to run the smoke check' } }],
+]);
+
 let displayLinkUrlSeen = '';
 
 function postAgentVerb(verb: string, body: unknown): Promise<void> {
@@ -364,9 +369,9 @@ function dispatch(command: string, isPasted = false): void {
     postAgentVerb('display', { command: 'show', title: 'Live app', root: 'app', elements: { app: { type: 'page', port: Number(shownPort), alt: 'Running app' } } });
     return;
   }
-  const displayRequest = DISPLAY_REQUEST_BY_COMMAND.get(command);
-  if (displayRequest) {
-    postAgentVerb('display', displayRequest);
+  const agentRequest = AGENT_REQUEST_BY_COMMAND.get(command);
+  if (agentRequest) {
+    postAgentVerb(agentRequest.verb, agentRequest.body);
     return;
   }
   if (command === 'show-page') {

@@ -14,6 +14,7 @@ interface AgeStore {
   keyPath: string;
   ensureCreated(): Promise<void>;
   storedNames(): Promise<string[]>;
+  recipient(): Promise<string | null>;
   test(): Promise<SecretSourceTestResult>;
 }
 
@@ -75,14 +76,19 @@ function createAgeStore({ glimmervoidHome }: { glimmervoidHome: string }): AgeSt
     const [hasKey, hasStore] = await Promise.all([fileExists(keyPath), fileExists(storePath)]);
     if (!hasKey && hasStore) throw new Error(`the age key at ${keyPath} is missing while the Glimmervoid vault at ${storePath} still exists; a new key could not read its values, so restore the key or remove the Glimmervoid vault`);
     await writeNewPrivateFile(keyPath, newIdentityFileText());
-    const recipient = recipientInIdentityFile(await fs.readFile(keyPath, 'utf8'));
-    if (recipient === null) throw new Error(`the age key at ${keyPath} has no public key line, so no value can be added to the Glimmervoid vault`);
-    await writeNewPrivateFile(storePath, ageStoreConfigText(recipient));
+    const storeRecipient = recipientInIdentityFile(await fs.readFile(keyPath, 'utf8'));
+    if (storeRecipient === null) throw new Error(`the age key at ${keyPath} has no public key line, so no value can be added to the Glimmervoid vault`);
+    await writeNewPrivateFile(storePath, ageStoreConfigText(storeRecipient));
   }
 
   async function storedNames(): Promise<string[]> {
     const storeText = await readTextOrNull(storePath);
     return storeText === null ? [] : storedNamesOf(storeText);
+  }
+
+  async function recipient(): Promise<string | null> {
+    const identityText = await readTextOrNull(keyPath);
+    return identityText === null ? null : recipientInIdentityFile(identityText);
   }
 
   async function test(): Promise<SecretSourceTestResult> {
@@ -100,7 +106,7 @@ function createAgeStore({ glimmervoidHome }: { glimmervoidHome: string }): AgeSt
     return { ok: true, message: `The age key is in place and the Glimmervoid vault holds ${nameCountText(nameCount)}`, detail: '' };
   }
 
-  return { storePath, keyPath, ensureCreated, storedNames, test };
+  return { storePath, keyPath, ensureCreated, storedNames, recipient, test };
 }
 
 export { createAgeStore };

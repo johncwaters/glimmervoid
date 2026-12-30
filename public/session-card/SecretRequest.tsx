@@ -5,6 +5,7 @@ import { settingsHash } from '../settings-link.ts';
 import secretDecisionAction from '../state/actions/secret-decision.ts';
 import { secretCardOf } from '../state/collections/secrets.ts';
 import sessionsCollection from '../state/collections/sessions.ts';
+import { machineNameOfSession } from '../state/session-servers.ts';
 import { sessionPendingRequestKey } from '../state/sessions-core.ts';
 import { paintStatusIcon } from '../status-icon.ts';
 import { createLineIcon, KEY_ICON_PATH } from '../svg-dom.ts';
@@ -45,7 +46,7 @@ function submitSecretChoice(
   });
 }
 
-function SecretRequestStatus(props: { statusText: string; needsSource: boolean; fromText: string; failure: { message: string; detail: string } | null }): JSX.Element {
+function SecretRequestStatus(props: { statusText: string; needsSource: boolean; fromText: string; toText: string; failure: { message: string; detail: string } | null }): JSX.Element {
   return (
     <>
       <div class="secret-request-status">
@@ -58,7 +59,7 @@ function SecretRequestStatus(props: { statusText: string; needsSource: boolean; 
         <Show when={!props.needsSource} fallback={<div class="secret-request-line" data-covered={props.statusText === '' ? undefined : ''}>{NEEDS_SOURCE_TEXT}</div>}>
           <div class="secret-request-line" data-covered={props.statusText === '' ? undefined : ''}>
             <span class="secret-request-key">from</span><span class="secret-request-value">{props.fromText}</span>
-            <span class="secret-request-key">to</span><span class="secret-request-value">{SECRET_DESTINATION_TEXT}</span>
+            <span class="secret-request-key">to</span><span class="secret-request-value">{props.toText}</span>
           </div>
         </Show>
       </div>
@@ -114,6 +115,10 @@ function SecretRequestCardView(props: { sessionId: string; card: SecretRequestCa
   let host: HTMLElement | null = null;
   let waitingChoice: HTMLButtonElement | null = null;
 
+  const placeText = () => {
+    const machineName = machineNameOfSession(props.sessionId);
+    return machineName === null ? '' : ` on ${machineName}`;
+  };
   const display = () => secretRequestDisplayOf(props.card);
   const isDecisionPending = () => sessionsCollection.state.pendingRequests.includes(sessionPendingRequestKey('secret-decision', props.sessionId));
   const areChoicesDisabled = () => display().isReading || isDecisionPending();
@@ -140,7 +145,7 @@ function SecretRequestCardView(props: { sessionId: string; card: SecretRequestCa
     <section ref={(element) => { host = element; }} class="display-card secret-request" aria-label="Secret request">
       <div class="secret-request-layout">
         <span class="secret-request-icon">{createLineIcon(KEY_ICON_PATH, '1.5')}</span>
-        <div class="secret-request-title">Agent wants <code class="secret-request-names">{display().namesText}</code></div>
+        <div class="secret-request-title">Agent{placeText()} wants <code class="secret-request-names">{display().namesText}</code></div>
         <div class="secret-request-actions">
           <Button variant="secondary" label="Deny" disabled={areChoicesDisabled()} onClick={() => choose('deny')} />
           <Show when={!display().needsSource} fallback={<LinkButton variant="primary" label="Choose source" href={sourceHref} />}>
@@ -148,7 +153,7 @@ function SecretRequestCardView(props: { sessionId: string; card: SecretRequestCa
             <Button variant="primary" label="Allow once" disabled={areChoicesDisabled()} onClick={() => choose('allow-once')} />
           </Show>
         </div>
-        <SecretRequestStatus statusText={statusText()} needsSource={display().needsSource} fromText={display().fromText} failure={display().failure} />
+        <SecretRequestStatus statusText={statusText()} needsSource={display().needsSource} fromText={display().fromText} toText={`${SECRET_DESTINATION_TEXT}${placeText()}`} failure={display().failure} />
         <Show when={display().reason}>{(reason) => <div class="secret-request-reason"><span class="secret-request-key">agent's reason</span><q class="secret-request-reason-text">{reason()}</q></div>}</Show>
         <Show when={display().rejectedText}>{(rejectedText) => <div class="secret-request-line" hidden={display().isReading}>{rejectedText()}</div>}</Show>
         <SecretRequestFields fieldNames={display().fieldNames} isReading={display().isReading} fieldErrorText={fieldErrorText()} inputByName={inputByName} onClearError={() => setFieldErrorText('')} />

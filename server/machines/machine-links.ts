@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type WebSocket from 'ws';
 
-import type { MachineChildFrame, MachineEntry, MachineFeedFrame, MachineView } from '../../shared/contracts/machines.ts';
+import type { MachineChildFrame, MachineEntry, MachineFeedFrame, ReceivedVaultFrame, MachineView } from '../../shared/contracts/machines.ts';
 import { createHeartbeat } from '../ws-heartbeat.ts';
 import { hasSameSleepFields } from './core/machine-power-core.ts';
 import type { MachineCredentials } from './machine-credentials.ts';
@@ -21,6 +21,7 @@ function logOutcomes(machineId: string, link: MachineLink): void {
 interface MachineLinksEvents {
   change: [view: MachineView, frame: MachineFeedFrame | null];
   childFrame: [machineId: string, frame: MachineChildFrame];
+  vaultFrame: [machineId: string, frame: ReceivedVaultFrame];
   removed: [machineId: string];
   started: [link: MachineLink];
   stopped: [machineId: string];
@@ -46,6 +47,7 @@ function createMachineLinks({ credentials, homeId, isAsleep, ownBuild }: { crede
     logOutcomes(entry.id, link);
     link.events.on('change', (view, frame) => { events.emit('change', view, frame); });
     link.events.on('childFrame', (frame) => { events.emit('childFrame', entry.id, frame); });
+    link.events.on('vaultFrame', (frame) => { events.emit('vaultFrame', entry.id, frame); });
     linkById.set(entry.id, link);
     events.emit('started', link);
     link.start();

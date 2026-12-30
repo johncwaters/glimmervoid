@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import type WebSocket from 'ws';
 
 import { nextBackoffMs } from '../../shared/backoff.ts';
-import { MachineChildFrame, MachineFeedFrame } from '../../shared/contracts/machines.ts';
+import { MachineChildFrame, MachineFeedFrame, ReceivedVaultFrame } from '../../shared/contracts/machines.ts';
 import type { MachineEntry, MachineLinkState, MachineReasonCode, MachineView, SessionSummary } from '../../shared/contracts/machines.ts';
 import { isPlainSessionId } from '../../shared/session-link.ts';
 import { unrefTimer } from '../../shared/timer-deps.ts';
@@ -23,6 +23,7 @@ const FEED_UNREADABLE_PROBLEM = 'sent a session list this Glimmervoid cannot rea
 interface MachineLinkEvents {
   change: [view: MachineView, frame: MachineFeedFrame | null];
   childFrame: [frame: MachineChildFrame];
+  vaultFrame: [frame: ReceivedVaultFrame];
   feedClosed: [];
   stopped: [];
 }
@@ -56,7 +57,9 @@ interface MachineLinkOptions {
   trackFeed: (feed: WebSocket) => void;
 }
 
-type ReadFrame = { kind: 'frame'; frame: MachineFeedFrame } | { kind: 'child-frame'; frame: MachineChildFrame } | { kind: 'unknown-type' } | { kind: 'unreadable' };
+type ReadFrame = { kind: 'frame'; frame: MachineFeedFrame } | { kind: 'child-frame'; frame: MachineChildFrame } | { kind: 'vault-frame'; frame: ReceivedVaultFrame } | { kind: 'unknown-type' } | { kind: 'unreadable' };
+
+type LinkedFrame = Extract<ReadFrame, { kind: 'child-frame' | 'vault-frame' }>;
 
 type LinkAttempt = { kind: 'linked'; deviceCookie: string } | { kind: 'not-paired'; event: MachineLinkEvent } | { kind: 'refused'; event: MachineLinkEvent };
 
@@ -74,6 +77,8 @@ function readFeedFrame(frameText: string): ReadFrame {
     const childFrame = MachineChildFrame.safeParse(record);
     return childFrame.success ? { kind: 'child-frame', frame: childFrame.data } : { kind: 'unreadable' };
   }
+  const vaultFrame = ReceivedVaultFrame.safeParse(record);
+  if (vaultFrame.success) return { kind: 'vault-frame', frame: vaultFrame.data };
   if (record !== null && !LISTING_FRAME_TYPES.has(record.type)) return { kind: 'unknown-type' };
   const parsed = MachineFeedFrame.safeParse(record);
   return parsed.success ? { kind: 'frame', frame: withoutForeignRows(parsed.data) } : { kind: 'unreadable' };
@@ -103,11 +108,11 @@ type FeedEndEvent = Extract<MachineLinkEvent, { type: 'feed-closed' | 'version-r
 
 function readFeed(
   feed: WebSocket,
-  { ownBuild, canApply, onFrame, onChildFrame, onEnded }: {
+  { ownBuild, canApply, onFrame, onLinkedFrame, onEnded }: {
     ownBuild: string;
     canApply: (frame: MachineFeedFrame) => boolean;
     onFrame: (frame: MachineFeedFrame) => void;
-    onChildFrame: (frame: MachineChildFrame) => void;
+    onLinkedFrame: (read: LinkedFrame) => void;
     onEnded: (event: FeedEndEvent) => void;
   },
 ): void {
@@ -117,8 +122,8 @@ function readFeed(
   feed.on('message', (frameBytes) => {
     const read = readFeedFrame(String(frameBytes));
     if (read.kind === 'unknown-type') return;
-    if (read.kind === 'child-frame') {
-      onChildFrame(read.frame);
+    if (read.kind === 'child-frame' || read.kind === 'vault-frame') {
+      onLinkedFrame(read);
       return;
     }
     if (read.kind === 'unreadable' || !canApply(read.frame)) {
@@ -213,6 +218,11 @@ function createLinkView({ entry: initialEntry, isAsleep, failedSleep }: Pick<Mac
   };
 }
 
+function emitLinkedFrame(events: MachineLink['events'], read: LinkedFrame): void {
+  if (read.kind === 'child-frame') events.emit('childFrame', read.frame);
+  if (read.kind === 'vault-frame') events.emit('vaultFrame', read.frame);
+}
+
 function createMachineLink({ entry, isAsleep, failedSleep, readCredential, homeId, ownBuild, trackFeed }: MachineLinkOptions): MachineLink {
   const linkView = createLinkView({ entry, isAsleep, failedSleep });
   const { events, view, isStopped, apply } = linkView;
@@ -236,7 +246,7 @@ function createMachineLink({ entry, isAsleep, failedSleep, readCredential, homeI
         if (frame.type === 'summary') retries.noteLinked();
         apply({ type: 'frame-received', frame });
       },
-      onChildFrame: (frame) => { if (!isStopped()) events.emit('childFrame', frame); },
+      onLinkedFrame: (read) => { if (!isStopped()) emitLinkedFrame(events, read); },
       onEnded: (event) => {
         feed = null;
         if (event.type === 'version-refused' || event.reasonCode !== null) frameGrant = null;

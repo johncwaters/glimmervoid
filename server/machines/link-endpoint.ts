@@ -6,8 +6,8 @@ import type { Express } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 
 import type { Session } from '../../session/sessions.ts';
-import { MACHINE_INFO_ROUTE, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
-import type { MachineChildFrame, MachineFeedFrame, MachineInfo } from '../../shared/contracts/machines.ts';
+import { HOME_VAULT_MIN_PROTOCOL, LINKED_HOME_PROTOCOL_HEADER, MACHINE_INFO_ROUTE, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
+import type { MachineChildFrame, MachineFeedFrame, MachineInfo, MachineVaultFrame } from '../../shared/contracts/machines.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { decideControlSend } from '../core/control-send-core.ts';
 import { readMemoryHeadroom } from '../memory-probe.ts';
@@ -36,6 +36,7 @@ interface MachineLinkEndpointOptions extends KnownSessionFacts {
   isRemoteRequest: (request: IncomingMessage) => boolean;
   isDeviceTrusted: (deviceId: string) => boolean;
   childNews: ChildNewsSource;
+  onVaultHomeJoined: (home: LinkedHome) => void;
 }
 
 type MachineFacts = Pick<MachineInfo, 'liveSessionCount' | 'nextSessionWakeAt'>;
@@ -47,9 +48,14 @@ interface FeedBroadcastOptions {
   savedConfigSettled: () => Promise<unknown>;
   isDeviceTrusted: (deviceId: string) => boolean;
   childNews: ChildNewsSource;
+  onVaultHomeJoined: (home: LinkedHome) => void;
 }
 
-function sendFrame(feed: WebSocket, frame: MachineFeedFrame | MachineChildFrame): void {
+function holdsVaultForMachines(request: IncomingMessage): boolean {
+  return Number(request.headers[LINKED_HOME_PROTOCOL_HEADER]) >= HOME_VAULT_MIN_PROTOCOL;
+}
+
+function sendFrame(feed: WebSocket, frame: MachineFeedFrame | MachineChildFrame | MachineVaultFrame): void {
   if (feed.readyState !== WebSocket.OPEN) return;
   if (decideControlSend({ bufferedAmount: feed.bufferedAmount, type: frame.type }).action === 'close') {
     feed.terminate();
@@ -71,9 +77,28 @@ async function deliverReplay(feed: WebSocket, replay: ChildNewsReplay, startLive
   startLiveNews();
 }
 
-function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted, childNews }: FeedBroadcastOptions) {
+function createHomeFeeds() {
+  const homeByFeed = new Map<WebSocket, LinkedHome>();
+  const vaultHomeByFeed = new Map<WebSocket, LinkedHome>();
+  return {
+    add: (feed: WebSocket, home: LinkedHome, isVaultHome: boolean): void => {
+      homeByFeed.set(feed, home);
+      if (isVaultHome) vaultHomeByFeed.set(feed, home);
+    },
+    remove: (feed: WebSocket): void => {
+      homeByFeed.delete(feed);
+      vaultHomeByFeed.delete(feed);
+    },
+    isVaultHomeConnected: (home: LinkedHome): boolean => [...vaultHomeByFeed.values()].some((vaultHome) => isSameHome(vaultHome, home)),
+    send: (home: LinkedHome, frame: MachineChildFrame | MachineVaultFrame): void => {
+      for (const [feed, feedHome] of homeByFeed) if (isSameHome(feedHome, home)) sendFrame(feed, frame);
+    },
+  };
+}
+
+function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted, childNews, onVaultHomeJoined }: FeedBroadcastOptions) {
   const deviceIdByFeed = new Map<WebSocket, string>();
-  const homeByReplayedFeed = new Map<WebSocket, LinkedHome>();
+  const homeFeeds = createHomeFeeds();
   const feedFrames = createFeedFrames(randomUUID());
   let sentMachineFacts = '';
   let isFlushScheduled = false;
@@ -109,10 +134,10 @@ function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, sav
     setImmediate(() => { flushRows().catch((error: unknown) => console.warn(`[machines] the session feed failed: ${errorMessage(error)}`)); });
   }
 
-  async function join(feed: WebSocket, deviceId: string, home: LinkedHome | null): Promise<void> {
+  async function join(feed: WebSocket, deviceId: string, home: LinkedHome | null, isVaultHome: boolean): Promise<void> {
     feed.once('close', () => {
       deviceIdByFeed.delete(feed);
-      homeByReplayedFeed.delete(feed);
+      homeFeeds.remove(feed);
     });
     const machineInfo = await readMachineInfo();
     if (feed.readyState !== WebSocket.OPEN) return;
@@ -124,18 +149,21 @@ function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, sav
     sendFrame(feed, feedFrames.firstFrame(machineInfo, listSummaries()));
     deviceIdByFeed.set(feed, deviceId);
     const replay = home === null ? null : childNews.startReplay(home);
-    if (home !== null && replay !== null) await deliverReplay(feed, replay, () => { homeByReplayedFeed.set(feed, home); });
+    if (home !== null && replay !== null) await deliverReplay(feed, replay, () => {
+      homeFeeds.add(feed, home, isVaultHome);
+      if (isVaultHome) onVaultHomeJoined(home);
+    });
   }
 
-  function sendToHome(home: LinkedHome, frame: MachineChildFrame): void {
+  function sendToHome(home: LinkedHome, frame: MachineChildFrame | MachineVaultFrame): void {
     closeUntrustedFeeds();
-    for (const [feed, feedHome] of homeByReplayedFeed) if (isSameHome(feedHome, home)) sendFrame(feed, frame);
+    homeFeeds.send(home, frame);
   }
 
-  return { join, noteSessionChanged, closeUntrustedFeeds, sendToHome };
+  return { join, noteSessionChanged, closeUntrustedFeeds, sendToHome, isVaultHomeConnected: homeFeeds.isVaultHomeConnected };
 }
 
-function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKeyOf, alertOf, savedConfigSettled, nextSessionWakeAt, build, isRemoteRequest, isDeviceTrusted, childNews }: MachineLinkEndpointOptions) {
+function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKeyOf, alertOf, savedConfigSettled, nextSessionWakeAt, build, isRemoteRequest, isDeviceTrusted, childNews, onVaultHomeJoined }: MachineLinkEndpointOptions) {
   const feedServer = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   const heartbeat = createHeartbeat({ servers: [feedServer] });
   const machineFacts = (): MachineFacts => ({
@@ -151,13 +179,14 @@ function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKey
 
   const broadcast = createFeedBroadcast({
     listSummaries: () => listingOf(listSessions(), { lastWorkedAtOf, repositoryKeyOf, alertOf }),
-    machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted, childNews,
+    machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted, childNews, onVaultHomeJoined,
   });
 
   return {
     noteSessionChanged: broadcast.noteSessionChanged,
     closeUntrustedFeeds: broadcast.closeUntrustedFeeds,
     sendToHome: broadcast.sendToHome,
+    isVaultHomeConnected: broadcast.isVaultHomeConnected,
     mountRoutes: (app: Express): void => {
       app.get(MACHINE_INFO_ROUTE, (request, response, next) => {
         if (!isRemoteRequest(request)) {
@@ -173,7 +202,7 @@ function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKey
         heartbeat.track(feed);
         heartbeat.start();
         feed.on('error', () => feed.terminate());
-        broadcast.join(feed, deviceId, linkedHomeOf(request, deviceId)).catch((error: unknown) => {
+        broadcast.join(feed, deviceId, linkedHomeOf(request, deviceId), holdsVaultForMachines(request)).catch((error: unknown) => {
           console.warn(`[machines] a session feed could not start: ${errorMessage(error)}`);
           feed.terminate();
         });

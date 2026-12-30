@@ -111,6 +111,26 @@ async function verifyDisplayPage(scene: Scene, card: Locator): Promise<void> {
   if (isPhone) await showView(page, 'terminal');
 }
 
+async function verifySecretRequest(scene: Scene, card: Locator): Promise<void> {
+  const { page, isPhone, machine, shotPrefix } = scene;
+  await typeCommand(scene, card, 'need-secret');
+  if (isPhone) {
+    await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+    await showView(page, 'display');
+  }
+  const request = page.locator(`${isPhone ? '.phone-screen[data-screen="display"]' : '#focus-pane-display'} .secret-request`);
+  await request.getByText(`Agent on ${MACHINE_NAME} wants HARNESS_KEY`).waitFor({ timeout: VIEW_TIMEOUT_MS });
+  await request.getByText(`commands on ${MACHINE_NAME}`).waitFor({ timeout: ACT_TIMEOUT_MS });
+  await page.screenshot({ path: `${shotPrefix}--secret-request.png` });
+  await request.locator('.secret-request-field-input').fill('made-up-harness-value');
+  await request.getByRole('button', { name: 'Always allow' }).click();
+  await request.waitFor({ state: 'detached', timeout: VIEW_TIMEOUT_MS });
+  const homeConfigPath = process.env.GLIMMERVOID_CONFIG ?? assert.fail('the harness has a config file');
+  await pollFor('home keeps the approval', ACT_TIMEOUT_MS, async () => (fs.readFileSync(homeConfigPath, 'utf8').includes('HARNESS_KEY') ? true : null));
+  assert.ok(!fs.readFileSync(machine.configPath, 'utf8').includes('HARNESS_KEY'), 'the machine keeps no approval of its own');
+  if (isPhone) await showView(page, 'terminal');
+}
+
 async function verifyRename(scene: Scene): Promise<void> {
   const { page, isPhone, machine } = scene;
   await page.locator(isPhone ? '.phone-terminal-name' : '.pane-header .session-name').first().dispatchEvent('dblclick');
@@ -206,6 +226,7 @@ async function driveMachine(scene: Scene): Promise<void> {
   assert.deepEqual(await visibleBarCounts(page), homeBars, 'a session of a machine draws the same bars as a home session');
   await page.screenshot({ path: `${shotPrefix}--machine-session.png` });
   await verifyDisplayPage(scene, card);
+  await verifySecretRequest(scene, card);
   await verifyRename(scene);
   await verifyHomeRowKept(scene, homeFacts);
   await verifyChangesAndTrace(scene);
@@ -231,5 +252,5 @@ export async function verifyMachineSession(options: MachineSessionOptions): Prom
     await unlinkMachine(machine);
     await stopServer(machine.server);
   }
-  return 'a session of a second backend opened in the home session view, took typing and paste, showed its Display page, Changes and Trace, was renamed on its own machine, left the home session with the same id alone, let its connection close, asked before the Remove control of its row dropped its work, and followed the machine going away, coming back and being removed';
+  return 'a session of a second backend opened in the home session view, took typing and paste, showed its Display page, Changes and Trace, had its secret request answered from the vault at home, was renamed on its own machine, left the home session with the same id alone, let its connection close, asked before the Remove control of its row dropped its work, and followed the machine going away, coming back and being removed';
 }

@@ -7,7 +7,7 @@ import { MACHINE_MESSAGE_TYPES, TYPES_SENT_TO_MACHINE } from '../../public/state
 import { ClientMessage, ServerMessage } from '../../shared/contracts/control-messages.ts';
 import { DATA_ATTACH_HISTORY_PARAM, DATA_ATTACH_OUTPUT_PARAM, DATA_ATTACH_PAUSED_OUTPUT, DataClientMessage, InputAckFrame, OutputBeatFrame, PtySizeFrame } from '../../shared/contracts/data-messages.ts';
 import { LinkPreview } from '../../shared/contracts/link-preview.ts';
-import { ChildVerbRequest, CONTROL_ROUTE, CONTROL_TOKEN_ROUTE, LINK_PREVIEW_ROUTE, LINKED_HOME_HEADER, MACHINE_CHILDREN_ROUTE, MACHINE_FEED_ROUTE, MACHINE_INFO_ROUTE, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_SESSIONS_ROUTE, MACHINE_UPDATE_ENDPOINTS, MACHINE_UPDATE_MIN_PROTOCOL, MachineChildFrame, MachineChildReply, MachineFeedFrame, MachineInfo, MachineSpawnRequest, MachineUpdateBinaryCommitReply, MachineUpdateBinaryCommitRequest, MachineUpdateBinaryPlanReply, MachineUpdateBinaryPlanRequest, MachineUpdateBinaryUploadReply, MachineUpdateReleaseReply, MachineUpdateReleaseRequest, PAGE_TOKEN_HEADER, PAGE_TOKEN_QUERY_NAME, REMOTE_REFUSAL_HEADER, RemoteRefusal, SESSION_REPLY_PATH_SUFFIX, SessionReplyOutcome, SessionReplyRequest, TERMINAL_ROUTE_PREFIX } from '../../shared/contracts/machines.ts';
+import { ChildVerbRequest, CONTROL_ROUTE, CONTROL_TOKEN_ROUTE, LINK_PREVIEW_ROUTE, LINKED_HOME_HEADER, MACHINE_CHILDREN_ROUTE, MACHINE_FEED_ROUTE, MACHINE_INFO_ROUTE, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_SESSIONS_ROUTE, MACHINE_UPDATE_ENDPOINTS, MACHINE_UPDATE_MIN_PROTOCOL, MachineChildFrame, MachineChildReply, MachineFeedFrame, MachineInfo, MachineSpawnRequest, MachineUpdateBinaryCommitReply, MachineUpdateBinaryCommitRequest, MachineUpdateBinaryPlanReply, MachineUpdateBinaryPlanRequest, MachineUpdateBinaryUploadReply, MachineUpdateReleaseReply, MachineUpdateReleaseRequest, PAGE_TOKEN_HEADER, PAGE_TOKEN_QUERY_NAME, REMOTE_REFUSAL_HEADER, RemoteRefusal, SESSION_REPLY_PATH_SUFFIX, SessionReplyOutcome, SessionReplyRequest, TERMINAL_ROUTE_PREFIX, LINKED_HOME_PROTOCOL_HEADER, HOME_VAULT_MIN_PROTOCOL, MACHINE_VAULT_ANSWER_ROUTE, MACHINE_VAULT_CARD_ROUTE, MachineVaultFrame, VaultAnswer, VaultCardNotice } from '../../shared/contracts/machines.ts';
 import { shippedProgramFileNames } from '../../server/core/runtime-paths.ts';
 import { TRANSFER_PATH, TransferReply, TransferRequest } from '../../shared/contracts/transfer-messages.ts';
 import { FRAME_OPEN_ROUTE, FRAME_ROUTE, WHITEBOARD_ASSET_ROUTE } from '../../shared/contracts/whiteboard.ts';
@@ -78,6 +78,10 @@ function currentDigestByShape(): DigestByShape {
       MACHINE_UPDATE_ENDPOINTS.binaryUpload.method, MACHINE_UPDATE_ENDPOINTS.binaryUpload.prefix,
       MACHINE_UPDATE_ENDPOINTS.binaryCommit.method, MACHINE_UPDATE_ENDPOINTS.binaryCommit.prefix, MACHINE_UPDATE_ENDPOINTS.binaryCommit.suffix,
     ]))],
+    ['vault addresses', digestOf(z.literal([LINKED_HOME_PROTOCOL_HEADER, String(HOME_VAULT_MIN_PROTOCOL), MACHINE_VAULT_ANSWER_ROUTE, MACHINE_VAULT_CARD_ROUTE]))],
+    ['vault ask', digestOf(MachineVaultFrame)],
+    ['vault answer', digestOf(VaultAnswer)],
+    ['vault card', digestOf(VaultCardNotice)],
     ['update shipped-programs', digestOf(z.literal([...shippedProgramFileNames('linux'), ...shippedProgramFileNames('win32')]))],
     ['update release-request', digestOf(MachineUpdateReleaseRequest)],
     ['update release-reply', digestOf(MachineUpdateReleaseReply)],

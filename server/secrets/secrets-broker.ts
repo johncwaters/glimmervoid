@@ -1,21 +1,19 @@
 import { EventEmitter } from 'node:events';
 
-import type { AgeFileRemove, AgeFileUpdate, AgentNeedReply, AgentSecretsEnvReply, NeedStatus, ProjectApprovals, SecretDecision, SecretRequestCard, SecretRevoke, SecretSource } from '../../shared/contracts/secrets.ts';
+import type { AgentNeedReply, AgentSecretsEnvReply, NeedStatus, ProjectApprovals, SecretDecision, SecretRequestCard, SecretRevoke, SecretSource } from '../../shared/contracts/secrets.ts';
 import type { Telemetry } from '../telemetry.ts';
-import type { ReadOutcome, SaveFailure } from './core/fnox-core.ts';
+import type { ReadOutcome } from './core/fnox-core.ts';
 import { commandValueProblem } from './core/secrets-command-core.ts';
-import { NOTE_BY_STATUS, READER_CRASHED_MESSAGE, approvalRowsOf, approvalsOf, createSessionGrants, decideNeed, sourceLabel, withAllowedNames, withoutApproval } from './core/secrets-broker-core.ts';
+import { NOTE_BY_STATUS, READER_CRASHED_MESSAGE, approvalRowsOf, approvalsOf, createSessionGrants, decideNeed, sourceLabel, withAllowedNames, withoutApproval, withoutProjects } from './core/secrets-broker-core.ts';
 import type { CardFailure, LaunchHold, LaunchSecretsHold, LaunchSecretsOutcome, NeedingSession, ProjectSecretState, RequestCard } from './core/secrets-broker-core.ts';
+import { createAgeFileValues } from './age-file-values.ts';
+import type { AgeFilePort } from './age-file-values.ts';
 import { clock } from '../../shared/clock.ts';
 
-interface SecretsBrokerOptions {
+interface SecretsBrokerOptions extends AgeFilePort {
   readSecrets: () => unknown;
   writeSecrets: (mutate: (rawSecrets: unknown) => Record<string, unknown> | null) => Promise<boolean>;
   currentSource: () => SecretSource | null;
-  readSecret: (source: SecretSource, name: string) => Promise<ReadOutcome>;
-  saveToAgeFile?: (name: string, value: string) => Promise<SaveFailure | null>;
-  removeFromAgeFile?: (name: string) => Promise<SaveFailure | null>;
-  listAgeFileNames?: () => Promise<string[]>;
   warn?: (message: string) => void;
   now?: () => number;
   telemetry?: Pick<Telemetry, 'capture'> | null;
@@ -32,18 +30,32 @@ interface HeldWaiter {
   wake: (outcome: HeldWaitOutcome) => void;
 }
 
-function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSecret, saveToAgeFile = async () => ({ message: 'Glimmervoid cannot save values on this host', detail: '' }), removeFromAgeFile = async () => ({ message: 'Glimmervoid cannot remove values on this host', detail: '' }), listAgeFileNames = async () => [], warn = console.warn, now = clock.nowMs, telemetry = null }: SecretsBrokerOptions) {
+interface AskInFlight {
+  sessionId: string;
+  hasSessionEnded: boolean;
+}
+
+interface HandedOverCard {
+  session: NeedingSession;
+  names: string[];
+  reason: string | null;
+  rejectedNames: string[];
+}
+
+function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSecret, warn = console.warn, now = clock.nowMs, telemetry = null, ...ageFile }: SecretsBrokerOptions) {
   const events = new EventEmitter();
+  const ageValues = createAgeFileValues({ ...ageFile, currentSource, readSecret, warn, onListed: () => { events.emit('approvals-changed'); } });
   const cardsBySession = new Map<string, RequestCard>();
   const decidingSessionIds = new Set<string>();
   const grants = createSessionGrants();
   const deliveredValuesBySession = new Map<string, Set<string>>();
   const launchHoldsBySession = new Map<string, LaunchHold>();
   const heldWaiters = new Set<HeldWaiter>();
-  let asksInFlight = 0;
+  const asksInFlight = new Set<AskInFlight>();
 
   function wakeHeldWaiters(sessionId: string | null, outcome: HeldWaitOutcome): void {
-    if (outcome === 'changed' && asksInFlight > 0) return;
+    if (sessionId === null && asksInFlight.size > 0) return;
+    for (const ask of asksInFlight) if (ask.sessionId === sessionId && outcome === 'session-ended') ask.hasSessionEnded = true;
     for (const waiter of [...heldWaiters]) {
       if (sessionId === null || waiter.sessionId === sessionId) waiter.wake(outcome);
     }
@@ -52,26 +64,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
   events.on('card-changed', ({ sessionId }: { sessionId: string }) => wakeHeldWaiters(sessionId, 'changed'));
   events.on('delivered', (sessionId: string) => wakeHeldWaiters(sessionId, 'changed'));
   events.on('approvals-changed', () => wakeHeldWaiters(null, 'changed'));
-  let ageFileNames: string[] = [];
-  let isAgeFileListStale = true;
-  let pendingAgeFileList: Promise<void> | null = null;
-
-  async function readAgeFileNames(): Promise<void> {
-    try {
-      ageFileNames = await listAgeFileNames();
-      isAgeFileListStale = false;
-      events.emit('approvals-changed');
-    } catch (error) {
-      isAgeFileListStale = true;
-      warn(`[vault] could not list the names in the Glimmervoid vault: ${errorText(error)}`);
-    }
-  }
-
-  function refreshAgeFileNames(): Promise<void> {
-    pendingAgeFileList ??= readAgeFileNames().finally(() => { pendingAgeFileList = null; });
-    return pendingAgeFileList;
-  }
-  void refreshAgeFileNames();
+  void ageValues.list.refresh();
 
   function projectState(session: NeedingSession, hasSource: boolean, rejectedNames: readonly string[] = [], launchNames?: readonly string[]): ProjectSecretState {
     return {
@@ -95,11 +88,6 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     events.emit('card-changed', { sessionId, card: card ? cardView(card) : null, newNames });
   }
 
-  function unsavedAgeFileNames(names: readonly string[]): string[] {
-    if (currentSource()?.manager !== 'age' || isAgeFileListStale) return [];
-    return names.filter((name) => !ageFileNames.includes(name));
-  }
-
   function raiseCard(session: NeedingSession, names: readonly string[], reason: string | null, rejectedNames: readonly string[] = []): void {
     if (names.length === 0) return;
     const card: RequestCard = cardsBySession.get(session.id) ?? { session, names: [], reason: null, phase: 'asking', readingName: null, missingNames: [], rejectedNames: [], failure: null };
@@ -110,7 +98,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     card.names = [...card.names, ...newNames];
     card.rejectedNames = [...card.rejectedNames, ...newRejectedNames];
     const replacedAgeFileNames = currentSource()?.manager === 'age' ? newRejectedNames : [];
-    card.missingNames = [...new Set([...card.missingNames, ...unsavedAgeFileNames(newNames), ...replacedAgeFileNames])];
+    card.missingNames = [...new Set([...card.missingNames, ...ageValues.unsaved(newNames), ...replacedAgeFileNames])];
     card.reason = reason ?? card.reason;
     cardsBySession.set(session.id, card);
     emitCard(session.id, [...new Set([...newNames, ...newRejectedNames])]);
@@ -261,7 +249,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
   }
 
   async function holdForLaunch(session: NeedingSession, names: readonly string[], reason: string): Promise<LaunchSecretsHold> {
-    await relistAgeFileForCard();
+    if (ageValues.isAgeSource()) await ageValues.list.read();
     const source = currentSource();
     const decision = launchDecision(session, names);
     const deniedNames = names.filter((name) => decision.statusByName[name] === 'denied');
@@ -274,12 +262,8 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     return { held };
   }
 
-  async function relistAgeFileForCard(): Promise<void> {
-    if (currentSource()?.manager === 'age') await readAgeFileNames();
-  }
-
   async function need(session: NeedingSession, names: readonly string[], reason: string | null = null, rejectedNames: readonly string[] = []): Promise<AgentNeedReply> {
-    await relistAgeFileForCard();
+    if (ageValues.isAgeSource()) await ageValues.list.read();
     const grant = grants.get(session);
     for (const name of rejectedNames) {
       grant?.requested.delete(name);
@@ -297,12 +281,12 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     return { ok: true, results, envFile: null };
   }
 
-  async function askCounted(session: NeedingSession, names: readonly string[], reason: string | null, rejectedNames: readonly string[]): Promise<AgentNeedReply> {
-    asksInFlight += 1;
+  async function askTracked(ask: AskInFlight, ...request: Parameters<typeof need>): Promise<AgentNeedReply> {
+    asksInFlight.add(ask);
     try {
-      return await need(session, names, reason, rejectedNames);
+      return await need(...request);
     } finally {
-      asksInFlight -= 1;
+      asksInFlight.delete(ask);
     }
   }
 
@@ -325,10 +309,12 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     const waitEndsAtMs = now() + waitMs;
     let unraisedRejectedNames = rejectedNames;
     for (;;) {
-      const reply = await askCounted(session, names, reason, unraisedRejectedNames);
+      const ask: AskInFlight = { sessionId: session.id, hasSessionEnded: false };
+      const reply = await askTracked(ask, session, names, reason, unraisedRejectedNames);
       unraisedRejectedNames = [];
       const remainingMs = waitEndsAtMs - now();
-      if (!reply.results.some((result) => result.status === 'pending') || remainingMs <= 0) return reply;
+      if (!reply.results.some((result) => result.status === 'pending') || remainingMs <= 0 || ask.hasSessionEnded) return reply;
+      if (!cardsBySession.has(session.id)) continue;
       if (await nextChangeFor(session.id, remainingMs) !== 'changed') return reply;
     }
   }
@@ -383,7 +369,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
 
   async function saveTypedValues(card: RequestCard, names: readonly string[], newValuesByName: Readonly<Record<string, string>>): Promise<string | null> {
     if (currentSource()?.manager !== 'age') return null;
-    const storedNames = await listAgeFileNames().catch((): string[] => []);
+    const storedNames = await ageValues.storedNames().catch((): string[] => []);
     for (const name of card.missingNames.filter((name) => storedNames.includes(name) && !card.rejectedNames.includes(name))) forgetMissingName(name);
     const missingNames = card.missingNames.filter((name) => names.includes(name));
     const typedValuesByName = Object.fromEntries(missingNames.map((name) => [name, (newValuesByName[name] ?? '').trim()]));
@@ -394,18 +380,18 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
       if (problem) return problem;
     }
     for (const name of missingNames) {
-      const refusal = await saveTypedValue(name, typedValuesByName[name] ?? '');
+      const refusal = await ageValues.save(name, typedValuesByName[name] ?? '');
       if (refusal !== null) return refusal;
       forgetMissingName(name);
     }
-    if (missingNames.length > 0) void refreshAgeFileNames();
+    if (missingNames.length > 0) void ageValues.list.refresh();
     return null;
   }
 
-  async function saveTypedValue(name: string, value: string): Promise<string | null> {
-    const failure = await saveToAgeFile(name, value);
-    if (failure === null) return null;
-    return failure.detail === '' ? `${failure.message}.` : `${failure.message}: ${failure.detail}`;
+  async function takeValue(name: string, value: string): Promise<boolean> {
+    const isHeld = await ageValues.take(name, value);
+    if (isHeld) forgetMissingName(name);
+    return isHeld;
   }
 
   function forgetMissingName(savedName: string): void {
@@ -462,7 +448,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
 
   function refreshCards(): void {
     for (const [sessionId, card] of cardsBySession) {
-      if (card.phase === 'asking') card.missingNames = [...new Set([...unsavedAgeFileNames(card.names), ...card.rejectedNames])];
+      if (card.phase === 'asking') card.missingNames = [...new Set([...ageValues.unsaved(card.names), ...card.rejectedNames])];
       emitCard(sessionId, []);
     }
   }
@@ -475,34 +461,32 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     return null;
   }
 
+  async function dropApprovals(isDropped: (project: string) => boolean): Promise<void> {
+    if (!approvalRowsOf(readSecrets()).some(({ project }) => isDropped(project))) return;
+    if (await writeSecrets((rawSecrets) => withoutProjects(rawSecrets, isDropped))) events.emit('approvals-changed');
+  }
+
   function requestsSnapshot(): Record<string, SecretRequestCard> {
     return Object.fromEntries([...cardsBySession].map(([sessionId, card]) => [sessionId, cardView(card)]));
   }
 
   function approvalsMessage(): { type: 'secret-approvals'; projects: ProjectApprovals[]; ageFileNames: string[] } {
-    if (isAgeFileListStale) void refreshAgeFileNames();
-    return { type: 'secret-approvals', projects: approvalRowsOf(readSecrets()), ageFileNames: [...ageFileNames] };
-  }
-
-  async function removeAgeFileName({ name }: AgeFileRemove): Promise<string | null> {
-    const failure = await removeFromAgeFile(name);
-    await refreshAgeFileNames();
-    if (failure === null) return null;
-    return failure.detail === '' ? `${failure.message}.` : `${failure.message}: ${failure.detail}`;
-  }
-
-  async function updateAgeFileValue({ name, value }: AgeFileUpdate): Promise<string | null> {
-    if (currentSource()?.manager !== 'age') return 'Glimmervoid reads secrets from 1Password, so update the item there.';
-    const trimmed = value.trim();
-    const problem = commandValueProblem(name, trimmed, process.platform);
-    if (problem) return problem;
-    const refusal = await saveTypedValue(name, trimmed);
-    await refreshAgeFileNames();
-    return refusal;
+    if (ageValues.list.isStale()) void ageValues.list.refresh();
+    return { type: 'secret-approvals', projects: approvalRowsOf(readSecrets()), ageFileNames: ageValues.list.names() };
   }
 
   function deliveredValuesOf(sessionId: string): string[] {
     return [...(deliveredValuesBySession.get(sessionId) ?? [])];
+  }
+
+  function handOverCards(): HandedOverCard[] {
+    return [...cardsBySession.values()].map(({ session, names, reason, rejectedNames }) => {
+      const launchNames = launchNamesIn(session.id, names);
+      settleLaunchHold(session.id, { refusal: 'another vault answers this session now' });
+      wakeHeldWaiters(session.id, 'session-ended');
+      closeCard(session.id);
+      return { session, names: names.filter((name) => !launchNames.includes(name)), reason, rejectedNames: [...rejectedNames] };
+    });
   }
 
   function forgetSession(sessionId: string): void {
@@ -513,7 +497,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     closeCard(sessionId);
   }
 
-  return { events, need, needWithin, holdForLaunch, deniedLaunchNames, envFor, decide, revoke, requestsSnapshot, approvalsMessage, removeAgeFileName, updateAgeFileValue, forgetSession, refreshCards, deliveredValuesOf };
+  return { events, need, needWithin, holdForLaunch, deniedLaunchNames, envFor, decide, revoke, takeValue, dropApprovals, noteDelivered: addDeliveredValues, isAsking: (sessionId: string): boolean => cardsBySession.has(sessionId), requestsSnapshot, approvalsMessage, removeAgeFileName: ageValues.remove, updateAgeFileValue: ageValues.update, removeValueIfHolding: ageValues.removeIfHolding, handOverCards, forgetSession, refreshCards, deliveredValuesOf };
 }
 
 type SecretsBroker = ReturnType<typeof createSecretsBroker>;

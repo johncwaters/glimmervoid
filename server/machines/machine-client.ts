@@ -1,7 +1,7 @@
 import WebSocket from 'ws';
 import type { z } from 'zod';
 
-import { LINKED_HOME_HEADER, MACHINE_FEED_ROUTE, MACHINE_FRAME_MAX_BYTES, MACHINE_FRAME_MAX_FRAGMENTS, MACHINE_INFO_ROUTE, MachineInfo, MachineVersion, REMOTE_REFUSAL_HEADER, RemoteRefusal } from '../../shared/contracts/machines.ts';
+import { LINKED_HOME_HEADER, LINKED_HOME_PROTOCOL_HEADER, MACHINE_FEED_ROUTE, MACHINE_FRAME_MAX_BYTES, MACHINE_FRAME_MAX_FRAGMENTS, MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION, MachineInfo, MachineVersion, REMOTE_REFUSAL_HEADER, RemoteRefusal } from '../../shared/contracts/machines.ts';
 import type { MachineReasonCode } from '../../shared/contracts/machines.ts';
 import { COOKIE_NAME, readDeviceCookie } from '../core/cookie.ts';
 import { LAUNCH_PROBE_TIMEOUT_MS } from '../core/open-launch-core.ts';
@@ -108,7 +108,7 @@ function openMachineFeed(machineUrl: string, deviceCookie: string, homeId: strin
   const feedUrl = new URL(MACHINE_FEED_ROUTE, machineUrl);
   feedUrl.protocol = feedUrl.protocol === 'https:' ? 'wss:' : 'ws:';
   return new WebSocket(feedUrl.href, {
-    headers: { cookie: cookieHeaderOf(deviceCookie), [LINKED_HOME_HEADER]: homeId },
+    headers: { cookie: cookieHeaderOf(deviceCookie), [LINKED_HOME_HEADER]: homeId, [LINKED_HOME_PROTOCOL_HEADER]: String(MACHINE_LINK_PROTOCOL_VERSION) },
     maxPayload: MACHINE_FRAME_MAX_BYTES,
     maxFragments: MACHINE_FRAME_MAX_FRAGMENTS,
   });

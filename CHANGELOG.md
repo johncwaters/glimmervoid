@@ -9,9 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **There is one vault now, on your main machine.** An agent on a linked machine that needs a secret asks the main machine, and you answer on the session's card there, which names the machine. Values saved on a linked machine move to the main machine by themselves when it connects. Pack settings stay on the machine whose packs use them. If the main machine already holds another value under the same name, both stay and the linked machine's server log names it. Approvals saved on a linked machine do not move, so you are asked again. While the main machine is away, the agent is told so and gets no secret. Both machines need this update; a machine that links others itself keeps its own vault.
+
 ### Fixed
 
 - Reconnecting the dashboard no longer flashes "This machine is no longer linked" for a machine that is still linked.
+- **A secret request from an agent on a linked machine now shows on the main machine.** Before, the card appeared only on the linked machine's own dashboard, so the agent waited and nothing told you.
+- An agent waiting for a secret no longer sits out its full wait after you answered, when another session was asking for one at the same moment.
 - **A session whose worktree cannot be created no longer runs in your main checkout.** It stays stopped and its card shows the git error; start it again to retry. An agent that spawned it gets the same error. Checking out a very large repository on a busy machine now has 5 minutes, not 20 seconds, and no longer holds up other sessions an agent starts meanwhile.
 - My PRs and workflows no longer stall on GitHub's 502 errors when you have many open pull requests: their details are now read ten at a time instead of 25. When a workflow check does fail, the server log says why.
 - **An agent waiting on a child is no longer woken each time the child goes to sleep on its own timer.** A child that set a wake and ended its turn is still at work, so its parent stays quiet until the child sends a message, asks something, hits its usage limit, loses the wake it was sleeping on, stops without a wake, or exits.

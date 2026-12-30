@@ -1,5 +1,5 @@
 {
-  "protocol": 23,
+  "protocol": 24,
   "minProtocol": 22,
   "updateMinProtocol": 20,
   "updateFloorDigestByShape": {
@@ -300,6 +300,10 @@
     "transfer to-machine": "a8f9736bebb3e46d",
     "transfer from-machine": "41c4d3b8e15fd3df",
     "update routes": "9165f866596e1363",
+    "vault addresses": "285ae630c5f3d6c1",
+    "vault ask": "91f935d93f11cc1f",
+    "vault answer": "803663a0a96303d9",
+    "vault card": "c9dafe0136a3730f",
     "update shipped-programs": "8357c22e7a8558b2",
     "update release-request": "bb4ef600223e723a",
     "update release-reply": "d27bbca3a00d1ab4",

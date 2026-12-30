@@ -11,7 +11,7 @@ import { linkedMachines, onMachinesApplied } from '../state/collections/machines
 import { forgetMachineSessions, ingestMachineMessage } from '../state/ingest.ts';
 import { requestMachineFramePath } from '../state/machine-frame-path-request.ts';
 import { machineSeqTracker } from '../state/seq.ts';
-import { sessionServers } from '../state/session-servers.ts';
+import { machineNameOf, sessionServers } from '../state/session-servers.ts';
 import { TYPES_SENT_TO_MACHINE } from '../state/session-servers-core.ts';
 import { forgetServerToken, loadPageToken } from '../ws-token.ts';
 
@@ -38,10 +38,6 @@ function connectedMachineIds(): Set<string> {
 
 function isLinked(machineId: string): boolean {
   return linkedMachines().some(({ machine }) => machine.id === machineId);
-}
-
-function machineNameOf(machineId: string): string {
-  return linkedMachines().find(({ machine }) => machine.id === machineId)?.machine.name ?? 'A linked machine';
 }
 
 async function loadMachineToken(machineId: string, client: ControlClient): Promise<string> {

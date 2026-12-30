@@ -45,6 +45,7 @@ const GLIMMERVOID_STATE_NAMES = Object.freeze([
   'usage-scan',
   'usage-scan-snapshot.json',
   'usage-warehouse.json',
+  'vault-home.json',
   'wakes.json',
   'web-push.json',
   'whiteboards',
@@ -58,6 +59,7 @@ const MACHINE_LINKS_FILENAME: GlimmervoidStateName = 'machine-links.json';
 const MACHINE_SLEEP_FILENAME: GlimmervoidStateName = 'machine-sleep.json';
 const PAIRINGS_FILENAME: GlimmervoidStateName = 'pairings.json';
 const PAIRINGS_SEEN_FILENAME: GlimmervoidStateName = 'pairings-seen.json';
+const VAULT_HOME_FILENAME: GlimmervoidStateName = 'vault-home.json';
 const WEB_PUSH_FILENAME: GlimmervoidStateName = 'web-push.json';
 
 const SESSION_ID_IN_NAME = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
@@ -110,6 +112,7 @@ const CONFIG_FOLDER_MOVE_BY_NAME: Readonly<Record<GlimmervoidStateName, ConfigFo
   'usage-scan': { kind: 'left' },
   'usage-scan-snapshot.json': WHOLE,
   'usage-warehouse.json': WHOLE,
+  'vault-home.json': WHOLE,
   'wakes.json': WHOLE,
   'web-push.json': { kind: 'left' },
   whiteboards: { kind: 'wholeWhenHolding', markers: [BOARD_STORE_FILENAME] },
@@ -140,5 +143,5 @@ function nameForCopyFromConfigFolder(name: string, nowMs: number): string {
   return `${name}.from-config-${nowMs}`;
 }
 
-export { GLIMMERVOID_STATE_NAMES, HOME_IDENTITY_FILENAME, HOST_SIGNING_KEY_FOLDER_NAME, MACHINE_LINKS_FILENAME, MACHINE_SLEEP_FILENAME, PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME, WEB_PUSH_FILENAME, configBackupName, configBackupPath, configFolderMoveOf, configStateFolderOf, isSessionEntryName, nameForCopyFromConfigFolder };
+export { GLIMMERVOID_STATE_NAMES, HOME_IDENTITY_FILENAME, HOST_SIGNING_KEY_FOLDER_NAME, MACHINE_LINKS_FILENAME, MACHINE_SLEEP_FILENAME, PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME, VAULT_HOME_FILENAME, WEB_PUSH_FILENAME, configBackupName, configBackupPath, configFolderMoveOf, configStateFolderOf, isSessionEntryName, nameForCopyFromConfigFolder };
 export type { GlimmervoidStateName };

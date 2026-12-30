@@ -148,6 +148,7 @@ function createMachineBroadcast({ registry, readHomeRepositories, broadcast, ale
   }
 
   return {
+    isSessionOf: sessionOwners.isOwnedBy,
     noteHomeProjectsChanged,
     noteMachineUpdateChanged,
     snapshotMessage: (): MachinesSnapshot | null => {

@@ -104,6 +104,7 @@ import { promptContextReplyOf } from '../../session/core/refocus-core.ts';
 import { DISPLAY_EXPLAIN_LINE } from '../../mcp/core/instructions.ts';
 import { lookupWhy } from '../why-lookup.ts';
 import { createSecretsBroker } from '../secrets/secrets-broker.ts';
+import { createSecretsWriter } from '../secrets/secrets-writer.ts';
 import { createAgeStore } from '../secrets/age-store.ts';
 import { createFnoxRunner } from '../secrets/fnox-runner.ts';
 import { SecretSource, vaultManagerOf } from '../../shared/contracts/secrets.ts';
@@ -230,7 +231,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     config,
     configStore,
     getGitWorkspace: () => gitWorkspace,
-    getSecretsBroker: () => secretsBroker,
+    getSecretsBroker: () => sessionSecrets,
     githubUserToken: async () => (await githubUserCredentialOfLink())?.token ?? null,
     packMcpServersFor: (agentId, cwd) => laneAssembly.packStore.mcpServersForSession(agentId, cwd),
     sharedPackMcpServersFor: (agentId) => laneAssembly.packStore.sharedMcpServers(agentId),
@@ -521,18 +522,9 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     removeFromAgeFile: fnoxRunner.removeFromAgeFile,
     listAgeFileNames: ageStore.storedNames,
     telemetry,
-    writeSecrets: async (mutate) => {
-      const saved = await configStore.saveAsync((savedConfig) => {
-        const nextSecrets = mutate(savedConfig.secrets);
-        if (!nextSecrets) return ABORT_CONFIG_SAVE;
-        savedConfig.secrets = nextSecrets;
-        return undefined;
-      });
-      if (!saved) return false;
-      config.secrets = saved.secrets;
-      return true;
-    },
+    writeSecrets: createSecretsWriter(configStore),
   });
+  const sessionSecrets = machines.shareVault({ broker: secretsBroker, ownAgeFile: { ...ageStore, read: (name) => fnoxRunner.read({ manager: 'age' }, name) } });
   wireSecretsBroker({ broker: secretsBroker, findSession: getSessionAny, broadcastControl: broadcastControlFromWebSockets });
   agentApi = createAgentApiWiring({
     config,
@@ -566,7 +558,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     repoClones: assembledGitWorkspace, sessionWorktrees: assembledGitWorkspace,
     machines: machines.childMachines,
     linkedHomes: { send: machines.sendToHome, isTrusted: remoteAuth.isDeviceTrusted },
-    secrets: secretsBroker,
+    secrets: sessionSecrets,
     wakesFilePath: glimmervoidStatePath('wakes.json'), memoryFilePath: glimmervoidStatePath('memory.json'), placementRecord: { filePath: glimmervoidStatePath('placed-children.json'), configPath: configStore.configPath }, spawnedChildRecord: { folderPath: glimmervoidStatePath('spawned-children'), configPath: configStore.configPath }, tracesDirectory: glimmervoidStatePath('traces'),
     fileClaims,
     sessionDisplays,
@@ -925,7 +917,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     readTracePage: traceWiring?.readTracePage ?? null,
     sessionDocs,
     sessionDisplays,
-    secrets: secretsBroker,
+    secrets: { ...secretsBroker, isAsking: sessionSecrets.isAsking },
     testSecretSource,
     githubConnection,
     commitSigning,
