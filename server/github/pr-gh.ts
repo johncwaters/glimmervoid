@@ -73,6 +73,7 @@ const MAX_GITHUB_PR_SEARCH_PAGES = 20;
 
 const MAX_REVIEW_THREAD_PAGES = 5;
 const REVIEW_SNAPSHOT_BATCH_SIZE = 25;
+const PR_DETAIL_BATCH_SIZE = 10;
 
 type AliasedBatchFailurePolicy = 'skip-failed-batch' | 'throw-on-batch-failure';
 type AliasOutcome = 'found' | 'gone' | 'unreadable';
@@ -294,7 +295,7 @@ function createPrGh(cwd: string, commandRunner: typeof run = run, usage: GithubU
     },
 
     async prDetails(prs) {
-      const details = await collectPrNodes(prs, githubPrDetailsQuery, GITHUB_PR_DETAIL_REPOSITORY, REVIEW_SNAPSHOT_BATCH_SIZE);
+      const details = await collectPrNodes(prs, githubPrDetailsQuery, GITHUB_PR_DETAIL_REPOSITORY, PR_DETAIL_BATCH_SIZE);
       for (const node of details.byKey.values()) await completeCheckContexts(node);
       return details;
     },

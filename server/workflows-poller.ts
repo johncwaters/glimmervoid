@@ -260,7 +260,7 @@ export function createWorkflowsPoller(dependencies: WorkflowsPollerDependencies)
 
   async function failedOutcome(errorText: string) {
     const rateLimitWaitMs = await store.rateLimitWaitMs(now(), WORKFLOWS_RATE_LIMIT_RESOURCES) ?? secondaryRateLimitWaitMs(errorText);
-    return rateLimitWaitMs === null ? { failed: true } : { failed: true, retryAfterMs: rateLimitWaitMs };
+    return rateLimitWaitMs === null ? { failed: true, error: errorText } : { failed: true, retryAfterMs: rateLimitWaitMs, error: errorText };
   }
 
   async function runTick() {
@@ -268,7 +268,7 @@ export function createWorkflowsPoller(dependencies: WorkflowsPollerDependencies)
     if (loop.isStopped() || dependencies.areActionsEnabled?.() === false) return { failed: false };
     if (isViewerNeeded && !hasLookedUpViewer) {
       const viewerRead = await store.requestViewer('no-wait');
-      if (viewerRead.isRateLimited) return { failed: true, retryAfterMs: viewerRead.waitMs };
+      if (viewerRead.isRateLimited) return { failed: true, retryAfterMs: viewerRead.waitMs, error: 'GitHub rate limit reached before your account could be looked up.' };
       viewer = viewerRead.value;
       hasLookedUpViewer = viewer !== null;
     }

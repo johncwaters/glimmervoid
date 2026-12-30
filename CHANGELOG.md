@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A session whose worktree cannot be created no longer runs in your main checkout.** It stays stopped and its card shows the git error; start it again to retry. An agent that spawned it gets the same error. Checking out a very large repository on a busy machine now has 5 minutes, not 20 seconds, and no longer holds up other sessions an agent starts meanwhile.
+- My PRs and workflows no longer stall on GitHub's 502 errors when you have many open pull requests: their details are now read ten at a time instead of 25. When a workflow check does fail, the server log says why.
 - **Checklist ticks in the Display pane stay when an agent updates its view.** What you check or uncheck is now saved as you click, so it stays through a new view from the agent, a page reload or a restart, and shows on your other devices. The agent is told which marks were kept. On a linked machine this needs the update on that machine too.
 - Topic numbers on the Features page stay on one line when the heading wraps on a phone.
 - The feature list and FAQ on glimmervoid.dev now explain that Nox is optional and when the raven appears.
