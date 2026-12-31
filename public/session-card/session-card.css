@@ -358,7 +358,7 @@
   transition: opacity var(--transition-med) 250ms, visibility 0s linear 250ms;
 }
 
-.session-card:not([data-link="connecting"]) .terminal-connecting-label {
+.session-card:not([data-link="connecting"]):not([data-setup-status]) .terminal-connecting-label {
   display: none;
 }
 

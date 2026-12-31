@@ -29,6 +29,7 @@ export function listAgentAccounts(server: ServerKey): Promise<ServerMessage> {
 interface AddSessionInput {
   name: string;
   path: string;
+  cloneUrl?: string;
   repos?: string[];
   agent?: string;
   dangerouslySkipPermissions?: boolean;

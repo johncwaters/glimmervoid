@@ -8,7 +8,10 @@ import path from 'node:path';
 import { test } from 'node:test';
 import NodeWebSocket from 'ws';
 
+import { cloneOverlayTextFor } from '../public/session-card/clone-progress-core.ts';
 import { createBackend } from '../server/backend/backend.ts';
+import type { RepositoryCloneJob } from '../shared/contracts/control/settings-messages.ts';
+import { STATES } from '../shared/states.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { settleBackendShutdown } from './helpers/lanes.ts';
 
@@ -84,6 +87,12 @@ test('add-session with cloneUrl replies immediately over the real backend, share
     fs.rmSync(scratch, { recursive: true, force: true });
   });
 
+  const cloningFramePromise = nextMatchingFrame(
+    socket,
+    (frame) => frame.type === 'repository-clones'
+      && Array.isArray(frame.jobs)
+      && frame.jobs.some((job: Frame) => job.name === 'acme/standing-orders' && job.state === 'cloning' && typeof job.path === 'string'),
+  );
   const doneFramePromise = nextMatchingFrame(
     socket,
     (frame) => frame.type === 'repository-clones'
@@ -99,7 +108,12 @@ test('add-session with cloneUrl replies immediately over the real backend, share
   assert.equal(secondReply.ok, true);
   assert.equal(fs.existsSync(path.join(cloneRoot, 'standing-orders', '.git')), false);
 
-  await doneFramePromise;
+  const cloningFrame = await cloningFramePromise;
+  const cloningJobs = cloningFrame.jobs as RepositoryCloneJob[];
+  assert.match(cloneOverlayTextFor(STATES.INITIALIZING, path.join(cloneRoot, 'standing-orders'), cloningJobs) ?? '', /^Cloning acme\/standing-orders:/);
+
+  const doneFrame = await doneFramePromise;
+  assert.equal(cloneOverlayTextFor(STATES.INITIALIZING, path.join(cloneRoot, 'standing-orders'), doneFrame.jobs as RepositoryCloneJob[]), null);
   assert.equal(fs.existsSync(path.join(cloneRoot, 'standing-orders', '.git')), true);
 
   const failedStatusPromise = nextMatchingFrame(

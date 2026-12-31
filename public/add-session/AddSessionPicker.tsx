@@ -6,7 +6,7 @@ import type { ApprovedPackLauncher } from '#shared/contracts/control/pack-messag
 import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from '../action-status.ts';
 import { agentAccountSummary } from '../agent-logins.ts';
 import { isClickOfEarlierPress, markAsNotCredential } from '../dom-helpers.ts';
-import { cloneJobOf, cloneJobStatusText, isCloneJobUnsettled, onCloneJobsChanged, requestRepositoryClones } from '../onboarding/clone-jobs.ts';
+import { cloneJobOf, cloneJobStatusText, onCloneJobsChanged } from '../onboarding/clone-jobs.ts';
 import { createRepoRootsAdder } from '../onboarding/RepoRootsAdder.tsx';
 import { addSessionRefusalText, revealAddedSession } from '../session-actions.ts';
 import { watchPacksCollection } from '../state/collections/packs.ts';
@@ -60,7 +60,6 @@ import {
   buildStartSubmission,
   createInitialAddSessionState,
   decideActionOutcome,
-  decideCloneJobProgress,
   decideFocusTarget,
   decidePathKeydown,
   effortSlotListboxOf,
@@ -69,7 +68,7 @@ import {
   refocusTransition,
   workspaceComboboxOf,
 } from './add-session-picker-core.ts';
-import type { AddSessionRequestPayload, AddSessionSlot, AddSessionTransition, GithubRepo, WorkspaceRepoOption } from './add-session-picker-core.ts';
+import type { AddSessionRequestPayload, AddSessionSlot, AddSessionTransition, WorkspaceRepoOption } from './add-session-picker-core.ts';
 import { MachineSlotPanel } from './MachineSlotPanel.tsx';
 import { displayBesideMachine, machineFocusTargetOf } from './machine-slot-core.ts';
 import type { MachineSlot } from './machine-slot.ts';
@@ -160,39 +159,6 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
       });
   };
 
-  const cloneThenSubmit = async (repo: GithubRepo): Promise<void> => {
-    pickerState.update((current) => applyWorkBusy(current, `Cloning ${repo.fullName}`));
-    const failure = isCloneJobUnsettled(cloneJobOf(repo.cloneUrl)) ? null : await requestRepositoryClones([repo.cloneUrl]);
-    if (failure !== null) {
-      settleWork(failure);
-      return;
-    }
-    const stopWatching = onCloneJobsChanged(followClone);
-    followClone();
-    function followClone() {
-      if (!props.dialog.isConnected) {
-        stopWatching();
-        return;
-      }
-      const job = cloneJobOf(repo.cloneUrl);
-      const step = decideCloneJobProgress(repo.fullName, job, isCloneJobUnsettled(job), cloneJobStatusText(job));
-      switch (step.kind) {
-        case 'busy':
-          pickerState.update((current) => applyWorkBusy(current, step.statusText));
-          return;
-        case 'done':
-          stopWatching();
-          pickerState.update((current) => applyWorkIdle(current));
-          submitCurrent();
-          return;
-        case 'failed':
-          stopWatching();
-          settleWork(step.errorText);
-          return;
-      }
-    }
-  };
-
   const executeSubmission = (decision: ReturnType<typeof buildStartSubmission>): void => {
     props.machineSlot.closeList();
     switch (decision.kind) {
@@ -200,10 +166,6 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
         return;
       case 'error':
         pickerState.update(decision.state);
-        return;
-      case 'clone-then-submit':
-        pickerState.update(decision.state);
-        void cloneThenSubmit(decision.repo);
         return;
       case 'request':
         pickerState.update(decision.state);

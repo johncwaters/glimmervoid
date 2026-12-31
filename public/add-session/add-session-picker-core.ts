@@ -189,7 +189,6 @@ export type AddSessionRequestPayload =
 type StartSubmissionDecision =
   | { readonly kind: 'noop' }
   | { readonly kind: 'error'; readonly state: AddSessionPickerState }
-  | { readonly kind: 'clone-then-submit'; readonly state: AddSessionPickerState; readonly repo: GithubRepo }
   | { readonly kind: 'request'; readonly state: AddSessionPickerState; readonly request: AddSessionRequestPayload };
 
 type AddSessionActionOutcomeDecision =
@@ -1028,9 +1027,6 @@ export function buildStartSubmission(
       return { kind: 'error', state: { ...cleared, errorText: 'Pick an agent.' } };
     }
   }
-  if (cleared.target.kind === 'github' && deps.readCloneJob(cleared.target.repo.cloneUrl)?.state !== 'done') {
-    return { kind: 'clone-then-submit', state: cleared, repo: cleared.target.repo };
-  }
   const shared = buildSharedStartFields(cleared, deps.accounts);
   if (cleared.target.kind === 'project') {
     return {
@@ -1044,16 +1040,19 @@ export function buildStartSubmission(
     };
   }
   if (cleared.target.kind === 'github') {
-    const clonedPath = deps.readCloneJob(cleared.target.repo.cloneUrl)?.path ?? null;
-    if (clonedPath === null) {
-      return { kind: 'error', state: { ...cleared, errorText: 'The clone has no folder yet.' } };
-    }
+    const job = deps.readCloneJob(cleared.target.repo.cloneUrl);
+    const clonedPath = job?.state === 'done' && job.path ? job.path : '';
     return {
       kind: 'request',
       state: cleared,
       request: {
         requestType: 'add-session',
-        message: { ...shared, name: deps.suggestName(sessionNameBase(lastPathSegment(cleared.target.repo.fullName))), path: clonedPath },
+        message: {
+          ...shared,
+          name: deps.suggestName(sessionNameBase(lastPathSegment(cleared.target.repo.fullName))),
+          path: clonedPath,
+          ...(clonedPath === '' ? { cloneUrl: cleared.target.repo.cloneUrl } : {}),
+        },
         timeoutMs: deps.defaultTimeoutMs,
       },
     };
@@ -1140,15 +1139,4 @@ export function decideActionOutcome(
     return { kind: 'refused', errorText: outcome.error.message };
   }
   return { kind: 'refused', errorText: formatRefusal(outcome.reply) };
-}
-
-export function decideCloneJobProgress(
-  repoFullName: string,
-  job: RepositoryCloneJob | null,
-  isUnsettled: boolean,
-  statusText: string,
-): { readonly kind: 'busy'; readonly statusText: string } | { readonly kind: 'done' } | { readonly kind: 'failed'; readonly errorText: string } {
-  if (isUnsettled) return { kind: 'busy', statusText: `Cloning ${repoFullName}: ${statusText}` };
-  if (job?.state === 'done') return { kind: 'done' };
-  return { kind: 'failed', errorText: `${repoFullName} was not cloned: ${statusText}` };
 }

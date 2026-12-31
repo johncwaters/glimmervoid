@@ -26,16 +26,14 @@ import { onSessionTick } from './session-tick.ts';
 import { CONNECTION_LOST_TEXT, isScrolledAwayFromLatest, refreshJumpToLatest } from './terminal-notices.ts';
 import { cleanupTerminalInput, handleTerminalInputAck, isInputHeldForWakeCheck, resetTerminalInputInFlight, sendQueuedInput } from './terminal-input.ts';
 import { panTerminalOnSnapshotDrain } from './terminal-pan.ts';
+import { paintCloneOverlay, watchCloneOverlays } from './clone-overlay.ts';
 
 let nextDataSocketId = 0;
 const deepHistoryLinesFromBottomBySessionUi = new WeakMap<SessionUi, number>();
 const restoredLinesFromBottomBySessionUi = new WeakMap<SessionUi, number>();
 const sessionUisWithDeepHistory = new WeakSet<SessionUi>();
-
 const sessionUisReattachingQuietly = new WeakSet<SessionUi>();
-
 const sessionUisReconnectingWhenShown = new WeakSet<SessionUi>();
-
 const sessionUisWithoutTerminal = new WeakSet<SessionUi>();
 
 function hasNoTerminal(ui: SessionUi): boolean {
@@ -43,17 +41,11 @@ function hasNoTerminal(ui: SessionUi): boolean {
 }
 
 type TerminalDrainKind = 'none' | 'reset-snapshot' | 'catchup';
-
 type OutputFlowState = 'paused' | 'resuming' | 'flowing';
-
 type SnapshotScrollTarget = 'bottom' | 'preserve' | number;
-
 const CATCHUP_HIDE_MIN_BYTES = 4096;
-
 const ERASE_SCROLLBACK_SEQUENCE = '\x1b[3J';
-
 const ERASE_SCREEN_SEQUENCE = '\x1b[2J';
-
 const FULL_RESET_SEQUENCE = '\x1bc';
 
 interface PendingSnapshotDrain {
@@ -231,10 +223,12 @@ function refreshTerminalLink(ui: SessionUi) {
   const linkState = isQuietReattach ? 'live' : decidedLinkState;
   if (linkState === 'none') {
     delete ui.card.dataset.link;
+    paintCloneOverlay(ui, ensureConnectingOverlay);
     notifyTerminalLinkSubscribers();
     return;
   }
   ui.card.dataset.link = linkState;
+  paintCloneOverlay(ui, ensureConnectingOverlay);
   notifyTerminalLinkSubscribers();
 }
 
@@ -305,8 +299,11 @@ function paintNextTry(ui: SessionUi) {
   if (nextTry) nextTry.textContent = nextTryText(ui);
 }
 
+watchCloneOverlays(ensureConnectingOverlay);
+
 onSessionTick(() => {
   for (const ui of sessionUIs.values()) {
+    paintCloneOverlay(ui, ensureConnectingOverlay);
     if (pendingRetryBySessionUi.has(ui)) paintNextTry(ui);
   }
 });
