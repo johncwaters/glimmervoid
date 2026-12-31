@@ -2,6 +2,7 @@ import type { JSX } from '@solidjs/web';
 import { For, Match, Show, Switch, createContext, createEffect, createMemo, createSignal, onCleanup, useContext } from 'solid-js';
 import { isStructuredChoicesElement } from '#shared/contracts/session-displays.ts';
 import type { DisplayElement, SessionDisplay } from '#shared/contracts/session-displays.ts';
+import { normalizedHttpUrl } from '#shared/http-url.ts';
 import { parseUnifiedDiff } from '#shared/unified-diff.ts';
 import { mountPatchDiff } from '../review/diff-view.ts';
 import { HOME_SERVER } from '../server-url.ts';
@@ -189,11 +190,16 @@ function PageView(props: { element: ElementOf<'page'> }): JSX.Element {
 }
 
 function QrView(props: { element: ElementOf<'qr'> }): JSX.Element {
+  const href = () => normalizedHttpUrl(props.element.text);
   return (
     <figure class="display-qr">
       <span class="display-qr-label" hidden={props.element.label === undefined}>{props.element.label ?? ''}</span>
       <QrCode text={props.element.text} label={`QR code for ${props.element.label ?? props.element.text}`} />
-      <figcaption class="display-qr-text"><LinkedText text={props.element.text} /></figcaption>
+      <figcaption class="display-qr-text">
+        <Show when={href()} fallback={props.element.text}>
+          {(url) => <a class="display-link" href={url()} target="_blank" rel="noopener noreferrer">{props.element.text}</a>}
+        </Show>
+      </figcaption>
     </figure>
   );
 }

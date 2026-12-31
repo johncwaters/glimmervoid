@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Display text, callouts, choice details, disclosures, and table cells now render inline Markdown (bold, italic, inline code, and titled links) instead of showing raw syntax.
 - Reconnecting the dashboard no longer flashes "This machine is no longer linked" for a machine that is still linked.
 - **A secret request from an agent on a linked machine now shows on the main machine.** Before, the card appeared only on the linked machine's own dashboard, so the agent waited and nothing told you.
 - The value field on a secret request card stays inside the card when the Display pane is narrow.

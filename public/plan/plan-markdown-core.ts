@@ -243,7 +243,7 @@ function linkNodeOf(link: PlanLinkSpan): PlanInline | null {
   return fileRef ? { type: 'fileRef', text: fileRefText(fileRef), path: fileRef.path } : null;
 }
 
-function parsePlanInline(source: string): PlanInline[] {
+export function parsePlanInline(source: string): PlanInline[] {
   return parseInlineSpan(source, false);
 }
 

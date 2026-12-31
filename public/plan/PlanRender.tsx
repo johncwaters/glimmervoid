@@ -7,7 +7,7 @@ import type { PlanBlock, PlanInline } from './plan-markdown-core.ts';
 const PLAN_LINK_TARGET = '_blank';
 const PLAN_LINK_REL = 'noopener noreferrer';
 
-function PlanInlineNodes(props: { nodes: readonly PlanInline[] }): JSX.Element {
+export function PlanInlineNodes(props: { nodes: readonly PlanInline[]; linkClass?: string }): JSX.Element {
   return (
     <For each={props.nodes}>
       {(node) => (
@@ -20,15 +20,15 @@ function PlanInlineNodes(props: { nodes: readonly PlanInline[] }): JSX.Element {
             {(fileNode) => <span class="plan-file-ref">{fileNode().text}</span>}
           </Match>
           <Match when={node.type === 'emphasis' ? node : undefined}>
-            {(emphasisNode) => <em><PlanInlineNodes nodes={emphasisNode().children} /></em>}
+            {(emphasisNode) => <em><PlanInlineNodes nodes={emphasisNode().children} linkClass={props.linkClass} /></em>}
           </Match>
           <Match when={node.type === 'strong' ? node : undefined}>
-            {(strongNode) => <strong><PlanInlineNodes nodes={strongNode().children} /></strong>}
+            {(strongNode) => <strong><PlanInlineNodes nodes={strongNode().children} linkClass={props.linkClass} /></strong>}
           </Match>
           <Match when={node.type === 'link' ? node : undefined}>
             {(linkNode) => (
-              <a class="plan-link" href={linkNode().href} target={PLAN_LINK_TARGET} rel={PLAN_LINK_REL}>
-                <PlanInlineNodes nodes={linkNode().children} />
+              <a class={props.linkClass ?? 'plan-link'} href={linkNode().href} target={PLAN_LINK_TARGET} rel={PLAN_LINK_REL}>
+                <PlanInlineNodes nodes={linkNode().children} linkClass={props.linkClass} />
               </a>
             )}
           </Match>

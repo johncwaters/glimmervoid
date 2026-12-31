@@ -2,8 +2,6 @@ import type { SessionDoc } from '#shared/contracts/session.ts';
 import type { DisplayElement, DisplayTone, SessionDisplay, TableCell } from '#shared/contracts/session-displays.ts';
 import type { MeterTone } from '../ui/meter-core.ts';
 import { DISPLAY_ZONES, flowRanksOf, isStructuredChoicesElement } from '#shared/contracts/session-displays.ts';
-import { normalizedHttpUrl } from '#shared/http-url.ts';
-import { findUrls } from '#shared/link-detect-core.ts';
 
 export type DisplayPaneItem =
   | { kind: 'display'; key: string; at: number; display: SessionDisplay }
@@ -21,22 +19,6 @@ const METER_TONE_BY_DISPLAY_TONE = { good: 'accent', warn: 'waiting', bad: 'fail
 
 export const PICTURE_MAX_HEIGHT = 560;
 export const GALLERY_PICTURE_MAX_HEIGHT = 240;
-
-export type TextRun = { kind: 'text'; text: string } | { kind: 'link'; text: string; href: string };
-
-export function textRunsOf(text: string): TextRun[] {
-  const runs: TextRun[] = [];
-  let textStart = 0;
-  for (const found of findUrls(text)) {
-    const href = normalizedHttpUrl(found.url);
-    if (href === null) continue;
-    if (found.start > textStart) runs.push({ kind: 'text', text: text.slice(textStart, found.start) });
-    runs.push({ kind: 'link', text: found.url, href });
-    textStart = found.end;
-  }
-  if (textStart < text.length) runs.push({ kind: 'text', text: text.slice(textStart) });
-  return runs;
-}
 
 export function displayCellText(cell: string | number): string {
   return typeof cell === 'number' ? NUMBER_FORMAT.format(cell) : cell;
