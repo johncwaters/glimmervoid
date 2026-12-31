@@ -6,6 +6,7 @@ import type { StoredSpawnedChild } from '../../shared/contracts/spawned-children
 import { STATES } from '../../shared/states.ts';
 import type { SessionState } from '../../shared/states.ts';
 import type { ChildEndCause } from '../core/agent-api-core.ts';
+import { formatOutputContractBrief } from '../core/output-contract-core.ts';
 import { registerEphemeralSession } from '../lanes/ephemeral-session.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
@@ -36,6 +37,10 @@ function isUnfinished({ project }: StoredSpawnedChild): boolean {
 function openingPromptOf({ brief }: SpawnedChildFacts, stored: StoredSpawnedChild | null): string {
   if (stored === null) return brief;
   return `${isUnfinished(stored) ? INTERRUPTED_BRIEF_LINE : FINISHED_BRIEF_LINE}\n\n${brief}`;
+}
+
+function promptSuffixOf({ outputContract }: SpawnedChildFacts): string | null {
+  return outputContract === undefined ? null : formatOutputContractBrief(outputContract.schema);
 }
 
 function describeFailedReturn(childName: string, failureReason: string | null): string {
@@ -98,7 +103,7 @@ function createChildAttacher(runtime: AgentApiRuntime, channels: ChildChannels) 
         holdsQuestionsForParent: true,
         ephemeral: true,
         initialPrompt: openingPromptOf(facts, stored),
-        doneMeans,
+        doneMeans, promptSuffix: promptSuffixOf(facts),
         ...(usesBrowserExtension ? { extraClaudeArgs: [...(getAdapter(agentId)?.browserExtension?.launchArgs ?? [])] } : {}),
       });
       child = session;

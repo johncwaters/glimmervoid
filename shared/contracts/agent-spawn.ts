@@ -1,8 +1,19 @@
 import { z } from 'zod';
 
 import { SAFE_LAUNCH_ARGUMENT_PATTERN } from './agent-models.ts';
+import {
+  compileStoredOutputContract,
+  OUTPUT_CONTRACT_DIALECT,
+  OUTPUT_CONTRACT_WIRE_PROFILE,
+  OutputContractSchema,
+  STORED_OUTPUT_CONTRACT_DIALECTS,
+  WireOutputContractSchema,
+} from './output-contract-schema.ts';
+import type { OutputContract, StoredOutputContractDialect, WireOutputContract } from './output-contract-schema.ts';
 
 export const DONE_MEANS_MAX_LINES = 12;
+export { compileStoredOutputContract, OUTPUT_CONTRACT_DIALECT, OUTPUT_CONTRACT_WIRE_PROFILE, STORED_OUTPUT_CONTRACT_DIALECTS, WireOutputContractSchema };
+export type { OutputContract, StoredOutputContractDialect, WireOutputContract };
 
 export const DoneMeansLine = z.string({ error: 'each done line must be a string' })
   .trim()
@@ -24,6 +35,7 @@ export const AgentSpawnRequest = z.object({
   model: z.string({ error: 'model must be a string' }).max(200, { error: 'model must be at most 200 characters' }).regex(SAFE_LAUNCH_ARGUMENT_PATTERN, { error: 'model uses only letters, digits and . _ : / [ ] -, because it reaches the agent command line' }).optional(),
   effort: z.string({ error: 'effort must be a string' }).max(40, { error: 'effort must be at most 40 characters' }).regex(SAFE_LAUNCH_ARGUMENT_PATTERN, { error: 'effort uses only letters, digits and . _ : / [ ] -, because it reaches the agent command line' }).optional(),
   done: DoneMeansLines.optional(),
+  outputContract: OutputContractSchema.optional(),
   account: z.string({ error: 'account must be a string' }).trim().min(1, { error: 'account must not be empty' }).max(60, { error: 'account must be at most 60 characters' }).optional(),
   resume: z.string({ error: 'resume must be a string' }).regex(RESUME_ID_RE, { error: 'resume must be a conversation id: letters, digits, _ and -, starting with a letter or digit' }).optional(),
   chrome: z.boolean({ error: 'chrome must be true or false' }).optional(),

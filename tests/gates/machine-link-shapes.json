@@ -1,5 +1,5 @@
 {
-  "protocol": 26,
+  "protocol": 27,
   "minProtocol": 26,
   "updateMinProtocol": 20,
   "updateFloorDigestByShape": {
@@ -12,6 +12,15 @@
     "update binary-upload-reply": "2a107aee0690b54a",
     "update binary-commit-request": "07d5c48bcc7b54c5",
     "update binary-commit-reply": "d27bbca3a00d1ab4"
+  },
+  "featureFloors": {
+    "output-contract": {
+      "minProtocol": 27,
+      "digestByShape": {
+        "child output-contract": "ffcafdd4c9c6fdc2",
+        "child output-contract-envelope": "985bc357cd232f26"
+      }
+    }
   },
   "floorDigestByShape": {
     "to-machine list-start-picks": "c96c54a80936f30a",
@@ -289,7 +298,9 @@
     "child routes": "a958912bbbf35632",
     "child from-machine": "33f5ea7ed5df2fcd",
     "child reply": "4b39debb893eb472",
-    "child spawn": "ed8296477573464e",
+    "child spawn": "7eed29674530d8f8",
+    "child output-contract": "ffcafdd4c9c6fdc2",
+    "child output-contract-envelope": "985bc357cd232f26",
     "child send": "2947130ff87eaaac",
     "child answer": "98d2f6cd273eec7b",
     "child close": "3ac918068c07ce2c",
@@ -319,5 +330,12 @@
     "update binary-commit-request": "07d5c48bcc7b54c5",
     "update binary-commit-reply": "d27bbca3a00d1ab4"
   },
-  "readCorrectlyByOlder": []
+  "readCorrectlyByOlder": [
+    {
+      "digestByShape": {
+        "child spawn": "7eed29674530d8f8"
+      },
+      "reason": "dialect-tagged outputContract is optional on MachineSpawnRequest and placement-spawn.ts refuses sending it unless negotiatedProtocol >= OUTPUT_CONTRACT_MIN_PROTOCOL (27), so protocol-26 peers never receive the new key"
+    }
+  ]
 }

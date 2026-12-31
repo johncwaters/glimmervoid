@@ -5,6 +5,7 @@ import type { AgentBoardRow, AgentSendRequest } from '../../shared/contracts/ses
 import { AGENT_MESSAGE_SENT_EVENT } from '../../shared/contracts/trace.ts';
 import type { AgentMessageSignal } from '../../shared/contracts/trace.ts';
 import type { AgentReplyOf } from '../core/agent-api-core.ts';
+import { validateChildReplyAgainstContract } from '../core/output-contract-core.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import type { ChildChannels } from './child-channels.ts';
 import { refusal } from './child-requests.ts';
@@ -37,7 +38,7 @@ function noteAgentMessage(sender: Session, toSessionId: string, direction: Agent
   sender.emit(AGENT_MESSAGE_SENT_EVENT, signal);
 }
 
-function createFamilySends(channels: ChildChannels, { postSaved, sendToLiveChild }: ChildRequests, placedChildren: PlacedChildren) {
+function createFamilySends(runtime: AgentApiRuntime, channels: ChildChannels, { postSaved, sendToLiveChild }: ChildRequests, placedChildren: PlacedChildren) {
   async function sendToSibling(session: Session, target: string, text: string): SendReply {
     const sibling = channels.findSiblingOf(session, target);
     if (!sibling.ok) return refusal(404, sibling.error);
@@ -53,9 +54,16 @@ function createFamilySends(channels: ChildChannels, { postSaved, sendToLiveChild
     return reply;
   }
 
-  function sendToParent(session: Session, parentId: string | undefined, text: string): SendReply {
+  function sendToParent(session: Session, parentId: string | undefined, text: string, capturedContract: ReturnType<AgentApiRuntime['childRecord']['outputContractOf']> = null): SendReply {
+    const outputContract = capturedContract ?? runtime.childRecord.outputContractOf(session.id);
+    let replyText = text;
+    if (outputContract !== null) {
+      const checked = validateChildReplyAgainstContract(outputContract, text);
+      if (!checked.ok) return Promise.resolve(refusal(400, checked.error));
+      replyText = checked.canonicalText;
+    }
     if (parentId) noteAgentMessage(session, parentId, 'toParent');
-    return postSaved(session.id, 'toParent', 'child', text);
+    return postSaved(session.id, 'toParent', 'child', replyText);
   }
 
   async function sendToChild(session: Session, words: readonly string[]): SendReply {
@@ -74,7 +82,7 @@ function createFamilySends(channels: ChildChannels, { postSaved, sendToLiveChild
 
 function createAgentSends(runtime: AgentApiRuntime, channels: ChildChannels, childRequests: ChildRequests, { placedChildren, peers, roleFactsOf, liveSessionRows }: SendTargets) {
   const { channelsByChildId, listBoardSessions } = runtime;
-  const { sendToChild, sendToParent, sendToSibling } = createFamilySends(channels, childRequests, placedChildren);
+  const { sendToChild, sendToParent, sendToSibling } = createFamilySends(runtime, channels, childRequests, placedChildren);
   const parentIdOf = (session: Session) => channelsByChildId.get(session.id)?.parentId;
 
   async function sendToPeer(session: Session, recipient: Session, text: string): SendReply {
@@ -104,11 +112,12 @@ function createAgentSends(runtime: AgentApiRuntime, channels: ChildChannels, chi
 
   async function send(session: Session, request: AgentSendRequest): SendReply {
     const isChildTarget = request.to === undefined && (!channelsByChildId.has(session.id) || channels.findChildOf(session, request.words?.[0] ?? '').ok);
+    const capturedContract = isChildTarget ? null : runtime.childRecord.outputContractOf(session.id);
     const resolved = await resolveSendWords(session, request, isChildTarget, runtime);
     if (!resolved.ok) return refusal(resolved.status, resolved.error);
     if (request.to !== undefined) return sendToAnySession(session, request.to.trim(), resolved.words.join(' ').trim());
     if (isChildTarget) return sendToChild(session, resolved.words);
-    return sendToParent(session, parentIdOf(session), resolved.words.join(' '));
+    return sendToParent(session, parentIdOf(session), resolved.words.join(' '), capturedContract);
   }
 
   return { send };

@@ -1,17 +1,18 @@
 import { z } from 'zod';
 
 import { LinkedMachineState } from './agent-machines.ts';
-import { AgentSpawnRequest } from './agent-spawn.ts';
+import { AgentSpawnRequest, WireOutputContractSchema } from './agent-spawn.ts';
 import { ATTENTION_NOTE_MAX_CHARS, ChildStopReason, HeldAskId, SessionState, UnseenOutcome } from './session.ts';
 import { AgentNeedReply, AgentNeedRequest, AgentSecretsEnvReply, SecretName, SecretValue } from './secrets.ts';
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 26;
+export const MACHINE_LINK_PROTOCOL_VERSION = 27;
 export const MACHINE_LINK_MIN_PROTOCOL_VERSION = 26;
 export const SESSION_TRANSFER_MIN_PROTOCOL = 19;
 export const SESSION_REVIEW_SEND_MIN_PROTOCOL = 21;
 export const HOME_VAULT_MIN_PROTOCOL = 24;
+export const OUTPUT_CONTRACT_MIN_PROTOCOL = 27;
 export const MACHINE_VAULT_ANSWER_ROUTE = '/machine-link/vault/answer';
 export const MACHINE_VAULT_CARD_ROUTE = '/machine-link/vault/card';
 export const MACHINE_INFO_ROUTE = '/machine-link/info';
@@ -256,7 +257,8 @@ export const MachineSpawnRequest = z.strictObject({
   parent: z.strictObject({ id: LinkedSessionId, name: printableLine(CHILD_MESSAGE_LIMITS.nameChars), skipsPermissions: z.boolean(), saneYolo: z.boolean() }),
   repositoryKey: GithubRepositoryKey,
   integrationBranch: BranchName.nullable(),
-  work: AgentSpawnRequest.omit({ name: true, resume: true, chrome: true, machine: true }).required({ agent: true }),
+  work: AgentSpawnRequest.omit({ name: true, resume: true, chrome: true, machine: true, outputContract: true }).required({ agent: true }),
+  outputContract: WireOutputContractSchema.optional(),
 });
 export type MachineSpawnRequest = z.infer<typeof MachineSpawnRequest>;
 

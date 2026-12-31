@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Comments an agent wants to post now come as a plain list you can approve in the Display pane.** Each draft sits under the comment it answers, and its title opens the thread. A long review comment folds to a short summary you can open. Click a reply to edit it, untick the ones to skip, and send every decision with one button; the agent then posts exactly what you approved. Linked machines must update to this version to stay connected.
 
+- **Typed JSON Schema output contracts on spawned sessions.** `session spawn` now takes an optional `outputContract` JSON Schema (up to 16 KiB, depth 16, `$ref` and regex patterns excluded). Glimmervoid includes the schema in the child's opening brief, refuses child-to-parent `send` replies that are not valid matching JSON with HTTP 400 and the failing field path without waking the parent, keeps the contract across server restarts, and carries it across linked-machine spawns (link protocol 26).
+
 ### Changed
 
 - **Moving a session or changing its model while the agent is mid-turn now queues automatically instead of making you wait.** The Change model dialog closes right away, shows a status bar on the session card with a Cancel button while the turn finishes, and runs the move or model switch as soon as the agent is between turns.

@@ -129,6 +129,7 @@ const SESSION_TOOL: GroupedTool = {
     model: AgentSpawnRequest.shape.model.describe("spawn: the model the new session runs, by the agent's own model id; defaults to the agent's configured model"),
     effort: AgentSpawnRequest.shape.effort.describe('spawn: the reasoning effort the new session runs at, where the agent takes one'),
     done: AgentSpawnRequest.shape.done.describe("spawn: what finished means, one line each; they join the new session's prompt, which proves them with its own done commands"),
+    outputContract: AgentSpawnRequest.shape.outputContract.describe('spawn: optional JSON Schema that the child reply to its parent via send must match'),
     account: AgentSpawnRequest.shape.account.describe("spawn: the agent account the new session runs under, by its label in Settings > Accounts, or machine for this machine's own login; defaults to this session's account"),
     resume: AgentSpawnRequest.shape.resume.describe('spawn: an earlier conversation id the new session resumes, so it starts with that history and takes prompt as its next message'),
     chrome: AgentSpawnRequest.shape.chrome.describe("spawn: true starts the new session with the agent's browser extension (claude --chrome), for work in the operator's own browser"),
@@ -147,7 +148,7 @@ const SESSION_TOOL: GroupedTool = {
     lines: AgentDoneRequest.shape.lines.optional().describe("done: what finished means for the operator's request, one line each, every line with the command that proves it (a plain program and arguments, no shell syntax, exiting 0 when the line holds); session check runs them in the worktree and returns each result, and a later done call replaces these lines"),
   },
   actions: {
-    spawn: routeTo('spawn', ['prompt', 'operatorMessages', 'refs', 'name', 'agent', 'model', 'effort', 'done', 'account', 'resume', 'chrome', 'machine'], { hints: WRITES, presenter: 'spawn-reply' }),
+    spawn: routeTo('spawn', ['prompt', 'operatorMessages', 'refs', 'name', 'agent', 'model', 'effort', 'done', 'outputContract', 'account', 'resume', 'chrome', 'machine'], { hints: WRITES, presenter: 'spawn-reply' }),
     send: { verb: 'send', required: [], accepts: ['child', 'text', 'to', 'operatorMessages', 'refs'], hints: WRITES, toPayload: sendPayload },
     read: routeTo('read', ['child', 'cursor'], { hints: WRITES }),
     steering: routeTo('steering', ['sinceIndex', 'limit'], { hints: READS }),

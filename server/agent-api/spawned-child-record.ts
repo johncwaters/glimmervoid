@@ -1,4 +1,4 @@
-import type { StoredSpawnedChild } from '../../shared/contracts/spawned-children.ts';
+import type { StoredOutputContract, StoredSpawnedChild } from '../../shared/contracts/spawned-children.ts';
 import type { ProjectEntry } from '../config-store.ts';
 import type { ChildEndCause } from '../core/agent-api-core.ts';
 import type { AgentChannel } from '../core/child-channel-core.ts';
@@ -8,7 +8,7 @@ import { isHomeParent } from './home-parent.ts';
 import type { ChildParent } from './home-parent.ts';
 import { createSpawnedChildFiles } from './spawned-child-files.ts';
 
-interface SpawnedChildFacts extends Pick<StoredSpawnedChild, 'agentId' | 'agentDepth' | 'brief' | 'doneMeans' | 'usesBrowserExtension'> {
+interface SpawnedChildFacts extends Pick<StoredSpawnedChild, 'agentId' | 'agentDepth' | 'brief' | 'doneMeans' | 'outputContract' | 'usesBrowserExtension'> {
   project: ProjectEntry;
 }
 
@@ -64,6 +64,7 @@ function recordedFactsFrom(recordedByChildId: ReadonlyMap<string, RecordedChild>
     isStarting: (childId: string): boolean => recordedByChildId.get(childId)?.phase === 'starting',
     isWaiting: (childId: string): boolean => isWaitingToStart(recordedByChildId.get(childId)),
     projectOf: (childId: string): ProjectEntry | null => recordedByChildId.get(childId)?.facts.project ?? null,
+    outputContractOf: (childId: string): StoredOutputContract | null => recordedByChildId.get(childId)?.facts.outputContract ?? null,
   };
 }
 
