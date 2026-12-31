@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { isSameDirectoryPath } from "../../shared/canonical-paths.ts";
 import { SPAWN_GAP_TRIGGER } from "../core/rebase-gate.ts";
 import { describeDependencyCloneSkip, describeInstallNotice, describeInstallWarnings, describeInstalledDirs, installFailureReportsOf } from "../../server/git/core/dependency-clone-core.ts";
+import { hydratedHeadConfigKey } from "../../server/core/integration-branch-core.ts";
 import type { DependencySeedOutcome } from "../../server/git/dependency-clone.ts";
 import type { AdoptWorktreeOptions, GitWorkspace, IntegrationSyncResult, Workspace, WorkspaceMembersSetup, WorktreeLifecycleContext, WorktreeSignature } from "./worktree-lifecycle-context.ts";
 import { clock } from '../../shared/clock.ts';
@@ -41,8 +42,64 @@ function describeCreationError(cause: string): string {
   return `Could not create a worktree for this session: ${cause.trim().slice(-CREATION_ERROR_CHARS)}`;
 }
 
+async function isHydratedWipWorktree(gitLookup: WorktreeLifecycleContext["gitLookup"], worktreeDir: string, branchHint: string | null): Promise<boolean> {
+  const branch = branchHint || await gitLookup(["symbolic-ref", "--short", "HEAD"], { cwd: worktreeDir });
+  if (!branch) return false;
+  const marker = await gitLookup(["config", "--get", hydratedHeadConfigKey(branch)], { cwd: worktreeDir });
+  return marker !== null && marker.length > 0;
+}
+
+function logCloneOutcome(id: string, clone: DependencySeedOutcome["clone"], worktreeDir: string): void {
+  if (clone.action === "cloned") {
+    console.log(`[session ${id}] cloned node_modules into ${worktreeDir} (${clone.dirs.join(", ")}) in ${clone.elapsedMs}ms`);
+    return;
+  }
+  console.log(`[session ${id}] did not clone node_modules into ${worktreeDir}: ${describeDependencyCloneSkip(clone.reason)}`);
+}
+
+function logInstallOutcome(id: string, install: DependencySeedOutcome["install"], worktreeDir: string): void {
+  const installedSummary = describeInstalledDirs(install);
+  if (installedSummary) console.log(`[session ${id}] ${installedSummary} into ${worktreeDir}`);
+  for (const warning of describeInstallWarnings(install)) console.log(`[session ${id}] ${warning}`);
+}
+
+interface NewWorktreeFinishDeps {
+  id: string;
+  baseBranch: string | null;
+  initialSync: IntegrationSyncResult | null;
+  workspace: Workspace;
+  gitWorkspace: GitWorkspace;
+  port: WorktreeLifecycleContext["port"];
+  seedWorktreeDependencies: (mainCheckout: string, worktreeDir: string, branch: string | null, options?: { shouldAwaitCompletion?: boolean }) => Promise<void>;
+  mainCheckout: string;
+}
+
+async function finishNewWorktreeProvision({ id, baseBranch, initialSync, workspace, gitWorkspace, port, seedWorktreeDependencies, mainCheckout }: NewWorktreeFinishDeps): Promise<boolean> {
+  const baseWarning = forkSyncWarning(initialSync, workspace.base || baseBranch);
+  if (typeof gitWorkspace.hydrateAfterSeed !== "function") {
+    const syncWarning = [baseWarning, workspace.warning].filter(Boolean).join('; ');
+    if (syncWarning) port.emit("worktree-warning", { id, branch: workspace.base || null, notice: syncWarning });
+    port.emit("worktree-ready", { id, worktreeDir: workspace.cwd, branch: workspace.branch, base: workspace.base || null });
+    await seedWorktreeDependencies(mainCheckout, workspace.cwd, workspace.base || null);
+    return true;
+  }
+  await seedWorktreeDependencies(mainCheckout, workspace.cwd, workspace.base || null, { shouldAwaitCompletion: true });
+  if (port.state().isDestroyed) return false;
+  const hydrationWarning = await gitWorkspace.hydrateAfterSeed({ label: id, workspace });
+  const syncWarning = [baseWarning, workspace.warning, hydrationWarning].filter(Boolean).join('; ');
+  if (syncWarning) port.emit("worktree-warning", { id, branch: workspace.base || null, notice: syncWarning });
+  port.emit("worktree-ready", { id, worktreeDir: workspace.cwd, branch: workspace.branch, base: workspace.base || null });
+  return true;
+}
+
+async function notifySkippedHydration(gitWorkspace: GitWorkspace, port: WorktreeLifecycleContext["port"], id: string, branch: string | null, workspace: Workspace): Promise<void> {
+  if (typeof gitWorkspace.hydrateAfterSeed !== "function") return;
+  const skippedWarning = await gitWorkspace.hydrateAfterSeed({ label: id, workspace });
+  if (skippedWarning) port.emit("worktree-warning", { id, branch, notice: skippedWarning });
+}
+
 function createWorktreeProvisioning(context: WorktreeLifecycleContext, deps: WorktreeProvisioningDeps) {
-  const { id, integrationBranch, gitWorkspace, worktreeRoot, worktreeShare, seedDependencies, port, workspaceMembers, lifecycleState, currentProjectPath, effectiveIntegrationBranch, setMergeStatus } = context;
+  const { id, integrationBranch, gitWorkspace, worktreeRoot, worktreeShare, seedDependencies, port, workspaceMembers, lifecycleState, currentProjectPath, effectiveIntegrationBranch, gitLookup, setMergeStatus } = context;
   const { adoptWorktree, resolveCommonGitDir, runAutoRebase, api } = deps;
 
   function syncableGitWorkspace(): (GitWorkspace & Required<Pick<GitWorkspace, "syncIntegrationBranch">>) | null {
@@ -145,7 +202,7 @@ function createWorktreeProvisioning(context: WorktreeLifecycleContext, deps: Wor
         shareList: worktreeShare,
       })).catch(() => {});
       if (fresh) await syncFreshWorktree();
-      await seedWorktreeDependencies(currentProjectPath(), lifecycleState.worktreeDir, effectiveIntegrationBranch());
+      await seedExistingWorktree(lifecycleState.worktreeDir, lifecycleState.workspace);
       return true;
     }
     const baseBranch = await resolveBaseForStart();
@@ -192,13 +249,14 @@ function createWorktreeProvisioning(context: WorktreeLifecycleContext, deps: Wor
           branch: workspace.branch,
           base: effectiveIntegrationBranch(),
         });
-        await seedWorktreeDependencies(currentProjectPath(), lifecycleState.worktreeDir, effectiveIntegrationBranch());
+        await seedExistingWorktree(lifecycleState.worktreeDir, workspace);
         return true;
       }
       lifecycleState.worktreeNotice = `session branch already checked out at ${workspace.conflictPath}; running in place`;
       port.emit("worktree-blocked", { id, branch: effectiveIntegrationBranch(), notice: lifecycleState.worktreeNotice });
     }
     if (!workspace?.isGit) {
+      await notifySkippedHydration(gitWorkspace, port, id, effectiveIntegrationBranch(), workspace);
       lifecycleState.worktreeDir = null;
       lifecycleState.isWorktree = false;
       return true;
@@ -211,11 +269,7 @@ function createWorktreeProvisioning(context: WorktreeLifecycleContext, deps: Wor
     lifecycleState.worktreeNotice = null;
     setMergeStatus("none", {}, { emit: false });
     lifecycleState.isWorktree = true;
-    const syncWarning = forkSyncWarning(initialSync, workspace.base || baseBranch);
-    if (syncWarning) port.emit("worktree-warning", { id, branch: workspace.base || null, notice: syncWarning });
-    port.emit("worktree-ready", { id, worktreeDir: workspace.cwd, branch: workspace.branch, base: workspace.base || null });
-    await seedWorktreeDependencies(currentProjectPath(), workspace.cwd, workspace.base || null);
-    return true;
+    return finishNewWorktreeProvision({ id, baseBranch, initialSync, workspace, gitWorkspace, port, seedWorktreeDependencies, mainCheckout: currentProjectPath() });
   }
 
   let provisionAbort = new AbortController();
@@ -227,7 +281,12 @@ function createWorktreeProvisioning(context: WorktreeLifecycleContext, deps: Wor
     await Promise.all(seedsInFlight);
   }
 
-  async function seedWorktreeDependencies(mainCheckout: string, worktreeDir: string, branch: string | null): Promise<void> {
+  async function seedExistingWorktree(worktreeDir: string, workspace: Workspace | null): Promise<void> {
+    if (await isHydratedWipWorktree(gitLookup, worktreeDir, workspace?.branch ?? null)) return;
+    await seedWorktreeDependencies(currentProjectPath(), worktreeDir, effectiveIntegrationBranch());
+  }
+
+  async function seedWorktreeDependencies(mainCheckout: string, worktreeDir: string, branch: string | null, { shouldAwaitCompletion = false }: { shouldAwaitCompletion?: boolean } = {}): Promise<void> {
     if (!seedDependencies) return;
     const { signal } = provisionAbort;
     if (signal.aborted) return;
@@ -235,32 +294,18 @@ function createWorktreeProvisioning(context: WorktreeLifecycleContext, deps: Wor
     const reported = seedRun.completion.then((outcome) => reportSeedOutcome(outcome, worktreeDir, branch));
     seedsInFlight.add(reported);
     void reported.finally(() => seedsInFlight.delete(reported));
-    if (await seedRun.blocksSpawn) await reported;
+    if (shouldAwaitCompletion || await seedRun.blocksSpawn) await reported;
   }
 
   function reportSeedOutcome(outcome: DependencySeedOutcome | null, worktreeDir: string, branch: string | null): void {
     if (!outcome) return;
     const { clone, install } = outcome;
-    logCloneOutcome(clone, worktreeDir);
-    logInstallOutcome(install, worktreeDir);
+    logCloneOutcome(id, clone, worktreeDir);
+    logInstallOutcome(id, install, worktreeDir);
     for (const report of installFailureReportsOf(install)) port.emit("dependency-install-failed", { id, ...report });
     const { notice, failureKind, installDetails } = describeInstallNotice(install);
     if (!notice) return;
     port.emit("worktree-warning", { id, branch, notice, ...(failureKind ? { failureKind } : {}), ...(installDetails.length ? { installDetails } : {}) });
-  }
-
-  function logCloneOutcome(clone: DependencySeedOutcome["clone"], worktreeDir: string): void {
-    if (clone.action === "cloned") {
-      console.log(`[session ${id}] cloned node_modules into ${worktreeDir} (${clone.dirs.join(", ")}) in ${clone.elapsedMs}ms`);
-      return;
-    }
-    console.log(`[session ${id}] did not clone node_modules into ${worktreeDir}: ${describeDependencyCloneSkip(clone.reason)}`);
-  }
-
-  function logInstallOutcome(install: DependencySeedOutcome["install"], worktreeDir: string): void {
-    const installedSummary = describeInstalledDirs(install);
-    if (installedSummary) console.log(`[session ${id}] ${installedSummary} into ${worktreeDir}`);
-    for (const warning of describeInstallWarnings(install)) console.log(`[session ${id}] ${warning}`);
   }
 
   return { provision, stopSeeding };

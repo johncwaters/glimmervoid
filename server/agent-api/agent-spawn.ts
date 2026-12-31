@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import type { GitWorkspace } from '../../session/worktree/worktree-lifecycle-context.ts';
 import { canRunUnderAccount, getAdapter, isKnownAgentId } from '../../session/adapters/index.ts';
 import { readGlobalSettingAtLaunch } from '../../session/agent-home.ts';
 import { resolveSpawnedSessionAccount } from '../../session/core/agent-account-core.ts';
@@ -26,10 +27,15 @@ interface ChosenByHome {
   name: string;
   integrationBranch: string | null;
   outputContract?: StoredOutputContract;
+  gitWorkspace?: GitWorkspace;
 }
 
 function resolvedOutputContractOf(request: AgentSpawnRequest, chosenByHome?: ChosenByHome | null): StoredOutputContract | undefined {
   return chosenByHome?.outputContract ?? storedOutputContractOf(request.outputContract);
+}
+
+function chosenGitWorkspaceOf(chosenByHome: ChosenByHome | null): GitWorkspace | undefined {
+  return chosenByHome === null ? undefined : chosenByHome.gitWorkspace;
 }
 
 const PARENT_ENDED_MESSAGE = 'this session ended before its child could start, so nothing was spawned';
@@ -148,7 +154,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentF
 
     const attachment = attachmentFor(parent, {
       project, agentId, agentDepth: budget.depth + 1, brief: request.prompt, doneMeans: request.done ?? [], outputContract: resolvedOutputContractOf(request, chosenByHome), usesBrowserExtension: request.chrome === true,
-    });
+    }, null, chosenGitWorkspaceOf(chosenByHome));
     const abandonChild = (reason: string, outcome: SpawnOutcome = { ok: false, status: 500, error: SPAWN_FAILED_MESSAGE }): SpawnOutcome => {
       logger.warn(`[${AGENT_LANE_TAG} ${name}] ${reason}`);
       attachment.abandon();

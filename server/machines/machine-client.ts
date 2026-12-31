@@ -1,7 +1,10 @@
+import fs from 'node:fs';
+import { Readable } from 'node:stream';
 import WebSocket from 'ws';
 import type { z } from 'zod';
 
 import { LINKED_HOME_HEADER, LINKED_HOME_PROTOCOL_HEADER, MACHINE_FEED_ROUTE, MACHINE_FRAME_MAX_BYTES, MACHINE_FRAME_MAX_FRAGMENTS, MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION, MachineInfo, MachineVersion, REMOTE_REFUSAL_HEADER, RemoteRefusal } from '../../shared/contracts/machines.ts';
+import { TRANSFER_CHUNK_BYTES } from '../../shared/contracts/transfer-messages.ts';
 import type { MachineReasonCode } from '../../shared/contracts/machines.ts';
 import { COOKIE_NAME, readDeviceCookie } from '../core/cookie.ts';
 import { LAUNCH_PROBE_TIMEOUT_MS } from '../core/open-launch-core.ts';
@@ -104,6 +107,44 @@ async function askMachine<Reply>({ machineUrl, deviceCookie, homeId, route, body
   return reply.success ? { kind: 'answered', status: page.response.status, reply: reply.data } : { kind: 'unanswered' };
 }
 
+async function uploadMachineFile<Reply>({ machineUrl, deviceCookie, homeId, route, filePath, sizeBytes, timeoutMs, replySchema }: {
+  machineUrl: string;
+  deviceCookie: string;
+  homeId: string;
+  route: string;
+  filePath: string;
+  sizeBytes: number;
+  timeoutMs: number;
+  replySchema: z.ZodType<Reply>;
+}): Promise<MachineAnswer<Reply>> {
+  const fileStream = fs.createReadStream(filePath, { highWaterMark: TRANSFER_CHUNK_BYTES });
+  const webBody = Readable.toWeb(fileStream) as BodyInit;
+  try {
+    const response = await fetch(new URL(route, machineUrl), {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        cookie: cookieHeaderOf(deviceCookie),
+        'content-type': 'application/octet-stream',
+        'content-length': String(sizeBytes),
+        [LINKED_HOME_HEADER]: homeId,
+        [LINKED_HOME_PROTOCOL_HEADER]: String(MACHINE_LINK_PROTOCOL_VERSION),
+      },
+      body: webBody,
+      duplex: 'half',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(timeoutMs),
+    } as RequestInit);
+    const pageText = await cappedResponseText(response, MACHINE_FRAME_MAX_BYTES);
+    const reply = replySchema.safeParse(parseJsonOrNull(pageText));
+    return reply.success ? { kind: 'answered', status: response.status, reply: reply.data } : { kind: 'unanswered' };
+  } catch {
+    return { kind: 'unanswered' };
+  } finally {
+    fileStream.destroy();
+  }
+}
+
 function openMachineFeed(machineUrl: string, deviceCookie: string, homeId: string): WebSocket {
   const feedUrl = new URL(MACHINE_FEED_ROUTE, machineUrl);
   feedUrl.protocol = feedUrl.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -114,5 +155,5 @@ function openMachineFeed(machineUrl: string, deviceCookie: string, homeId: strin
   });
 }
 
-export { askMachine, checkMachineInfo, isMachineAnswering, cookieHeaderOf, openMachineFeed, redeemPairing };
+export { askMachine, checkMachineInfo, isMachineAnswering, cookieHeaderOf, openMachineFeed, redeemPairing, uploadMachineFile };
 export type { MachineAnswer };

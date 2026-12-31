@@ -1,6 +1,7 @@
 import { getAdapter } from '../../session/adapters/index.ts';
 import { resumePromptFor } from '../../session/core/auto-resume.ts';
 import type { Session } from '../../session/sessions.ts';
+import type { GitWorkspace } from '../../session/worktree/worktree-lifecycle-context.ts';
 import type { SessionEndCause } from '../../shared/contracts/telemetry.ts';
 import type { StoredSpawnedChild } from '../../shared/contracts/spawned-children.ts';
 import { STATES } from '../../shared/states.ts';
@@ -43,6 +44,10 @@ function promptSuffixOf({ outputContract }: SpawnedChildFacts): string | null {
   return outputContract === undefined ? null : formatOutputContractBrief(outputContract.schema);
 }
 
+function optionalGitWorkspace(gitWorkspace: GitWorkspace | undefined): { gitWorkspace: GitWorkspace } | Record<string, never> {
+  return gitWorkspace === undefined ? {} : { gitWorkspace };
+}
+
 function describeFailedReturn(childName: string, failureReason: string | null): string {
   const reason = failureReason === null ? '' : `: ${failureReason}`;
   return `${childName} did not start again after Glimmervoid restarted${reason}. Its conversation and its work are kept, so the operator can start it from its card; you can also close it and spawn a replacement`;
@@ -52,7 +57,7 @@ function createChildAttacher(runtime: AgentApiRuntime, channels: ChildChannels) 
   const { config, agentSessions, makeSession, wireSessionEvents, closeSessionDataClients, broadcastControl, recordLane, childRecord, endCauseByChildId } = runtime;
   const { noteEndCause, forgetLink, openChildChannel, settleChildWorktree, tellParent } = channels;
 
-  return function attachmentFor(parent: ChildParent, facts: SpawnedChildFacts, stored: StoredSpawnedChild | null = null): ChildAttachment {
+  return function attachmentFor(parent: ChildParent, facts: SpawnedChildFacts, stored: StoredSpawnedChild | null = null, gitWorkspaceOverride?: GitWorkspace): ChildAttachment {
     const { project: { id, name }, agentId, agentDepth, doneMeans, usesBrowserExtension } = facts;
     let child: Session | null = null;
     let hadWorktree = stored?.hadWorktree ?? false;
@@ -103,7 +108,7 @@ function createChildAttacher(runtime: AgentApiRuntime, channels: ChildChannels) 
         holdsQuestionsForParent: true,
         ephemeral: true,
         initialPrompt: openingPromptOf(facts, stored),
-        doneMeans, promptSuffix: promptSuffixOf(facts),
+        doneMeans, promptSuffix: promptSuffixOf(facts), ...optionalGitWorkspace(gitWorkspaceOverride),
         ...(usesBrowserExtension ? { extraClaudeArgs: [...(getAdapter(agentId)?.browserExtension?.launchArgs ?? [])] } : {}),
       });
       child = session;

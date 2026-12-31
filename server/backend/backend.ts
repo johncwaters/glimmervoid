@@ -553,7 +553,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     whiteboards,
     lookupWhy: (request) => lookupWhy(request),
     reviewComments: reviews,
-    repoClones: assembledGitWorkspace, sessionWorktrees: assembledGitWorkspace,
+    repoClones: assembledGitWorkspace, sessionWorktrees: assembledGitWorkspace, spawnGitWorkspace: assembledGitWorkspace,
     machines: machines.childMachines,
     linkedHomes: { send: machines.sendToHome, isTrusted: remoteAuth.isDeviceTrusted },
     secrets: sessionSecrets,

@@ -15,6 +15,7 @@ import type { SecretsBroker } from '../secrets/secrets-broker.ts';
 import type { WhyLookup } from '../why-lookup.ts';
 import type { ReviewPort } from '../review/review-wiring.ts';
 import type { GitWorkspaceInstance } from '../git/git-workspace.ts';
+import type { GitWorkspace } from '../../session/worktree/worktree-lifecycle-context.ts';
 import type { FileClaims } from '../file-claims.ts';
 import type { VerificationRun } from '../../shared/contracts/verification.ts';
 import type { VerificationWiring } from '../verification/verification-wiring.ts';
@@ -64,6 +65,7 @@ interface AgentApiWiringOptions {
   reviewComments?: Pick<ReviewPort, 'read' | 'reply' | 'resolve'> | null;
   repoClones?: (Pick<GitWorkspaceInstance, 'originUrl' | 'cloneRepository'> & Partial<Pick<GitWorkspaceInstance, 'hydrateFullHistory'>>) | null;
   sessionWorktrees?: Pick<GitWorkspaceInstance, 'describeWorkspaceMemberWork' | 'discard' | 'hasUnmergedWork' | 'listOwnedPaths'> | null;
+  spawnGitWorkspace?: GitWorkspace | null;
   wakesFilePath?: string | null;
   wakeSources?: WakeSourcePort | null;
   memoryFilePath?: string | null;

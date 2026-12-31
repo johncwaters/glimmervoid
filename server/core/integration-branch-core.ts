@@ -29,8 +29,19 @@ export function originTrackingRefProbe(base: string): string[] {
   return ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${base}`];
 }
 
-export function unlandedCommitCountArgs({ tip, measuredBase, originBaseRef }: { tip: string; measuredBase: string; originBaseRef: string | null }): string[] {
-  const landedRefs = originBaseRef ? [measuredBase, originBaseRef] : [measuredBase];
+const HYDRATED_HEAD_SHA_PATTERN = /^[0-9a-f]{40,64}$/;
+
+export function hydratedHeadConfigKey(branch: string): string {
+  return `branch.${branch}.glimmervoidHydratedHead`;
+}
+
+export function hydratedHeadVerifyArgs(rawHydratedSha: string | null): string[] | null {
+  if (rawHydratedSha === null || !HYDRATED_HEAD_SHA_PATTERN.test(rawHydratedSha)) return null;
+  return ['rev-parse', '--verify', '--quiet', `${rawHydratedSha}^{commit}`];
+}
+
+export function unlandedCommitCountArgs({ tip, measuredBase, originBaseRef, hydratedBaseRef }: { tip: string; measuredBase: string; originBaseRef: string | null; hydratedBaseRef: string | null }): string[] {
+  const landedRefs = [measuredBase, ...(originBaseRef ? [originBaseRef] : []), ...(hydratedBaseRef ? [hydratedBaseRef] : [])];
   return ['rev-list', '--count', tip, ...landedRefs.map((ref) => `^${ref}`)];
 }
 

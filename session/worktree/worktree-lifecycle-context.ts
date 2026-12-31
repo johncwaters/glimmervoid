@@ -73,6 +73,7 @@ interface IntegrationSyncResult {
 interface GitWorkspace {
   withGitIsolation?: GitWorkspaceInstance["withGitIsolation"];
   create: (args: WorkspaceArgs & { owner: OwnedPathOwner }) => Workspace | Promise<Workspace>;
+  hydrateAfterSeed?: (args: { label: string; workspace: Workspace }) => Promise<string | null>;
   populate: (args: WorkspaceArgs) => unknown;
   hasUnmergedWork: (args: WorkspaceArgs) => boolean | Promise<boolean>;
   discard: (args: WorkspaceArgs & { cause: 'session' }) => unknown;

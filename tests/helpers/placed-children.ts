@@ -186,10 +186,19 @@ function registerPlacedChildTests(linkedPair: () => LinkedPair): void {
     }
 
     execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'not pushed'], { cwd: parent.path });
+    const unpushedSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: parent.path, encoding: 'utf8' }).trim();
     const spawned = await post('spawn', { prompt: 'Build the index', name: 'indexer', machine: 'desk top' });
     assert.equal(spawned.status, 200, `${JSON.stringify(spawned.body)} ${agentLog()}`);
-    assert.match(JSON.stringify(spawned.body), /1 commit of this session is not on origin, so indexer agent cannot see it/);
+    assert.ok(!JSON.stringify(spawned.body).includes('not on origin'), `unpushed commit should sync instead of warning: ${JSON.stringify(spawned.body)}`);
     const childId: string = spawned.body.sessionId;
+    await waitDescribing(() => agentLog().includes('"cwd"'), () => `the child logged its cwd: ${agentLog()}`);
+    const launchLine = agentLog().split('\n').find((line) => line.includes('"cwd"'));
+    assert.ok(launchLine, 'child logged launch cwd');
+    const parsedLaunch: unknown = JSON.parse(launchLine);
+    const childCwd = typeof parsedLaunch === 'object' && parsedLaunch !== null && 'cwd' in parsedLaunch && typeof parsedLaunch.cwd === 'string'
+      ? parsedLaunch.cwd
+      : assert.fail(`unexpected launch log line: ${launchLine}`);
+    assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: childCwd, encoding: 'utf8' }).trim(), unpushedSha, 'remote child worktree hydrated unpushed parent commit');
     await dashboard.waitForFrame((frame) => frame.type === 'machine-changed' && frame.machine.id === 'desk-top' && frame.changed.some(({ id, name, parentSessionId }) => id === childId && name === 'Build the index' && parentSessionId === parent.id), 'the row sits under its parent');
     const rows = (await post('sessions', {})).body.sessions;
     assert.deepEqual(rows.filter(({ id }: { id: string }) => id === childId).map(({ name, machine }: { name: string; machine: string }) => [name, machine]), [['Build the index', 'Desk Top']]);

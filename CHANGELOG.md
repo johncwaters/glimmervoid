@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Comments an agent wants to post now come as cards you can approve in the Display pane.** Each draft sits under the comment it answers, with a link to the thread. Edit the text, untick the ones to skip, and send every decision with one button; the agent then posts exactly what you approved. Linked machines must update to this version to stay connected.
 
+- **Remote WIP sync on linked-machine spawns.** Spawning a subagent on a linked machine now captures local unpushed commits and uncommitted tracked or untracked edits (excluding `.env*` and secret files) into a streamed git bundle (up to 8 MiB) and hydrates the remote child worktree without pushing to `origin` or modifying the remote main checkout, falling back with an explicit warning note if the bundle exceeds the cap or fails (link protocol 27).
+
 - **Typed JSON Schema output contracts on spawned sessions.** `session spawn` now takes an optional `outputContract` JSON Schema (up to 16 KiB, depth 16, `$ref` and regex patterns excluded). Glimmervoid includes the schema in the child's opening brief, refuses child-to-parent `send` replies that are not valid matching JSON with HTTP 400 and the failing field path without waking the parent, keeps the contract across server restarts, and carries it across linked-machine spawns (link protocol 26).
 
 ### Changed
