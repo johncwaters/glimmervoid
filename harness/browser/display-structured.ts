@@ -60,6 +60,9 @@ export async function verifyStructuredElements({ page, displaySelector, projectD
   const view = page.locator(`${displaySelector} .display-view[aria-label="Structured kit"]`);
   await view.waitFor({ timeout: VIEW_TIMEOUT_MS });
   await verifyPictureSizes(view);
+  const narrowConfirm = await page.addStyleTag({ content: '.display-confirm { max-width: 260px; }' });
+  assert.ok(await view.locator('.display-confirm-actions').evaluate((row) => row.scrollWidth <= row.clientWidth && row.clientWidth <= (row.parentElement?.clientWidth ?? 0)), 'confirmation buttons wrap within the card padding');
+  await narrowConfirm.evaluate((style) => style.parentNode?.removeChild(style));
   const checklist = view.locator('.display-checklist');
   assert.equal(await checklist.getByRole('checkbox', { name: 'Run tests' }).count(), 1);
   const readingSizes = await checklist.locator('.display-checklist-label, .display-checklist-detail').evaluateAll((items) =>
@@ -85,6 +88,15 @@ export async function verifyStructuredElements({ page, displaySelector, projectD
     }));
     return fit ? true : null;
   });
+  const trackWidths = await view.locator('.display-bar .ui-meter').evaluateAll((meters) => meters.map((meter) => meter.clientWidth));
+  assert.ok(trackWidths.length === 2 && trackWidths[0] === trackWidths[1] && trackWidths[0] > 0, 'bar tracks share one scale');
+  assert.equal(await view.locator('.display-table th[data-numeric]').textContent(), 'Covered', 'numeric headers align over their values');
+  assert.equal(await view.locator('.display-line-zero').count(), 1, 'a series that crosses zero draws its baseline');
+  assert.deepEqual(await view.locator('.display-line-axis strong').allTextContents(), ['-12', '1.876B']);
+  const values = view.locator('.display-chart details');
+  await values.locator('summary').click();
+  assert.equal(await values.locator('dd').last().textContent(), '1,876,000,000', 'the compact endpoint opens to the complete value');
+  await values.locator('summary').click();
   const codeBox = await view.locator('.display-qr .ui-qr').boundingBox();
   assert.deepEqual([codeBox?.width, codeBox?.height], [176, 176], 'a QR code keeps one size');
   assert.equal(await view.locator('.display-qr a.display-link').getAttribute('href'), 'https://example.com/pair', 'the address in the code opens as a link under it');
@@ -121,9 +133,14 @@ async function verifyCommentDrafts({ page, displaySelector, shotPrefix, showFrom
   await view.getByRole('tab', { name: 'Replies' }).click();
   assert.equal((await cards.first().locator('.display-comment-body').textContent())?.trim(), 'Only when docs/ changes.', 'an edit survives leaving the tab');
   assert.equal(await cards.nth(1).getByRole('checkbox').isChecked(), false, 'a skipped draft stays skipped after leaving the tab');
+  const narrowCard = await page.addStyleTag({ content: '.display-comment { max-width: 280px; }' });
+  const headerHeights = () => cards.locator('.display-comment-head').evaluateAll((heads) => heads.map((head) => head.getBoundingClientRect().height));
+  const draftHeights = await headerHeights();
   await view.getByRole('button', { name: 'Send to agent' }).click();
   await view.locator('.ui-tag', { hasText: 'Sent to agent' }).waitFor({ timeout: VIEW_TIMEOUT_MS });
   assert.deepEqual(await cards.locator('.display-comment-head .ui-tag').allTextContents(), ['Edited', 'Skipped']);
+  assert.deepEqual(await headerHeights(), draftHeights, 'the decision tags leave Open thread on the same line in a narrow card');
+  await narrowCard.evaluate((style) => style.parentNode?.removeChild(style));
   assert.equal(await view.getByRole('checkbox').count(), 0, 'a sent set can no longer be changed');
   await page.screenshot({ path: `${shotPrefix}--comments-sent.png` });
   await page.locator(RUNNING_SESSION_ROW).waitFor({ state: 'attached', timeout: VIEW_TIMEOUT_MS });

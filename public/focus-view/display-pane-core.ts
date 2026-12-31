@@ -9,6 +9,8 @@ export type DisplayPaneItem =
 
 
 const NUMBER_FORMAT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const COMPACT_NUMBER = new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 4 });
+const MAX_CHART_FRACTION_DIGITS = 8;
 const DEFAULT_PROGRESS_MAX = 100;
 export const LINE_CHART_WIDTH = 100;
 export const LINE_CHART_HEIGHT = 40;
@@ -22,6 +24,29 @@ export const GALLERY_PICTURE_MAX_HEIGHT = 240;
 
 export function displayCellText(cell: string | number): string {
   return typeof cell === 'number' ? NUMBER_FORMAT.format(cell) : cell;
+}
+
+const FULL_CHART_NUMBER = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 21 });
+
+export function fullChartValueText(value: number): string {
+  return FULL_CHART_NUMBER.format(value);
+}
+
+export function chartFractionDigits(span: number): number {
+  if (span <= 0 || span >= 1) return 2;
+  return Math.min(MAX_CHART_FRACTION_DIGITS, Math.max(2, Math.ceil(-Math.log10(span)) + 1));
+}
+
+export function chartValueText(value: number, fractionDigits = 2): string {
+  if (value !== 0 && Math.abs(value) < 10 ** -fractionDigits) return value.toExponential(2);
+  const full = new Intl.NumberFormat('en-US', { maximumFractionDigits: fractionDigits }).format(value);
+  if (full.length <= 8) return full;
+  const compact = COMPACT_NUMBER.format(value);
+  return compact.length <= 8 ? compact : value.toExponential(2);
+}
+
+function textColumnsOf(text: string): number {
+  return Array.from(text).reduce((columns, character) => columns + ((character.codePointAt(0) ?? 0) >= 0x1100 ? 2 : 1), 0);
 }
 
 export function shareOfLargest(value: number, largestValue: number): number {
@@ -114,14 +139,15 @@ export function drawnPictureSizeOf(natural: { width: number; height: number }, m
   return { width: Math.max(1, Math.round(natural.width * scale)), height: Math.max(1, Math.round(natural.height * scale)) };
 }
 
-export function linePointsOf(values: readonly number[]): string {
+export function linePlotOf(values: readonly number[]) {
   const lowest = Math.min(...values);
-  const span = Math.max(...values) - lowest;
+  const highest = Math.max(...values);
+  const scale = Number.isFinite(highest - lowest) ? 1 : 2;
+  const span = highest / scale - lowest / scale;
+  const heightOf = (value: number) => LINE_CHART_HEIGHT * (span === 0 ? 0.5 : (highest / scale - value / scale) / span);
   const stepWidth = LINE_CHART_WIDTH / Math.max(values.length - 1, 1);
-  return values.map((value, index) => {
-    const heightShare = span === 0 ? 0.5 : (value - lowest) / span;
-    return `${(index * stepWidth).toFixed(2)},${(LINE_CHART_HEIGHT - heightShare * LINE_CHART_HEIGHT).toFixed(2)}`;
-  }).join(' ');
+  const points = values.map((value, index) => `${(index * stepWidth).toFixed(2)},${heightOf(value).toFixed(2)}`).join(' ');
+  return { lowest, highest, points, zero: lowest < 0 && highest > 0 ? heightOf(0) : undefined };
 }
 
 export function paneItemOf(display: SessionDisplay | null, docs: readonly SessionDoc[], closedAt: number | null): DisplayPaneItem | null {
@@ -179,50 +205,81 @@ export function treeBranchesOf<Node extends { depth: number }>(nodes: readonly N
 }
 
 export const FLOW_NODE_HEIGHT = 44;
-const FLOW_ROW_GAP = 52;
-const FLOW_LABEL_INSET = 5;
-const FLOW_MAX_NODE_WIDTH_PERCENT = 46;
-const FLOW_NODE_GAP_PERCENT = 4;
+const FLOW_ROW_GAP = 56;
+const FLOW_LABEL_INSET = 8;
+const FLOW_NODE_GAP = 8;
+const FLOW_LANE_WIDTH = 24;
+const FLOW_LANES_WIDTH_SHARE = 0.3;
+const FLOW_SHORTEST_TURN = 20;
+const FLOW_TURN_SPREAD = 32;
 
 type FlowElement = Extract<DisplayElement, { type: 'flow' }>;
-type FlowNode = FlowElement['nodes'][number];
 
 interface FlowNodePlace {
-  node: FlowNode;
-  centerPercent: number;
-  widthPercent: number;
+  node: FlowElement['nodes'][number];
+  center: number;
+  width: number;
   height: number;
   top: number;
 }
 
 interface FlowEdgePlace {
-  fromPercent: number;
-  fromTop: number;
-  toPercent: number;
-  toTop: number;
+  path: string;
+  x: number;
+  y: number;
   label: string | undefined;
   isDashed: boolean;
+  from: string;
+  to: string;
+  isBypass: boolean;
 }
 
-interface FlowLayout {
-  nodes: FlowNodePlace[];
-  edges: FlowEdgePlace[];
-  height: number;
+const FLOW_LABEL_COLUMN_WIDTH = 8;
+
+export function flowCaptionsOf(edges: readonly FlowEdgePlace[], graphWidth: number): { inline: FlowEdgePlace[]; below: FlowEdgePlace[] } {
+  const isInline = (edge: FlowEdgePlace): boolean => {
+    const neighborGaps = edges.filter((other) => other !== edge && !other.isBypass && other.y === edge.y).map((other) => Math.abs(other.x - edge.x));
+    const space = Math.min(2 * edge.x, 2 * (graphWidth - edge.x), ...neighborGaps);
+    return !edge.isBypass && (textColumnsOf(edge.label ?? '') + 2) * FLOW_LABEL_COLUMN_WIDTH <= space;
+  };
+  const labelled = edges.filter((edge) => edge.label !== undefined);
+  return { inline: labelled.filter(isInline), below: labelled.filter((edge) => !isInline(edge)) };
 }
 
-export function flowLayoutOf(flow: FlowElement, labelHeights?: ReadonlyMap<string, number>): FlowLayout {
+function laneByBypassOf(bypasses: readonly FlowElement['edges'][number][], rankOf: (id: string) => number): Map<FlowElement['edges'][number], number> {
+  const spanOf = (edge: FlowElement['edges'][number]) => rankOf(edge.to) - rankOf(edge.from);
+  const lanes: FlowElement['edges'][number][][] = [];
+  const laneByBypass = new Map<FlowElement['edges'][number], number>();
+  for (const edge of bypasses.toSorted((left, right) => spanOf(left) - spanOf(right))) {
+    const isFree = (lane: readonly FlowElement['edges'][number][]) => lane.every((other) => rankOf(other.to) <= rankOf(edge.from) || rankOf(edge.to) <= rankOf(other.from));
+    const freeIndex = lanes.findIndex(isFree);
+    const laneIndex = freeIndex === -1 ? lanes.length : freeIndex;
+    lanes[laneIndex] = [...(lanes[laneIndex] ?? []), edge];
+    laneByBypass.set(edge, laneIndex);
+  }
+  return laneByBypass;
+}
+
+export function flowLayoutOf(flow: FlowElement, graphWidth: number, labelHeights?: ReadonlyMap<string, number>) {
   const rankById = flowRanksOf(flow.nodes, flow.edges) ?? new Map<string, number>();
-  const nodesByRank = new Map<number, FlowNode[]>();
+  const rankOf = (id: string) => rankById.get(id) ?? 0;
+  const skipsRank = (edge: FlowElement['edges'][number]) => rankOf(edge.to) > rankOf(edge.from) + 1;
+  const laneByBypass = laneByBypassOf(flow.edges.filter(skipsRank), rankOf);
+  const laneCount = Math.max(0, ...[...laneByBypass.values()].map((laneIndex) => laneIndex + 1));
+  const laneWidth = Math.min(FLOW_LANE_WIDTH, (graphWidth * FLOW_LANES_WIDTH_SHARE) / Math.max(laneCount, 1));
+  const width = Math.max(0, graphWidth - laneCount * laneWidth);
+  const nodesByRank = new Map<number, FlowElement['nodes']>();
   for (const node of flow.nodes) {
-    const rank = rankById.get(node.id) ?? 0;
+    const rank = rankOf(node.id);
     nodesByRank.set(rank, [...(nodesByRank.get(rank) ?? []), node]);
   }
   const placeById = new Map<string, FlowNodePlace>();
   let top = 0;
   for (const [, rankNodes] of [...nodesByRank].sort(([leftRank], [rightRank]) => leftRank - rightRank)) {
     const height = Math.max(FLOW_NODE_HEIGHT, ...rankNodes.map((node) => (labelHeights?.get(node.id) ?? 0) + 2 * FLOW_LABEL_INSET));
+    const slot = width / rankNodes.length;
     for (const [index, node] of rankNodes.entries()) {
-      placeById.set(node.id, { node, centerPercent: ((index + 0.5) / rankNodes.length) * 100, widthPercent: Math.min(FLOW_MAX_NODE_WIDTH_PERCENT, 100 / rankNodes.length - FLOW_NODE_GAP_PERCENT), top, height });
+      placeById.set(node.id, { node, center: (index + 0.5) * slot, width: Math.max(0, Math.min(320, slot - FLOW_NODE_GAP)), top, height });
     }
     top += height + FLOW_ROW_GAP;
   }
@@ -230,12 +287,25 @@ export function flowLayoutOf(flow: FlowElement, labelHeights?: ReadonlyMap<strin
     const from = placeById.get(edge.from);
     const to = placeById.get(edge.to);
     if (!from || !to) return [];
-    return [{ fromPercent: from.centerPercent, fromTop: from.top + from.height, toPercent: to.centerPercent, toTop: to.top, label: edge.label, isDashed: edge.dashed === true }];
+    const bottom = from.top + from.height;
+    const middle = (bottom + to.top) / 2;
+    const isBypass = skipsRank(edge);
+    const laneIndex = laneByBypass.get(edge) ?? 0;
+    const lane = width + (laneIndex + 0.5) * laneWidth;
+    const turn = FLOW_SHORTEST_TURN + (FLOW_TURN_SPREAD * laneIndex) / Math.max(laneCount - 1, 1);
+    const offset = (to.center - from.center) / Math.max(width, 1);
+    const start = from.center + from.width * (isBypass ? 0.4 : offset / 2);
+    const end = to.center + to.width * (isBypass ? 0.4 : -offset / 2);
+    const path = isBypass
+      ? `M ${start} ${bottom} C ${start} ${bottom + turn} ${lane} ${bottom} ${lane} ${bottom + turn} V ${to.top - turn} C ${lane} ${to.top} ${end} ${to.top - turn} ${end} ${to.top}`
+      : `M ${start} ${bottom} C ${start} ${middle} ${end} ${middle} ${end} ${to.top}`;
+    return [{ path, x: (start + end) / 2, y: middle, label: edge.label, isDashed: edge.dashed === true, from: from.node.label, to: to.node.label, isBypass }];
   });
   return {
     nodes: flow.nodes.flatMap((node) => placeById.get(node.id) ?? []),
     edges,
     height: top - FLOW_ROW_GAP,
+    needsWideLayout: [...nodesByRank.values()].some((row) => row.length === 4 && row.some((node) => node.label.length > 8)),
   };
 }
 

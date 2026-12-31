@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A session that another session spawned and then closed no longer stays on the dashboard as an ended card after a restart when it left messages nobody read. Closed sessions an older version kept are cleared at the next restart.
+- The Display pane now lines up values with their labels and shows the range of each line chart. Flow arrows go around boxes they skip, and a chevron marks details you can open.
+- In narrow Display panes, sending comment decisions keeps the thread link in place and confirmation buttons wrap inside the card.
 - Agents are now told to keep prose explanations in chat and reserve the Display pane for structured visuals, tables, diagrams, pictures, and choices, instead of stacking prose paragraphs in Display.
 - Display text, callouts, choice details, disclosures, and table cells now render inline Markdown (bold, italic, inline code, and titled links) instead of showing raw syntax.
 - Reconnecting the dashboard no longer flashes "This machine is no longer linked" for a machine that is still linked.

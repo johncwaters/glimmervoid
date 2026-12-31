@@ -60,7 +60,9 @@ const ZONED_ELEMENTS = {
 };
 
 const STRUCTURED_ELEMENTS = {
-  main: { type: 'stack', children: ['options', 'agents', 'pair', 'screens', 'tall', 'row', 'builds', 'checks', 'preflight'] },
+  main: { type: 'stack', children: ['options', 'agents', 'pair', 'screens', 'tall', 'row', 'builds', 'checks', 'preflight', 'publish', 'net'] },
+  net: { type: 'line-chart', title: 'Net signups', points: [{ label: 'Mon', value: -12 }, { label: 'Tue', value: 1876000000 }] },
+  publish: { type: 'confirm', title: 'Publish', prompt: 'Publish to the selected channel?', confirmLabel: 'Publish release', allowNote: true },
   preflight: { type: 'checklist', interactive: true, items: [{ id: 'tests', label: 'Run tests', status: 'todo', detail: 'Check the results before release.' }] },
   builds: { type: 'bar-chart', title: 'Build duration, seconds', bars: [{ label: 'Integration tests on Linux', value: 109 }, { label: 'Integration tests on Windows', value: 99 }] },
   checks: {

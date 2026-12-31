@@ -55,13 +55,15 @@ function TableRowView(props: { columns: readonly string[]; row: readonly TableCe
 }
 
 export function TableView(props: { elementId: string; element: Extract<DisplayElement, { type: 'table' }> }): JSX.Element {
+  const isNumeric = (index: number) => props.element.rows.some((row) => typeof tableCellPartsOf(row[index]).value === 'number');
   return (
     <div class="display-table-scroll">
-      <table class="display-table">
-        <thead>
-          <tr><For each={props.element.columns}>{(column) => <th>{column}</th>}</For></tr>
+      <table class="display-table display-code-well">
+        <thead class="display-code-head">
+          <tr><For each={props.element.columns}>{(column, index) => <th data-numeric={isNumeric(index()) ? '' : undefined}>{column}</th>}</For></tr>
         </thead>
         <tbody>
+          <Show when={props.element.rows.length === 0}><tr><td colspan={props.element.columns.length}>No rows</td></tr></Show>
           <For each={props.element.rows}>
             {(row, rowIndex) => <TableRowView columns={props.element.columns} row={row} rowIndex={rowIndex()} tableId={`display-table-${props.elementId}`} />}
           </For>

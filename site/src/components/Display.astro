@@ -19,7 +19,8 @@ const FLOW = {
     { from: 'tax', to: 'total', label: 'rounded' },
   ],
 };
-const flowLayout = flowLayoutOf(FLOW);
+const FLOW_WIDTH = 320;
+const flowLayout = flowLayoutOf(FLOW, FLOW_WIDTH);
 const CODE_PATH = 'src/invoice.js';
 const CODE_FIRST_LINE = 41;
 const CODE = `export function invoiceTotal(rows, rate) {
@@ -76,13 +77,13 @@ const QUESTIONS = [
             <h3 class="display-view-title">{title}</h3>
             {value === 'flow' && (
               <figure class="display-flow">
-                <svg class="display-flow-graph" aria-label={FLOW.nodes.map((node) => node.label).join(', ')} width="100%" height={flowLayout.height}>
+                <svg class="display-flow-graph" aria-label={FLOW.nodes.map((node) => node.label).join(', ')} viewBox={`0 0 ${FLOW_WIDTH} ${flowLayout.height}`} width="100%" height={flowLayout.height}>
                   <defs><marker id="demo-flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="display-flow-arrowhead" d="M0 0L10 5L0 10z" /></marker></defs>
-                  {flowLayout.edges.map((edge) => <line class="display-flow-edge" x1={`${edge.fromPercent}%`} y1={edge.fromTop} x2={`${edge.toPercent}%`} y2={edge.toTop} marker-end="url(#demo-flow-arrow)" />)}
-                  {flowLayout.edges.filter((edge) => edge.label).map((edge) => <text class="display-flow-edge-label" x={`${(edge.fromPercent + edge.toPercent) / 2}%`} y={(edge.fromTop + edge.toTop) / 2} text-anchor="middle" dominant-baseline="middle">{edge.label}</text>)}
-                  {flowLayout.nodes.map(({ node, centerPercent, widthPercent, top }) => (
-                    <foreignObject x={`${centerPercent - widthPercent / 2}%`} y={top} width={`${widthPercent}%`} height={FLOW_NODE_HEIGHT}>
-                      <button type="button" class="display-flow-node" data-tone={node.tone ?? 'neutral'} data-has-detail data-label={node.label} data-detail={node.detail} aria-expanded="false"><span class="display-flow-node-label">{node.label}</span></button>
+                  {flowLayout.edges.map((edge) => <path class="display-flow-edge" d={edge.path} marker-end="url(#demo-flow-arrow)" />)}
+                  {flowLayout.edges.filter((edge) => edge.label).map((edge) => <text class="display-flow-edge-label" x={edge.x} y={edge.y} text-anchor="middle" dominant-baseline="middle">{edge.label}</text>)}
+                  {flowLayout.nodes.map(({ node, center, width, top }) => (
+                    <foreignObject x={center - width / 2} y={top} width={width} height={FLOW_NODE_HEIGHT}>
+                      <button type="button" class="display-flow-node" data-tone={node.tone ?? 'neutral'} data-has-detail data-label={node.label} data-detail={node.detail} aria-expanded="false"><span class="display-table-detail-marker" aria-hidden="true"></span><span class="display-flow-node-label">{node.label}</span></button>
                     </foreignObject>
                   ))}
                 </svg>

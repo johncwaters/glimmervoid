@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web';
-import { For, Match, Show, Switch, createContext, createEffect, createMemo, createSignal, onCleanup, useContext } from 'solid-js';
+import { For, Match, Show, Switch, createContext, createSignal, onCleanup, useContext } from 'solid-js';
 import { isStructuredChoicesElement } from '#shared/contracts/session-displays.ts';
 import type { DisplayElement, SessionDisplay } from '#shared/contracts/session-displays.ts';
 import { normalizedHttpUrl } from '#shared/http-url.ts';
@@ -13,8 +13,10 @@ import { Pressable } from '../ui/Pressable.tsx';
 import { QrCode } from '../ui/QrCode.tsx';
 import { Tabs } from '../ui/Tabs.tsx';
 import { Tag } from '../ui/Tag.tsx';
+import { BarChartView, LineChartView } from './DisplayCharts.tsx';
 import { DisplayChoices } from './DisplayChoices.tsx';
 import { DisplayComponentView } from './DisplayComponents.tsx';
+import { FlowView } from './DisplayFlow.tsx';
 import { ShownViewAtContext } from './unsent-comment-decisions.ts';
 import { LinkedText } from './DisplayLinkedText.tsx';
 import { TableView } from './DisplayTable.tsx';
@@ -24,7 +26,7 @@ import { GalleryView, PictureView } from './DisplayPictures.tsx';
 import { mountDisplayPage } from './display-page-frame.ts';
 import type { FittedHeight } from './display-page-frame.ts';
 import type { TreeBranch } from './display-pane-core.ts';
-import { DEFAULT_ZONE_TITLES, awaitingCountOf, orderedChildIdsOf, questionQueueOf, LINE_CHART_HEIGHT, LINE_CHART_WIDTH, PICTURE_MAX_HEIGHT, withBlankContextLines, codeRowsOf, flowLayoutOf, displayCellText, linePointsOf, progressShare, progressText, shareOfLargest, tagToneOf, treeBranchesOf } from './display-pane-core.ts';
+import { DEFAULT_ZONE_TITLES, awaitingCountOf, orderedChildIdsOf, questionQueueOf, PICTURE_MAX_HEIGHT, withBlankContextLines, codeRowsOf, displayCellText, progressShare, progressText, tagToneOf, treeBranchesOf } from './display-pane-core.ts';
 
 type ElementOf<Type extends DisplayElement['type']> = Extract<DisplayElement, { type: Type }>;
 type ElementsById = Readonly<Record<string, DisplayElement>>;
@@ -55,45 +57,6 @@ function TabsView(props: { sessionId: string | null; elements: ElementsById; ele
         <ElementView sessionId={props.sessionId} elements={props.elements} elementId={props.element.children[shownIndex()] ?? ''} />
       </div>
     </div>
-  );
-}
-
-function BarChartView(props: { element: ElementOf<'bar-chart'> }): JSX.Element {
-  const largestValue = () => Math.max(...props.element.bars.map((bar) => bar.value));
-  return (
-    <figure class="display-chart">
-      <p class="display-chart-title">{props.element.title}</p>
-      <div class="display-bars">
-        <For each={props.element.bars}>
-          {(bar) => (
-            <div class="display-bar">
-              <span class="display-bar-label">{bar.label}</span>
-              <svg class="display-bar-track" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
-                <rect class="display-bar-fill" width={shareOfLargest(bar.value, largestValue()) * 100} height="10" rx="1" />
-              </svg>
-              <span class="display-bar-value">{displayCellText(bar.value)}</span>
-            </div>
-          )}
-        </For>
-      </div>
-    </figure>
-  );
-}
-
-function LineChartView(props: { element: ElementOf<'line-chart'> }): JSX.Element {
-  const firstPoint = () => props.element.points[0];
-  const lastPoint = () => props.element.points[props.element.points.length - 1];
-  return (
-    <figure class="display-line display-chart">
-      <p class="display-chart-title">{props.element.title}</p>
-      <svg class="display-line-plot" viewBox={`0 0 ${LINE_CHART_WIDTH} ${LINE_CHART_HEIGHT}`} preserveAspectRatio="none" role="img" aria-label={props.element.points.map((point) => `${point.label} ${displayCellText(point.value)}`).join(', ')}>
-        <polyline class="display-line-stroke" points={linePointsOf(props.element.points.map((point) => point.value))} vector-effect="non-scaling-stroke" />
-      </svg>
-      <figcaption class="display-line-axis">
-        <span>{firstPoint()?.label}</span>
-        <span>{lastPoint()?.label} {displayCellText(lastPoint()?.value ?? 0)}</span>
-      </figcaption>
-    </figure>
   );
 }
 
@@ -300,61 +263,6 @@ function TimelineView(props: { element: ElementOf<'timeline'> }): JSX.Element {
   );
 }
 
-function FlowView(props: { elementId: string; element: ElementOf<'flow'> }): JSX.Element {
-  const [openNodeId, setOpenNodeId] = createSignal<string | null>(null);
-  const [labelHeights, setLabelHeights] = createSignal<ReadonlyMap<string, number>>();
-  const layout = createMemo(() => flowLayoutOf(props.element, labelHeights()));
-  let graph!: SVGSVGElement;
-  createEffect(
-    () => props.element.nodes.map((node) => [node.id, node.detail !== undefined]),
-    () => {
-      const labels = graph.querySelectorAll<HTMLSpanElement>('.display-flow-node-label');
-      const observer = new ResizeObserver(() => {
-        setLabelHeights(new Map(Array.from(labels, (label) => [label.dataset.nodeId ?? '', label.offsetHeight])));
-      });
-      for (const label of labels) observer.observe(label);
-      return () => observer.disconnect();
-    },
-  );
-  const arrowId = () => `display-flow-arrow-${props.elementId}`;
-  const openNode = () => props.element.nodes.find((node) => node.id === openNodeId() && node.detail !== undefined);
-  const toggleNode = (nodeId: string): void => {
-    setOpenNodeId(openNodeId() === nodeId ? null : nodeId);
-  };
-  return (
-    <figure class="display-flow">
-      <svg ref={(element) => { graph = element; }} class="display-flow-graph" aria-label={props.element.nodes.map((node) => node.label).join(', ')} width="100%" height={layout().height}>
-        <defs>
-          <marker id={arrowId()} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-            <path class="display-flow-arrowhead" d="M0 0L10 5L0 10z" />
-          </marker>
-        </defs>
-        <For each={layout().edges} keyed={false}>
-          {(edge) => <line class="display-flow-edge" data-dashed={edge().isDashed ? '' : undefined} x1={`${edge().fromPercent}%`} y1={edge().fromTop} x2={`${edge().toPercent}%`} y2={edge().toTop} marker-end={`url(#${arrowId()})`} />}
-        </For>
-        <For each={layout().edges.filter((edge) => edge.label !== undefined)} keyed={false}>
-          {(edge) => <text class="display-flow-edge-label" x={`${(edge().fromPercent + edge().toPercent) / 2}%`} y={(edge().fromTop + edge().toTop) / 2} text-anchor="middle" dominant-baseline="middle">{edge().label}</text>}
-        </For>
-        <For each={layout().nodes} keyed={(place) => place.node.id}>
-          {(place) => (
-            <foreignObject x={`${place().centerPercent - place().widthPercent / 2}%`} y={place().top} width={`${place().widthPercent}%`} height={place().height}>
-              <Switch fallback={<span class="display-flow-node" data-tone={place().node.tone ?? 'neutral'}><span class="display-flow-node-label" data-node-id={place().node.id}>{place().node.label}</span></span>}>
-                <Match when={place().node.detail !== undefined}>
-                  <Pressable class="display-flow-node" data-tone={place().node.tone ?? 'neutral'} data-has-detail="" aria-expanded={openNodeId() === place().node.id ? 'true' : 'false'} onClick={() => toggleNode(place().node.id)}><span class="display-flow-node-label" data-node-id={place().node.id}>{place().node.label}</span></Pressable>
-                </Match>
-              </Switch>
-            </foreignObject>
-          )}
-        </For>
-      </svg>
-      <figcaption class="display-flow-detail" hidden={openNode() === undefined}>
-        <span class="display-flow-detail-label">{openNode()?.label ?? ''}</span>
-        <span class="display-flow-detail-text">{openNode()?.detail ?? ''}</span>
-      </figcaption>
-    </figure>
-  );
-}
-
 const QuestionQueueContext = createContext<() => ReturnType<typeof questionQueueOf>>(() => null);
 
 function QueuedQuestion(props: { sessionId: string | null; elementId: string; element: ElementOf<'choices'> }): JSX.Element {
@@ -433,8 +341,8 @@ function ElementView(props: { sessionId: string | null; elements: ElementsById; 
       <Match when={ofType('metric')}>
         {(metric) => (
           <div class="display-stat">
-            <span class="display-stat-value">{displayCellText(metric().value)}</span>
             <span class="display-stat-label">{metric().label}</span>
+            <span class="display-stat-value">{displayCellText(metric().value)}</span>
             <span class="display-stat-change" data-tone={metric().tone ?? 'neutral'} hidden={metric().change === undefined}>{metric().change ?? ''}</span>
           </div>
         )}
@@ -445,7 +353,7 @@ function ElementView(props: { sessionId: string | null; elements: ElementsById; 
           <div class="display-progress">
             <span class="display-progress-label">{progress().label}</span>
             <span class="display-progress-value">{progressText(progress().value, progress().max)}</span>
-            <Meter value={progressShare(progress().value, progress().max)} label={progress().label} valueText={progressText(progress().value, progress().max)} />
+            <Meter thickness="thick" value={progressShare(progress().value, progress().max)} label={progress().label} valueText={progressText(progress().value, progress().max)} />
           </div>
         )}
       </Match>
