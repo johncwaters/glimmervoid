@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Silent-run session guard (`loopGuard.maxSilentMinutes`, default 30 minutes).** Any non-shell session that stays `RUNNING` past the threshold with no hook, transcript, or input activity raises a `loop-guard` attention alert (and stops the session when `loopGuard.onStuck` is `stop`). Rate-limited sessions pause the timer while waiting for quota resets; set to `0` in Settings to disable.
 
-- **Comments an agent wants to post now come as a plain list you can approve in the Display pane.** Each draft sits under the comment it answers, and its title opens the thread. Click a reply to edit it, untick the ones to skip, and send every decision with one button; the agent then posts exactly what you approved. Linked machines must update to this version to stay connected.
+- **Comments an agent wants to post now come as a plain list you can approve in the Display pane.** Each draft sits under the comment it answers, and its title opens the thread. A long review comment folds to a short summary you can open. Click a reply to edit it, untick the ones to skip, and send every decision with one button; the agent then posts exactly what you approved. Linked machines must update to this version to stay connected.
 
 ### Changed
 

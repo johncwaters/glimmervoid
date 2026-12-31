@@ -17,7 +17,7 @@ const COMPONENT_LIMITS = Object.freeze({
   formTextMax: 500,
   noteChars: 2000,
   commentDraftsMax: 12,
-  commentQuoteChars: 1000,
+  commentQuoteChars: 8000,
   commentTextChars: 4000,
 });
 

@@ -110,6 +110,18 @@ export async function verifyStructuredElements({ page, displaySelector, projectD
   assert.equal(await view.count(), 1, 'a QR text over the byte limit is refused and the shown view stays');
 }
 
+async function verifyLongQuote(card: Locator): Promise<void> {
+  const fold = card.locator('.display-comment-fold');
+  assert.equal(await fold.locator('.display-comment-excerpt').textContent(), 'The retry hides a dead host for a full minute medium reliability (confidence 4/5)', 'a long review comment shows its gist without its markup');
+  assert.ok(await fold.evaluate((block) => block.getBoundingClientRect().height <= 80), 'a folded comment stays shorter than its reply area');
+  await fold.locator('summary').first().click();
+  assert.equal(await fold.locator('.display-comment-body details').count(), 1, 'the opened comment keeps its own fold');
+  assert.equal(await fold.locator('.display-comment-body .plan-paragraph').first().textContent(), 'medium reliability (confidence 4/5)', 'hidden notes and image marks are not drawn');
+  assert.equal(await fold.locator('.display-comment-body a').first().getAttribute('href'), 'https://bot.example.com/run', 'a badge keeps its own link');
+  assert.match(await card.locator('.display-comment-reply').textContent() ?? '', /<!-- agent note -->/, 'a hidden note in a drafted reply shows before approval');
+  await fold.locator('summary').first().click();
+}
+
 async function verifyCommentDrafts({ page, displaySelector, shotPrefix, showFromAgent, endAgentTurn }: Omit<StructuredElementsOptions, 'projectDirectory'> & { endAgentTurn: () => Promise<void> }): Promise<void> {
   await endAgentTurn();
   await page.locator(RUNNING_SESSION_ROW).waitFor({ state: 'detached', timeout: VIEW_TIMEOUT_MS });
@@ -119,14 +131,15 @@ async function verifyCommentDrafts({ page, displaySelector, shotPrefix, showFrom
   const cards = view.locator('.display-comment');
   assert.equal(await cards.count(), 2, 'each draft gets its own card');
   assert.equal(await cards.first().locator('.display-comment-quote strong').textContent(), '40 seconds', 'the quoted comment draws its Markdown');
-  assert.equal(await cards.first().locator('.display-comment-body details').evaluate((details) => (details as HTMLDetailsElement).open), false, 'collapsed details stay collapsed');
+  assert.equal(await cards.first().locator('.display-comment-reply details').evaluate((details) => (details as HTMLDetailsElement).open), false, 'collapsed details stay collapsed');
   await page.screenshot({ path: `${shotPrefix}--comments.png` });
-  const startEdges = () => cards.evaluateAll((items) => items.flatMap((item) => [...item.querySelectorAll('.display-comment-heading, .plan-paragraph, .display-comment-editor')]
+  await verifyLongQuote(cards.nth(1));
+  const startEdges = () => cards.evaluateAll((items) => items.flatMap((item) => [...item.querySelectorAll('.display-comment-heading, .display-comment-excerpt, .plan-paragraph, .display-comment-editor')]
     .filter((line) => (line as HTMLElement).offsetParent !== null && line.closest('details, li li') === null)
     .map((line) => Math.round(line.getBoundingClientRect().left + parseFloat(getComputedStyle(line).paddingLeft) + parseFloat(getComputedStyle(line).borderLeftWidth)))));
   assert.equal(new Set(await startEdges()).size, 1, 'the heading, quote and reply of every draft start at one edge');
   assert.equal(await cards.first().getByRole('link', { name: 'Reply to @sam, open thread' }).getAttribute('href'), 'https://github.com/acme/app/pull/7#discussion_r1');
-  await cards.first().locator('.display-comment-body summary').click();
+  await cards.first().locator('.display-comment-reply summary').click();
   assert.equal(await cards.first().getByRole('textbox').count(), 0, 'opening folded details does not open the editor');
   await cards.first().getByRole('button', { name: 'Edit Reply to @sam, 1 of 2' }).click({ position: { x: 20, y: 12 } });
   assert.equal(new Set(await startEdges()).size, 1, 'the words stay on that edge while editing');
@@ -140,7 +153,7 @@ async function verifyCommentDrafts({ page, displaySelector, shotPrefix, showFrom
   await editor.fill('Only when `docs/` changes.');
   await page.screenshot({ path: `${shotPrefix}--comments-editing.png` });
   await editor.press('Escape');
-  assert.equal((await cards.first().locator('.display-comment-body').textContent())?.trim(), 'Only when docs/ changes.', 'the card shows the edited text');
+  assert.equal((await cards.first().locator('.display-comment-reply .display-comment-body').textContent())?.trim(), 'Only when docs/ changes.', 'the card shows the edited text');
   await cards.nth(1).getByRole('checkbox').click();
   await cards.nth(1).getByRole('button', { name: 'Edit Reply to @sam, 2 of 2' }).click();
   await cards.nth(1).getByRole('textbox').fill('');
@@ -149,7 +162,7 @@ async function verifyCommentDrafts({ page, displaySelector, shotPrefix, showFrom
   await view.getByRole('tab', { name: 'Notes' }).click();
   await cards.first().waitFor({ state: 'detached', timeout: VIEW_TIMEOUT_MS });
   await view.getByRole('tab', { name: 'Replies' }).click();
-  assert.equal((await cards.first().locator('.display-comment-body').textContent())?.trim(), 'Only when docs/ changes.', 'an edit survives leaving the tab');
+  assert.equal((await cards.first().locator('.display-comment-reply .display-comment-body').textContent())?.trim(), 'Only when docs/ changes.', 'an edit survives leaving the tab');
   assert.equal(await cards.nth(1).getByRole('checkbox').isChecked(), false, 'a skipped draft stays skipped after leaving the tab');
   const narrowCard = await page.addStyleTag({ content: '.display-comment { max-width: 280px; }' });
   const cardHeights = () => cards.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height));

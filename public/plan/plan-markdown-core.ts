@@ -154,7 +154,7 @@ function emphasisMarkerAt(source: string, cursor: number): string | null {
 const wordCharPattern = /[\p{L}\p{N}_]/u;
 const htmlTagPattern = /<\/?([A-Za-z][A-Za-z0-9-]*)(?:\s[^<>]*)?\/?>/y;
 const DROPPED_HTML_TAGS: ReadonlySet<string> = new Set(['br', 'p', 'div', 'span', 'details', 'summary', 'sub', 'sup', 'kbd', 'picture', 'source', 'center', 'b', 'i', 'em', 'strong', 'hr']);
-const IMAGE_PLACEHOLDER = '(image)';
+export const IMAGE_PLACEHOLDER = '(image)';
 
 function isWordCharAt(source: string, index: number): boolean {
   const char = source[index];
@@ -327,7 +327,7 @@ function parseInlineSpan(source: string, isInsideLink: boolean): PlanInline[] {
   return nodes;
 }
 
-function planInlineText(nodes: readonly PlanInline[]): string {
+export function planInlineText(nodes: readonly PlanInline[]): string {
   return nodes.map((node) => {
     if (node.type === 'text' || node.type === 'code' || node.type === 'fileRef') return node.text;
     return planInlineText(node.children);

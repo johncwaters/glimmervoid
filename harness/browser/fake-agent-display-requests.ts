@@ -80,9 +80,11 @@ const STRUCTURED_ELEMENTS = {
   wide: { type: 'image', path: 'display-wide.png', alt: 'Wide picture' },
 };
 
+const REVIEW_BOT_COMMENT = `<!-- review-bot\n\n- hidden state\n-->\n\n### The retry hides a dead host for a full minute\n\n[![medium](https://img.example.com/medium.svg)](https://bot.example.com/run) **reliability** (confidence 4/5)\n\n<details>\n<summary><strong>Details</strong></summary>\n\n${'The client waits and tries again before it reports the failure. '.repeat(24)}\n\n\`\`\`suggestion\nconst retries = 0;\n\`\`\`\n\n</details>`;
+
 const COMMENT_DRAFTS = [
   { to: '@sam', url: 'https://github.com/acme/app/pull/7#discussion_r1', quote: 'Why does the link check run on every build? It adds **40 seconds**.', body: 'It only runs when `docs/` changes now.\n\n- The path filter is in `ci.yml`\n- Other builds skip it\n\n<details><summary>Timings</summary>\n\nBefore: 40 s. After: 0 s on code-only builds.\n\n</details>' },
-  { to: '@sam', url: 'https://github.com/acme/app/pull/7#discussion_r2', quote: 'Can we drop the retry?', body: 'Dropped. The host answers on the first try since the timeout went up.' },
+  { to: '@sam', url: 'https://github.com/acme/app/pull/7#discussion_r2', quote: REVIEW_BOT_COMMENT, body: 'Dropped. The host answers on the first try since the timeout went up.<!-- agent note -->' },
 ];
 
 export const DISPLAY_REQUEST_BY_COMMAND: ReadonlyMap<string, unknown> = new Map([

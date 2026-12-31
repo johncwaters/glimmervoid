@@ -10,7 +10,7 @@ import { Pressable } from '../ui/Pressable.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { TextArea } from '../ui/TextInput.tsx';
 import { DisplaySubmissionStatus } from './DisplayChoices.tsx';
-import { commentHeadingOf, commentPartsOf, decisionTagOf } from './display-comments-core.ts';
+import { commentHeadingOf, commentPartsOf, decisionTagOf, quoteExcerptOf, readableQuoteOf } from './display-comments-core.ts';
 import { sendSubmission } from './display-submission.ts';
 import { ShownViewAtContext, commentSetKeyOf, dropUnsentDecisions, keepUnsentDecisions, unsentDecisionsOf } from './unsent-comment-decisions.ts';
 
@@ -35,6 +35,21 @@ function CommentBody(props: { body: string }): JSX.Element {
         }}
       </For>
     </div>
+  );
+}
+
+function CommentQuote(props: { quote: string }): JSX.Element {
+  const readableQuote = () => readableQuoteOf(props.quote);
+  return (
+    <blockquote class="display-comment-quote">
+      <Show when={quoteExcerptOf(readableQuote())} fallback={<CommentBody body={readableQuote()} />}>
+        {(excerpt) => (
+          <Disclosure class="display-comment-fold" summary={<><span class="display-comment-excerpt">{excerpt()}</span><span class="display-comment-unfolded">Full comment</span></>}>
+            <CommentBody body={readableQuote()} />
+          </Disclosure>
+        )}
+      </Show>
+    </blockquote>
   );
 }
 
@@ -92,7 +107,7 @@ function CommentCard(props: CommentCardProps): JSX.Element {
         </Show>
         <Show when={props.isAnswered}><Tag text={decisionTagOf(props.decision).text} tone={decisionTagOf(props.decision).tone} /></Show>
       </div>
-      <Show when={props.draft.quote}>{(quote) => <blockquote class="display-comment-quote"><PlanDocument blocks={parsePlanMarkdown(quote())} /></blockquote>}</Show>
+      <Show when={props.draft.quote}>{(quote) => <CommentQuote quote={quote()} />}</Show>
       <CommentReply {...props} />
     </li>
   );

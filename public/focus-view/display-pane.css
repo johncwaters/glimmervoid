@@ -306,6 +306,11 @@ a.display-comment-heading { text-decoration: underline; text-decoration-color: v
 @media (hover: hover) { a.display-comment-heading:hover { color: var(--accent); } }
 .display-comment-quote { margin: 0; }
 .display-comment-quote .plan-document { color: var(--text-muted); }
+.display-comment-fold > .ui-disclosure-summary { width: 100%; max-width: 76ch; }
+.display-comment-fold > .ui-disclosure-summary > .ui-disclosure-marker { order: 1; }
+.display-comment-fold :is(.display-comment-excerpt, .display-comment-unfolded) { flex: 1; min-width: 0; font-size: var(--type-body); line-height: 1.4; }
+.display-comment-excerpt { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
+.display-comment-fold[open] .display-comment-excerpt, .display-comment-fold:not([open]) .display-comment-unfolded { display: none; }
 .display-comment-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; color: var(--text); }
 .display-comment :is(.display-comment-reply, .display-comment-editor) { --control-padding-inline: 8px; width: calc(100% + 2 * var(--control-padding-inline) + 2px); max-width: calc(76ch + 2 * var(--control-padding-inline) + 2px); margin-inline: calc(-1 * var(--control-padding-inline) - 1px); }
 .display-comment-reply { position: relative; box-sizing: border-box; min-height: var(--control-height); padding: 6px var(--control-padding-inline); border: 1px solid transparent; }
