@@ -46,6 +46,7 @@ export function createHandWireFrameSchema<
       type: z.literal('hello'), name: HandMachineName, build: printableLine(BUILD_MAX_CHARS),
       protocol: z.number().int(), minProtocol: z.number().int().optional(), info,
       localAgents: z.array(printableLine(AGENT_NAME_MAX_CHARS)).max(HAND_LINK_WIRE_PROFILE.maxLocalAgents),
+      localLoginAgents: z.array(printableLine(AGENT_NAME_MAX_CHARS)).max(HAND_LINK_WIRE_PROFILE.maxLocalAgents).optional(),
     }),
     z.object({
       type: z.literal('hello-ack'), homeId, machineId, deviceId: printableLine(64).min(1),

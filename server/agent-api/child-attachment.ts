@@ -44,8 +44,18 @@ function promptSuffixOf({ outputContract }: SpawnedChildFacts): string | null {
   return outputContract === undefined ? null : formatOutputContractBrief(outputContract.schema);
 }
 
-function optionalGitWorkspace(gitWorkspace: GitWorkspace | undefined): { gitWorkspace: GitWorkspace } | Record<string, never> {
-  return gitWorkspace === undefined ? {} : { gitWorkspace };
+interface ChildAttachmentOverrides {
+  gitWorkspace?: GitWorkspace;
+  spawnEnv?: Record<string, string | undefined>;
+  onDispose?: () => void;
+}
+
+function optionalSessionOverrides(overrides: ChildAttachmentOverrides | undefined): { gitWorkspace?: GitWorkspace; spawnEnv?: Record<string, string | undefined> } {
+  if (overrides === undefined) return {};
+  return {
+    ...(overrides.gitWorkspace === undefined ? {} : { gitWorkspace: overrides.gitWorkspace }),
+    ...(overrides.spawnEnv === undefined ? {} : { spawnEnv: overrides.spawnEnv }),
+  };
 }
 
 function describeFailedReturn(childName: string, failureReason: string | null): string {
@@ -57,7 +67,7 @@ function createChildAttacher(runtime: AgentApiRuntime, channels: ChildChannels) 
   const { config, agentSessions, makeSession, wireSessionEvents, closeSessionDataClients, broadcastControl, recordLane, childRecord, endCauseByChildId } = runtime;
   const { noteEndCause, forgetLink, openChildChannel, settleChildWorktree, tellParent } = channels;
 
-  return function attachmentFor(parent: ChildParent, facts: SpawnedChildFacts, stored: StoredSpawnedChild | null = null, gitWorkspaceOverride?: GitWorkspace): ChildAttachment {
+  return function attachmentFor(parent: ChildParent, facts: SpawnedChildFacts, stored: StoredSpawnedChild | null = null, overrides?: ChildAttachmentOverrides): ChildAttachment {
     const { project: { id, name }, agentId, agentDepth, doneMeans, usesBrowserExtension } = facts;
     let child: Session | null = null;
     let hadWorktree = stored?.hadWorktree ?? false;
@@ -74,7 +84,7 @@ function createChildAttacher(runtime: AgentApiRuntime, channels: ChildChannels) 
     function release(): void {
       if (isReleased) return;
       isReleased = true;
-      detachFromParent();
+      detachFromParent(); overrides?.onDispose?.();
       parent.noteAgentChildExit();
       broadcastControl({ type: 'session-removed', id, session: name });
       if (child) childRecord.trackEnding(id, endCauseByChildId.get(id) ?? 'operator', settleChild(child));
@@ -108,7 +118,7 @@ function createChildAttacher(runtime: AgentApiRuntime, channels: ChildChannels) 
         holdsQuestionsForParent: true,
         ephemeral: true,
         initialPrompt: openingPromptOf(facts, stored),
-        doneMeans, promptSuffix: promptSuffixOf(facts), ...optionalGitWorkspace(gitWorkspaceOverride),
+        doneMeans, promptSuffix: promptSuffixOf(facts), ...optionalSessionOverrides(overrides),
         ...(usesBrowserExtension ? { extraClaudeArgs: [...(getAdapter(agentId)?.browserExtension?.launchArgs ?? [])] } : {}),
       });
       child = session;
@@ -123,7 +133,7 @@ function createChildAttacher(runtime: AgentApiRuntime, channels: ChildChannels) 
       if (stored) keepUntilItReturns(session);
       session.on('state-change', ({ to }: { to: SessionState }) => { if (isExitFinal && EXITED_STATES.has(to)) childRecord.noteEnding(id, { cause: 'exited', isSettled: false }); });
       session.on('exit', () => { if (isExitFinal) endWith('exited'); });
-      session.on('teardown', ({ cause }: { cause: SessionEndCause }) => { if (cause !== 'server_stopped') endWith('operator'); });
+      session.on('teardown', ({ cause }: { cause: SessionEndCause }) => { if (cause === 'server_stopped') { overrides?.onDispose?.(); return; } endWith('operator'); });
       return session;
     }
 

@@ -25,6 +25,9 @@ const DoneMeansLines = z.array(DoneMeansLine, { error: 'done must be a list of l
 
 export const RESUME_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
 
+export const SpawnEgress = z.enum(['machine', 'home']);
+export type SpawnEgress = z.infer<typeof SpawnEgress>;
+
 export const AgentSpawnRequest = z.object({
   prompt: z.string({ error: 'prompt must be a string' })
     .min(1, { error: 'prompt must not be empty' })
@@ -40,6 +43,7 @@ export const AgentSpawnRequest = z.object({
   resume: z.string({ error: 'resume must be a string' }).regex(RESUME_ID_RE, { error: 'resume must be a conversation id: letters, digits, _ and -, starting with a letter or digit' }).optional(),
   chrome: z.boolean({ error: 'chrome must be true or false' }).optional(),
   machine: z.string({ error: 'machine must be a string' }).trim().min(1, { error: 'machine must not be empty' }).max(40, { error: 'machine must be at most 40 characters' }).optional(),
+  egress: SpawnEgress.optional(),
 }).strict();
 export type AgentSpawnRequest = z.infer<typeof AgentSpawnRequest>;
 

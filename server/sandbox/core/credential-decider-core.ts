@@ -237,5 +237,5 @@ function verdictFor(request: ProxyRequest, tokens: LoginTokens): object {
   return { ...allow, cred: credential.credentialClass, credential: credential.token };
 }
 
-export { CREDENTIALED_HOSTS, bearerOf, createFrameReader, isKeyringLoginAgent, keyringEntryFor, modelHostsOf, withoutInheritedCredentials, credentialSourceFor, encodeFrame, everyModelLoginEntry, helloReply, modelLoginHomeOf, sessionAgentHomeOf, modelLoginFileFor, modelTokenFrom, verdictFor };
+export { CREDENTIALED_HOSTS, bearerOf, createFrameReader, isKeyringLoginAgent, isPathCredentialed, keyringEntryFor, modelHostsOf, withoutInheritedCredentials, credentialSourceFor, encodeFrame, everyModelLoginEntry, helloReply, modelLoginHomeOf, sessionAgentHomeOf, modelLoginFileFor, modelTokenFrom, verdictFor };
 export type { ProxyFrame, ProxyRequest };

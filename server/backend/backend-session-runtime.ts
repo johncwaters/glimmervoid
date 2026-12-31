@@ -21,7 +21,9 @@ import type { TerminalColors } from '../../session/core/terminal-color-query.ts'
 import { createTerminalKeeperConnection } from '../../session/terminal-keeper/keeper-connection.ts';
 import { createPackSessionFiles } from '../packs/pack-session-files.ts';
 import type { SecretsBroker } from '../secrets/secrets-broker.ts';
-import { createSessionSandbox } from '../sandbox/sandbox-wiring.ts';
+import { createModelLoginAccess, createSessionSandbox } from '../sandbox/sandbox-wiring.ts';
+import type { ModelLoginAccess } from '../sandbox/sandbox-wiring.ts';
+import { createSharedEgressBridgeAuthority } from '../sandbox/remote-egress-bridge.ts';
 import { listenAgentIngressSocket } from './backend-http.ts';
 import { glimmervoidHomeDir } from '../config-store.ts';
 import type { PackMcpServer } from '../../shared/contracts/pack.ts';
@@ -43,6 +45,30 @@ interface BackendSessionRuntimeDependencies {
   packMcpServersFor?: (agentId: string, cwd: string) => Promise<PackMcpServer[]>;
   sharedPackMcpServersFor?: (agentId: string) => PackMcpServer[];
   waitForClone?: ((source: string, signal?: AbortSignal) => Promise<CloneWaitOutcome>) | null;
+}
+
+function buildSandboxForRuntime(dependencies: BackendSessionRuntimeDependencies, agentIngressServer: Server, getHookPort: () => number | null, modelLogins: ModelLoginAccess) {
+  const sessionSandbox = createSessionSandbox({
+    platform: process.platform,
+    glimmervoidHome: glimmervoidHomeDir(),
+    configPath: dependencies.configStore.configPath,
+    agentIngressServer,
+    listenIngressSocket: listenAgentIngressSocket,
+    getIngressPort: getHookPort,
+    getExtraAllowedHosts: () => dependencies.configStore.config.sandboxAllowedHosts ?? [],
+    isWeakerNetworkIsolationOn: () => dependencies.configStore.config.sandboxWeakerNetworkIsolation === true,
+    getAgentAccountFolders: () => (dependencies.configStore.config.agentAccounts ?? []).map((account) => account.folder),
+    githubUserToken: dependencies.githubUserToken,
+    modelLogins,
+    logger: dependencies.logger,
+  });
+  const isSessionSandboxOn = dependencies.config.sessionSandbox === true;
+  if (isSessionSandboxOn && sessionSandbox === null) throw new Error(`sessionSandbox is on, but sandboxed sessions run only on Linux and macOS (this machine is ${process.platform})`);
+  const isolationForProject = (_project: ProjectEntry, sessionTempFolder: string | null): SessionIsolation | null => {
+    if (!isSessionSandboxOn || sessionSandbox === null) return null;
+    return { prepareSandbox: sessionSandbox.sandboxFor(sessionTempFolder, []) };
+  };
+  return { isolationForProject };
 }
 
 function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependencies) {
@@ -85,26 +111,9 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
   let terminalColors: TerminalColors = DEFAULT_TERMINAL_COLORS;
   const setTerminalColors = (colors: TerminalColors) => { terminalColors = colors; };
   const packSessionFiles = createPackSessionFiles({ root: glimmervoidStatePath('pack-session-files') });
-  const sessionSandbox = createSessionSandbox({
-    platform: process.platform,
-    glimmervoidHome: glimmervoidHomeDir(),
-    configPath: dependencies.configStore.configPath,
-    agentIngressServer,
-    listenIngressSocket: listenAgentIngressSocket,
-    getIngressPort: getHookPort,
-    getExtraAllowedHosts: () => dependencies.configStore.config.sandboxAllowedHosts ?? [],
-    isWeakerNetworkIsolationOn: () => dependencies.configStore.config.sandboxWeakerNetworkIsolation === true,
-    getAgentAccountFolders: () => (dependencies.configStore.config.agentAccounts ?? []).map((account) => account.folder),
-    githubUserToken: dependencies.githubUserToken,
-    logger: dependencies.logger,
-  });
-  const isSessionSandboxOn = dependencies.config.sessionSandbox === true;
-  if (isSessionSandboxOn && sessionSandbox === null) throw new Error(`sessionSandbox is on, but sandboxed sessions run only on Linux and macOS (this machine is ${process.platform})`);
-  const isolationForProject = (_project: ProjectEntry, sessionTempFolder: string | null): SessionIsolation | null => {
-    if (!isSessionSandboxOn || sessionSandbox === null) return null;
-    const ownHiddenFolders: string[] = [];
-    return { prepareSandbox: sessionSandbox.sandboxFor(sessionTempFolder, ownHiddenFolders) };
-  };
+  const modelLogins = createModelLoginAccess(dependencies.logger);
+  const sharedEgressAuthority = createSharedEgressBridgeAuthority();
+  const { isolationForProject } = buildSandboxForRuntime(dependencies, agentIngressServer, getHookPort, modelLogins);
   const terminalKeeper = createTerminalKeeperConnection({ keepersFolder: glimmervoidStatePath('terminal-keeper'), ownsHome, dashboardServer: dependencies.dashboardServer ?? null, agentServer: agentIngressServer });
   const makeSession = createSessionFactory({
     terminalKeeper,
@@ -127,7 +136,7 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
     sharedPackMcpServers: dependencies.sharedPackMcpServersFor ?? null, waitForClone: dependencies.waitForClone ?? null,
   });
 
-  return { agentAccounts, agentIngressServer, recheckSandboxLogins: () => { sessionSandbox?.recheckLogins(); }, getHookPort, ghShimDir, hookRouter, hostSigningKeys, makeSession, packSessionFiles, setTerminalColors, sshSigner, terminalKeeper };
+  return { agentAccounts, agentIngressServer, modelLogins, sharedEgressAuthority, recheckSandboxLogins: () => { modelLogins.recheckAll(); }, getHookPort, ghShimDir, hookRouter, hostSigningKeys, makeSession, packSessionFiles, setTerminalColors, sshSigner, terminalKeeper };
 }
 
 export { createBackendSessionRuntime };

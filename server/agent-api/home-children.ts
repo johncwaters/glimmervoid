@@ -2,9 +2,12 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 
 import { cachedAgentResolvability, isKnownAgentId } from '../../session/adapters/index.ts';
+import type { GitWorkspace } from '../../session/worktree/worktree-lifecycle-context.ts';
 import type { ChildVerbRequestOf, MachineChildReply, MachineSpawnRequest } from '../../shared/contracts/machines.ts';
 import { CHILD_MESSAGE_LIMITS } from '../../shared/contracts/machines.ts';
 import type { TimerHandle } from '../../shared/timer-deps.ts';
+import { prepareRemoteEgressLaunch } from '../sandbox/remote-egress-bridge.ts';
+import type { PreparedRemoteEgressLaunch } from '../sandbox/remote-egress-bridge.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { clock } from '../../shared/clock.ts';
 import type { AgentChannel } from '../core/child-channel-core.ts';
@@ -156,61 +159,113 @@ async function repositoryFolderOf(
   });
 }
 
+interface ChildEgressHandle {
+  spawnEnv: Record<string, string | undefined>;
+  closeOnce: () => void;
+}
+
+async function prepareChildEgress(
+  runtime: Pick<AgentApiRuntime, 'config' | 'sharedEgressAuthority' | 'logger'>,
+  home: LinkedHome,
+  egressGrant: MachineSpawnRequest['egressGrant'],
+): Promise<{ ok: true; handle: ChildEgressHandle | null } | { ok: false; reply: ChildReply }> {
+  if (egressGrant === undefined) return { ok: true, handle: null };
+  if (runtime.config.sessionSandbox === true) return { ok: false, reply: refused(409, 'this machine has sessionSandbox enabled, which does not compose with home subscription egress; disable sessionSandbox or spawn with egress: "machine"') };
+  if (runtime.sharedEgressAuthority === null) return { ok: false, reply: refused(503, 'remote egress bridge is unavailable on this machine') };
+  const prepared = await prepareRemoteEgressLaunch({
+    authority: runtime.sharedEgressAuthority,
+    grant: egressGrant,
+    expectedHomeOrigin: home.homeOrigin ?? null,
+    logger: runtime.logger,
+  });
+  if (!prepared.ok) return { ok: false, reply: refused(prepared.status, prepared.error) };
+  let activeLaunch: PreparedRemoteEgressLaunch | null = prepared.launch;
+  const closeOnce = (): void => {
+    if (activeLaunch === null) return;
+    const closing = activeLaunch;
+    activeLaunch = null;
+    closing.close().catch((closeError: unknown) => { runtime.logger.warn(`[home-children] remote egress bridge cleanup failed: ${errorMessage(closeError)}`); });
+  };
+  return { ok: true, handle: { spawnEnv: prepared.launch.spawnEnv, closeOnce } };
+}
+
 function prepareHydrationWorkspace(
   spawnGitWorkspace: AgentApiRuntime['spawnGitWorkspace'],
   stagedBundle: PendingSyncBundle | null,
   wipSync: MachineSpawnRequest['wipSync'],
   childId: string,
   logger: Pick<Console, 'warn'>,
-): { gitWorkspace: AgentApiRuntime['spawnGitWorkspace'] | undefined; warningAfterSpawn: () => string | null } {
+): { gitWorkspace: GitWorkspace | undefined; warningAfterSpawn: () => string | null } {
   if (wipSync === undefined) return { gitWorkspace: undefined, warningAfterSpawn: () => null };
   if (stagedBundle === null || !spawnGitWorkspace) {
     return { gitWorkspace: undefined, warningAfterSpawn: () => 'WIP sync skipped: remote machine has no git worktree workspace configured' };
   }
   let warning: string | null = null;
-  let didAttempt = false;
+  let hydrationAttempt: 'none' | 'attempted' = 'none';
   const gitWorkspace = wrapGitWorkspaceWithHydration(
     spawnGitWorkspace,
     { childId, bundlePath: stagedBundle.bundlePath, parentHeadSha: wipSync.parentHeadSha, dirtySnapshotSha: wipSync.dirtySnapshotSha },
-    { logger, onAttempted: () => { didAttempt = true; }, onWarning: (message) => { warning = message; } },
+    { logger, onAttempted: () => { hydrationAttempt = 'attempted'; }, onWarning: (message) => { warning = message; } },
   );
   return {
     gitWorkspace,
-    warningAfterSpawn: () => warning ?? (didAttempt ? null : 'WIP sync skipped: remote child did not hydrate the staged bundle'),
+    warningAfterSpawn: () => warning ?? (hydrationAttempt === 'attempted' ? null : 'WIP sync skipped: remote child did not hydrate the staged bundle'),
   };
 }
 
+async function cleanupStagedBundle(stagedBundle: PendingSyncBundle | null, logger: Pick<Console, 'warn'>): Promise<void> {
+  if (stagedBundle === null) return;
+  await fsp.rm(stagedBundle.bundleDir, { recursive: true, force: true }).catch((removeError: unknown) => {
+    logger.warn(`[home-children] could not remove staged WIP bundle ${stagedBundle.bundleDir}: ${errorMessage(removeError)}`);
+  });
+}
+
+function homeSpawnChosenOptions(
+  request: Pick<MachineSpawnRequest, 'childId' | 'childName' | 'integrationBranch' | 'outputContract'>,
+  gitWorkspace: GitWorkspace | undefined,
+  egressHandle: ChildEgressHandle | null,
+) {
+  return {
+    id: request.childId,
+    name: request.childName,
+    integrationBranch: request.integrationBranch,
+    ...(request.outputContract === undefined ? {} : { outputContract: request.outputContract }),
+    ...(gitWorkspace === undefined ? {} : { gitWorkspace }),
+    ...(egressHandle === null ? {} : { spawnEnv: egressHandle.spawnEnv, onDispose: egressHandle.closeOnce, isHomeEgress: true }),
+  };
+}
+
+function isDisowned(held: HeldChild): boolean {
+  return held.phase === 'disowned';
+}
+
 function createHomeSpawner(runtime: AgentApiRuntime, { forget, giveParent, heldByChildId }: HeldChildren, { spawn }: AgentSpawner, checkoutResolver: CheckoutResolver, pendingSync: PendingSyncStore) {
-  const { listAllSessions, spawnGitWorkspace, logger } = runtime;
+  const { listAllSessions, logger, spawnGitWorkspace } = runtime;
 
   async function startChild(home: LinkedHome, held: HeldChild, request: MachineSpawnRequest): Promise<ChildReply> {
-    const { childId, childName, parent, repositoryKey, integrationBranch, work, outputContract, wipSync } = request;
-    let stagedBundle: PendingSyncBundle | null = null;
-    if (wipSync !== undefined) {
-      const taken = pendingSync.take(home, childId);
-      if (!taken.ok) return taken.reply;
-      stagedBundle = taken.staged;
-    }
+    const { childId, parent, repositoryKey, work, wipSync, egressGrant } = request;
+    const taken = wipSync === undefined ? null : pendingSync.take(home, childId);
+    if (taken !== null && !taken.ok) return taken.reply;
+    const stagedBundle = taken === null ? null : taken.staged;
+    let egressHandle: ChildEgressHandle | null = null;
     try {
       const folder = await repositoryFolderOf(checkoutResolver, repositoryKey, runtime);
       if (!folder.ok) return refused(409, folder.error);
-      if (held.phase === 'disowned') return refused(409, 'was told to drop this session before it started');
+      if (isDisowned(held)) return refused(409, 'was told to drop this session before it started');
+      const preparedEgress = await prepareChildEgress(runtime, home, egressGrant);
+      if (!preparedEgress.ok) return preparedEgress.reply;
+      egressHandle = preparedEgress.handle;
+      if (isDisowned(held)) { egressHandle?.closeOnce(); return refused(409, 'was told to drop this session before it started'); }
       const homeParent = giveParent(held, { id: parent.id, name: parent.name, path: path.resolve(folder.repoPath), dangerouslySkipPermissions: parent.skipsPermissions, saneYolo: parent.saneYolo });
       const { gitWorkspace, warningAfterSpawn } = prepareHydrationWorkspace(spawnGitWorkspace, stagedBundle, wipSync, childId, logger);
-      const outcome = await spawn(homeParent, work, clock.nowMs() + SPAWN_START_WAIT_LIMIT_MS, {
-        id: childId,
-        name: childName,
-        integrationBranch,
-        ...(outputContract === undefined ? {} : { outputContract }),
-        ...(gitWorkspace ? { gitWorkspace } : {}),
-      });
+      const outcome = await spawn(homeParent, work, clock.nowMs() + SPAWN_START_WAIT_LIMIT_MS, homeSpawnChosenOptions(request, gitWorkspace, egressHandle));
+      if (!outcome.ok) egressHandle?.closeOnce();
       return outcome.ok ? doneWithWarning(warningAfterSpawn()) : refused(outcome.status, `did not start it: ${outcome.error}`);
+    } catch (startError) {
+      egressHandle?.closeOnce();
+      throw startError;
     } finally {
-      if (stagedBundle !== null) {
-        await fsp.rm(stagedBundle.bundleDir, { recursive: true, force: true }).catch((removeError: unknown) => {
-          logger.warn(`[home-children] could not remove staged WIP bundle ${stagedBundle.bundleDir}: ${errorMessage(removeError)}`);
-        });
-      }
+      await cleanupStagedBundle(stagedBundle, logger);
     }
   }
 

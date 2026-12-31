@@ -1,10 +1,13 @@
 import crypto from 'node:crypto';
 
+import { canRunUnderAccount, getAdapter } from '../../session/adapters/index.ts';
+import { resolveSpawnedSessionAccount } from '../../session/core/agent-account-core.ts';
 import type { Session } from '../../session/sessions.ts';
 import { clock } from '../../shared/clock.ts';
 import { CHILD_MESSAGE_LIMITS, MACHINE_CHILDREN_ROUTE, MachineSpawnRequest, OUTPUT_CONTRACT_MIN_PROTOCOL, WIP_SYNC_MIN_PROTOCOL } from '../../shared/contracts/machines.ts';
-import type { MachineView, MachineWipSync } from '../../shared/contracts/machines.ts';
+import type { MachineEgressGrant, MachineView, MachineWipSync } from '../../shared/contracts/machines.ts';
 import type { AgentSpawnRequest } from '../../shared/contracts/session.ts';
+import type { GlimmervoidConfig } from '../config-store.ts';
 import { deriveChildSessionName } from '../core/agent-api-core.ts';
 import { configuredIntegrationBranch } from '../core/integration-branch-core.ts';
 import { storedOutputContractOf } from '../core/output-contract-core.ts';
@@ -16,6 +19,7 @@ import { repositoryKeyOfFolder } from '../git/repository-projects.ts';
 import type { ChildAnswer as MachineAnswer } from '../machines/child-machines.ts';
 import { linkedMachineStateOf, negotiatedProtocolOf, protocolRangeOf } from '../machines/core/machine-link-core.ts';
 import { canWake } from '../machines/core/machine-power-core.ts';
+import { isEgressAgentId, peerSupportsHomeEgress, resolveRemoteEgressMode } from '../sandbox/core/remote-egress-core.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import { namesTakenUnder, unrecordableSpawn } from './agent-spawn.ts';
@@ -109,16 +113,92 @@ function hasStopped({ phase, parent }: Placement): boolean {
   return phase === 'ended' || parent._destroyed;
 }
 
-function spawnRequestOf(integrationBranch: string | null, { childId, childName, agentId, parent }: Placement, repositoryKey: string, request: AgentSpawnRequest): MachineSpawnRequest {
-  const { name: _name, machine: _machine, resume: _resume, chrome: _chrome, outputContract, ...work } = request;
+function spawnRequestOf(integrationBranch: string | null, { childId, childName, agentId, parent }: Placement, repositoryKey: string, request: AgentSpawnRequest, egressGrant?: MachineEgressGrant): MachineSpawnRequest {
+  const { name: _name, machine: _machine, resume: _resume, chrome: _chrome, outputContract, egress: _egress, account, ...restWork } = request;
   const wireOutputContract = storedOutputContractOf(outputContract);
+  const work = egressGrant === undefined && account !== undefined ? { ...restWork, account, agent: agentId } : { ...restWork, agent: agentId };
   return {
     childId, childName, repositoryKey,
     parent: { id: parent.id, name: lineForMachine(parent.configuredName, CHILD_MESSAGE_LIMITS.nameChars), skipsPermissions: parent.dangerouslySkipPermissions, saneYolo: parent.saneYolo },
     integrationBranch,
-    work: { ...work, agent: agentId },
+    work,
     ...(wireOutputContract === undefined ? {} : { outputContract: wireOutputContract }),
+    ...(egressGrant === undefined ? {} : { egressGrant }),
   };
+}
+
+function resolveHomeAccountFolder(config: GlimmervoidConfig, parent: Session, agentId: string, requestedLabel: string | undefined): { ok: true; folder: string | null } | { ok: false; error: string } {
+  const resolved = resolveSpawnedSessionAccount({
+    accounts: config.agentAccounts ?? [],
+    defaults: config.agentAccountDefaults ?? {},
+    parentAgentId: parent.agentId,
+    parentAccountId: parent.accountId,
+    childAgentId: agentId,
+    canChildRunUnderAccount: canRunUnderAccount(getAdapter(agentId)),
+    requestedLabel,
+    localLoginLabels: config.agentLocalAccountLabels ?? {},
+  });
+  if ('refusal' in resolved) return { ok: false, error: resolved.refusal };
+  const folder = config.agentAccounts?.find((account) => account.id === resolved.accountId)?.folder ?? null;
+  return { ok: true, folder };
+}
+
+function selectedEgressMode(
+  runtime: Pick<AgentApiRuntime, 'machines' | 'remoteEgress' | 'egressBaseUrl'>,
+  placement: Placement,
+  view: MachineView,
+  requestedEgress: AgentSpawnRequest['egress'],
+): { mode: 'machine' | 'home'; egressBaseUrl: string | undefined; peerSupported: boolean; isDialedHand: boolean } {
+  const isDialedHand = view.entry.url === null;
+  const egressBaseUrl = isDialedHand ? undefined : (runtime.egressBaseUrl?.() ?? undefined);
+  const handLocalAgents = view.localLoginAgents ?? runtime.machines?.handLocalLoginAgentsOf?.(view.entry.id) ?? null;
+  const peerSupported = peerSupportsHomeEgress(negotiatedProtocolOf(view.info, protocolRangeOf(view)));
+  const hasOrigin = isDialedHand || egressBaseUrl !== undefined;
+  const hasHomeEgressCapability = peerSupported && runtime.remoteEgress !== null && hasOrigin && isEgressAgentId(placement.agentId);
+  const mode = resolveRemoteEgressMode({ requestedEgress, isDialedHand, handLocalAgents, agentId: placement.agentId, hasHomeEgressCapability });
+  return { mode, egressBaseUrl, peerSupported, isDialedHand };
+}
+
+async function preparePlacementEgress(
+  runtime: Pick<AgentApiRuntime, 'config' | 'machines' | 'remoteEgress' | 'egressBaseUrl'>,
+  placement: Placement,
+  view: MachineView,
+  request: AgentSpawnRequest,
+): Promise<{ ok: true; grant?: MachineEgressGrant } | { ok: false; status: number; error: string }> {
+  const { mode, egressBaseUrl, peerSupported, isDialedHand } = selectedEgressMode(runtime, placement, view, request.egress);
+  if (mode === 'machine') return { ok: true };
+  if (!peerSupported) return { ok: false, status: 409, error: `${view.entry.name} runs an older Glimmervoid protocol that does not support home subscription egress; update ${view.entry.name} first` };
+  if (!isEgressAgentId(placement.agentId)) return { ok: false, status: 400, error: `${placement.agentId} does not support home subscription egress` };
+  if (runtime.remoteEgress === null || (!isDialedHand && egressBaseUrl === undefined)) {
+    return { ok: false, status: 409, error: 'home subscription egress needs a reachable home remote URL (set remote.publicHost and enable the remote listener)' };
+  }
+  const accountFolder = resolveHomeAccountFolder(runtime.config, placement.parent, placement.agentId, request.account);
+  if (!accountFolder.ok) return { ok: false, status: 400, error: accountFolder.error };
+  const issued = await runtime.remoteEgress.issueGrant({
+    childId: placement.childId,
+    machineId: placement.machineId,
+    deviceId: runtime.machines?.handDeviceIdOf?.(placement.machineId) ?? null,
+    agent: placement.agentId,
+    accountFolder: accountFolder.folder,
+    ...(egressBaseUrl === undefined ? {} : { egressBaseUrl }),
+  });
+  if (issued.ok) return { ok: true, grant: issued.grant };
+  return request.egress === undefined ? { ok: true } : issued;
+}
+
+async function buildPlacementBody(
+  runtime: Pick<AgentApiRuntime, 'config' | 'machines' | 'remoteEgress' | 'egressBaseUrl'>,
+  placement: Placement,
+  view: MachineView,
+  repositoryKey: string,
+  request: AgentSpawnRequest,
+): Promise<{ ok: true; body: MachineSpawnRequest } | { ok: false; status: number; error: string }> {
+  const egress = await preparePlacementEgress(runtime, placement, view, request);
+  if (!egress.ok) return egress;
+  const body = spawnRequestOf(configuredIntegrationBranch(runtime.config) || null, placement, repositoryKey, request, egress.grant);
+  const unsendableReason = describeUnsendable(body);
+  if (unsendableReason !== null) return { ok: false, status: 400, error: `${placement.machineName} cannot be sent this: ${unsendableReason}` };
+  return { ok: true, body };
 }
 
 function describeUnsendable(body: MachineSpawnRequest): string | null {
@@ -155,7 +235,8 @@ async function refuseUnlessRecordable({ record, saveRecord }: PlacementStore): P
   return saveRefusal === null ? null : unrecordableSpawn(saveRefusal);
 }
 
-function createPlacementSpawner({ channelsByChildId, config, listAllSessions, machines, repoClones, logger }: AgentApiRuntime, { openChannelOf }: PlacementChannels, { refuseByBudget }: AgentSpawner, store: PlacementStore, { takeNews }: PlacementNews) {
+function createPlacementSpawner(runtime: AgentApiRuntime, { openChannelOf }: PlacementChannels, { refuseByBudget }: AgentSpawner, store: PlacementStore, { takeNews }: PlacementNews) {
+  const { channelsByChildId, listAllSessions, machines, repoClones, logger } = runtime;
   const { closeOnMachine, endPlacement, forgetPlacement, owedCloses, viewOf } = store;
 
   async function confirmPlacement(placement: Placement): Promise<SpawnOutcome | null> {
@@ -168,27 +249,36 @@ function createPlacementSpawner({ channelsByChildId, config, listAllSessions, ma
     return recordRefusal;
   }
 
-  async function askToSpawn(placement: Placement, repositoryKey: string, request: AgentSpawnRequest): Promise<SpawnOutcome> {
+  async function askToSpawn(placement: Placement, view: MachineView, repositoryKey: string, request: AgentSpawnRequest): Promise<SpawnOutcome> {
     const { childId, childName, machineId, machineName } = placement;
-    const baseBody = spawnRequestOf(configuredIntegrationBranch(config) || null, placement, repositoryKey, request);
-    const unsendableReason = describeUnsendable(baseBody);
-    if (unsendableReason !== null) { forgetPlacement(placement); return { ok: false, status: 400, error: `${machineName} cannot be sent this: ${unsendableReason}` }; }
-    const currentView = viewOf(machineId);
-    const negotiatedProtocol = negotiatedProtocolOf(currentView?.info ?? null, protocolRangeOf(currentView));
+    const baseBody = spawnRequestOf(configuredIntegrationBranch(runtime.config) || null, placement, repositoryKey, request);
+    const unsendableBase = describeUnsendable(baseBody);
+    if (unsendableBase !== null) { forgetPlacement(placement); return { ok: false, status: 400, error: `${machineName} cannot be sent this: ${unsendableBase}` }; }
+    const currentView = viewOf(machineId) ?? view;
+    const negotiatedProtocol = negotiatedProtocolOf(currentView.info, protocolRangeOf(currentView));
     const supportsWipSync = negotiatedProtocol !== null && negotiatedProtocol >= WIP_SYNC_MIN_PROTOCOL;
-    const synced: SyncedPlacementWip = supportsWipSync
-      ? await prepareAndUploadWipSync(machines, placement, logger)
-      : { syncNote: await readUnpushedNote(placement.parent, childName) };
-    if (hasStopped(placement)) { forgetPlacement(placement); return { ok: false, status: 409, error: 'this session ended before its child could start, so nothing was spawned' }; }
-    const body = synced.wipSync === undefined ? baseBody : { ...baseBody, wipSync: synced.wipSync };
-    const answer: MachineAnswer = await machines?.ask(machineId, MACHINE_CHILDREN_ROUTE, body, SPAWN_ANSWER_TIMEOUT_MS) ?? { kind: 'unanswered' };
-    if (answer.kind === 'unanswered') { forgetPlacement(placement); owedCloses.owe(machineId, childId); return { ok: false, status: 503, error: `${machineName} did not answer, so nothing was spawned; if it did start the session, Glimmervoid closes it once the machine answers again` }; }
-    if (!answer.reply.ok) { forgetPlacement(placement); return { ok: false, status: relayedStatusOf(answer.status), error: machineError(machineName, answer.reply.error) }; }
-    if (hasStopped(placement) || viewOf(machineId) === undefined) { forgetPlacement(placement); owedCloses.owe(machineId, childId); return { ok: false, status: 409, error: `this session or ${machineName}'s link ended before its child could start, so nothing was spawned` }; }
-    const recordRefusal = await confirmPlacement(placement);
-    if (recordRefusal) return recordRefusal;
-    const unpushedNote = [synced.syncNote, answer.reply.warning ? `${machineName}: ${answer.reply.warning}` : undefined].filter(Boolean).join('. ') || undefined;
-    return { ok: true, sessionId: childId, name: childName, ...(unpushedNote === undefined ? {} : { unpushedNote }) };
+    try {
+      const synced: SyncedPlacementWip = supportsWipSync
+        ? await prepareAndUploadWipSync(machines, placement, logger)
+        : { syncNote: await readUnpushedNote(placement.parent, childName) };
+      if (hasStopped(placement)) { forgetPlacement(placement); return { ok: false, status: 409, error: 'this session ended before its child could start, so nothing was spawned' }; }
+      const built = await buildPlacementBody(runtime, placement, viewOf(machineId) ?? currentView, repositoryKey, request);
+      if (!built.ok) { forgetPlacement(placement); return built; }
+      if (built.body.egressGrant !== undefined) placement.isHomeEgress = true;
+      if (hasStopped(placement)) { forgetPlacement(placement); return { ok: false, status: 409, error: 'this session ended before its child could start, so nothing was spawned' }; }
+      const body = synced.wipSync === undefined ? built.body : { ...built.body, wipSync: synced.wipSync };
+      const answer: MachineAnswer = await machines?.ask(machineId, MACHINE_CHILDREN_ROUTE, body, SPAWN_ANSWER_TIMEOUT_MS) ?? { kind: 'unanswered' };
+      if (answer.kind === 'unanswered') { forgetPlacement(placement); owedCloses.owe(machineId, childId); return { ok: false, status: 503, error: `${machineName} did not answer, so nothing was spawned; if it did start the session, Glimmervoid closes it once the machine answers again` }; }
+      if (!answer.reply.ok) { forgetPlacement(placement); return { ok: false, status: relayedStatusOf(answer.status), error: machineError(machineName, answer.reply.error) }; }
+      if (hasStopped(placement) || viewOf(machineId) === undefined) { forgetPlacement(placement); owedCloses.owe(machineId, childId); return { ok: false, status: 409, error: `this session or ${machineName}'s link ended before its child could start, so nothing was spawned` }; }
+      const recordRefusal = await confirmPlacement(placement);
+      if (recordRefusal) return recordRefusal;
+      const unpushedNote = [synced.syncNote, answer.reply.warning ? `${machineName}: ${answer.reply.warning}` : undefined].filter(Boolean).join('. ') || undefined;
+      return { ok: true, sessionId: childId, name: childName, ...(unpushedNote === undefined ? {} : { unpushedNote }) };
+    } catch (spawnError) {
+      forgetPlacement(placement);
+      throw spawnError;
+    }
   }
 
   async function place(parent: Session, request: AgentSpawnRequest, machineName: string): Promise<SpawnOutcome> {
@@ -207,7 +297,7 @@ function createPlacementSpawner({ channelsByChildId, config, listAllSessions, ma
     if (parent._destroyed) return { ok: false, status: 409, error: 'this session ended before its child could start, so nothing was spawned' };
     const placement = openPlacement({ store, machines, parent, view: found.view, request, sessionNames: namesTakenUnder({ channelsByChildId, listAllSessions }, parent.id) });
     try {
-      return await askToSpawn(placement, repositoryKey, request);
+      return await askToSpawn(placement, found.view, repositoryKey, request);
     } finally {
       parent.finishAgentSpawn();
     }

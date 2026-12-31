@@ -8,7 +8,7 @@ import { isHomeParent } from './home-parent.ts';
 import type { ChildParent } from './home-parent.ts';
 import { createSpawnedChildFiles } from './spawned-child-files.ts';
 
-interface SpawnedChildFacts extends Pick<StoredSpawnedChild, 'agentId' | 'agentDepth' | 'brief' | 'doneMeans' | 'outputContract' | 'usesBrowserExtension'> {
+interface SpawnedChildFacts extends Pick<StoredSpawnedChild, 'agentId' | 'agentDepth' | 'brief' | 'doneMeans' | 'outputContract' | 'usesBrowserExtension' | 'isHomeEgress'> {
   project: ProjectEntry;
 }
 

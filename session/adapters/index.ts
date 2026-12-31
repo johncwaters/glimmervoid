@@ -85,6 +85,7 @@ interface GeneratedHomeLaunch {
   hasPackHooks?: boolean;
   modelSelection?: ModelSelection | null;
   isSandboxed?: boolean;
+  overrideHome?: string | null;
   packServers?: readonly PackMcpServer[];
   sharedPackServers?: readonly PackMcpServer[];
 }

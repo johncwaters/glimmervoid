@@ -220,7 +220,7 @@ test('pre-hello revocation, CLOSING socket pipelining refusal, upload timeout ba
 
   const pipelined = new WebSocket(`ws://127.0.0.1:${port}${MACHINE_HAND_ROUTE}`, { headers: { cookie: 'glimmervoid_device=dev-a.sec' } });
   await new Promise<void>((resolve) => pipelined.once('open', () => resolve()));
-  pipelined.send(JSON.stringify({ type: 'hello', name: 'Bad Proto', build: '0.1.0', protocol: MACHINE_LINK_PROTOCOL_VERSION - 1, info: sampleInfo('Bad Proto', MACHINE_LINK_PROTOCOL_VERSION - 1), localAgents: [] } satisfies HandWireFrame));
+  pipelined.send(JSON.stringify({ type: 'hello', name: 'Bad Proto', build: '0.1.0', protocol: HAND_LINK_MIN_PROTOCOL - 1, info: sampleInfo('Bad Proto', HAND_LINK_MIN_PROTOCOL - 1), localAgents: [] } satisfies HandWireFrame));
   pipelined.send(JSON.stringify({ type: 'hello', name: 'Hijack Box', build: '0.77.1', protocol: MACHINE_LINK_PROTOCOL_VERSION, info: sampleInfo('Hijack Box'), localAgents: [] } satisfies HandWireFrame));
   await new Promise<void>((resolve) => pipelined.once('close', () => resolve()));
   assert.equal(handLinks.hasHand('hijack-box'), false, 'refused CLOSING socket must not register on pipelined hello');

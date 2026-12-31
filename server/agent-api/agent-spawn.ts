@@ -28,14 +28,38 @@ interface ChosenByHome {
   integrationBranch: string | null;
   outputContract?: StoredOutputContract;
   gitWorkspace?: GitWorkspace;
+  spawnEnv?: Record<string, string | undefined>;
+  onDispose?: () => void;
+  isHomeEgress?: boolean;
 }
 
 function resolvedOutputContractOf(request: AgentSpawnRequest, chosenByHome?: ChosenByHome | null): StoredOutputContract | undefined {
   return chosenByHome?.outputContract ?? storedOutputContractOf(request.outputContract);
 }
 
-function chosenGitWorkspaceOf(chosenByHome: ChosenByHome | null): GitWorkspace | undefined {
-  return chosenByHome === null ? undefined : chosenByHome.gitWorkspace;
+function resolveChildAccountForSpawn(config: AgentApiRuntime['config'], parent: ChildParent, agentId: string, request: AgentSpawnRequest, chosenByHome: ChosenByHome | null) {
+  if (chosenByHome?.isHomeEgress === true) return { accountId: null };
+  return resolveSpawnedSessionAccount({
+    accounts: config.agentAccounts ?? [],
+    defaults: config.agentAccountDefaults ?? {},
+    parentAgentId: parent.agentId,
+    parentAccountId: parent.accountId,
+    childAgentId: agentId,
+    canChildRunUnderAccount: canRunUnderAccount(getAdapter(agentId)),
+    requestedLabel: request.account,
+    localLoginLabels: config.agentLocalAccountLabels ?? {},
+  });
+}
+
+function chosenOverridesOf(chosenByHome: ChosenByHome | null) {
+  if (chosenByHome === null) return undefined;
+  return { gitWorkspace: chosenByHome.gitWorkspace, spawnEnv: chosenByHome.spawnEnv, onDispose: chosenByHome.onDispose };
+}
+
+function spawnRequestRefusal(chosenByHome: ChosenByHome | null, request: AgentSpawnRequest): SpawnOutcome | null {
+  if (chosenByHome === null && request.egress !== undefined) return { ok: false, status: 400, error: 'egress applies only when spawning on a linked machine' };
+  if (request.agent && !isKnownAgentId(request.agent)) return { ok: false, status: 400, error: `unknown agent ${request.agent}` };
+  return null;
 }
 
 const PARENT_ENDED_MESSAGE = 'this session ended before its child could start, so nothing was spawned';
@@ -110,18 +134,9 @@ function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentF
   async function spawn(parent: ChildParent, request: AgentSpawnRequest, startDeadlineMs = clock.nowMs() + SPAWN_START_WAIT_LIMIT_MS, chosenByHome: ChosenByHome | null = null): Promise<SpawnOutcome> {
     const budgetRefusal = await refuseByBudget(parent);
     if (budgetRefusal) return budgetRefusal;
-    if (request.agent && !isKnownAgentId(request.agent)) return { ok: false, status: 400, error: `unknown agent ${request.agent}` };
+    const requestRefusal = spawnRequestRefusal(chosenByHome, request); if (requestRefusal) return requestRefusal;
     const agentId = request.agent || parent.agentId;
-    const childAccount = resolveSpawnedSessionAccount({
-      accounts: config.agentAccounts ?? [],
-      defaults: config.agentAccountDefaults ?? {},
-      parentAgentId: parent.agentId,
-      parentAccountId: parent.accountId,
-      childAgentId: agentId,
-      canChildRunUnderAccount: canRunUnderAccount(getAdapter(agentId)),
-      requestedLabel: request.account,
-      localLoginLabels: config.agentLocalAccountLabels ?? {},
-    });
+    const childAccount = resolveChildAccountForSpawn(config, parent, agentId, request, chosenByHome);
     if ('refusal' in childAccount) return { ok: false, status: 400, error: childAccount.refusal };
     const accountFolder = config.agentAccounts?.find((account) => account.id === childAccount.accountId)?.folder ?? null;
     const chromeSetupRefusal = request.chrome ? chromeRefusal(agentId, accountFolder) : null;
@@ -153,8 +168,8 @@ function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentF
     };
 
     const attachment = attachmentFor(parent, {
-      project, agentId, agentDepth: budget.depth + 1, brief: request.prompt, doneMeans: request.done ?? [], outputContract: resolvedOutputContractOf(request, chosenByHome), usesBrowserExtension: request.chrome === true,
-    }, null, chosenGitWorkspaceOf(chosenByHome));
+      project, agentId, agentDepth: budget.depth + 1, brief: request.prompt, doneMeans: request.done ?? [], outputContract: resolvedOutputContractOf(request, chosenByHome), usesBrowserExtension: request.chrome === true, ...(chosenByHome?.isHomeEgress === true ? { isHomeEgress: true } : {}),
+    }, null, chosenOverridesOf(chosenByHome));
     const abandonChild = (reason: string, outcome: SpawnOutcome = { ok: false, status: 500, error: SPAWN_FAILED_MESSAGE }): SpawnOutcome => {
       logger.warn(`[${AGENT_LANE_TAG} ${name}] ${reason}`);
       attachment.abandon();

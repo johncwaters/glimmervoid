@@ -5,6 +5,13 @@ declare module "ws" {
   import type { Duplex } from "node:stream";
 
   type WebSocketError = Error & { code?: string };
+  interface WebSocketClientOptions {
+    origin?: string;
+    headers?: Record<string, string>;
+    maxPayload?: number;
+    maxFragments?: number;
+    handshakeTimeout?: number;
+  }
 
   class WebSocket extends EventEmitter {
     static readonly CONNECTING: 0;
@@ -14,7 +21,9 @@ declare module "ws" {
     readonly readyState: number;
     readonly bufferedAmount: number;
     readonly extensions: string;
-    constructor(address: string, options?: { origin?: string; headers?: Record<string, string>; maxPayload?: number; maxFragments?: number });
+    readonly protocol: string;
+    constructor(address: string, options?: WebSocketClientOptions);
+    constructor(address: string, protocols: string | string[], options?: WebSocketClientOptions);
     send(data: string | Buffer, callback?: (error?: Error) => void): void;
     ping(data?: string | Buffer): void;
     pong(data?: string | Buffer): void;
@@ -40,6 +49,7 @@ declare module "ws" {
       path?: string;
       maxPayload?: number;
       perMessageDeflate?: boolean;
+      handleProtocols?: (protocols: Set<string>, request: IncomingMessage) => string | false;
     });
     address(): AddressInfo | string;
     close(callback?: (error?: Error) => void): void;

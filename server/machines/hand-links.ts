@@ -50,6 +50,7 @@ interface ConnectedHand {
   socketGuard: SocketCloseGuard | null;
   disconnectTimer: TimerHandle | null;
   readonly localAgents: readonly string[];
+  readonly localLoginAgents?: readonly string[];
   status: MachineLinkStatus;
   readonly pendingRpcs: Map<string, PendingHandRpc>;
 }
@@ -123,7 +124,10 @@ function refuseAndClose(guard: SocketCloseGuard, status: number, reasonCode: Han
 }
 
 function viewOfHand(hand: ConnectedHand): MachineView {
-  return { entry: hand.entry, ...hand.status, localAgents: [...hand.localAgents] };
+  return {
+    entry: hand.entry, ...hand.status, localAgents: [...hand.localAgents],
+    ...(hand.localLoginAgents === undefined ? {} : { localLoginAgents: [...hand.localLoginAgents] }),
+  };
 }
 
 function rejectPendingRpcs(hand: ConnectedHand): void {
@@ -221,6 +225,7 @@ function registerConnectedHand(
   const hand: ConnectedHand = {
     machineId: entry.id, deviceId, entry, socket, socketGuard: guard, disconnectTimer: null,
     localAgents: [...new Set(hello.localAgents)],
+    ...(hello.localLoginAgents === undefined ? {} : { localLoginAgents: [...new Set(hello.localLoginAgents)] }),
     status: { ...INITIAL_MACHINE_LINK_STATUS, info: hello.info },
     pendingRpcs: new Map(),
   };
@@ -468,6 +473,7 @@ function createHandLinks(options: HandLinksOptions) {
     hasHand: (machineId: string): boolean => state.handByMachineId.has(machineId),
     deviceIdOf: (machineId: string): string | null => state.handByMachineId.get(machineId)?.deviceId ?? null,
     localAgentsOf: (machineId: string): readonly string[] | null => state.handByMachineId.get(machineId)?.localAgents ?? null,
+    localLoginAgentsOf: (machineId: string): readonly string[] | null => state.handByMachineId.get(machineId)?.localLoginAgents ?? null,
     handByNameOrId: (nameOrId: string) => findHandByNameOrId(state.handByMachineId, nameOrId),
     hasNameOrId: (machineId: string, name: string): boolean => findHandByNameOrId(state.handByMachineId, machineId) !== null || findHandByNameOrId(state.handByMachineId, name) !== null,
     count: (): number => state.handByMachineId.size,

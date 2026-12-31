@@ -17,6 +17,25 @@ import { readKeyringSecret } from './keyring-reader.ts';
 import type { KeyringRead } from './keyring-reader.ts';
 import type { SandboxLauncher, SandboxTools } from './sandbox-launch.ts';
 
+interface ModelLoginAccess {
+  readModelToken: (login: ModelLogin) => Promise<string | null>;
+  readKeyringLogin: (agent: string) => Promise<KeyringRead>;
+  watchLogin: (login: ModelLogin) => { ready: Promise<void>; unwatch: () => void };
+  refreshIfDue: (login: ModelLogin) => Promise<void>;
+  recheckAll: () => void;
+}
+
+function createModelLoginAccess(logger: Pick<Console, 'warn'>): ModelLoginAccess {
+  const loginRefresher = createLoginRefresher(logger, readKeyringLogin);
+  return {
+    readModelToken: (login) => readModelToken(login, loginRefresher.refreshIfDue),
+    readKeyringLogin,
+    watchLogin: loginRefresher.watch,
+    refreshIfDue: loginRefresher.refreshIfDue,
+    recheckAll: loginRefresher.recheckAll,
+  };
+}
+
 interface SessionSandboxWiring {
   platform: NodeJS.Platform;
   glimmervoidHome: string;
@@ -28,6 +47,7 @@ interface SessionSandboxWiring {
   isWeakerNetworkIsolationOn: () => boolean;
   getAgentAccountFolders: () => readonly string[];
   githubUserToken: () => Promise<string | null>;
+  modelLogins?: ModelLoginAccess;
   logger: Pick<Console, 'warn'>;
 }
 
@@ -147,7 +167,7 @@ function createSessionSandbox(wiring: SessionSandboxWiring): SessionSandbox | nu
     if (!('refusal' in tools)) foundTools = tools;
     return tools;
   };
-  const loginRefresher = createLoginRefresher(wiring.logger, readKeyringLogin);
+  const modelLogins = wiring.modelLogins ?? createModelLoginAccess(wiring.logger);
   const credentialProxies = createCredentialProxies({
     resolveTools,
     certificateAuthorityPem: async () => {
@@ -155,8 +175,8 @@ function createSessionSandbox(wiring: SessionSandboxWiring): SessionSandbox | nu
       return `${authority.privateKeyPem.trim()}\n${authority.certificatePem.trim()}\n`;
     },
     readGithubToken: wiring.githubUserToken,
-    readModelToken: (login) => readModelToken(login, loginRefresher.refreshIfDue),
-    watchLogin: loginRefresher.watch,
+    readModelToken: modelLogins.readModelToken,
+    watchLogin: modelLogins.watchLogin,
     logger: wiring.logger,
   });
   const dependencies = {
@@ -170,7 +190,7 @@ function createSessionSandbox(wiring: SessionSandboxWiring): SessionSandbox | nu
     getAgentAccountFolders: wiring.getAgentAccountFolders,
     resolveTools,
     credentialProxies,
-    readKeyringLogin,
+    readKeyringLogin: modelLogins.readKeyringLogin,
     proxyCertificatePem: async () => (await proxyCertificateAuthority()).certificatePem,
   };
   return {
@@ -182,8 +202,9 @@ function createSessionSandbox(wiring: SessionSandboxWiring): SessionSandbox | nu
       if ('refusal' in tools) return tools.refusal;
       return missingRuntimeCommand(wiring.platform);
     },
-    recheckLogins: loginRefresher.recheckAll,
+    recheckLogins: modelLogins.recheckAll,
   };
 }
 
-export { createSessionSandbox };
+export { createModelLoginAccess, createSessionSandbox };
+export type { ModelLoginAccess };

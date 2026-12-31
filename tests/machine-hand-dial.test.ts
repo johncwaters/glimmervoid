@@ -16,7 +16,7 @@ import { createBackend } from '../server/backend/backend.ts';
 import { OWNED_COMMAND_SPECS, parseCommand } from '../server/core/cli-spec-core.ts';
 import { HAND_LINKS_FILENAME } from '../server/core/glimmervoid-state-core.ts';
 import { createHandClient } from '../server/machines/hand-client.ts';
-import { HAND_LINK_WIRE_PROFILE, LINKED_MACHINES_MAX, MACHINE_CHILDREN_ROUTE, MACHINE_CHILD_SYNC_SUFFIX, MACHINE_HAND_ROUTE, MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_SESSIONS_ROUTE, SESSION_REPLY_PATH_SUFFIX } from '../shared/contracts/machines.ts';
+import { HAND_LINK_MIN_PROTOCOL, HAND_LINK_WIRE_PROFILE, LINKED_MACHINES_MAX, MACHINE_CHILDREN_ROUTE, MACHINE_CHILD_SYNC_SUFFIX, MACHINE_HAND_ROUTE, MACHINE_INFO_ROUTE, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_SESSIONS_ROUTE, SESSION_REPLY_PATH_SUFFIX } from '../shared/contracts/machines.ts';
 import type { HandWireFrame, MachineInfo } from '../shared/contracts/machines.ts';
 import { AgentReadReply } from '../shared/contracts/session.ts';
 import { git } from './helpers/git-fixture.ts';
@@ -368,8 +368,8 @@ test('hand acceptor rejects local-port, unauthenticated, protocol-mismatch, cros
   assert.equal(await waitSocketStatus(openRawHandSocket(home.localPort, deviceA.cookieHeader)), 401, 'local-port hand upgrade refused');
 
   const mismatch = await openAndSendHello(home.remotePort, deviceA.cookieHeader, {
-    type: 'hello', name: 'old-box', build: '0.1.0', protocol: MACHINE_LINK_PROTOCOL_VERSION - 1,
-    info: sampleMachineInfo('old-box', MACHINE_LINK_PROTOCOL_VERSION - 1), localAgents: [],
+    type: 'hello', name: 'old-box', build: '0.1.0', protocol: HAND_LINK_MIN_PROTOCOL - 1,
+    info: sampleMachineInfo('old-box', HAND_LINK_MIN_PROTOCOL - 1), localAgents: [],
   });
   openSockets.push(mismatch.socket);
   assert.equal(mismatch.reply.type, 'hello-refused');

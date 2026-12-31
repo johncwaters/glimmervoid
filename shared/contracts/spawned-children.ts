@@ -57,6 +57,7 @@ const StoredSpawnedChild = z.strictObject({
   toParent: StoredMailbox,
   toChild: StoredMailbox,
   heldFor: StoredHeldFor.optional(),
+  isHomeEgress: z.boolean().optional(),
 });
 export type StoredSpawnedChild = z.infer<typeof StoredSpawnedChild>;
 

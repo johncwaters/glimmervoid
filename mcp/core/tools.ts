@@ -134,6 +134,7 @@ const SESSION_TOOL: GroupedTool = {
     resume: AgentSpawnRequest.shape.resume.describe('spawn: an earlier conversation id the new session resumes, so it starts with that history and takes prompt as its next message'),
     chrome: AgentSpawnRequest.shape.chrome.describe("spawn: true starts the new session with the agent's browser extension (claude --chrome), for work in the operator's own browser"),
     machine: AgentSpawnRequest.shape.machine.describe("spawn: a linked machine to run it on, by its name in machines, in that machine's own copy of this session's GitHub repository; one that is off and has a wake command is turned on first, which can take minutes; takes no resume or chrome"),
+    egress: AgentSpawnRequest.shape.egress.describe('spawn: machine or home subscription egress'),
     child: ChildField.optional(),
     cursor: AgentReadRequest.shape.cursor.describe('read: nextCursor from a cut message page'),
     sinceIndex: AgentSteeringRequest.shape.sinceIndex.describe('steering: return operator prompts after this 1-based index'),
@@ -148,7 +149,7 @@ const SESSION_TOOL: GroupedTool = {
     lines: AgentDoneRequest.shape.lines.optional().describe("done: what finished means for the operator's request, one line each, every line with the command that proves it (a plain program and arguments, no shell syntax, exiting 0 when the line holds); session check runs them in the worktree and returns each result, and a later done call replaces these lines"),
   },
   actions: {
-    spawn: routeTo('spawn', ['prompt', 'operatorMessages', 'refs', 'name', 'agent', 'model', 'effort', 'done', 'outputContract', 'account', 'resume', 'chrome', 'machine'], { hints: WRITES, presenter: 'spawn-reply' }),
+    spawn: routeTo('spawn', ['prompt', 'operatorMessages', 'refs', 'name', 'agent', 'model', 'effort', 'done', 'outputContract', 'account', 'resume', 'chrome', 'machine', 'egress'], { hints: WRITES, presenter: 'spawn-reply' }),
     send: { verb: 'send', required: [], accepts: ['child', 'text', 'to', 'operatorMessages', 'refs'], hints: WRITES, toPayload: sendPayload },
     read: routeTo('read', ['child', 'cursor'], { hints: WRITES }),
     steering: routeTo('steering', ['sinceIndex', 'limit'], { hints: READS }),

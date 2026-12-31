@@ -5,11 +5,12 @@ import { AgentSpawnRequest, WireOutputContractSchema } from './agent-spawn.ts';
 import { ATTENTION_NOTE_MAX_CHARS, ChildStopReason, HeldAskId, SessionState, UnseenOutcome } from './session.ts';
 import { AgentNeedReply, AgentNeedRequest, AgentSecretsEnvReply, SecretName, SecretValue } from './secrets.ts';
 import { createHandWireFrameSchema, HAND_LINK_MIN_PROTOCOL, HAND_LINK_WIRE_PROFILE, HandMachineName, HandRefusalCode, MACHINE_CLI_HANDS_MIN_VERSION, MACHINE_CLI_VERSION, MACHINE_HAND_ROUTE, parseMachineCliVersion, WIP_BUNDLE_MAX_BYTES } from './hand-link.ts';
+import { EGRESS_GRANT_AGENT_IDS, EgressAgentId, EgressGrantId, MACHINE_EGRESS_MIN_PROTOCOL_VERSION, MACHINE_EGRESS_REQUEST_SUFFIX, MACHINE_EGRESS_ROUTE, MACHINE_EGRESS_SOCKET_SUFFIX, MachineEgressGrant, REMOTE_EGRESS_WIRE_PROFILE } from './remote-egress.ts';
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export { HAND_LINK_MIN_PROTOCOL, HAND_LINK_WIRE_PROFILE, HandMachineName, HandRefusalCode, MACHINE_CLI_HANDS_MIN_VERSION, MACHINE_CLI_VERSION, MACHINE_HAND_ROUTE, parseMachineCliVersion, WIP_BUNDLE_MAX_BYTES };
-export const MACHINE_LINK_PROTOCOL_VERSION = 28;
+export { EGRESS_GRANT_AGENT_IDS, EgressAgentId, EgressGrantId, HAND_LINK_MIN_PROTOCOL, HAND_LINK_WIRE_PROFILE, HandMachineName, HandRefusalCode, MACHINE_CLI_HANDS_MIN_VERSION, MACHINE_CLI_VERSION, MACHINE_EGRESS_MIN_PROTOCOL_VERSION, MACHINE_EGRESS_REQUEST_SUFFIX, MACHINE_EGRESS_ROUTE, MACHINE_EGRESS_SOCKET_SUFFIX, MACHINE_HAND_ROUTE, MachineEgressGrant, parseMachineCliVersion, REMOTE_EGRESS_WIRE_PROFILE, WIP_BUNDLE_MAX_BYTES };
+export const MACHINE_LINK_PROTOCOL_VERSION = 29;
 export const MACHINE_LINK_MIN_PROTOCOL_VERSION = 25;
 export const SESSION_TRANSFER_MIN_PROTOCOL = 19;
 export const SESSION_REVIEW_SEND_MIN_PROTOCOL = 21;
@@ -47,18 +48,8 @@ export const WIP_SYNC_WIRE_PROFILE = Object.freeze({
   excludedSecretPrefix: '.glimmervoid-secrets',
   excludedSecretExtensions: ['.pem', '.key', '.p12', '.pfx', '.jks', '.keystore'] as const,
   excludedSecretBasenames: [
-    '.credentials.json',
-    '.netrc',
-    '.npmrc',
-    '.pypirc',
-    '.secrets',
-    'auth.json',
-    'credentials.json',
-    'id_dsa',
-    'id_ecdsa',
-    'id_ed25519',
-    'id_rsa',
-    'secrets.json',
+    '.credentials.json', '.netrc', '.npmrc', '.pypirc', '.secrets',
+    'auth.json', 'credentials.json', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'id_rsa', 'secrets.json',
   ] as const,
 });
 export const LINKED_FRAME_KEY_SOURCE = '[0-9a-f]{64}';
@@ -273,6 +264,7 @@ const StoredPlacement = z.strictObject({
   hasEnded: z.boolean(),
   linkKind: z.enum(['outbound', 'hand']).optional(),
   handDeviceId: z.string().min(1).optional(),
+  isHomeEgress: z.boolean().optional(),
 });
 export type StoredPlacement = z.infer<typeof StoredPlacement>;
 export const PlacementRecordFile = z.strictObject({ version: z.literal(1), placements: z.record(z.string(), StoredPlacement) });
@@ -294,9 +286,10 @@ export const MachineSpawnRequest = z.strictObject({
   parent: z.strictObject({ id: LinkedSessionId, name: printableLine(CHILD_MESSAGE_LIMITS.nameChars), skipsPermissions: z.boolean(), saneYolo: z.boolean() }),
   repositoryKey: GithubRepositoryKey,
   integrationBranch: BranchName.nullable(),
-  work: AgentSpawnRequest.omit({ name: true, resume: true, chrome: true, machine: true, outputContract: true }).required({ agent: true }),
+  work: AgentSpawnRequest.omit({ name: true, resume: true, chrome: true, machine: true, outputContract: true, egress: true }).required({ agent: true }),
   outputContract: WireOutputContractSchema.optional(),
   wipSync: MachineWipSync.optional(),
+  egressGrant: MachineEgressGrant.optional(),
 });
 export type MachineSpawnRequest = z.infer<typeof MachineSpawnRequest>;
 
@@ -464,6 +457,7 @@ export const MachineView = z.object({
   problem: z.string().nullable(),
   failedSleep: z.string().nullable(),
   localAgents: z.array(printableLine(MACHINE_ROW_LIMITS.agentChars)).max(HAND_LINK_WIRE_PROFILE.maxLocalAgents).optional(),
+  localLoginAgents: z.array(printableLine(MACHINE_ROW_LIMITS.agentChars)).max(HAND_LINK_WIRE_PROFILE.maxLocalAgents).optional(),
 });
 export type MachineView = z.infer<typeof MachineView>;
 

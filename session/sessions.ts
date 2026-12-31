@@ -154,7 +154,7 @@ interface SessionOptions {
   snoozeCause?: SnoozeCause | null;
   settingsPermissions?: Record<string, unknown> | null;
   getPackAgentLaunch?: (() => PackAgentLaunch | null) | null;
-  spawnEnv?: Record<string, string> | null;
+  spawnEnv?: Record<string, string | undefined> | null;
   resolveAccountHome?: (() => SessionAccountHome) | null;
   prependPathDirs?: string[];
   enableProjectMcp?: boolean;
@@ -270,7 +270,7 @@ class Session extends EventEmitter {
   _transcriptPath: string | null;
   _lastClaudeSessionReport: { id: string; transcriptPath: string | null; isResumeTarget: boolean } | null;
   _resumeCapture: ResumeCaptureMode;
-  _spawnEnv: Record<string, string> | null;
+  _spawnEnv: Record<string, string | undefined> | null;
   _prependPathDirs: string[];
   _hookTools: ResolvedHookTool[];
   _planLimits: boolean;

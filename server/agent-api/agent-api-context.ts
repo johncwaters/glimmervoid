@@ -25,6 +25,8 @@ import type { MachineChildFrame } from '../../shared/contracts/machines.ts';
 import type { LinkedHomeKind } from '../../shared/contracts/spawned-children.ts';
 import type { ChildMachines } from '../machines/child-machines.ts';
 import type { LinkedHome } from '../machines/linked-home-requests.ts';
+import type { SharedEgressAuthority } from '../sandbox/remote-egress-bridge.ts';
+import type { RemoteEgressGateway } from '../sandbox/remote-egress-gateway.ts';
 import type { ChildParent } from './home-parent.ts';
 import type { SpawnedChildRecord } from './spawned-child-record.ts';
 import type { WakeSourcePort } from '../wakes/wake-wiring.ts';
@@ -77,6 +79,9 @@ interface AgentApiWiringOptions {
   sessionDisplays?: Pick<SessionDisplays, 'handle'> | null;
   verification?: Pick<VerificationWiring, 'checkNow' | 'latestRun' | 'isSessionSandboxOn'> | null;
   machines?: ChildMachines | null;
+  remoteEgress?: Pick<RemoteEgressGateway, 'issueGrant' | 'revokeByChild' | 'revokeByMachine'> | null;
+  egressBaseUrl?: (() => string | null) | null;
+  sharedEgressAuthority?: SharedEgressAuthority | null;
   linkedHomes?: LinkedHomes;
   budgetHoldReason?: () => string | null;
   readBudgetHoldReason?: () => Promise<string | null>;
