@@ -7,17 +7,21 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Socket } from 'node:net';
 
+import { createAgentApiWiring } from '../server/agent-api-wiring.ts';
 import { createBackend } from '../server/backend/backend.ts';
+import { DEFAULT_CONFIG } from '../server/config-store.ts';
 import { parseJsonBody } from '../server/http-body.ts';
+import { createSessionDocsWiring } from '../server/session/session-docs-wiring.ts';
 import { AgentReadReply } from '../shared/contracts/session.ts';
 import { MachineSpawnRequest, OUTPUT_CONTRACT_MIN_PROTOCOL } from '../shared/contracts/machines.ts';
 import { SpawnedChildFile } from '../shared/contracts/spawned-children.ts';
 import { STATES } from '../shared/states.ts';
+import { fakePty } from './helpers/fake-pty.ts';
 import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
 import type { Backend } from './helpers/lanes.ts';
 import { createMachine, environmentRestorer, linkFakeMachine, listMachines, REPO_ROOT } from './helpers/machine-pair.ts';
-import type { Session } from '../session/sessions.ts';
+import { Session } from '../session/sessions.ts';
 import { installRestartableClaude } from './helpers/restartable-claude.ts';
 import { AGENT_DEADLINE_MS, post, restartableServer, sessionOf, workingLead } from './helpers/restartable-server.ts';
 import { waitFor } from './helpers/wait-for.ts';
@@ -380,4 +384,103 @@ test('remote spawn with outputContract refuses a protocol-25 linked machine with
   assert.equal(refused.status, 409, `expected 409 for older protocol peer, got ${refused.status}: ${JSON.stringify(refused.body)}`);
   assert.match(typeof refused.body.error === 'string' ? refused.body.error : '', new RegExp(`protocol ${OUTPUT_CONTRACT_MIN_PROTOCOL}`));
   assert.deepEqual(spawnRequests, [], 'home must not send MachineSpawnRequest with work.outputContract to a protocol-25 peer');
+});
+
+test('send --to <parent> enforces outputContract across async resolveSendWords even on child teardown or parent replacement', async (testContext) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-contract-send-to-'));
+  const repoDir = path.join(folder, 'repo');
+  const tracesDir = path.join(folder, 'traces');
+  fs.mkdirSync(repoDir, { recursive: true });
+  fs.mkdirSync(tracesDir, { recursive: true });
+  testContext.after(() => { fs.rmSync(folder, { recursive: true, force: true }); });
+
+  const makeFakeSession = (id: string, name: string): Session => {
+    const session = new Session({ id, name, path: repoDir, ptySpawn: () => fakePty(), spawnCommand: { path: process.execPath, kind: 'exe' } });
+    session.write = () => {};
+    return session;
+  };
+  let activeParent = makeFakeSession('lead-parent', 'lead parent');
+  const agentSessions = new Map<string, Session>();
+  const wiring = createAgentApiWiring({
+    config: { ...DEFAULT_CONFIG, projects: [] },
+    agentSessions,
+    listAllSessions: () => [activeParent, ...agentSessions.values()],
+    listBoardSessions: () => [activeParent],
+    makeSession: (project) => makeFakeSession(project.id, project.name),
+    wireSessionEvents: () => {},
+    closeSessionDataClients: () => {},
+    broadcastControl: () => {},
+    spawnGate: { run: (task: () => unknown) => Promise.resolve(task()) },
+    sessionDocs: createSessionDocsWiring({ broadcastControl: () => {} }),
+    tracesDirectory: tracesDir,
+    logger: { warn: () => {} },
+  });
+  const startSession = async (session: Session) => {
+    await session.start();
+    session.transition('first_output');
+  };
+  await startSession(activeParent);
+  wiring.watchSessionWakes(activeParent);
+  fs.writeFileSync(
+    path.join(tracesDir, 'lead-parent.jsonl'),
+    `${JSON.stringify({ kind: 'prompt', ts: 1000, uuid: null, parentUuid: null, vendorSessionId: 'v1', text: 'check auth' })}\n`,
+  );
+
+  const spawnOne = async (name: string) => {
+    const reply = await wiring.handle(activeParent, 'spawn', { name, prompt: `Audit ${name}`, outputContract: AUDIT_SCHEMA });
+    assert.equal(reply.status, 200, JSON.stringify(reply.body));
+    const childId = stringField(reply.body as Record<string, unknown>, 'sessionId');
+    const child = agentSessions.get(childId);
+    assert.ok(child, 'spawned child registered in agentSessions');
+    child.transition('first_output');
+    return child;
+  };
+
+  const childA = await spawnOne('direct-to-parent');
+  testContext.after(() => {
+    activeParent.destroy();
+    for (const session of agentSessions.values()) session.destroy();
+  });
+
+  const invalidDirect = await wiring.handle(childA, 'send', { to: 'lead-parent', words: ['not json prose'] });
+  assert.equal(invalidDirect.status, 400, 'send --to <parent> rejects non-matching prose');
+  const validDirect = await wiring.handle(childA, 'send', {
+    to: 'lead-parent',
+    words: [JSON.stringify({ verdict: 'pass', findings: [] })],
+  });
+  assert.equal(validDirect.status, 200, 'send --to <parent> accepts matching JSON');
+  const drainedA = AgentReadReply.parse((await wiring.handle(activeParent, 'read', {})).body);
+  assert.deepEqual(drainedA.channels.flatMap(({ entries }) => entries.map(({ text }) => text)), ['{"verdict":"pass","findings":[]}']);
+
+  const childB = await spawnOne('closing-mid-send');
+  const pendingCloseSend = wiring.handle(childB, 'send', {
+    to: 'lead-parent',
+    words: ['unvalidated prose during close'],
+    operatorMessages: [1],
+  });
+  const closedB = await wiring.handle(activeParent, 'close', { child: childB.id, discard: true });
+  assert.equal(closedB.status, 200, JSON.stringify(closedB.body));
+  const closeSendReply = await pendingCloseSend;
+  assert.equal(closeSendReply.status, 409, `send --to <parent> must refuse after child teardown, got ${closeSendReply.status}: ${JSON.stringify(closeSendReply.body)}`);
+  const drainedB = AgentReadReply.parse((await wiring.handle(activeParent, 'read', {})).body);
+  assert.equal(drainedB.channels.flatMap(({ entries }) => entries).some(({ text }) => text.includes('unvalidated prose during close')), false);
+
+  const childC = await spawnOne('parent-replaced-mid-send');
+  const replacementParent = makeFakeSession('lead-parent', 'lead parent');
+  await startSession(replacementParent);
+  wiring.watchSessionWakes(replacementParent);
+  testContext.after(() => { replacementParent.destroy(); });
+  const pendingReplaceSend = wiring.handle(childC, 'send', {
+    to: 'lead-parent',
+    words: ['unvalidated prose during parent replace'],
+    operatorMessages: [1],
+  });
+  const oldParent = activeParent;
+  oldParent.destroy('replaced');
+  activeParent = replacementParent;
+  const replaceSendReply = await pendingReplaceSend;
+  assert.equal(replaceSendReply.status, 409, `send --to <parent> must never fall through to sendToPeer on parent replacement, got ${replaceSendReply.status}: ${JSON.stringify(replaceSendReply.body)}`);
+  assert.match(stringField(replaceSendReply.body as Record<string, unknown>, 'error'), /this spawned session has ended/);
+  const drainedReplacement = AgentReadReply.parse((await wiring.handle(replacementParent, 'read', {})).body);
+  assert.deepEqual(drainedReplacement.channels, [], 'replacement parent peer inbox must stay empty');
 });

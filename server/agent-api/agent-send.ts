@@ -54,7 +54,15 @@ function createFamilySends(runtime: AgentApiRuntime, channels: ChildChannels, { 
     return reply;
   }
 
-  function sendToParent(session: Session, parentId: string | undefined, text: string, capturedContract: ReturnType<AgentApiRuntime['childRecord']['outputContractOf']> = null): SendReply {
+  function sendToParent(
+    session: Session,
+    parentId: string | undefined,
+    text: string,
+    capturedContract: ReturnType<AgentApiRuntime['childRecord']['outputContractOf']>,
+  ): SendReply {
+    if (runtime.agentSessions.get(session.id) !== session || !runtime.channelsByChildId.has(session.id)) {
+      return Promise.resolve(refusal(409, 'this spawned session has ended or is no longer linked to its parent'));
+    }
     const outputContract = capturedContract ?? runtime.childRecord.outputContractOf(session.id);
     let replyText = text;
     if (outputContract !== null) {
@@ -95,7 +103,13 @@ function createAgentSends(runtime: AgentApiRuntime, channels: ChildChannels, chi
     return reply;
   }
 
-  async function sendToAnySession(session: Session, target: string, text: string): SendReply {
+  async function sendToAnySession(
+    session: Session,
+    target: string,
+    text: string,
+    capturedParentId: string | undefined,
+    capturedContract: ReturnType<AgentApiRuntime['childRecord']['outputContractOf']>,
+  ): SendReply {
     if (!text) return refusal(400, 'send needs text, for example glimmervoid send --to <session> I am editing server/api.ts');
     const wanted = resolveTarget(liveSessionRows(), target);
     if (!wanted.ok) return refusal(404, wanted.error);
@@ -106,18 +120,24 @@ function createAgentSends(runtime: AgentApiRuntime, channels: ChildChannels, chi
     if (placed) return refusal(409, `${placed.name} runs on another machine, where only its own parent can message it`);
     const recipient = listBoardSessions().find(({ id }) => id === wanted.id);
     if (!recipient) return refusal(404, `no live session is called ${target}; glimmervoid sessions lists them`);
-    if (recipient.id === parentIdOf(session)) return sendToParent(session, recipient.id, text);
+    if (recipient.id === parentIdOf(session) || (capturedParentId !== undefined && recipient.id === capturedParentId)) {
+      return sendToParent(session, recipient.id, text, capturedContract);
+    }
     return sendToPeer(session, recipient, text);
   }
 
   async function send(session: Session, request: AgentSendRequest): SendReply {
     const isChildTarget = request.to === undefined && (!channelsByChildId.has(session.id) || channels.findChildOf(session, request.words?.[0] ?? '').ok);
+    const capturedParentId = parentIdOf(session);
     const capturedContract = isChildTarget ? null : runtime.childRecord.outputContractOf(session.id);
     const resolved = await resolveSendWords(session, request, isChildTarget, runtime);
     if (!resolved.ok) return refusal(resolved.status, resolved.error);
-    if (request.to !== undefined) return sendToAnySession(session, request.to.trim(), resolved.words.join(' ').trim());
+    if (capturedParentId !== undefined && runtime.agentSessions.get(session.id) !== session) {
+      return refusal(409, 'this spawned session has ended');
+    }
+    if (request.to !== undefined) return sendToAnySession(session, request.to.trim(), resolved.words.join(' ').trim(), capturedParentId, capturedContract);
     if (isChildTarget) return sendToChild(session, resolved.words);
-    return sendToParent(session, parentIdOf(session), resolved.words.join(' '), capturedContract);
+    return sendToParent(session, parentIdOf(session) ?? capturedParentId, resolved.words.join(' '), capturedContract);
   }
 
   return { send };
