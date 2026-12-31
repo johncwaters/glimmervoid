@@ -7,6 +7,7 @@ import type { SessionRoleFacts } from '../../session/core/session-routes.ts';
 import type { Session } from '../../session/sessions.ts';
 import type { AgentAnswerRequest, AgentCheckoutRequest, AgentAttentionReply, AgentAttentionRequest, AgentBoardRow, AgentCloseRequest, AgentCommentsRequest, AgentDoneRequest, AgentEditRequest, AgentLimitsReply, AgentPacksRequest, AgentPushRequest, AgentReadRequest, AgentSettingsRequest, AgentSpawnInput } from '../../shared/contracts/session.ts';
 import type { AgentWakeRequest } from '../../shared/contracts/wakes.ts';
+import { describeSessionRepos } from '../../session/core/workspace-core.ts';
 import { manualPrLink } from '../../session/core/session-pr-links-core.ts';
 import { crowdedSpawnNote, describePushLanding, projectMyPrs } from '../core/agent-api-core.ts';
 import { parseChannelReadCursor } from '../core/child-channel-core.ts';
@@ -159,7 +160,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
   }
 
   function liveSessionRows(): AgentBoardRow[] {
-    const homeRows = listBoardSessions().map((session) => ({ id: session.id, name: session.name, agent: session.agentId, state: session.state, ephemeral: session.ephemeral }));
+    const homeRows = listBoardSessions().map((session) => ({ id: session.id, name: session.name, agent: session.agentId, state: session.state, ephemeral: session.ephemeral, repo: describeSessionRepos(session) }));
     return [...homeRows, ...placedChildren.liveRows()];
   }
 

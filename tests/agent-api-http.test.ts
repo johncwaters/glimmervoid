@@ -183,7 +183,7 @@ test('the board answers a session presenting its own agent token', async () => {
   assert.equal(body.ok, true);
   const row = body.sessions.find((entry: { id: string }) => entry.id === SESSION_ID);
   assert.ok(row, 'the calling session is on its own board');
-  assert.deepEqual(Object.keys(row).sort(), ['agent', 'ephemeral', 'id', 'name', 'state']);
+  assert.deepEqual(Object.keys(row).sort(), ['agent', 'ephemeral', 'id', 'name', 'repo', 'state']);
 });
 
 test('a missing, wrong or hook token is refused with the unknown-session answer', async () => {

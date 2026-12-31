@@ -10,7 +10,7 @@ import { DEFAULT_CONFIG } from '../server/config-store.ts';
 import { createSessionDocsWiring } from '../server/session/session-docs-wiring.ts';
 import { Session } from '../session/sessions.ts';
 import type { SessionOptions } from '../session/sessions.ts';
-import { AgentReadReply } from '../shared/contracts/session.ts';
+import { AgentBoardRow, AgentReadReply } from '../shared/contracts/session.ts';
 import { SYSTEM_DELIVERY_EVENT } from '../shared/contracts/trace.ts';
 import { PEER_MESSAGE_LINE } from '../shared/glimmervoid-lines.ts';
 import { STATES } from '../shared/states.ts';
@@ -235,6 +235,20 @@ test('saved messages that cannot be read once are kept, refused a new one, and d
   } finally {
     for (const session of [sender, before, after]) session.destroy();
     await fs.promises.rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('the sessions list names the repos each session works in, a workspace by its own repos, and never a path', async () => {
+  const api = sessionIn('api-repo', 'api');
+  const workspace = sessionIn('ws-login-1a2b3c4d', 'login', { workspaceRepos: [path.join(os.tmpdir(), 'api-repo'), path.join(os.tmpdir(), 'site-repo')] });
+  try {
+    const listed = await wiringOver([api, workspace]).handle(api, 'sessions', {});
+    assert.ok(listed.body.ok && 'sessions' in listed.body);
+    assert.deepEqual(AgentBoardRow.array().parse(listed.body.sessions).map(({ id, repo }) => [id, repo]), [['api', 'api-repo'], ['login', 'api-repo, site-repo']]);
+    assert.equal(JSON.stringify(listed.body).includes(os.tmpdir()), false);
+  } finally {
+    api.destroy();
+    workspace.destroy();
   }
 });
 

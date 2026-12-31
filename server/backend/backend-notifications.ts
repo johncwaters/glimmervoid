@@ -1,4 +1,3 @@
-import path from 'node:path';
 import type { WebSocket } from 'ws';
 import { NotificationManager } from '../../notifications/notification-manager.ts';
 import { createTelegramTargets } from '../../notifications/channels/telegram.ts';
@@ -8,6 +7,7 @@ import { createWebPush } from '../web-push/web-push.ts';
 import { createTelegramInbound } from '../telegram-inbound.ts';
 import { createWebNotificationChannel } from '../../notifications/channels/web-notification.ts';
 import { createPhoneAlerts } from '../../notifications/phone-alerts.ts';
+import { describeSessionRepos } from '../../session/core/workspace-core.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
 import type { Session } from '../../session/sessions.ts';
 import { createLinkedSessions } from '../machines/linked-sessions.ts';
@@ -95,8 +95,7 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
     getSession: (sessionId) => {
       const session = sessions.get(sessionId);
       if (!session) return undefined;
-      const projectName = (session.workspaceRepos ?? [session.path]).map((repoPath) => path.basename(repoPath)).join(', ');
-      return { name: session.name, projectName, agentLabel: getAdapter(session.agentId)?.label ?? session.agentId };
+      return { name: session.name, projectName: describeSessionRepos(session), agentLabel: getAdapter(session.agentId)?.label ?? session.agentId };
     },
     recordOutcome,
   });

@@ -315,6 +315,7 @@ export const AgentBoardRow = z.object({
   agent: SessionSnapshot.shape.agent,
   state: SessionSnapshot.shape.state.or(z.literal('UNKNOWN')),
   ephemeral: SessionSnapshot.shape.ephemeral,
+  repo: z.string().optional(),
   machine: z.string().optional(),
 }).strict();
 
