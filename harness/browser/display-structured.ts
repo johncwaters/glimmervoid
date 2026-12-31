@@ -7,6 +7,7 @@ import { DISPLAY_REQUEST_BY_COMMAND } from './fake-agent-display-requests.ts';
 
 const VIEW_TIMEOUT_MS = 5000;
 const REFUSAL_SETTLE_MS = 800;
+const RUNNING_SESSION_ROW = 'button.session-row[data-state="RUNNING"]';
 
 interface StructuredElementsOptions {
   page: Page;
@@ -97,11 +98,42 @@ export async function verifyStructuredElements({ page, displaySelector, projectD
   assert.equal(await view.count(), 1, 'a QR text over the byte limit is refused and the shown view stays');
 }
 
+async function verifyCommentDrafts({ page, displaySelector, shotPrefix, showFromAgent, endAgentTurn }: Omit<StructuredElementsOptions, 'projectDirectory'> & { endAgentTurn: () => Promise<void> }): Promise<void> {
+  await endAgentTurn();
+  await page.locator(RUNNING_SESSION_ROW).waitFor({ state: 'detached', timeout: VIEW_TIMEOUT_MS });
+  await showFromAgent('display-comments');
+  const view = page.locator(`${displaySelector} .display-view[aria-label="Replies to approve"]`);
+  await view.waitFor({ timeout: VIEW_TIMEOUT_MS });
+  const cards = view.locator('.display-comment');
+  assert.equal(await cards.count(), 2, 'each draft gets its own card');
+  assert.equal(await cards.first().locator('.display-comment-quote strong').textContent(), '40 seconds', 'the quoted comment draws its Markdown');
+  assert.equal(await cards.first().locator('.display-comment-body details').evaluate((details) => (details as HTMLDetailsElement).open), false, 'collapsed details stay collapsed');
+  await page.screenshot({ path: `${shotPrefix}--comments.png` });
+  await cards.first().getByRole('button', { name: 'Edit Reply to @sam, 1 of 2' }).click();
+  const editor = cards.first().getByRole('textbox');
+  await editor.fill('Only when `docs/` changes.');
+  await page.screenshot({ path: `${shotPrefix}--comments-editing.png` });
+  await cards.first().getByRole('button', { name: 'Edit Reply to @sam, 1 of 2' }).click();
+  assert.equal((await cards.first().locator('.display-comment-body').textContent())?.trim(), 'Only when docs/ changes.', 'the card shows the edited text');
+  await cards.nth(1).getByRole('checkbox').click();
+  await view.getByRole('tab', { name: 'Notes' }).click();
+  await cards.first().waitFor({ state: 'detached', timeout: VIEW_TIMEOUT_MS });
+  await view.getByRole('tab', { name: 'Replies' }).click();
+  assert.equal((await cards.first().locator('.display-comment-body').textContent())?.trim(), 'Only when docs/ changes.', 'an edit survives leaving the tab');
+  assert.equal(await cards.nth(1).getByRole('checkbox').isChecked(), false, 'a skipped draft stays skipped after leaving the tab');
+  await view.getByRole('button', { name: 'Send to agent' }).click();
+  await view.locator('.ui-tag', { hasText: 'Sent to agent' }).waitFor({ timeout: VIEW_TIMEOUT_MS });
+  assert.deepEqual(await cards.locator('.display-comment-head .ui-tag').allTextContents(), ['Edited', 'Skipped']);
+  assert.equal(await view.getByRole('checkbox').count(), 0, 'a sent set can no longer be changed');
+  await page.screenshot({ path: `${shotPrefix}--comments-sent.png` });
+  await page.locator(RUNNING_SESSION_ROW).waitFor({ state: 'attached', timeout: VIEW_TIMEOUT_MS });
+  await endAgentTurn();
+  await page.locator(RUNNING_SESSION_ROW).waitFor({ state: 'detached', timeout: VIEW_TIMEOUT_MS });
+}
+
 async function visibleTexts(locator: Locator): Promise<string[]> {
   return locator.evaluateAll((items) => items.filter((item) => (item as HTMLElement).offsetParent !== null).map((item) => item.textContent?.trim() ?? ''));
 }
-
-const RUNNING_SESSION_ROW = 'button.session-row[data-state="RUNNING"]';
 
 export async function verifyZonedReport({ page, displaySelector, shotPrefix, showFromAgent, endAgentTurn }: Omit<StructuredElementsOptions, 'projectDirectory'> & { endAgentTurn: () => Promise<void> }): Promise<void> {
   await endAgentTurn();
@@ -139,4 +171,5 @@ export async function verifyZonedReport({ page, displaySelector, shotPrefix, sho
   await endAgentTurn();
   await page.locator(RUNNING_SESSION_ROW).waitFor({ state: 'detached', timeout: VIEW_TIMEOUT_MS });
   assert.equal(AgentDisplayRequest.safeParse(DISPLAY_REQUEST_BY_COMMAND.get('display-zones-repeated')).success, false, 'a view repeating a zone is refused');
+  await verifyCommentDrafts({ page, displaySelector, shotPrefix, showFromAgent, endAgentTurn });
 }

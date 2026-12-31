@@ -78,6 +78,11 @@ const STRUCTURED_ELEMENTS = {
   wide: { type: 'image', path: 'display-wide.png', alt: 'Wide picture' },
 };
 
+const COMMENT_DRAFTS = [
+  { to: '@sam', url: 'https://github.com/acme/app/pull/7#discussion_r1', quote: 'Why does the link check run on every build? It adds **40 seconds**.', body: 'It only runs when `docs/` changes now.\n\n- The path filter is in `ci.yml`\n- Other builds skip it\n\n<details><summary>Timings</summary>\n\nBefore: 40 s. After: 0 s on code-only builds.\n\n</details>' },
+  { to: '@sam', url: 'https://github.com/acme/app/pull/7#discussion_r2', quote: 'Can we drop the retry?', body: 'Dropped. The host answers on the first try since the timeout went up.' },
+];
+
 export const DISPLAY_REQUEST_BY_COMMAND: ReadonlyMap<string, unknown> = new Map([
   ['display-post', { command: 'show', title: 'Signups', root: 'main', elements: SIGNUPS_ELEMENTS }],
   ['display-replace', { command: 'show', title: 'Signups', root: 'total', elements: { total: { type: 'metric', label: 'signups', value: 5000 } } }],
@@ -90,6 +95,7 @@ export const DISPLAY_REQUEST_BY_COMMAND: ReadonlyMap<string, unknown> = new Map(
   ['display-zones', { command: 'show', title: 'Zoned report', root: 'main', elements: ZONED_ELEMENTS }],
   ['display-questions', { command: 'show', title: 'Two questions', root: 'main', elements: { main: { type: 'stack', children: ['note', 'first', 'second', 'more'] }, note: { type: 'text', text: 'No sections here.' }, more: { type: 'tabs', labels: ['Overview', 'Tabbed'], children: ['note2', 'tabbed'] }, note2: { type: 'text', text: 'Overview tab.' }, tabbed: { type: 'choices', prompt: 'Tabbed question?', options: [{ label: 'Yes' }, { label: 'No' }] }, first: { type: 'choices', prompt: 'First question?', options: [{ label: 'Yes' }, { label: 'No' }] }, second: { type: 'choices', prompt: 'Second question?', options: [{ label: 'Yes' }, { label: 'No' }] } } }],
   ['display-zones-repeated', { command: 'show', title: 'Two status zones', root: 'main', elements: { main: { type: 'stack', children: ['one', 'two'] }, one: { type: 'section', zone: 'status', children: [] }, two: { type: 'section', zone: 'status', children: [] } } }],
+  ['display-comments', { command: 'show', title: 'Replies to approve', root: 'main', elements: { main: { type: 'tabs', labels: ['Replies', 'Notes'], children: ['replies', 'notes'] }, notes: { type: 'text', text: 'Nothing else waits.' }, replies: { type: 'comments', drafts: COMMENT_DRAFTS } } }],
   ['display-qr-too-long', { command: 'show', title: 'Too long', root: 'code', elements: { code: { type: 'qr', text: String.fromCharCode(0xe9).repeat(200) } } }],
   ['display-image', { command: 'show', title: 'Pictures', root: 'change', elements: IMAGE_ELEMENTS }],
   ['display-page', { command: 'show', title: 'Live page', root: 'try', elements: { try: { type: 'page', path: 'display-page/index.html', alt: 'Counter to try' } } }],

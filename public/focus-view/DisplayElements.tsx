@@ -15,6 +15,7 @@ import { Tabs } from '../ui/Tabs.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { DisplayChoices } from './DisplayChoices.tsx';
 import { DisplayComponentView } from './DisplayComponents.tsx';
+import { ShownViewAtContext } from './unsent-comment-decisions.ts';
 import { LinkedText } from './DisplayLinkedText.tsx';
 import { TableView } from './DisplayTable.tsx';
 import { useDisplayPicker } from './DisplayElementPickerBar.tsx';
@@ -472,7 +473,9 @@ export function DisplayView(props: { sessionId?: string | null; display: Session
     <article class="display-view" aria-label={props.display.title}>
       <h2 class="display-view-title">{props.display.title}</h2>
       <QuestionQueueContext value={() => questionQueueOf(props.display.elements, props.display.root)}>
-        <ElementView sessionId={props.sessionId ?? null} elements={props.display.elements} elementId={props.display.root} />
+        <ShownViewAtContext value={() => props.display.postedAt}>
+          <ElementView sessionId={props.sessionId ?? null} elements={props.display.elements} elementId={props.display.root} />
+        </ShownViewAtContext>
       </QuestionQueueContext>
     </article>
   );

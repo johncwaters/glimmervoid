@@ -1,8 +1,8 @@
-import type { DisplayChecklist, DisplayConfirm, DisplayForm, DisplayFormField, DisplaySubmission } from '../../shared/contracts/display-components.ts';
+import type { DisplayChecklist, DisplayCommentDecision, DisplayComments, DisplayConfirm, DisplayForm, DisplayFormField, DisplaySubmission } from '../../shared/contracts/display-components.ts';
 import { SessionDisplay } from '../../shared/contracts/session-displays.ts';
 import type { DisplayElement } from '../../shared/contracts/session-displays.ts';
-import { withoutControlCharacters } from '../../shared/lane-report-core.ts';
-import { maskSecrets } from '../../shared/secret-patterns.ts';
+import { fencedBlock, withoutControlCharacters } from '../../shared/lane-report-core.ts';
+import { deliveredValueMasker, maskSecrets } from '../../shared/secret-patterns.ts';
 import { withSentMarks } from './core/checklist-marks-core.ts';
 import { shownViewOf, withReplacedView } from './core/kept-views-core.ts';
 import type { KeptViews } from './core/kept-views-core.ts';
@@ -13,6 +13,13 @@ function cleanPart(value: string, deliveredSecretValues: readonly string[]): str
   const preMasked = maskSecrets(value, deliveredSecretValues);
   const stripped = withoutControlCharacters(preMasked).replace(C0_AND_C1_CONTROL_CHARS, '').trim();
   return maskSecrets(stripped, deliveredSecretValues);
+}
+
+const CONTROL_CHARS_EXCEPT_TAB_AND_NEWLINE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]+/g;
+
+function cleanBlock(value: string, deliveredSecretValues: readonly string[]): string {
+  const maskDelivered = deliveredValueMasker(deliveredSecretValues);
+  return maskDelivered(maskDelivered(value).replace(/\r\n?/g, '\n').replace(CONTROL_CHARS_EXCEPT_TAB_AND_NEWLINE, ''));
 }
 
 function validateConfirm(
@@ -58,6 +65,44 @@ function validateChecklist(
       const labels = uniqueIds.map((id) => cleanPart(itemById.get(id)?.label ?? id, secrets));
       const summary = labels.length === 0 ? 'none checked' : labels.join(', ');
       return maskSecrets(`Display checklist (${heading}): ${uniqueIds.length}/${element.items.length} checked (${summary})`, secrets);
+    },
+  };
+}
+
+type CommentDraft = DisplayComments['drafts'][number];
+
+function storedDecisionOf(draft: CommentDraft, decision: DisplayCommentDecision): DisplayCommentDecision {
+  if (!decision.isApproved) return { isApproved: false };
+  const isEdited = decision.body !== undefined && decision.body !== draft.body;
+  return isEdited ? { isApproved: true, body: decision.body } : { isApproved: true };
+}
+
+function commentDeliveryText(draft: CommentDraft, decision: DisplayCommentDecision, draftNumber: number, secrets: readonly string[]): string {
+  const target = draft.to === undefined ? 'new comment' : `reply to ${cleanPart(draft.to, secrets)}`;
+  const heading = `${draftNumber}. ${target}${draft.url === undefined ? '' : ` (${cleanPart(draft.url, secrets)})`}`;
+  if (!decision.isApproved) return `${heading}: do not post`;
+  const verdict = decision.body === undefined ? 'post this' : 'post this, edited by the operator';
+  return `${heading}: ${verdict}\n${fencedBlock('', cleanBlock(decision.body ?? draft.body, secrets))}`;
+}
+
+function validateComments(
+  element: DisplayComments,
+  submission: Extract<DisplaySubmission, { kind: 'comments' }>,
+  answeredAt: number,
+  display: SessionDisplay,
+): { ok: true; next: DisplayComments; text: (secrets: readonly string[]) => string } | { ok: false; error: string } {
+  if (element.outcome !== undefined) return { ok: false, error: 'These comments have already been answered' };
+  if (submission.shownAt !== display.postedAt || submission.decisions.length !== element.drafts.length) return { ok: false, error: 'These comments changed; review them again' };
+  const emptyIndex = submission.decisions.findIndex((decision) => decision.isApproved && decision.body !== undefined && decision.body.trim() === '');
+  if (emptyIndex !== -1) return { ok: false, error: `Comment ${emptyIndex + 1} is empty; write it or untick it` };
+  const answered = element.drafts.map((draft, draftIndex) => ({ draft, decision: storedDecisionOf(draft, submission.decisions[draftIndex] ?? { isApproved: false }) }));
+  const approvedCount = answered.filter(({ decision }) => decision.isApproved).length;
+  return {
+    ok: true,
+    next: { ...element, outcome: { decisions: answered.map(({ decision }) => decision), answeredAt } },
+    text: (secrets) => {
+      const summary = `Display comments (${cleanPart(display.title, secrets)}): post ${approvedCount} of ${answered.length}, word for word`;
+      return [summary, ...answered.map(({ draft, decision }, draftIndex) => commentDeliveryText(draft, decision, draftIndex + 1, secrets))].join('\n');
     },
   };
 }
@@ -117,6 +162,16 @@ function validateForm(
   };
 }
 
+type ValidatedSubmission = { ok: true; next: DisplayElement; text: (secrets: readonly string[]) => string } | { ok: false; error: string };
+
+function validateSubmission(element: DisplayElement, submission: DisplaySubmission, answeredAt: number, display: SessionDisplay): ValidatedSubmission | null {
+  if (element.type === 'confirm' && submission.kind === 'confirm') return validateConfirm(element, submission, answeredAt);
+  if (element.type === 'checklist' && submission.kind === 'checklist') return validateChecklist(element, submission, answeredAt, display.title);
+  if (element.type === 'form' && submission.kind === 'form') return validateForm(element, submission, answeredAt, display.title);
+  if (element.type === 'comments' && submission.kind === 'comments') return validateComments(element, submission, answeredAt, display);
+  return null;
+}
+
 export interface SubmitElementArgs {
   kept: KeptViews;
   elementId: string;
@@ -130,10 +185,7 @@ export function submitDisplayElement({ kept, elementId, submission, answeredAt, 
   if (view === null) return { ok: false, error: 'This session has no display shown' };
   const element = Object.hasOwn(view.display.elements, elementId) ? view.display.elements[elementId] : undefined;
   if (!element) return { ok: false, error: 'That element is no longer on display' };
-  let validated: { ok: true; next: DisplayElement; text: (secrets: readonly string[]) => string } | { ok: false; error: string } | null = null;
-  if (element.type === 'confirm' && submission.kind === 'confirm') validated = validateConfirm(element, submission, answeredAt);
-  if (element.type === 'checklist' && submission.kind === 'checklist') validated = validateChecklist(element, submission, answeredAt, view.display.title);
-  if (element.type === 'form' && submission.kind === 'form') validated = validateForm(element, submission, answeredAt, view.display.title);
+  const validated = validateSubmission(element, submission, answeredAt, view.display);
   if (validated === null) return { ok: false, error: 'Submission does not match the shown element' };
   if (!validated.ok) return validated;
   const nextDisplay = { ...view.display, elements: { ...view.display.elements, [elementId]: validated.next } };

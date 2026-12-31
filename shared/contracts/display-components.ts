@@ -16,6 +16,9 @@ const COMPONENT_LIMITS = Object.freeze({
   formOptionsMax: 12,
   formTextMax: 500,
   noteChars: 2000,
+  commentDraftsMax: 12,
+  commentQuoteChars: 1000,
+  commentTextChars: 4000,
 });
 
 export const DisplayElementId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, { error: 'an element id must be 1 to 40 lowercase letters, digits or dashes, starting with a letter or digit' });
@@ -119,10 +122,34 @@ export const DisplayFormRequest = z.strictObject(DISPLAY_FORM_BASE_SHAPE);
 export const DisplayForm = z.strictObject({ ...DISPLAY_FORM_BASE_SHAPE, submission: DisplayFormSubmission.optional() });
 export type DisplayForm = z.infer<typeof DisplayForm>;
 
+const DISPLAY_COMMENTS_BASE_SHAPE = {
+  type: z.literal('comments'),
+  drafts: z.array(z.strictObject({
+    to: ComponentLabel.optional().describe('Who it answers; omit for a new comment'),
+    url: z.url({ protocol: /^https?$/ }).optional(),
+    quote: z.string().min(1).max(COMPONENT_LIMITS.commentQuoteChars).optional(),
+    body: z.string().min(1).max(COMPONENT_LIMITS.commentTextChars).describe('The exact Markdown to post'),
+  })).min(1).max(COMPONENT_LIMITS.commentDraftsMax),
+};
+
+const DisplayCommentDecision = z.strictObject({
+  isApproved: z.boolean(),
+  body: z.string().max(COMPONENT_LIMITS.commentTextChars).optional(),
+});
+export type DisplayCommentDecision = z.infer<typeof DisplayCommentDecision>;
+const DisplayCommentDecisions = z.array(DisplayCommentDecision).min(1).max(COMPONENT_LIMITS.commentDraftsMax);
+export const DisplayCommentsRequest = z.strictObject(DISPLAY_COMMENTS_BASE_SHAPE);
+export const DisplayComments = z.strictObject({
+  ...DISPLAY_COMMENTS_BASE_SHAPE,
+  outcome: z.strictObject({ decisions: DisplayCommentDecisions, answeredAt: z.number().finite() }).optional(),
+});
+export type DisplayComments = z.infer<typeof DisplayComments>;
+
 export const DisplaySubmission = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('confirm'), confirmed: z.boolean(), note: ComponentNote.optional() }),
   z.strictObject({ kind: z.literal('checklist'), checkedIds: z.array(ComponentId).max(COMPONENT_LIMITS.checklistItemsMax) }),
   z.strictObject({ kind: z.literal('form'), values: DisplayFormValues }),
+  z.strictObject({ kind: z.literal('comments'), shownAt: z.number().finite(), decisions: DisplayCommentDecisions }),
 ]);
 export type DisplaySubmission = z.infer<typeof DisplaySubmission>;
 

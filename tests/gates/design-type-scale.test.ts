@@ -78,7 +78,7 @@ test('every dashboard font size is a type token', () => {
 
   const displayReadingRoles = [
     'text', 'choice-prompt', 'choice-label', 'choice-context', 'choice-detail', 'callout-text',
-    'comp-prompt', 'confirm-consequences', 'checklist-label', 'checklist-detail', 'form-label',
+    'comp-prompt', 'confirm-consequences', 'checklist-label', 'checklist-detail', 'form-label', 'comment-heading',
     'flow-detail', 'detail-text', 'code-note',
   ];
   for (const role of displayReadingRoles) {

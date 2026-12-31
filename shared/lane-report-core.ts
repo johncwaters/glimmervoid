@@ -57,11 +57,15 @@ function withoutControlCharacters(text: string): string {
   return text.replace(UNSAFE_FENCE_CHARS, ' ');
 }
 
+function fencedBlock(label: string, text: string): string {
+  const longestBacktickRun = Math.max(0, ...Array.from(text.matchAll(/`+/g), (match) => match[0].length));
+  const fence = '`'.repeat(Math.max(3, longestBacktickRun + 1));
+  return `${fence}${label}\n${text}\n${fence}`;
+}
+
 function fencedUntrusted(label: string, text: string, maxChars: number): string {
   const bounded = withoutControlCharacters(text.slice(0, maxChars)) || '(empty)';
-  const longestBacktickRun = Math.max(0, ...Array.from(bounded.matchAll(/`+/g), (match) => match[0].length));
-  const fence = '`'.repeat(Math.max(3, longestBacktickRun + 1));
-  return `${fence}${label}\n${bounded}\n${fence}`;
+  return fencedBlock(label, bounded);
 }
 
 function absolutePathReadRule(absolutePath: string): string {
@@ -77,6 +81,7 @@ export {
   LANE_ENVIRONMENT_ARGS,
   absolutePathReadRule,
   bulletsIn,
+  fencedBlock,
   fencedUntrusted,
   sectionAfter,
   withoutControlCharacters,

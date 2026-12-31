@@ -5,6 +5,8 @@ import {
   DISPLAY_SHARED_LIMITS,
   DisplayChecklist,
   DisplayChecklistRequest,
+  DisplayComments,
+  DisplayCommentsRequest,
   DisplayConfirm,
   DisplayConfirmRequest,
   DisplayDetail,
@@ -160,7 +162,7 @@ const SHARED_ELEMENTS = [
     edges: z.array(FlowEdge).min(1).max(DISPLAY_LIMITS.flowEdges).describe('No cycles'),
   }),
   z.strictObject({ type: z.literal('callout'), title: DisplayLabel, text: z.string().min(1).max(DISPLAY_LIMITS.textChars, `callout text is at most ${DISPLAY_LIMITS.textChars} characters`).optional(), tone: DisplayTone }),
-  z.strictObject({ type: z.literal('qr'), text: z.string().min(1).max(DISPLAY_LIMITS.qrChars).describe('What the code holds, shown under it'), label: DisplayLabel.optional() }),
+  z.strictObject({ type: z.literal('qr'), text: z.string().min(1).max(DISPLAY_LIMITS.qrChars), label: DisplayLabel.optional() }),
 ] as const;
 
 const DisplayChoiceOption = z.strictObject({
@@ -175,7 +177,7 @@ const DISPLAY_CHOICES_BASE_SHAPE = {
   prompt: z.string().min(1).max(DISPLAY_LIMITS.choicePromptChars).optional().describe('Question shown over interactive choices; omit for a read-only list'),
   context: z.string().min(1).max(DISPLAY_LIMITS.choiceContextChars).optional().describe('Standalone background and trade-offs shown under prompt'),
   allowNote: z.boolean().optional().describe('Allow an optional free-text note with the answer'),
-  allowMultiple: z.boolean().optional().describe('Allow selecting more than one option'),
+  allowMultiple: z.boolean().optional(),
   options: z.array(DisplayChoiceOption).min(2).max(DISPLAY_LIMITS.choices),
 };
 
@@ -232,10 +234,10 @@ const DisplayPage = z.strictObject({
   alt: DisplayLabel,
 });
 
-export const DisplayElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayChoices, DisplayKv, DisplayConfirm, DisplayChecklist, DisplayForm, DisplayImage, DisplayGallery, DisplayPage]);
+export const DisplayElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayChoices, DisplayKv, DisplayConfirm, DisplayChecklist, DisplayForm, DisplayComments, DisplayImage, DisplayGallery, DisplayPage]);
 export type DisplayElement = z.infer<typeof DisplayElement>;
 
-export const DisplayRequestElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayChoicesRequest, DisplayKv, DisplayConfirmRequest, DisplayChecklistRequest, DisplayFormRequest, DisplayImageRequest, DisplayGalleryRequest, DisplayPageRequest]);
+export const DisplayRequestElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayChoicesRequest, DisplayKv, DisplayConfirmRequest, DisplayChecklistRequest, DisplayFormRequest, DisplayCommentsRequest, DisplayImageRequest, DisplayGalleryRequest, DisplayPageRequest]);
 export type DisplayRequestElement = z.infer<typeof DisplayRequestElement>;
 export { DisplaySubmission };
 
@@ -357,6 +359,10 @@ function sectionProblems(root: string, elements: Readonly<Record<string, AnyDisp
   return problems;
 }
 
+function withoutOperatorComments(element: AnyDisplayElement): AnyDisplayElement {
+  return element.type === 'comments' && 'outcome' in element ? { ...element, outcome: undefined } : element;
+}
+
 function displayTreeProblems(root: string, elements: Readonly<Record<string, AnyDisplayElement>>): string[] {
   const elementIds = Object.keys(elements);
   if (elementIds.length > DISPLAY_LIMITS.elements) return [`a display holds at most ${DISPLAY_LIMITS.elements} elements, this one has ${elementIds.length}`];
@@ -365,7 +371,8 @@ function displayTreeProblems(root: string, elements: Readonly<Record<string, Any
   const pageCount = Object.values(elements).filter((element) => element.type === 'page').length;
   if (pageCount > DISPLAY_LIMITS.pages) return [`a display holds at most ${DISPLAY_LIMITS.pages} live pages, this one has ${pageCount}`];
   if (!Object.hasOwn(elements, root)) return [`root names ${root}, which is not in elements`];
-  const viewBytes = new TextEncoder().encode(JSON.stringify(elements)).byteLength;
+  const agentElements = Object.fromEntries(Object.entries(elements).map(([elementId, element]) => [elementId, withoutOperatorComments(element)]));
+  const viewBytes = new TextEncoder().encode(JSON.stringify(agentElements)).byteLength;
   if (viewBytes > DISPLAY_LIMITS.viewBytes) return [`a display's elements carry at most ${DISPLAY_LIMITS.viewBytes} bytes of JSON, these carry ${viewBytes}; show fewer or smaller tables`];
   const problems: string[] = [];
   const parentById = new Map<string, string>();

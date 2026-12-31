@@ -64,7 +64,7 @@ export function orderedChildIdsOf(elements: ElementsById, childIds: readonly str
 function isAwaitingOperator(element: DisplayElement | undefined): boolean {
   if (element === undefined) return false;
   if (element.type === 'choices') return isStructuredChoicesElement(element) && element.answer === undefined;
-  if (element.type === 'confirm') return element.outcome === undefined;
+  if (element.type === 'confirm' || element.type === 'comments') return element.outcome === undefined;
   if (element.type === 'checklist') return element.interactive === true && element.submission === undefined;
   if (element.type === 'form') return element.submission === undefined;
   return false;

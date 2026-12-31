@@ -1,8 +1,7 @@
 import type { JSX } from '@solidjs/web';
 import { For, Match, Show, Switch, createSignal } from 'solid-js';
-import type { DisplayChecklist, DisplayConfirm, DisplayForm, DisplayFormField, DisplayKv, DisplaySubmission } from '#shared/contracts/display-components.ts';
+import type { DisplayChecklist, DisplayConfirm, DisplayForm, DisplayFormField, DisplayKv } from '#shared/contracts/display-components.ts';
 import type { DisplayElement } from '#shared/contracts/session-displays.ts';
-import sessionDisplayAnswerAction from '../state/actions/session-display-answer.ts';
 import sessionDisplayCheckAction from '../state/actions/session-display-check.ts';
 import { Button } from '../ui/Button.tsx';
 import { Checkbox } from '../ui/Checkbox.tsx';
@@ -13,27 +12,15 @@ import { Switch as ToggleSwitch } from '../ui/Switch.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
 import { DisplaySubmissionStatus } from './DisplayChoices.tsx';
+import { DisplayCommentsView } from './DisplayComments.tsx';
 import { displayCellText, tagToneOf } from './display-pane-core.ts';
+import { sendSubmission } from './display-submission.ts';
 
 type FormFieldValue = string | number | boolean;
 
 type SubmissionState = { phase: 'idle' | 'sending'; error: string };
 
 const IDLE_SUBMISSION: SubmissionState = { phase: 'idle', error: '' };
-
-function sendSubmission(
-  input: { sessionId: string; elementId: string; submission: DisplaySubmission },
-  onDone: (errorMessage: string) => void,
-): void {
-  sessionDisplayAnswerAction({
-    sessionId: input.sessionId,
-    elementId: input.elementId,
-    submission: input.submission,
-  }).then(
-    (outcome) => onDone(outcome.ok ? '' : (outcome.cause || 'Could not deliver the response')),
-    () => onDone('Could not deliver the response'),
-  );
-}
 
 function checklistTagTone(status: DisplayChecklist['items'][number]['status']): ReturnType<typeof tagToneOf> {
   if (status === 'done') return tagToneOf('good');
@@ -380,6 +367,7 @@ export function DisplayComponentView(props: { sessionId: string | null; elementI
           <Match when={props.element?.type === 'confirm' ? props.element : undefined}>{(confirm) => <DisplayConfirmView sessionId={props.sessionId} elementId={elementId()} element={confirm()} />}</Match>
           <Match when={props.element?.type === 'checklist' ? props.element : undefined}>{(checklist) => <DisplayChecklistView sessionId={props.sessionId} elementId={elementId()} element={checklist()} />}</Match>
           <Match when={props.element?.type === 'form' ? props.element : undefined}>{(form) => <DisplayFormView sessionId={props.sessionId} elementId={elementId()} element={form()} />}</Match>
+          <Match when={props.element?.type === 'comments' ? props.element : undefined}>{(comments) => <DisplayCommentsView sessionId={props.sessionId} elementId={elementId()} element={comments()} />}</Match>
         </Switch>
       )}
     </For>

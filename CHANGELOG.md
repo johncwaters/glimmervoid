@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Silent-run session guard (`loopGuard.maxSilentMinutes`, default 30 minutes).** Any non-shell session that stays `RUNNING` past the threshold with no hook, transcript, or input activity raises a `loop-guard` attention alert (and stops the session when `loopGuard.onStuck` is `stop`). Rate-limited sessions pause the timer while waiting for quota resets; set to `0` in Settings to disable.
 
+- **Comments an agent wants to post now come as cards you can approve in the Display pane.** Each draft sits under the comment it answers, with a link to the thread. Edit the text, untick the ones to skip, and send every decision with one button; the agent then posts exactly what you approved. Linked machines must update to this version to stay connected.
+
 ### Changed
 
 - **Moving a session or changing its model while the agent is mid-turn now queues automatically instead of making you wait.** The Change model dialog closes right away, shows a status bar on the session card with a Cancel button while the turn finishes, and runs the move or model switch as soon as the agent is between turns.

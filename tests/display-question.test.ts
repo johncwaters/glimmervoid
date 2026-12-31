@@ -120,6 +120,34 @@ describe('display interactive choices', () => {
       assert.deepEqual(goodForm, { ok: true });
       assert.ok(!(delivered[3] ?? '').includes('secret-val'));
       assert.match(delivered[3] ?? '', /Display form \(Release config\):\n- Tag: v1\.2\.3 .+\n- Retries: 3\n- Env: prod\n- Dry run: false/);
+
+      const longText = String.fromCharCode(0x4e2d).repeat(3999);
+      const secretLookingProse = 'The parser reads token: string from the header.';
+      const commentsRequest = AgentDisplayRequest.parse({
+        command: 'show',
+        title: 'Replies',
+        root: 'replies',
+        elements: { replies: { type: 'comments', drafts: [{ to: '@sam', url: 'https://github.com/acme/app/pull/7', body: secretLookingProse }, { to: '@sam', body: 'Never posted' }, ...Array.from({ length: 10 }, () => ({ quote: longText.slice(0, 1000), body: `${longText}.` }))] } },
+      });
+      assert.equal((await displays.handle({ id: 'sess-1', cwd: folder }, commentsRequest)).ok, true);
+      const shownAt = displays.snapshotMessage().sessions['sess-1']?.display?.postedAt ?? 0;
+      const editedBody = 'Use this:\n\n```sh\n\tnpm test\n```\nnot secret-val';
+      const decisions = [{ isApproved: true }, { isApproved: false }, { isApproved: true, body: editedBody }, ...Array.from({ length: 9 }, () => ({ isApproved: true, body: longText }))];
+      const unseenComments = displays.submitElement('sess-1', 'replies', { kind: 'comments', shownAt: shownAt - 1, decisions }, () => ({ ok: true }));
+      assert.deepEqual(unseenComments, { ok: false, error: 'These comments changed; review them again' }, 'an approval given on another view never approves unread text');
+      const emptiedComments = displays.submitElement('sess-1', 'replies', { kind: 'comments', shownAt, decisions: decisions.map(() => ({ isApproved: true, body: ' ' })) }, () => ({ ok: true }));
+      assert.deepEqual(emptiedComments, { ok: false, error: 'Comment 1 is empty; write it or untick it' });
+      const sentComments = displays.submitElement('sess-1', 'replies', { kind: 'comments', shownAt, decisions }, (format) => {
+        delivered.push(format(['secret-val']));
+        return { ok: true };
+      });
+      assert.deepEqual(sentComments, { ok: true }, 'long edits fit even when the agent view was near its size limit');
+      const commentsText = delivered[4] ?? '';
+      assert.ok(commentsText.includes(`1. reply to @sam (https://github.com/acme/app/pull/7): post this\n\`\`\`\n${secretLookingProse}\n\`\`\`\n2. reply to @sam: do not post\n`), 'approved prose arrives unaltered and a skipped draft carries no text');
+      assert.ok(commentsText.includes('3. new comment: post this, edited by the operator\n````\nUse this:\n\n```sh\n\tnpm test\n```\nnot '));
+      assert.ok(!commentsText.includes('secret-val') && !commentsText.includes('Never posted'));
+      const duplicateComments = displays.submitElement('sess-1', 'replies', { kind: 'comments', shownAt, decisions }, () => ({ ok: true }));
+      assert.deepEqual(duplicateComments, { ok: false, error: 'These comments have already been answered' });
     } finally {
       await displays.stop();
       fs.rmSync(folder, { recursive: true, force: true });
