@@ -61,6 +61,7 @@ import { createServerHandlers } from './control/handlers/server-handlers.ts';
 import type { MachineWiring } from './machines/machine-wiring.ts';
 import { createSessionHandlers } from './control/handlers/session-handlers.ts';
 import type { WakeView } from '../shared/contracts/wakes.ts';
+import type { createCloneJobs } from './repository-clone.ts';
 import { createSettingsHandlers } from './control/handlers/settings-handlers.ts';
 import { createWhiteboardHandlers } from './control/handlers/whiteboard-handlers.ts';
 import { createReviewHandlers } from './control/handlers/review-handlers.ts';
@@ -92,7 +93,10 @@ interface SessionWakesControl {
   scheduleAtLimitReset(session: Session, fireAt: number, text: string): Promise<string | null>;
 }
 
+type CloneJobs = ReturnType<typeof createCloneJobs>;
+
 interface ControlHandlerDeps {
+  cloneJobs?: CloneJobs | null;
   sessions: Map<string, Session>;
   agentSessions?: Map<string, Session>;
   listAllSessions: () => Session[];
@@ -243,27 +247,35 @@ function parseClientFrame(
   return { frame, request: parsedMessage.data };
 }
 
+function assembleControlHandlers(context: ReturnType<typeof createControlContext>, deps: ControlHandlerDeps) {
+  const settings = createSettingsHandlers(context, deps);
+  const sharedDeps: ControlHandlerDeps = { ...deps, cloneJobs: deps.cloneJobs ?? settings.cloneJobs };
+  const session = createSessionHandlers(context, sharedDeps);
+  const github = createGithubHandlers(context, sharedDeps);
+  const merged = mergeHandlerGroups([
+    createServerHandlers(context, sharedDeps),
+    createRadarHandlers(context, sharedDeps),
+    github,
+    { handlers: {}, connectFrames: github.lateConnectFrames },
+    createLaneHandlers(context, sharedDeps),
+    session,
+    createWorktreeHandlers(context, sharedDeps),
+    settings,
+    createPushHandlers(context, sharedDeps),
+    createWhiteboardHandlers(context, sharedDeps),
+    createReviewHandlers(context, sharedDeps),
+    createInspectHandlers(context, sharedDeps),
+    createDirectorHandlers(context, sharedDeps),
+  ]);
+  return { merged, session, cloneJobs: settings.cloneJobs };
+}
+
 function registerControlHandlers(onControlConnection: (handleConnection: ControlConnectionHandler) => void, deps: ControlHandlerDeps) {
   const { serverBuild = () => null, controlReplayLog = null } = deps;
   const seqLog = controlReplayLog ?? createReplayLog({ now: clock.nowMs });
   const replyLedger = createReplyLedger({ monotonicNowMs: () => performance.now(), keepMs: REPLY_LEDGER_KEEP_MS, maxEntries: REPLY_LEDGER_MAX_ENTRIES });
   const context = createControlContext(deps, replyLedger.answeringSocketOf);
-  const session = createSessionHandlers(context, deps);
-  const github = createGithubHandlers(context, deps);
-  const merged = mergeHandlerGroups([
-    createServerHandlers(context, deps),
-    createRadarHandlers(context, deps),
-    github,
-    { handlers: {}, connectFrames: github.lateConnectFrames },
-    createLaneHandlers(context, deps),
-    session,
-    createWorktreeHandlers(context, deps),
-    createSettingsHandlers(context, deps),
-    createPushHandlers(context, deps),
-    createWhiteboardHandlers(context, deps),
-    createReviewHandlers(context, deps),
-    createInspectHandlers(context, deps), createDirectorHandlers(context, deps),
-  ]);
+  const { merged, session, cloneJobs } = assembleControlHandlers(context, deps);
 
   function buildSnapshot() {
     const list: unknown[] = [];
@@ -357,10 +369,10 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
     });
   });
 
-  return { buildSnapshot, removeExitedSession: session.removeExitedSession };
+  return { buildSnapshot, cloneJobs, removeExitedSession: session.removeExitedSession };
 }
 
 export {
   registerControlHandlers,
 };
-export type { ControlHandlerDeps, SessionWakesControl, MyPrMergeControl, RadarFixControl };
+export type { CloneJobs, ControlHandlerDeps, SessionWakesControl, MyPrMergeControl, RadarFixControl };

@@ -153,7 +153,7 @@ type PackSourceMessageType = 'pack-source-add' | 'pack-source-update' | 'pack-so
 
 const CLONE_JOBS_BROADCAST_GAP_MS = 250;
 
-function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDeps): ControlHandlerGroup {
+function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDeps): ControlHandlerGroup & { cloneJobs: ReturnType<typeof createCloneJobs> } {
   const { replyApplied } = context;
   const {
     config,
@@ -377,7 +377,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
 
   const cloneRootFor = async (): Promise<string> => cloneRootOf(await rootCheckoutsOf(config.repoRoots ?? []), defaultRepoRootOf(os.homedir()));
   const hasSavedCloneRoot = (cloneRoot: string): boolean => (config.repoRoots ?? []).includes(cloneRoot) || Boolean(saveAddedRepoRoots([cloneRoot]));
-  const cloneJobs = createCloneJobs({
+  const cloneJobs = deps.cloneJobs ?? createCloneJobs({
     cloneRootFor,
     tokenFor: async () => {
       const credential = await currentGithubCredential();
@@ -669,7 +669,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     'pack-source-enable': (_msg, requestId, message) => ({ type: 'pack-source-result', requestId, ok: false, error: message }),
   } satisfies InvalidReplyTable;
 
-  return { handlers, invalidReplies, connectFrames };
+  return { handlers, invalidReplies, connectFrames, cloneJobs };
 }
 
 export { createSettingsHandlers };

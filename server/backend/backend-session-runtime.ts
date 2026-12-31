@@ -25,6 +25,7 @@ import { createSessionSandbox } from '../sandbox/sandbox-wiring.ts';
 import { listenAgentIngressSocket } from './backend-http.ts';
 import { glimmervoidHomeDir } from '../config-store.ts';
 import type { PackMcpServer } from '../../shared/contracts/pack.ts';
+import type { CloneWaitOutcome } from '../repository-clone.ts';
 
 interface BackendSessionRuntimeDependencies {
   config: GlimmervoidConfig;
@@ -41,6 +42,7 @@ interface BackendSessionRuntimeDependencies {
   dashboardServer?: Server;
   packMcpServersFor?: (agentId: string, cwd: string) => Promise<PackMcpServer[]>;
   sharedPackMcpServersFor?: (agentId: string) => PackMcpServer[];
+  waitForClone?: ((source: string, signal?: AbortSignal) => Promise<CloneWaitOutcome>) | null;
 }
 
 function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependencies) {
@@ -122,7 +124,7 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
     getUserHooks: (projectId: string) => hooksForProject(dependencies.config.hooks, projectId),
     getTerminalColors: () => terminalColors,
     packMcpServers: dependencies.packMcpServersFor ?? null,
-    sharedPackMcpServers: dependencies.sharedPackMcpServersFor ?? null,
+    sharedPackMcpServers: dependencies.sharedPackMcpServersFor ?? null, waitForClone: dependencies.waitForClone ?? null,
   });
 
   return { agentAccounts, agentIngressServer, recheckSandboxLogins: () => { sessionSandbox?.recheckLogins(); }, getHookPort, ghShimDir, hookRouter, hostSigningKeys, makeSession, packSessionFiles, setTerminalColors, sshSigner, terminalKeeper };

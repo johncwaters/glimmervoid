@@ -39,6 +39,7 @@ import type { ControlHandlerGroup, ControlHandlerTable, InvalidReplyTable } from
 import { clock } from '../../../shared/clock.ts';
 import { buildIssuePrompt, deriveIssueSessionName } from '../../github/core/github-issue-prompt-core.ts';
 import { createSessionTransferHandlers } from './session-transfer.ts';
+import { needsExistingProjectFolder, preCloneAccountRefusal, prepareCloneAddSession } from './clone-add-session.ts';
 
 const PROMPT_GONE_TEXT = 'That prompt is no longer open. Look at the terminal and answer it by hand.';
 const UNREADABLE_SECRET_DECISION_TEXT = 'The server could not read this answer. A value may be too long to save.';
@@ -157,20 +158,22 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
   }
 
   async function handleAddSession(request: AddSessionRequest, ws: ControlSocket): Promise<void> {
-    if (!startPicks) {
-      const decided: AddSessionRequest = { ...request, ...dashboardPermissionFields(request) };
-      addSession(decided, socketReply(ws, decided), {});
-      return;
-    }
-    const picks = await startPicks.current();
-    const catalog = currentAgentModelCatalog();
-    const remembered = withRememberedStart(request, picks, catalog, { defaultAgentId: DEFAULT_AGENT_ID, isKnownAgentId });
+    const prepared = await prepareCloneAddSession(request, deps.cloneJobs ?? null);
+    if (!prepared.ok) { refuseAddSession(request, socketReply(ws, request), { error: prepared.error }); return; }
+    const picks = startPicks ? await startPicks.current() : null;
+    const catalog = picks ? currentAgentModelCatalog() : null;
+    const remembered = picks && catalog ? withRememberedStart(prepared.request, picks, catalog, { defaultAgentId: DEFAULT_AGENT_ID, isKnownAgentId }) : prepared.request;
     const filled: AddSessionRequest = { ...remembered, ...dashboardPermissionFields(remembered) };
     const replyToSocket = socketReply(ws, filled);
-    addSession(filled, (outcome) => {
-      if (outcome.ok) void startPicks.record(startToRemember(filled, request.setup ?? null, DEFAULT_AGENT_ID, catalog));
-      replyToSocket(outcome);
-    }, {});
+    const reply: AddSessionReply = (outcome) => { if (outcome.ok && startPicks && catalog) void startPicks.record(startToRemember(filled, request.setup ?? null, DEFAULT_AGENT_ID, catalog)); replyToSocket(outcome); };
+    if (prepared.startClone !== null) {
+      const checkedRequest = withShellDefaults(filled);
+      const refusal = shellAddSessionRefusal(checkedRequest) ?? addSessionRefusal(checkedRequest) ?? preCloneAccountRefusal(checkedRequest, config);
+      if (refusal) { refuseAddSession(checkedRequest, reply, refusal); return; }
+      const cloneError = await prepared.startClone();
+      if (cloneError !== null) { refuseAddSession(checkedRequest, reply, { error: cloneError }); return; }
+    }
+    addSession(filled, reply, {});
   }
 
   async function handleListStartPicks(msg: ClientMessageOf<'list-start-picks'>, ws: ControlSocket): Promise<void> {
@@ -316,15 +319,11 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
       ? msg.dangerouslySkipPermissions
       : machineSkipsPermissionsByDefault(config);
     const created = createProjectSession({
-      name,
-      path: projectPath,
-      repos,
+      name, path: projectPath, cloneUrl: msg.cloneUrl, repos,
       agent: requestedAgent && requestedAgent !== DEFAULT_AGENT_ID ? requestedAgent : undefined,
-      dangerouslySkipPermissions: skipPerms,
-      saneYolo: skipPerms && msg.saneYolo === true,
-      requireExistingPath: !repos,
-      accountId: sessionAccount.accountId,
-      runSettings: requestedRunSettings(msg, runSettings),
+      dangerouslySkipPermissions: skipPerms, saneYolo: skipPerms && msg.saneYolo === true,
+      requireExistingPath: needsExistingProjectFolder(msg),
+      accountId: sessionAccount.accountId, runSettings: requestedRunSettings(msg, runSettings),
     });
     if (!created.ok) {
       refuseAddSession(msg, reply, { error: created.error });
@@ -419,7 +418,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     if (setupRefusal) return setupRefusal;
     const missingRepo = msg.repos?.find((repoPath) => !isExistingDirectory(repoPath));
     if (missingRepo) return { error: missingFolderError(missingRepo) };
-    if (msg.repos) return null;
+    if (!needsExistingProjectFolder(msg)) return null;
     if (!isExistingDirectory(projectPath)) return { error: missingFolderError(projectPath) };
     return null;
   }

@@ -8,7 +8,7 @@ import { registerControlHandlers } from '../control-handlers.ts';
 import path from 'node:path';
 import { glimmervoidHomeDir } from '../config-store.ts';
 import { createStartPicksStore } from '../start-picks-store.ts';
-import type { ControlHandlerDeps, MyPrMergeControl, RadarFixControl, SessionWakesControl } from '../control-handlers.ts';
+import type { CloneJobs, ControlHandlerDeps, MyPrMergeControl, RadarFixControl, SessionWakesControl } from '../control-handlers.ts';
 import type { ReplayLog } from '../core/control-replay-core.ts';
 import type { TelegramDeliveryControl } from '../core/telegram-delivery-core.ts';
 import type { MyPrsSnapshot } from '../../shared/contracts/my-prs.ts';
@@ -141,7 +141,7 @@ function attachLaneSnapshotOnConnect(
   });
 }
 
-function createBackendControl(dependencies: BackendControlDependencies): { removeExitedSession: (id: string) => void } {
+function createBackendControl(dependencies: BackendControlDependencies): { cloneJobs: CloneJobs; removeExitedSession: (id: string) => void } {
   const {
     onControlConnection,
     sessions,
@@ -236,7 +236,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
   attachLaneSnapshotOnConnect(onControlConnection, logger, 'secret-approvals', () => ({ snapshotMessage: () => dependencies.secrets.approvalsMessage() }));
   attachLaneSnapshotOnConnect(onControlConnection, logger, 'whiteboards', () => dependencies.whiteboards);
 
-  return { removeExitedSession: controlHandlers.removeExitedSession };
+  return { cloneJobs: controlHandlers.cloneJobs, removeExitedSession: controlHandlers.removeExitedSession };
 }
 
 export { createBackendControl };

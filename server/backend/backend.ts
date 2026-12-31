@@ -73,7 +73,7 @@ import type { AgentIngressDependencies } from './backend-http.ts';
 import { decideWasActiveFlip, machineSkipsPermissionsByDefault, shouldStartAfterModify } from '../session/core/session-registry-core.ts';
 import { createBackendHealth, resolveHeadroomReader } from './backend-health.ts';
 import { createBackendNotifications } from './backend-notifications.ts';
-import { createBackendControl } from './backend-control.ts'; import { createBackendDirector } from '../director/director-backend.ts';
+import { createBackendControl } from './backend-control.ts'; import { createBackendDirector } from '../director/director-backend.ts'; import type { CloneJobs } from '../control-handlers.ts';
 import { createBackendUpdateCheck } from './backend-update.ts';
 import { normalizeUpdateChannel } from '../core/update-core.ts';
 import { sendInstallReport } from '../install-report.ts';
@@ -222,19 +222,18 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   const outcomes = createOutcomesLane();
   const recordOutcome = outcomes.record;
-
   let broadcastControl: ControlBroadcast | null = null;
   let removeExitedSession: ((id: string) => void) | null = null;
+  let cloneJobs: CloneJobs | null = null;
   let agentApi: AgentApi | null = null;
   let gitWorkspace: ReturnType<typeof createBackendLanes>['gitWorkspace'] | null = null;
   const sessionRuntime = createBackendSessionRuntime({
-    config,
-    configStore,
+    config, configStore,
     getGitWorkspace: () => gitWorkspace,
     getSecretsBroker: () => sessionSecrets,
     githubUserToken: async () => (await githubUserCredentialOfLink())?.token ?? null,
     packMcpServersFor: (agentId, cwd) => laneAssembly.packStore.mcpServersForSession(agentId, cwd),
-    sharedPackMcpServersFor: (agentId) => laneAssembly.packStore.sharedMcpServers(agentId),
+    sharedPackMcpServersFor: (agentId) => laneAssembly.packStore.sharedMcpServers(agentId), waitForClone: (source, signal) => (cloneJobs ? cloneJobs.waitFor(source, signal) : Promise.resolve({ ok: false, error: 'Repository cloning is unavailable on this host.' })),
     getBroadcastControl: () => broadcastControl, dashboardServer: httpServer,
     recordOutcome,
     logger: console,
@@ -866,7 +865,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     beforeHandOff: updateApply.handOffStagedUpdate,
   });
 
-  ({ removeExitedSession } = createBackendControl({
+  ({ removeExitedSession, cloneJobs } = createBackendControl({
     onControlConnection,
     sessions,
     agentSessions,

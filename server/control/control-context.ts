@@ -75,6 +75,7 @@ interface CreateProjectSessionArgs {
   id?: string;
   name: string;
   path: string;
+  cloneUrl?: string;
   repos?: string[];
   baseBranch?: string;
   agent?: ProjectEntry['agent'];
@@ -115,7 +116,7 @@ function createControlContext(deps: ControlHandlerDeps, resolveAnsweringSocket?:
     return config.projects.find((project) => project.id === projectId) ?? null;
   }
 
-  function createProjectSession({ id = generateProjectId(), name, path: projectPath, repos, baseBranch, agent, dangerouslySkipPermissions, saneYolo, requireExistingPath, accountId, runSettings }: CreateProjectSessionArgs): CreateProjectSessionResult {
+  function createProjectSession({ id = generateProjectId(), name, path: projectPath, cloneUrl, repos, baseBranch, agent, dangerouslySkipPermissions, saneYolo, requireExistingPath, accountId, runSettings }: CreateProjectSessionArgs): CreateProjectSessionResult {
     const uniqueName = nextSuggestedName(name, liveSessionNames());
     let resolvedPath = path.resolve(projectPath);
     let workspaceRepos: string[] | undefined;
@@ -130,6 +131,7 @@ function createControlContext(deps: ControlHandlerDeps, resolveAnsweringSocket?:
     }
     if (requireExistingPath && !fs.existsSync(resolvedPath)) return { ok: false, error: missingFolderError(projectPath) };
     const project: ProjectEntry = { ...runSettings, id, name: uniqueName, path: resolvedPath };
+    if (cloneUrl) project.cloneUrl = cloneUrl;
     if (workspaceRepos) project.repos = workspaceRepos;
     if (baseBranch) project.baseBranch = baseBranch;
     if (typeof dangerouslySkipPermissions === 'boolean') project.dangerouslySkipPermissions = dangerouslySkipPermissions;
