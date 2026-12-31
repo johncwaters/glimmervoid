@@ -2,6 +2,7 @@ import type { StoredSpawnedChild } from '../../shared/contracts/spawned-children
 import type { ProjectEntry } from '../config-store.ts';
 import type { ChildEndCause } from '../core/agent-api-core.ts';
 import type { AgentChannel } from '../core/child-channel-core.ts';
+import { hasWakingUnread } from '../core/child-channel-core.ts';
 import type { AgentApiCollections, AgentApiWiringOptions } from './agent-api-context.ts';
 import { isHomeParent } from './home-parent.ts';
 import type { ChildParent } from './home-parent.ts';
@@ -45,7 +46,8 @@ function storedChildOf({ facts, parent, ending, hadWorktree, kept }: RecordedChi
 
 function isOverAndRead({ ending, parent }: RecordedChild, channel: AgentChannel | undefined): boolean {
   const isAllNewsRead = (channel?.toParent.unread.length ?? 0) === 0;
-  return ending?.isSettled === true && isAllNewsRead && !isHomeParent(parent);
+  const isClosedWithQuietNews = ending?.cause === 'parent-closed' && channel !== undefined && !hasWakingUnread(channel.toParent);
+  return ending?.isSettled === true && (isAllNewsRead || isClosedWithQuietNews) && !isHomeParent(parent);
 }
 
 function isWaitingToStart(recorded: RecordedChild | undefined): boolean {

@@ -14,6 +14,7 @@ import { notifyCycleOf } from '../session/session-notify-cycle.ts';
 import type { Session } from '../session/sessions.ts';
 import { AgentReadReply } from '../shared/contracts/session.ts';
 import { AGENT_LAUNCH_VERSION, SESSION_HANDOVER_VERSION, SessionHandover } from '../shared/contracts/session-handover.ts';
+import { SpawnedChildFile } from '../shared/contracts/spawned-children.ts';
 import { HOME_OWNER_KEEPER_FOLDER_NAME, TERMINAL_KEEPER_ADDRESS_FILE_NAME, TERMINAL_KEEPER_LOCK_FILE_NAME, TerminalKeeperAddress } from '../shared/contracts/terminal-keeper.ts';
 import { CHILD_NEWS_TURN_EVENT } from '../shared/glimmervoid-lines.ts';
 import { STATES } from '../shared/states.ts';
@@ -273,4 +274,36 @@ test('after a restart a message starts a stopped session from its brief, and a m
   assert.ok(!fs.existsSync(packedFolder), 'discard removes its worktree');
   await stop();
   assert.ok(!recordText().includes(packedId), 'a closed session leaves no record');
+});
+
+test('a session its parent closed leaves no record, even with news the parent never read', async (testContext) => {
+  const { boot, stop } = await restartableServer(testContext, installRestartableClaude);
+  const recordFileOf = (childId: string): string => fs.readdirSync(recordFolder()).map((fileName) => path.join(recordFolder(), fileName)).find((filePath) => fs.readFileSync(filePath, 'utf8').includes(childId)) ?? assert.fail(`${childId} has no record`);
+
+  const before = await boot();
+  const { lead, spawnChild } = await workingLead(before);
+  const closedId = await spawnChild('closed', 'Look around, then stop');
+  const staleId = await spawnChild('stale', 'Look around, then stop');
+  const keptId = await spawnChild('kept', 'Look around, then stop');
+  const children = [closedId, staleId, keptId].map((childId) => sessionOf(before, childId));
+  await waitFor(() => children.every((child) => child.isBetweenTurns()), 'the children finished their turns', AGENT_DEADLINE_MS);
+  for (const child of children) assert.deepEqual(await post(before, child, 'send', { words: ['news nobody reads'] }), { ok: true });
+  assert.deepEqual(await post(before, lead, 'close', { child: 'closed agent' }), { ok: true, closed: closedId });
+  await waitFor(() => !recordText().includes(closedId), 'the close drops its record once it settles, unread news and all', AGENT_DEADLINE_MS);
+  await stop();
+
+  const closeRecordOf = (childId: string, isNewsWaking: boolean): void => {
+    const filePath = recordFileOf(childId);
+    const { child } = SpawnedChildFile.parse(JSON.parse(fs.readFileSync(filePath, 'utf8')));
+    const unread = child.toParent.unread.map((entry) => ({ ...entry, wakes: isNewsWaking }));
+    const closedChild = { ...child, ending: { cause: 'parent-closed' as const, isSettled: true }, toParent: { ...child.toParent, unread } };
+    fs.writeFileSync(filePath, JSON.stringify({ version: 1, child: closedChild }));
+  };
+  closeRecordOf(staleId, false);
+  closeRecordOf(keptId, true);
+  const after = await boot();
+  assert.equal(after.getSession(staleId), null, 'a closed session saved by an older server does not come back');
+  await waitFor(() => !recordText().includes(staleId), 'its record is removed', AGENT_DEADLINE_MS);
+  await stop();
+  assert.ok(recordText().includes(keptId), 'news that still wakes the parent, such as a kept worktree, keeps the record');
 });

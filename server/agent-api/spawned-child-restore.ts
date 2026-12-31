@@ -4,7 +4,7 @@ import type { StoredHeldFor, StoredSpawnedChild, WaitCause } from '../../shared/
 import { clock } from '../../shared/clock.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { STATES } from '../../shared/states.ts';
-import { postToMailbox } from '../core/child-channel-core.ts';
+import { hasWakingUnread, postToMailbox } from '../core/child-channel-core.ts';
 import type { RestoredSpawnedChildren } from '../session/core/session-registry-core.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import { isUnfinished } from './child-attachment.ts';
@@ -132,6 +132,10 @@ function createSpawnedChildRestore(runtime: AgentApiRuntime, channels: ChildChan
   function restoreChild(stored: StoredSpawnedChild, parentById: ReadonlyMap<string, ChildParent>): ReopenedChild | null {
     const { project: { id, name }, parentId, heldFor } = stored;
     if (heldFor !== undefined) return reopenForHome(withUnusedSeqs(stored), heldFor, noteWaiting(stored));
+    if (stored.ending?.isSettled && stored.ending.cause === 'parent-closed' && !hasWakingUnread(stored.toParent)) {
+      childRecord.forgetStored(id);
+      return null;
+    }
     const parent = parentById.get(parentId);
     if (parent === undefined) {
       logger.warn(`[spawned-children] ${name} does not come back: the session that started it is gone`);
