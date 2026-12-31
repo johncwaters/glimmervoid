@@ -230,7 +230,7 @@ export function hydrateFromSettings(sections: readonly SettingsSection[], settin
       continue;
     }
     const value = valueAtPath(settingsPayload, setting.path);
-    values[setting.path] = displayValue(setting, value ?? setting.defaultValue);
+    values[setting.path] = displayValue(setting, value !== undefined ? value : setting.defaultValue);
   }
   payloadByHydratedValues.set(values, cloneValue(settingsPayload));
   return values;

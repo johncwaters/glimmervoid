@@ -32,6 +32,7 @@ const TIMER_CLASS_BY_FILE: Record<string, TimerClass> = {
   'server/trace-wiring.ts': { awakeOnly: 'prunes local trace files' },
   'server/uploads-wiring.ts': { awakeOnly: 'prunes local uploads' },
   'server/ws-heartbeat.ts': { awakeOnly: 'pings connected dashboard sockets' },
+  'server/session/loop-guard-wiring.ts': { awakeOnly: 'checks local running sessions for mid-turn silence; asleep, no agent runs, and the check resumes on wake' },
   'server/packs/core/pack-preview-core.ts': { awakeOnly: 'browser script text for a pack preview page, not a server timer' },
 };
 

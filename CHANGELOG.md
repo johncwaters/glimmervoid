@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Silent-run session guard (`loopGuard.maxSilentMinutes`, default 30 minutes).** Any non-shell session that stays `RUNNING` past the threshold with no hook, transcript, or input activity raises a `loop-guard` attention alert (and stops the session when `loopGuard.onStuck` is `stop`). Rate-limited sessions pause the timer while waiting for quota resets; set to `0` in Settings to disable.
+
 ### Changed
 
 - **Starting a session from a GitHub repository that is not cloned yet no longer makes you wait in Add session.** The dialog closes right away, opens the new session card, and shows live clone progress there while the server clones the repository and boots the agent in the background.

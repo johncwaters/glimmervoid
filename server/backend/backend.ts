@@ -489,11 +489,10 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     attachSessionPrLink,
     myPrs,
     packStore,
-    traceChangeBroadcast,
-    traceWiring,
-    uploadsWiring,
-    usage,
+    traceChangeBroadcast, traceWiring,
+    uploadsWiring, usage,
   } = laneAssembly;
+  traceWiring?.on('trace-appended', ({ id }: { id: string }) => loopGuard.noteActivity(id));
   gitWorkspace = assembledGitWorkspace;
   const vaultSourceFor = (lookIn: unknown) => {
     const manager = vaultManagerOf(config.vault);
@@ -816,7 +815,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     packSources: laneAssembly.packSources, packLaunchers: laneAssembly.packLaunchers,
     packEngines: laneAssembly.packEngines, workflows: laneAssembly.workflows, starHint: laneAssembly.starHint,
     speechEngine, usage, watchBridge,
-    verification: { stop: () => Promise.all([verification.stop(), heavyCommandGate.stop(), director.stop()]) },
+    verification: { stop: () => Promise.all([verification.stop(), heavyCommandGate.stop(), director.stop(), loopGuard.stop()]) },
     traceWiring, uploadsWiring, sessionDisplays, previewUpgrades, machines, whiteboards, traceChangeBroadcast,
     taskTitleRefiner: laneAssembly.taskTitleRefiner, heartbeat, outcomes, telemetry, watcherLink, idleRestart,
     githubConnectionAlerts, diskAlerts, telegramInbound: notifications.telegramInbound, remoteListenerPortFile,

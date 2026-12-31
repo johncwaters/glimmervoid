@@ -557,8 +557,11 @@ test('visibleWhen gates platform, sandbox, vault, team org, loop guard, and Post
   assert.equal(isSettingShown(settingById('github-org'), defaults, linuxNoSandbox), true);
   assert.equal(isSettingShown(settingById('github-org'), { ...defaults, 'github.teams': ['org/team'] }, linuxNoSandbox), false);
 
-  assert.equal(isSettingShown(settingById('loop-guard-on-stuck'), defaults, linuxNoSandbox), false);
-  assert.equal(isSettingShown(settingById('loop-guard-on-stuck'), { ...defaults, 'loopGuard.maxTurnsWithoutProgress': 4 }, linuxNoSandbox), true);
+  assert.equal(isSettingShown(settingById('loop-guard-on-stuck'), defaults, linuxNoSandbox), true);
+  const disabledSilent = hydrateFromSettings(SETTINGS_REGISTRY.sections, { loopGuard: { maxSilentMinutes: null } });
+  assert.equal(disabledSilent['loopGuard.maxSilentMinutes'], null);
+  assert.equal(isSettingShown(settingById('loop-guard-on-stuck'), disabledSilent, linuxNoSandbox), false);
+  assert.equal(isSettingShown(settingById('loop-guard-on-stuck'), { ...disabledSilent, 'loopGuard.maxTurnsWithoutProgress': 4 }, linuxNoSandbox), true);
 
   assert.equal(isSettingShown(settingById('posthog-host'), defaults, linuxNoSandbox), false);
   assert.equal(isSettingShown(settingById('posthog-host'), { ...defaults, 'posthog.enabled': true }, linuxNoSandbox), true);

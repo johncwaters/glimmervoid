@@ -220,6 +220,7 @@ const createBrowserConfigShape = (isAbsolutePath: (directory: string) => boolean
   spawnedSessionsMax: optionalWholeNumber('spawnedSessionsMax', ranges.SPAWNED_SESSIONS_RANGE),
   loopGuard: optionalObject('loopGuard', {
     maxTurnsWithoutProgress: optionalWholeNumber('loopGuard.maxTurnsWithoutProgress', ranges.LOOP_GUARD_TURNS_RANGE).nullable(),
+    maxSilentMinutes: optionalWholeNumber('loopGuard.maxSilentMinutes', ranges.LOOP_GUARD_SILENT_MINUTES_RANGE).nullable(),
     onStuck: z.enum(ranges.LOOP_GUARD_ON_STUCK, { error: 'loopGuard.onStuck must be flag or stop' }).optional(),
   }),
   debugMode: optionalBoolean('debugMode'),

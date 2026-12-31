@@ -7,12 +7,14 @@ import {
   DIRECTOR_SCOPES,
   DIRECTOR_USAGE_THRESHOLD_RANGE,
   LOOP_GUARD_ON_STUCK,
+  LOOP_GUARD_SILENT_MINUTES_DEFAULT,
+  LOOP_GUARD_SILENT_MINUTES_RANGE,
   LOOP_GUARD_TURNS_RANGE,
   SKIP_PERMISSIONS_BY_DEFAULT,
   USAGE_BUDGET_RANGE,
 } from '../settings-ranges.ts';
 import { DIRECTOR_DEFAULTS } from '../contracts/director.ts';
-import { MACHINE_NOW, MACHINE_NEW_SESSIONS, READOUT, TURNS, USD, capitalizedOptions } from './registry-fields.ts';
+import { MACHINE_NOW, MACHINE_NEW_SESSIONS, MINUTES, READOUT, TURNS, USD, capitalizedOptions } from './registry-fields.ts';
 import type { SettingsSection } from './registry-fields.ts';
 
 export const MACHINE_TELEGRAM: SettingsSection = {
@@ -86,10 +88,16 @@ export const MACHINE_SESSIONS: SettingsSection = {
       nullable: true, zeroIsNull: true, ...MACHINE_NOW,
     },
     {
+      id: 'loop-guard-silent-minutes', path: 'loopGuard.maxSilentMinutes', title: 'Minutes silent while running',
+      description: 'Act on a running session after this many minutes with no hooks, transcript progress, or input. Zero turns this off.',
+      control: 'number', range: LOOP_GUARD_SILENT_MINUTES_RANGE, unit: MINUTES, keywords: ['loop', 'stuck', 'stale', 'silent', 'hung', 'watchdog', 'timeout'], defaultValue: LOOP_GUARD_SILENT_MINUTES_DEFAULT,
+      nullable: true, zeroIsNull: true, ...MACHINE_NOW,
+    },
+    {
       id: 'loop-guard-on-stuck', path: 'loopGuard.onStuck', title: 'When a session is stuck',
       description: 'Flag asks for your attention; Stop also ends the session.',
       control: 'select', options: capitalizedOptions(LOOP_GUARD_ON_STUCK), keywords: ['loop', 'stuck', 'guardrail'], defaultValue: 'flag',
-      visibleWhen: { path: 'loopGuard.maxTurnsWithoutProgress', isSet: true }, ...MACHINE_NOW,
+      visibleWhen: { anyOf: [{ path: 'loopGuard.maxTurnsWithoutProgress', isSet: true }, { path: 'loopGuard.maxSilentMinutes', isSet: true }] }, ...MACHINE_NOW,
     },
     {
       id: 'link-previews', path: 'linkPreviews', title: 'Link page previews',
