@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Moving a session or changing its model while the agent is mid-turn now queues automatically instead of making you wait.** The Change model dialog closes right away, shows a status bar on the session card with a Cancel button while the turn finishes, and runs the move or model switch as soon as the agent is between turns.
 - **Starting a session from a GitHub repository that is not cloned yet no longer makes you wait in Add session.** The dialog closes right away, opens the new session card, and shows live clone progress there while the server clones the repository and boots the agent in the background.
 - **There is one vault now, on your main machine.** An agent on a linked machine that needs a secret asks the main machine, and you answer on the session's card there, which names the machine. Values saved on a linked machine move to the main machine by themselves when it connects. Pack settings stay on the machine whose packs use them. If the main machine already holds another value under the same name, both stay and the linked machine's server log names it. Approvals saved on a linked machine do not move, so you are asked again. While the main machine is away, the agent is told so and gets no secret. Both machines need this update; a machine that links others itself keeps its own vault.
 

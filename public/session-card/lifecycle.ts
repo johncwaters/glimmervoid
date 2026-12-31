@@ -22,6 +22,7 @@ import { releaseWebgl } from './webgl-pool.ts';
 import { currentTerminalFontFamily } from '../mono-font.ts';
 import { applyTerminalFontFamily } from '../mono-font-core.ts';
 import { closeCardLines } from './card-problems.ts';
+import { clearPendingSwitch, handlePendingSwitchStateChange } from './card-model.ts';
 import { cancelWatchedCompletionDismiss, holdThenDismissWatchedCompletion, isCompletionWatchedAt } from './watched-completion.ts';
 import { clock } from '#shared/clock.ts';
 import { remoteRowIdOf } from '#shared/session-link.ts';
@@ -215,6 +216,7 @@ export function removeSessionCard(sessionId: unknown) {
 
   closeDebugOverlay(ui);
   closeCardLines(sessionIdOf(sessionId));
+  clearPendingSwitch(sessionIdOf(sessionId));
   untallyCard(ui);
   sessionUIs.delete(sessionIdOf(sessionId));
   syncLiveSession(sessionIdOf(sessionId), undefined);
@@ -339,6 +341,7 @@ export function applyState(
     _handleRestartTransition(ui, prevState);
   }
 
+  handlePendingSwitchStateChange(sessionIdOf(sessionId), state);
   updateAttentionTitle();
   noteSessionCardsChanged();
 }

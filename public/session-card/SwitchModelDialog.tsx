@@ -26,6 +26,7 @@ interface SwitchModelOptions {
   setup: AgentSetup;
   currentServer: ServerKey;
   devices: readonly SwitchDeviceOption[];
+  isMidTurn: boolean;
   loadRecentModels: () => Promise<readonly string[]>;
   switchModel: (setup: AgentSetup) => Promise<string | null>;
   moveSession: (targetServer: ServerKey, setup: AgentSetup) => Promise<string | null>;
@@ -125,7 +126,7 @@ function SwitchModelDialog(props: SwitchModelOptions & { onClose: () => void }):
   const pickedSetup = createSyncedSignal(props.setup);
   const pickedServer = createSyncedSignal(props.currentServer);
   const display = () => switchModelDisplayOf(dialogState.read());
-  const copy = () => switchDialogCopyOf(props.currentServer, pickedServer.read(), props.devices);
+  const copy = () => switchDialogCopyOf(props.currentServer, pickedServer.read(), props.devices, props.isMidTurn);
   let isMounted = true;
 
   onSettled(() => () => { isMounted = false; });

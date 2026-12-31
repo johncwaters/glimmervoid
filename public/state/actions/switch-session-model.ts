@@ -6,6 +6,7 @@ import sessionsCollection from '../collections/sessions.ts';
 import { applyOptimisticPendingRequest, sessionPendingRequestKey } from '../sessions-core.ts';
 
 const SWITCH_MODEL_TIMEOUT_MS = 10_000;
+export const SWITCH_MODEL_NOTICE_SOURCE = 'Change model';
 
 interface SwitchSessionModelInput {
   id: string;
@@ -29,7 +30,7 @@ const switchSessionModelAction = defineAction<SwitchSessionModelInput>({
     });
   },
   isReplyOk: (reply) => reply.type === 'switch-session-model-result' && reply.ok,
-  noticeSource: 'Change model',
+  noticeSource: SWITCH_MODEL_NOTICE_SOURCE,
   noticeSessionId: ({ id }) => id,
   rollbackNotice: (error, _input, failure) => switchModelFailureText(errorMessage(error), failure.refusedReply),
 });
