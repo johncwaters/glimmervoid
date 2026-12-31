@@ -4,7 +4,7 @@ import type { AgentChannel } from '../core/child-channel-core.ts';
 import { NOTHING_RELAYED, mailboxNewsSince, messageOf } from '../core/placed-child-core.ts';
 import type { RelayedNews } from '../core/placed-child-core.ts';
 import type { ChildNewsReplay } from '../machines/link-endpoint.ts';
-import { isSameHome } from '../machines/linked-home-requests.ts';
+import { isSameHome, linkKindOf } from '../machines/linked-home-requests.ts';
 import type { LinkedHome } from '../machines/linked-home-requests.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import type { ChildChannels } from './child-channels.ts';
@@ -105,15 +105,15 @@ function createHeldChildren(runtime: AgentApiRuntime, { noteEndCause }: ChildCha
       onNews: () => relayNews(held),
       onWorktreeKept: () => { held.isWorktreeKept = true; },
       onChildSettled: () => noteSettled(held),
-      heldFor: () => ({ homeId: held.homeId, deviceId: held.deviceId, parentName: facts.name, isWorktreeKept: held.isWorktreeKept, withdrawnSeqs: withdrawnSeqsOf(held) }),
+      heldFor: () => ({ homeId: held.homeId, deviceId: held.deviceId, ...(held.linkKind === 'hand' ? { linkKind: 'hand' as const } : {}), parentName: facts.name, isWorktreeKept: held.isWorktreeKept, withdrawnSeqs: withdrawnSeqsOf(held) }),
     });
     held.parent = parent;
     return parent;
   }
 
-  function rehold({ project, parentId, toParent }: StoredSpawnedChild, { homeId, deviceId, parentName, isWorktreeKept, withdrawnSeqs }: StoredHeldFor, phase: HeldChild['phase']): HomeParent {
+  function rehold({ project, parentId, toParent }: StoredSpawnedChild, { homeId, deviceId, linkKind, parentName, isWorktreeKept, withdrawnSeqs }: StoredHeldFor, phase: HeldChild['phase']): HomeParent {
     const held: HeldChild = {
-      homeId, deviceId, childId: project.id, parent: null, phase, isWorktreeKept,
+      homeId, deviceId, ...(linkKind === undefined ? {} : { linkKind }), childId: project.id, parent: null, phase, isWorktreeKept,
       relayed: { ...mailboxNewsSince(toParent, NOTHING_RELAYED).relayed, withdrawnSeqs },
     };
     heldByChildId.set(project.id, held);
@@ -142,9 +142,9 @@ function createHeldChildren(runtime: AgentApiRuntime, { noteEndCause }: ChildCha
     child.destroy();
   }
 
-  function noteReachedBy(held: HeldChild, { homeId, deviceId }: LinkedHome): void {
-    if (held.homeId === homeId && held.deviceId === deviceId) return;
-    Object.assign(held, { homeId, deviceId });
+  function noteReachedBy(held: HeldChild, home: LinkedHome): void {
+    if (held.homeId === home.homeId && held.deviceId === home.deviceId && linkKindOf(held) === linkKindOf(home)) return;
+    Object.assign(held, { homeId: home.homeId, deviceId: home.deviceId, linkKind: linkKindOf(home) === 'hand' ? 'hand' : undefined });
     childRecord.save(held.childId);
   }
 

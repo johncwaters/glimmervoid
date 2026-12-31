@@ -2,10 +2,10 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Express, Request, Response } from 'express';
-import type { z } from 'zod';
+import { z } from 'zod';
 
-import { ChildVerbRequest, MACHINE_CHILDREN_ROUTE, MACHINE_CHILD_SYNC_SUFFIX, MachineSpawnRequest, PlacedChildId, WIP_BUNDLE_MAX_BYTES } from '../../shared/contracts/machines.ts';
-import type { ChildVerb, MachineChildReply } from '../../shared/contracts/machines.ts';
+import { ChildVerb, ChildVerbRequest, MACHINE_CHILDREN_ROUTE, MACHINE_CHILD_SYNC_SUFFIX, MachineSpawnRequest, PlacedChildId, WIP_BUNDLE_MAX_BYTES } from '../../shared/contracts/machines.ts';
+import type { MachineChildReply } from '../../shared/contracts/machines.ts';
 import type { HomeChildren } from '../agent-api/home-children.ts';
 import { streamRequestToFile } from '../backend/http/backend-http-uploads.ts';
 import { NOT_A_LINKED_HOME, NOT_UNDERSTOOD, linkedHomeOf } from './linked-home-requests.ts';
@@ -99,6 +99,31 @@ async function handleSyncUpload(
   }
 }
 
+type ChildVerbTarget = Pick<HomeChildren, 'send' | 'answer' | 'close'>;
+
+function dispatchChildVerb(
+  children: ChildVerbTarget,
+  home: LinkedHome,
+  childId: string,
+  verb: ChildVerb,
+  rawBody: unknown,
+): Promise<ChildRouteReply> | ChildRouteReply {
+  switch (verb) {
+    case 'send': {
+      const parsed = ChildVerbRequest.send.safeParse(rawBody);
+      return parsed.success ? children.send(home, childId, parsed.data) : NOT_UNDERSTOOD as ChildRouteReply;
+    }
+    case 'answer': {
+      const parsed = ChildVerbRequest.answer.safeParse(rawBody);
+      return parsed.success ? children.answer(home, childId, parsed.data) : NOT_UNDERSTOOD as ChildRouteReply;
+    }
+    case 'close': {
+      const parsed = ChildVerbRequest.close.safeParse(rawBody);
+      return parsed.success ? children.close(home, childId, parsed.data) : NOT_UNDERSTOOD as ChildRouteReply;
+    }
+  }
+}
+
 function mountChildRoutes(app: Express, { homeChildren, answerHome, linkedHomeCheck }: ChildRoutesOptions): void {
   app.post(MACHINE_CHILDREN_ROUTE, (request, response, next) => {
     answerHome(request, response, MachineSpawnRequest, (home, body) => homeChildren()?.spawn(home, body) ?? NOT_A_LINKED_HOME).catch(next);
@@ -108,19 +133,16 @@ function mountChildRoutes(app: Express, { homeChildren, answerHome, linkedHomeCh
     handleSyncUpload(request, response, { homeChildren, linkedHomeCheck }).catch(next);
   });
 
-  function mountVerb<Body>(verb: ChildVerb, schema: z.ZodType<Body>, act: (children: HomeChildren, home: LinkedHome, childId: string, body: Body) => Promise<ChildRouteReply> | ChildRouteReply): void {
+  for (const verb of ChildVerb.options) {
     app.post(`${MACHINE_CHILDREN_ROUTE}/:childId/${verb}`, (request, response, next) => {
       const childId = PlacedChildId.safeParse(request.params.childId);
-      answerHome(request, response, schema, (home, body) => {
+      answerHome(request, response, z.record(z.string(), z.unknown()), (home, body) => {
         const children = homeChildren();
         if (children === null) return NOT_A_LINKED_HOME;
-        return childId.success ? act(children, home, childId.data, body) : NOT_UNDERSTOOD;
+        return childId.success ? dispatchChildVerb(children, home, childId.data, verb, body) : NOT_UNDERSTOOD;
       }).catch(next);
     });
   }
-  mountVerb('send', ChildVerbRequest.send, (children, ...request) => children.send(...request));
-  mountVerb('answer', ChildVerbRequest.answer, (children, ...request) => children.answer(...request));
-  mountVerb('close', ChildVerbRequest.close, (children, ...request) => children.close(...request));
 }
 
-export { mountChildRoutes };
+export { dispatchChildVerb, mountChildRoutes };

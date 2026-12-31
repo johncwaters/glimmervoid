@@ -14,7 +14,7 @@ import { runGit } from '../git/git-exec.ts';
 import { captureWipBundle } from '../git/worktree-sync.ts';
 import { repositoryKeyOfFolder } from '../git/repository-projects.ts';
 import type { ChildAnswer as MachineAnswer } from '../machines/child-machines.ts';
-import { linkedMachineStateOf, negotiatedProtocolOf } from '../machines/core/machine-link-core.ts';
+import { linkedMachineStateOf, negotiatedProtocolOf, protocolRangeOf } from '../machines/core/machine-link-core.ts';
 import { canWake } from '../machines/core/machine-power-core.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
@@ -81,14 +81,27 @@ async function prepareAndUploadWipSync(
   }
 }
 
-function openPlacement(store: PlacementStore, parent: Session, view: MachineView, request: AgentSpawnRequest, sessionNames: readonly string[]): Placement {
+interface OpenPlacementInput {
+  store: PlacementStore;
+  machines: AgentApiRuntime['machines'];
+  parent: Session;
+  view: MachineView;
+  request: AgentSpawnRequest;
+  sessionNames: readonly string[];
+}
+
+function openPlacement({ store, machines, parent, view, request, sessionNames }: OpenPlacementInput): Placement {
   const existingNames = [...sessionNames, ...[...store.placementByChildId.values()].map(({ childName }) => childName)];
+  const isHand = view.entry.url === null;
+  const handDeviceId = isHand ? machines?.handDeviceIdOf?.(view.entry.id) ?? undefined : undefined;
   return store.hold({
     childId: `${AGENT_LANE_TAG}-${crypto.randomUUID()}`,
     childName: lineForMachine(deriveChildSessionName({ requestedName: request.name === undefined ? undefined : lineForMachine(request.name, NAME_BASE_CHARS), brief: request.prompt, parentName: lineForMachine(parent.configuredName, NAME_BASE_CHARS) }, existingNames), CHILD_MESSAGE_LIMITS.nameChars),
     agentId: request.agent ?? parent.agentId,
     machineId: view.entry.id,
     machineName: view.entry.name,
+    ...(isHand ? { linkKind: 'hand' as const } : {}),
+    ...(handDeviceId === undefined ? {} : { handDeviceId }),
   }, parent, 'asking', newsProgressAt(clock.nowMs()));
 }
 
@@ -115,7 +128,7 @@ function describeUnsendable(body: MachineSpawnRequest): string | null {
 
 function refuseOutputContractIfOlder(view: MachineView, request: AgentSpawnRequest): SpawnOutcome | null {
   if (request.outputContract === undefined) return null;
-  const negotiated = negotiatedProtocolOf(view.info);
+  const negotiated = negotiatedProtocolOf(view.info, protocolRangeOf(view));
   if (negotiated !== null && negotiated >= OUTPUT_CONTRACT_MIN_PROTOCOL) return null;
   return { ok: false, status: 409, error: `${view.entry.name} runs link protocol ${view.info?.protocol ?? 'unknown'} and needs an update to protocol ${OUTPUT_CONTRACT_MIN_PROTOCOL} to enforce outputContract` };
 }
@@ -160,7 +173,8 @@ function createPlacementSpawner({ channelsByChildId, config, listAllSessions, ma
     const baseBody = spawnRequestOf(configuredIntegrationBranch(config) || null, placement, repositoryKey, request);
     const unsendableReason = describeUnsendable(baseBody);
     if (unsendableReason !== null) { forgetPlacement(placement); return { ok: false, status: 400, error: `${machineName} cannot be sent this: ${unsendableReason}` }; }
-    const negotiatedProtocol = negotiatedProtocolOf(viewOf(machineId)?.info ?? null);
+    const currentView = viewOf(machineId);
+    const negotiatedProtocol = negotiatedProtocolOf(currentView?.info ?? null, protocolRangeOf(currentView));
     const supportsWipSync = negotiatedProtocol !== null && negotiatedProtocol >= WIP_SYNC_MIN_PROTOCOL;
     const synced: SyncedPlacementWip = supportsWipSync
       ? await prepareAndUploadWipSync(machines, placement, logger)
@@ -191,7 +205,7 @@ function createPlacementSpawner({ channelsByChildId, config, listAllSessions, ma
     const budgetRefusal = await refuseByBudget(parent);
     if (budgetRefusal) return budgetRefusal;
     if (parent._destroyed) return { ok: false, status: 409, error: 'this session ended before its child could start, so nothing was spawned' };
-    const placement = openPlacement(store, parent, found.view, request, namesTakenUnder({ channelsByChildId, listAllSessions }, parent.id));
+    const placement = openPlacement({ store, machines, parent, view: found.view, request, sessionNames: namesTakenUnder({ channelsByChildId, listAllSessions }, parent.id) });
     try {
       return await askToSpawn(placement, repositoryKey, request);
     } finally {

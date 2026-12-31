@@ -48,36 +48,39 @@ interface FeedBroadcastOptions {
   savedConfigSettled: () => Promise<unknown>;
   isDeviceTrusted: (deviceId: string) => boolean;
   childNews: ChildNewsSource;
-  onVaultHomeJoined: (home: LinkedHome) => void;
+  onVaultHomeJoined?: (home: LinkedHome) => void;
+  serializeFeedFrame?: (frame: MachineFeedFrame) => string;
+  serializeChildFrame?: (frame: MachineChildFrame) => string;
 }
 
 function holdsVaultForMachines(request: IncomingMessage): boolean {
   return Number(request.headers[LINKED_HOME_PROTOCOL_HEADER]) >= HOME_VAULT_MIN_PROTOCOL;
 }
 
-function sendFrame(feed: WebSocket, frame: MachineFeedFrame | MachineChildFrame | MachineVaultFrame): void {
+function sendSerializedFrame(feed: WebSocket, frameType: string, payload: string): void {
   if (feed.readyState !== WebSocket.OPEN) return;
-  if (decideControlSend({ bufferedAmount: feed.bufferedAmount, type: frame.type }).action === 'close') {
+  if (decideControlSend({ bufferedAmount: feed.bufferedAmount, type: frameType }).action === 'close') {
     feed.terminate();
     return;
   }
-  feed.send(JSON.stringify(frame));
+  feed.send(payload);
 }
 
-function sendAndWait(feed: WebSocket, frame: MachineChildFrame): Promise<void> {
-  return new Promise((resolve) => { feed.send(JSON.stringify(frame), () => resolve()); });
+function sendSerializedAndWait(feed: WebSocket, payload: string): Promise<void> {
+  return new Promise((resolve) => { feed.send(payload, () => resolve()); });
 }
 
-async function deliverReplay(feed: WebSocket, replay: ChildNewsReplay, startLiveNews: () => void): Promise<void> {
+async function deliverReplay(feed: WebSocket, replay: ChildNewsReplay, serializeChildFrame: (frame: MachineChildFrame) => string, startLiveNews: () => void): Promise<void> {
   for (let frame = replay.nextFrame(); frame !== null; frame = replay.nextFrame()) {
-    await sendAndWait(feed, frame);
+    await sendSerializedAndWait(feed, serializeChildFrame(frame));
     if (feed.readyState !== WebSocket.OPEN) return;
   }
-  sendFrame(feed, replay.listedFrame());
+  const listedFrame = replay.listedFrame();
+  sendSerializedFrame(feed, listedFrame.type, serializeChildFrame(listedFrame));
   startLiveNews();
 }
 
-function createHomeFeeds() {
+function createHomeFeeds(serializeChildFrame: (frame: MachineChildFrame) => string) {
   const homeByFeed = new Map<WebSocket, LinkedHome>();
   const vaultHomeByFeed = new Map<WebSocket, LinkedHome>();
   return {
@@ -91,22 +94,22 @@ function createHomeFeeds() {
     },
     isVaultHomeConnected: (home: LinkedHome): boolean => [...vaultHomeByFeed.values()].some((vaultHome) => isSameHome(vaultHome, home)),
     send: (home: LinkedHome, frame: MachineChildFrame | MachineVaultFrame): void => {
-      for (const [feed, feedHome] of homeByFeed) if (isSameHome(feedHome, home)) sendFrame(feed, frame);
+      const payload = frame.type === 'vault-ask' ? JSON.stringify(frame) : serializeChildFrame(frame);
+      for (const [feed, feedHome] of homeByFeed) if (isSameHome(feedHome, home)) sendSerializedFrame(feed, frame.type, payload);
     },
   };
 }
 
-function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted, childNews, onVaultHomeJoined }: FeedBroadcastOptions) {
+function createFeedBroadcast(options: FeedBroadcastOptions) {
+  const { listSummaries, machineFacts, readMachineInfo, savedConfigSettled, isDeviceTrusted, childNews, onVaultHomeJoined, serializeFeedFrame = (frame: MachineFeedFrame) => JSON.stringify(frame), serializeChildFrame = (frame: MachineChildFrame) => JSON.stringify(frame) } = options;
   const deviceIdByFeed = new Map<WebSocket, string>();
-  const homeFeeds = createHomeFeeds();
+  const homeFeeds = createHomeFeeds(serializeChildFrame);
   const feedFrames = createFeedFrames(randomUUID());
   let sentMachineFacts = '';
   let isFlushScheduled = false;
 
   function closeUntrustedFeeds(): void {
-    for (const [feed, deviceId] of deviceIdByFeed) {
-      if (!isDeviceTrusted(deviceId)) feed.terminate();
-    }
+    for (const [feed, deviceId] of deviceIdByFeed) if (!isDeviceTrusted(deviceId)) feed.terminate();
   }
 
   async function flushRows(): Promise<void> {
@@ -116,7 +119,8 @@ function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, sav
     sentMachineFacts = JSON.stringify(machineFacts());
     const frame = feedFrames.nextFrame(changedInfo, listSummaries());
     if (frame === null) return;
-    for (const feed of deviceIdByFeed.keys()) sendFrame(feed, frame);
+    const serialized = serializeFeedFrame(frame);
+    for (const feed of deviceIdByFeed.keys()) sendSerializedFrame(feed, frame.type, serialized);
     const sentSummaries = frame.type === 'rows' ? frame.changed : frame.sessions;
     if (sentSummaries.length > 0) await resendOnceWorkTimesAreSaved(sentSummaries);
   }
@@ -134,24 +138,22 @@ function createFeedBroadcast({ listSummaries, machineFacts, readMachineInfo, sav
     setImmediate(() => { flushRows().catch((error: unknown) => console.warn(`[machines] the session feed failed: ${errorMessage(error)}`)); });
   }
 
-  async function join(feed: WebSocket, deviceId: string, home: LinkedHome | null, isVaultHome: boolean): Promise<void> {
+  async function join(feed: WebSocket, deviceId: string, home: LinkedHome | null, isVaultHome = false): Promise<void> {
     feed.once('close', () => {
       deviceIdByFeed.delete(feed);
       homeFeeds.remove(feed);
     });
     const machineInfo = await readMachineInfo();
     if (feed.readyState !== WebSocket.OPEN) return;
-    if (!isDeviceTrusted(deviceId)) {
-      feed.terminate();
-      return;
-    }
+    if (!isDeviceTrusted(deviceId)) { feed.terminate(); return; }
     sentMachineFacts = '';
-    sendFrame(feed, feedFrames.firstFrame(machineInfo, listSummaries()));
+    const summaryFrame = feedFrames.firstFrame(machineInfo, listSummaries());
+    sendSerializedFrame(feed, summaryFrame.type, serializeFeedFrame(summaryFrame));
     deviceIdByFeed.set(feed, deviceId);
     const replay = home === null ? null : childNews.startReplay(home);
-    if (home !== null && replay !== null) await deliverReplay(feed, replay, () => {
+    if (home !== null && replay !== null) await deliverReplay(feed, replay, serializeChildFrame, () => {
       homeFeeds.add(feed, home, isVaultHome);
-      if (isVaultHome) onVaultHomeJoined(home);
+      if (isVaultHome) onVaultHomeJoined?.(home);
     });
   }
 
@@ -216,5 +218,5 @@ function createMachineLinkEndpoint({ listSessions, lastWorkedAtOf, repositoryKey
   };
 }
 
-export { createMachineLinkEndpoint };
-export type { ChildNewsReplay };
+export { createFeedBroadcast, createMachineLinkEndpoint };
+export type { ChildNewsReplay, ChildNewsSource, MachineFacts };

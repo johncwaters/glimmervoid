@@ -18,7 +18,8 @@ import { awaitBounded } from '../core/shutdown-core.ts';
 import type { OutcomeRecorder } from '../../shared/outcome-names.ts';
 import { classifyRequestOrigin, decideUpgradeAccess } from '../core/request-trust.ts';
 import type { RequestTrust } from '../core/request-trust.ts';
-import { classifyUpgradePath, dataSessionIdFromUrl, isSameMachineViewer, refusedUpgradeStatus, upgradeTokenFromUrl, webOriginOf } from '../core/upgrade-route.ts';
+import { classifyUpgradePath, dataSessionIdFromUrl, isMachineUpgradeRoute, isSameMachineViewer, refusedUpgradeStatus, upgradeTokenFromUrl, webOriginOf } from '../core/upgrade-route.ts';
+import type { MachineUpgradeRoute } from '../core/upgrade-route.ts';
 import { resolveSessionSize } from '../core/viewer-size-core.ts';
 import { hasOpenSessionViewer } from '../core/memory-admission-core.ts';
 import type { DataSocketViewerState } from '../core/memory-admission-core.ts';
@@ -54,7 +55,7 @@ interface BackendWebSocketDependencies {
   tokenMatches: (token: string | null) => boolean;
   hasOtherUpgradeListener?: boolean;
   tryPreviewUpgrade?: (request: IncomingMessage, socket: Duplex, head: Buffer) => boolean;
-  acceptMachineFeed?: (request: IncomingMessage, socket: UpgradeSocket, head: Buffer, deviceId: string) => void;
+  acceptMachineUpgrade?: (route: MachineUpgradeRoute, request: IncomingMessage, socket: UpgradeSocket, head: Buffer, deviceId: string) => void;
   getSession: (id: string) => Session | null;
   recordOutcome?: OutcomeRecorder;
   logger: Pick<Console, 'warn'>;
@@ -131,7 +132,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
     tokenMatches,
     hasOtherUpgradeListener = false,
     tryPreviewUpgrade = () => false,
-    acceptMachineFeed = (_request, socket) => socket.destroy(),
+    acceptMachineUpgrade = (_route, _request, socket) => socket.destroy(),
     getSession,
     recordOutcome = () => {},
     logger,
@@ -482,7 +483,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
       allowedOrigins: remote.allowedOrigins,
       authenticated,
       listenerPorts: listenerPortsFor(socket),
-      dashboardRoute: route !== 'machine-feed',
+      dashboardRoute: !isMachineUpgradeRoute(route),
       tokenOk: tokenMatches(upgradeTokenFromUrl(request.url)),
     });
     const refusedStatus = refusedUpgradeStatus({ route, trust, isAllowed: decision.allow, isRetiredHub: request.headers[RETIRED_HUB_ROLE_HEADER] === 'hub' });
@@ -492,10 +493,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
       return;
     }
     const deviceId = trust === 'remote' ? remoteAuth.authenticate?.(request).device?.id ?? null : null;
-    if (route === 'machine-feed') {
-      acceptMachineFeed(request, socket, head, deviceId ?? '');
-      return;
-    }
+    if (isMachineUpgradeRoute(route)) { acceptMachineUpgrade(route, request, socket, head, deviceId ?? ''); return; }
     if (route === 'control' && trust === 'local') dashboardOrigin = webOriginOf(request.headers.origin) ?? dashboardOrigin;
     if (route === 'data' && isSameMachineViewer({ trust, peerAddress: socket.remoteAddress, hostHeader: request.headers.host })) delete request.headers['sec-websocket-extensions'];
     const webSocketServer = webSocketServerByRoute[route];

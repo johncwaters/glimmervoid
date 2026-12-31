@@ -1,5 +1,5 @@
 {
-  "protocol": 27,
+  "protocol": 28,
   "minProtocol": 25,
   "updateMinProtocol": 20,
   "updateFloorDigestByShape": {
@@ -27,6 +27,15 @@
         "child wip-sync": "05a52cf2899f605c",
         "child wip-sync-envelope": "5bf8717d1cb24558",
         "child reply": "56e8c147ac1b8268"
+      }
+    },
+    "hand-link": {
+      "minProtocol": 28,
+      "digestByShape": {
+        "hand wire-frame": "ea470d9741a5eb1d",
+        "hand wire-profile": "14fcd6dff6fd25b1",
+        "cli listed-machine": "93341a2f88ced953",
+        "cli version": "a8cce3cb39f6ace3"
       }
     }
   },
@@ -311,6 +320,10 @@
     "child output-contract-envelope": "985bc357cd232f26",
     "child wip-sync": "05a52cf2899f605c",
     "child wip-sync-envelope": "5bf8717d1cb24558",
+    "hand wire-frame": "ea470d9741a5eb1d",
+    "hand wire-profile": "14fcd6dff6fd25b1",
+    "cli listed-machine": "93341a2f88ced953",
+    "cli version": "a8cce3cb39f6ace3",
     "child send": "2947130ff87eaaac",
     "child answer": "98d2f6cd273eec7b",
     "child close": "3ac918068c07ce2c",

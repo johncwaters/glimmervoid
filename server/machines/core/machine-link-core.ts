@@ -1,6 +1,6 @@
-import { MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_ROW_LIMITS } from '../../../shared/contracts/machines.ts';
+import { HAND_LINK_MIN_PROTOCOL, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_ROW_LIMITS } from '../../../shared/contracts/machines.ts';
 import type { LinkedMachineState } from '../../../shared/contracts/agent-machines.ts';
-import type { MachineFeedFrame, MachineInfo, MachineLinkState, MachineReason, MachineReasonCode, MachineUpdateDirection, MachineVersion, SessionSummary } from '../../../shared/contracts/machines.ts';
+import type { MachineFeedFrame, MachineInfo, MachineLinkState, MachineReason, MachineReasonCode, MachineUpdateDirection, MachineVersion, MachineView, SessionSummary } from '../../../shared/contracts/machines.ts';
 import { TASK_TITLE_CONTROL_CHARACTERS } from '../../../shared/contracts/session.ts';
 
 const CONTROL_CHARACTERS = new RegExp(TASK_TITLE_CONTROL_CHARACTERS.source, 'g');
@@ -113,6 +113,11 @@ type ProtocolCompatibility =
   | ({ kind: 'incompatible' } & MachineRefusal);
 
 const OWN_PROTOCOL_RANGE = Object.freeze({ protocol: MACHINE_LINK_PROTOCOL_VERSION, minProtocol: MACHINE_LINK_MIN_PROTOCOL_VERSION });
+const HAND_PROTOCOL_RANGE = Object.freeze({ protocol: MACHINE_LINK_PROTOCOL_VERSION, minProtocol: HAND_LINK_MIN_PROTOCOL });
+
+function protocolRangeOf(view: Pick<MachineView, 'entry'> | undefined): { protocol: number; minProtocol: number } {
+  return view?.entry.url === null ? HAND_PROTOCOL_RANGE : OWN_PROTOCOL_RANGE;
+}
 
 function skewBetween(remoteProtocol: number, ownProtocol: number): ProtocolSkew | null {
   if (remoteProtocol === ownProtocol) return null;
@@ -177,5 +182,5 @@ function withoutControlCharacters(text: string): string {
   return text.replace(CONTROL_CHARACTERS, ' ');
 }
 
-export { INITIAL_MACHINE_LINK_STATUS, isOverSessionLimit, linkedMachineStateOf, machineIdFromName, missingLinkRefusal, negotiatedProtocolOf, nextMachineLinkStatus, protocolSkewOf, shownReasonOf, versionRefusalOf, withoutControlCharacters };
+export { INITIAL_MACHINE_LINK_STATUS, isOverSessionLimit, linkedMachineStateOf, machineIdFromName, missingLinkRefusal, negotiatedProtocolOf, nextMachineLinkStatus, protocolCompatibilityOf, protocolRangeOf, protocolSkewOf, shownReasonOf, versionRefusalOf, withoutControlCharacters };
 export type { MachineLinkEvent, MachineLinkStatus, MachinePowerEvent, MachineRefusal };

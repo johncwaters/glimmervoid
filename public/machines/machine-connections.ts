@@ -33,11 +33,11 @@ const machineOpenedListeners = new Set<(machineId: string) => void>();
 let isMachineInUse: (machineId: string) => boolean = () => false;
 
 function connectedMachineIds(): Set<string> {
-  return new Set(linkedMachines().flatMap(({ machine }) => (machine.state === 'connected' ? [machine.id] : [])));
+  return new Set(linkedMachines().flatMap(({ machine }) => (machine.state === 'connected' && machine.canOpenFrame !== false ? [machine.id] : [])));
 }
 
 function isLinked(machineId: string): boolean {
-  return linkedMachines().some(({ machine }) => machine.id === machineId);
+  return linkedMachines().some(({ machine }) => machine.id === machineId && machine.canOpenFrame !== false);
 }
 
 async function loadMachineToken(machineId: string, client: ControlClient): Promise<string> {
@@ -131,7 +131,8 @@ export function onMachineOpened(listener: (machineId: string) => void): () => vo
   return () => { machineOpenedListeners.delete(listener); };
 }
 
-export function connectMachine(machineId: string): MachineConnection {
+export function connectMachine(machineId: string): MachineConnection | null {
+  if (!isLinked(machineId)) return null;
   const known = connectionByMachineId.get(machineId);
   if (known) return known;
   const connection = createConnection(machineId);
@@ -181,8 +182,9 @@ export function startMachineConnections(isInUse: (machineId: string) => boolean)
   setMachineServers({
     serverOf: sessionServers.serverOf,
     send(machineId, message) {
-      if (!isLinked(machineId)) return false;
-      const isSent = connectMachine(machineId).sendOrHold(message);
+      const connection = connectMachine(machineId);
+      if (connection === null) return false;
+      const isSent = connection.sendOrHold(message);
       settleMachineConnection(machineId);
       return isSent;
     },
@@ -190,9 +192,10 @@ export function startMachineConnections(isInUse: (machineId: string) => boolean)
     reconnect(machineId) { connectionByMachineId.get(machineId)?.client.reconnectNow(); },
     followHomeSocket(step) { for (const { client } of connectionByMachineId.values()) client[step](); },
     request(machineId, type, payload, options: ControlRequestOptions) {
-      if (!isLinked(machineId)) return Promise.reject(new Error(NOT_LINKED_TEXT));
+      const connection = connectMachine(machineId);
+      if (connection === null) return Promise.reject(new Error(NOT_LINKED_TEXT));
       if (!TYPES_SENT_TO_MACHINE.includes(type)) return Promise.reject(new Error(`${type} never goes to a linked machine.`));
-      return connectMachine(machineId).client.request(type, payload, options);
+      return connection.client.request(type, payload, options);
     },
   });
   let previouslyConnectedIds = connectedMachineIds();

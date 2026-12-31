@@ -1,9 +1,10 @@
 import type { UnsentServerMessageOf } from '../../shared/contracts/control-messages.ts';
-import type { HomeRepository, LinkedMachine, MachineEntry, MachineUpdateNotice, MachineView } from '../../shared/contracts/machines.ts';
+import type { HomeRepository, LinkedMachine, MachineUpdateNotice, MachineView, MachineViewEntry } from '../../shared/contracts/machines.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { unrefTimer } from '../../shared/timer-deps.ts';
-import { linkedMachineStateOf, negotiatedProtocolOf, protocolSkewOf, shownReasonOf } from './core/machine-link-core.ts';
+import { linkedMachineStateOf, negotiatedProtocolOf, protocolRangeOf, shownReasonOf } from './core/machine-link-core.ts';
 import { canWake } from './core/machine-power-core.ts';
+import { updateDirectionOf } from './core/machine-update-core.ts';
 import { createSessionOwners } from './core/session-owner-core.ts';
 import { createSentRows } from './core/session-summary-core.ts';
 import type { MachineAlerts } from './machine-alerts.ts';
@@ -15,12 +16,12 @@ type MachineFrame = UnsentServerMessageOf<'home-repositories'> | UnsentServerMes
 const RELAY_GAP_MS = 1000;
 
 function linkedMachineOf(view: MachineView, liveNotice: MachineUpdateNotice | null): LinkedMachine {
-  const negotiatedProtocol = negotiatedProtocolOf(view.info);
+  const negotiatedProtocol = negotiatedProtocolOf(view.info, protocolRangeOf(view));
   const rawState = linkedMachineStateOf(view);
   const isUnnegotiatedConnected = rawState === 'connected' && negotiatedProtocol === null;
   const state = isUnnegotiatedConnected ? 'unreachable' : rawState;
   const reason = isUnnegotiatedConnected ? { code: 'not-understood' as const } : shownReasonOf(view);
-  const skew = state === 'connected' ? protocolSkewOf(view.info) : null;
+  const skew = state === 'connected' ? updateDirectionOf(view) : null;
   const updateNotice = liveNotice ?? (skew === null ? null : { direction: skew, state: 'idle' as const, detail: null });
   return {
     id: view.entry.id,
@@ -29,6 +30,7 @@ function linkedMachineOf(view: MachineView, liveNotice: MachineUpdateNotice | nu
     reason,
     isPartial: view.isPartial,
     canWake: canWake(view),
+    ...(view.entry.url === null ? { canOpenFrame: false } : {}),
     ...(negotiatedProtocol === null ? {} : { negotiatedProtocol }),
     ...(updateNotice === null ? {} : { updateNotice }),
   };
@@ -36,7 +38,7 @@ function linkedMachineOf(view: MachineView, liveNotice: MachineUpdateNotice | nu
 
 function createMachineRelay({ broadcast, raiseAlerts, updateNoticeOf }: {
   broadcast: (frame: MachineFrame) => void;
-  raiseAlerts: (machine: MachineEntry) => boolean;
+  raiseAlerts: (machine: Pick<MachineViewEntry, 'id' | 'name'>) => boolean;
   updateNoticeOf: (machineId: string) => MachineUpdateNotice | null;
 }) {
   const sentRows = createSentRows();
@@ -97,7 +99,7 @@ function createMachineBroadcast({ registry, readHomeRepositories, broadcast, ale
   const sessionOwners = createSessionOwners();
   const withOwnRows = (view: MachineView): MachineView => ({ ...view, sessions: sessionOwners.ownRowsOf(view.entry.id, view.sessions) });
 
-  const raiseAlerts = (machine: MachineEntry): boolean => alerts.raiseWaiting(machine, (sessionId) => sessionOwners.isOwnedBy(machine.id, sessionId));
+  const raiseAlerts = (machine: Pick<MachineViewEntry, 'id' | 'name'>): boolean => alerts.raiseWaiting(machine, (sessionId) => sessionOwners.isOwnedBy(machine.id, sessionId));
 
   const relayFrame = (frame: MachineFrame): void => {
     broadcast(frame);

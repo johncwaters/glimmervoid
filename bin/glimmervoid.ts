@@ -40,7 +40,7 @@ Commands:
   pair                Mint a single-use pairing link for a remote device
   pair --list         List paired devices
   pair --revoke <id>  Revoke a paired device
-  machine <cmd>       Link other machines and follow their sessions: add <name> <address> <pairing link>, list, remove <name>
+  machine <cmd>       Link other machines and follow their sessions: add <name> <address> <pairing link>, dial <name> <home-url> [pairing link] [--ephemeral], list, remove <name>
   doorman             Run the doorman, which hosts this server's watcher; the server starts it by itself
   terminal-keeper     Run the terminal keeper, which holds agent terminals while the server restarts; the server starts it by itself
 

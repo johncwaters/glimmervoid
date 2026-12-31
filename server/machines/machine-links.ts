@@ -23,6 +23,7 @@ interface MachineLinksEvents {
   childFrame: [machineId: string, frame: MachineChildFrame];
   vaultFrame: [machineId: string, frame: ReceivedVaultFrame];
   removed: [machineId: string];
+  trustChanged: [];
   started: [link: MachineLink];
   stopped: [machineId: string];
 }

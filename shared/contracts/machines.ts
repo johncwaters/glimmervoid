@@ -4,10 +4,12 @@ import { LinkedMachineState } from './agent-machines.ts';
 import { AgentSpawnRequest, WireOutputContractSchema } from './agent-spawn.ts';
 import { ATTENTION_NOTE_MAX_CHARS, ChildStopReason, HeldAskId, SessionState, UnseenOutcome } from './session.ts';
 import { AgentNeedReply, AgentNeedRequest, AgentSecretsEnvReply, SecretName, SecretValue } from './secrets.ts';
+import { createHandWireFrameSchema, HAND_LINK_MIN_PROTOCOL, HAND_LINK_WIRE_PROFILE, HandMachineName, HandRefusalCode, MACHINE_CLI_HANDS_MIN_VERSION, MACHINE_CLI_VERSION, MACHINE_HAND_ROUTE, parseMachineCliVersion, WIP_BUNDLE_MAX_BYTES } from './hand-link.ts';
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 27;
+export { HAND_LINK_MIN_PROTOCOL, HAND_LINK_WIRE_PROFILE, HandMachineName, HandRefusalCode, MACHINE_CLI_HANDS_MIN_VERSION, MACHINE_CLI_VERSION, MACHINE_HAND_ROUTE, parseMachineCliVersion, WIP_BUNDLE_MAX_BYTES };
+export const MACHINE_LINK_PROTOCOL_VERSION = 28;
 export const MACHINE_LINK_MIN_PROTOCOL_VERSION = 25;
 export const SESSION_TRANSFER_MIN_PROTOCOL = 19;
 export const SESSION_REVIEW_SEND_MIN_PROTOCOL = 21;
@@ -35,7 +37,6 @@ export const MACHINE_UPDATE_ENDPOINTS = Object.freeze({
   binaryCommit: { method: 'POST' as const, prefix: MACHINE_UPDATE_BINARY_UPLOAD_ROUTE, suffix: MACHINE_UPDATE_BINARY_COMMIT_SUFFIX },
 });
 export const SESSION_REPLY_PATH_SUFFIX = '/reply';
-export const WIP_BUNDLE_MAX_BYTES = 8 * 1024 * 1024;
 export const WIP_SYNC_WIRE_PROFILE = Object.freeze({
   maxBytes: WIP_BUNDLE_MAX_BYTES,
   refPrefix: 'refs/glimmervoid-sync',
@@ -270,6 +271,8 @@ const StoredPlacement = z.strictObject({
   machineDroppedCount: z.number().int().nonnegative(),
   unreadDroppedCount: z.number().int().nonnegative(),
   hasEnded: z.boolean(),
+  linkKind: z.enum(['outbound', 'hand']).optional(),
+  handDeviceId: z.string().min(1).optional(),
 });
 export type StoredPlacement = z.infer<typeof StoredPlacement>;
 export const PlacementRecordFile = z.strictObject({ version: z.literal(1), placements: z.record(z.string(), StoredPlacement) });
@@ -314,6 +317,9 @@ export const MachineChildReply = z.union([
   z.object({ ok: z.literal(false), error: z.string().max(CHILD_MESSAGE_LIMITS.answerErrorChars) }),
 ]);
 export type MachineChildReply = z.infer<typeof MachineChildReply>;
+
+export const HandWireFrame = createHandWireFrameSchema({ info: MachineInfo, feedFrame: MachineFeedFrame, childFrame: MachineChildFrame, homeId: LinkedHomeId, machineId: MachineId });
+export type HandWireFrame = z.infer<typeof HandWireFrame>;
 
 export const SESSION_REPLY_LIMITS = { textChars: 4000, questionChars: 300, options: 10, optionChars: 200, reasonChars: 100 } as const;
 export const SessionReplyRequest = z.strictObject({ text: z.string().min(1).max(SESSION_REPLY_LIMITS.textChars), askToken: z.string().regex(/^[0-9a-f]{8}$/).nullable() });
@@ -436,13 +442,20 @@ export const LinkedMachine = z.object({
   reason: MachineReason.nullable(),
   isPartial: z.boolean(),
   canWake: z.boolean(),
+  canOpenFrame: z.boolean().optional(),
   negotiatedProtocol: z.number().int().nullable().optional(),
   updateNotice: MachineUpdateNotice.nullable().optional(),
 });
 export type LinkedMachine = z.infer<typeof LinkedMachine>;
 
+export const MachineViewEntry = z.strictObject({
+  ...MachineEntry.shape,
+  url: MachineEntry.shape.url.nullable(),
+});
+export type MachineViewEntry = z.infer<typeof MachineViewEntry>;
+
 export const MachineView = z.object({
-  entry: MachineEntry,
+  entry: MachineViewEntry,
   state: MachineLinkState,
   reason: MachineReason.nullable(),
   info: MachineInfo.nullable(),
@@ -450,6 +463,7 @@ export const MachineView = z.object({
   isPartial: z.boolean(),
   problem: z.string().nullable(),
   failedSleep: z.string().nullable(),
+  localAgents: z.array(printableLine(MACHINE_ROW_LIMITS.agentChars)).max(HAND_LINK_WIRE_PROFILE.maxLocalAgents).optional(),
 });
 export type MachineView = z.infer<typeof MachineView>;
 
@@ -459,23 +473,27 @@ export const MachineRemoveRequest = z.strictObject({ name: z.string() });
 
 const CliSession = SessionSummary.extend({ taskTitle: printableLine(MACHINE_ROW_LIMITS.nameChars).nullish() })
   .transform(({ taskTitle, ...session }) => ({ ...session, name: taskTitle ?? session.name }));
-const ListedMachine = MachineView.extend({
-  entry: z.object(MachineEntry.shape).omit({ wakeCommand: true, sleepCommand: true }),
+export const ListedMachine = MachineView.extend({
+  entry: z.object(MachineViewEntry.shape).omit({ wakeCommand: true, sleepCommand: true }),
   sessions: z.array(CliSession),
 });
 export type ListedMachine = z.infer<typeof ListedMachine>;
 export const MachineListReply = z.object({ machines: z.array(ListedMachine) });
 export const MachineReply = z.object({ machine: ListedMachine });
 
-export const MACHINE_CLI_VERSION = '2';
+const MACHINE_CLI_V2_VERSION = 2;
 const LEGACY_CLI_NAME_LIMIT = 64;
+const LEGACY_HAND_PLACEHOLDER_URL = 'https://dialed-in.invalid';
 
 export function machineForCli(machine: ListedMachine, version: unknown) {
-  if (version === MACHINE_CLI_VERSION) return machine;
+  const cliVersion = parseMachineCliVersion(version);
+  if (cliVersion >= MACHINE_CLI_HANDS_MIN_VERSION) return machine;
+  const legacyEntry = machine.entry.url === null ? { ...machine.entry, url: LEGACY_HAND_PLACEHOLDER_URL } : machine.entry;
+  if (cliVersion >= MACHINE_CLI_V2_VERSION) return { ...machine, entry: legacyEntry };
   const sessions = machine.sessions.map((session) => session.name.length <= LEGACY_CLI_NAME_LIMIT
     ? { ...session, taskTitle: null }
     : { ...session, name: session.id, taskTitle: session.name });
-  return { ...machine, sessions };
+  return { ...machine, entry: legacyEntry, sessions };
 }
 
 export const MachineSleep = z.strictObject({ dueWakeAt: z.number().nullable() });

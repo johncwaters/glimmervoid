@@ -15,17 +15,27 @@ interface ChildMachines {
   ask(machineId: string, route: string, body: object, timeoutMs: number): Promise<ChildAnswer>;
   uploadBundle(machineId: string, childId: string, filePath: string, sizeBytes: number, timeoutMs: number): Promise<ChildAnswer>;
   replyToSession(machineId: string, sessionId: string, reply: SessionReplyRequest, timeoutMs: number): Promise<MachineAnswer<SessionReplyOutcome>>;
+  handDeviceIdOf?(machineId: string): string | null;
+  isDeviceTrusted?(deviceId: string): boolean;
 }
 
-function createChildMachines(registry: MachineRegistry): ChildMachines {
-  async function askFor<Reply>(replySchema: z.ZodType<Reply>, machineId: string, route: string, body: object, timeoutMs: number): Promise<MachineAnswer<Reply>> {
+function createChildMachines(registry: MachineRegistry, isDeviceTrusted: (deviceId: string) => boolean = () => false): ChildMachines {
+  async function askOutbound<Reply>(replySchema: z.ZodType<Reply>, machineId: string, route: string, body: object, timeoutMs: number): Promise<MachineAnswer<Reply>> {
     const access = registry.frameAccess(machineId);
     if (access === null) return { kind: 'unanswered' };
     registry.noteUse(machineId);
     return askMachine({ machineUrl: access.origin, deviceCookie: access.deviceCookie, homeId: registry.homeId(), route, body, timeoutMs, replySchema });
   }
 
+  async function askChild(machineId: string, route: string, body: object, timeoutMs: number): Promise<ChildAnswer> {
+    if (registry.hasHand(machineId)) return registry.askHand(machineId, route, body, timeoutMs, MachineChildReply);
+    return askOutbound(MachineChildReply, machineId, route, body, timeoutMs);
+  }
+
   async function uploadBundle(machineId: string, childId: string, filePath: string, sizeBytes: number, timeoutMs: number): Promise<ChildAnswer> {
+    if (registry.hasHand(machineId)) {
+      return registry.uploadBundleToHand({ machineId, childId, filePath, sizeBytes, timeoutMs, replySchema: MachineChildReply });
+    }
     const access = registry.frameAccess(machineId);
     if (access === null) return { kind: 'unanswered' };
     registry.noteUse(machineId);
@@ -37,9 +47,11 @@ function createChildMachines(registry: MachineRegistry): ChildMachines {
     events: registry.events,
     views: () => registry.list(),
     ensureUp: registry.ensureUp,
-    ask: (...request) => askFor(MachineChildReply, ...request),
+    ask: askChild,
     uploadBundle,
-    replyToSession: (machineId, sessionId, reply, timeoutMs) => askFor(SessionReplyOutcome, machineId, `${MACHINE_SESSIONS_ROUTE}/${encodeURIComponent(sessionId)}${SESSION_REPLY_PATH_SUFFIX}`, reply, timeoutMs),
+    replyToSession: (machineId, sessionId, reply, timeoutMs) => askOutbound(SessionReplyOutcome, machineId, `${MACHINE_SESSIONS_ROUTE}/${encodeURIComponent(sessionId)}${SESSION_REPLY_PATH_SUFFIX}`, reply, timeoutMs),
+    handDeviceIdOf: registry.handDeviceIdOf,
+    isDeviceTrusted,
   };
 }
 

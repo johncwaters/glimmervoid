@@ -82,8 +82,9 @@ export function switchModelDisplayOf(state: SwitchModelState) {
   };
 }
 
-export function supportsSessionTransfer(machine: Pick<LinkedMachine, 'state' | 'negotiatedProtocol'>): boolean {
-  return machine.state === 'connected'
+export function supportsSessionTransfer(machine: Pick<LinkedMachine, 'state' | 'negotiatedProtocol' | 'canOpenFrame'>): boolean {
+  return machine.canOpenFrame !== false
+    && machine.state === 'connected'
     && typeof machine.negotiatedProtocol === 'number'
     && machine.negotiatedProtocol >= SESSION_TRANSFER_MIN_PROTOCOL;
 }

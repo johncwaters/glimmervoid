@@ -1,4 +1,4 @@
-import type { MachineEntry, MachineReasonCode, MachineView, SessionSummary } from '../../../shared/contracts/machines.ts';
+import type { MachineReasonCode, MachineView, MachineViewEntry, SessionSummary } from '../../../shared/contracts/machines.ts';
 import { BETWEEN_TURN_STATES, STATES } from '../../../shared/states.ts';
 
 type PowerCommandEnd =
@@ -17,11 +17,11 @@ function canWake({ entry, state, reason }: Pick<MachineView, 'entry' | 'state' |
   return reason === null || REASONS_A_WAKE_MAY_CURE.has(reason.code);
 }
 
-function hasPowerCommand({ wakeCommand, sleepCommand }: MachineEntry): boolean {
+function hasPowerCommand({ wakeCommand, sleepCommand }: MachineViewEntry): boolean {
   return wakeCommand !== null || sleepCommand !== null;
 }
 
-function hasSameSleepFields(left: MachineEntry, right: MachineEntry): boolean {
+function hasSameSleepFields(left: MachineViewEntry, right: MachineViewEntry): boolean {
   return left.idleSleepMinutes === right.idleSleepMinutes && JSON.stringify(left.sleepCommand) === JSON.stringify(right.sleepCommand);
 }
 
@@ -34,11 +34,11 @@ function hasWork({ sessions, isPartial }: Pick<MachineView, 'sessions' | 'isPart
   return isPartial || sessions.some(needsMachineOn);
 }
 
-function wakeDeadlineMsOf({ wakeDeadlineSeconds }: MachineEntry): number {
+function wakeDeadlineMsOf({ wakeDeadlineSeconds }: MachineViewEntry): number {
   return (wakeDeadlineSeconds ?? 0) * 1000;
 }
 
-function wakeStartFor(entry: MachineEntry, dueWakeAt: number): number {
+function wakeStartFor(entry: MachineViewEntry, dueWakeAt: number): number {
   return dueWakeAt - wakeDeadlineMsOf(entry) - POWER_CHECK_INTERVAL_MS;
 }
 

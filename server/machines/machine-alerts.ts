@@ -1,6 +1,6 @@
 import { notifyMessageOf } from '../../notifications/core/notify-copy-core.ts';
 import type { NotificationManager } from '../../notifications/notification-manager.ts';
-import type { MachineEntry, MachineFeedFrame, MachineView, SessionAlertCategory, SessionSummary } from '../../shared/contracts/machines.ts';
+import type { MachineFeedFrame, MachineView, MachineViewEntry, SessionAlertCategory, SessionSummary } from '../../shared/contracts/machines.ts';
 import { remoteRowIdOf, remoteRowOf } from '../../shared/session-link.ts';
 import { alertedNameOf, unlinkedText } from './core/machine-alert-core.ts';
 import { linkedMachineStateOf } from './core/machine-link-core.ts';
@@ -156,7 +156,7 @@ function createMachineAlerts({ notifications, isHomeSession, nowMs = () => perfo
       known.noteNotConnected(view);
       notifications().recheckPhoneAlerts();
     },
-    raiseWaiting: (machine: MachineEntry, isOwnRow: (sessionId: string) => boolean): boolean => {
+    raiseWaiting: (machine: Pick<MachineViewEntry, 'id' | 'name'>, isOwnRow: (sessionId: string) => boolean): boolean => {
       const raisable = knownMachineOf(machine.id).takeWaiting().filter(([sessionId]) => isOwnRow(sessionId) && !isHomeSession(sessionId));
       for (const [sessionId, { category, sessionName, agentNote }] of raisable) {
         notifications().trigger(remoteRowIdOf(machine.id, sessionId), category, notifyMessageOf(category, alertedNameOf(machine.name, sessionName), unlinkedText(agentNote ?? '')));
