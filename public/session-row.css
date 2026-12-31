@@ -248,8 +248,14 @@
 .session-row[data-merge="parked"] { --st: var(--state-failed); }
 .session-row[data-shell] { --st: var(--text-muted); }
 .session-row[data-board] { --st: var(--text-muted); }
-.session-row:is([data-state="WAITING"], [data-merge="parked"]) {
-  --tint: color-mix(in oklch, var(--st) 8%, transparent);
+.session-row[data-state="COMPLETE"] {
+  --tint: color-mix(in oklch, var(--st) 7%, transparent);
+}
+.session-row:is([data-state="FAILED"], [data-merge="parked"]) {
+  --tint: color-mix(in oklch, var(--st) 10%, transparent);
+}
+.session-row[data-state="WAITING"] {
+  --tint: color-mix(in oklch, var(--st) 12%, transparent);
 }
 .session-row.focused { --tint: var(--accent-bg); }
 .session-row.focused .session-row-agent { color: var(--agent-brand, var(--text-head)); }
