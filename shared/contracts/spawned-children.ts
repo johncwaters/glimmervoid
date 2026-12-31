@@ -4,9 +4,9 @@ import { ProjectConfig } from './config.ts';
 import { CHILD_MESSAGE_LIMITS, LinkedHomeId, PlacedChildId } from './machines.ts';
 import { ChildStopReason } from './session.ts';
 
-const StoredMailbox = z.strictObject({
+export const StoredMailbox = z.strictObject({
   unread: z.array(z.strictObject({
-    author: z.enum(['parent', 'child', 'sibling', 'glimmervoid']),
+    author: z.enum(['parent', 'child', 'sibling', 'peer', 'glimmervoid']),
     text: z.string(),
     at: z.number(),
     wakes: z.boolean(),

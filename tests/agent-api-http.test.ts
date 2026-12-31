@@ -1573,9 +1573,8 @@ test('a session open in Chat with no terminal grid claim is protected from memor
   }
 });
 
-test('siblings the same parent spawned message each other and see each other\'s file claims, and no other session can',async () => {
+test('siblings the same parent spawned message each other and see each other\'s file claims, and a parent reaches its child by to',async () => {
   const fixture = wiringFixture();
-  const stranger = new Session({ id: 'stranger', name: 'stranger', path: process.cwd(), ptySpawn: () => fakePty() });
   try {
     const first = await fixture.spawn(fixture.parent, { prompt: 'build the api' });
     const second = await fixture.spawn(fixture.parent, { prompt: 'build the ui' });
@@ -1585,8 +1584,9 @@ test('siblings the same parent spawned message each other and see each other\'s 
     assert.equal((await fixture.wiring.handle(firstChild, 'send', { words: ['the', 'api', 'shape', 'changed'], to: secondId })).status, 200);
     const secondRead = AgentReadReply.parse((await fixture.wiring.handle(secondChild, 'read', {})).body).channels;
     assert.deepEqual(secondRead.flatMap(({ entries }) => entries.map(({ from, text }) => [from, text])), [['sibling', `${firstChild.name} (${firstId}): the api shape changed`]]);
-    assert.equal((await fixture.wiring.handle(stranger, 'send', { words: ['hijack'], to: secondId })).status, 404);
-    assert.equal((await fixture.wiring.handle(fixture.parent, 'send', { words: ['hello'], to: secondId })).status, 404);
+    assert.equal((await fixture.wiring.handle(fixture.parent, 'send', { words: ['hello'], to: secondId })).status, 200);
+    const fromParent = AgentReadReply.parse((await fixture.wiring.handle(secondChild, 'read', {})).body).channels;
+    assert.deepEqual(fromParent.flatMap(({ entries }) => entries.map(({ from, text }) => [from, text])), [['parent', 'hello']]);
 
     const firstClaim = AgentClaimReply.parse((await fixture.wiring.handle(firstChild, 'claim', { sub: 'add', path: 'server/api.ts' })).body);
     assert.ok('claimed' in firstClaim && /until it ends/.test(firstClaim.note));
@@ -1598,6 +1598,35 @@ test('siblings the same parent spawned message each other and see each other\'s 
     fixture.agentSessions.delete(firstId);
     const listed = AgentClaimReply.parse((await fixture.wiring.handle(secondChild, 'claim', { sub: 'list' })).body);
     assert.deepEqual('claims' in listed ? listed.claims : null, [], 'a claim ends with its session');
+  } finally {
+    fixture.destroyAll();
+  }
+});
+
+test('one send limit holds across siblings and other sessions sent to at once, and a name two live sessions share is refused', async () => {
+  const fixture = wiringFixture();
+  const stranger = new Session({ id: 'stranger', name: 'build the ui', path: process.cwd(), ptySpawn: () => fakePty() });
+  try {
+    const first = await fixture.spawn(fixture.parent, { prompt: 'build the api' });
+    const second = await fixture.spawn(fixture.parent, { prompt: 'build the ui' });
+    await stranger.start();
+    fixture.agentSessions.set(stranger.id, stranger);
+    assert.deepEqual([first.status, second.status], [200, 200]);
+    const [firstChild, secondChild] = fixture.created;
+    assert.equal(secondChild.name, stranger.name);
+
+    for (const sender of [fixture.parent, firstChild]) {
+      const reply = await fixture.wiring.handle(sender, 'send', { words: ['hi'], to: 'build the ui' });
+      assert.equal(reply.status, 404, sender.name);
+      assert.match(JSON.stringify(reply.body), /more than one session/);
+    }
+
+    const statuses: number[] = [];
+    for (let round = 0; round < 3; round += 1) {
+      const replies = await Promise.all([secondChild.id, ...Array.from({ length: 4 }, () => stranger.id)].map((to, index) => fixture.wiring.handle(firstChild, 'send', { words: [`note ${round} ${index}`], to })));
+      statuses.push(...replies.map(({ status }) => status));
+    }
+    assert.equal(statuses.filter((status) => status === 200).length, 6);
   } finally {
     stranger.destroy();
     fixture.destroyAll();

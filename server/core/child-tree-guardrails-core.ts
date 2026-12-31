@@ -1,21 +1,21 @@
 import { STATES } from '../../shared/states.ts';
 import type { SessionState } from '../../shared/states.ts';
 
-const SIBLING_SEND_WINDOW_MS = 10 * 60 * 1000;
-const SIBLING_SEND_MAX = 6;
-const SIBLING_DEDUPE_WINDOW_MS = 60 * 1000;
+const AGENT_SEND_WINDOW_MS = 10 * 60 * 1000;
+const AGENT_SEND_MAX = 6;
+const AGENT_DEDUPE_WINDOW_MS = 60 * 1000;
 const IDLE_TREE_RECOVERY_COOLDOWN_MS = 15 * 60 * 1000;
 
 const SETTLED_STATES: ReadonlySet<SessionState> = new Set([STATES.IDLE, STATES.COMPLETE, STATES.WAITING]);
 
-export interface SiblingSendRecord {
+export interface AgentSendRecord {
   targetId: string;
   text: string;
   at: number;
 }
 
-type SiblingSendCheck =
-  | { ok: true; nextHistory: SiblingSendRecord[] }
+type AgentSendCheck =
+  | { ok: true; recent: AgentSendRecord[]; record: AgentSendRecord }
   | { ok: false; reason: string };
 
 export interface IdleTreeChildSummary {
@@ -34,30 +34,30 @@ interface IdleTreeDeadlockInput {
   nowMs: number;
 }
 
-export function checkSiblingSendLimit(
-  history: readonly SiblingSendRecord[],
+export function checkAgentSendLimit(
+  history: readonly AgentSendRecord[],
   targetId: string,
   text: string,
   nowMs: number,
-): SiblingSendCheck {
+): AgentSendCheck {
   const trimmed = text.trim();
-  const recent = history.filter((record) => nowMs - record.at < SIBLING_SEND_WINDOW_MS);
+  const recent = history.filter((record) => nowMs - record.at < AGENT_SEND_WINDOW_MS);
   const isDuplicate = recent.some(
-    (record) => record.targetId === targetId && record.text === trimmed && nowMs - record.at < SIBLING_DEDUPE_WINDOW_MS,
+    (record) => record.targetId === targetId && record.text === trimmed && nowMs - record.at < AGENT_DEDUPE_WINDOW_MS,
   );
   if (isDuplicate) {
     return {
       ok: false,
-      reason: 'You already sent that same message to this sibling within the last minute. Wait for their reply or coordinate through your parent.',
+      reason: 'You already sent that same message to this session within the last minute. Wait for its reply.',
     };
   }
-  if (recent.length >= SIBLING_SEND_MAX) {
+  if (recent.length >= AGENT_SEND_MAX) {
     return {
       ok: false,
-      reason: `Sibling message rate limit reached (${SIBLING_SEND_MAX} messages per 10 minutes). Wait for replies or coordinate through your parent.`,
+      reason: `Message rate limit reached (${AGENT_SEND_MAX} messages per 10 minutes). Wait for replies, or put what is left in one message later.`,
     };
   }
-  return { ok: true, nextHistory: [...recent, { targetId, text: trimmed, at: nowMs }] };
+  return { ok: true, recent, record: { targetId, text: trimmed, at: nowMs } };
 }
 
 export function evaluateIdleTreeDeadlock(input: IdleTreeDeadlockInput): string | null {

@@ -557,7 +557,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     machines: machines.childMachines,
     linkedHomes: { send: machines.sendToHome, isTrusted: remoteAuth.isDeviceTrusted },
     secrets: sessionSecrets,
-    wakesFilePath: glimmervoidStatePath('wakes.json'), memoryFilePath: glimmervoidStatePath('memory.json'), placementRecord: { filePath: glimmervoidStatePath('placed-children.json'), configPath: configStore.configPath }, spawnedChildRecord: { folderPath: glimmervoidStatePath('spawned-children'), configPath: configStore.configPath }, tracesDirectory: glimmervoidStatePath('traces'),
+    wakesFilePath: glimmervoidStatePath('wakes.json'), memoryFilePath: glimmervoidStatePath('memory.json'), peerInboxFiles: { folderPath: glimmervoidStatePath('peer-messages'), configPath: configStore.configPath }, placementRecord: { filePath: glimmervoidStatePath('placed-children.json'), configPath: configStore.configPath }, spawnedChildRecord: { folderPath: glimmervoidStatePath('spawned-children'), configPath: configStore.configPath }, tracesDirectory: glimmervoidStatePath('traces'),
     fileClaims,
     sessionDisplays,
     verification,

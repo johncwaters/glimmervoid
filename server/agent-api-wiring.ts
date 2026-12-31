@@ -3,6 +3,7 @@ import type { AgentApiVerb, SessionCommand } from '../shared/contracts/session.t
 import { checkAgentReply, describeRoleRefusal, parseAgentVerb } from './core/agent-api-core.ts';
 import type { AgentRefusalReply, AgentReplyOf, AgentRequestOf, ChildEndCause } from './core/agent-api-core.ts';
 import type { AgentChannel } from './core/child-channel-core.ts';
+import type { Mailbox } from './core/mailbox-core.ts';
 import { deliveredValueMasker, maskSecretStrings } from '../shared/secret-patterns.ts';
 import { DEFAULT_TIMER_FNS } from '../shared/timer-deps.ts';
 import { NO_LINKED_HOMES } from './agent-api/agent-api-context.ts';
@@ -17,6 +18,7 @@ import { createCheckoutResolver } from './agent-api/checkout-resolution.ts';
 import { createChildRequests } from './agent-api/child-requests.ts';
 import { createHomeChildren } from './agent-api/home-children.ts';
 import type { HomeChildren } from './agent-api/home-children.ts';
+import { createPeerMessages } from './agent-api/peer-messages.ts';
 import { createPlacedChildren } from './agent-api/placed-children.ts';
 import type { PlacedChildren } from './agent-api/placed-children.ts';
 import { createAgentVerbHandlers } from './agent-api/agent-verbs.ts';
@@ -77,6 +79,7 @@ const DEFAULT_RUNTIME_OPTIONALS = Object.freeze({
   spawnedChildRecord: null,
   tracesDirectory: null,
   memoryFilePath: null,
+  peerInboxFiles: null,
   fileClaims: null,
   sessionDisplays: null,
   verification: null,
@@ -108,6 +111,7 @@ function buildAgentApiRuntime(options: AgentApiWiringOptions, collections: Agent
 function createAgentApiWiring(options: AgentApiWiringOptions): AgentApi {
   const collections: AgentApiCollections = {
     channelsByChildId: new Map<string, AgentChannel>(),
+    peerInboxes: new Map<string, Mailbox>(),
     linksByChildId: new Map<string, ChannelLink>(),
     placedLinksByChildId: new Map<string, PlacedLink>(),
     parentsWithChannelCleanup: new WeakSet(),
@@ -136,7 +140,8 @@ function createAgentApiWiring(options: AgentApiWiringOptions): AgentApi {
   const checkoutResolver = createCheckoutResolver(runtime);
   const placedChildren = createPlacedChildren(runtime, channels, spawner);
   const homeChildren = createHomeChildren(runtime, channels, spawner, childRequests, checkoutResolver);
-  const { handlers, roleFactsOf } = createAgentVerbHandlers(runtime, channels, spawner, childRequests, placedChildren, checkoutResolver, wakes, memory);
+  const peers = createPeerMessages(runtime, channels);
+  const { handlers, roleFactsOf } = createAgentVerbHandlers(runtime, channels, spawner, childRequests, placedChildren, checkoutResolver, { wakes, memory, peers });
 
   function dispatch<V extends AgentApiVerb>(session: Session, verb: V, request: AgentRequestOf<V>): AgentReplyOf<V> | Promise<AgentReplyOf<V>> {
     const handler: AgentVerbHandlers[V] = handlers[verb];
@@ -164,7 +169,7 @@ function createAgentApiWiring(options: AgentApiWiringOptions): AgentApi {
     return describeRoleRefusal(verb, roleFactsOf(session));
   }
 
-  return { handle, homeChildren, placedChildren, spawnedChildren: { ...runtime.childRecord, ...createSpawnedChildRestore(runtime, channels, attachmentFor, homeChildren) }, memoryEntriesOf: memory.entriesOf, refuseRole, markChildWorktreeDiscard, watchSessionWakes: wakes.watchSession, tellParent: channels.tellParent, takeInTurnNotice: channels.takeInTurnNotice, sessionWakes: { ...wakes, noteBudgetHoldReleased: () => { wakes.noteBudgetHoldReleased(); channels.noteBudgetHoldReleased(); } }, operatorRules: () => readAgentRules(config.agentRules) };
+  return { handle, homeChildren, placedChildren, spawnedChildren: { ...runtime.childRecord, ...createSpawnedChildRestore(runtime, channels, attachmentFor, homeChildren) }, memoryEntriesOf: memory.entriesOf, refuseRole, markChildWorktreeDiscard, watchSessionWakes: (session) => { wakes.watchSession(session); peers.watchSession(session); }, tellParent: channels.tellParent, takeInTurnNotice: (sessionId, origin) => [channels.takeInTurnNotice(sessionId, origin), peers.takeInTurnNotice(sessionId, origin)].filter((notice) => notice !== null).join('\n') || null, sessionWakes: { ...wakes, noteBudgetHoldReleased: () => { wakes.noteBudgetHoldReleased(); channels.noteBudgetHoldReleased(); } }, operatorRules: () => readAgentRules(config.agentRules) };
 }
 
 export { createAgentApiWiring };

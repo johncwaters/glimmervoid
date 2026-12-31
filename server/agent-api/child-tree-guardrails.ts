@@ -2,9 +2,9 @@ import type { SessionState } from '../../shared/states.ts';
 import type { AgentDoneLine } from '../../shared/contracts/session.ts';
 import type { VerificationRun } from '../../shared/contracts/verification.ts';
 import type { AgentChannel } from '../core/child-channel-core.ts';
-import { hasWakingUnread } from '../core/child-channel-core.ts';
-import { checkSiblingSendLimit, evaluateIdleTreeDeadlock } from '../core/child-tree-guardrails-core.ts';
-import type { IdleTreeChildSummary, SiblingSendRecord } from '../core/child-tree-guardrails-core.ts';
+import { hasWakingUnread } from '../core/mailbox-core.ts';
+import { checkAgentSendLimit, evaluateIdleTreeDeadlock } from '../core/child-tree-guardrails-core.ts';
+import type { IdleTreeChildSummary, AgentSendRecord } from '../core/child-tree-guardrails-core.ts';
 import type { AgentApiRuntime, ChannelLink } from './agent-api-context.ts';
 import { evaluateLinkDoneStatus } from './child-done-check.ts';
 import type { ChildParent } from './home-parent.ts';
@@ -43,8 +43,8 @@ interface GuardrailDeps {
   postRecoveryNote: (childId: string, text: string) => void;
 }
 
-type SiblingSendGuardOutcome =
-  | { ok: true; commit: () => void }
+type AgentSendGuardOutcome =
+  | { ok: true; refund: () => void }
   | { ok: false; reason: string };
 
 function isUnfinishedDone(link: GuardrailLink, verification: GuardrailVerification | null, isSandboxConfigOn: boolean): boolean {
@@ -86,7 +86,7 @@ function collectTreeState(
 }
 
 export function createChildTreeGuardrails(deps: GuardrailDeps) {
-  const siblingHistoryBySender = new WeakMap<object, SiblingSendRecord[]>();
+  const sendHistoryBySender = new WeakMap<object, AgentSendRecord[]>();
   const lastRecoveryAtByParent = new WeakMap<object, number>();
   const childIdsByParentId = new Map<string, Set<string>>();
 
@@ -103,11 +103,12 @@ export function createChildTreeGuardrails(deps: GuardrailDeps) {
     if (existing.size === 0) childIdsByParentId.delete(parentId);
   }
 
-  function checkSiblingSend(sender: object, targetId: string, text: string): SiblingSendGuardOutcome {
-    const history = siblingHistoryBySender.get(sender) ?? [];
-    const checked = checkSiblingSendLimit(history, targetId, text, deps.now());
+  function checkAgentSend(sender: object, targetId: string, text: string): AgentSendGuardOutcome {
+    const history = sendHistoryBySender.get(sender) ?? [];
+    const checked = checkAgentSendLimit(history, targetId, text, deps.now());
     if (!checked.ok) return checked;
-    return { ok: true, commit: () => { siblingHistoryBySender.set(sender, checked.nextHistory); } };
+    sendHistoryBySender.set(sender, [...checked.recent, checked.record]);
+    return { ok: true, refund: () => { sendHistoryBySender.set(sender, (sendHistoryBySender.get(sender) ?? []).filter((record) => record !== checked.record)); } };
   }
 
   function checkParentTree(parent: ChildParent | GuardrailSession): void {
@@ -128,6 +129,6 @@ export function createChildTreeGuardrails(deps: GuardrailDeps) {
     deps.postRecoveryNote(firstChildId, note);
   }
 
-  return { trackChild, untrackChild, checkSiblingSend, checkParentTree };
+  return { trackChild, untrackChild, checkAgentSend, checkParentTree };
 }
 

@@ -255,7 +255,7 @@ export const AgentSendRequest = z.object({
 
 const ChannelReadCursor = z.string({ error: 'cursor must be a string' })
   .max(120, { error: 'cursor must be at most 120 characters' })
-  .regex(/^[pc]\.[a-zA-Z0-9_-]+\.\d+\.\d+$/, { error: 'cursor must be the nextCursor a previous read returned' });
+  .regex(/^[pcm]\.[a-zA-Z0-9_-]+\.\d+\.\d+$/, { error: 'cursor must be the nextCursor a previous read returned' });
 
 export const AgentReadRequest = z.object({
   child: SessionTarget.optional(),
@@ -277,7 +277,7 @@ export const AgentAnswerRequest = z.union([
 export const ChildStopReason = z.enum(['exited', 'lost']);
 export type ChildStopReason = z.infer<typeof ChildStopReason>;
 const AgentChannelEntry = z.object({
-  from: z.enum(['parent', 'child', 'sibling', 'glimmervoid']),
+  from: z.enum(['parent', 'child', 'sibling', 'peer', 'glimmervoid']),
   at: z.number().finite(),
   text: z.string(),
   stopReason: ChildStopReason.optional(),

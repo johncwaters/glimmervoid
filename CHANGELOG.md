@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **An agent can now message an agent in any other running session, in any repo.** Before, it could only reach sessions it spawned, its parent and its siblings, so you carried messages between the rest by hand. An agent finds the other session with `glimmervoid sessions` and sends with `glimmervoid send --to <session> <text>`, and the other agent answers the same way. A busy agent hears of it during its turn, an idle one is woken without touching text you are typing, and unread messages survive a restart. Each agent can send six such messages per ten minutes, which slows two agents that keep answering each other but does not stop them. Shells, stopped sessions and sessions on linked machines cannot be messaged this way.
+
 - **Silent-run session guard (`loopGuard.maxSilentMinutes`, default 30 minutes).** Any non-shell session that stays `RUNNING` past the threshold with no hook, transcript, or input activity raises a `loop-guard` attention alert (and stops the session when `loopGuard.onStuck` is `stop`). Rate-limited sessions pause the timer while waiting for quota resets; set to `0` in Settings to disable.
 
 - **Comments an agent wants to post now come as cards you can approve in the Display pane.** Each draft sits under the comment it answers, with a link to the thread. Edit the text, untick the ones to skip, and send every decision with one button; the agent then posts exactly what you approved. Linked machines must update to this version to stay connected.

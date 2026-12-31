@@ -10,40 +10,20 @@ import { shellQuote } from '../../shared/text.ts';
 import { relayNewsLine, SIBLING_MESSAGE_LINE } from '../../shared/glimmervoid-lines.ts';
 import { maskSecrets, maskSecretStrings } from '../../shared/secret-patterns.ts';
 import { parseClaudePermissionRequest } from '../../session/core/claude-approval-core.ts';
+import { drainMailboxPage, EMPTY_MAILBOX, hasWakingUnread, highestWakingSeq, postToMailbox, quietMailbox } from './mailbox-core.ts';
+import type { ChannelEntry, DrainedMailboxPage, Mailbox } from './mailbox-core.ts';
 import { TAKEN_OVER_EVENT } from '../../session/core/state-machine.ts';
 
-const MAX_UNREAD_ENTRIES_PER_SIDE = 50;
-const READ_PAGE_CHARS = 8000;
 const MAX_INLINE_QUESTION_NOTE_CHARS = 4000;
 const MAX_STOP_NOTE_MESSAGE_CHARS = 2000;
 const OPERATOR_TYPING_HOLD_OFF_MS = 30_000;
 const WAKE_TURN_START_TIMEOUT_MS = 5000;
-const CHANNEL_READ_CURSOR_PATTERN = /^([pc])\.([a-zA-Z0-9_-]+)\.(\d+)\.(\d+)$/;
+const CHANNEL_READ_CURSOR_PATTERN = /^([pcm])\.([a-zA-Z0-9_-]+)\.(\d+)\.(\d+)$/;
 const STARTUP_STATES: readonly SessionState[] = [STATES.DORMANT, STATES.INITIALIZING, STATES.STARTING];
 const TURN_END_STATES: readonly SessionState[] = [STATES.IDLE, STATES.COMPLETE, STATES.WAITING];
 const ENDED_STATES: readonly SessionState[] = [STATES.DONE, STATES.FAILED];
 
-type ChannelAuthor = 'parent' | 'child' | 'sibling' | 'glimmervoid';
 type ChannelSide = 'toParent' | 'toChild';
-
-interface ChannelEntry {
-  author: ChannelAuthor;
-  text: string;
-  at: number;
-  wakes: boolean;
-  stopReason?: ChildStopReason;
-}
-
-interface StoredChannelEntry extends ChannelEntry {
-  seq: number;
-  readOffset: number;
-}
-
-interface Mailbox {
-  unread: readonly StoredChannelEntry[];
-  nextSeq: number;
-  droppedCount: number;
-}
 
 interface AgentChannel {
   parentId: string;
@@ -53,25 +33,8 @@ interface AgentChannel {
   toChild: Mailbox;
 }
 
-interface DrainedChannelEntry {
-  author: ChannelAuthor;
-  text: string;
-  at: number;
-  stopReason?: ChildStopReason;
-  truncated?: boolean;
-  offset?: number;
-  totalChars?: number;
-  remainingChars?: number;
-}
-
-interface DrainedMailboxPage {
-  entries: readonly DrainedChannelEntry[];
-  droppedCount: number;
-  nextCursor: string | null;
-}
-
 interface ChannelPageCursor {
-  side: ChannelSide;
+  side: ChannelSide | 'toPeer';
   childId: string;
   seq: number;
   offset: number;
@@ -92,15 +55,15 @@ type WakeDecision =
 
 type ChildTarget = { ok: true; channel: AgentChannel } | { ok: false; error: string };
 
-const EMPTY_MAILBOX: Mailbox = Object.freeze({ unread: Object.freeze([]), nextSeq: 1, droppedCount: 0 });
-
 function openChannel({ parentId, childId, childName }: { parentId: string; childId: string; childName: string }): AgentChannel {
   return { parentId, childId, childName, toParent: EMPTY_MAILBOX, toChild: EMPTY_MAILBOX };
 }
 
+const CURSOR_SIDE_CODES = Object.freeze({ toParent: 'p', toChild: 'c', toPeer: 'm' });
+const CURSOR_SIDE_BY_CODE: Readonly<Record<string, ChannelPageCursor['side']>> = Object.freeze({ p: 'toParent', c: 'toChild', m: 'toPeer' });
+
 function formatChannelReadCursor({ side, childId, seq, offset }: ChannelPageCursor): string {
-  const sideCode = side === 'toParent' ? 'p' : 'c';
-  return `${sideCode}.${childId}.${seq}.${offset}`;
+  return `${CURSOR_SIDE_CODES[side]}.${childId}.${seq}.${offset}`;
 }
 
 function parseChannelReadCursor(rawCursor: string): ChannelPageCursor | null {
@@ -109,20 +72,7 @@ function parseChannelReadCursor(rawCursor: string): ChannelPageCursor | null {
   const seq = Number(match[3]);
   const offset = Number(match[4]);
   if (!Number.isSafeInteger(seq) || seq < 1 || !Number.isSafeInteger(offset) || offset < 0) return null;
-  return { side: match[1] === 'p' ? 'toParent' : 'toChild', childId: match[2], seq, offset };
-}
-
-function matchesMailboxCursor(mailbox: Mailbox, cursor: ChannelPageCursor): boolean {
-  const head = mailbox.unread[0];
-  if (!head) return false;
-  return head.seq === cursor.seq && head.readOffset === cursor.offset;
-}
-
-function postToMailbox(mailbox: Mailbox, entry: ChannelEntry): Mailbox {
-  const storedEntry: StoredChannelEntry = { ...entry, seq: mailbox.nextSeq, readOffset: 0 };
-  const unread = [...mailbox.unread, storedEntry];
-  const overflowCount = Math.max(0, unread.length - MAX_UNREAD_ENTRIES_PER_SIDE);
-  return { unread: unread.slice(overflowCount), nextSeq: mailbox.nextSeq + 1, droppedCount: mailbox.droppedCount + overflowCount };
+  return { side: CURSOR_SIDE_BY_CODE[match[1]], childId: match[2], seq, offset };
 }
 
 function postToChannel(channel: AgentChannel, side: ChannelSide, entry: ChannelEntry): AgentChannel {
@@ -135,67 +85,12 @@ function withdrawUnreadNote(channel: AgentChannel, side: ChannelSide, text: stri
 }
 
 function quietUnread(channel: AgentChannel, side: ChannelSide, throughSeq?: number): AgentChannel {
-  const unread = channel[side].unread.map((entry) => (throughSeq === undefined || entry.seq <= throughSeq ? { ...entry, wakes: false } : entry));
-  return { ...channel, [side]: { ...channel[side], unread } };
+  return { ...channel, [side]: quietMailbox(channel[side], throughSeq) };
 }
 
-function highestWakingSeq(mailbox: Mailbox): number {
-  return mailbox.unread.reduce((maxSeq, entry) => (entry.wakes && entry.seq > maxSeq ? entry.seq : maxSeq), 0);
-}
-
-function drainChannelPage(channel: AgentChannel, side: ChannelSide, pageChars = READ_PAGE_CHARS): { channel: AgentChannel; drained: DrainedMailboxPage } {
-  const mailbox = channel[side];
-  if (mailbox.unread.length === 0) {
-    return {
-      channel: { ...channel, [side]: { unread: [], nextSeq: mailbox.nextSeq, droppedCount: 0 } },
-      drained: { entries: [], droppedCount: mailbox.droppedCount, nextCursor: null },
-    };
-  }
-  const delivered: DrainedChannelEntry[] = [];
-  let remainingBudget = pageChars;
-  let index = 0;
-  while (index < mailbox.unread.length) {
-    const entry = mailbox.unread[index];
-    const totalChars = entry.text.length;
-    const startOffset = entry.readOffset;
-    const unreadLength = totalChars - startOffset;
-    const stopReasonField = entry.stopReason === undefined ? {} : { stopReason: entry.stopReason };
-    if (unreadLength <= remainingBudget) {
-      delivered.push(startOffset === 0
-        ? { author: entry.author, at: entry.at, text: entry.text, ...stopReasonField }
-        : { author: entry.author, at: entry.at, text: entry.text.slice(startOffset), ...stopReasonField, truncated: false, offset: startOffset, totalChars, remainingChars: 0 });
-      remainingBudget -= unreadLength;
-      index += 1;
-      continue;
-    }
-    if (delivered.length > 0) break;
-    const chunkLength = Math.max(1, pageChars);
-    const endOffset = startOffset + chunkLength;
-    const remainingChars = totalChars - endOffset;
-    delivered.push({
-      author: entry.author,
-      at: entry.at,
-      text: entry.text.slice(startOffset, endOffset),
-      ...stopReasonField,
-      truncated: true,
-      offset: startOffset,
-      totalChars,
-      remainingChars,
-    });
-    const nextUnread = [{ ...entry, readOffset: endOffset, wakes: false }, ...mailbox.unread.slice(index + 1)];
-    const nextCursor = formatChannelReadCursor({ side, childId: channel.childId, seq: entry.seq, offset: endOffset });
-    return {
-      channel: { ...channel, [side]: { unread: nextUnread, nextSeq: mailbox.nextSeq, droppedCount: 0 } },
-      drained: { entries: delivered, droppedCount: mailbox.droppedCount, nextCursor },
-    };
-  }
-  const remainingUnread = mailbox.unread.slice(index);
-  const nextHead = remainingUnread[0];
-  const nextCursor = nextHead ? formatChannelReadCursor({ side, childId: channel.childId, seq: nextHead.seq, offset: nextHead.readOffset }) : null;
-  return {
-    channel: { ...channel, [side]: { unread: remainingUnread, nextSeq: mailbox.nextSeq, droppedCount: 0 } },
-    drained: { entries: delivered, droppedCount: mailbox.droppedCount, nextCursor },
-  };
+function drainChannelPage(channel: AgentChannel, side: ChannelSide, pageChars?: number): { channel: AgentChannel; drained: DrainedMailboxPage } {
+  const { mailbox, drained } = drainMailboxPage(channel[side], (seq, offset) => formatChannelReadCursor({ side, childId: channel.childId, seq, offset }), pageChars);
+  return { channel: { ...channel, [side]: mailbox }, drained };
 }
 
 type ChildNameOf = (channel: AgentChannel) => string;
@@ -229,10 +124,6 @@ function findSibling(channels: readonly AgentChannel[], senderChildId: string, t
   if (siblings.length === 0) return { ok: false, error: 'this session has no sibling sessions spawned by the same parent' };
   const siblingNames = siblings.map((channel) => `"${nameOf(channel)}" (${channel.childId})`).join(', ');
   return { ok: false, error: `${wanted} is not a sibling of this session; its siblings are ${siblingNames}` };
-}
-
-function hasWakingUnread(mailbox: Mailbox): boolean {
-  return mailbox.unread.some((entry) => entry.wakes);
 }
 
 interface TakenInTurnNotice {
@@ -505,7 +396,7 @@ function decideWake(facts: WakeFacts): WakeDecision {
 }
 
 export {
-  WAKE_TURN_START_TIMEOUT_MS, buildChildEndEntry, childToolRequestOf, classifyChildStateStop, decideWake, describeQuestionNote, describeStopNote, describeWaitingRequest, describeWakeLine, drainChannelPage, evaluateChildDoneStatus, findOwnedChild, findSibling, hasWakingUnread, highestWakingSeq,
-  isWakeLineAwaitingTurnStart, matchesMailboxCursor, openChannel, parseChannelReadCursor, postToChannel, postToMailbox, quietUnread, readLastAssistantMessage, shouldPostStopNote, shouldReuseWithheldWakeLine, takeSessionInTurnNotices, withdrawUnreadNote,
+  WAKE_TURN_START_TIMEOUT_MS, buildChildEndEntry, childToolRequestOf, classifyChildStateStop, decideWake, describeQuestionNote, describeStopNote, describeWaitingRequest, describeWakeLine, drainChannelPage, formatChannelReadCursor, evaluateChildDoneStatus, findOwnedChild, findSibling, highestWakingSeq,
+  isWakeLineAwaitingTurnStart, openChannel, parseChannelReadCursor, postToChannel, quietUnread, readLastAssistantMessage, shouldPostStopNote, shouldReuseWithheldWakeLine, takeSessionInTurnNotices, withdrawUnreadNote,
 };
-export type { AgentChannel, ChannelEntry, ChildDoneStatus, ChildReportPhase, ChildStopClassification, ChildToolRequest, ChannelPageCursor, ChannelSide };
+export type { AgentChannel, ChildDoneStatus, ChildReportPhase, ChildStopClassification, ChildToolRequest, ChannelPageCursor, ChannelSide };

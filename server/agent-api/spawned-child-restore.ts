@@ -4,7 +4,7 @@ import type { StoredHeldFor, StoredSpawnedChild, WaitCause } from '../../shared/
 import { clock } from '../../shared/clock.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { STATES } from '../../shared/states.ts';
-import { hasWakingUnread, postToMailbox } from '../core/child-channel-core.ts';
+import { hasWakingUnread, postToMailbox } from '../core/mailbox-core.ts';
 import type { RestoredSpawnedChildren } from '../session/core/session-registry-core.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import { isUnfinished } from './child-attachment.ts';

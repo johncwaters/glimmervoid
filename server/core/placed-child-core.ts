@@ -1,7 +1,8 @@
 import { CHILD_MESSAGE_LIMITS } from '../../shared/contracts/machines.ts';
 import type { ChildMessage, ChildNewsFrame } from '../../shared/contracts/machines.ts';
 import { withdrawUnreadNote } from './child-channel-core.ts';
-import type { AgentChannel, ChannelEntry } from './child-channel-core.ts';
+import type { AgentChannel } from './child-channel-core.ts';
+import type { ChannelEntry } from './mailbox-core.ts';
 
 const MESSAGE_BURST = 60;
 const MESSAGES_PER_SECOND = 1;

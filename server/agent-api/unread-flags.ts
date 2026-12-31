@@ -2,11 +2,11 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { unreadNoticeFlagPath } from '../../detection/settings-injector.ts';
 import { errorMessage, isMissingFileError } from '../../shared/text.ts';
-import { hasWakingUnread } from '../core/child-channel-core.ts';
+import { hasWakingUnread } from '../core/mailbox-core.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import { isHomeParent } from './home-parent.ts';
 
-function createUnreadFlags({ channelsByChildId, linksByChildId, placedLinksByChildId, logger }: Pick<AgentApiRuntime, 'channelsByChildId' | 'linksByChildId' | 'placedLinksByChildId' | 'logger'>) {
+function createUnreadFlags({ channelsByChildId, peerInboxes, linksByChildId, placedLinksByChildId, logger }: Pick<AgentApiRuntime, 'channelsByChildId' | 'peerInboxes' | 'linksByChildId' | 'placedLinksByChildId' | 'logger'>) {
   const syncBySessionId = new Map<string, Promise<void>>();
   const errorLoggedSessionIds = new Set<string>();
 
@@ -17,6 +17,8 @@ function createUnreadFlags({ channelsByChildId, linksByChildId, placedLinksByChi
   }
 
   function hasAnyWakingUnreadFor(sessionId: string): boolean {
+    const peerInbox = peerInboxes.get(sessionId);
+    if (peerInbox && hasWakingUnread(peerInbox)) return true;
     for (const channel of channelsByChildId.values()) {
       if (channel.childId === sessionId && hasWakingUnread(channel.toChild)) return true;
       if (channel.parentId === sessionId && hasWakingUnread(channel.toParent)) return true;

@@ -2,8 +2,9 @@ import type { Session } from '../../session/sessions.ts';
 import type { AgentReadReply, ConversationApproval } from '../../shared/contracts/session.ts';
 import { describeKeptChildAttention } from '../core/agent-api-core.ts';
 import type { ChildEndCause, ChildWorktree } from '../core/agent-api-core.ts';
-import { childToolRequestOf, decideWake, describeQuestionNote, describeStopNote, describeWaitingRequest, describeWakeLine, drainChannelPage, findOwnedChild, findSibling, hasWakingUnread, highestWakingSeq, isWakeLineAwaitingTurnStart, matchesMailboxCursor, WAKE_TURN_START_TIMEOUT_MS, openChannel, postToChannel, quietUnread, readLastAssistantMessage, shouldReuseWithheldWakeLine, takeSessionInTurnNotices, withdrawUnreadNote } from '../core/child-channel-core.ts';
-import type { AgentChannel, ChannelEntry, ChildStopClassification, ChildToolRequest, ChannelPageCursor, ChannelSide } from '../core/child-channel-core.ts';
+import { childToolRequestOf, decideWake, describeQuestionNote, describeStopNote, describeWaitingRequest, describeWakeLine, drainChannelPage, findOwnedChild, findSibling, isWakeLineAwaitingTurnStart, WAKE_TURN_START_TIMEOUT_MS, openChannel, postToChannel, quietUnread, readLastAssistantMessage, shouldReuseWithheldWakeLine, takeSessionInTurnNotices, withdrawUnreadNote } from '../core/child-channel-core.ts';
+import { hasWakingUnread, highestWakingSeq, matchesMailboxCursor, type ChannelEntry } from '../core/mailbox-core.ts';
+import type { AgentChannel, ChildStopClassification, ChildToolRequest, ChannelPageCursor, ChannelSide } from '../core/child-channel-core.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { STATES, type SessionState } from '../../shared/states.ts';
 import { unrefTimer, type TimerHandle } from '../../shared/timer-deps.ts';
@@ -194,8 +195,7 @@ function createChildChannels(runtime: AgentApiRuntime, hasPendingWake: (childId:
     }
     const pastedAt = now();
     const delivered = recipient.deliver(line, {
-      when,
-      submit: true,
+      when, submit: true, origin: 'system',
       onSettled: (settlement) => {
         const isSubmitted = settlement === 'submitted';
         if (!isSubmitted) {
@@ -546,7 +546,7 @@ function createChildChannels(runtime: AgentApiRuntime, hasPendingWake: (childId:
     return notices.length === 0 ? null : notices.join('\n');
   }
 
-  return { quietNewsOf, syncUnreadFlag, wakeRecipient, openPlacedChannel, noteBudgetHoldReleased, noteEndCause, noteDoneChecked, forgetLink, openChildChannel, liveSessionOf, tellParent, settleChildWorktree, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, watchOperatorInput, msSinceOperatorInputOf, hasOperatorDraftOf, isWakeLineInFlight, submitWakeLine, takeInTurnNotice, checkSiblingSend: guardrails.checkSiblingSend };
+  return { quietNewsOf, syncUnreadFlag, wakeRecipient, openPlacedChannel, noteBudgetHoldReleased, noteEndCause, noteDoneChecked, forgetLink, openChildChannel, liveSessionOf, tellParent, settleChildWorktree, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, watchOperatorInput, msSinceOperatorInputOf, hasOperatorDraftOf, isWakeLineInFlight, submitWakeLine, takeInTurnNotice, checkAgentSend: guardrails.checkAgentSend };
 }
 
 type ChildChannels = ReturnType<typeof createChildChannels>;

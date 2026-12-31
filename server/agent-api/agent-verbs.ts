@@ -5,28 +5,28 @@ import { SPAWNED_SESSIONS_DEFAULT } from '../../shared/settings-ranges.ts';
 import { COMMAND_ROUTES, describeSessionLimits } from '../../session/core/session-routes.ts';
 import type { SessionRoleFacts } from '../../session/core/session-routes.ts';
 import type { Session } from '../../session/sessions.ts';
-import type { AgentAnswerRequest, AgentCheckoutRequest, AgentAttentionReply, AgentAttentionRequest, AgentBoardRow, AgentCloseRequest, AgentCommentsRequest, AgentDoneRequest, AgentEditRequest, AgentLimitsReply, AgentPacksRequest, AgentPushRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnInput } from '../../shared/contracts/session.ts';
+import type { AgentAnswerRequest, AgentCheckoutRequest, AgentAttentionReply, AgentAttentionRequest, AgentBoardRow, AgentCloseRequest, AgentCommentsRequest, AgentDoneRequest, AgentEditRequest, AgentLimitsReply, AgentPacksRequest, AgentPushRequest, AgentReadRequest, AgentSettingsRequest, AgentSpawnInput } from '../../shared/contracts/session.ts';
 import type { AgentWakeRequest } from '../../shared/contracts/wakes.ts';
 import { manualPrLink } from '../../session/core/session-pr-links-core.ts';
 import { crowdedSpawnNote, describePushLanding, projectMyPrs } from '../core/agent-api-core.ts';
 import { parseChannelReadCursor } from '../core/child-channel-core.ts';
-import { accountsReply } from './account-limits.ts'; import { handleSteeringVerb, resolveSendWords, resolveSpawnInput } from './operator-steering.ts';
+import { accountsReply } from './account-limits.ts'; import { handleSteeringVerb, resolveSpawnInput } from './operator-steering.ts';
 import { openComments } from '../review/review-state-core.ts';
 import type { AgentRefusalReply, AgentReplyOf } from '../core/agent-api-core.ts';
+import { createAgentSends } from './agent-send.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime, AgentVerbHandlers } from './agent-api-context.ts';
 import type { ChildChannels } from './child-channels.ts';
 import { refusal } from './child-requests.ts';
 import type { ChildRequests } from './child-requests.ts';
 import type { CheckoutResolver } from './checkout-resolution.ts';
+import type { PeerMessages } from './peer-messages.ts';
 import type { PlacedChildren } from './placed-children.ts';
 import type { AgentSpawner } from './agent-spawn.ts';
 import type { WakeWiring } from '../wakes/wake-wiring.ts';
 import type { MemoryStore } from '../memory-store.ts';
 import { configuredWorktreeRoot } from '../core/integration-branch-core.ts';
 import { clock } from '../../shared/clock.ts';
-import { AGENT_MESSAGE_SENT_EVENT } from '../../shared/contracts/trace.ts';
-import type { AgentMessageSignal } from '../../shared/contracts/trace.ts';
 import { createPlanRuns } from '../plan-run-wiring.ts';
 import type { PlanRunPorts } from '../plan-run-wiring.ts';
 import type { WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
@@ -132,11 +132,18 @@ async function ownSessionCheckoutReply(session: Session, repoPath: string, isFul
   return { status: 200, body: { ok: true, path: session.worktreeDir ?? session.path, branch: session.getWorktreeCarry()?.branch ?? '' } };
 }
 
-function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn }: AgentSpawner, { answerChild, closeChild, postSaved, sendToLiveChild }: ChildRequests, placedChildren: PlacedChildren, { resolveCheckoutRepo }: CheckoutResolver, wakes: WakeWiring, memory: MemoryStore) {
+interface VerbStores {
+  wakes: WakeWiring;
+  memory: MemoryStore;
+  peers: PeerMessages;
+}
+
+function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn }: AgentSpawner, childRequests: ChildRequests, placedChildren: PlacedChildren, { resolveCheckoutRepo }: CheckoutResolver, { wakes, memory, peers }: VerbStores) {
+  const { answerChild, closeChild } = childRequests;
   const { config, agentSessions, listBoardSessions, sessionDocs, operatorState, whiteboards, lookupWhy, channelsByChildId, secrets, reviewComments, fileClaims, sessionDisplays, verification } = runtime;
   const waitedCalls = createWaitedCalls(AGENT_REPLY_WAIT_LIMIT_MS, STILL_RUNNING_TICKET_KEEP_MS);
   const planRuns = createPlanRuns({ warn: (message) => runtime.logger?.warn(message) });
-  const { noteDoneChecked, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, tellParent } = channels;
+  const { noteDoneChecked, drain, drainAtCursor, ownedChannels, findChildOf, tellParent } = channels;
 
   function roleFactsOf(session: Session): SessionRoleFacts {
     return {
@@ -316,46 +323,17 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     return { status: 200, body: { ok: true, sessionId: outcome.sessionId, name: outcome.name, note, ...(advice ? { advice } : {}) } };
   }
 
-  async function sendToSibling(session: Session, target: string, text: string): Promise<AgentReplyOf<'send'>> {
-    if (!text) return refusal(400, 'send needs text, for example glimmervoid send --to <sibling> I am editing server/api.ts');
-    const sibling = findSiblingOf(session, target);
-    if (!sibling.ok) return refusal(404, sibling.error);
-    if (placedChildren.isPlaced(sibling.channel.childId)) return refusal(409, `${sibling.channel.childName} runs on another machine, where only your parent can message it; ask your parent to pass this on`);
-    const limit = channels.checkSiblingSend(session, sibling.channel.childId, text); if (!limit.ok) return refusal(429, limit.reason);
-    const reply = await sendToLiveChild(sibling.channel, `${session.name} (${session.id}): ${text}`, 'sibling');
-    if (reply.body.ok) { limit.commit(); noteAgentMessage(session, sibling.channel.childId, 'toSibling'); } return reply;
-  }
-
-  async function send(session: Session, request: AgentSendRequest): Promise<AgentReplyOf<'send'>> {
-    const isChildTarget = request.to === undefined && (!channelsByChildId.has(session.id) || findChildOf(session, request.words?.[0] ?? '').ok);
-    const resolved = await resolveSendWords(session, request, isChildTarget, runtime); if (!resolved.ok) return refusal(resolved.status, resolved.error);
-    if (request.to !== undefined) return sendToSibling(session, request.to, resolved.words.join(' ').trim());
-    if (isChildTarget) return sendToChild(session, resolved.words);
-    const parentId = channelsByChildId.get(session.id)?.parentId; if (parentId) noteAgentMessage(session, parentId, 'toParent');
-    return postSaved(session.id, 'toParent', 'child', resolved.words.join(' '));
-  }
-
-  async function sendToChild(session: Session, words: readonly string[]): Promise<AgentReplyOf<'send'>> {
-    const [target = '', ...textWords] = words;
-    const text = textWords.join(' ').trim();
-    if (!text) return refusal(400, 'send needs the spawned session and the text, for example glimmervoid send <child> fix the failing test');
-    const owned = findChildOf(session, target);
-    if (!owned.ok) return refusal(404, owned.error);
-    const reply = placedChildren.isPlaced(owned.channel.childId) ? await placedChildren.send(owned.channel, text) : await sendToLiveChild(owned.channel, text);
-    if (reply.body.ok) noteAgentMessage(session, owned.channel.childId, 'toChild');
-    return reply;
-  }
-
-  function noteAgentMessage(sender: Session, toSessionId: string, direction: AgentMessageSignal['direction']): void {
-    const signal: AgentMessageSignal = { toSessionId, direction, ts: clock.nowMs() };
-    sender.emit(AGENT_MESSAGE_SENT_EVENT, signal);
-  }
+  const { send } = createAgentSends(runtime, channels, childRequests, { placedChildren, peers, roleFactsOf, liveSessionRows });
 
   const INVALID_READ_CURSOR_ERROR = 'read cursor does not match an active page on a channel this session may read';
 
   function readByCursor(session: Session, rawCursor: string, child: string | undefined): AgentReplyOf<'read'> {
     const parsed = parseChannelReadCursor(rawCursor);
     if (!parsed) return refusal(400, 'cursor must be the nextCursor a previous read returned');
+    if (parsed.side === 'toPeer') {
+      const page = child === undefined && session.id === parsed.childId ? peers.drain(session.id, parsed) : null;
+      return page ? { status: 200, body: { ok: true, channels: [page] } } : refusal(404, INVALID_READ_CURSOR_ERROR);
+    }
     if (parsed.side === 'toChild') {
       if (child !== undefined || session.id !== parsed.childId) return refusal(404, INVALID_READ_CURSOR_ERROR);
       const page = drainAtCursor(session.id, 'toChild', parsed);
@@ -378,7 +356,8 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     if (child === undefined) {
       const fromParent = channelsByChildId.has(session.id) ? drain(session.id, 'toChild') : null;
       const fromChildren = ownedChannels(session).flatMap((channel) => drain(channel.childId, 'toParent') ?? []);
-      return { status: 200, body: { ok: true, channels: [...(fromParent ? [fromParent] : []), ...fromChildren] } };
+      const fromPeers = peers.drain(session.id);
+      return { status: 200, body: { ok: true, channels: [...(fromParent ? [fromParent] : []), ...fromChildren, ...(fromPeers ? [fromPeers] : [])] } };
     }
     const owned = findChildOf(session, child);
     if (!owned.ok) return refusal(404, owned.error);

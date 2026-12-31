@@ -6,6 +6,7 @@ import type { ControlMessageRecord } from '../core/control-replay-core.ts';
 import type { AgentReplyOf, AgentRequestOf, ChildEndCause } from '../core/agent-api-core.ts';
 import type { AccountReadings } from '../core/account-limits-core.ts';
 import type { AgentChannel, ChannelSide, ChildDoneStatus, ChildReportPhase } from '../core/child-channel-core.ts';
+import type { Mailbox } from '../core/mailbox-core.ts';
 import type { RecordLane, SpawnGate } from '../lanes/ephemeral-session.ts';
 import type { SessionSpawnOverrides } from '../session/session-factory.ts';
 import type { SessionDocsPort } from '../session/session-docs-wiring.ts';
@@ -67,6 +68,7 @@ interface AgentApiWiringOptions {
   wakesFilePath?: string | null;
   wakeSources?: WakeSourcePort | null;
   memoryFilePath?: string | null;
+  peerInboxFiles?: { folderPath: string; configPath: string } | null;
   spawnedChildRecord?: { folderPath: string; configPath: string } | null;
   placementRecord?: { filePath: string; configPath: string } | null;
   tracesDirectory?: string | null;
@@ -128,6 +130,7 @@ type AgentVerbHandlers = { readonly [V in AgentApiVerb]: (session: Session, requ
 
 interface AgentApiCollections {
   channelsByChildId: Map<string, AgentChannel>;
+  peerInboxes: Map<string, Mailbox>;
   linksByChildId: Map<string, ChannelLink>;
   placedLinksByChildId: Map<string, PlacedLink>;
   parentsWithChannelCleanup: WeakSet<ChildParent>;
