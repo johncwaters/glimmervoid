@@ -145,7 +145,7 @@ interface SessionOptions {
   titleQuietFallbackMs?: number;
   spawnCommand?: ResolvedCommand | null;
   initialPrompt?: string | null;
-  doneMeans?: readonly string[];
+  doneMeans?: readonly string[]; promptSuffix?: string | null;
   agentDoneLines?: readonly AgentDoneLine[];
   extraClaudeArgs?: string[];
   agentSetup?: AgentSetup | null;
@@ -341,7 +341,7 @@ class Session extends EventEmitter {
     spawnCommand = null,
 
     initialPrompt = null,
-    doneMeans = [],
+    doneMeans = [], promptSuffix,
     agentDoneLines = [],
     extraClaudeArgs = [],
     agentSetup = null,
@@ -540,7 +540,7 @@ class Session extends EventEmitter {
     });
     this._spawnCommand = spawnCommand;
     this._requiresWorktree = requireWorktree === true;
-    this._initialPrompt = promptWithDoneMeans(initialPrompt, doneMeans, parent !== null);
+    this._initialPrompt = promptWithDoneMeans(initialPrompt, doneMeans, parent !== null, promptSuffix);
     this._extraClaudeArgs = Array.isArray(extraClaudeArgs) ? extraClaudeArgs : [];
     this._agentSetup = agentSetup;
     this._isCleanHome = isCleanHome === true;

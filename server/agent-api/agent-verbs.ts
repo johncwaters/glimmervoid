@@ -10,6 +10,7 @@ import type { AgentWakeRequest } from '../../shared/contracts/wakes.ts';
 import { manualPrLink } from '../../session/core/session-pr-links-core.ts';
 import { crowdedSpawnNote, describePushLanding, projectMyPrs } from '../core/agent-api-core.ts';
 import { parseChannelReadCursor } from '../core/child-channel-core.ts';
+import { validateChildReplyAgainstContract } from '../core/output-contract-core.ts';
 import { accountsReply } from './account-limits.ts'; import { handleSteeringVerb, resolveSendWords, resolveSpawnInput } from './operator-steering.ts';
 import { openComments } from '../review/review-state-core.ts';
 import type { AgentRefusalReply, AgentReplyOf } from '../core/agent-api-core.ts';
@@ -130,6 +131,28 @@ async function ownSessionCheckoutReply(session: Session, repoPath: string, isFul
   ]);
   if (targetKey !== sessionKey && targetKey !== worktreeKey) return null;
   return { status: 200, body: { ok: true, path: session.worktreeDir ?? session.path, branch: session.getWorktreeCarry()?.branch ?? '' } };
+}
+
+interface ChildParentReplyArgs {
+  runtime: AgentApiRuntime;
+  postSaved: ChildRequests['postSaved'];
+  session: Session;
+  text: string;
+  noteAgentMessage: (sender: Session, toSessionId: string, direction: AgentMessageSignal['direction']) => void;
+  capturedContract: ReturnType<AgentApiRuntime['childRecord']['outputContractOf']>;
+}
+
+function sendChildReplyToParent({ runtime, postSaved, session, text, noteAgentMessage, capturedContract }: ChildParentReplyArgs): AgentReplyOf<'send'> | Promise<AgentReplyOf<'send'>> {
+  const outputContract = capturedContract ?? runtime.childRecord.outputContractOf(session.id);
+  let replyText = text;
+  if (outputContract !== null) {
+    const checked = validateChildReplyAgainstContract(outputContract, text);
+    if (!checked.ok) return refusal(400, checked.error);
+    replyText = checked.canonicalText;
+  }
+  const parentId = runtime.channelsByChildId.get(session.id)?.parentId;
+  if (parentId) noteAgentMessage(session, parentId, 'toParent');
+  return postSaved(session.id, 'toParent', 'child', replyText);
 }
 
 function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn }: AgentSpawner, { answerChild, closeChild, postSaved, sendToLiveChild }: ChildRequests, placedChildren: PlacedChildren, { resolveCheckoutRepo }: CheckoutResolver, wakes: WakeWiring, memory: MemoryStore) {
@@ -328,11 +351,10 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
 
   async function send(session: Session, request: AgentSendRequest): Promise<AgentReplyOf<'send'>> {
     const isChildTarget = request.to === undefined && (!channelsByChildId.has(session.id) || findChildOf(session, request.words?.[0] ?? '').ok);
+    const capturedContract = isChildTarget ? null : runtime.childRecord.outputContractOf(session.id);
     const resolved = await resolveSendWords(session, request, isChildTarget, runtime); if (!resolved.ok) return refusal(resolved.status, resolved.error);
     if (request.to !== undefined) return sendToSibling(session, request.to, resolved.words.join(' ').trim());
-    if (isChildTarget) return sendToChild(session, resolved.words);
-    const parentId = channelsByChildId.get(session.id)?.parentId; if (parentId) noteAgentMessage(session, parentId, 'toParent');
-    return postSaved(session.id, 'toParent', 'child', resolved.words.join(' '));
+    return isChildTarget ? sendToChild(session, resolved.words) : sendChildReplyToParent({ runtime, postSaved, session, text: resolved.words.join(' '), noteAgentMessage, capturedContract });
   }
 
   async function sendToChild(session: Session, words: readonly string[]): Promise<AgentReplyOf<'send'>> {

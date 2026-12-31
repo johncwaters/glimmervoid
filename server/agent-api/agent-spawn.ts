@@ -3,11 +3,13 @@ import { canRunUnderAccount, getAdapter, isKnownAgentId } from '../../session/ad
 import { readGlobalSettingAtLaunch } from '../../session/agent-home.ts';
 import { resolveSpawnedSessionAccount } from '../../session/core/agent-account-core.ts';
 import { projectSessionCard } from '../../session/core/snapshot-projection.ts';
+import type { StoredOutputContract } from '../../shared/contracts/spawned-children.ts';
 import type { AgentSpawnRequest } from '../../shared/contracts/session.ts';
 import type { AgentSetup } from '../../shared/contracts/agent-models.ts';
 import { choiceSelection } from '../../shared/agent-models-core.ts';
 import type { ProjectEntry } from '../config-store.ts';
 import { decideSpawnAllowance, deriveChildSessionName } from '../core/agent-api-core.ts';
+import { storedOutputContractOf } from '../core/output-contract-core.ts';
 import { RESTARTABLE_STATES } from '../../shared/states.ts';
 import { conversationHolderRefusal, conversationResumeRefusal } from '../session/conversation-resume.ts';
 import { errorMessage } from '../../shared/text.ts';
@@ -23,6 +25,11 @@ interface ChosenByHome {
   id: string;
   name: string;
   integrationBranch: string | null;
+  outputContract?: StoredOutputContract;
+}
+
+function resolvedOutputContractOf(request: AgentSpawnRequest, chosenByHome?: ChosenByHome | null): StoredOutputContract | undefined {
+  return chosenByHome?.outputContract ?? storedOutputContractOf(request.outputContract);
 }
 
 const PARENT_ENDED_MESSAGE = 'this session ended before its child could start, so nothing was spawned';
@@ -140,7 +147,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentF
     };
 
     const attachment = attachmentFor(parent, {
-      project, agentId, agentDepth: budget.depth + 1, brief: request.prompt, doneMeans: request.done ?? [], usesBrowserExtension: request.chrome === true,
+      project, agentId, agentDepth: budget.depth + 1, brief: request.prompt, doneMeans: request.done ?? [], outputContract: resolvedOutputContractOf(request, chosenByHome), usesBrowserExtension: request.chrome === true,
     });
     const abandonChild = (reason: string, outcome: SpawnOutcome = { ok: false, status: 500, error: SPAWN_FAILED_MESSAGE }): SpawnOutcome => {
       logger.warn(`[${AGENT_LANE_TAG} ${name}] ${reason}`);

@@ -57,12 +57,12 @@ async function repositoryFolderOf({ resolveCheckoutRepo }: CheckoutResolver, rep
 }
 
 function createHomeSpawner({ listAllSessions, logger }: AgentApiRuntime, { forget, giveParent, heldByChildId }: HeldChildren, { spawn }: AgentSpawner, checkoutResolver: CheckoutResolver) {
-  async function startChild(held: HeldChild, { childId, childName, parent, repositoryKey, integrationBranch, work }: MachineSpawnRequest): Promise<ChildReply> {
+  async function startChild(held: HeldChild, { childId, childName, parent, repositoryKey, integrationBranch, work, outputContract }: MachineSpawnRequest): Promise<ChildReply> {
     const folder = await repositoryFolderOf(checkoutResolver, repositoryKey);
     if (!folder.ok) return refused(409, folder.error);
     if (held.phase === 'disowned') return refused(409, 'was told to drop this session before it started');
     const homeParent = giveParent(held, { id: parent.id, name: parent.name, path: path.resolve(folder.repoPath), dangerouslySkipPermissions: parent.skipsPermissions, saneYolo: parent.saneYolo });
-    const outcome = await spawn(homeParent, work, clock.nowMs() + SPAWN_START_WAIT_LIMIT_MS, { id: childId, name: childName, integrationBranch });
+    const outcome = await spawn(homeParent, work, clock.nowMs() + SPAWN_START_WAIT_LIMIT_MS, { id: childId, name: childName, integrationBranch, ...(outputContract === undefined ? {} : { outputContract }) });
     return outcome.ok ? DONE : refused(outcome.status, `did not start it: ${outcome.error}`);
   }
 

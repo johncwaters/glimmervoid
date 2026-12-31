@@ -2,16 +2,17 @@ import crypto from 'node:crypto';
 
 import type { Session } from '../../session/sessions.ts';
 import { clock } from '../../shared/clock.ts';
-import { CHILD_MESSAGE_LIMITS, MACHINE_CHILDREN_ROUTE, MachineSpawnRequest } from '../../shared/contracts/machines.ts';
+import { CHILD_MESSAGE_LIMITS, MACHINE_CHILDREN_ROUTE, MachineSpawnRequest, OUTPUT_CONTRACT_MIN_PROTOCOL } from '../../shared/contracts/machines.ts';
 import type { MachineView } from '../../shared/contracts/machines.ts';
 import type { AgentSpawnRequest } from '../../shared/contracts/session.ts';
 import { deriveChildSessionName } from '../core/agent-api-core.ts';
 import { configuredIntegrationBranch } from '../core/integration-branch-core.ts';
+import { storedOutputContractOf } from '../core/output-contract-core.ts';
 import { lineForMachine, newsProgressAt } from '../core/placed-child-core.ts';
 import { runGit } from '../git/git-exec.ts';
 import { repositoryKeyOfFolder } from '../git/repository-projects.ts';
 import type { ChildAnswer as MachineAnswer } from '../machines/child-machines.ts';
-import { linkedMachineStateOf } from '../machines/core/machine-link-core.ts';
+import { linkedMachineStateOf, negotiatedProtocolOf } from '../machines/core/machine-link-core.ts';
 import { canWake } from '../machines/core/machine-power-core.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
@@ -65,12 +66,14 @@ function hasStopped({ phase, parent }: Placement): boolean {
 }
 
 function spawnRequestOf(integrationBranch: string | null, { childId, childName, agentId, parent }: Placement, repositoryKey: string, request: AgentSpawnRequest): MachineSpawnRequest {
-  const { name: _name, machine: _machine, resume: _resume, chrome: _chrome, ...work } = request;
+  const { name: _name, machine: _machine, resume: _resume, chrome: _chrome, outputContract, ...work } = request;
+  const wireOutputContract = storedOutputContractOf(outputContract);
   return {
     childId, childName, repositoryKey,
     parent: { id: parent.id, name: lineForMachine(parent.configuredName, CHILD_MESSAGE_LIMITS.nameChars), skipsPermissions: parent.dangerouslySkipPermissions, saneYolo: parent.saneYolo },
     integrationBranch,
     work: { ...work, agent: agentId },
+    ...(wireOutputContract === undefined ? {} : { outputContract: wireOutputContract }),
   };
 }
 
@@ -79,14 +82,26 @@ function describeUnsendable(body: MachineSpawnRequest): string | null {
   return problem === undefined ? null : `${problem.path.join('.')} ${problem.message}`;
 }
 
-async function refuseUnlessUp(machines: AgentApiRuntime['machines'], refuseByBudget: AgentSpawner['refuseByBudget'], parent: Session, { entry, state }: MachineView): Promise<SpawnOutcome | null> {
-  if (state === 'connected') return null;
-  const budgetRefusal = await refuseByBudget(parent);
-  if (budgetRefusal) return budgetRefusal;
-  const wakeProblem = await machines?.ensureUp(entry.id) ?? null;
-  if (wakeProblem !== null) return { ok: false, status: 503, error: `${entry.name} did not wake: ${wakeProblem}, so nothing was spawned` };
-  const found = findMachine(machines?.views() ?? [], entry.id, () => false);
-  return found.ok ? null : { ok: false, status: 409, error: found.error };
+function refuseOutputContractIfOlder(view: MachineView, request: AgentSpawnRequest): SpawnOutcome | null {
+  if (request.outputContract === undefined) return null;
+  const negotiated = negotiatedProtocolOf(view.info);
+  if (negotiated !== null && negotiated >= OUTPUT_CONTRACT_MIN_PROTOCOL) return null;
+  return { ok: false, status: 409, error: `${view.entry.name} runs link protocol ${view.info?.protocol ?? 'unknown'} and needs an update to protocol ${OUTPUT_CONTRACT_MIN_PROTOCOL} to enforce outputContract` };
+}
+
+async function refuseUnlessUp({ machines, refuseByBudget, viewOf, parent, view, request }: {
+  machines: AgentApiRuntime['machines']; refuseByBudget: AgentSpawner['refuseByBudget']; viewOf: PlacementStore['viewOf'];
+  parent: Session; view: MachineView; request: AgentSpawnRequest;
+}): Promise<SpawnOutcome | null> {
+  if (view.state !== 'connected') {
+    const budgetRefusal = await refuseByBudget(parent);
+    if (budgetRefusal) return budgetRefusal;
+    const wakeProblem = await machines?.ensureUp(view.entry.id) ?? null;
+    if (wakeProblem !== null) return { ok: false, status: 503, error: `${view.entry.name} did not wake: ${wakeProblem}, so nothing was spawned` };
+    const found = findMachine(machines?.views() ?? [], view.entry.id, () => false);
+    if (!found.ok) return { ok: false, status: 409, error: found.error };
+  }
+  return refuseOutputContractIfOlder(viewOf(view.entry.id) ?? view, request);
 }
 
 async function refuseUnlessRecordable({ record, saveRecord }: PlacementStore): Promise<SpawnOutcome | null> {
@@ -146,7 +161,7 @@ function createPlacementSpawner({ channelsByChildId, config, listAllSessions, ma
     if (repositoryKey === null) return { ok: false, status: 409, error: `this session's folder is not a repository with a GitHub origin, so ${found.view.entry.name} cannot find its own copy; leave machine out to spawn here` };
     const recordRefusal = await refuseUnlessRecordable(store);
     if (recordRefusal) return recordRefusal;
-    const awayRefusal = await refuseUnlessUp(machines, refuseByBudget, parent, found.view);
+    const awayRefusal = await refuseUnlessUp({ machines, refuseByBudget, viewOf, parent, view: found.view, request });
     if (awayRefusal) return awayRefusal;
     const budgetRefusal = await refuseByBudget(parent);
     if (budgetRefusal) return budgetRefusal;

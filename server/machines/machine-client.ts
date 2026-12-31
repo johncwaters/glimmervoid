@@ -97,7 +97,7 @@ async function checkMachineInfo(machineUrl: string, deviceCookie: string, ownBui
 }
 
 async function askMachine<Reply>({ machineUrl, deviceCookie, homeId, route, body, timeoutMs, replySchema }: { machineUrl: string; deviceCookie: string; homeId: string; route: string; body: object; timeoutMs: number; replySchema: z.ZodType<Reply> }): Promise<MachineAnswer<Reply>> {
-  const headers = { cookie: cookieHeaderOf(deviceCookie), 'content-type': 'application/json', [LINKED_HOME_HEADER]: homeId };
+  const headers = { cookie: cookieHeaderOf(deviceCookie), 'content-type': 'application/json', [LINKED_HOME_HEADER]: homeId, [LINKED_HOME_PROTOCOL_HEADER]: String(MACHINE_LINK_PROTOCOL_VERSION) };
   const page = await requestPage(machineUrl, route, headers, { method: 'POST', body: JSON.stringify(body), timeoutMs });
   if (!page.ok) return { kind: 'unanswered' };
   const reply = replySchema.safeParse(parseJsonOrNull(page.pageText));

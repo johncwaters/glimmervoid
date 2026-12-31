@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { STORED_OUTPUT_CONTRACT_DIALECTS } from './agent-spawn.ts';
 import { ProjectConfig } from './config.ts';
 import { CHILD_MESSAGE_LIMITS, LinkedHomeId, PlacedChildId } from './machines.ts';
 import { ChildStopReason } from './session.ts';
@@ -30,6 +31,12 @@ export type StoredHeldFor = z.infer<typeof StoredHeldFor>;
 export const WaitCause = z.enum(['agent-missing', 'home-unpaired']);
 export type WaitCause = z.infer<typeof WaitCause>;
 
+export const StoredOutputContract = z.strictObject({
+  target: z.enum(STORED_OUTPUT_CONTRACT_DIALECTS),
+  schema: z.record(z.string(), z.unknown()),
+});
+export type StoredOutputContract = z.infer<typeof StoredOutputContract>;
+
 const StoredSpawnedChild = z.strictObject({
   project: ProjectConfig.safeExtend({ id: PlacedChildId, name: z.string().min(1) }),
   agentId: z.string().min(1),
@@ -37,6 +44,7 @@ const StoredSpawnedChild = z.strictObject({
   parentId: z.string().min(1),
   brief: z.string(),
   doneMeans: z.array(z.string()),
+  outputContract: StoredOutputContract.optional(),
   usesBrowserExtension: z.boolean(),
   hadWorktree: z.boolean(),
   ending: z.strictObject({ cause: z.enum(['exited', 'operator', 'parent-closed', 'parent-ended']), isSettled: z.boolean(), isDiscardRequested: z.literal(true).optional() }).nullable(),
