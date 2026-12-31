@@ -8,6 +8,10 @@
     margin: 0;
   }
 
+  .ui-checkbox[data-align="start"] > .ui-checkbox-input {
+    margin-top: calc((1lh - var(--checkbox-glyph-size)) / 2);
+  }
+
   .ui-checkbox-text {
     display: flex;
     min-width: 0;
@@ -52,6 +56,17 @@
   .ui-checkbox-hint {
     color: var(--text-muted);
     line-height: 1.3;
+  }
+
+  .ui-checkbox[data-align="start"] {
+    grid-template-columns: subgrid;
+    align-items: start;
+    align-content: center;
+    font-size: var(--type-body);
+  }
+
+  .ui-checkbox[data-align="start"] > .ui-checkbox-input {
+    font: inherit;
   }
 
   .ui-checkbox:has(> .ui-checkbox-input:disabled) {

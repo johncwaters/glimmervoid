@@ -225,7 +225,7 @@ const FEATURE_TOPICS: readonly FeatureTopic[] = [
         ['public/focus-view/DisplayChoices.tsx', 'isSubmitDisabled={selected().length === 0 || isSending()}'], ['shared/contracts/session-displays.ts', 'Allow an optional free-text note']],
       ['When a view has several questions, Display shows one at a time and advances as you reply.', ['public/focus-view/display-pane-core.ts', 'export function questionQueueOf(elements: ElementsById,', 'shownId: openIds[0]']],
     ),
-    reviewedFeature('Forms and approvals', '7acaa7b45d9d52c4',
+    reviewedFeature('Forms and approvals', '365aefff021cdbdf',
       ['Fill in a form, tick through a checklist or read the consequences before confirming an action.',
         ['public/focus-view/DisplayComponents.tsx', '{(consequences) => <ul class="display-confirm-consequences"><For'], ['public/focus-view/DisplayComponents.tsx', '{ sessionId, elementId: props.elementId, submission: { kind: \'form\','], ['public/focus-view/DisplayComponents.tsx', '<Checkbox label={<span class="display-checklist-label"']]),
     reviewedFeature('Live previews', '9c13bc82eaf50bb0',

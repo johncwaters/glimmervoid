@@ -18,6 +18,7 @@ import {
   pickerBarKeyAction,
   reducePickerState,
   reduceReplyState,
+  shownChoiceLabelOf,
 } from '../public/focus-view/display-pane-core.ts';
 import {
   INITIAL_SKETCH_STATE,
@@ -379,4 +380,11 @@ test('session-display-reply-deliver formats and delivers choice, compare, and ne
     await delivered;
     assert.match(fixture.writes.slice(start).join(''), entry.expected);
   }
+});
+
+test('a recommended choice shows its label without the mark its tag repeats', () => {
+  assert.equal(shownChoiceLabelOf({ label: 'Keep one store (Recommended)', recommended: true }), 'Keep one store');
+  assert.equal(shownChoiceLabelOf({ label: 'Keep one store', recommended: true }), 'Keep one store');
+  assert.equal(shownChoiceLabelOf({ label: 'Keep one store (Recommended)' }), 'Keep one store (Recommended)', 'without the tag the mark is the only sign');
+  assert.equal(shownChoiceLabelOf({ label: '(Recommended)', recommended: true }), '(Recommended)', 'a label is never left empty');
 });

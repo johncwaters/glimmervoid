@@ -35,6 +35,15 @@
     --tag-label-edge: calc(var(--tag-pill-radius) * var(--optical-corner));
   }
 
+  .ui-tag[data-wraps] {
+    height: auto;
+    min-height: var(--chip-height);
+    padding-block: 2px;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .ui-tag[data-tone="neutral"] { --tag-color: var(--text-dim); }
 
   .ui-tag[data-tone="accent"] {

@@ -26,7 +26,7 @@ import { GalleryView, PictureView } from './DisplayPictures.tsx';
 import { mountDisplayPage } from './display-page-frame.ts';
 import type { FittedHeight } from './display-page-frame.ts';
 import type { TreeBranch } from './display-pane-core.ts';
-import { DEFAULT_ZONE_TITLES, awaitingCountOf, orderedChildIdsOf, questionQueueOf, PICTURE_MAX_HEIGHT, withBlankContextLines, codeRowsOf, displayCellText, progressShare, progressText, tagToneOf, treeBranchesOf } from './display-pane-core.ts';
+import { DEFAULT_ZONE_TITLES, awaitingCountOf, orderedChildIdsOf, questionQueueOf, PICTURE_MAX_HEIGHT, withBlankContextLines, codeRowsOf, displayCellText, progressShare, progressText, shownChoiceLabelOf, tagToneOf, treeBranchesOf } from './display-pane-core.ts';
 
 type ElementOf<Type extends DisplayElement['type']> = Extract<DisplayElement, { type: Type }>;
 type ElementsById = Readonly<Record<string, DisplayElement>>;
@@ -179,7 +179,7 @@ function ChoicesView(props: { element: ElementOf<'choices'> }): JSX.Element {
             fallback={(
               <li class="display-choice" data-recommended={option.recommended ? '' : undefined}>
                 <span class="display-choice-number">{optionIndex() + 1}</span>
-                <span class="display-choice-label">{option.label}<Tag text={option.recommended ? 'Recommended' : ''} tone="accent" /></span>
+                <span class="display-choice-label">{shownChoiceLabelOf(option)}<Tag text={option.recommended ? 'Recommended' : ''} tone="accent" /></span>
                 <span class="display-choice-cost">{option.cost ?? ''}</span>
                 <span class="display-choice-detail" hidden={option.detail === undefined}><LinkedText text={option.detail ?? ''} /></span>
               </li>
@@ -193,7 +193,7 @@ function ChoicesView(props: { element: ElementOf<'choices'> }): JSX.Element {
                 onClick={() => reply?.send({ kind: 'choice', index: optionIndex() + 1, label: option.label })}
               >
                 <span class="display-choice-number">{optionIndex() + 1}</span>
-                <span class="display-choice-label">{option.label}<Tag text={option.recommended ? 'Recommended' : ''} tone="accent" /></span>
+                <span class="display-choice-label">{shownChoiceLabelOf(option)}<Tag text={option.recommended ? 'Recommended' : ''} tone="accent" /></span>
                 <span class="display-choice-cost">{option.cost ?? ''}</span>
               </Pressable>
               <span class="display-choice-detail" hidden={option.detail === undefined}><LinkedText text={option.detail ?? ''} /></span>
@@ -220,7 +220,7 @@ function DetailDisclosure(props: { detail: string | undefined; children: JSX.Ele
     <Switch fallback={props.children}>
       <Match when={props.detail}>
         {(detail) => (
-          <Disclosure class="display-detail" summary={props.children}>
+          <Disclosure class="display-detail" align="start" summary={props.children}>
             <p class="display-detail-text"><LinkedText text={detail()} /></p>
           </Disclosure>
         )}
@@ -347,7 +347,7 @@ function ElementView(props: { sessionId: string | null; elements: ElementsById; 
           </div>
         )}
       </Match>
-      <Match when={ofType('badge')}>{(badge) => <span class="display-badge"><Tag text={badge().text} tone={tagToneOf(badge().tone)} /></span>}</Match>
+      <Match when={ofType('badge')}>{(badge) => <span class="display-badge"><Tag text={badge().text} tone={tagToneOf(badge().tone)} wraps /></span>}</Match>
       <Match when={ofType('progress')}>
         {(progress) => (
           <div class="display-progress">

@@ -7,6 +7,7 @@ type TagProps = {
   text: string;
   tone?: TagTone;
   shape?: TagShape;
+  wraps?: boolean;
 };
 
 export function Tag(props: TagProps): JSX.Element {
@@ -21,6 +22,7 @@ export function Tag(props: TagProps): JSX.Element {
       class={descriptor().className}
       data-tone={descriptor().tone}
       data-shape={descriptor().shape}
+      data-wraps={props.wraps ? '' : undefined}
     >
       {descriptor().text}
     </span>

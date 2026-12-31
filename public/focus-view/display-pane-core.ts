@@ -1,3 +1,4 @@
+import { RECOMMENDED_OPTION_MARK } from '#shared/question-answer-text.ts';
 import type { SessionDoc } from '#shared/contracts/session.ts';
 import type { DisplayElement, DisplayTone, SessionDisplay, TableCell } from '#shared/contracts/session-displays.ts';
 import type { MeterTone } from '../ui/meter-core.ts';
@@ -124,6 +125,13 @@ export function questionQueueOf(elements: ElementsById, rootId: string): Questio
   if (questionIds.length < 2) return null;
   const openIds = questionIds.filter((questionId) => isAwaitingOperator(elements[questionId]));
   return { shownId: openIds[0] ?? null, position: questionIds.length - openIds.length + 1, count: questionIds.length, questionIds: new Set(questionIds) };
+}
+
+export function shownChoiceLabelOf(option: { label: string; recommended?: boolean }): string {
+  if (option.recommended !== true) return option.label;
+  const label = option.label.trimEnd();
+  if (!label.endsWith(RECOMMENDED_OPTION_MARK)) return option.label;
+  return label.slice(0, -RECOMMENDED_OPTION_MARK.length).trimEnd() || option.label;
 }
 
 export function isChoiceDetailShown(option: { label: string; recommended?: boolean }, picked: readonly string[]): boolean {

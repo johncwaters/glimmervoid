@@ -187,13 +187,13 @@ function ChecklistItemRow(props: {
       <Show
         when={props.isInteractive}
         fallback={(
-          <div class="display-checklist-static">
+          <>
             <Tag text={props.item.status} tone={checklistTagTone(props.item.status)} />
             <span class="display-checklist-label">{props.item.label}</span>
-          </div>
+          </>
         )}
       >
-        <Checkbox label={<span class="display-checklist-label">{props.item.label}</span>} checked={props.isChecked} disabled={props.isSending} onChange={props.onToggle} />
+        <Checkbox label={<span class="display-checklist-label">{props.item.label}</span>} align="start" checked={props.isChecked} disabled={props.isSending} onChange={props.onToggle} />
       </Show>
       <Show when={props.item.detail}>{(detail) => <p class="display-checklist-detail">{detail()}</p>}</Show>
     </li>

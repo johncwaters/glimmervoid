@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
 import { controlReplyOf } from './boards.ts';
 import { verifyFilePageElementPicker } from './display-element-picker.ts';
+import { verifyExplainElements } from './display-explain.ts';
 import { verifyPhoneShowsClosedDisplay, verifyViewSteps } from './display-history.ts';
 import { freePort, verifyRunningApp } from './display-live-app.ts';
 import type { LivePageOptions } from './display-live-app.ts';
@@ -54,6 +55,9 @@ async function verifyComposedView(page: Page): Promise<void> {
   assert.ok(await viewOffsetFromPaneTop(page) < 40, 'the view starts at the top of the pane, not pinned to its bottom');
   assert.deepEqual(await statValues(page), ['4,812'], 'the metric shows the posted value');
   assert.equal(await view.locator('.display-grid .display-card[aria-label="Launch"] .ui-tag').textContent(), 'deploy ok', 'a card in a grid holds its badge');
+  const narrowBadge = await page.addStyleTag({ content: '.display-badge { max-width: 64px; }' });
+  assert.ok(await view.locator('.display-badge > .ui-tag').first().evaluate((tag) => tag.scrollWidth <= tag.clientWidth && tag.getBoundingClientRect().width <= 64), 'a badge wider than its room wraps inside its border');
+  await narrowBadge.evaluate((style) => style.parentNode?.removeChild(style));
   assert.equal(await view.locator('.display-progress .ui-meter').getAttribute('aria-valuenow'), '70', 'the progress meter shows its share');
   assert.equal(await view.locator('.display-stack[data-direction="row"] .display-line-stroke').count(), 1, 'a row stack holds the line chart');
   assert.equal(await view.locator('.display-table tbody tr').count(), 2, 'the table shows its rows');
@@ -62,80 +66,6 @@ async function verifyComposedView(page: Page): Promise<void> {
   await view.getByRole('tab', { name: 'Notes' }).click();
   await view.locator('.display-text', { hasText: 'Paid signups dipped' }).waitFor({ timeout: PANE_TIMEOUT_MS });
   assert.equal(await view.locator('.display-bar').count(), 0, 'switching tabs swaps the panel');
-}
-
-async function verifyCodeCopy(page: Page, view: Locator): Promise<void> {
-  const isChromium = page.context().browser()?.browserType().name() === 'chromium';
-  if (isChromium) await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  const copyButton = view.locator('.display-code-head').getByRole('button', { name: 'Copy code' });
-  const buttonBoxBefore = await copyButton.boundingBox();
-  await copyButton.click();
-  await view.locator('.display-code-head .ui-copy-status', { hasText: /Copied|Copy failed/ }).waitFor({ timeout: PANE_TIMEOUT_MS });
-  assert.deepEqual(await copyButton.boundingBox(), buttonBoxBefore, 'the copy status appears without moving the Copy button');
-  if (!isChromium) return;
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'function placeBoardTitle(slot) {\n  if (!slot) {\n    return;\n  }\n}', 'Copy puts the code without line numbers on the clipboard');
-}
-
-async function verifyDiffs(page: Page, view: Locator, shotPrefix: string): Promise<void> {
-  const changedLines = (lineType: string) => view.locator(`.review-diff-body [data-line][data-line-type="${lineType}"]`);
-  await view.getByRole('tab', { name: 'Diff', exact: true }).click();
-  await changedLines('change-addition').waitFor({ timeout: PANE_TIMEOUT_MS });
-  assert.equal((await changedLines('change-addition').textContent())?.trimEnd(), '  const tax = subtotal * rate;', 'the diff draws its added line');
-  assert.equal((await view.locator('.review-diff-body [data-line="45"]').textContent())?.trim(), 'return roundCents(subtotal + tax);', 'an empty context line keeps its line number');
-  assert.equal(await view.locator('.display-diff-head').textContent(), 'src/invoice.js+1-1', 'the header reads its path and counts from the patch');
-  await page.screenshot({ path: `${shotPrefix}--explain-diff.png` });
-  await view.getByRole('tab', { name: 'Second fix' }).click();
-  await view.locator('.display-diff-head', { hasText: 'src/tax.js+2-1' }).waitFor({ timeout: PANE_TIMEOUT_MS });
-  await pollFor('a tab holding another diff draws that diff', PANE_TIMEOUT_MS, async () => ((await changedLines('change-addition').count()) === 2 ? true : null));
-  await sendAgentCommand(page, 'display-diff-malformed');
-  await page.waitForTimeout(REFUSAL_SETTLE_MS);
-  assert.equal(await view.count(), 1, 'a diff with no file header is refused and the shown view stays');
-}
-
-async function verifyExplainElements(page: Page, shotPrefix: string): Promise<void> {
-  await sendAgentCommand(page, 'display-explain');
-  const view = page.locator(`${DISPLAY_PANE} .display-view[aria-label="Explain kit"]`);
-  await view.waitFor({ timeout: PANE_TIMEOUT_MS });
-  assert.equal(await view.locator('.display-flow-node').count(), 6, 'the flow draws every box');
-  assert.equal(await view.locator('.display-flow-edge').count(), 5, 'the flow draws every arrow');
-  const nodeTops = await view.locator('.display-flow-node').evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)));
-  assert.equal(new Set(nodeTops).size, 3, 'the flow lays its boxes out in three rows');
-  const flowDetail = view.locator('.display-flow-detail');
-  assert.equal(await flowDetail.isVisible(), false, 'a flow detail stays hidden until its box is clicked');
-  await view.getByRole('button', { name: 'Server maps status' }).click();
-  await flowDetail.waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
-  assert.equal(await view.getByRole('button', { name: 'Server maps status' }).getAttribute('aria-expanded'), 'true', 'the clicked box reads as open');
-  await page.screenshot({ path: `${shotPrefix}--explain-flow.png` });
-  await view.getByRole('button', { name: 'Server maps status' }).click();
-  await flowDetail.waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
-  await view.getByRole('tab', { name: 'Compare' }).click();
-  await view.locator('.display-compare').waitFor({ timeout: PANE_TIMEOUT_MS });
-  assert.deepEqual(await view.locator('.display-compare-side').evaluateAll((sides) => sides.map((side) => side.getAttribute('data-tone'))), ['bad', 'good'], 'compare shows two toned sides');
-  assert.equal(await view.locator('.display-callout[data-tone="good"] .display-callout-title').textContent(), 'Tools stay on keys', 'a callout sits inside the after side');
-  await page.screenshot({ path: `${shotPrefix}--explain-compare.png` });
-  await view.getByRole('tab', { name: 'Code' }).click();
-  const markedRow = view.locator('.display-code-row[data-marked]');
-  await markedRow.waitFor({ timeout: PANE_TIMEOUT_MS });
-  assert.equal(await markedRow.locator('.display-code-number').textContent(), '413', 'the marked line keeps its file line number');
-  assert.equal(await view.locator('.display-code-note').textContent(), '1Boards screen: the island floats', 'the note carries the pin of its mark');
-  await verifyCodeCopy(page, view);
-  await page.screenshot({ path: `${shotPrefix}--explain-code.png` });
-  await verifyDiffs(page, view, shotPrefix);
-  await view.getByRole('tab', { name: 'Tree' }).click();
-  await view.locator('.display-tree').waitFor({ timeout: PANE_TIMEOUT_MS });
-  assert.equal(await view.locator('.display-tree > .display-tree-item').count(), 2, 'the tree has its two roots');
-  assert.equal(await view.locator('.display-tree-children .display-tree-children .display-tree-label').textContent(), 'session-displays.ts', 'depth nests the file two levels down');
-  const treeDetail = view.locator('.display-tree .display-detail-text');
-  assert.equal(await treeDetail.isVisible(), false, 'a tree detail stays hidden until opened');
-  await view.locator('.display-tree .ui-disclosure-summary').click();
-  await treeDetail.waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
-  assert.equal(await treeDetail.locator('a.display-link[target="_blank"]').getAttribute('href'), 'https://zod.dev/api', 'an address in a detail opens as a link, its closing full stop left out');
-  await page.screenshot({ path: `${shotPrefix}--explain-tree.png` });
-  await view.getByRole('tab', { name: 'Timeline' }).click();
-  await view.locator('.display-timeline').waitFor({ timeout: PANE_TIMEOUT_MS });
-  assert.deepEqual(await view.locator('.display-timeline-event').evaluateAll((events) => events.map((event) => event.getAttribute('data-tone'))), ['neutral', 'bad', 'good'], 'each event keeps its tone');
-  assert.equal(await view.locator('.display-timeline .display-detail-text').isVisible(), false, 'an event detail stays hidden until opened');
-  await page.screenshot({ path: `${shotPrefix}--explain-timeline.png` });
 }
 
 async function verifyImages(page: Page, projectDirectory: string, shotPrefix: string): Promise<void> {
@@ -679,7 +609,7 @@ export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<st
 
   await sendAgentCommand(page, 'display-post');
   await pollFor('the next show replaces the reopened view', PANE_TIMEOUT_MS, async () => ((await statValues(page)).join() === '4,812' ? true : null));
-  await verifyExplainElements(page, shotPrefix);
+  await verifyExplainElements({ page, displaySelector: DISPLAY_PANE, shotPrefix, showFromAgent: (command) => sendAgentCommand(page, command) });
   await verifyImages(page, projectDirectory, shotPrefix);
   await verifyStructuredElements({ page, displaySelector: DISPLAY_PANE, projectDirectory, shotPrefix, showFromAgent: (command) => sendAgentCommand(page, command) });
   await verifyLivePages({ page, sessionId, displaySelector: DISPLAY_PANE, showFromAgent: (command) => sendAgentCommand(page, command), projectDirectory, shotPrefix });

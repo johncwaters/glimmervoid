@@ -9,7 +9,7 @@ import { Pressable } from '../ui/Pressable.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
 import { LinkedText } from './DisplayLinkedText.tsx';
-import { isChoiceDetailShown, tagToneOf } from './display-pane-core.ts';
+import { isChoiceDetailShown, shownChoiceLabelOf, tagToneOf } from './display-pane-core.ts';
 
 type ChoicesElement = Extract<DisplayElement, { type: 'choices' }>;
 type ChoiceOption = ChoicesElement['options'][number];
@@ -35,11 +35,11 @@ function sendChoiceAnswer(
   );
 }
 
-function AnsweredSummary(props: { answer: NonNullable<ChoicesElement['answer']> }): JSX.Element {
+function AnsweredSummary(props: { answer: NonNullable<ChoicesElement['answer']>; options: readonly ChoiceOption[] }): JSX.Element {
   return (
     <div class="display-choice-answered">
       <Tag text="Sent to agent" tone={tagToneOf('good')} />
-      <span class="display-choice-answered-text">{props.answer.choices.join(', ')}</span>
+      <span class="display-choice-answered-text">{props.answer.choices.map((label) => shownChoiceLabelOf(props.options.find((option) => option.label === label) ?? { label })).join(', ')}</span>
       <Show when={props.answer.note}>{(note) => <span class="display-choice-answered-note">{note()}</span>}</Show>
     </div>
   );
@@ -71,7 +71,7 @@ function ChoiceRow(props: {
         onClick={props.onToggle}
       >
         <span class="display-choice-indicator" data-kind={props.isMultiple ? 'checkbox' : 'radio'} aria-hidden="true" />
-        <span class="display-choice-label">{props.option.label}<Tag text={props.option.recommended ? 'Recommended' : ''} tone="accent" /></span>
+        <span class="display-choice-label">{shownChoiceLabelOf(props.option)}<Tag text={props.option.recommended ? 'Recommended' : ''} tone="accent" /></span>
         <span class="display-choice-cost">{props.option.cost ?? ''}</span>
       </Pressable>
       <span class="display-choice-detail" hidden={props.option.detail === undefined || !props.isDetailShown}><LinkedText text={props.option.detail ?? ''} /></span>
@@ -160,7 +160,7 @@ function OpenChoices(props: { sessionId: string | null; elementId: string; eleme
           )}
         </For>
       </ol>
-      <Show when={props.element.answer}>{(answer) => <AnsweredSummary answer={answer()} />}</Show>
+      <Show when={props.element.answer}>{(answer) => <AnsweredSummary answer={answer()} options={props.element.options} />}</Show>
       <Show when={isInteractive()}>
         <ChoiceControls
           canWriteNote={props.element.allowNote === true}
@@ -182,7 +182,7 @@ export function DisplayChoices(props: { sessionId: string | null; elementId: str
       {(answer) => (
         <div class="display-choices-block" data-compact="">
           <Show when={props.element.prompt}>{(prompt) => <h4 class="display-choice-prompt">{prompt()}</h4>}</Show>
-          <AnsweredSummary answer={answer()} />
+          <AnsweredSummary answer={answer()} options={props.element.options} />
         </div>
       )}
     </Show>

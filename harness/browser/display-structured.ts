@@ -54,22 +54,29 @@ async function verifyPictureSizes(view: Locator): Promise<void> {
   assert.ok(Math.abs(aspectOf(wide) - 4) < 0.1, 'a wide picture keeps its aspect');
 }
 
-export async function verifyStructuredElements({ page, displaySelector, projectDirectory, shotPrefix, showFromAgent }: StructuredElementsOptions): Promise<void> {
-  await writePictures(projectDirectory);
-  await showFromAgent('display-structured');
-  const view = page.locator(`${displaySelector} .display-view[aria-label="Structured kit"]`);
-  await view.waitFor({ timeout: VIEW_TIMEOUT_MS });
-  await verifyPictureSizes(view);
+async function verifyConfirmButtons(page: Page, view: Locator): Promise<void> {
   const narrowConfirm = await page.addStyleTag({ content: '.display-confirm { max-width: 260px; }' });
-  assert.ok(await view.locator('.display-confirm-actions').evaluate((row) => row.scrollWidth <= row.clientWidth && row.clientWidth <= (row.parentElement?.clientWidth ?? 0)), 'confirmation buttons wrap within the card padding');
+  assert.ok(await view.locator('.display-confirm-actions').evaluate((row) => {
+    const room = row.parentElement?.getBoundingClientRect();
+    return room !== undefined && row.scrollWidth <= row.clientWidth && [...row.querySelectorAll('button')].every((button) => {
+      const box = button.getBoundingClientRect();
+      return box.left >= room.left - 0.5 && box.right <= room.right + 0.5;
+    });
+  }), 'confirmation buttons wrap within the card padding');
   await narrowConfirm.evaluate((style) => style.parentNode?.removeChild(style));
+}
+
+async function verifyChecklist(view: Locator, showFromAgent: StructuredElementsOptions['showFromAgent']): Promise<void> {
   const checklist = view.locator('.display-checklist');
   assert.equal(await checklist.getByRole('checkbox', { name: 'Run tests' }).count(), 1);
   const readingSizes = await checklist.locator('.display-checklist-label, .display-checklist-detail').evaluateAll((items) =>
-    items.map((item) => getComputedStyle(item).fontSize),
+    items.map((item) => ({ size: getComputedStyle(item).fontSize, left: Math.round(item.getBoundingClientRect().left) })),
   );
   const bodySize = await view.evaluate((element) => getComputedStyle(element).getPropertyValue('--type-body').trim());
-  assert.deepEqual(readingSizes, [bodySize, bodySize], 'interactive checklist instructions and details use body size');
+  assert.deepEqual(readingSizes.map((item) => item.size), [bodySize, bodySize], 'interactive checklist instructions and details use body size');
+  assert.equal(readingSizes[0]?.left, readingSizes[1]?.left, 'a checklist detail starts on the edge of its label');
+  await checklist.locator('.display-checklist-detail').click();
+  assert.equal(await checklist.getByRole('checkbox', { name: 'Run tests' }).isChecked(), false, 'a click on the detail ticks nothing');
   await checklist.getByRole('checkbox', { name: 'Run tests' }).click();
   await checklist.locator('.display-checklist-count', { hasText: '1/1 done' }).waitFor({ timeout: VIEW_TIMEOUT_MS });
   assert.equal(await checklist.getByRole('checkbox', { name: 'Run tests' }).evaluate((box) => box === document.activeElement), true, 'a tick keeps the keyboard focus on its box');
@@ -77,6 +84,16 @@ export async function verifyStructuredElements({ page, displaySelector, projectD
   await showFromAgent('display-structured');
   await pollFor('the agent shows the view again', VIEW_TIMEOUT_MS, async () => ((await tickedList?.evaluate((list) => list.isConnected)) === false ? true : null));
   assert.equal(await checklist.getByRole('checkbox', { name: 'Run tests' }).isChecked(), true, 'a tick survives the agent showing the view again with the step still to do');
+}
+
+export async function verifyStructuredElements({ page, displaySelector, projectDirectory, shotPrefix, showFromAgent }: StructuredElementsOptions): Promise<void> {
+  await writePictures(projectDirectory);
+  await showFromAgent('display-structured');
+  const view = page.locator(`${displaySelector} .display-view[aria-label="Structured kit"]`);
+  await view.waitFor({ timeout: VIEW_TIMEOUT_MS });
+  await verifyPictureSizes(view);
+  await verifyConfirmButtons(page, view);
+  await verifyChecklist(view, showFromAgent);
   const labels = view.locator('.display-bar-label, .display-flow-node-label');
   assert.equal(await labels.count(), 6, 'the chart and flow show every platform');
   await pollFor('chart and flow labels fit without clipping their distinguishing suffixes', VIEW_TIMEOUT_MS, async () => {
@@ -101,6 +118,7 @@ export async function verifyStructuredElements({ page, displaySelector, projectD
   assert.deepEqual([codeBox?.width, codeBox?.height], [176, 176], 'a QR code keeps one size');
   assert.equal(await view.locator('.display-qr a.display-link').getAttribute('href'), 'https://example.com/pair', 'the address in the code opens as a link under it');
   assert.equal(await view.locator('.display-choice[data-recommended] .ui-tag').textContent(), 'Recommended', 'the recommended choice says so');
+  assert.equal(await view.locator('.display-choice[data-recommended] .display-choice-label').textContent(), 'Keep one storeRecommended', 'a label that ends with the mark does not repeat it');
   assert.equal(await view.locator('.display-table th').first().textContent(), '', 'a table header may be blank');
   assert.deepEqual(await view.locator('.display-table td[data-tone]').evaluateAll((cells) => cells.map((cell) => cell.getAttribute('data-tone'))), ['good', 'bad', 'bad'], 'table cells carry their tone');
   assert.equal(await view.locator('.display-table td .ui-meter').count(), 2, 'a cell with a bar draws it');

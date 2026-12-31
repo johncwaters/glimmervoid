@@ -70,7 +70,7 @@ const STRUCTURED_ELEMENTS = {
     nodes: [{ id: 'start', label: 'Build' }, ...['Linux', 'Windows', 'macOS'].map((platform) => ({ id: platform.toLowerCase(), label: `Integration checks for ${platform}` }))],
     edges: ['linux', 'windows', 'macos'].map((to) => ({ from: 'start', to })),
   },
-  options: { type: 'choices', options: [{ label: 'Keep one store', detail: 'One writer, nothing to sync.', cost: '2 files', recommended: true }, { label: 'Split per project', cost: 'migration' }] },
+  options: { type: 'choices', options: [{ label: 'Keep one store (Recommended)', detail: 'One writer, nothing to sync.', cost: '2 files', recommended: true }, { label: 'Split per project', cost: 'migration' }] },
   agents: { type: 'table', columns: ['', 'State', 'Covered'], rows: [['Claude Code', { value: 'passed', tone: 'good' }, { value: 92, bar: 92 }], ['Codex', { value: 'failed', tone: 'bad' }, { value: 18, tone: 'bad', bar: 18 }]] },
   pair: { type: 'qr', text: 'https://example.com/pair', label: 'Pair a phone' },
   screens: { type: 'gallery', pictures: [{ path: 'display-tall.png', caption: 'Phone, a longer caption that wraps' }, { path: 'display-before.png', caption: 'Desktop' }] },

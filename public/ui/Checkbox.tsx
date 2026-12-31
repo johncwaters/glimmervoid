@@ -6,6 +6,7 @@ type CommonChoiceProps = {
   label: JSX.Element;
   checked?: boolean;
   hint?: string;
+  align?: 'center' | 'start';
   disabled?: boolean;
   value?: string;
   accessibleName?: string;
@@ -42,7 +43,7 @@ export function Checkbox(props: CheckboxProps): JSX.Element {
   );
 
   return (
-    <label class={descriptor().className} data-type={descriptor().type}>
+    <label class={descriptor().className} data-type={descriptor().type} data-align={props.align}>
       <input
         ref={(element) => {
           setInputElement(element);
@@ -92,7 +93,7 @@ export function Radio(props: RadioProps): JSX.Element {
   );
 
   return (
-    <label class={descriptor().className} data-type={descriptor().type}>
+    <label class={descriptor().className} data-type={descriptor().type} data-align={props.align}>
       <input
         ref={(element) => {
           setInputElement(element);

@@ -8,6 +8,7 @@ type DisclosureProps = {
   summary: DisclosureContent;
   body?: DisclosureContent | (() => DisclosureContent);
   open?: boolean;
+  align?: 'center' | 'start';
   class?: string;
   summaryClass?: string;
   bodyClass?: string;
@@ -50,6 +51,7 @@ export function Disclosure(props: DisclosureProps): JSX.Element {
     <details
       {...props.dataAttributes}
       class={descriptor().className}
+      data-align={props.align}
       open={descriptor().open}
       onToggle={(event) => {
         const isNowOpen = event.currentTarget.open;
