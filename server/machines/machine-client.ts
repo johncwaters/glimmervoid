@@ -18,7 +18,7 @@ type MachinePage = { ok: true; response: Response; pageText: string } | { ok: fa
 type RedeemOutcome = { ok: true; deviceCookie: string } | { ok: false; problem: string };
 type MachineAnswer<Reply> = { kind: 'answered'; status: number; reply: Reply } | { kind: 'unanswered' };
 type InfoOutcome =
-  | { kind: 'ready' }
+  | { kind: 'ready'; info: MachineInfo | null; version: MachineVersion }
   | { kind: 'failed'; problem: string; reasonCode: MachineReasonCode | null }
   | ({ kind: 'version-refused'; info: MachineInfo | null } & MachineRefusal);
 
@@ -96,7 +96,7 @@ async function checkMachineInfo(machineUrl: string, deviceCookie: string, ownBui
   if (!response.ok || !version.success) return { kind: 'version-refused', info: null, ...missingLinkRefusal(ownBuild) };
   const versionRefusal = versionRefusalOf(version.data, ownBuild);
   if (versionRefusal !== null) return { kind: 'version-refused', info: MachineInfo.safeParse(presentedInfo).data ?? null, ...versionRefusal };
-  return { kind: 'ready' };
+  return { kind: 'ready', info: MachineInfo.safeParse(presentedInfo).data ?? null, version: version.data };
 }
 
 async function askMachine<Reply>({ machineUrl, deviceCookie, homeId, route, body, timeoutMs, replySchema }: { machineUrl: string; deviceCookie: string; homeId: string; route: string; body: object; timeoutMs: number; replySchema: z.ZodType<Reply> }): Promise<MachineAnswer<Reply>> {

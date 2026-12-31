@@ -12,6 +12,7 @@ export interface MachineMarkModel {
   state: LinkedMachineState;
   stateText: string | null;
   canWake: boolean;
+  canOpenFrame: boolean;
 }
 
 export interface WakeableMachine {
@@ -101,7 +102,7 @@ export function isLastKnown(mark: MachineMarkModel): boolean {
 }
 
 export function isRowPressable(mark: MachineMarkModel): boolean {
-  return !isLastKnown(mark) || mark.canWake;
+  return mark.canOpenFrame && (!isLastKnown(mark) || mark.canWake);
 }
 
 export function stateNoteOf(machine: LinkedMachine): string {
@@ -110,7 +111,7 @@ export function stateNoteOf(machine: LinkedMachine): string {
 }
 
 function markOf(machine: LinkedMachine): MachineMarkModel {
-  return { name: machine.name, state: machine.state, stateText: STATE_TEXT[machine.state], canWake: machine.canWake };
+  return { name: machine.name, state: machine.state, stateText: STATE_TEXT[machine.state], canWake: machine.canWake, canOpenFrame: machine.canOpenFrame !== false };
 }
 
 export function reasonTextOf({ reason }: LinkedMachine): string | null {
@@ -186,6 +187,7 @@ function lineStateTextOf(machine: LinkedMachine, notice: MachineUpdateNoticeView
 }
 
 function canUpdateMachine(machine: LinkedMachine, notice: MachineUpdateNoticeView | null): boolean {
+  if (machine.canOpenFrame === false) return false;
   if (notice !== null && BUSY_UPDATE_STATES.has(notice.state)) return false;
   if (machine.reason?.code === 'update-that-machine') return true;
   return machine.state === 'connected' && notice?.direction === 'update-that-machine';
@@ -278,7 +280,7 @@ export function isRemoteRow(row: object): row is RemoteRosterRow {
 
 export function remoteStartOf(rows: readonly object[]): RemoteStart | null {
   if (!rows.every(isRemoteRow)) return null;
-  const startRow = rows.find(({ mark }) => !isLastKnown(mark));
+  const startRow = rows.find(({ mark }) => mark.canOpenFrame && !isLastKnown(mark));
   return startRow ? { machineId: startRow.machineId, sessionId: startRow.session.id } : null;
 }
 

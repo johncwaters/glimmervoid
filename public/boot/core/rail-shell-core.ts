@@ -158,7 +158,7 @@ export function railShellControlViewOf(
   linked: readonly LinkedMachineSessions[],
 ): RailShellControlView {
   const homeOption = homeOptionOf(focused, homeRepos);
-  const orderedMachines = inNameOrder(linked);
+  const orderedMachines = inNameOrder(linked.filter(({ machine }) => machine.canOpenFrame !== false));
   const hasMachines = orderedMachines.length > 0;
   return {
     hasMachines,

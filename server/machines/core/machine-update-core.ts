@@ -85,12 +85,17 @@ function decideMachineSyncAction(facts: MachineSyncFacts): MachineSyncAction {
   return decidePeerAction(facts);
 }
 
-function updateDirectionOf(view: Pick<MachineView, 'state' | 'info' | 'reason'>): MachineUpdateDirection | null {
+function rawUpdateDirectionOf(view: Pick<MachineView, 'state' | 'info' | 'reason'>): MachineUpdateDirection | null {
   if (view.state === 'connected') return protocolSkewOf(view.info);
   if (view.state === 'incompatible' && (view.reason?.code === 'update-this-machine' || view.reason?.code === 'update-that-machine')) {
     return view.reason.code;
   }
   return null;
+}
+
+function updateDirectionOf(view: Pick<MachineView, 'state' | 'info' | 'reason'> & { entry?: Pick<MachineView['entry'], 'url'> }): MachineUpdateDirection | null {
+  const direction = rawUpdateDirectionOf(view);
+  return direction === 'update-that-machine' && view.entry?.url === null ? null : direction;
 }
 
 function syncKeyOf(facts: { direction: MachineUpdateDirection; ownBuild: string; remoteBuild: string | null; remoteProtocol: number | null }): string {

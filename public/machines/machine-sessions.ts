@@ -53,10 +53,10 @@ function rowIdOf({ machineId, sessionId }: MachineSession): string {
 }
 
 function connectedMachineOf(machineId: string) {
-  return linkedMachines().find(({ machine }) => machine.id === machineId && machine.state === 'connected');
+  return linkedMachines().find(({ machine }) => machine.id === machineId && machine.state === 'connected' && machine.canOpenFrame !== false);
 }
 
-function machineSessionOfRow(rowId: string, isReachable = ({ state }: LinkedMachine): boolean => state === 'connected'): MachineSession | null {
+function machineSessionOfRow(rowId: string, isReachable = ({ state, canOpenFrame }: LinkedMachine): boolean => state === 'connected' && canOpenFrame !== false): MachineSession | null {
   for (const { machine, sessions } of linkedMachines()) {
     if (!isReachable(machine)) continue;
     const session = sessions.find(({ id }) => remoteRowIdOf(machine.id, id) === rowId);
@@ -101,9 +101,10 @@ function forgetMachineSession(): void {
 }
 
 export function openMachineSession(target: MachineSession, { takesFocus } = { takesFocus: true }): void {
+  const { machineId, sessionId } = target;
+  if (connectedMachineOf(machineId) === undefined) return;
   cancelMachineOpening();
   clearHeaderError(OPEN_ERROR_SOURCE);
-  const { machineId, sessionId } = target;
   if (sessionServers.isHeldByAnother(machineId, sessionId)) {
     reportHeaderError({ source: OPEN_ERROR_SOURCE, message: 'Another machine already has a session with this id, so this one stays closed.' });
     return;
@@ -111,7 +112,7 @@ export function openMachineSession(target: MachineSession, { takesFocus } = { ta
   lastViewed = { machineId, sessionId };
   const openingSession: OpeningSession = { machineId, sessionId, takesFocus, timer: setTimeout(() => failOpening(openingSession), OPEN_DEADLINE_MS) };
   opening = openingSession;
-  connectMachine(machineId);
+  if (connectMachine(machineId) === null) { cancelMachineOpening(); return; }
   settleMachineConnection(machineId);
   markStatusDirty(sessionId);
   finishOpening();
@@ -140,7 +141,7 @@ export function openMachineRow(rowId: string): boolean {
     openMachineSession(target);
     return true;
   }
-  const targetOfStoppedMachine = machineSessionOfRow(rowId, ({ canWake }) => canWake);
+  const targetOfStoppedMachine = machineSessionOfRow(rowId, ({ canWake, canOpenFrame }) => canWake && canOpenFrame !== false);
   if (targetOfStoppedMachine === null) return false;
   wakeThenOpen(targetOfStoppedMachine).catch((error: unknown) => { console.warn('[machines] a session of a stopped machine did not open', error); });
   return true;
@@ -165,6 +166,7 @@ function finishAwaitedSteps(): void {
 
 function runOnceReady(step: MachineStep): void {
   const { machineId, sessionId, errorSource, heldText } = step;
+  if (connectedMachineOf(machineId) === undefined) return;
   const stepKey = `${errorSource} ${rowIdOf(step)}`;
   if (awaitedSteps.has(stepKey)) return;
   if (sessionServers.isHeldByAnother(machineId, sessionId)) {
@@ -174,7 +176,11 @@ function runOnceReady(step: MachineStep): void {
   clearHeaderError(errorSource);
   const awaitedStep: AwaitedStep = { ...step, timer: setTimeout(() => failStep(stepKey, awaitedStep), OPEN_DEADLINE_MS) };
   awaitedSteps.set(stepKey, awaitedStep);
-  connectMachine(machineId);
+  if (connectMachine(machineId) === null) {
+    clearTimeout(awaitedStep.timer);
+    awaitedSteps.delete(stepKey);
+    return;
+  }
   settleMachineConnection(machineId);
   finishAwaitedSteps();
 }
@@ -182,6 +188,7 @@ function runOnceReady(step: MachineStep): void {
 export function removeRow(rowId: string): void {
   const target = machineSessionOfRow(rowId);
   if (target === null) {
+    if (machineSessionOfRow(rowId, () => true) !== null) return;
     requestSessionRemoval(rowId);
     return;
   }

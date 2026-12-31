@@ -12,7 +12,7 @@ import { createPlacementRecord } from './placement-record.ts';
 
 const VERB_ANSWER_TIMEOUT_MS = 15_000;
 
-type PlacementIdentity = Pick<StoredPlacement, 'childId' | 'childName' | 'agentId' | 'machineId' | 'machineName'>;
+type PlacementIdentity = Pick<StoredPlacement, 'childId' | 'childName' | 'agentId' | 'machineId' | 'machineName' | 'linkKind' | 'handDeviceId'>;
 
 interface Placement extends PlacementIdentity {
   parent: Session;
@@ -27,8 +27,12 @@ interface Placement extends PlacementIdentity {
   stopWatchingParent: () => void;
 }
 
-function storedPlacementOf({ childId, childName, agentId, machineId, machineName, parent, phase, readThroughSeq, unreadDroppedCount, progress }: Placement): StoredPlacement {
-  return { childId, childName, agentId, machineId, machineName, parentId: parent.id, readThroughSeq, machineDroppedCount: progress.machineDroppedCount, unreadDroppedCount, hasEnded: phase === 'ended' };
+function storedPlacementOf({ childId, childName, agentId, machineId, machineName, linkKind, handDeviceId, parent, phase, readThroughSeq, unreadDroppedCount, progress }: Placement): StoredPlacement {
+  return {
+    childId, childName, agentId, machineId, machineName, parentId: parent.id, readThroughSeq, machineDroppedCount: progress.machineDroppedCount, unreadDroppedCount, hasEnded: phase === 'ended',
+    ...(linkKind === undefined ? {} : { linkKind }),
+    ...(handDeviceId === undefined ? {} : { handDeviceId }),
+  };
 }
 
 function createMachineAsker({ machines }: AgentApiRuntime) {

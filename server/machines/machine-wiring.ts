@@ -1,16 +1,28 @@
 import type { IncomingMessage } from 'node:http';
+import os from 'node:os';
+import type { Duplex } from 'node:stream';
 
 import type { Express } from 'express';
 
-import type { MachineEntry } from '../../shared/contracts/machines.ts';
+import { cachedAgentResolvability, listAgentIds } from '../../session/adapters/index.ts';
+import type { MachineEntry, MachineInfo } from '../../shared/contracts/machines.ts';
+import { MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
+import type { LinkedHomeKind } from '../../shared/contracts/spawned-children.ts';
+import { errorMessage } from '../../shared/text.ts';
 import type { Session } from '../../session/sessions.ts';
 import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
 import type { RequestTrust } from '../core/request-trust.ts';
+import type { MachineUpgradeRoute } from '../core/upgrade-route.ts';
+import { readMemoryHeadroom } from '../memory-probe.ts';
 import type { WakeWiring } from '../wakes/wake-wiring.ts';
 import type { HomeVault } from '../secrets/home-vault.ts';
 import type { HomeChildren } from '../agent-api/home-children.ts';
 import { createChildMachines } from './child-machines.ts';
 import { mountChildRoutes } from './child-routes.ts';
+import { listingOf } from './core/session-summary-core.ts';
+import type { HandLinkPhase } from './core/hand-link-core.ts';
+import { createHandClient, readSavedHandDeviceIds } from './hand-client.ts';
+import type { HandClient } from './hand-client.ts';
 import { createAnswerHome } from './linked-home-requests.ts';
 import type { LinkedHomeCheck } from './linked-home-requests.ts';
 import { createMachineLinkEndpoint } from './link-endpoint.ts';
@@ -98,6 +110,16 @@ function createMachineRequests(registry: MachineRegistry, frames: MachineFrames)
   };
 }
 
+const BYTES_PER_MB = 1024 * 1024;
+
+interface DialHomeOptions {
+  name: string;
+  homeUrl: string;
+  pairingLink?: string | null;
+  isEphemeral?: boolean;
+  onStateChange?: (phase: HandLinkPhase, detail?: string) => void;
+}
+
 function homeProjectPaths(configStore: ConfigStore, listSessions: () => Session[]): string[] {
   return [
     ...configStore.config.projects.flatMap((project) => (project.repos === undefined && project.path ? [project.path] : [])),
@@ -124,69 +146,162 @@ function nextWakeAt(pendingWakes: ReturnType<MachineWiringOptions['pendingWakesB
   return fireTimes.length === 0 ? null : Math.min(...fireTimes);
 }
 
-function createMachineWiring({ configStore, build, version, remoteListenerPort, remoteAuth, listSessions, homeChildren, pendingWakesBySession, broadcast, notifications, update }: MachineWiringOptions) {
-  const registry = createMachineRegistry({ configStore, ownBuild: build, hasOpenView: (machineId) => frames.hasOpenForward(machineId) });
-  const repositoryKeys = createRepositoryKeys((projectPath) => {
-    for (const session of listSessions()) if (session.path === projectPath) endpoint.noteSessionChanged(session.id);
-  });
-  const readHomeRepositories = () => repositoryKeys.repositoriesOf(homeProjectPaths(configStore, listSessions));
+function resolvableLocalAgents(): string[] {
+  return listAgentIds().filter((agentId) => cachedAgentResolvability(agentId).resolvable !== false);
+}
+
+function createLocalHandRuntime({ configStore, build, listSessions, homeChildren, pendingWakesBySession, repositoryKeys, sessionAlerts }: {
+  configStore: ConfigStore;
+  build: string;
+  listSessions: () => Session[];
+  homeChildren: () => HomeChildren | null;
+  pendingWakesBySession: () => ReturnType<WakeWiring['pendingWakesBySession']>;
+  repositoryKeys: ReturnType<typeof createRepositoryKeys>;
+  sessionAlerts: ReturnType<typeof createSessionAlerts>;
+}) {
+  const activeHands = new Set<HandClient>();
+  const lastWorkedAtOf = (sessionId: string): number | null => lastWorkedAtIn(configStore, sessionId);
+  const nextSessionWakeAt = (): number | null => nextWakeAt(pendingWakesBySession());
+  const machineFacts = () => ({ liveSessionCount: listSessions().filter((session) => session.hasLivePty).length, nextSessionWakeAt: nextSessionWakeAt() });
+  const readMachineInfo = async (): Promise<MachineInfo> => {
+    const memory = await readMemoryHeadroom();
+    return {
+      protocol: MACHINE_LINK_PROTOCOL_VERSION,
+      minProtocol: MACHINE_LINK_MIN_PROTOCOL_VERSION,
+      name: os.hostname(),
+      build,
+      memoryAvailableMb: memory.ok ? Math.round(memory.headroomBytes / BYTES_PER_MB) : null,
+      ...machineFacts(),
+    };
+  };
+  const childNews = { startReplay: (home: Parameters<HomeChildren['startReplay']>[0]) => homeChildren()?.startReplay(home) ?? null };
+
+  async function dialHome(options: DialHomeOptions): Promise<{ ok: true; hand: HandClient } | { ok: false; error: string }> {
+    const hand = createHandClient({
+      ...options, configPath: configStore.configPath, build, readMachineInfo, machineFacts,
+      listSummaries: () => listingOf(listSessions(), { lastWorkedAtOf, repositoryKeyOf: repositoryKeys.keyOf, alertOf: sessionAlerts.alertOf }),
+      savedConfigSettled: () => configStore.idle(), homeChildren, childNews, localAgents: resolvableLocalAgents,
+    });
+    const started = await hand.start();
+    if (!started.ok) return started;
+    activeHands.add(hand);
+    hand.done.then(() => { activeHands.delete(hand); }, () => { activeHands.delete(hand); });
+    return { ok: true, hand };
+  }
+
+  function isTrustedHandDevice(deviceId: string): boolean {
+    for (const hand of activeHands) if (hand.linkedDeviceId() === deviceId) return true;
+    return readSavedHandDeviceIds(configStore.configPath).has(deviceId);
+  }
+
+  return {
+    activeHands, lastWorkedAtOf, nextSessionWakeAt, childNews, dialHome, isTrustedHandDevice,
+    noteChanged: (sessionId: string): void => { for (const hand of activeHands) hand.noteSessionChanged(sessionId); },
+    sendToHome: (home: Parameters<HandClient['sendToHome']>[0], frame: Parameters<HandClient['sendToHome']>[1]): void => {
+      for (const hand of activeHands) hand.sendToHome(home, frame);
+    },
+    stop: (): void => {
+      for (const hand of [...activeHands]) hand.stop().catch((stopError: unknown) => console.warn(`[machines] hand stop failed: ${errorMessage(stopError)}`));
+      activeHands.clear();
+    },
+  };
+}
+
+function createBroadcastAndUpdateStack({
+  configStore, build, version, registry, listSessions, broadcast, notifications, update, readHomeRepositories,
+}: Pick<MachineWiringOptions, 'configStore' | 'build' | 'version' | 'listSessions' | 'broadcast' | 'notifications' | 'update'> & {
+  registry: MachineRegistry;
+  readHomeRepositories: () => ReturnType<ReturnType<typeof createRepositoryKeys>['repositoriesOf']>;
+}) {
   const isHomeSession = (sessionId: string): boolean => listSessions().some(({ id }) => id === sessionId);
-  const sessionAlerts = createSessionAlerts({
-    isListedSession: isHomeSession,
-    onChanged: (sessionId) => endpoint.noteSessionChanged(sessionId),
-  });
   const alerts = createMachineAlerts({ notifications, isHomeSession });
   let updateSync: ReturnType<typeof createMachineUpdateSync> | null = null;
   const machineBroadcast = createMachineBroadcast({ registry, readHomeRepositories, broadcast, alerts, updateNoticeOf: (machineId) => updateSync?.noticeOf(machineId) ?? null });
   updateSync = createOptionalUpdateSync({ configStore, build, version, registry, update, onNoticeChanged: machineBroadcast.noteMachineUpdateChanged });
-  const frames = createMachineFrames({ registry, ...remoteAuth });
-  const isRemoteRequest = (request: IncomingMessage): boolean => request.socket.localPort === remoteListenerPort();
-  let stopUpdateRoutes = () => {};
-  const childMachines = createChildMachines(registry);
+  return { isHomeSession, alerts, machineBroadcast, stopUpdateSync: () => { updateSync?.stop(); } };
+}
+
+function createEndpointAndVault({
+  configStore, build, remoteAuth, listSessions, childMachines, localHands, repositoryKeys, sessionAlerts, machineBroadcast, isRemoteRequest,
+}: Pick<MachineWiringOptions, 'configStore' | 'build' | 'remoteAuth' | 'listSessions'> & {
+  childMachines: ReturnType<typeof createChildMachines>;
+  localHands: ReturnType<typeof createLocalHandRuntime>;
+  repositoryKeys: ReturnType<typeof createRepositoryKeys>;
+  sessionAlerts: ReturnType<typeof createSessionAlerts>;
+  machineBroadcast: ReturnType<typeof createMachineBroadcast>;
+  isRemoteRequest: (request: IncomingMessage) => boolean;
+}) {
   const endpoint = createMachineLinkEndpoint({
-    listSessions,
-    lastWorkedAtOf: (sessionId) => lastWorkedAtIn(configStore, sessionId),
-    repositoryKeyOf: repositoryKeys.keyOf,
-    alertOf: sessionAlerts.alertOf,
-    savedConfigSettled: () => configStore.idle(),
-    nextSessionWakeAt: () => nextWakeAt(pendingWakesBySession()),
-    build,
-    isRemoteRequest,
-    isDeviceTrusted: remoteAuth.isDeviceTrusted,
-    childNews: { startReplay: (home) => homeChildren()?.startReplay(home) ?? null },
+    listSessions, lastWorkedAtOf: localHands.lastWorkedAtOf, repositoryKeyOf: repositoryKeys.keyOf, alertOf: sessionAlerts.alertOf,
+    savedConfigSettled: () => configStore.idle(), nextSessionWakeAt: localHands.nextSessionWakeAt, build, isRemoteRequest,
+    isDeviceTrusted: remoteAuth.isDeviceTrusted, childNews: localHands.childNews,
     onVaultHomeJoined: (home) => sharedVault.homeJoined(home),
   });
   const sharedVault = createSharedVault({
     configStore, machines: childMachines, listSessions, isListedOn: machineBroadcast.isSessionOf,
     isDeviceTrusted: remoteAuth.isDeviceTrusted, isVaultHomeConnected: endpoint.isVaultHomeConnected, sendToHome: endpoint.sendToHome,
   });
+  return { endpoint, sharedVault };
+}
+
+function createMachineWiring({ configStore, build, version, remoteListenerPort, remoteAuth, listSessions, homeChildren, pendingWakesBySession, broadcast, notifications, update }: MachineWiringOptions) {
+  const registry = createMachineRegistry({ configStore, ownBuild: build, hasOpenView: (machineId) => frames.hasOpenForward(machineId), isDeviceTrusted: remoteAuth.isDeviceTrusted });
+  const repositoryKeys = createRepositoryKeys((projectPath) => {
+    for (const session of listSessions()) if (session.path === projectPath) { endpoint.noteSessionChanged(session.id); localHands.noteChanged(session.id); }
+  });
+  const readHomeRepositories = () => repositoryKeys.repositoriesOf(homeProjectPaths(configStore, listSessions));
+  const { isHomeSession, alerts, machineBroadcast, stopUpdateSync } = createBroadcastAndUpdateStack({
+    configStore, build, version, registry, listSessions, broadcast, notifications, update, readHomeRepositories,
+  });
+  const sessionAlerts = createSessionAlerts({
+    isListedSession: isHomeSession,
+    onChanged: (sessionId) => { endpoint.noteSessionChanged(sessionId); localHands.noteChanged(sessionId); },
+  });
+  const localHands = createLocalHandRuntime({ configStore, build, listSessions, homeChildren, pendingWakesBySession, repositoryKeys, sessionAlerts });
+  const frames = createMachineFrames({ registry, ...remoteAuth });
+  const isRemoteRequest = (request: IncomingMessage): boolean => request.socket.localPort === remoteListenerPort();
+  let stopUpdateRoutes = () => {};
+  const childMachines = createChildMachines(registry, remoteAuth.isDeviceTrusted);
+  const { endpoint, sharedVault } = createEndpointAndVault({
+    configStore, build, remoteAuth, listSessions, childMachines, localHands, repositoryKeys, sessionAlerts, machineBroadcast, isRemoteRequest,
+  });
 
   return {
     childMachines,
     shareVault: sharedVault.share,
-    sendToHome: endpoint.sendToHome,
+    sendToHome: (home: Parameters<typeof endpoint.sendToHome>[0], frame: Parameters<HandClient['sendToHome']>[1]): void => {
+      endpoint.sendToHome(home, frame);
+      localHands.sendToHome(home, frame);
+    },
     mountRoutes: (app: Express, refusalOfCaller: RefuseNonLocalCaller): void => {
       endpoint.mountRoutes(app);
       stopUpdateRoutes = mountLinkedHomeRoutes(app, { homeChildren, homeVault: sharedVault.current, listSessions, update, version, isRemoteRequest, deviceIdOf: (request) => remoteAuth.authenticate(request).device?.id ?? null }).stop;
       mountLinkedMachineRoutes(app, registry, refusalOfCaller);
     },
-    entryOf: (machineId: string): MachineEntry | null => registry.list().find(({ entry }) => entry.id === machineId)?.entry ?? null,
+    entryOf: (machineId: string): MachineEntry | null => registry.outboundEntryOf(machineId),
     snapshotMessage: machineBroadcast.snapshotMessage,
     noteNotificationChange: sessionAlerts.noteNotificationChange,
     hasActiveAgents: alerts.hasActiveAgents,
-    frames,
-    ...createMachineRequests(registry, frames),
-    acceptFeed: endpoint.acceptFeed,
-    closeUntrusted: (): void => {
-      endpoint.closeUntrustedFeeds();
-      frames.closeRefused();
+    frames, ...createMachineRequests(registry, frames),
+    acceptUpgrade: (route: MachineUpgradeRoute, request: IncomingMessage, socket: Duplex, head: Buffer, deviceId: string): void => {
+      if (route === 'machine-hand') { registry.acceptHand(request, socket, head, deviceId); return; }
+      endpoint.acceptFeed(request, socket, head, deviceId);
     },
-    noteSessionMessage: (message: { type?: unknown; id?: unknown }): void => noteHomeSessionMessage(message, endpoint.noteSessionChanged, machineBroadcast.noteHomeProjectsChanged),
+    dialHome: localHands.dialHome,
+    isTrustedHomeDevice: (deviceId: string, linkKind?: LinkedHomeKind): boolean => (
+      linkKind === 'hand' ? localHands.isTrustedHandDevice(deviceId) : remoteAuth.isDeviceTrusted(deviceId)
+    ),
+    closeUntrusted: (): void => { endpoint.closeUntrustedFeeds(); frames.closeRefused(); registry.closeUntrusted(); },
+    noteSessionMessage: (message: { type?: unknown; id?: unknown }): void => noteHomeSessionMessage(
+      message,
+      (sessionId) => { endpoint.noteSessionChanged(sessionId); localHands.noteChanged(sessionId); },
+      machineBroadcast.noteHomeProjectsChanged,
+    ),
     applyConfig: (config: GlimmervoidConfig): void => {
       registry.applyConfig(config);
       machineBroadcast.noteHomeProjectsChanged();
     },
-    stop: (): void => { updateSync?.stop(); stopUpdateRoutes(); registry.stop(); machineBroadcast.stop(); endpoint.stop(); },
+    stop: (): void => { stopUpdateSync(); stopUpdateRoutes(); localHands.stop(); registry.stop(); machineBroadcast.stop(); endpoint.stop(); },
   };
 }
 

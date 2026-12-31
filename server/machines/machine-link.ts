@@ -34,9 +34,11 @@ interface MachineFrameAccess {
   deviceCookie: string;
 }
 
+type OutboundMachineView = Omit<MachineView, 'entry'> & { entry: MachineEntry };
+
 interface MachineLink {
   readonly events: EventEmitter<MachineLinkEvents>;
-  view(): MachineView;
+  view(): OutboundMachineView;
   frameAccess(): MachineFrameAccess | null;
   setEntry(entry: MachineEntry): void;
   hasOpenFeed(): boolean;
@@ -195,7 +197,7 @@ function createLinkView({ entry: initialEntry, isAsleep, failedSleep }: Pick<Mac
   let entry = initialEntry;
   let status: MachineLinkStatus = { ...INITIAL_MACHINE_LINK_STATUS, state: isAsleep ? 'asleep' : 'connecting', failedSleep };
   let isStopped = false;
-  const view = (): MachineView => ({ entry, ...status });
+  const view = (): OutboundMachineView => ({ entry, ...status });
 
   return {
     events,

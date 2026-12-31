@@ -1,6 +1,6 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 
-import { LINKED_MACHINES_ROUTE, MachineAddRequest, MachineListReply, MachineRemoveRequest, MachineReply, machineForCli } from '../../shared/contracts/machines.ts';
+import { LINKED_MACHINES_ROUTE, MACHINE_CLI_HANDS_MIN_VERSION, MachineAddRequest, MachineListReply, MachineRemoveRequest, MachineReply, machineForCli, parseMachineCliVersion } from '../../shared/contracts/machines.ts';
 import { parseJsonBody, readCappedBody } from '../http-body.ts';
 import type { MachineOutcome, MachineRegistry } from './machine-registry.ts';
 
@@ -50,7 +50,9 @@ function mountLinkedMachineRoutes(app: Express, registry: MachineRegistry, refus
   app.use(LINKED_MACHINES_ROUTE, refuseCaller);
   app.get(LINKED_MACHINES_ROUTE, (request, response) => {
     const { machines } = MachineListReply.parse({ machines: registry.list() });
-    response.json({ machines: machines.map((machine) => machineForCli(machine, request.query.v)) });
+    const cliVersion = parseMachineCliVersion(request.query.v);
+    const visibleMachines = cliVersion >= MACHINE_CLI_HANDS_MIN_VERSION ? machines : machines.filter((machine) => machine.entry.url !== null);
+    response.json({ machines: visibleMachines.map((machine) => machineForCli(machine, request.query.v)) });
   });
   app.post(`${LINKED_MACHINES_ROUTE}/add`, (request, response, next) => { addMachine(request, response).catch(next); });
   app.post(`${LINKED_MACHINES_ROUTE}/remove`, (request, response, next) => { removeMachine(request, response).catch(next); });

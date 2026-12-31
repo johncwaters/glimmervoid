@@ -1,3 +1,4 @@
+import http from 'node:http';
 import type { z } from 'zod';
 
 import { LINKED_MACHINES_ROUTE, MACHINE_CLI_VERSION, MachineListReply, MachineReply, PAGE_TOKEN_HEADER } from '../../shared/contracts/machines.ts';
@@ -40,7 +41,8 @@ async function connectToServer(): Promise<Reply<Asker>> {
   return { ok: true, value: ask };
 }
 
-function describeMachine({ entry, state, info, sessions, isPartial, problem, failedSleep }: ListedMachine): string {
+function describeMachine({ entry: listedEntry, state, info, sessions, isPartial, problem, failedSleep }: ListedMachine): string {
+  const entry = { ...listedEntry, url: listedEntry.url ?? 'dialed in' };
   const version = info === null ? 'unknown' : `${info.build}, link protocol ${info.protocol}`;
   const sessionRows = sessions.map((session) => [
     session.name,
@@ -87,7 +89,55 @@ async function answerCommand({ commandPath, positionals, values }: MachineComman
   }
 }
 
+function listenOnLoopbackZero(server: http.Server): Promise<void> {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => { server.off('error', reject); resolve(); });
+  });
+}
+
+async function dialHomeMachine(positionals: readonly string[], isEphemeral: boolean): Promise<number> {
+  const [name = '', homeUrl = '', pairingLink] = positionals;
+  const { createBackend } = await import('../backend/backend.ts');
+  const localServer = http.createServer();
+  const backend = createBackend(localServer, { staticDir: null, localPort: 0 });
+  localServer.on('request', backend.app);
+  await listenOnLoopbackZero(localServer);
+  const stopLocalServer = async (): Promise<void> => {
+    await backend.shutdown();
+    localServer.closeAllConnections();
+    await new Promise<void>((resolve) => { localServer.close(() => resolve()); });
+  };
+  const dialed = await backend.dialHome({
+    name, homeUrl, pairingLink: pairingLink ?? null, isEphemeral,
+    onStateChange: (phase, detail) => {
+      const suffix = detail ? ` (${withoutControlCharacters(detail)})` : '';
+      console.log(`[hand ${withoutControlCharacters(name)}] ${phase}${suffix}`);
+    },
+  });
+  if (!dialed.ok) {
+    console.error(withoutControlCharacters(dialed.error));
+    await stopLocalServer();
+    return 1;
+  }
+  const stopHand = (): void => { dialed.hand.stop().catch((stopError: unknown) => console.error(errorMessage(stopError))); };
+  process.once('SIGINT', stopHand);
+  process.once('SIGTERM', stopHand);
+  try {
+    const finished = await dialed.hand.done;
+    if (finished.exitCode !== 0) console.error(withoutControlCharacters(finished.reason));
+    return finished.exitCode;
+  } finally {
+    process.off('SIGINT', stopHand);
+    process.off('SIGTERM', stopHand);
+    await stopLocalServer();
+  }
+}
+
 async function runMachineCli(command: MachineCommand): Promise<number> {
+  if (command.commandPath.at(-1) === 'dial') {
+    return dialHomeMachine(command.positionals, command.values.ephemeral === true);
+  }
   const answer = await answerCommand(command);
   if (!answer.ok) {
     console.error(withoutControlCharacters(answer.error));

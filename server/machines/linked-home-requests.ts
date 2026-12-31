@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import type { z } from 'zod';
 
 import { LINKED_HOME_HEADER, LinkedHomeId } from '../../shared/contracts/machines.ts';
+import type { LinkedHomeKind } from '../../shared/contracts/spawned-children.ts';
 import { parseJsonBody, readCappedBody } from '../http-body.ts';
 
 const HOME_REQUEST_CAP_BYTES = 256 * 1024;
@@ -10,6 +11,7 @@ const HOME_REQUEST_CAP_BYTES = 256 * 1024;
 interface LinkedHome {
   homeId: string;
   deviceId: string;
+  linkKind?: LinkedHomeKind;
 }
 
 interface LinkedHomeCheck {
@@ -27,12 +29,17 @@ type AnswerHome = <Body>(request: Request, response: Response, schema: z.ZodType
 const NOT_UNDERSTOOD: HomeReply = { status: 400, body: { ok: false, error: 'did not understand the request. Update Glimmervoid on both machines.' } };
 const NOT_A_LINKED_HOME: HomeReply = { status: 404, body: { ok: false, error: 'answered on the remote listener only, to a linked Glimmervoid' } };
 
+function linkKindOf(home: LinkedHome): LinkedHomeKind {
+  return home.linkKind ?? 'inbound';
+}
+
 function linkedHomeOf(request: IncomingMessage, deviceId: string | null): LinkedHome | null {
   const homeId = LinkedHomeId.safeParse(request.headers[LINKED_HOME_HEADER]);
-  return deviceId === null || !homeId.success ? null : { homeId: homeId.data, deviceId };
+  return deviceId === null || !homeId.success ? null : { homeId: homeId.data, deviceId, linkKind: 'inbound' };
 }
 
 function isSameHome(first: LinkedHome, second: LinkedHome): boolean {
+  if (linkKindOf(first) !== linkKindOf(second)) return false;
   return first.homeId === second.homeId || first.deviceId === second.deviceId;
 }
 
@@ -53,5 +60,5 @@ function createAnswerHome({ isRemoteRequest, deviceIdOf }: LinkedHomeCheck): Ans
   };
 }
 
-export { createAnswerHome, isSameHome, linkedHomeOf, NOT_A_LINKED_HOME, NOT_UNDERSTOOD };
+export { createAnswerHome, isSameHome, linkedHomeOf, linkKindOf, NOT_A_LINKED_HOME, NOT_UNDERSTOOD };
 export type { AnswerHome, LinkedHome, LinkedHomeCheck };

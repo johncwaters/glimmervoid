@@ -38,6 +38,12 @@ function isGivenUp(placement: Placement | undefined): boolean {
   return placement === undefined || placement.holder === 'gone' || placement.holder === 'nobody';
 }
 
+function isMatchingPlacementSource(machines: AgentApiRuntime['machines'], placement: Placement, machineId: string): boolean {
+  if (placement.machineId !== machineId) return false;
+  if (placement.linkKind !== 'hand') return true;
+  return placement.handDeviceId !== undefined && machines?.handDeviceIdOf?.(machineId) === placement.handDeviceId;
+}
+
 function warnOfKeptWorktree({ childName, machineName, parent }: Placement): void {
   parent.raiseAttention('child-kept', `${childName}, a session this one spawned on ${machineName}, ended holding unpushed work: its worktree is kept on that machine`);
 }
@@ -72,7 +78,7 @@ function createPlacementNews({ channelsByChildId, machines, logger }: AgentApiRu
 
   function takeNews(machineId: string, frame: ChildNewsFrame): void {
     const placement = placementByChildId.get(frame.childId);
-    if (placement?.machineId !== machineId) {
+    if (placement === undefined || !isMatchingPlacementSource(machines, placement, machineId)) {
       droppedNews.warn(machineId, frame.childId);
       if (placement === undefined && frame.hasEnded && record.isComplete()) owedCloses.owe(machineId, frame.childId);
       return;
@@ -87,7 +93,7 @@ function createPlacementNews({ channelsByChildId, machines, logger }: AgentApiRu
 
   function takeListing(machineId: string, listedChildIds: ReadonlySet<string>): void {
     for (const placement of placementByChildId.values()) {
-      if (placement.machineId !== machineId || !isHeardFrom(placement) || listedChildIds.has(placement.childId)) continue;
+      if (!isMatchingPlacementSource(machines, placement, machineId) || !isHeardFrom(placement) || listedChildIds.has(placement.childId)) continue;
       loseChild(placement, restartNoteOf(placement));
     }
     if (!record.isComplete()) return;
@@ -111,7 +117,7 @@ function createPlacementNews({ channelsByChildId, machines, logger }: AgentApiRu
   machines?.events.on('change', ({ entry }) => owedCloses.pay(entry.id));
   machines?.events.on('removed', forgetMachine);
 
-  return { forgetMachine, takeNews };
+  return { forgetMachine, losePlacement: (placement: Placement): void => { if (isHeardFrom(placement)) loseChild(placement, removalNoteOf(placement)); }, takeNews };
 }
 
 type PlacementNews = ReturnType<typeof createPlacementNews>;

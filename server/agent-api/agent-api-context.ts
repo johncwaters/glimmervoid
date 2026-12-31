@@ -23,6 +23,7 @@ import type { VerificationWiring } from '../verification/verification-wiring.ts'
 import type { SessionDisplays } from '../session/session-displays.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../../shared/timer-deps.ts';
 import type { MachineChildFrame } from '../../shared/contracts/machines.ts';
+import type { LinkedHomeKind } from '../../shared/contracts/spawned-children.ts';
 import type { ChildMachines } from '../machines/child-machines.ts';
 import type { LinkedHome } from '../machines/linked-home-requests.ts';
 import type { ChildParent } from './home-parent.ts';
@@ -89,7 +90,7 @@ interface AgentApiWiringOptions {
 
 interface LinkedHomes {
   send: (home: LinkedHome, frame: MachineChildFrame) => void;
-  isTrusted: (deviceId: string) => boolean;
+  isTrusted: (deviceId: string, linkKind?: LinkedHomeKind) => boolean;
 }
 
 const NO_LINKED_HOMES: LinkedHomes = Object.freeze({ send: () => {}, isTrusted: () => false });

@@ -17,7 +17,7 @@ export interface MachineSlot {
 const MACHINE_LIST_MESSAGES: ReadonlySet<string> = new Set(['machines-snapshot', 'machine-changed', 'machine-removed']);
 
 function listedMachines() {
-  return inNameOrder(linkedMachines()).map(({ machine }) => machine);
+  return inNameOrder(linkedMachines().filter(({ machine }) => machine.canOpenFrame !== false)).map(({ machine }) => machine);
 }
 
 export function createMachineSlot(): MachineSlot {

@@ -215,13 +215,13 @@ function createHomeSpawner(runtime: AgentApiRuntime, { forget, giveParent, heldB
   }
 
   async function spawnForHome(home: LinkedHome, request: MachineSpawnRequest): Promise<ChildReply> {
-    const { homeId, deviceId } = home;
+    const { homeId, deviceId, linkKind } = home;
     const { childId, parent, work } = request;
     if (heldByChildId.has(childId) || listAllSessions().some(({ id }) => id === childId || id === parent.id)) return refused(409, 'already runs a session with this id');
     const unusableAgent = agentRefusal(work.agent);
     if (unusableAgent !== null) return refused(400, unusableAgent);
     if (heldByChildId.size >= CHILD_MESSAGE_LIMITS.listedChildren) return refused(429, 'already holds as many spawned sessions as it can list');
-    const held: HeldChild = { homeId, deviceId, childId, parent: null, phase: 'held', relayed: NOTHING_RELAYED, isWorktreeKept: false };
+    const held: HeldChild = { homeId, deviceId, ...(linkKind === undefined ? {} : { linkKind }), childId, parent: null, phase: 'held', relayed: NOTHING_RELAYED, isWorktreeKept: false };
     heldByChildId.set(childId, held);
     try {
       const reply = await startChild(home, held, request);

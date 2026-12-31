@@ -108,7 +108,7 @@ function createWaitingChildren({ linkedHomes, logger }: AgentApiRuntime) {
 
   function waitCauseOf({ agentId, ending, heldFor }: StoredSpawnedChild): WaitCause | null {
     if (ending?.isSettled) return null;
-    if (heldFor !== undefined && !linkedHomes.isTrusted(heldFor.deviceId)) return 'home-unpaired';
+    if (heldFor !== undefined && !linkedHomes.isTrusted(heldFor.deviceId, heldFor.linkKind)) return 'home-unpaired';
     return isKnownAgentId(agentId) ? null : 'agent-missing';
   }
 

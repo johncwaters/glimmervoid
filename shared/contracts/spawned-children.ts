@@ -19,9 +19,13 @@ export const StoredMailbox = z.strictObject({
   droppedCount: z.number().int().nonnegative(),
 });
 
+export const LinkedHomeKind = z.enum(['inbound', 'hand']);
+export type LinkedHomeKind = z.infer<typeof LinkedHomeKind>;
+
 const StoredHeldFor = z.strictObject({
   homeId: LinkedHomeId,
   deviceId: z.string().min(1),
+  linkKind: LinkedHomeKind.optional(),
   parentName: z.string(),
   isWorktreeKept: z.boolean(),
   withdrawnSeqs: z.array(z.number().int().positive()).max(CHILD_MESSAGE_LIMITS.withdrawnSeqs),
