@@ -7,17 +7,19 @@ import { AgentNeedReply, AgentNeedRequest, AgentSecretsEnvReply, SecretName, Sec
 import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
-export const MACHINE_LINK_PROTOCOL_VERSION = 27;
+export const MACHINE_LINK_PROTOCOL_VERSION = 28;
 export const MACHINE_LINK_MIN_PROTOCOL_VERSION = 26;
 export const SESSION_TRANSFER_MIN_PROTOCOL = 19;
 export const SESSION_REVIEW_SEND_MIN_PROTOCOL = 21;
 export const HOME_VAULT_MIN_PROTOCOL = 24;
 export const OUTPUT_CONTRACT_MIN_PROTOCOL = 27;
+export const WIP_SYNC_MIN_PROTOCOL = 28;
 export const MACHINE_VAULT_ANSWER_ROUTE = '/machine-link/vault/answer';
 export const MACHINE_VAULT_CARD_ROUTE = '/machine-link/vault/card';
 export const MACHINE_INFO_ROUTE = '/machine-link/info';
 export const MACHINE_FEED_ROUTE = '/machine-link/feed';
 export const MACHINE_CHILDREN_ROUTE = '/machine-link/children';
+export const MACHINE_CHILD_SYNC_SUFFIX = '/sync';
 export const MACHINE_SESSIONS_ROUTE = '/machine-link/sessions';
 export const MACHINE_UPDATE_ROUTE = '/machine-link/update';
 export const MACHINE_UPDATE_MIN_PROTOCOL = 20;
@@ -33,6 +35,31 @@ export const MACHINE_UPDATE_ENDPOINTS = Object.freeze({
   binaryCommit: { method: 'POST' as const, prefix: MACHINE_UPDATE_BINARY_UPLOAD_ROUTE, suffix: MACHINE_UPDATE_BINARY_COMMIT_SUFFIX },
 });
 export const SESSION_REPLY_PATH_SUFFIX = '/reply';
+export const WIP_BUNDLE_MAX_BYTES = 8 * 1024 * 1024;
+export const WIP_SYNC_WIRE_PROFILE = Object.freeze({
+  maxBytes: WIP_BUNDLE_MAX_BYTES,
+  refPrefix: 'refs/glimmervoid-sync',
+  headSuffix: 'head',
+  dirtySuffix: 'dirty',
+  acceptedBundleHeaders: ['# v2 git bundle\n', '# v3 git bundle\n'] as const,
+  excludedEnvPrefix: '.env',
+  excludedSecretPrefix: '.glimmervoid-secrets',
+  excludedSecretExtensions: ['.pem', '.key', '.p12', '.pfx', '.jks', '.keystore'] as const,
+  excludedSecretBasenames: [
+    '.credentials.json',
+    '.netrc',
+    '.npmrc',
+    '.pypirc',
+    '.secrets',
+    'auth.json',
+    'credentials.json',
+    'id_dsa',
+    'id_ecdsa',
+    'id_ed25519',
+    'id_rsa',
+    'secrets.json',
+  ] as const,
+});
 export const LINKED_FRAME_KEY_SOURCE = '[0-9a-f]{64}';
 export const LINKED_FRAME_SCOPE_SEGMENTS = 3;
 export const LINKED_HOME_HEADER = 'x-glimmervoid-linked-home';
@@ -250,6 +277,13 @@ export type PlacementRecordFile = z.infer<typeof PlacementRecordFile>;
 
 const GIT_BRANCH_NAME = /^(?![-./]|@$|HEAD$)(?!.*(?:\.\.|@\{|\/\/|\/\.|\.lock(?:\/|$)))[^\x00-\x20\x7f~^:?*[\\]*[^\x00-\x20\x7f~^:?*[\\/.]$/;
 const BranchName = z.string().max(CHILD_MESSAGE_LIMITS.branchChars).regex(GIT_BRANCH_NAME, { error: 'must be a git branch name' });
+const CommitSha = z.string().regex(/^[0-9a-f]{40,64}$/, { error: 'must be a git commit SHA' });
+
+export const MachineWipSync = z.strictObject({
+  parentHeadSha: CommitSha,
+  dirtySnapshotSha: CommitSha.nullable(),
+});
+export type MachineWipSync = z.infer<typeof MachineWipSync>;
 
 export const MachineSpawnRequest = z.strictObject({
   childId: PlacedChildId,
@@ -259,6 +293,7 @@ export const MachineSpawnRequest = z.strictObject({
   integrationBranch: BranchName.nullable(),
   work: AgentSpawnRequest.omit({ name: true, resume: true, chrome: true, machine: true, outputContract: true }).required({ agent: true }),
   outputContract: WireOutputContractSchema.optional(),
+  wipSync: MachineWipSync.optional(),
 });
 export type MachineSpawnRequest = z.infer<typeof MachineSpawnRequest>;
 
@@ -274,7 +309,10 @@ export const ChildVerbRequest = {
 } as const satisfies Record<ChildVerb, z.ZodType>;
 export type ChildVerbRequestOf<Verb extends ChildVerb> = z.infer<(typeof ChildVerbRequest)[Verb]>;
 
-export const MachineChildReply = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), error: z.string().max(CHILD_MESSAGE_LIMITS.answerErrorChars) })]);
+export const MachineChildReply = z.union([
+  z.object({ ok: z.literal(true), warning: z.string().max(CHILD_MESSAGE_LIMITS.answerErrorChars).optional() }),
+  z.object({ ok: z.literal(false), error: z.string().max(CHILD_MESSAGE_LIMITS.answerErrorChars) }),
+]);
 export type MachineChildReply = z.infer<typeof MachineChildReply>;
 
 export const SESSION_REPLY_LIMITS = { textChars: 4000, questionChars: 300, options: 10, optionChars: 200, reasonChars: 100 } as const;

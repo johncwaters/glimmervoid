@@ -74,6 +74,7 @@ const DEFAULT_RUNTIME_OPTIONALS = Object.freeze({
   reviewComments: null,
   repoClones: null,
   sessionWorktrees: null,
+  spawnGitWorkspace: null,
   wakesFilePath: null,
   placementRecord: null,
   spawnedChildRecord: null,

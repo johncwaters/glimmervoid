@@ -4,10 +4,23 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { WORKTREE_STATUS_ARGS } from './workspace-context.ts';
 import type { BaseSyncResult, GitWorkspaceContext, LandedRange, MergeOutcome, RebaseOutcome, WorktreeArgs } from './workspace-context.ts';
+import { hydratedHeadConfigKey } from '../../core/integration-branch-core.ts';
 import type { OriginOps } from './origin-ops.ts';
 
 const fsp = fs.promises;
 const BRANCH_MOVED_AFTER_CHECKS_REASON = 'the branch moved after the checks passed, so push again to check what lands';
+
+async function isHydratedHeadAtCurrentTip(run: GitWorkspaceContext['run'], projectPath: string, branch: string, worktreePath: string): Promise<boolean> {
+  const marker = await run(['config', '--get', hydratedHeadConfigKey(branch)], projectPath);
+  if (!marker.ok || !marker.out) return false;
+  const head = await run(['rev-parse', '--verify', 'HEAD'], worktreePath);
+  return head.ok && head.out === marker.out;
+}
+
+async function advanceHydratedHeadIfUnedited(run: GitWorkspaceContext['run'], projectPath: string, branch: string, wasUneditedHydrated: boolean, newHeadSha: string | null): Promise<void> {
+  if (!wasUneditedHydrated || !newHeadSha) return;
+  await run(['config', hydratedHeadConfigKey(branch), newHeadSha], projectPath);
+}
 
 function createRebaseOps(context: GitWorkspaceContext, origin: OriginOps) {
   const { run, runUntrusted, rerereEnabled, rebaseSigningArgs } = context;
@@ -342,9 +355,9 @@ function createRebaseOps(context: GitWorkspaceContext, origin: OriginOps) {
     if (!behind.ok) return { ok: false, reason: 'unreadable' };
     if (behind.out === '' || behind.out === '0') return { ok: true, upToDate: true };
 
+    const wasUneditedHydrated = await isHydratedHeadAtCurrentTip(run, projectPath, branch, wt);
     let rerereReplayed = false;
     if (!(await run(await rebaseArgs(wt, rebaseTargetSha), wt)).ok) {
-
       if (!(await rebaseStopped(wt))) return { ok: false, reason: 'rebase-failed' };
       const replay = rerereEnabled ? await replayRecordedResolutions(wt) : { ok: false };
       if (!replay.ok) {
@@ -353,13 +366,9 @@ function createRebaseOps(context: GitWorkspaceContext, origin: OriginOps) {
       }
       rerereReplayed = true;
     }
-    return {
-      ok: true,
-      rebased: true,
-      headSha: (await run(['rev-parse', 'HEAD'], wt)).out || null,
-      baseSha: rebaseTargetSha,
-      rerereReplayed,
-    };
+    const newHeadSha = (await run(['rev-parse', 'HEAD'], wt)).out || null;
+    await advanceHydratedHeadIfUnedited(run, projectPath, branch, wasUneditedHydrated, newHeadSha);
+    return { ok: true, rebased: true, headSha: newHeadSha, baseSha: rebaseTargetSha, rerereReplayed };
   }
 
   async function resolveRebaseTarget({ projectPath, workspace, targetBranch }: WorktreeArgs): Promise<string | null> {

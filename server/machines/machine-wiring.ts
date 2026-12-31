@@ -53,7 +53,7 @@ function mountLinkedHomeRoutes(
   { homeChildren, homeVault, listSessions, update, version, ...linkedHomeCheck }: Pick<MachineWiringOptions, 'homeChildren' | 'listSessions' | 'update' | 'version'> & LinkedHomeCheck & { homeVault: () => HomeVault | null },
 ): { stop(): void } {
   const answerHome = createAnswerHome(linkedHomeCheck);
-  mountChildRoutes(app, { homeChildren, answerHome });
+  mountChildRoutes(app, { homeChildren, answerHome, linkedHomeCheck });
   mountVaultRoutes(app, { homeVault, answerHome });
   mountSessionReplyRoute(app, { listSessions, answerHome });
   if (update === undefined) return { stop: () => {} };

@@ -67,6 +67,9 @@ function streamRequestToFile({ req, res, savedPath, capBytes, idleTimeoutMs = DE
   idleTimeoutMs?: number;
   maxDurationMs?: number;
 }): Promise<StreamToFileOutcome> {
+  if (req.destroyed || (req.closed && !req.complete)) {
+    return Promise.resolve({ ok: false, reason: 'aborted', bytesReceived: 0 });
+  }
   return new Promise((resolve) => {
     const writeStream = fs.createWriteStream(savedPath, { mode: 0o600 });
     const writeStreamClosed = new Promise((resolveClosed) => writeStream.once('close', resolveClosed));

@@ -1,12 +1,19 @@
 import { canonicalizePath } from '../../../shared/canonical-paths.ts';
 import { sessionIdFromBranch } from '../../core/branch-gc-core.ts';
-import { DEFAULT_BRANCH_FALLBACKS, decideMarkerBase, defaultBranchFromRemoteHead, markerProbeCommands, originTrackingRefProbe, unlandedCommitCountArgs } from '../../core/integration-branch-core.ts';
+import { DEFAULT_BRANCH_FALLBACKS, decideMarkerBase, defaultBranchFromRemoteHead, hydratedHeadConfigKey, hydratedHeadVerifyArgs, markerProbeCommands, originTrackingRefProbe, unlandedCommitCountArgs } from '../../core/integration-branch-core.ts';
 import type { MarkerProbes } from '../../core/integration-branch-core.ts';
 import { COHERENCE_BOOKKEEPING_PATHSPEC } from '../core/git-changed-paths-core.ts';
 import { REPOSITORY_PROBE_ARGS, UNPROBED_MARKER, hasWorkFrom, isRepositoryProbe, markerFrom, markerKey, parseCheckedOutWorktrees } from './workspace-context.ts';
 import type { CheckedOutWorktree, GitResult, ResolvedMarkerBase, SessionWorktree, WorktreeArgs } from './workspace-context.ts';
 
 type RecordedBranchLookup = () => (worktreePath: string) => string | null;
+
+function readSyncHydratedBaseRef(run: (args: string[], cwd: string) => GitResult, projectPath: string, branch: string): string | null {
+  const rawHydrated = markerFrom(run(['config', '--get', hydratedHeadConfigKey(branch)], projectPath));
+  const verifyArgs = hydratedHeadVerifyArgs(rawHydrated);
+  if (verifyArgs === null) return null;
+  return run(verifyArgs, projectPath).ok ? rawHydrated : null;
+}
 
 function createSessionWorktreeLister({ run, listCheckouts, recordedBranchLookup = () => () => null }: {
   run: (args: string[], cwd: string) => GitResult;
@@ -58,7 +65,7 @@ function createSessionWorktreeLister({ run, listCheckouts, recordedBranchLookup 
     const dirty = run(['--no-optional-locks', 'status', '--porcelain', ...COHERENCE_BOOKKEEPING_PATHSPEC], cwd);
     const originBaseRef = base ? markerFrom(run(originTrackingRefProbe(base), projectPath)) : null;
     const unlandedCommitsOf = (tip: string | null) => (tip && base
-      ? run(unlandedCommitCountArgs({ tip, measuredBase: measureRef || base, originBaseRef }), projectPath)
+      ? run(unlandedCommitCountArgs({ tip, measuredBase: measureRef || base, originBaseRef, hydratedBaseRef: readSyncHydratedBaseRef(run, projectPath, markerBranch) }), projectPath)
       : null);
     const tips = [...(hasSessionBranch ? [sessionBranch] : []), ...(isOnSessionBranch ? [] : [headSha])];
     return {

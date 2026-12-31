@@ -1,5 +1,5 @@
 {
-  "protocol": 27,
+  "protocol": 28,
   "minProtocol": 26,
   "updateMinProtocol": 20,
   "updateFloorDigestByShape": {
@@ -19,6 +19,14 @@
       "digestByShape": {
         "child output-contract": "ffcafdd4c9c6fdc2",
         "child output-contract-envelope": "985bc357cd232f26"
+      }
+    },
+    "wip-sync": {
+      "minProtocol": 28,
+      "digestByShape": {
+        "child wip-sync": "e735da603d4dac9c",
+        "child wip-sync-envelope": "5bf8717d1cb24558",
+        "child reply": "56e8c147ac1b8268"
       }
     }
   },
@@ -297,10 +305,12 @@
     "from-machine settings agentModels": "36630f6062598fc9",
     "child routes": "a958912bbbf35632",
     "child from-machine": "33f5ea7ed5df2fcd",
-    "child reply": "4b39debb893eb472",
-    "child spawn": "7eed29674530d8f8",
+    "child reply": "56e8c147ac1b8268",
+    "child spawn": "ab979730b7ba34b6",
     "child output-contract": "ffcafdd4c9c6fdc2",
     "child output-contract-envelope": "985bc357cd232f26",
+    "child wip-sync": "e735da603d4dac9c",
+    "child wip-sync-envelope": "5bf8717d1cb24558",
     "child send": "2947130ff87eaaac",
     "child answer": "98d2f6cd273eec7b",
     "child close": "3ac918068c07ce2c",
@@ -333,9 +343,10 @@
   "readCorrectlyByOlder": [
     {
       "digestByShape": {
-        "child spawn": "7eed29674530d8f8"
+        "child spawn": "ab979730b7ba34b6",
+        "child reply": "56e8c147ac1b8268"
       },
-      "reason": "dialect-tagged outputContract is optional on MachineSpawnRequest and placement-spawn.ts refuses sending it unless negotiatedProtocol >= OUTPUT_CONTRACT_MIN_PROTOCOL (27), so protocol-26 peers never receive the new key"
+      "reason": "outputContract and wipSync are optional on MachineSpawnRequest and placement-spawn.ts gates each on negotiatedProtocol >= OUTPUT_CONTRACT_MIN_PROTOCOL (27) / WIP_SYNC_MIN_PROTOCOL (28), while MachineChildReply.warning is optional on non-strict ok:true replies and emitted only after a protocol-28 wipSync spawn"
     }
   ]
 }

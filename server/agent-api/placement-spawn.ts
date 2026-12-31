@@ -2,14 +2,16 @@ import crypto from 'node:crypto';
 
 import type { Session } from '../../session/sessions.ts';
 import { clock } from '../../shared/clock.ts';
-import { CHILD_MESSAGE_LIMITS, MACHINE_CHILDREN_ROUTE, MachineSpawnRequest, OUTPUT_CONTRACT_MIN_PROTOCOL } from '../../shared/contracts/machines.ts';
-import type { MachineView } from '../../shared/contracts/machines.ts';
+import { CHILD_MESSAGE_LIMITS, MACHINE_CHILDREN_ROUTE, MachineSpawnRequest, OUTPUT_CONTRACT_MIN_PROTOCOL, WIP_SYNC_MIN_PROTOCOL } from '../../shared/contracts/machines.ts';
+import type { MachineView, MachineWipSync } from '../../shared/contracts/machines.ts';
 import type { AgentSpawnRequest } from '../../shared/contracts/session.ts';
 import { deriveChildSessionName } from '../core/agent-api-core.ts';
 import { configuredIntegrationBranch } from '../core/integration-branch-core.ts';
 import { storedOutputContractOf } from '../core/output-contract-core.ts';
 import { lineForMachine, newsProgressAt } from '../core/placed-child-core.ts';
+import { formatWipExcludedSecretNote, formatWipSkippedNote } from '../git/core/worktree-sync-core.ts';
 import { runGit } from '../git/git-exec.ts';
+import { captureWipBundle } from '../git/worktree-sync.ts';
 import { repositoryKeyOfFolder } from '../git/repository-projects.ts';
 import type { ChildAnswer as MachineAnswer } from '../machines/child-machines.ts';
 import { linkedMachineStateOf, negotiatedProtocolOf } from '../machines/core/machine-link-core.ts';
@@ -25,6 +27,7 @@ import type { Placement, PlacementStore } from './placement-store.ts';
 
 const SPAWN_ANSWER_TIMEOUT_MS = 6 * 60_000;
 const UNPUSHED_CHECK_TIMEOUT_MS = 5000;
+const WIP_SYNC_UPLOAD_TIMEOUT_MS = 30_000;
 const NAME_SUFFIX_ROOM_CHARS = 20;
 const NAME_BASE_CHARS = CHILD_MESSAGE_LIMITS.nameChars - NAME_SUFFIX_ROOM_CHARS;
 const REFUSED_OPTIONS = {
@@ -43,11 +46,39 @@ function findMachine(views: readonly MachineView[], machineName: string, mayBeWo
   return { ok: false, error: `${view.entry.name} is away (${state}), so nothing was spawned; pick a connected one from machines, or spawn here` };
 }
 
+interface SyncedPlacementWip {
+  wipSync?: MachineWipSync;
+  syncNote?: string;
+}
+
 async function readUnpushedNote(parent: Session, childName: string): Promise<string | undefined> {
   const counted = await runGit(['rev-list', '--count', 'HEAD', '--not', '--remotes=origin'], { cwd: parent.effectiveCwd(), timeoutMs: UNPUSHED_CHECK_TIMEOUT_MS });
   const unpushedCount = counted.ok ? Number(counted.out.trim()) : 0;
   if (!(unpushedCount > 0)) return undefined;
   return `${unpushedCount} ${unpushedCount === 1 ? 'commit' : 'commits'} of this session ${unpushedCount === 1 ? 'is' : 'are'} not on origin, so ${childName} cannot see ${unpushedCount === 1 ? 'it' : 'them'}`;
+}
+
+async function prepareAndUploadWipSync(
+  machines: AgentApiRuntime['machines'],
+  placement: Placement,
+  logger: Pick<Console, 'warn'>,
+): Promise<SyncedPlacementWip> {
+  const { childId, childName, machineId, machineName, parent } = placement;
+  const captured = await captureWipBundle({ cwd: parent.effectiveCwd(), childId, logger });
+  if (captured.kind === 'clean') {
+    return captured.excludedCount > 0 ? { syncNote: formatWipExcludedSecretNote(childName, captured.excludedCount) } : {};
+  }
+  if (captured.kind === 'skipped') return { syncNote: formatWipSkippedNote(childName, captured.reason) };
+  try {
+    const uploaded = await machines?.uploadBundle(machineId, childId, captured.bundle.bundlePath, captured.bundle.sizeBytes, WIP_SYNC_UPLOAD_TIMEOUT_MS) ?? { kind: 'unanswered' };
+    if (uploaded.kind === 'unanswered') return { syncNote: formatWipSkippedNote(childName, `${machineName} did not accept the WIP sync upload`) };
+    if (!uploaded.reply.ok) return { syncNote: formatWipSkippedNote(childName, `${machineName} refused WIP sync: ${uploaded.reply.error}`) };
+    const wipSync: MachineWipSync = { parentHeadSha: captured.bundle.parentHeadSha, dirtySnapshotSha: captured.bundle.dirtySnapshotSha };
+    const syncNote = captured.bundle.excludedCount > 0 ? formatWipExcludedSecretNote(childName, captured.bundle.excludedCount) : undefined;
+    return { wipSync, ...(syncNote === undefined ? {} : { syncNote }) };
+  } finally {
+    await captured.bundle.cleanup();
+  }
 }
 
 function openPlacement(store: PlacementStore, parent: Session, view: MachineView, request: AgentSpawnRequest, sessionNames: readonly string[]): Placement {
@@ -111,7 +142,7 @@ async function refuseUnlessRecordable({ record, saveRecord }: PlacementStore): P
   return saveRefusal === null ? null : unrecordableSpawn(saveRefusal);
 }
 
-function createPlacementSpawner({ channelsByChildId, config, listAllSessions, machines, repoClones }: AgentApiRuntime, { openChannelOf }: PlacementChannels, { refuseByBudget }: AgentSpawner, store: PlacementStore, { takeNews }: PlacementNews) {
+function createPlacementSpawner({ channelsByChildId, config, listAllSessions, machines, repoClones, logger }: AgentApiRuntime, { openChannelOf }: PlacementChannels, { refuseByBudget }: AgentSpawner, store: PlacementStore, { takeNews }: PlacementNews) {
   const { closeOnMachine, endPlacement, forgetPlacement, owedCloses, viewOf } = store;
 
   async function confirmPlacement(placement: Placement): Promise<SpawnOutcome | null> {
@@ -124,31 +155,25 @@ function createPlacementSpawner({ channelsByChildId, config, listAllSessions, ma
     return recordRefusal;
   }
 
-  async function askToSpawn(placement: Placement, body: MachineSpawnRequest): Promise<SpawnOutcome> {
-    const { childId, childName, machineId, machineName, parent } = placement;
-    const unsendableReason = describeUnsendable(body);
-    if (unsendableReason !== null) {
-      forgetPlacement(placement);
-      return { ok: false, status: 400, error: `${machineName} cannot be sent this: ${unsendableReason}` };
-    }
+  async function askToSpawn(placement: Placement, repositoryKey: string, request: AgentSpawnRequest): Promise<SpawnOutcome> {
+    const { childId, childName, machineId, machineName } = placement;
+    const baseBody = spawnRequestOf(configuredIntegrationBranch(config) || null, placement, repositoryKey, request);
+    const unsendableReason = describeUnsendable(baseBody);
+    if (unsendableReason !== null) { forgetPlacement(placement); return { ok: false, status: 400, error: `${machineName} cannot be sent this: ${unsendableReason}` }; }
+    const negotiatedProtocol = negotiatedProtocolOf(viewOf(machineId)?.info ?? null);
+    const supportsWipSync = negotiatedProtocol !== null && negotiatedProtocol >= WIP_SYNC_MIN_PROTOCOL;
+    const synced: SyncedPlacementWip = supportsWipSync
+      ? await prepareAndUploadWipSync(machines, placement, logger)
+      : { syncNote: await readUnpushedNote(placement.parent, childName) };
+    if (hasStopped(placement)) { forgetPlacement(placement); return { ok: false, status: 409, error: 'this session ended before its child could start, so nothing was spawned' }; }
+    const body = synced.wipSync === undefined ? baseBody : { ...baseBody, wipSync: synced.wipSync };
     const answer: MachineAnswer = await machines?.ask(machineId, MACHINE_CHILDREN_ROUTE, body, SPAWN_ANSWER_TIMEOUT_MS) ?? { kind: 'unanswered' };
-    if (answer.kind === 'unanswered') {
-      forgetPlacement(placement);
-      owedCloses.owe(machineId, childId);
-      return { ok: false, status: 503, error: `${machineName} did not answer, so nothing was spawned; if it did start the session, Glimmervoid closes it once the machine answers again` };
-    }
-    if (!answer.reply.ok) {
-      forgetPlacement(placement);
-      return { ok: false, status: relayedStatusOf(answer.status), error: machineError(machineName, answer.reply.error) };
-    }
-    if (hasStopped(placement) || viewOf(machineId) === undefined) {
-      forgetPlacement(placement);
-      owedCloses.owe(machineId, childId);
-      return { ok: false, status: 409, error: `this session or ${machineName}'s link ended before its child could start, so nothing was spawned` };
-    }
+    if (answer.kind === 'unanswered') { forgetPlacement(placement); owedCloses.owe(machineId, childId); return { ok: false, status: 503, error: `${machineName} did not answer, so nothing was spawned; if it did start the session, Glimmervoid closes it once the machine answers again` }; }
+    if (!answer.reply.ok) { forgetPlacement(placement); return { ok: false, status: relayedStatusOf(answer.status), error: machineError(machineName, answer.reply.error) }; }
+    if (hasStopped(placement) || viewOf(machineId) === undefined) { forgetPlacement(placement); owedCloses.owe(machineId, childId); return { ok: false, status: 409, error: `this session or ${machineName}'s link ended before its child could start, so nothing was spawned` }; }
     const recordRefusal = await confirmPlacement(placement);
     if (recordRefusal) return recordRefusal;
-    const unpushedNote = await readUnpushedNote(parent, childName);
+    const unpushedNote = [synced.syncNote, answer.reply.warning ? `${machineName}: ${answer.reply.warning}` : undefined].filter(Boolean).join('. ') || undefined;
     return { ok: true, sessionId: childId, name: childName, ...(unpushedNote === undefined ? {} : { unpushedNote }) };
   }
 
@@ -168,7 +193,7 @@ function createPlacementSpawner({ channelsByChildId, config, listAllSessions, ma
     if (parent._destroyed) return { ok: false, status: 409, error: 'this session ended before its child could start, so nothing was spawned' };
     const placement = openPlacement(store, parent, found.view, request, namesTakenUnder({ channelsByChildId, listAllSessions }, parent.id));
     try {
-      return await askToSpawn(placement, spawnRequestOf(configuredIntegrationBranch(config) || null, placement, repositoryKey, request));
+      return await askToSpawn(placement, repositoryKey, request);
     } finally {
       parent.finishAgentSpawn();
     }

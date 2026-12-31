@@ -92,9 +92,9 @@ function registerBadRecordTests(linkedPair: () => LinkedPair): void {
     assert.ok(refused.body.error.includes(recordPath), refused.body.error);
     await waitFor(() => askedPaths.some((askedPath) => askedPath.endsWith('/close')), 'the machine is told to close it', LINK_DEADLINE_MS);
     assert.equal(parent.agentSpawnBudget().liveChildren, liveChildrenBefore, 'the refused child does not count as running');
-    const spawnsAsked = () => askedPaths.filter((askedPath) => !askedPath.endsWith('/close')).length;
+    const askedBeforeSecondSpawn = askedPaths.length;
     assert.equal((await verbsOf(parent, pair)('spawn', { prompt: 'Build it', machine: 'saboteur' })).status, 503);
-    assert.equal(spawnsAsked(), 1, 'a placement that cannot be recorded never reaches the machine');
+    assert.equal(askedPaths.length, askedBeforeSecondSpawn, 'a placement that cannot be recorded never reaches the machine');
   });
 }
 

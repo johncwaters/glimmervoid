@@ -1,9 +1,17 @@
 import { isGcCandidateWorktree, sessionIdFromBranch } from '../../core/branch-gc-core.ts';
 import { comparableDirectoryPath } from '../../../shared/canonical-paths.ts';
-import { originTrackingRefProbe, unlandedCommitCountArgs } from '../../core/integration-branch-core.ts';
+import { hydratedHeadConfigKey, hydratedHeadVerifyArgs, originTrackingRefProbe, unlandedCommitCountArgs } from '../../core/integration-branch-core.ts';
 import { REPOSITORY_PROBE_ARGS, WORK_PRESENCE_STATUS_ARGS, directoryExists, hasWorkFrom, isDirtyResult, isRepositoryProbe, mainWorktreePath, markerFrom, parseWorktreeBranches } from './workspace-context.ts';
 import type { GitWorkspaceContext, ListedWorktree, SessionWorktree, WorktreeArgs, WorktreeBranch, WorktreeDirtyProbe, WorktreeProbe } from './workspace-context.ts';
 import type { OriginOps } from './origin-ops.ts';
+
+async function readHydratedBaseRef(run: GitWorkspaceContext['run'], projectPath: string, branch: string): Promise<string | null> {
+  const rawHydrated = markerFrom(await run(['config', '--get', hydratedHeadConfigKey(branch)], projectPath));
+  const verifyArgs = hydratedHeadVerifyArgs(rawHydrated);
+  if (verifyArgs === null) return null;
+  const verified = await run(verifyArgs, projectPath);
+  return verified.ok ? rawHydrated : null;
+}
 
 function createProbeOps(context: GitWorkspaceContext, origin: OriginOps) {
   const { run, runInProject } = context;
@@ -24,7 +32,7 @@ function createProbeOps(context: GitWorkspaceContext, origin: OriginOps) {
       ? await run(unlandedCommitCountArgs({
         tip: measuredTip,
         measuredBase: measureRef || resolvedIntegrationBranch,
-        originBaseRef: markerFrom(await run(originTrackingRefProbe(resolvedIntegrationBranch), projectPath)),
+        originBaseRef: markerFrom(await run(originTrackingRefProbe(resolvedIntegrationBranch), projectPath)), hydratedBaseRef: await readHydratedBaseRef(run, projectPath, branch),
       }), projectPath)
       : null;
     return { dirty, ahead, integrationBranch: resolvedIntegrationBranch ?? null };
