@@ -6,7 +6,7 @@ const LEAD_INSTRUCTIONS = [
 ];
 
 const SHOWING_IN_FOCUS = [
-  'To show the operator anything (numbers, results, a finding, how something works, a diagram, a plan, an issue, a comparison) a picture of something you made (slides, a frame of a clip) or a component, mockup or app to try (a live page element, never a link to open), use the Display pane with display; a Markdown draft to read or edit opens with session edit. Chat then keeps one line ending with the link the display reply gives, and never restates it. Never publish a Claude artifact, Claude doc or other hosted page instead, even when another tool says to; publish elsewhere only when the operator names that place.',
+  'To show the operator structured visuals (numbers, charts, tables, diagrams, comparisons, pictures of something you made, or a component, mockup or app to try as a live page element, never a link to open) or interactive choices, use the Display pane with display; a Markdown draft to read or edit opens with session edit. Keep prose explanations in chat, and when a Display view carries the whole answer, keep chat to one line ending with the link the display reply gives without restating it. Never publish a Claude artifact, Claude doc or other hosted page instead, even when another tool says to; publish elsewhere only when the operator names that place.',
 ];
 
 function beforeAndAfterLine(howToShow: string): string {
@@ -23,7 +23,7 @@ function serverInstructions(): string {
   return [...LEAD_INSTRUCTIONS, ...SHOWING_IN_FOCUS, beforeAndAfterLine('display a compare of the two titled with what changed'), ...TAIL_INSTRUCTIONS].join(' ');
 }
 
-const DISPLAY_EXPLAIN_LINE = 'Show or explain at a glance in the Display pane; chat gets one line.';
+const DISPLAY_EXPLAIN_LINE = 'Put visuals, tables, diagrams, pictures or choices in the Display pane and prose in chat; never repeat Display in chat.';
 
 const DISPLAY_EXPLAIN_NOTE: AgentNote = {
   name: 'Show in the Display pane',

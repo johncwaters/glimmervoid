@@ -431,7 +431,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     missingArgumentHint: 'this command needs a line or a commit, for example "glimmervoid why server/index.ts:12" or "glimmervoid why 86f8f05"',
   },
   whiteboard: {
-    whenToUse: 'Use it only when the operator asks for the board; show diagrams, plans and everything else with display instead',
+    whenToUse: 'Use it only when the operator asks for the board; show structured visuals with display instead',
     usage: 'whiteboard new|list|connect|disconnect|get|put|render|delete|plan',
     subcommands: WHITEBOARD_SUBCOMMANDS,
     summary: 'Create, connect to, read, edit, plan on and delete a shared whiteboard the operator and connected sessions edit together',
@@ -487,7 +487,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
   },
   display: {
     usage: 'display show <json>|clear|restore',
-    whenToUse: 'Use it by default to show or explain anything to the operator, such as a few metrics over a chart beside a table, a diagram as a flow, or a finding with its proof, instead of a whiteboard',
+    whenToUse: 'Use it for structured visuals (metrics, charts, tables, flows, pictures, choices) instead of a whiteboard; keep prose explanations in chat',
     summary: `Show one view in the Display pane beside this session in Focus, composed as a title, a root id and elements by id (display show '{"title":"Signups","root":"main","elements":{"main":{"type":"stack","children":["total","trend"]},"total":{"type":"metric","label":"signups","value":4812,"change":"+12%","tone":"good"},"trend":{"type":"line-chart","title":"Signups per day","points":[{"label":"Mon","value":610},{"label":"Tue","value":702}]}}}'); element types: stack, grid, card, section, tabs and compare hold children by id (a section, zone summary, needs, status or detail, sits in a root stack and draws in that zone order, detail collapsed), and heading, text, metric, badge, progress, table, bar-chart, line-chart, flow, code, diff (git diff output of one file), tree, timeline, callout, kv, confirm, checklist, form, choices, image (a picture file by path, with alt), gallery (captioned picture files), qr (a QR code from its text) and page (a live HTML file by path, or an app by its local port, with alt and an optional height) show content; each show replaces the whole view, display clear removes it, and display restore [steps back] brings back a view that was closed, cleared or replaced. ${DISPLAY_LIMITS_SUMMARY}`,
     missingArgumentHint: 'this command needs show and a JSON display, clear, or restore, for example "glimmervoid display clear"',
     isPassthrough: true,

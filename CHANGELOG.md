@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Agents are now told to keep prose explanations in chat and reserve the Display pane for structured visuals, tables, diagrams, pictures, and choices, instead of stacking prose paragraphs in Display.
 - Display text, callouts, choice details, disclosures, and table cells now render inline Markdown (bold, italic, inline code, and titled links) instead of showing raw syntax.
 - Reconnecting the dashboard no longer flashes "This machine is no longer linked" for a machine that is still linked.
 - **A secret request from an agent on a linked machine now shows on the main machine.** Before, the card appeared only on the linked machine's own dashboard, so the agent waited and nothing told you.
