@@ -90,7 +90,7 @@ import { createSessionApprovalHolds } from "./session-approval-holds.ts";
 import type { SessionApprovalHolds } from "./session-approval-holds.ts";
 import { createSessionBackgroundTracking } from "./session-background-tracking.ts";
 import { createSessionLaunch } from "./session-launch.ts";
-import type { HostSigningKeys, PrepareSandbox, SandboxLaunchFacts, SessionLaunch } from "./session-launch.ts";
+import type { HostSigningKeys, PrepareRepository, PrepareSandbox, SandboxLaunchFacts, SessionLaunch } from "./session-launch.ts";
 import { createSessionProcessReaper } from "./session-process-reaper.ts";
 import type { KillProc, SessionProcessReaper, SignalProc } from "./session-process-reaper.ts";
 import { REBASELINE_EVENT, type RebaselineSignal, SUBAGENT_SIGNAL_EVENT, type SubagentSignal, SYSTEM_DELIVERY_EVENT } from "../shared/contracts/trace.ts";
@@ -187,6 +187,7 @@ interface SessionOptions {
   resolveGitCredentialHelper?: ((cwd: string) => Promise<string | null>) | null;
   hostSigningKeys?: HostSigningKeys | null;
   prepareSandbox?: PrepareSandbox | null;
+  prepareRepository?: PrepareRepository | null;
 }
 
 interface ClaudeSessionIdEvent {
@@ -360,10 +361,7 @@ class Session extends EventEmitter {
 
     enableProjectMcp,
     hookTools = [],
-
-
     planLimits,
-
     getUserHooks = null,
     getTerminalColors = null,
     extraUserHooks = [],
@@ -371,28 +369,19 @@ class Session extends EventEmitter {
     requiresHooks,
     packMcpServers = null,
     sharedPackMcpServers = null,
-
     ptySpawn = null,
     requireWorktree,
-
     screenKeeperFactory = null,
-
     killProc = null,
-
     signalProc = null,
-
     platform = process.platform,
-
     gitWorkspace = null,
     integrationBranch = null,
-
     autoRebase,
-
     worktreeRoot = null,
     worktreeShare = null,
     workspaceRepos = undefined,
     seedDependencies = null,
-
     agentDepth = 0,
     parent = null,
     commitSigningProgram = null,
@@ -400,6 +389,7 @@ class Session extends EventEmitter {
     resolveGitCredentialHelper = null,
     hostSigningKeys = null,
     prepareSandbox = null,
+    prepareRepository = null,
   }: SessionOptions) {
     super();
     const isEphemeral = ephemeral === true;
@@ -637,6 +627,7 @@ class Session extends EventEmitter {
         getPackMcpServers: () => this._packMcpServers,
         getSharedPackMcpServers: () => this._sharedPackMcpServers,
         prepareSandbox,
+        prepareRepository,
         probeGraphicalSession: () => this._probeGraphicalSession(),
         onSandboxRefused: (cause) => this._abandonSpawn(cause),
         onSupersededSandbox: () => {
@@ -1486,6 +1477,13 @@ class Session extends EventEmitter {
   effectiveCwd(): string { return this.worktreeLifecycle.effectiveCwd(); }
 
   _provisionWorktree({ fresh = false }: { fresh?: boolean } = {}) { return this.worktreeLifecycle.provision({ fresh }); }
+  async _prepareWorkspace({ fresh, isStartSuperseded }: { fresh: boolean; isStartSuperseded: () => boolean }): Promise<boolean> {
+    if (!(await this._launch.prepareRepository(isStartSuperseded))) return false;
+    if (await this._provisionWorktree({ fresh })) return true;
+    this._launch.clearApprovedLaunches();
+    if (!isStartSuperseded()) this.transition("provision_blocked");
+    return false;
+  }
 
   _settleWorktreeOnExit() { return this.worktreeLifecycle.settleOnExit(); }
 
@@ -1717,11 +1715,7 @@ class Session extends EventEmitter {
     const preparingState = this.state;
     const isStartSuperseded = () => this._destroyed || this.state !== preparingState || this._startGeneration !== startGeneration;
 
-    if (!(await this._provisionWorktree({ fresh }))) {
-      this._launch.clearApprovedLaunches();
-      if (!isStartSuperseded()) this.transition("provision_blocked");
-      return;
-    }
+    if (!(await this._prepareWorkspace({ fresh, isStartSuperseded }))) return;
     if (isStartSuperseded()) {
       this._launch.clearApprovedLaunches();
       return;
@@ -2332,4 +2326,4 @@ function claudeCommand(): ResolvedCommand {
 }
 
 export { Session, claudeCommand };
-export type { ClaudeSessionIdEvent, PrepareSandbox, SandboxLaunchFacts, SessionOptions, SnoozeRefusal };
+export type { ClaudeSessionIdEvent, PrepareRepository, PrepareSandbox, SandboxLaunchFacts, SessionOptions, SnoozeRefusal };

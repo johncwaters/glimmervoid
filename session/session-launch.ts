@@ -56,6 +56,34 @@ type SandboxRefusalCode =
 type SandboxRefusal = { ok: false; reason: string; code: SandboxRefusalCode };
 
 type PrepareSandbox = (facts: SandboxLaunchFacts) => Promise<{ ok: true; launch: SandboxLaunch } | SandboxRefusal>;
+type PrepareRepository = (signal: AbortSignal) => Promise<{ ok: true } | { ok: false; error: string } | { ok: false; aborted: true }>;
+
+async function runRepositoryPreparation(
+  prepare: PrepareRepository | null | undefined,
+  abortSlot: { current: AbortController | null },
+  hooks: { isSuperseded: () => boolean; clearApprovedLaunches: () => void; onFailed: (cause: Error) => void },
+): Promise<boolean> {
+  if (!prepare) return true;
+  const controller = new AbortController();
+  abortSlot.current = controller;
+  let outcome: Awaited<ReturnType<PrepareRepository>>;
+  try {
+    outcome = await prepare(controller.signal);
+  } catch (error) {
+    outcome = { ok: false, error: errorMessage(error) };
+  } finally {
+    if (abortSlot.current === controller) abortSlot.current = null;
+  }
+  if (hooks.isSuperseded() || (!outcome.ok && 'aborted' in outcome)) {
+    hooks.clearApprovedLaunches();
+    return false;
+  }
+  if (!outcome.ok) {
+    hooks.onFailed(new Error(outcome.error));
+    return false;
+  }
+  return true;
+}
 
 type LaunchHooks = Pick<ReturnType<typeof createSessionHookLifecycle>, 'listenerPort'>;
 
@@ -81,6 +109,7 @@ interface LaunchPort {
   getPackMcpServers: () => ((agentId: string, cwd: string) => Promise<PackMcpLaunchHold>) | null;
   getSharedPackMcpServers: () => ((agentId: string) => PackMcpServer[]) | null;
   prepareSandbox: PrepareSandbox | null;
+  prepareRepository?: PrepareRepository | null;
   probeGraphicalSession: () => Promise<GraphicalSessionState>;
   onSandboxRefused: (cause: Error) => void;
   onSupersededSandbox: () => void;
@@ -118,6 +147,7 @@ interface SessionLaunch {
   spawnCwdSpellings(): string[];
   spawnCommandFor(input: { settingsArgs: string[]; agentArgs: string[] }): SpawnCommand;
   resolveGitAndSigning(cwd: string, isSuperseded: () => boolean): Promise<boolean>;
+  prepareRepository(isSuperseded: () => boolean): Promise<boolean>;
   promptContextLines(): string[];
   resolvePackMcpLaunch(cwd: string): Promise<PackMcpLaunchHold>;
   acceptApprovedPackMcpLaunch(launch: PackMcpLaunch): void;
@@ -147,6 +177,7 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
   let gitCredentialProgram: string | null = null;
   let hostSigningEnv: Record<string, string> = {};
   let sandboxLaunch: SandboxLaunch | null = null;
+  const repositoryAbort: { current: AbortController | null } = { current: null };
 
   function gitConfigForm(): GitConfigForm {
     return port.prepareSandbox === null ? 'parameters' : 'numbered';
@@ -242,9 +273,7 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
     return packMcpServersProvider(adapter.id, cwd);
   }
 
-  function clearApprovedLaunches(): void {
-    approvedPackMcpLaunch = null;
-  }
+  const clearApprovedLaunches = (): void => { approvedPackMcpLaunch = null; repositoryAbort.current?.abort(); repositoryAbort.current = null; };
 
   async function prepareSandboxedConfigHome(): Promise<string | null> {
     const profile = adapter.accountHomeProfile;
@@ -322,16 +351,8 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
     }, { existsSync: fs.existsSync, readdirSync: fs.readdirSync });
   }
 
-  function disposeLaunch(launch: SandboxLaunch): void {
-    launch.dispose().catch((error: unknown) => console.warn(`[session ${id}] sandbox cleanup failed: ${errorMessage(error)}`));
-  }
-
-  function disposeSandbox(): void {
-    const launch = sandboxLaunch;
-    if (launch === null) return;
-    sandboxLaunch = null;
-    disposeLaunch(launch);
-  }
+  const disposeLaunch = (launch: SandboxLaunch): void => { launch.dispose().catch((error: unknown) => console.warn(`[session ${id}] sandbox cleanup failed: ${errorMessage(error)}`)); };
+  const disposeSandbox = (): void => { if (sandboxLaunch === null) return; const launch = sandboxLaunch; sandboxLaunch = null; disposeLaunch(launch); };
 
   async function sandboxedCommand(command: SpawnCommand, env: SpawnEnv, launchSetEnvNames: readonly string[], isSuperseded: () => boolean): Promise<{ file: string; args: string[]; env: SpawnEnv } | null> {
     if (port.prepareSandbox === null) return { ...command, env };
@@ -387,6 +408,7 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
     spawnCwdSpellings,
     spawnCommandFor,
     resolveGitAndSigning,
+    prepareRepository: (isSuperseded: () => boolean) => runRepositoryPreparation(port.prepareRepository, repositoryAbort, { isSuperseded, clearApprovedLaunches, onFailed: port.onSandboxRefused }),
     resolvePackMcpLaunch,
     acceptApprovedPackMcpLaunch: (launch) => { approvedPackMcpLaunch = launch; },
     clearApprovedLaunches,
@@ -402,4 +424,4 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
 }
 
 export { createSessionLaunch };
-export type { HostSigningKeys, PrepareSandbox, SandboxLaunchFacts, SandboxRefusalCode, SessionLaunch };
+export type { HostSigningKeys, PrepareRepository, PrepareSandbox, SandboxLaunchFacts, SandboxRefusalCode, SessionLaunch };

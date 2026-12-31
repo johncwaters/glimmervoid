@@ -50,11 +50,24 @@ test('clone jobs run two at a time with progress, a cancel removes the partial f
   try {
     const jobs = createCloneJobs({ cloneRootFor: async () => cloneRoot, tokenFor: async () => 'secret-token', onCloned: (root) => clonedRoots.push(root), cacheRoot, log: (line) => logLines.push(line) });
     const stateOf = (name: string) => jobs.list().find((job) => job.name === name)?.state;
-    jobs.onChange(() => {
+    const seenCloningPaths = new Map<string, string>();
+    const stopWatching = jobs.onChange(() => {
       mostCloningAtOnce.count = Math.max(mostCloningAtOnce.count, jobs.list().filter((job) => job.state === 'cloning').length);
-      for (const job of jobs.list()) seenProgress.add(job.progress);
+      for (const job of jobs.list()) {
+        seenProgress.add(job.progress);
+        if (job.state === 'cloning' && job.path) seenCloningPaths.set(job.name, job.path);
+      }
     });
+    assert.deepEqual(await jobs.targetPathFor('https://github.com/acme/one'), { ok: true, path: path.join(cloneRoot, 'one') });
     const refusal = jobs.start(['https://github.com/acme/one', 'https://github.com/acme/two', 'https://github.com/acme/broken', 'https://github.com/acme/four', '--upload-pack=x']);
+    const waitOneA = jobs.waitFor('https://github.com/acme/one');
+    const waitOneB = jobs.waitFor('https://github.com/acme/one.git');
+    const waitOneSlug = jobs.waitFor('acme/one');
+    const waitBroken = jobs.waitFor('https://github.com/acme/broken');
+    const abortController = new AbortController();
+    const waitAborted = jobs.waitFor('https://github.com/acme/two', abortController.signal);
+    abortController.abort();
+    assert.deepEqual(await waitAborted, { ok: false, aborted: true });
     assert.match(String(refusal), /is not a repository URL/);
     assert.deepEqual(jobs.list().map((job) => job.state), ['cloning', 'cloning', 'queued', 'queued']);
     jobs.cancel('https://github.com/acme/four');
@@ -62,6 +75,15 @@ test('clone jobs run two at a time with progress, a cancel removes the partial f
     assert.deepEqual(fs.readdirSync(cloneRoot).filter((folderName) => !folderName.startsWith('.glimmervoid-clone-')), []);
     jobs.cancel('https://github.com/acme/two');
     await waitUntil(() => jobs.list().every((job) => job.state !== 'queued' && job.state !== 'cloning'));
+    stopWatching();
+    assert.deepEqual(await waitOneA, { ok: true, path: path.join(cloneRoot, 'one') });
+    assert.deepEqual(await waitOneB, { ok: true, path: path.join(cloneRoot, 'one') });
+    assert.deepEqual(await waitOneSlug, { ok: true, path: path.join(cloneRoot, 'one') });
+    assert.equal(seenCloningPaths.get('acme/one'), path.join(cloneRoot, 'one'));
+    const brokenOutcome = await waitBroken;
+    assert.equal(brokenOutcome.ok, false);
+    assert.match('error' in brokenOutcome ? brokenOutcome.error : '', /repository not found/);
+    assert.equal(jobs.list().find((job) => job.name === 'acme/broken')?.path, undefined);
     assert.deepEqual([stateOf('acme/one'), stateOf('acme/two'), stateOf('acme/broken'), stateOf('acme/four')], ['done', 'cancelled', 'failed', 'cancelled']);
     assert.equal(mostCloningAtOnce.count, 2);
     assert.deepEqual(fs.readdirSync(cloneRoot), ['one']);
@@ -69,6 +91,9 @@ test('clone jobs run two at a time with progress, a cancel removes the partial f
     assert.deepEqual(clonedRoots, [cloneRoot]);
     assert.deepEqual(logLines.map((line) => line.replace(/ in \d+ s$/, '')).sort(), ['[clone] cancelled acme/four', '[clone] cancelled acme/two', '[clone] failed acme/broken: git clone https://github.com/acme/broken failed: fatal: repository not found', '[clone] finished acme/one', '[clone] started acme/broken', '[clone] started acme/one', '[clone] started acme/two']);
     assert.equal(JSON.stringify([logLines, jobs.list()]).includes('secret-token'), false);
+    fs.rmSync(path.join(cloneRoot, 'one'), { recursive: true });
+    assert.deepEqual(await jobs.waitFor('https://github.com/acme/one'), { ok: true, path: path.join(cloneRoot, 'one') });
+    assert.equal(fs.existsSync(path.join(cloneRoot, 'one', '.git')), true);
     fs.rmSync(path.join(cloneRoot, 'one'), { recursive: true });
     await jobs.forgetMissingFolders();
     assert.equal(stateOf('acme/one'), undefined);

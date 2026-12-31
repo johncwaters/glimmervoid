@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import type { TerminalKeeperAccess } from '../../session/drivers/terminal-host.ts';
 import type { ResolvedHookTool } from '../../session/core/hook-tools.ts';
 import { sessionUploadsDirectory } from '../uploads-wiring.ts';
@@ -9,7 +10,8 @@ import type { TerminalColors } from '../../session/core/terminal-color-query.ts'
 import { createRecorder } from '../../session/session-recorder.ts';
 import type { GitWorkspace } from '../../session/worktree/worktree-lifecycle-context.ts';
 import { Session } from '../../session/sessions.ts';
-import type { PrepareSandbox, SessionOptions } from '../../session/sessions.ts';
+import type { PrepareRepository, PrepareSandbox, SessionOptions } from '../../session/sessions.ts';
+import type { CloneWaitOutcome } from '../repository-clone.ts';
 import { DEFAULT_AGENT_ID, projectHookConfigRelPaths } from '../../session/adapters/index.ts';
 import { resolveSessionAccountHome } from '../../session/core/agent-account-core.ts';
 import type { SessionAccountHome } from '../../session/core/agent-account-core.ts';
@@ -57,6 +59,22 @@ interface SessionFactoryDependencies {
   isolationForProject?: ((project: ProjectEntry, sessionTempFolder: string | null) => SessionIsolation | null) | null;
   packMcpServers?: ((agentId: string, cwd: string) => Promise<PackMcpServer[]>) | null;
   sharedPackMcpServers?: ((agentId: string) => PackMcpServer[]) | null;
+  waitForClone?: ((source: string, signal?: AbortSignal) => Promise<CloneWaitOutcome>) | null;
+}
+
+function prepareRepositoryFor(
+  project: Pick<ProjectEntry, 'path' | 'cloneUrl'>,
+  waitForClone: SessionFactoryDependencies['waitForClone'],
+): PrepareRepository | null {
+  const cloneUrl = project.cloneUrl;
+  if (!cloneUrl || !waitForClone) return null;
+  const isPresent = () => fs.promises.stat(project.path).then((stat) => stat.isDirectory(), () => false);
+  return async (signal) => {
+    if (await isPresent()) return { ok: true };
+    const waited = await waitForClone(cloneUrl, signal);
+    if (!waited.ok) return waited;
+    return await isPresent() ? { ok: true } : { ok: false, error: `Repository folder ${project.path} is missing after cloning` };
+  };
 }
 
 async function packMcpLaunchFor(servers: readonly PackMcpServer[], project: NeedingProject, broker: LaunchSecretsBroker | null): Promise<PackMcpLaunchHold> {
@@ -152,7 +170,7 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       hostSigningKeys: dependencies.hostSigningKeys ?? null,
       resolveAccountHome,
       getPackAgentLaunch: isMachineShell ? null : dependencies.getPackAgentLaunch ?? null,
-      prepareSandbox,
+      prepareSandbox, prepareRepository: prepareRepositoryFor(project, dependencies.waitForClone),
       ...overrides,
       prependPathDirs: [...ghShimDirsForSpawn(), ...(overrides.prependPathDirs ?? [])],
       spawnEnv: sessionTempFolder ? { CLAUDE_CODE_TMPDIR: sessionTempFolder, ...(overrides.spawnEnv ?? {}) } : overrides.spawnEnv,

@@ -38,6 +38,7 @@ export const sessionClientVariants = [
   loose('add-session', {
     name: z.string(),
     path: z.string(),
+    cloneUrl: z.string().max(2048).optional(),
     repos: z.array(z.string()).optional(),
     agent: z.string().optional(),
     dangerouslySkipPermissions: z.boolean().optional(),

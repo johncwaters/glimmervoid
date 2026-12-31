@@ -39,6 +39,7 @@ const FIRST_COMMIT_MESSAGE = 'First commit';
 const FALLBACK_COMMIT_IDENTITY: readonly string[] = ['-c', 'user.name=Glimmervoid', '-c', 'user.email=glimmervoid@localhost'];
 
 type CloneOutcome = { ok: true; path: string } | { ok: false; error: string };
+type CloneWaitOutcome = { ok: true; path: string } | { ok: false; error: string } | { ok: false; aborted: true };
 type CloneWatch = { signal: AbortSignal; onProgress: (progress: string) => void };
 type CloneRun = { ok: boolean; err: string };
 
@@ -203,7 +204,7 @@ async function removeInterruptedCloneFolders(cloneRoots: readonly string[], { lo
   }
 }
 
-type CloneJob = RepositoryCloneJob & { stop: AbortController; isFullHistory: boolean };
+type CloneJob = RepositoryCloneJob & { repoName: string; stop: AbortController; isFullHistory: boolean };
 type CloneJobsOptions = {
   cloneRootFor: () => Promise<string>;
   tokenFor: (source: string) => Promise<string | null>;
@@ -213,25 +214,102 @@ type CloneJobsOptions = {
   nowMs?: () => number;
 };
 
+function settledCloneOutcomeOf(job: CloneJob | undefined): CloneWaitOutcome | null {
+  if (!job) return { ok: false, error: 'The clone job was cleared.' };
+  if (job.state === 'done') return job.path ? { ok: true, path: job.path } : { ok: false, error: 'The clone finished without a folder path.' };
+  if (job.state === 'failed') return { ok: false, error: job.error ?? 'The clone failed.' };
+  if (job.state === 'cancelled') return { ok: false, error: 'The clone was cancelled.' };
+  return null;
+}
+
+function findMatchingCloneJob(jobsBySource: ReadonlyMap<string, CloneJob>, source: string): CloneJob | undefined {
+  const exact = jobsBySource.get(source);
+  if (exact) return exact;
+  const parsed = parseRepositorySource(source);
+  if (!parsed.ok) return undefined;
+  const canonicalName = cloneJobNameOf(parsed.url);
+  for (const job of jobsBySource.values()) {
+    if (job.name === canonicalName) return job;
+    if ((job.state === 'queued' || job.state === 'cloning') && job.repoName === parsed.repoName) return job;
+  }
+  return undefined;
+}
+
+function isExistingDir(folderPath: string): Promise<boolean> {
+  return fs.promises.stat(folderPath).then((stat) => stat.isDirectory(), () => false);
+}
+
+function observeCloneJob(
+  jobsBySource: ReadonlyMap<string, CloneJob>,
+  onChange: (listener: () => void) => () => void,
+  watchedSource: string,
+  signal?: AbortSignal,
+): Promise<CloneWaitOutcome> {
+  const immediate = settledCloneOutcomeOf(jobsBySource.get(watchedSource));
+  if (immediate !== null) return Promise.resolve(immediate);
+  return new Promise((resolve) => {
+    let settledOutcome: CloneWaitOutcome | null = null;
+    const finish = (outcome: CloneWaitOutcome) => {
+      if (settledOutcome !== null) return;
+      settledOutcome = outcome;
+      unsubscribe();
+      signal?.removeEventListener('abort', onAbort);
+      resolve(outcome);
+    };
+    const onAbort = () => finish({ ok: false, aborted: true });
+    const check = () => {
+      const outcome = settledCloneOutcomeOf(jobsBySource.get(watchedSource));
+      if (outcome !== null) finish(outcome);
+    };
+    const unsubscribe = onChange(check);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    check();
+  });
+}
+
+async function waitForCloneJob(
+  jobsBySource: ReadonlyMap<string, CloneJob>,
+  start: (sources: readonly string[]) => string | null,
+  onChange: (listener: () => void) => () => void,
+  source: string,
+  signal?: AbortSignal,
+): Promise<CloneWaitOutcome> {
+  if (signal?.aborted) return { ok: false, aborted: true };
+  const existing = findMatchingCloneJob(jobsBySource, source);
+  if (existing?.state === 'done' && existing.path && await isExistingDir(existing.path)) {
+    return { ok: true, path: existing.path };
+  }
+  if (signal?.aborted) return { ok: false, aborted: true };
+  if (existing?.state === 'queued' || existing?.state === 'cloning') {
+    return observeCloneJob(jobsBySource, onChange, existing.source, signal);
+  }
+  const refusal = start([source]);
+  if (refusal !== null) return { ok: false, error: refusal };
+  return observeCloneJob(jobsBySource, onChange, source, signal);
+}
+
+async function resolveCloneTargetPath(cloneRootFor: () => Promise<string>, source: string): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+  const parsed = parseRepositorySource(source);
+  if (!parsed.ok) return parsed;
+  const cloneRoot = await cloneRootFor();
+  return { ok: true, path: path.join(cloneRoot, parsed.repoName) };
+}
+
 function createCloneJobs({ cloneRootFor, tokenFor, onCloned, cacheRoot = path.join(glimmervoidHomeDir(), SHARED_REPO_CACHE_DIRNAME), log = console.log, nowMs = clock.nowMs }: CloneJobsOptions) {
   const jobsBySource = new Map<string, CloneJob>();
   const events = new EventEmitter();
-  const list = (): RepositoryCloneJob[] => [...jobsBySource.values()].map(({ stop: _stop, isFullHistory: _isFullHistory, ...job }) => job);
-
-  function announce(): void {
-    events.emit(CLONE_CHANGE_EVENT);
-  }
-
+  const list = (): RepositoryCloneJob[] => [...jobsBySource.values()].map(({ repoName: _repoName, stop: _stop, isFullHistory: _isFullHistory, ...job }) => job);
+  const announce = (): void => { events.emit(CLONE_CHANGE_EVENT); };
   function settle(job: CloneJob, settled: Pick<RepositoryCloneJob, 'state' | 'path' | 'error'>, logLine: string): void {
     Object.assign(job, { progress: '', path: undefined, error: undefined }, settled);
     log(logLine);
     announce();
     startQueued();
   }
-
   async function cloneOutcomeOf(job: CloneJob): Promise<{ outcome: CloneOutcome; cloneRoot: string | null }> {
     try {
       const cloneRoot = await cloneRootFor();
+      if (job.state === 'cloning') { job.path = path.join(cloneRoot, job.repoName); announce(); }
       const outcome = await cloneRepository({ source: job.source, cloneRoot, githubToken: await tokenFor(job.source), watch: { signal: job.stop.signal, onProgress: (progress) => noteProgress(job, progress) }, isFullHistory: job.isFullHistory, cacheRoot });
       return { outcome, cloneRoot };
     } catch (error) {
@@ -282,7 +360,7 @@ function createCloneJobs({ cloneRootFor, tokenFor, onCloned, cacheRoot = path.jo
         continue;
       }
       jobsBySource.delete(source);
-      jobsBySource.set(source, { source, name: cloneJobNameOf(parsed.url), state: 'queued', progress: '', stop: new AbortController(), isFullHistory: options?.isFullHistory === true });
+      jobsBySource.set(source, { source, name: cloneJobNameOf(parsed.url), repoName: parsed.repoName, state: 'queued', progress: '', stop: new AbortController(), isFullHistory: options?.isFullHistory === true });
     }
     announce();
     startQueued();
@@ -308,11 +386,11 @@ function createCloneJobs({ cloneRootFor, tokenFor, onCloned, cacheRoot = path.jo
     if (goneJobs.length > 0) announce();
   }
 
-  function onChange(listener: () => void): void {
+  function onChange(listener: () => void): () => void {
     events.on(CLONE_CHANGE_EVENT, listener);
+    return () => { events.off(CLONE_CHANGE_EVENT, listener); };
   }
-
-  return { cancel, forgetMissingFolders, list, onChange, start };
+  return { cancel, forgetMissingFolders, list, onChange, start, targetPathFor: (source: string) => resolveCloneTargetPath(cloneRootFor, source), waitFor: (source: string, signal?: AbortSignal) => waitForCloneJob(jobsBySource, start, onChange, source, signal) };
 }
 
 async function ghLoginToken(): Promise<string | null> {
@@ -369,3 +447,4 @@ async function listGithubReposAt(apiPath: string, jqFilter: string, token: strin
 }
 
 export { createCloneJobs, createRepository, listGithubRepos, removeInterruptedCloneFolders, resolveGithubCredential };
+export type { CloneWaitOutcome };

@@ -88,6 +88,7 @@ export const ProjectConfig = z.object({
   taskTitleState: PersistedTaskTitle.optional().catch(undefined),
   prLinks: SessionPrLinks.optional().catch(undefined),
   path: z.string(),
+  cloneUrl: z.string().max(2048).optional(),
   repos: z.array(z.string()).min(2).optional(),
   baseBranch: z.string().refine(isGitBranchName, { error: 'projects[].baseBranch must be a git branch name' }).optional(),
   agent: z.string({ error: 'projects[].agent must be a string' }).regex(AGENT_ID_RE, { error: `projects[].agent must be ${AGENT_ID_SHAPE_MESSAGE}` }).optional(),

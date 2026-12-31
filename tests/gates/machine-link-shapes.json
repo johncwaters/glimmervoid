@@ -313,5 +313,12 @@
     "update binary-commit-request": "07d5c48bcc7b54c5",
     "update binary-commit-reply": "d27bbca3a00d1ab4"
   },
-  "readCorrectlyByOlder": []
+  "readCorrectlyByOlder": [
+    {
+      "digestByShape": {
+        "to-machine add-session": "5c953296f0bfc9f5"
+      },
+      "reason": "optional cloneUrl is additive and only sent to the home machine; older linked machines ignore unknown loose fields"
+    }
+  ]
 }

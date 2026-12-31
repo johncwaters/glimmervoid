@@ -150,7 +150,7 @@ function reconcileSessionWorktrees({
 }: ReconcileWorktreesOptions): void {
   const reconciledRoots = new Set<string>();
   for (const project of projects) {
-    if (!project.path || reconciledRoots.has(project.path)) continue;
+    if (!project.path || reconciledRoots.has(project.path) || !fs.existsSync(project.path)) continue;
     reconciledRoots.add(project.path);
     for (const worktree of gitWorkspaceSync.listSessionWorktrees({
       projectPath: project.path,
