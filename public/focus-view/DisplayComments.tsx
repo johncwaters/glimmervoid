@@ -6,6 +6,7 @@ import { parsePlanMarkdown } from '../plan/plan-markdown-core.ts';
 import { Button } from '../ui/Button.tsx';
 import { Checkbox } from '../ui/Checkbox.tsx';
 import { Disclosure } from '../ui/Disclosure.tsx';
+import { Pressable } from '../ui/Pressable.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { TextArea } from '../ui/TextInput.tsx';
 import { DisplaySubmissionStatus } from './DisplayChoices.tsx';
@@ -37,7 +38,7 @@ function CommentBody(props: { body: string }): JSX.Element {
   );
 }
 
-function CommentCard(props: {
+interface CommentCardProps {
   draft: CommentDraft;
   position: string;
   decision: DisplayCommentDecision;
@@ -45,37 +46,54 @@ function CommentCard(props: {
   isAnswered: boolean;
   isSending: boolean;
   onDecide: (decision: DisplayCommentDecision) => void;
-}): JSX.Element {
-  const [isEditing, setIsEditing] = createSignal(false);
-  const heading = () => commentHeadingOf(props.draft);
+}
+
+function CommentReply(props: CommentCardProps): JSX.Element {
+  const [decisionBeforeEdit, setDecisionBeforeEdit] = createSignal<DisplayCommentDecision | undefined>();
+  let editButton: HTMLButtonElement | undefined;
   const body = () => props.decision.body ?? props.draft.body;
-  const isEdited = () => body() !== props.draft.body;
-  const isEditorShown = () => isEditing() && props.isInteractive;
+  const closeOnEscape = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
+    event.stopPropagation();
+    if (body().trim() === '') props.onDecide({ isApproved: decisionBeforeEdit()?.isApproved === true && props.decision.isApproved });
+    setDecisionBeforeEdit(undefined);
+    requestAnimationFrame(() => editButton?.focus());
+  };
+  const focusEditor = (editor: HTMLTextAreaElement): void => {
+    requestAnimationFrame(() => {
+      editor.focus({ preventScroll: true });
+      editor.setSelectionRange(editor.value.length, editor.value.length);
+    });
+  };
+  return (
+    <Show when={decisionBeforeEdit() && props.isInteractive} fallback={(
+      <div class="display-comment-reply">
+        <Show when={props.isInteractive}>
+          <Pressable ref={(element) => { editButton = element; }} class="display-comment-edit" aria-label={`Edit ${commentHeadingOf(props.draft)}, ${props.position}`} disabled={props.isSending} onClick={() => setDecisionBeforeEdit(props.decision)} />
+        </Show>
+        <CommentBody body={body()} />
+      </div>
+    )}>
+      <TextArea ref={focusEditor} class="display-comment-editor" label={`Comment text, ${props.position}`} rows={5} spellcheck value={body()} disabled={props.isSending} onInput={(text) => props.onDecide({ isApproved: true, body: text })} onKeyDown={closeOnEscape} />
+    </Show>
+  );
+}
+
+function CommentCard(props: CommentCardProps): JSX.Element {
+  const heading = () => commentHeadingOf(props.draft);
   return (
     <li class="display-comment" data-skipped={props.decision.isApproved ? undefined : ''}>
       <div class="display-comment-head">
-        <Show when={props.isInteractive} fallback={<span class="display-comment-heading">{heading()}</span>}>
-          <Checkbox
-            label={<span class="display-comment-heading">{heading()}</span>}
-            accessibleName={`Post ${heading()}, ${props.position}`}
-            checked={props.decision.isApproved}
-            disabled={props.isSending}
-            onChange={(isApproved) => props.onDecide({ ...props.decision, isApproved })}
-          />
+        <Show when={props.draft.url} fallback={<span class="display-comment-heading">{heading()}</span>}>
+          {(url) => <a class="display-comment-heading" href={url()} target="_blank" rel="noopener noreferrer" aria-label={`${heading()}, open thread`}>{heading()}</a>}
+        </Show>
+        <Show when={props.isInteractive}>
+          <Checkbox label="Post" accessibleName={`Post ${heading()}, ${props.position}`} checked={props.decision.isApproved} disabled={props.isSending} onChange={(isApproved) => props.onDecide({ ...props.decision, isApproved })} />
         </Show>
         <Show when={props.isAnswered}><Tag text={decisionTagOf(props.decision).text} tone={decisionTagOf(props.decision).tone} /></Show>
-        <Show when={props.draft.url}>{(url) => <a class="display-link display-comment-thread" href={url()} target="_blank" rel="noopener noreferrer">Open thread</a>}</Show>
       </div>
       <Show when={props.draft.quote}>{(quote) => <blockquote class="display-comment-quote"><PlanDocument blocks={parsePlanMarkdown(quote())} /></blockquote>}</Show>
-      <Show when={isEditorShown()} fallback={<CommentBody body={body()} />}>
-        <TextArea class="display-comment-editor" label={`Comment text, ${props.position}`} rows={5} spellcheck value={body()} disabled={props.isSending} onInput={(text) => props.onDecide({ isApproved: true, body: text })} />
-      </Show>
-      <Show when={props.isInteractive}>
-        <div class="display-comment-actions">
-          <Button variant="secondary" label="Edit" ariaLabel={`Edit ${heading()}, ${props.position}`} ariaPressed={isEditing() ? 'true' : 'false'} action="edit-display-comment" disabled={props.isSending} onClick={() => setIsEditing(!isEditing())} />
-          <Button variant="quiet" label="Undo edit" action="undo-display-comment" hidden={!isEdited()} disabled={props.isSending} onClick={() => props.onDecide({ isApproved: props.decision.isApproved })} />
-        </div>
-      </Show>
+      <CommentReply {...props} />
     </li>
   );
 }
@@ -133,7 +151,7 @@ export function DisplayCommentsView(props: { sessionId: string | null; elementId
       <Show when={isInteractive()}>
         <div class="display-choice-controls">
           <Button variant="primary" label="Send to agent" action="submit-display-comments" disabled={isSending()} onClick={submit} />
-          <span class="display-comment-count">{approvedCount()} of {props.element.drafts.length} to post</span>
+          <span class="display-comment-count">{approvedCount()} of {props.element.drafts.length} to post. Click a reply to edit it.</span>
         </div>
         <DisplaySubmissionStatus isSending={isSending()} errorText={errorText()} />
       </Show>
