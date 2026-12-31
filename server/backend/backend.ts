@@ -119,17 +119,14 @@ import { createReactionsWiring } from '../reactions-wiring.ts';
 import { legacyVaultCompanionPath, legacyWatcherLinkKeyPath, vaultCompanionPath, watcherLinkKeyPath } from '../secrets/core/secret-files-core.ts';
 import { HANDOFF_FROM_PID_ENV } from '../core/home-lock-core.ts';
 import { withBootNodeOptions } from '../boot-node-options.ts';
+import { createRemoteEgressGateway } from '../sandbox/remote-egress-gateway.ts';
+import type { RemoteEgressUpstream } from '../sandbox/remote-egress-gateway.ts';
+import { homeEgressBaseUrlOf } from '../sandbox/core/remote-egress-core.ts';
 import { acquireHomeLockSync, claimBootHomeLock } from '../home-lock.ts';
 import type { HomeLockHandle } from '../home-lock.ts';
 
 interface CreateBackendOptions {
-  staticDir?: string | null;
-  settingsDefaults?: Record<string, unknown>;
-  checkForUpdate?: CheckForUpdate | null;
-  onRestart?: (() => void) | null;
-  exit?: (code?: number) => unknown;
-  downloadUpdatesInBackground?: boolean;
-  localPort?: number;
+  staticDir?: string | null; settingsDefaults?: Record<string, unknown>; checkForUpdate?: CheckForUpdate | null; onRestart?: (() => void) | null; exit?: (code?: number) => unknown; downloadUpdatesInBackground?: boolean; localPort?: number; egressUpstream?: RemoteEgressUpstream;
 }
 
 const AGENT_INGRESS_HOST = '127.0.0.1';
@@ -243,7 +240,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       .map((session) => session.name),
     onConfigSaved: (freshConfig) => applyConfigReload(freshConfig),
   });
-  const { agentAccounts, agentIngressServer, getHookPort, ghShimDir, hookRouter, hostSigningKeys, makeSession, packSessionFiles, setTerminalColors, sshSigner, terminalKeeper } = sessionRuntime;
+  const { agentAccounts, agentIngressServer, modelLogins, sharedEgressAuthority, getHookPort, ghShimDir, hookRouter, hostSigningKeys, makeSession, packSessionFiles, setTerminalColors, sshSigner, terminalKeeper } = sessionRuntime;
   const hostResourceProfile = resolveHostResourceProfile(os.totalmem());
   const heavyCommandGate = createHeavyCommandGate({
     maxSlots: hostResourceProfile.heavyCommandSlots,
@@ -284,7 +281,8 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const dictationModel = () => configStore.config.dictationWhisperModel ?? DEFAULT_WHISPER_MODEL;
   const speechInstaller = createSpeechInstaller({ speechDir: glimmervoidStatePath('speech') });
   const speechEngine = createSpeechEngine({ installer: speechInstaller, readModel: dictationModel });
-  const machines = createMachineWiring({ configStore, build: serverBuild, version: packageJson.version, remoteListenerPort, remoteAuth, listSessions: () => [...sessions.values(), ...agentSessions.values()], homeChildren: () => agentApi?.homeChildren ?? null, pendingWakesBySession: () => agentApi?.sessionWakes.pendingWakesBySession() ?? [], broadcast: (frame) => broadcastControl?.(frame), notifications: () => notificationManager, update: () => ({ checkNow: updateCheck.checkNow, applyUpdate: updateApply.applyUpdate, installStagedBinaries: updateApply.installStagedBinaries, standaloneExecutablePath: updateApply.standaloneExecutablePath, isStandaloneBinaryInstall: updateApply.isStandaloneBinaryInstall, isAutoSelfUpdateAllowed: () => config.checkForUpdates !== false && updateApply.isStandaloneBinaryInstall(), whenIdle: updateApply.whenIdle, getUpdateStatus: updateCheck.getStatus, getUpdateJournal: updateApply.getJournal, requestKeeperSafeRestart: idleRestart.requestImmediateRestart }) });
+  const remoteEgress = createRemoteEgressGateway({ modelLogins, isRemoteRequest: (request) => request.socket.localPort === remoteListenerPort(), isDeviceTrusted: remoteAuth.isDeviceTrusted, isOwner: remoteAuth.isOwner, upstream: options.egressUpstream, logger: console });
+  const machines = createMachineWiring({ configStore, build: serverBuild, version: packageJson.version, remoteListenerPort, remoteAuth, listSessions: () => [...sessions.values(), ...agentSessions.values()], homeChildren: () => agentApi?.homeChildren ?? null, pendingWakesBySession: () => agentApi?.sessionWakes.pendingWakesBySession() ?? [], broadcast: (frame) => broadcastControl?.(frame), notifications: () => notificationManager, update: () => ({ checkNow: updateCheck.checkNow, applyUpdate: updateApply.applyUpdate, installStagedBinaries: updateApply.installStagedBinaries, standaloneExecutablePath: updateApply.standaloneExecutablePath, isStandaloneBinaryInstall: updateApply.isStandaloneBinaryInstall, isAutoSelfUpdateAllowed: () => config.checkForUpdates !== false && updateApply.isStandaloneBinaryInstall(), whenIdle: updateApply.whenIdle, getUpdateStatus: updateCheck.getStatus, getUpdateJournal: updateApply.getJournal, requestKeeperSafeRestart: idleRestart.requestImmediateRestart }), remoteEgress, sharedEgressAuthority, modelLogins });
   const app = createBackendHttpApp({
     ...agentIngressDependencies,
     staticDir,
@@ -554,7 +552,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     lookupWhy: (request) => lookupWhy(request),
     reviewComments: reviews,
     repoClones: assembledGitWorkspace, sessionWorktrees: assembledGitWorkspace, spawnGitWorkspace: assembledGitWorkspace,
-    machines: machines.childMachines,
+    machines: machines.childMachines, remoteEgress, egressBaseUrl: () => homeEgressBaseUrlOf(remote, remoteListenerPort()), sharedEgressAuthority,
     linkedHomes: { send: machines.sendToHome, isTrusted: machines.isTrustedHomeDevice },
     secrets: sessionSecrets,
     wakesFilePath: glimmervoidStatePath('wakes.json'), memoryFilePath: glimmervoidStatePath('memory.json'), peerInboxFiles: { folderPath: glimmervoidStatePath('peer-messages'), configPath: configStore.configPath }, placementRecord: { filePath: glimmervoidStatePath('placed-children.json'), configPath: configStore.configPath }, spawnedChildRecord: { folderPath: glimmervoidStatePath('spawned-children'), configPath: configStore.configPath }, tracesDirectory: glimmervoidStatePath('traces'),

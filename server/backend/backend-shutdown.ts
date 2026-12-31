@@ -179,7 +179,7 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): (opti
     }
     addOptionalStopper(stoppers, 'uploads', dependencies.uploadsWiring);
     addOptionalStopper(stoppers, 'displays', dependencies.sessionDisplays);
-    for (const upgradeOwner of [dependencies.previewUpgrades, dependencies.machines]) upgradeOwner?.stop();
+    dependencies.previewUpgrades?.stop(); addOptionalStopper(stoppers, 'machines', dependencies.machines);
     if (dependencies.whiteboards) {
       const whiteboards = dependencies.whiteboards;
       whiteboards.stopFollowingLinkedFolders();

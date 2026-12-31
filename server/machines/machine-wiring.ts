@@ -1,12 +1,14 @@
+import fsp from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import os from 'node:os';
+import path from 'node:path';
 import type { Duplex } from 'node:stream';
 
 import type { Express } from 'express';
 
-import { cachedAgentResolvability, listAgentIds } from '../../session/adapters/index.ts';
+import { cachedAgentResolvability, getAdapter, listAgentIds } from '../../session/adapters/index.ts';
 import type { MachineEntry, MachineInfo } from '../../shared/contracts/machines.ts';
-import { MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
+import { EGRESS_GRANT_AGENT_IDS, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
 import type { LinkedHomeKind } from '../../shared/contracts/spawned-children.ts';
 import { errorMessage } from '../../shared/text.ts';
 import type { Session } from '../../session/sessions.ts';
@@ -14,6 +16,11 @@ import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
 import type { RequestTrust } from '../core/request-trust.ts';
 import type { MachineUpgradeRoute } from '../core/upgrade-route.ts';
 import { readMemoryHeadroom } from '../memory-probe.ts';
+import { isKeyringLoginAgent, modelLoginFileFor } from '../sandbox/core/credential-decider-core.ts';
+import { ANTIGRAVITY_TOKEN_FILE_SEGMENTS } from '../sandbox/core/keyring-login-core.ts';
+import type { SharedEgressAuthority } from '../sandbox/remote-egress-bridge.ts';
+import type { RemoteEgressGateway } from '../sandbox/remote-egress-gateway.ts';
+import type { ModelLoginAccess } from '../sandbox/sandbox-wiring.ts';
 import type { WakeWiring } from '../wakes/wake-wiring.ts';
 import type { HomeVault } from '../secrets/home-vault.ts';
 import type { HomeChildren } from '../agent-api/home-children.ts';
@@ -58,6 +65,9 @@ interface MachineWiringOptions {
   broadcast: (frame: MachineFrame) => void;
   notifications: () => AlertLifecycle;
   update?: () => MachineUpdatePort;
+  remoteEgress?: RemoteEgressGateway | null;
+  sharedEgressAuthority?: SharedEgressAuthority | null;
+  modelLogins?: Pick<ModelLoginAccess, 'readKeyringLogin'> | null;
 }
 
 function mountLinkedHomeRoutes(
@@ -111,6 +121,7 @@ function createMachineRequests(registry: MachineRegistry, frames: MachineFrames)
 }
 
 const BYTES_PER_MB = 1024 * 1024;
+const KEYRING_PROBE_TIMEOUT_MS = 1_500;
 
 interface DialHomeOptions {
   name: string;
@@ -150,7 +161,70 @@ function resolvableLocalAgents(): string[] {
   return listAgentIds().filter((agentId) => cachedAgentResolvability(agentId).resolvable !== false);
 }
 
-function createLocalHandRuntime({ configStore, build, listSessions, homeChildren, pendingWakesBySession, repositoryKeys, sessionAlerts }: {
+async function hasFileAt(filePath: string | null): Promise<boolean> {
+  if (filePath === null) return false;
+  return fsp.access(filePath).then(() => true, () => false);
+}
+
+async function readKeyringWithin(
+  modelLogins: Pick<ModelLoginAccess, 'readKeyringLogin'>,
+  agentId: (typeof EGRESS_GRANT_AGENT_IDS)[number],
+  timeoutMs: number,
+): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timedOut = new Promise<{ refusal: 'timed-out' }>((resolve) => {
+    timer = setTimeout(() => resolve({ refusal: 'timed-out' }), timeoutMs);
+    timer.unref?.();
+  });
+  try {
+    const keyringOutcome = await Promise.race([
+      modelLogins.readKeyringLogin(agentId).catch(() => ({ refusal: 'unreadable' as const })),
+      timedOut,
+    ]);
+    return !('refusal' in keyringOutcome);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+async function hasLocalLoginForAgent(
+  agentId: (typeof EGRESS_GRANT_AGENT_IDS)[number],
+  config: GlimmervoidConfig,
+  modelLogins: Pick<ModelLoginAccess, 'readKeyringLogin'> | null,
+): Promise<boolean> {
+  const credentialEnvNames = getAdapter(agentId)?.credentialEnvNames ?? [];
+  if (credentialEnvNames.some((envKey) => Boolean(process.env[envKey]?.trim()))) return true;
+  const homeDir = os.homedir();
+  if (isKeyringLoginAgent(agentId)) {
+    if (modelLogins !== null && (await readKeyringWithin(modelLogins, agentId, KEYRING_PROBE_TIMEOUT_MS))) return true;
+    return hasFileAt(path.join(homeDir, ...ANTIGRAVITY_TOKEN_FILE_SEGMENTS));
+  }
+  const accountFolders = (config.agentAccounts ?? []).filter((account) => account.agent === agentId).map((account) => account.folder);
+  const candidateFiles = [null, ...accountFolders].map((folder) => modelLoginFileFor(agentId, process.env, homeDir, folder));
+  const results = await Promise.all(candidateFiles.map(hasFileAt));
+  return results.some(Boolean);
+}
+
+async function localLoginAgents(configStore: ConfigStore, modelLogins: Pick<ModelLoginAccess, 'readKeyringLogin'> | null): Promise<string[]> {
+  const checks = await Promise.all(EGRESS_GRANT_AGENT_IDS.map(async (agentId) => ((await hasLocalLoginForAgent(agentId, configStore.config, modelLogins)) ? agentId : null)));
+  return checks.filter((agentId): agentId is (typeof EGRESS_GRANT_AGENT_IDS)[number] => agentId !== null);
+}
+
+function dispatchMachineUpgrade(
+  targets: { registry: MachineRegistry; endpoint: ReturnType<typeof createMachineLinkEndpoint>; remoteEgress: RemoteEgressGateway | null },
+  route: MachineUpgradeRoute,
+  upgrade: { request: IncomingMessage; socket: Duplex; head: Buffer; deviceId: string },
+): void {
+  if (route === 'machine-egress') {
+    if (targets.remoteEgress === null) { upgrade.socket.destroy(); return; }
+    targets.remoteEgress.handleWsUpgrade(upgrade.request, upgrade.socket, upgrade.head);
+    return;
+  }
+  if (route === 'machine-hand') { targets.registry.acceptHand(upgrade.request, upgrade.socket, upgrade.head, upgrade.deviceId); return; }
+  targets.endpoint.acceptFeed(upgrade.request, upgrade.socket, upgrade.head, upgrade.deviceId);
+}
+
+function createLocalHandRuntime({ configStore, build, listSessions, homeChildren, pendingWakesBySession, repositoryKeys, sessionAlerts, modelLogins }: {
   configStore: ConfigStore;
   build: string;
   listSessions: () => Session[];
@@ -158,6 +232,7 @@ function createLocalHandRuntime({ configStore, build, listSessions, homeChildren
   pendingWakesBySession: () => ReturnType<WakeWiring['pendingWakesBySession']>;
   repositoryKeys: ReturnType<typeof createRepositoryKeys>;
   sessionAlerts: ReturnType<typeof createSessionAlerts>;
+  modelLogins: Pick<ModelLoginAccess, 'readKeyringLogin'> | null;
 }) {
   const activeHands = new Set<HandClient>();
   const lastWorkedAtOf = (sessionId: string): number | null => lastWorkedAtIn(configStore, sessionId);
@@ -180,7 +255,9 @@ function createLocalHandRuntime({ configStore, build, listSessions, homeChildren
     const hand = createHandClient({
       ...options, configPath: configStore.configPath, build, readMachineInfo, machineFacts,
       listSummaries: () => listingOf(listSessions(), { lastWorkedAtOf, repositoryKeyOf: repositoryKeys.keyOf, alertOf: sessionAlerts.alertOf }),
-      savedConfigSettled: () => configStore.idle(), homeChildren, childNews, localAgents: resolvableLocalAgents,
+      savedConfigSettled: () => configStore.idle(), homeChildren, childNews,
+      localAgents: resolvableLocalAgents,
+      localLoginAgents: () => localLoginAgents(configStore, modelLogins),
     });
     const started = await hand.start();
     if (!started.ok) return started;
@@ -244,7 +321,7 @@ function createEndpointAndVault({
   return { endpoint, sharedVault };
 }
 
-function createMachineWiring({ configStore, build, version, remoteListenerPort, remoteAuth, listSessions, homeChildren, pendingWakesBySession, broadcast, notifications, update }: MachineWiringOptions) {
+function createMachineWiring({ configStore, build, version, remoteListenerPort, remoteAuth, listSessions, homeChildren, pendingWakesBySession, broadcast, notifications, update, remoteEgress = null, sharedEgressAuthority = null, modelLogins = null }: MachineWiringOptions) {
   const registry = createMachineRegistry({ configStore, ownBuild: build, hasOpenView: (machineId) => frames.hasOpenForward(machineId), isDeviceTrusted: remoteAuth.isDeviceTrusted });
   const repositoryKeys = createRepositoryKeys((projectPath) => {
     for (const session of listSessions()) if (session.path === projectPath) { endpoint.noteSessionChanged(session.id); localHands.noteChanged(session.id); }
@@ -257,7 +334,7 @@ function createMachineWiring({ configStore, build, version, remoteListenerPort, 
     isListedSession: isHomeSession,
     onChanged: (sessionId) => { endpoint.noteSessionChanged(sessionId); localHands.noteChanged(sessionId); },
   });
-  const localHands = createLocalHandRuntime({ configStore, build, listSessions, homeChildren, pendingWakesBySession, repositoryKeys, sessionAlerts });
+  const localHands = createLocalHandRuntime({ configStore, build, listSessions, homeChildren, pendingWakesBySession, repositoryKeys, sessionAlerts, modelLogins });
   const frames = createMachineFrames({ registry, ...remoteAuth });
   const isRemoteRequest = (request: IncomingMessage): boolean => request.socket.localPort === remoteListenerPort();
   let stopUpdateRoutes = () => {};
@@ -273,6 +350,7 @@ function createMachineWiring({ configStore, build, version, remoteListenerPort, 
       endpoint.sendToHome(home, frame);
       localHands.sendToHome(home, frame);
     },
+    mountPreAuthRoutes: (app: Express): void => { remoteEgress?.mountRoutes(app); },
     mountRoutes: (app: Express, refusalOfCaller: RefuseNonLocalCaller): void => {
       endpoint.mountRoutes(app);
       stopUpdateRoutes = mountLinkedHomeRoutes(app, { homeChildren, homeVault: sharedVault.current, listSessions, update, version, isRemoteRequest, deviceIdOf: (request) => remoteAuth.authenticate(request).device?.id ?? null }).stop;
@@ -284,24 +362,23 @@ function createMachineWiring({ configStore, build, version, remoteListenerPort, 
     hasActiveAgents: alerts.hasActiveAgents,
     frames, ...createMachineRequests(registry, frames),
     acceptUpgrade: (route: MachineUpgradeRoute, request: IncomingMessage, socket: Duplex, head: Buffer, deviceId: string): void => {
-      if (route === 'machine-hand') { registry.acceptHand(request, socket, head, deviceId); return; }
-      endpoint.acceptFeed(request, socket, head, deviceId);
+      dispatchMachineUpgrade({ registry, endpoint, remoteEgress }, route, { request, socket, head, deviceId });
     },
     dialHome: localHands.dialHome,
     isTrustedHomeDevice: (deviceId: string, linkKind?: LinkedHomeKind): boolean => (
       linkKind === 'hand' ? localHands.isTrustedHandDevice(deviceId) : remoteAuth.isDeviceTrusted(deviceId)
     ),
-    closeUntrusted: (): void => { endpoint.closeUntrustedFeeds(); frames.closeRefused(); registry.closeUntrusted(); },
+    closeUntrusted: (): void => { endpoint.closeUntrustedFeeds(); frames.closeRefused(); registry.closeUntrusted(); remoteEgress?.revokeUntrusted(); },
     noteSessionMessage: (message: { type?: unknown; id?: unknown }): void => noteHomeSessionMessage(
       message,
       (sessionId) => { endpoint.noteSessionChanged(sessionId); localHands.noteChanged(sessionId); },
       machineBroadcast.noteHomeProjectsChanged,
     ),
-    applyConfig: (config: GlimmervoidConfig): void => {
-      registry.applyConfig(config);
-      machineBroadcast.noteHomeProjectsChanged();
+    applyConfig: (config: GlimmervoidConfig): void => { registry.applyConfig(config); machineBroadcast.noteHomeProjectsChanged(); },
+    stop: async (): Promise<void> => {
+      stopUpdateSync(); stopUpdateRoutes(); localHands.stop(); registry.stop(); machineBroadcast.stop(); endpoint.stop(); remoteEgress?.stop();
+      await sharedEgressAuthority?.dispose().catch((disposeError: unknown) => console.warn(`[machines] egress CA cleanup failed: ${errorMessage(disposeError)}`));
     },
-    stop: (): void => { stopUpdateSync(); stopUpdateRoutes(); localHands.stop(); registry.stop(); machineBroadcast.stop(); endpoint.stop(); },
   };
 }
 

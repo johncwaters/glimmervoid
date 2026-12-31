@@ -6,6 +6,7 @@ import { unrefTimer } from '../../shared/timer-deps.ts';
 import type { ClearTimeoutFn, TimerHandle } from '../../shared/timer-deps.ts';
 import { newsProgressAt } from '../core/placed-child-core.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
+import type { ChildChannels } from './child-channels.ts';
 import type { PlacementChannels } from './placement-channel.ts';
 import type { PlacementNews } from './placement-news.ts';
 import type { Placement, PlacementStore } from './placement-store.ts';
@@ -121,6 +122,7 @@ function reconcileAdoptedPlacement({ placement, machines, viewOf, losePlacement,
   losePlacement: PlacementNews['losePlacement'];
   waitForHand: (placement: Placement, expectedDeviceId: string) => void;
 }): void {
+  if (placement.phase === 'ended' && !placement.isNewsPending) return;
   const currentView = viewOf(placement.machineId);
   if (placement.linkKind === 'hand') {
     if (placement.handDeviceId === undefined) { losePlacement(placement); return; }
@@ -157,11 +159,23 @@ function reconcileAdoptedMachines({ storedPlacements, adoptedPlacements, machine
   }
 }
 
-function createPlacementAdoption(runtime: AgentApiRuntime, store: PlacementStore, { openChannelOf }: PlacementChannels, news: PlacementNews) {
+function createPlacementAdoption(runtime: AgentApiRuntime, store: PlacementStore, { openChannelOf }: PlacementChannels, news: PlacementNews, postNote: ChildChannels['post']) {
   const { channelsByChildId, listAllSessions, logger, machines } = runtime;
   const { closeOnMachine, endPlacement, hold, record, saveRecord, viewOf } = store;
   const { forgetMachine, losePlacement } = news;
   const { waitForHand } = createHandReconnectGrace(runtime, store, news);
+
+  function endHomeEgressOnRestart(placement: Placement): void {
+    postNote(placement.childId, 'toParent', {
+      author: 'glimmervoid',
+      text: `${placement.childName} on ${placement.machineName} stopped when this Glimmervoid restarted, because its ephemeral home-subscription egress grant ended. Spawn a new session if more work is needed.`,
+      at: clock.nowMs(),
+      wakes: true,
+      stopReason: 'lost',
+    });
+    endPlacement(placement);
+    closeOnMachine(placement);
+  }
 
   function adoptStoredPlacements(): void {
     const parentById = new Map(listAllSessions().map((session) => [session.id, session]));
@@ -181,6 +195,10 @@ function createPlacementAdoption(runtime: AgentApiRuntime, store: PlacementStore
       openChannelOf(placement);
       const channel = channelsByChildId.get(identity.childId);
       if (channel) channelsByChildId.set(identity.childId, { ...channel, toParent: { ...channel.toParent, droppedCount: unreadDroppedCount } });
+      if (identity.isHomeEgress === true && !hasEnded) {
+        endHomeEgressOnRestart(placement);
+        continue;
+      }
       closeWhenParentCannotResume(placement, closeOnMachine);
     }
     reconcileAdoptedMachines({ storedPlacements, adoptedPlacements, machines, viewOf, forgetMachine, losePlacement, waitForHand });

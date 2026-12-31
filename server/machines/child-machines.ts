@@ -12,10 +12,13 @@ interface ChildMachines {
   readonly events: MachineRegistry['events'];
   views(): MachineView[];
   ensureUp: MachineRegistry['ensureUp'];
+  hasHand?: MachineRegistry['hasHand'];
+  handDeviceIdOf?: MachineRegistry['handDeviceIdOf'];
+  handLocalAgentsOf?: MachineRegistry['handLocalAgentsOf'];
+  handLocalLoginAgentsOf?: MachineRegistry['handLocalLoginAgentsOf'];
   ask(machineId: string, route: string, body: object, timeoutMs: number): Promise<ChildAnswer>;
   uploadBundle(machineId: string, childId: string, filePath: string, sizeBytes: number, timeoutMs: number): Promise<ChildAnswer>;
   replyToSession(machineId: string, sessionId: string, reply: SessionReplyRequest, timeoutMs: number): Promise<MachineAnswer<SessionReplyOutcome>>;
-  handDeviceIdOf?(machineId: string): string | null;
   isDeviceTrusted?(deviceId: string): boolean;
 }
 
@@ -47,10 +50,13 @@ function createChildMachines(registry: MachineRegistry, isDeviceTrusted: (device
     events: registry.events,
     views: () => registry.list(),
     ensureUp: registry.ensureUp,
+    hasHand: registry.hasHand,
+    handDeviceIdOf: registry.handDeviceIdOf,
+    handLocalAgentsOf: registry.handLocalAgentsOf,
+    handLocalLoginAgentsOf: registry.handLocalLoginAgentsOf,
     ask: askChild,
     uploadBundle,
     replyToSession: (machineId, sessionId, reply, timeoutMs) => askOutbound(SessionReplyOutcome, machineId, `${MACHINE_SESSIONS_ROUTE}/${encodeURIComponent(sessionId)}${SESSION_REPLY_PATH_SUFFIX}`, reply, timeoutMs),
-    handDeviceIdOf: registry.handDeviceIdOf,
     isDeviceTrusted,
   };
 }

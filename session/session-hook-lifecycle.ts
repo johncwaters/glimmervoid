@@ -48,6 +48,11 @@ interface HookRouterPort {
   unregister(glimmervoidId: string): void;
 }
 
+function overrideHomeFromEnv(agentEnv: Record<string, string | undefined>, envKey: string): string | null {
+  const value = agentEnv[envKey];
+  return value && value !== process.env[envKey] ? value : null;
+}
+
 interface SessionHookOptions {
   id: string;
   name: string;
@@ -273,10 +278,10 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
 
   function holdHookedHome(home: HookedAgentHome): Exclude<ReturnType<HookedAgentHome["prepareHome"]>, { refusal: string }> | { refusal: string } {
     const sessionFolder = options.effectiveCwd();
-    const prepared = home.prepareHome(process.env, sessionFolder, { isClean: options.isCleanHome ?? false, accountFolder: options.accountFolder(), isSandboxed: options.isOsSandboxed ?? false }, options.packSkillDirs?.() ?? []);
+    const accountFolder = options.accountFolder();
+    const prepared = home.prepareHome(process.env, sessionFolder, { isClean: options.isCleanHome ?? false, accountFolder, isSandboxed: options.isOsSandboxed ?? false, overrideHome: accountFolder === null ? overrideHomeFromEnv(options.agentEnv(), home.homeEnvName) : null }, options.packSkillDirs?.() ?? []);
     if ("refusal" in prepared) return prepared;
-    heldGeneratedHome = { releaseHome: (heldHome) => home.releaseHome(heldHome, sessionFolder), home: prepared.home };
-    return prepared;
+    heldGeneratedHome = { releaseHome: (heldHome) => home.releaseHome(heldHome, sessionFolder), home: prepared.home }; return prepared;
   }
 
   function injectRelayHooks(port: number, injection: ArgvConfigInjection): HookInjectionResult {
@@ -356,7 +361,7 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
 
   function injectGeneratedHomeHooks(port: number, injection: GeneratedHomeInjection): HookInjectionResult {
     releaseGeneratedHome();
-    const prepared = injection.prepareHome(process.env, { listenerPort: port, folderTrustRoot: options.folderTrustRoot(), sessionFolder: options.effectiveCwd(), isCleanHome: options.isCleanHome ?? false, accountFolder: options.accountFolder(), packSkillDirs: options.packSkillDirs?.() ?? [], hasPackHooks: (options.packHookFiles?.() ?? []).length > 0, modelSelection: options.modelSelection?.() ?? null, isSandboxed: options.isOsSandboxed ?? false, packServers: options.packMcpServers(), sharedPackServers: options.sharedPackMcpServers() });
+    const prepared = injection.prepareHome(process.env, { listenerPort: port, folderTrustRoot: options.folderTrustRoot(), sessionFolder: options.effectiveCwd(), isCleanHome: options.isCleanHome ?? false, accountFolder: options.accountFolder(), packSkillDirs: options.packSkillDirs?.() ?? [], hasPackHooks: (options.packHookFiles?.() ?? []).length > 0, modelSelection: options.modelSelection?.() ?? null, isSandboxed: options.isOsSandboxed ?? false, overrideHome: overrideHomeFromEnv(options.agentEnv(), "HOME"), packServers: options.packMcpServers(), sharedPackServers: options.sharedPackMcpServers() });
     if ("refusal" in prepared) return { ...NO_HOOK_INJECTION, refusal: `${options.agentId} cannot start: ${prepared.refusal}` };
     heldGeneratedHome = { releaseHome: injection.releaseHome, home: prepared.home };
     const hooksOffConfig = findProjectAgentConfig(options.effectiveCwd(), injection.projectConfigCandidates, injection.userConfigFolders(options.agentEnv()), injection.mayTurnHooksOff);

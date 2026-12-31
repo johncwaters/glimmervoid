@@ -144,16 +144,21 @@ function markOnboardingDone(home: string): void {
   writeTextAtomicSync(onboardingFile, `${JSON.stringify(ONBOARDING_DONE, null, 2)}\n`, { mode: PLUGIN_FILE_MODE });
 }
 
-function sandboxedHomeOf(env: Record<string, string | undefined>): string | { refusal: string } {
-  const home = sessionAgentHomePath(ANTIGRAVITY_HOME_PROFILE, env, { isSandboxed: true });
+function preparePrivateHomeAt(home: string): string | { refusal: string } {
   try {
     fs.mkdirSync(home, { recursive: true, mode: SANDBOXED_HOME_MODE });
     markOnboardingDone(home);
     linkGitConfig(home);
     return home;
   } catch (error) {
-    return { refusal: `the sandboxed Antigravity home ${home} could not be made: ${errorMessage(error)}` };
+    return { refusal: `the Antigravity home ${home} could not be made: ${errorMessage(error)}` };
   }
+}
+
+function resolvePrivateHome(env: Record<string, string | undefined>, isSandboxed: boolean, overrideHome: string | null): string | null | { refusal: string } {
+  if (overrideHome !== null) return preparePrivateHomeAt(overrideHome);
+  if (isSandboxed) return preparePrivateHomeAt(sessionAgentHomePath(ANTIGRAVITY_HOME_PROFILE, env, { isSandboxed: true }));
+  return null;
 }
 
 function writePlugin(pluginFolder: string, pluginFiles: Readonly<Record<string, string>>): string | null {
@@ -170,20 +175,20 @@ function writePlugin(pluginFolder: string, pluginFiles: Readonly<Record<string, 
 
 function prepareHome(
   env: Record<string, string | undefined>,
-  { listenerPort, sessionFolder, isCleanHome, isSandboxed = false, packSkillDirs = [], sharedPackServers = [], hasPackHooks = false }: GeneratedHomeLaunch,
+  { listenerPort, sessionFolder, isCleanHome, isSandboxed = false, overrideHome = null, packSkillDirs = [], sharedPackServers = [], hasPackHooks = false }: GeneratedHomeLaunch,
 ): { home: string; homeEnvValue: string; args: string[]; env: Record<string, string> } | { refusal: string } {
-  if (isCleanHome && !isSandboxed) return { refusal: CLEAN_HOME_REFUSAL };
-  const sandboxedHome = isSandboxed ? sandboxedHomeOf(env) : null;
-  if (typeof sandboxedHome === "object" && sandboxedHome !== null) return sandboxedHome;
+  const privateHome = resolvePrivateHome(env, isSandboxed, overrideHome);
+  if (typeof privateHome === "object" && privateHome !== null) return privateHome;
+  if (isCleanHome && privateHome === null) return { refusal: CLEAN_HOME_REFUSAL };
   const hookToolLaunch = installedHookLaunch("hook-tool-relay");
   const pluginFiles = renderAntigravityPlugin(installedHookLaunch("hook-relay"), installedHookLaunch("mcp-bridge"), sharedPackServers, hasPackHooks ? hookToolLaunch : null, hookToolLaunch);
   const packSkillWorkspaces = packSkillWorkspacesOf(packSkillDirs);
   const sessionSettings = antigravitySessionSettings([...new Set([sessionFolder, canonicalizePath(sessionFolder)]), ...packSkillWorkspaces], RELAY_LAUNCH);
   if (pluginFiles === null || sessionSettings === null) return { refusal: PLUGIN_REFUSAL };
-  const pluginFolder = pluginFolderPath(sandboxedHome ?? os.homedir());
+  const pluginFolder = pluginFolderPath(privateHome ?? os.homedir());
   const writeFailure = writePlugin(pluginFolder, pluginFiles);
   if (writeFailure) return { refusal: writeFailure };
-  const homeEnv: Record<string, string> = sandboxedHome === null ? {} : { HOME: sandboxedHome };
+  const homeEnv: Record<string, string> = privateHome === null ? {} : { HOME: privateHome };
   return { home: pluginFolder, homeEnvValue: `http://127.0.0.1:${listenerPort}/mcp`, args: ["--settings", sessionSettings, ...packSkillWorkspaces.flatMap((workspace) => ["--add-dir", workspace])], env: homeEnv };
 }
 

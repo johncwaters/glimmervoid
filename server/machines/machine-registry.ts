@@ -41,6 +41,7 @@ interface MachineRegistry {
   uploadBundleToHand: HandLinks['uploadBundle'];
   handDeviceIdOf: HandLinks['deviceIdOf'];
   handLocalAgentsOf: HandLinks['localAgentsOf'];
+  handLocalLoginAgentsOf: HandLinks['localLoginAgentsOf'];
   closeUntrusted(): void;
   applyConfig(config: Pick<GlimmervoidConfig, 'machines'>): void;
   stop(): void;
@@ -213,7 +214,8 @@ function createMachineRegistry({ configStore, ownBuild, hasOpenView, isDeviceTru
     frameAccess: (machineId) => links.linkOf(machineId)?.frameAccess() ?? null,
     acceptHand: handLinks.acceptHand, hasHand: handLinks.hasHand, askHand: handLinks.ask,
     uploadBundleToHand: handLinks.uploadBundle, handDeviceIdOf: handLinks.deviceIdOf,
-    handLocalAgentsOf: handLinks.localAgentsOf, closeUntrusted: handLinks.closeUntrusted,
+    handLocalAgentsOf: handLinks.localAgentsOf, handLocalLoginAgentsOf: handLinks.localLoginAgentsOf,
+    closeUntrusted: handLinks.closeUntrusted,
     applyConfig: ({ machines }) => {
       const nextEntries = machines ?? [];
       configStore.config.machines = machines;

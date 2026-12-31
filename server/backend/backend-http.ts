@@ -133,7 +133,7 @@ interface BackendHttpDependencies {
   tokenMatches?: (presented: unknown) => boolean;
   openUrlOnHost?: HostUrlOpener;
   startCliSession?: StartCliSession;
-  machines?: Pick<import('../machines/machine-wiring.ts').MachineWiring, 'frames' | 'mountRoutes'>;
+  machines?: Pick<import('../machines/machine-wiring.ts').MachineWiring, 'frames' | 'mountRoutes' | 'mountPreAuthRoutes'>;
   isLinkPreviewEnabled?: () => boolean;
   fetchLinkPreview?: LinkPreviewFetcher;
   speech?: SpeechService;
@@ -1028,6 +1028,7 @@ async function listenAgentIngressSocket({ socketPath, ingressApp }: { socketPath
   };
 }
 
+const mountPreAuthMachineRoutes = (app: Express, machines: BackendHttpDependencies['machines']): void => { machines?.mountPreAuthRoutes?.(app); };
 function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
   const {
     staticDir,
@@ -1060,11 +1061,8 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
     secret: frameSecret, viewerAuth: frameViewerAuth, packFileSource: dependencies.getPackFile ?? null, packPreviews: dependencies.packPreviews ?? null,
     serveBoardPageFile: (req, res, assetId, memberPath) => serveBoardPageFile(req, res, dependencies.getWhiteboardAssets?.() ?? null, assetId, memberPath),
   });
-  mountPackPreviewRoutes(app, dependencies.packPreviews ?? null, frameViewerAuth);
-  if (remoteAuth) {
-    app.use(remoteAuth.httpMiddleware);
-    remoteAuth.mountPairRoutes(app);
-  }
+  mountPackPreviewRoutes(app, dependencies.packPreviews ?? null, frameViewerAuth); mountPreAuthMachineRoutes(app, dependencies.machines);
+  if (remoteAuth) { app.use(remoteAuth.httpMiddleware); remoteAuth.mountPairRoutes(app); }
   const callerGuard: LocalCallerGuard = { remoteListenerPort, listenerPortsFor, tokenMatches };
   dependencies.machines?.mountRoutes(app, (request) => localCliRefusal(request, callerGuard));
   mountFrameOpenRoute(app, frameSecret, frameViewerAuth);

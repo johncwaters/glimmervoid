@@ -66,11 +66,24 @@ function createChildReopening({ childIdsToDiscard, childRecord }: AgentApiRuntim
     }
   }
 
+  function openEndedHomeEgress(parent: ChildParent, stored: StoredSpawnedChild): void {
+    const text = `${stored.project.name} stopped when this machine restarted, because its home-subscription egress bridge does not survive a restart. Spawn a new session if more work is needed.`;
+    const toParent = storedMailboxOf(postToMailbox(stored.toParent, { author: 'glimmervoid', text, at: clock.nowMs(), wakes: true, stopReason: 'lost' }));
+    openWithoutSession(parent, { ...stored, toParent });
+    childRecord.noteEnding(stored.project.id, { cause: 'exited', isSettled: true });
+  }
+
   function reopenUnder(parent: ChildParent, stored: StoredSpawnedChild): ReopenedChild | null {
-    if (!stored.ending?.isSettled) return reopenWithSession(parent, stored);
-    openWithoutSession(parent, stored);
-    childRecord.noteEnding(stored.project.id, stored.ending);
-    return null;
+    if (stored.ending?.isSettled) {
+      openWithoutSession(parent, stored);
+      childRecord.noteEnding(stored.project.id, stored.ending);
+      return null;
+    }
+    if (stored.isHomeEgress === true) {
+      openEndedHomeEgress(parent, stored);
+      return null;
+    }
+    return reopenWithSession(parent, stored);
   }
 
   return { openWaiting, relinkWaiting, reopenUnder };
@@ -85,7 +98,7 @@ function createHomeChildReopening({ config }: AgentApiRuntime, { tellParent }: C
 
   function reopenForHome(stored: StoredSpawnedChild, heldFor: StoredHeldFor, waitCause: WaitCause | null): ReopenedChild | null {
     const heldPhase = waitCause === null ? 'held' : 'waiting';
-    const parent = rehold(stored, heldFor, stored.ending?.isSettled ? 'ended' : heldPhase);
+    const parent = rehold(stored, heldFor, stored.ending?.isSettled || stored.isHomeEgress === true ? 'ended' : heldPhase);
     try {
       if (waitCause !== null) {
         openWaiting(parent, stored, waitCause);
@@ -106,8 +119,8 @@ function createHomeChildReopening({ config }: AgentApiRuntime, { tellParent }: C
 function createWaitingChildren({ linkedHomes, logger }: AgentApiRuntime) {
   const waitingIds = new Set<string>();
 
-  function waitCauseOf({ agentId, ending, heldFor }: StoredSpawnedChild): WaitCause | null {
-    if (ending?.isSettled) return null;
+  function waitCauseOf({ agentId, ending, heldFor, isHomeEgress }: StoredSpawnedChild): WaitCause | null {
+    if (ending?.isSettled || isHomeEgress === true) return null;
     if (heldFor !== undefined && !linkedHomes.isTrusted(heldFor.deviceId, heldFor.linkKind)) return 'home-unpaired';
     return isKnownAgentId(agentId) ? null : 'agent-missing';
   }

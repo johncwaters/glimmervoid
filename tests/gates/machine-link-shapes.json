@@ -1,5 +1,5 @@
 {
-  "protocol": 29,
+  "protocol": 30,
   "minProtocol": 26,
   "updateMinProtocol": 20,
   "updateFloorDigestByShape": {
@@ -36,6 +36,13 @@
         "hand wire-profile": "455af111fbd128db",
         "cli listed-machine": "93341a2f88ced953",
         "cli version": "a8cce3cb39f6ace3"
+      }
+    },
+    "remote-egress": {
+      "minProtocol": 30,
+      "digestByShape": {
+        "egress grant": "952d5c106118bf4e",
+        "egress wire-profile": "3828fd7adf2e255e"
       }
     }
   },
@@ -315,15 +322,17 @@
     "child routes": "a958912bbbf35632",
     "child from-machine": "33f5ea7ed5df2fcd",
     "child reply": "56e8c147ac1b8268",
-    "child spawn": "ab979730b7ba34b6",
+    "child spawn": "de9b285c91b9430f",
     "child output-contract": "ffcafdd4c9c6fdc2",
     "child output-contract-envelope": "985bc357cd232f26",
     "child wip-sync": "e735da603d4dac9c",
     "child wip-sync-envelope": "5bf8717d1cb24558",
-    "hand wire-frame": "ea470d9741a5eb1d",
+    "hand wire-frame": "2b72a2be0485d733",
     "hand wire-profile": "455af111fbd128db",
-    "cli listed-machine": "93341a2f88ced953",
+    "cli listed-machine": "d3d27cb4a6d337bb",
     "cli version": "a8cce3cb39f6ace3",
+    "egress grant": "952d5c106118bf4e",
+    "egress wire-profile": "3828fd7adf2e255e",
     "child send": "2947130ff87eaaac",
     "child answer": "98d2f6cd273eec7b",
     "child close": "3ac918068c07ce2c",
@@ -360,6 +369,19 @@
         "child reply": "56e8c147ac1b8268"
       },
       "reason": "outputContract and wipSync are optional on MachineSpawnRequest and placement-spawn.ts gates each on negotiatedProtocol >= OUTPUT_CONTRACT_MIN_PROTOCOL (27) / WIP_SYNC_MIN_PROTOCOL (28), while MachineChildReply.warning is optional on non-strict ok:true replies and emitted only after a protocol-28 wipSync spawn"
+    },
+    {
+      "digestByShape": {
+        "hand wire-frame": "2b72a2be0485d733",
+        "cli listed-machine": "d3d27cb4a6d337bb"
+      },
+      "reason": "localLoginAgents is optional on non-strict HandWireFrame hello and MachineView/ListedMachine, so protocol-29 hands and CLI callers omit or ignore it without error"
+    },
+    {
+      "digestByShape": {
+        "child spawn": "de9b285c91b9430f"
+      },
+      "reason": "egressGrant is optional on MachineSpawnRequest and placement-spawn.ts sends it only when negotiatedProtocol >= MACHINE_EGRESS_MIN_PROTOCOL_VERSION (30)"
     }
   ]
 }

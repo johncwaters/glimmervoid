@@ -57,7 +57,8 @@ interface HandClientOptions {
   savedConfigSettled: () => Promise<unknown>;
   homeChildren: () => HandHomeChildren | null;
   childNews: ChildNewsSource;
-  localAgents: () => string[];
+  localAgents: () => Promise<string[]> | string[];
+  localLoginAgents?: () => Promise<string[]> | string[];
   onStateChange?: (phase: HandLinkPhase, detail?: string) => void;
   setTimeoutFn?: SetTimeoutFn;
   clearTimeoutFn?: ClearTimeoutFn;
@@ -252,7 +253,7 @@ function handleInboundHomeFrame(runtime: HandClientRuntime, socket: WebSocket, r
     if (runtime.helloAckTimer !== null) { runtime.clearTimeoutFn(runtime.helloAckTimer); runtime.helloAckTimer = null; }
     runtime.reconnectAttempt = 0;
     runtime.credential.rememberDeviceId(frame.deviceId);
-    runtime.linkedHome = { homeId: frame.homeId, deviceId: frame.deviceId, linkKind: 'hand' };
+    runtime.linkedHome = { homeId: frame.homeId, deviceId: frame.deviceId, linkKind: 'hand', homeOrigin: runtime.credential.homeOrigin };
     transitionHandPhase(runtime, 'hello_accepted');
     void runtime.broadcast.join(socket, frame.deviceId, runtime.linkedHome).catch((joinError: unknown) => {
       runtime.logger.warn(`[hand-client] could not start feed broadcast: ${errorMessage(joinError)}`);
@@ -315,12 +316,17 @@ function sendInitialHello(runtime: HandClientRuntime, socket: WebSocket): void {
     runtime.helloAckTimer = null;
     if (runtime.activeSocket === socket && runtime.phase === 'authenticating') socket.terminate();
   }, LAUNCH_PROBE_TIMEOUT_MS));
-  void runtime.options.readMachineInfo().then((machineInfo) => {
+  void Promise.all([
+    runtime.options.readMachineInfo(),
+    Promise.resolve(runtime.options.localAgents()),
+    Promise.resolve(runtime.options.localLoginAgents?.() ?? null),
+  ]).then(([machineInfo, advertisedAgents, loginAgents]) => {
     if (runtime.activeSocket !== socket || socket.readyState !== WebSocket.OPEN) return;
     sendHandWireFrame(socket, {
       type: 'hello', name: runtime.options.name, build: runtime.options.build,
       protocol: MACHINE_LINK_PROTOCOL_VERSION, minProtocol: HAND_LINK_MIN_PROTOCOL, info: machineInfo,
-      localAgents: runtime.options.localAgents().slice(0, HAND_LINK_WIRE_PROFILE.maxLocalAgents),
+      localAgents: advertisedAgents.slice(0, HAND_LINK_WIRE_PROFILE.maxLocalAgents),
+      ...(loginAgents === null ? {} : { localLoginAgents: loginAgents.slice(0, HAND_LINK_WIRE_PROFILE.maxLocalAgents) }),
     });
   }).catch((infoError: unknown) => {
     runtime.logger.warn(`[hand-client] could not read machine info: ${errorMessage(infoError)}`);

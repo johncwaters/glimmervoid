@@ -107,7 +107,7 @@ function createHeldChildren(runtime: AgentApiRuntime, { noteEndCause }: ChildCha
       onChildSettled: () => noteSettled(held),
       heldFor: () => ({ homeId: held.homeId, deviceId: held.deviceId, ...(held.linkKind === 'hand' ? { linkKind: 'hand' as const } : {}), parentName: facts.name, isWorktreeKept: held.isWorktreeKept, withdrawnSeqs: withdrawnSeqsOf(held) }),
     });
-    held.parent = parent;
+    held.parent = parent; if (held.phase === 'disowned') endHomeParent(parent);
     return parent;
   }
 

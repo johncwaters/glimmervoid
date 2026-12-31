@@ -104,7 +104,8 @@ async function dialHomeMachine(positionals: readonly string[], isEphemeral: bool
   localServer.on('request', backend.app);
   await listenOnLoopbackZero(localServer);
   const stopLocalServer = async (): Promise<void> => {
-    await backend.shutdown();
+    const shutdownOutcome = backend.shutdown();
+    await Promise.allSettled([...shutdownOutcome.reaps, ...shutdownOutcome.stoppers.map((entry) => entry.promise)]);
     localServer.closeAllConnections();
     await new Promise<void>((resolve) => { localServer.close(() => resolve()); });
   };

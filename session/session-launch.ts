@@ -95,7 +95,7 @@ interface HostSigningKeys {
 interface LaunchPort {
   platform: () => NodeJS.Platform;
   effectiveCwd: () => string;
-  spawnEnv: () => Record<string, string> | null;
+  spawnEnv: () => Record<string, string | undefined> | null;
   spawnCommand: () => ResolvedCommand | null;
   agentToken: () => string | null;
   commitSigningToken: () => string | null;
@@ -140,8 +140,8 @@ interface SessionLaunch {
   readonly packMcpServers: readonly PackMcpServer[];
   readonly sharedPackMcpServers: readonly PackMcpServer[];
   readonly packMcpEnv: Readonly<Record<string, string>>;
-  buildEnv(options?: { extraEnv?: Record<string, string> | null; prependPathDirs?: readonly string[] }): SpawnEnv;
-  launchSpawnEnv(): Record<string, string> | null;
+  buildEnv(options?: { extraEnv?: Record<string, string | undefined> | null; prependPathDirs?: readonly string[] }): SpawnEnv;
+  launchSpawnEnv(): Record<string, string | undefined> | null;
   agentApiEnv(): Record<string, string>;
   gitEnv(): Record<string, string>;
   spawnCwdSpellings(): string[];
@@ -183,7 +183,7 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
     return port.prepareSandbox === null ? 'parameters' : 'numbered';
   }
 
-  function launchSpawnEnv(): Record<string, string> | null {
+  function launchSpawnEnv(): Record<string, string | undefined> | null {
     const baseEnv = port.spawnEnv();
     const packHookEnv = packHookFilesEnv(packLaunch?.hookFiles ?? []);
     if (Object.keys(accountEnv).length === 0 && Object.keys(packHookEnv).length === 0) return baseEnv;
@@ -245,7 +245,7 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
   }
 
   function buildEnv({ extraEnv = launchSpawnEnv(), ...options }: {
-    extraEnv?: Record<string, string> | null;
+    extraEnv?: Record<string, string | undefined> | null;
     prependPathDirs?: readonly string[];
   } = {}): SpawnEnv {
     return adapter.buildEnv(process.env, extraEnv, { ...options, resourceProfile: resolveHostResourceProfile(os.totalmem()) });

@@ -12,6 +12,7 @@ interface LinkedHome {
   homeId: string;
   deviceId: string;
   linkKind?: LinkedHomeKind;
+  homeOrigin?: string;
 }
 
 interface LinkedHomeCheck {

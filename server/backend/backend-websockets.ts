@@ -48,7 +48,7 @@ interface ViewerSizeRecord {
 
 interface BackendWebSocketDependencies {
   remote: { allowedOrigins: string[] };
-  remoteAuth: { isUpgradeAuthorized: (request: IncomingMessage) => boolean; authenticate?: (request: IncomingMessage) => { device: { id: string } | null } };
+  remoteAuth: { isUpgradeAuthorized: (request: IncomingMessage) => boolean; isOwner?: (request: IncomingMessage) => boolean; authenticate?: (request: IncomingMessage) => { device: { id: string } | null } };
   remoteListenerPort: () => number | null;
   allowedHosts: string[];
   listenerPortsFor: (socket: { localPort?: number | null } | null) => number[];
@@ -83,11 +83,15 @@ interface BackendWebSockets {
   dashboardOrigin(): string | null;
 }
 
+function rejectEgressUpgrade(socket: UpgradeSocket, statusLine: string): true {
+  socket.on('error', () => { socket.destroy(); });
+  socket.write(`HTTP/1.1 ${statusLine}\r\nConnection: close\r\n\r\n`);
+  socket.destroy();
+  return true;
+}
+
 function sendControlFrame(client: WebSocket, payload: string, type: string, seq: number, logger: Pick<Console, 'warn'>, onWritten: () => void = () => {}): void {
-  if (client.readyState !== 1) {
-    onWritten();
-    return;
-  }
+  if (client.readyState !== 1) { onWritten(); return; }
   const decision = decideControlSend({ bufferedAmount: client.bufferedAmount, type });
   if (decision.action === 'drop') {
     onWritten();
@@ -463,18 +467,24 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
 
   let dashboardOrigin: string | null = null;
 
+  function handleUnknownUpgrade(trust: 'local' | 'remote', request: IncomingMessage, socket: UpgradeSocket, head: Buffer): void {
+    if (decideHostAllowed(request.headers.host, allowedHosts) && tryPreviewUpgrade(request, socket, head)) return;
+    if (trust === 'remote' || !hasOtherUpgradeListener) socket.destroy();
+  }
+
+  function tryEgressUpgrade(route: ReturnType<typeof classifyUpgradePath>, trust: 'local' | 'remote', request: IncomingMessage, socket: UpgradeSocket, head: Buffer): boolean {
+    if (route !== 'machine-egress') return false;
+    if (trust !== 'remote' || request.headers.origin !== undefined) return rejectEgressUpgrade(socket, '401 Unauthorized');
+    if (remoteAuth.isOwner?.(request) === false) return rejectEgressUpgrade(socket, '403 Forbidden');
+    acceptMachineUpgrade(route, request, socket, head, ''); return true;
+  }
+
   function handleUpgrade(request: IncomingMessage, socket: UpgradeSocket, head: Buffer): void {
     const route = classifyUpgradePath(request.url);
     const trust = classifyRequestOrigin({ localPort: socket.localPort, remoteListenerPort: remoteListenerPort() });
-    if (route === 'unknown') {
-      if (decideHostAllowed(request.headers.host, allowedHosts) && tryPreviewUpgrade(request, socket, head)) return;
-      if (trust === 'remote' || !hasOtherUpgradeListener) socket.destroy();
-      return;
-    }
-    if (!decideHostAllowed(request.headers.host, allowedHosts)) {
-      socket.destroy();
-      return;
-    }
+    if (route === 'unknown') { handleUnknownUpgrade(trust, request, socket, head); return; }
+    if (!decideHostAllowed(request.headers.host, allowedHosts)) { socket.destroy(); return; }
+    if (tryEgressUpgrade(route, trust, request, socket, head)) return;
 
     const authenticated = trust === 'remote' ? remoteAuth.isUpgradeAuthorized(request) : false;
     const decision = decideUpgradeAccess({
@@ -487,11 +497,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
       tokenOk: tokenMatches(upgradeTokenFromUrl(request.url)),
     });
     const refusedStatus = refusedUpgradeStatus({ route, trust, isAllowed: decision.allow, isRetiredHub: request.headers[RETIRED_HUB_ROLE_HEADER] === 'hub' });
-    if (refusedStatus !== null) {
-      socket.write(`HTTP/1.1 ${refusedStatus}\r\nConnection: close\r\n\r\n`);
-      socket.destroy();
-      return;
-    }
+    if (refusedStatus !== null) { socket.write(`HTTP/1.1 ${refusedStatus}\r\nConnection: close\r\n\r\n`); socket.destroy(); return; }
     const deviceId = trust === 'remote' ? remoteAuth.authenticate?.(request).device?.id ?? null : null;
     if (isMachineUpgradeRoute(route)) { acceptMachineUpgrade(route, request, socket, head, deviceId ?? ''); return; }
     if (route === 'control' && trust === 'local') dashboardOrigin = webOriginOf(request.headers.origin) ?? dashboardOrigin;
@@ -513,25 +519,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
   }
 
   return {
-    controlWss,
-    onControlConnection: (handleConnection) => {
-      controlConnectionHandlers.push(handleConnection);
-    },
-    dataWss,
-    transferWss,
-    controlReplayLog,
-    sessionDataClients,
-    sessionViewerStates,
-    lastTerminalViewerLeftAtMs,
-    broadcastControl,
-    broadcastControlFlushed,
-    viewerControlClientCount,
-    isViewerConnected,
-    closeSessionDataClients,
-    closeUntrustedSockets,
-    attachDataConnection,
-    handleUpgrade,
-    dashboardOrigin: () => dashboardOrigin,
+    controlWss, onControlConnection: (handleConnection) => { controlConnectionHandlers.push(handleConnection); }, dataWss, transferWss, controlReplayLog, sessionDataClients, sessionViewerStates, lastTerminalViewerLeftAtMs, broadcastControl, broadcastControlFlushed, viewerControlClientCount, isViewerConnected, closeSessionDataClients, closeUntrustedSockets, attachDataConnection, handleUpgrade, dashboardOrigin: () => dashboardOrigin,
   };
 }
 

@@ -37,11 +37,7 @@ interface AgentHomeOptions {
   packSkillDirs?: readonly string[];
 }
 
-interface SessionAgentHomeChoice {
-  isClean?: boolean;
-  accountFolder?: string | null;
-  isSandboxed?: boolean;
-}
+interface SessionAgentHomeChoice { isClean?: boolean; accountFolder?: string | null; isSandboxed?: boolean; overrideHome?: string | null; }
 
 function realAgentHome(profile: AgentHomeProfile, env: AgentHomeEnv = process.env, homeDir: string = os.homedir()): string {
   return resolveRealAgentHome(profile, env, homeDir, readOptionalText);
@@ -53,6 +49,9 @@ function generatedAgentHomePath(profile: AgentHomeProfile, env: AgentHomeEnv = p
 
 function sandboxedHomesRootOf(profile: AgentHomeProfile, env: AgentHomeEnv): string {
   return path.join(glimmervoidHomeDir(os.homedir(), env), "agent-homes", profile.vendor, SANDBOXED_HOME_FOLDER_NAME);
+}
+function egressAgentHomesRoot(env: AgentHomeEnv = process.env, homeDir: string = os.homedir()): string {
+  return path.join(glimmervoidHomeDir(homeDir, env), "agent-homes", "egress");
 }
 
 function sessionAgentHomePath(profile: AgentHomeProfile, env: AgentHomeEnv, { isClean = false, accountFolder = null, isSandboxed = false }: SessionAgentHomeChoice): string {
@@ -604,69 +603,63 @@ interface HeldHomeContent {
 
 interface HeldAgentHomeOptions {
   renderGeneratedFiles?: () => Readonly<Record<string, string>>;
-  isClean?: boolean;
-  accountFolder?: string | null;
-  packSkillDirs?: readonly string[];
-  isSandboxed?: boolean;
-  managedMcpServers?: Readonly<Record<string, unknown>>;
+  isClean?: boolean; accountFolder?: string | null; packSkillDirs?: readonly string[];
+  isSandboxed?: boolean; overrideHome?: string | null; managedMcpServers?: Readonly<Record<string, unknown>>;
 }
 
 function holdPreparedAccountHome(profile: AgentHomeProfile, env: AgentHomeEnv, { renderBlock, renderGeneratedFiles, packSkillDirs, managedMcpServers }: HeldHomeContent, accountFolder: string): { home: string } | { refusal: string } {
-  const refusal = accountFolderRefusal(profile, env, accountFolder, os.homedir());
-  if (refusal !== null) return { refusal };
-  const accountHome = accountHomeOf(profile, accountFolder);
-  holdAgentHome(accountHome);
+  const refusal = accountFolderRefusal(profile, env, accountFolder, os.homedir()); if (refusal !== null) return { refusal };
+  const accountHome = accountHomeOf(profile, accountFolder); holdAgentHome(accountHome);
   const prepared = prepareAgentHome(profile, { env, renderBlock, generatedFiles: renderGeneratedFiles(), generatedHome: accountHome, isAccountHome: true, packSkillDirs, managedMcpServers });
-  if ("refusal" in prepared) releaseAgentHome(accountHome);
-  return prepared;
+  if ("refusal" in prepared) releaseAgentHome(accountHome); return prepared;
 }
 
 function placeholderLoginFiles(profile: AgentHomeProfile, loginHome: string, env: AgentHomeEnv, nowMs: number): { files: Record<string, string> } | { refusal: string } {
-  const sandboxLogin = profile.sandboxLogin;
-  if (sandboxLogin === undefined) return { files: {} };
+  const sandboxLogin = profile.sandboxLogin; if (sandboxLogin === undefined) return { files: {} };
   const loginConfigText = profile.config === null ? null : readOptionalText(path.join(loginHome, profile.config.configName));
-  const loginFileSegments = sandboxLogin.fileSegmentsOf(loginConfigText, env);
-  if ("refusal" in loginFileSegments) return { refusal: `A sandboxed ${profile.vendor} session cannot start: ${loginFileSegments.refusal}.` };
-  const realLoginText = readOptionalText(path.join(loginHome, ...loginFileSegments));
-  if (realLoginText === null) return { files: {} };
-  const placeholder = sandboxLogin.placeholderOf(realLoginText, nowMs);
-  if ("refusal" in placeholder) return { refusal: `A sandboxed ${profile.vendor} session cannot start: ${placeholder.refusal}.` };
+  const loginFileSegments = sandboxLogin.fileSegmentsOf(loginConfigText, env); if ("refusal" in loginFileSegments) return { refusal: `A sandboxed ${profile.vendor} session cannot start: ${loginFileSegments.refusal}.` };
+  const realLoginText = readOptionalText(path.join(loginHome, ...loginFileSegments)); if (realLoginText === null) return { files: {} };
+  const placeholder = sandboxLogin.placeholderOf(realLoginText, nowMs); if ("refusal" in placeholder) return { refusal: `A sandboxed ${profile.vendor} session cannot start: ${placeholder.refusal}.` };
   return { files: { [path.join(...loginFileSegments)]: placeholder.placeholder } };
 }
 
 function holdPreparedSandboxedHome(profile: AgentHomeProfile, env: AgentHomeEnv, { renderBlock, renderGeneratedFiles, packSkillDirs, managedMcpServers }: HeldHomeContent, choice: SessionAgentHomeChoice): { home: string } | { refusal: string } {
   const accountFolder = choice.accountFolder ?? null;
-  if (accountFolder !== null) {
-    const refusal = accountFolderRefusal(profile, env, accountFolder, os.homedir());
-    if (refusal !== null) return { refusal };
-  }
+  const accountRefusal = accountFolder === null ? null : accountFolderRefusal(profile, env, accountFolder, os.homedir()); if (accountRefusal !== null) return { refusal: accountRefusal };
   const loginEnv = accountFolder === null ? env : { ...env, [profile.homeEnvName]: accountHomeOf(profile, accountFolder) };
   const generatedHome = sessionAgentHomePath(profile, env, choice);
-  const linkRefusal = agentHomeLinkRefusal(generatedHome);
-  if (linkRefusal !== null) return { refusal: linkRefusal };
-  const placeholderLogin = placeholderLoginFiles(profile, realAgentHome(profile, loginEnv), loginEnv, clock.nowMs());
-  if ("refusal" in placeholderLogin) return placeholderLogin;
+  const linkRefusal = agentHomeLinkRefusal(generatedHome); if (linkRefusal !== null) return { refusal: linkRefusal };
+  const placeholderLogin = placeholderLoginFiles(profile, realAgentHome(profile, loginEnv), loginEnv, clock.nowMs()); if ("refusal" in placeholderLogin) return placeholderLogin;
   holdAgentHome(generatedHome);
-  const generatedFiles = { ...renderGeneratedFiles(), ...placeholderLogin.files };
-  const prepared = prepareAgentHome(profile, { env: loginEnv, renderBlock, generatedFiles, generatedHome, isClean: choice.isClean, isSandboxed: true, packSkillDirs, managedMcpServers });
-  if ("refusal" in prepared) releaseAgentHome(generatedHome);
-  return prepared;
+  const prepared = prepareAgentHome(profile, { env: loginEnv, renderBlock, generatedFiles: { ...renderGeneratedFiles(), ...placeholderLogin.files }, generatedHome, isClean: choice.isClean, isSandboxed: true, packSkillDirs, managedMcpServers });
+  if ("refusal" in prepared) releaseAgentHome(generatedHome); return prepared;
 }
 
-function holdPreparedAgentHome(profile: AgentHomeProfile, env: AgentHomeEnv, renderBlock: (operatorText: string) => string, { renderGeneratedFiles = () => ({}), isClean, accountFolder = null, packSkillDirs = [], isSandboxed = false, managedMcpServers }: HeldAgentHomeOptions = {}): { home: string } | { refusal: string } {
+function holdPreparedOverrideHome(profile: AgentHomeProfile, env: AgentHomeEnv, content: HeldHomeContent, overrideHome: string, isClean?: boolean): { home: string } | { refusal: string } {
+  const linkRefusal = agentHomeLinkRefusal(overrideHome); if (linkRefusal !== null) return { refusal: linkRefusal };
+  holdAgentHome(overrideHome);
+  const prepared = prepareAgentHome(profile, { env, renderBlock: content.renderBlock, generatedFiles: content.renderGeneratedFiles(), generatedHome: overrideHome, isClean, isSandboxed: true, packSkillDirs: content.packSkillDirs, managedMcpServers: content.managedMcpServers });
+  if ("refusal" in prepared) releaseAgentHome(overrideHome); return prepared;
+}
+
+function holdPreparedSpecialHome(profile: AgentHomeProfile, env: AgentHomeEnv, content: HeldHomeContent, choice: SessionAgentHomeChoice): { home: string } | { refusal: string } | null {
+  if (choice.overrideHome) return holdPreparedOverrideHome(profile, env, content, choice.overrideHome, choice.isClean);
+  if (choice.isSandboxed) return holdPreparedSandboxedHome(profile, env, content, choice);
+  return choice.accountFolder ? holdPreparedAccountHome(profile, env, content, choice.accountFolder) : null;
+}
+
+function holdPreparedAgentHome(profile: AgentHomeProfile, env: AgentHomeEnv, renderBlock: (operatorText: string) => string, { renderGeneratedFiles = () => ({}), isClean, accountFolder = null, packSkillDirs = [], isSandboxed = false, overrideHome = null, managedMcpServers }: HeldAgentHomeOptions = {}): { home: string } | { refusal: string } {
   if (isClean && !profile.cleanOmits) return { refusal: `a clean ${profile.vendor} home is not supported` };
   if (isClean && accountFolder !== null) return { refusal: `a clean ${profile.vendor} home cannot run under an added account` };
   const content = { renderBlock, renderGeneratedFiles, packSkillDirs, managedMcpServers };
-  if (isSandboxed) return holdPreparedSandboxedHome(profile, env, content, { isClean, accountFolder, isSandboxed });
-  if (accountFolder !== null) return holdPreparedAccountHome(profile, env, content, accountFolder);
+  const special = holdPreparedSpecialHome(profile, env, content, { isClean, accountFolder, isSandboxed, overrideHome });
+  if (special !== null) return special;
   const generatedHome = generatedAgentHomePath(profile, env, os.homedir(), isClean);
   if (path.resolve(realAgentHome(profile, env)) === path.resolve(generatedHome)) return { refusal: `${profile.homeEnvName} already points at the generated home ${generatedHome}` };
-  const linkRefusal = agentHomeLinkRefusal(generatedHome);
-  if (linkRefusal !== null) return { refusal: linkRefusal };
+  const linkRefusal = agentHomeLinkRefusal(generatedHome); if (linkRefusal !== null) return { refusal: linkRefusal };
   holdAgentHome(generatedHome);
   const prepared = prepareAgentHome(profile, { env, renderBlock, generatedFiles: renderGeneratedFiles(), generatedHome, isClean, packSkillDirs, managedMcpServers });
-  if ("refusal" in prepared) releaseAgentHome(generatedHome);
-  return prepared;
+  if ("refusal" in prepared) releaseAgentHome(generatedHome); return prepared;
 }
 
 const liveSessionCountByHome = new Map<string, number>();
@@ -702,21 +695,17 @@ function openInUseLock(generatedHome: string): number | null {
   }
 }
 
-function releaseSecretsUnlessHeldElsewhere(generatedHome: string, { whenLocksMissing }: { whenLocksMissing: "release" | "keep" }): void {
+function releaseSecretsUnlessHeldElsewhere(generatedHome: string, { whenLocksMissing, onRelease = "keep" }: { whenLocksMissing: "release" | "keep"; onRelease?: "keep" | "remove" }): void {
   const locks = loadFileLocks();
-  if (locks === null) {
-    if (whenLocksMissing === "release") releaseAgentHomeSecrets(generatedHome);
-    return;
-  }
+  if (locks === null) { if (whenLocksMissing === "release") releaseAgentHomeSecrets(generatedHome); return; }
   const lockDescriptor = openInUseLock(generatedHome);
   if (lockDescriptor === null) return;
+  let folderAction: "keep" | "remove" = "keep";
   try {
     if (!locks.tryLock(lockDescriptor)) return;
-    releaseAgentHomeSecrets(generatedHome);
-    locks.unlock(lockDescriptor);
-  } finally {
-    fs.closeSync(lockDescriptor);
-  }
+    releaseAgentHomeSecrets(generatedHome); folderAction = onRelease; locks.unlock(lockDescriptor);
+  } finally { fs.closeSync(lockDescriptor); }
+  if (folderAction === "remove") fs.rmSync(generatedHome, { recursive: true, force: true });
 }
 
 function holdAgentHome(generatedHome: string): void {
@@ -764,18 +753,16 @@ function releaseEveryUnheldSandboxedHomeSecrets(profile: AgentHomeProfile, env: 
 }
 
 function releaseEveryUnheldAgentHomeSecrets(env: AgentHomeEnv = process.env, accountHomes: readonly { profile: AgentHomeProfile; folder: string }[] = []): void {
-  for (const { profile, folder } of accountHomes) {
-    releaseUnheldAccountHomeSecrets(profile, folder);
-  }
+  for (const { profile, folder } of accountHomes) releaseUnheldAccountHomeSecrets(profile, folder);
   for (const profile of AGENT_HOME_PROFILES) {
     releaseUnheldAgentHomeSecrets(generatedAgentHomePath(profile, env));
-    if (profile.cleanOmits) {
-      releaseUnheldAgentHomeSecrets(generatedAgentHomePath(profile, env, undefined, true));
-    }
+    if (profile.cleanOmits) releaseUnheldAgentHomeSecrets(generatedAgentHomePath(profile, env, undefined, true));
     if (profile.sandboxLogin !== undefined) releaseEveryUnheldSandboxedHomeSecrets(profile, env);
   }
+  const egressRoot = egressAgentHomesRoot(env);
+  for (const entry of listFolder(egressRoot)) if (entry.isDirectory()) releaseSecretsUnlessHeldElsewhere(path.join(egressRoot, entry.name), { whenLocksMissing: "keep", onRelease: "remove" });
 }
 
-export { makeFoldersWritable, removeEveryPrivateAgentHome, generatedAgentHomePath, sessionAgentHomePath, holdAgentHome, holdPreparedAgentHome, prepareAccountHome, prepareSandboxedAccountHome, readGlobalSettingAtLaunch, realAgentHome, releaseAgentHome, releaseEveryUnheldAgentHomeSecrets };
+export { egressAgentHomesRoot, makeFoldersWritable, removeEveryPrivateAgentHome, generatedAgentHomePath, sessionAgentHomePath, holdAgentHome, holdPreparedAgentHome, prepareAccountHome, prepareSandboxedAccountHome, readGlobalSettingAtLaunch, realAgentHome, releaseAgentHome, releaseEveryUnheldAgentHomeSecrets };
 
 export type { SessionAgentHomeChoice };

@@ -1,4 +1,4 @@
-import { CONTROL_ROUTE, MACHINE_FEED_ROUTE, MACHINE_HAND_ROUTE, PAGE_TOKEN_QUERY_NAME, TERMINAL_ROUTE_PREFIX } from '../../shared/contracts/machines.ts';
+import { CONTROL_ROUTE, MACHINE_EGRESS_ROUTE, MACHINE_EGRESS_SOCKET_SUFFIX, MACHINE_FEED_ROUTE, MACHINE_HAND_ROUTE, PAGE_TOKEN_QUERY_NAME, TERMINAL_ROUTE_PREFIX } from '../../shared/contracts/machines.ts';
 import { TRANSFER_PATH } from '../../shared/contracts/transfer-messages.ts';
 import { isLoopbackHost } from './remote-config.ts';
 
@@ -17,11 +17,11 @@ function upgradePathname(rawUrl: unknown): string {
   return rawUrl.slice(0, queryOrFragmentAt);
 }
 
-type MachineUpgradeRoute = 'machine-feed' | 'machine-hand';
+type MachineUpgradeRoute = 'machine-feed' | 'machine-hand' | 'machine-egress';
 type UpgradeRoute = 'control' | 'data' | 'transfer' | MachineUpgradeRoute | 'unknown';
 
 function isMachineUpgradeRoute(route: UpgradeRoute): route is MachineUpgradeRoute {
-  return route === 'machine-feed' || route === 'machine-hand';
+  return route === 'machine-feed' || route === 'machine-hand' || route === 'machine-egress';
 }
 
 function refusedUpgradeStatus({ route, trust, isAllowed, isRetiredHub }: { route: UpgradeRoute; trust: 'local' | 'remote'; isAllowed: boolean; isRetiredHub: boolean }): string | null {
@@ -35,6 +35,7 @@ function classifyUpgradePath(rawUrl: unknown): UpgradeRoute {
   if (pathname === TRANSFER_PATH) return 'transfer';
   if (pathname === MACHINE_FEED_ROUTE) return 'machine-feed';
   if (pathname === MACHINE_HAND_ROUTE) return 'machine-hand';
+  if (pathname.startsWith(`${MACHINE_EGRESS_ROUTE}/`) && pathname.endsWith(MACHINE_EGRESS_SOCKET_SUFFIX)) return 'machine-egress';
   if (pathname.startsWith(TERMINAL_ROUTE_PREFIX)) return 'data';
   return 'unknown';
 }

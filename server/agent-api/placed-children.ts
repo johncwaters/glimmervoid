@@ -48,9 +48,10 @@ function createPlacedChildren(runtime: AgentApiRuntime, channels: ChildChannels,
   const store = createPlacementStore(runtime);
   const { askAboutChild, isConnected, noteProgress, placementByChildId, record } = store;
   const news = createPlacementNews(runtime, channels, store);
+  runtime.machines?.events.on('removed', (machineId) => { runtime.remoteEgress?.revokeByMachine(machineId); });
   const placementChannels = createPlacementChannels(channels, store);
   const { place } = createPlacementSpawner(runtime, placementChannels, spawner, store, news);
-  const { adoptStoredPlacements } = createPlacementAdoption(runtime, store, placementChannels, news);
+  const { adoptStoredPlacements } = createPlacementAdoption(runtime, store, placementChannels, news, channels.post);
 
   async function forward<Verb extends 'send' | 'answer' | 'close'>({ childId, childName }: AgentChannel, verb: Verb, body: ChildVerbRequestOf<Verb>, endedText: string): Promise<{ ok: true } | { ok: false; refusal: AgentRefusalReply }> {
     const placement = placementByChildId.get(childId);
@@ -77,6 +78,7 @@ function createPlacedChildren(runtime: AgentApiRuntime, channels: ChildChannels,
   }
 
   async function noteClosedByParent(childId: string): Promise<string | null> {
+    runtime.remoteEgress?.revokeByChild(childId);
     const placement = placementByChildId.get(childId);
     if (placement === undefined || placement.holder === 'nobody') return null;
     placement.holder = 'closing';
@@ -86,6 +88,7 @@ function createPlacedChildren(runtime: AgentApiRuntime, channels: ChildChannels,
   }
 
   async function close(channel: AgentChannel, discard: boolean): PlacedOutcome<'close'> {
+    runtime.remoteEgress?.revokeByChild(channel.childId);
     const closed = await forward(channel, 'close', { discard, cause: 'parent-closed' }, 'has already ended');
     if (!closed.ok) return closed.refusal;
     channels.quietNewsOf(channel.childId);

@@ -72,9 +72,43 @@ function decideBindHost({ envHost, insecureBind }: { envHost?: unknown; insecure
   return { host, allowed: false, reason: 'non-loopback' };
 }
 
+function parsePublicHostParts(publicHost: string): { hostOnly: string; hasExplicitPort: boolean } | null {
+  if (publicHost.startsWith('[')) {
+    const closeAt = publicHost.indexOf(']');
+    if (closeAt === -1) return null;
+    return { hostOnly: publicHost.slice(0, closeAt + 1), hasExplicitPort: publicHost[closeAt + 1] === ':' };
+  }
+  return { hostOnly: publicHost.split(':')[0] ?? '', hasExplicitPort: publicHost.includes(':') };
+}
+
+function matchingAllowedOrigin(allowedOrigins: readonly string[] | undefined, publicHost: string): string | null {
+  const lowered = publicHost.toLowerCase();
+  for (const origin of allowedOrigins ?? []) {
+    const parsed = URL.parse(origin);
+    if (parsed !== null && parsed.host.toLowerCase() === lowered) return parsed.origin;
+  }
+  return null;
+}
+
+function remotePublicOriginOf(remote: { publicHost: string; allowedOrigins?: readonly string[] }, boundRemotePort: number | null): string | null {
+  if (boundRemotePort === null) return null;
+  const publicHost = remote.publicHost.trim();
+  if (publicHost === '') return null;
+  if (/^https?:\/\//i.test(publicHost)) return URL.parse(publicHost)?.origin ?? null;
+  const matchedOrigin = matchingAllowedOrigin(remote.allowedOrigins, publicHost);
+  if (matchedOrigin !== null) return matchedOrigin;
+  const parsed = parsePublicHostParts(publicHost);
+  if (parsed === null) return null;
+  if (isLoopbackHost(parsed.hostOnly)) {
+    const authority = !parsed.hasExplicitPort && boundRemotePort !== 80 ? `${publicHost}:${boundRemotePort}` : publicHost;
+    return URL.parse(`http://${authority}`)?.origin ?? null;
+  }
+  return URL.parse(`https://${publicHost}`)?.origin ?? null;
+}
+
 function pairUrlOf(remote: { port: number | null; publicHost: string }, token: string): string {
   if (remote.publicHost) return `https://${remote.publicHost}/pair/${token}`;
   return `http://127.0.0.1:${remote.port}/pair/${token}`;
 }
 
-export { pairUrlOf, remoteListenerPortPath, resolveLocalPort, normalizeRemoteConfig, validateRemoteConfig, decideBindHost, isLoopbackHost };
+export { pairUrlOf, remoteListenerPortPath, remotePublicOriginOf, resolveLocalPort, normalizeRemoteConfig, validateRemoteConfig, decideBindHost, isLoopbackHost };

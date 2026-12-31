@@ -503,7 +503,7 @@ function prepareHome(env: Record<string, string | undefined>, sessionFolder: str
   if (!hooks) return { refusal: HOOKS_BLOCK_REFUSAL };
   const trustedHashes = trustedHashesByHookTables.get(renderCodexHookTables(hooks)) ?? null;
   const realHome = realAgentHome(CODEX_HOME_PROFILE, env);
-  const generatedHome = sessionAgentHomePath(CODEX_HOME_PROFILE, env, homeChoice);
+  const generatedHome = homeChoice.overrideHome ?? sessionAgentHomePath(CODEX_HOME_PROFILE, env, homeChoice);
   holdTrustedFolder(sessionFolder);
   const heldFolders = [...trustedFolderByPath.keys()];
   const trustedFolders = [...new Set(heldFolders.flatMap((folder) => [folder, canonicalizePath(folder)]))];
@@ -518,7 +518,7 @@ function prepareHome(env: Record<string, string | undefined>, sessionFolder: str
       .filter(({ relativeKey }) => !disabledKeys.has(relativeKey))
       .map(({ relativeKey, currentHash }) => ({ key: `${canonicalGeneratedHome}${path.sep}${relativeKey}`, currentHash }));
     return renderCodexHooksBlock({ hooks, trustedHashes, projectHookTrust: [...userHookTrust, ...folderProjectHookTrust], operatorText, realHome, generatedHome: canonicalGeneratedHome, trustedFolders });
-  }, { isClean: homeChoice.isClean, accountFolder: homeChoice.accountFolder ?? null, packSkillDirs, isSandboxed: homeChoice.isSandboxed });
+  }, { isClean: homeChoice.isClean, accountFolder: homeChoice.accountFolder ?? null, packSkillDirs, isSandboxed: homeChoice.isSandboxed, overrideHome: homeChoice.overrideHome ?? null });
   if ("refusal" in prepared) {
     releaseTrustedFolder(sessionFolder);
     return prepared;

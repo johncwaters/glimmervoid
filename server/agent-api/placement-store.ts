@@ -12,7 +12,7 @@ import { createPlacementRecord } from './placement-record.ts';
 
 const VERB_ANSWER_TIMEOUT_MS = 15_000;
 
-type PlacementIdentity = Pick<StoredPlacement, 'childId' | 'childName' | 'agentId' | 'machineId' | 'machineName' | 'linkKind' | 'handDeviceId'>;
+type PlacementIdentity = Pick<StoredPlacement, 'childId' | 'childName' | 'agentId' | 'machineId' | 'machineName' | 'linkKind' | 'handDeviceId' | 'isHomeEgress'>;
 
 interface Placement extends PlacementIdentity {
   parent: Session;
@@ -27,11 +27,12 @@ interface Placement extends PlacementIdentity {
   stopWatchingParent: () => void;
 }
 
-function storedPlacementOf({ childId, childName, agentId, machineId, machineName, linkKind, handDeviceId, parent, phase, readThroughSeq, unreadDroppedCount, progress }: Placement): StoredPlacement {
+function storedPlacementOf({ childId, childName, agentId, machineId, machineName, linkKind, handDeviceId, isHomeEgress, parent, phase, readThroughSeq, unreadDroppedCount, progress }: Placement): StoredPlacement {
   return {
     childId, childName, agentId, machineId, machineName, parentId: parent.id, readThroughSeq, machineDroppedCount: progress.machineDroppedCount, unreadDroppedCount, hasEnded: phase === 'ended',
     ...(linkKind === undefined ? {} : { linkKind }),
     ...(handDeviceId === undefined ? {} : { handDeviceId }),
+    ...(isHomeEgress === true ? { isHomeEgress: true } : {}),
   };
 }
 
@@ -65,7 +66,7 @@ function endPlacement(placement: Placement): void {
 }
 
 function createPlacementStore(runtime: AgentApiRuntime) {
-  const { channelsByChildId, logger } = runtime;
+  const { channelsByChildId, logger, remoteEgress } = runtime;
   const { askAboutChild, isConnected, viewOf } = createMachineAsker(runtime);
   const placementByChildId = new Map<string, Placement>();
   const sessionOf = ({ machineId, childId }: Placement) => viewOf(machineId)?.sessions.find(({ id }) => id === childId);
@@ -74,6 +75,11 @@ function createPlacementStore(runtime: AgentApiRuntime) {
     isConnected, logger,
     askToClose: (machineId, childId) => askAboutChild(machineId, childId, 'close', { discard: false, cause: 'parent-ended' }),
   });
+
+  function endPlacementAndRevoke(placement: Placement): void {
+    endPlacement(placement);
+    remoteEgress?.revokeByChild(placement.childId);
+  }
 
   function saveRecord(): void {
     record.save(() => [...placementByChildId.values()].filter(({ phase, holder }) => phase !== 'asking' && (holder === 'machine' || holder === 'gone')).map(storedPlacementOf));
@@ -89,7 +95,7 @@ function createPlacementStore(runtime: AgentApiRuntime) {
       holder: 'machine',
       earlyFrames: [],
       stopWatchingParent: onParentStopped(parent, () => {
-        if (placement.phase === 'asking') endPlacement(placement);
+        if (placement.phase === 'asking') endPlacementAndRevoke(placement);
         closeOnMachine(placement);
       }),
     };
@@ -99,13 +105,13 @@ function createPlacementStore(runtime: AgentApiRuntime) {
   }
 
   function closeOnMachine(placement: Placement): void {
-    placement.holder = 'closing';
+    remoteEgress?.revokeByChild(placement.childId); placement.holder = 'closing';
     owedCloses.owe(placement.machineId, placement.childId);
     saveRecord();
   }
 
   function forgetPlacement(placement: Placement): void {
-    endPlacement(placement);
+    endPlacementAndRevoke(placement);
     placement.stopWatchingParent();
     placementByChildId.delete(placement.childId);
   }
@@ -124,7 +130,7 @@ function createPlacementStore(runtime: AgentApiRuntime) {
     saveRecord();
   }
 
-  return { askAboutChild, closeOnMachine, endPlacement, forgetPlacement, hold, isConnected, markPlaced, noteProgress, owedCloses, placementByChildId, record, saveRecord, sessionOf, viewOf };
+  return { askAboutChild, closeOnMachine, endPlacement: endPlacementAndRevoke, forgetPlacement, hold, isConnected, markPlaced, noteProgress, owedCloses, placementByChildId, record, saveRecord, sessionOf, viewOf };
 }
 
 type PlacementStore = ReturnType<typeof createPlacementStore>;

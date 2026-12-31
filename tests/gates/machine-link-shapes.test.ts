@@ -8,7 +8,7 @@ import { MACHINE_MESSAGE_TYPES, TYPES_SENT_TO_MACHINE } from '../../public/state
 import { ClientMessage, ServerMessage } from '../../shared/contracts/control-messages.ts';
 import { DATA_ATTACH_HISTORY_PARAM, DATA_ATTACH_OUTPUT_PARAM, DATA_ATTACH_PAUSED_OUTPUT, DataClientMessage, InputAckFrame, OutputBeatFrame, PtySizeFrame } from '../../shared/contracts/data-messages.ts';
 import { LinkPreview } from '../../shared/contracts/link-preview.ts';
-import { ChildVerbRequest, CONTROL_ROUTE, CONTROL_TOKEN_ROUTE, HAND_LINK_MIN_PROTOCOL, HAND_LINK_WIRE_PROFILE, HandWireFrame, LINK_PREVIEW_ROUTE, LINKED_HOME_HEADER, ListedMachine, MACHINE_CHILD_SYNC_SUFFIX, MACHINE_CHILDREN_ROUTE, MACHINE_CLI_VERSION, MACHINE_FEED_ROUTE, MACHINE_INFO_ROUTE, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_SESSIONS_ROUTE, MACHINE_UPDATE_ENDPOINTS, MACHINE_UPDATE_MIN_PROTOCOL, MachineChildFrame, MachineChildReply, MachineFeedFrame, MachineInfo, MachineSpawnRequest, MachineUpdateBinaryCommitReply, MachineUpdateBinaryCommitRequest, MachineUpdateBinaryPlanReply, MachineUpdateBinaryPlanRequest, MachineUpdateBinaryUploadReply, MachineUpdateReleaseReply, MachineUpdateReleaseRequest, OUTPUT_CONTRACT_MIN_PROTOCOL, PAGE_TOKEN_HEADER, PAGE_TOKEN_QUERY_NAME, REMOTE_REFUSAL_HEADER, RemoteRefusal, SESSION_REPLY_PATH_SUFFIX, SessionReplyOutcome, SessionReplyRequest, TERMINAL_ROUTE_PREFIX, LINKED_HOME_PROTOCOL_HEADER, HOME_VAULT_MIN_PROTOCOL, MACHINE_VAULT_ANSWER_ROUTE, MACHINE_VAULT_CARD_ROUTE, MachineVaultFrame, VaultAnswer, VaultCardNotice, WIP_SYNC_MIN_PROTOCOL, WIP_SYNC_WIRE_PROFILE } from '../../shared/contracts/machines.ts';
+import { ChildVerbRequest, CONTROL_ROUTE, CONTROL_TOKEN_ROUTE, HAND_LINK_MIN_PROTOCOL, HAND_LINK_WIRE_PROFILE, HandWireFrame, LINK_PREVIEW_ROUTE, LINKED_HOME_HEADER, ListedMachine, MACHINE_CHILD_SYNC_SUFFIX, MACHINE_CHILDREN_ROUTE, MACHINE_CLI_VERSION, MACHINE_EGRESS_MIN_PROTOCOL_VERSION, MACHINE_FEED_ROUTE, MACHINE_INFO_ROUTE, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_SESSIONS_ROUTE, MACHINE_UPDATE_ENDPOINTS, MACHINE_UPDATE_MIN_PROTOCOL, MachineChildFrame, MachineChildReply, MachineEgressGrant, MachineFeedFrame, MachineInfo, MachineSpawnRequest, MachineUpdateBinaryCommitReply, MachineUpdateBinaryCommitRequest, MachineUpdateBinaryPlanReply, MachineUpdateBinaryPlanRequest, MachineUpdateBinaryUploadReply, MachineUpdateReleaseReply, MachineUpdateReleaseRequest, OUTPUT_CONTRACT_MIN_PROTOCOL, PAGE_TOKEN_HEADER, PAGE_TOKEN_QUERY_NAME, REMOTE_EGRESS_WIRE_PROFILE, REMOTE_REFUSAL_HEADER, RemoteRefusal, SESSION_REPLY_PATH_SUFFIX, SessionReplyOutcome, SessionReplyRequest, TERMINAL_ROUTE_PREFIX, LINKED_HOME_PROTOCOL_HEADER, HOME_VAULT_MIN_PROTOCOL, MACHINE_VAULT_ANSWER_ROUTE, MACHINE_VAULT_CARD_ROUTE, MachineVaultFrame, VaultAnswer, VaultCardNotice, WIP_SYNC_MIN_PROTOCOL, WIP_SYNC_WIRE_PROFILE } from '../../shared/contracts/machines.ts';
 import { shippedProgramFileNames } from '../../server/core/runtime-paths.ts';
 import { TRANSFER_PATH, TransferReply, TransferRequest } from '../../shared/contracts/transfer-messages.ts';
 import { FRAME_OPEN_ROUTE, FRAME_ROUTE, WHITEBOARD_ASSET_ROUTE } from '../../shared/contracts/whiteboard.ts';
@@ -58,6 +58,7 @@ const CURRENT_FEATURE_FLOORS: Readonly<Record<string, FeatureFloorSpec>> = Objec
   'output-contract': { minProtocol: OUTPUT_CONTRACT_MIN_PROTOCOL, shapeNames: ['child output-contract', 'child output-contract-envelope'] },
   'wip-sync': { minProtocol: WIP_SYNC_MIN_PROTOCOL, shapeNames: ['child wip-sync', 'child wip-sync-envelope', 'child reply'] },
   'hand-link': { minProtocol: HAND_LINK_MIN_PROTOCOL, shapeNames: ['hand wire-frame', 'hand wire-profile', 'cli listed-machine', 'cli version'] },
+  'remote-egress': { minProtocol: MACHINE_EGRESS_MIN_PROTOCOL_VERSION, shapeNames: ['egress grant', 'egress wire-profile'] },
 });
 
 function messageDigests(prefix: string, contract: typeof ClientMessage | typeof ServerMessage, crosses: (type: string) => boolean): [string, string][] {
@@ -82,6 +83,8 @@ function currentDigestByShape(): DigestByShape {
     ['child wip-sync-envelope', digestOf(MachineSpawnRequest.pick({ childId: true, wipSync: true }))],
     ['hand wire-frame', digestOf(HandWireFrame)],
     ['hand wire-profile', digestOf(z.literal(JSON.stringify({ minProtocol: HAND_LINK_MIN_PROTOCOL, ...HAND_LINK_WIRE_PROFILE })))],
+    ['egress grant', digestOf(MachineEgressGrant)],
+    ['egress wire-profile', digestOf(z.literal(JSON.stringify(REMOTE_EGRESS_WIRE_PROFILE)))],
     ['cli listed-machine', digestOf(ListedMachine)],
     ['cli version', digestOf(z.literal(MACHINE_CLI_VERSION))],
     ...Object.entries(ChildVerbRequest).map(([verb, request]): [string, string] => [`child ${verb}`, digestOf(request)]),

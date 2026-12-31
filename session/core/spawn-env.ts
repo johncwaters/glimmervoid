@@ -126,7 +126,10 @@ function buildAgentEnv(
   scrubGlimmervoidSecrets(env);
   for (const key of LAUNCHING_TERMINAL_IDENTITY_KEYS) delete env[key];
   if (isSaneYoloGuarded(extraEnv)) scrubInheritedSafetyNetEnv(env);
-  Object.assign(env, extraEnv || {});
+  for (const [key, value] of Object.entries(extraEnv || {})) {
+    if (value === undefined) { delete env[key]; continue; }
+    env[key] = value;
+  }
   Object.assign(env, profile.set || {});
   if (resourceProfile) Object.assign(env, runnerConcurrencyEnv(resourceProfile, env));
   const uniquePathDirs = prependPathDirs.filter((directory, index) =>
