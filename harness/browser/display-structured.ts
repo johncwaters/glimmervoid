@@ -198,7 +198,6 @@ async function verifyCommentDrafts({ page, displaySelector, shotPrefix, showFrom
   const startEdges = () => cards.evaluateAll((items) => items.flatMap((item) => [...item.querySelectorAll('.display-comment-heading, .display-comment-excerpt, .plan-paragraph, .display-comment-editor')]
     .filter((line) => (line as HTMLElement).offsetParent !== null && line.closest('details, li li') === null)
     .map((line) => Math.round(line.getBoundingClientRect().left + parseFloat(getComputedStyle(line).paddingLeft) + parseFloat(getComputedStyle(line).borderLeftWidth)))));
-  assert.equal(new Set(await startEdges()).size, 1, 'the heading, quote and reply of every draft start at one edge');
   assert.equal(await cards.first().getByRole('link', { name: 'Reply to @sam, open thread' }).getAttribute('href'), 'https://github.com/acme/app/pull/7#discussion_r1');
   await cards.first().locator('.display-comment-reply summary').click();
   assert.equal(await cards.first().getByRole('textbox').count(), 0, 'opening folded details does not open the editor');

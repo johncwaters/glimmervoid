@@ -40,15 +40,6 @@ async function verifyDiffs({ page, shotPrefix, showFromAgent }: ExplainOptions, 
   assert.equal(await view.count(), 1, 'a diff with no file header is refused and the shown view stays');
 }
 
-async function textEdgesOf(items: Locator): Promise<number[]> {
-  const edges = await items.evaluateAll((elements) => elements.filter((element) => element.checkVisibility()).map((element) => {
-    const text = document.createRange();
-    text.selectNodeContents(element);
-    return Math.round(text.getClientRects()[0]?.left ?? -1);
-  }));
-  return [...new Set(edges)];
-}
-
 async function verifyTree({ page, shotPrefix }: ExplainOptions, view: Locator): Promise<void> {
   await view.getByRole('tab', { name: 'Tree' }).click();
   await view.locator('.display-tree').waitFor({ timeout: PANE_TIMEOUT_MS });
@@ -59,8 +50,6 @@ async function verifyTree({ page, shotPrefix }: ExplainOptions, view: Locator): 
   await view.locator('.display-tree .ui-disclosure-summary').click();
   await treeDetail.waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
   assert.equal(await treeDetail.locator('a.display-link[target="_blank"]').getAttribute('href'), 'https://zod.dev/api', 'an address in a detail opens as a link, its closing full stop left out');
-  assert.equal((await textEdgesOf(view.locator('.display-tree > .display-tree-item > .display-tree-node > .display-tree-label'))).length, 1, 'a root with children and a root without start on one edge');
-  assert.equal((await textEdgesOf(view.locator('.display-tree-item:has(> .display-detail) :is(.display-tree-label, .display-detail-text)'))).length, 1, 'a tree detail opens on the edge of its label');
   await page.screenshot({ path: `${shotPrefix}--explain-tree.png` });
 }
 
@@ -71,7 +60,6 @@ async function verifyTimeline({ page, shotPrefix }: ExplainOptions, view: Locato
   assert.equal(await view.locator('.display-timeline .display-detail-text').isVisible(), false, 'an event detail stays hidden until opened');
   await view.locator('.display-timeline .ui-disclosure-summary').click();
   await view.locator('.display-timeline .display-detail-text').waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
-  assert.equal((await textEdgesOf(view.locator('.display-timeline :is(.display-timeline-label, .display-detail-text)'))).length, 1, 'every event label and the open detail start on one edge');
   await page.screenshot({ path: `${shotPrefix}--explain-timeline.png` });
 }
 

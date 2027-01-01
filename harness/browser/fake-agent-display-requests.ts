@@ -1,3 +1,4 @@
+import { COMPONENT_RULE_REQUESTS } from './display-component-rules.ts';
 const SIGNUPS_ELEMENTS = {
   main: { type: 'stack', children: ['headline', 'columns', 'views'] },
   headline: { type: 'grid', columns: 2, children: ['total', 'status'] },
@@ -87,7 +88,8 @@ const COMMENT_DRAFTS = [
   { to: '@sam', url: 'https://github.com/acme/app/pull/7#discussion_r2', quote: REVIEW_BOT_COMMENT, body: 'Dropped. The host answers on the first try since the timeout went up.<!-- agent note -->' },
 ];
 
-export const DISPLAY_REQUEST_BY_COMMAND: ReadonlyMap<string, unknown> = new Map([
+export const DISPLAY_REQUEST_BY_COMMAND: ReadonlyMap<string, unknown> = new Map<string, unknown>([
+  ...COMPONENT_RULE_REQUESTS,
   ['display-post', { command: 'show', title: 'Signups', root: 'main', elements: SIGNUPS_ELEMENTS }],
   ['display-replace', { command: 'show', title: 'Signups', root: 'total', elements: { total: { type: 'metric', label: 'signups', value: 5000 } } }],
   ['display-malformed', { command: 'show', title: 'Broken', root: 'main', elements: { main: { type: 'stack', children: ['missing'] } } }],

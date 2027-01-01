@@ -1,6 +1,7 @@
 import type { Page } from 'playwright-core';
 import { verifyCardChrome } from './card-chrome.ts';
 import type { ControlFaultController } from './continuity.ts';
+import { verifyComponentRules } from './display-components.ts';
 import { verifyDisplayPane } from './display-pane.ts';
 import { verifyMachineAlert } from './machine-alert.ts';
 import { verifyMachinePicker } from './machine-picker.ts';
@@ -24,6 +25,7 @@ const VERIFY_BY_STEP_KIND = {
   'assert-card-chrome': verifyCardChrome,
   'assert-pane-layout': verifyPaneLayout,
   'assert-display-pane': verifyDisplayPane,
+  'assert-display-components': verifyComponentRules,
   'assert-machine-alert': verifyMachineAlert,
   'assert-machine-picker': verifyMachinePicker,
   'assert-machine-power': verifyMachinePower,

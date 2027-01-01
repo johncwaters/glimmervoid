@@ -29,7 +29,7 @@ interface DisplayPaneOptions {
   projectDirectory: string;
   shotPrefix: string;
 }
-async function sendAgentCommand(page: Page, command: string): Promise<void> {
+export async function sendAgentCommand(page: Page, command: string): Promise<void> {
   await page.locator(TERMINAL_INPUT).focus();
   await page.keyboard.type(command);
   await page.keyboard.press('Enter');
