@@ -92,4 +92,4 @@ async function resolveTerminalHost(spawn: PtySpawn, terminalKeeper: TerminalKeep
 }
 
 export { resolveTerminalHost, spawnHere, spawnWithNodePty };
-export type { TerminalKeeperAccess, PtySpawn, SessionPty };
+export type { TerminalHost, TerminalLaunch, TerminalKeeperAccess, PtySpawn, SessionPty };

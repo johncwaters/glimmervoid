@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Settings no longer flashes a greyed-out Connect GitHub button while it reads your GitHub connection.
+- **A new session's terminal no longer gets stuck at 80 by 24.** When the dashboard sent the terminal's size while the agent was still starting, the agent never heard about it and drew in a corner until you resized the window.
 - **Pictures and live pages in the Display pane no longer jump while they load.** A small picture holds its own width instead of squeezing what sits beside it, and a page that reloads keeps its height while a script that blocks it loads.
 - A session that another session spawned and then closed no longer stays on the dashboard as an ended card after a restart when it left messages nobody read. Closed sessions an older version kept are cleared at the next restart.
 - The Display pane now lines up values with their labels and shows the range of each line chart. Flow arrows go around boxes they skip, and a chevron marks details you can open.

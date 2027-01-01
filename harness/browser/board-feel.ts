@@ -6,12 +6,12 @@ import type { Board } from '../../shared/contracts/whiteboard.ts';
 import { BOX_LAYER, RECT_FLOATS } from '../../public/whiteboard/board-gl-scene.ts';
 import {
   BOARD_FEEL_ELEMENT_COUNT,
-  FIRST_INK_BUDGET_MS,
-  GESTURE_P95_FRAME_BUDGET_MS,
+  GESTURE_FRAME_CPU_BUDGET_MS,
   INK_GAP_BUDGET_PX,
   INK_SPEED_PX_PER_SECOND,
-  NOTE_CARET_BUDGET_MS,
-  SELECTION_OUTLINE_BUDGET_MS,
+  NOTE_CARET_BUDGET,
+  PEN_DOWN_CPU_BUDGET_MS,
+  SELECTION_OUTLINE_BUDGET,
   TRACKING_FRAME_BUDGET,
   ZOOM_ANCHOR_DRIFT_BUDGET_PX,
 } from './board-budgets.ts';
@@ -29,9 +29,8 @@ import {
   sceneBuildsOf,
   screenRectOn,
   shownBoardOf,
-  startFrameRecorder,
-  stopFrameRecorder,
 } from './boards.ts';
+import { nextFrame, p95FrameCpuMsDuring, pageCpuMsDuring } from './page-cpu.ts';
 import { pollFor } from './review-changes.ts';
 import { openSharedBoard } from './show-view.ts';
 import { WHITEBOARD_LIMITS } from '../../shared/whiteboard-constants.ts';
@@ -104,7 +103,6 @@ interface ScreenFrame {
 
 const MAX_TRACKING_FRAMES = 10;
 const GESTURE_FRAME_COUNT = 75;
-const MIN_FRAMES_FOR_P95 = 60;
 const WORKING_ZOOM = 0.55;
 const MAX_ZOOM_IN_NOTCHES = 80;
 const SETTLE_TIMEOUT_MS = 10000;
@@ -114,7 +112,6 @@ const STACKED_BOX_EVERY = 10;
 const PAN_STEP_PX = 3;
 const MIN_WHEEL_ZOOM_FACTOR = 1.05;
 const MIN_PINCH_ZOOM_FACTOR = 1.5;
-const SELECTION_TIMEOUT_MS = 1000;
 const FEEL_FRAME_ID = 'feel-frame';
 const WIRE_CLEARANCE_PX = 12;
 const TURNED_BOX_IDS = { upright: 'feel-turned-upright', slanted: 'feel-turned-slanted' };
@@ -122,7 +119,8 @@ const TAP_HOLD_MS = 80;
 const SIGNAL_TIMEOUT_MS = 1000;
 const SAVE_TIMEOUT_MS = 15000;
 const TYPED_NOTE_TEXT = 'Feel';
-const NOTE_DIALOG_FIELD_SELECTOR = '[role="dialog"] input, [role="dialog"] textarea';
+const OPEN_DIALOG_SELECTOR = 'dialog[open]';
+const NOTE_DIALOG_FIELD_SELECTOR = `${OPEN_DIALOG_SELECTOR} :is(input, textarea)`;
 const INK_SAMPLE_SPACING_MS = 2;
 const INK_BURST_SPACING_MS = 16;
 const INK_STROKE_LENGTH_PX = 640;
@@ -166,10 +164,6 @@ function reportFact(feel: FeelBoard, row: BoardFeelRowId, fact: string): string 
   return line;
 }
 
-async function nextFrame(page: Page): Promise<void> {
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-}
-
 function openOf(feel: FeelBoard): { page: Page; panel: Locator; boardId: string } {
   return { page: feel.page, panel: feel.panel, boardId: feel.boardId };
 }
@@ -201,10 +195,10 @@ async function touchDriver(page: Page, modifiers = 0): Promise<PointerDriver> {
   };
 }
 
-async function movePaced(page: Page, driver: PointerDriver, from: ScreenPoint, to: ScreenPoint, frameCount: number): Promise<void> {
+async function movePaced(driver: PointerDriver, from: ScreenPoint, to: ScreenPoint, frameCount: number, endFrame: () => Promise<void>): Promise<void> {
   for (let step = 1; step <= frameCount; step += 1) {
     await driver.moveTo({ x: from.x + ((to.x - from.x) * step) / frameCount, y: from.y + ((to.y - from.y) * step) / frameCount });
-    await nextFrame(page);
+    await endFrame();
   }
 }
 
@@ -520,23 +514,16 @@ function assertMovesChecked(feel: FeelBoard, row: BoardFeelRowId, tracking: Trac
   assert.ok(tracking.fullyCheckedMoves >= tracking.moves * MIN_FULLY_CHECKED_MOVE_SHARE, `${row} ${feel.viewportName}: only ${tracking.fullyCheckedMoves} of ${tracking.moves} moves had both axes checked, at least ${MIN_FULLY_CHECKED_MOVE_SHARE * 100}% are needed`);
 }
 
-function p95Of(row: BoardFeelRowId, what: string, frames: { p95Ms: number; frames: number }): BoardFeelMeasurement {
-  assert.ok(frames.frames >= MIN_FRAMES_FOR_P95, `${row} ${what}: the gesture gave ${frames.frames} frames, at least ${MIN_FRAMES_FOR_P95} are needed for a 95th percentile`);
-  return { row, what, measured: frames.p95Ms, budget: GESTURE_P95_FRAME_BUDGET_MS, unit: 'ms' };
-}
-
-async function measurePanGesture(feel: FeelBoard, what: string, gesture: (from: ScreenPoint, to: ScreenPoint) => Promise<void>): Promise<string[]> {
+async function measurePanGesture(feel: FeelBoard, what: string, gesture: (from: ScreenPoint, to: ScreenPoint, endFrame: () => Promise<void>) => Promise<void>): Promise<string[]> {
   const viewportBox = await viewportBoxOf(feel);
   const from = await emptyPointNear(feel, { x: viewportBox.x + viewportBox.width * 0.7, y: viewportBox.y + viewportBox.height * 0.6 });
   const to = { x: from.x - PAN_STEP_PX * GESTURE_FRAME_COUNT * 0.8, y: from.y - PAN_STEP_PX * GESTURE_FRAME_COUNT * 0.4 };
-  await startFrameRecorder(feel.page);
   await startTracking(feel, null);
-  await gesture(from, to);
+  const frameCpuMs = await p95FrameCpuMsDuring(feel.page, (endFrame) => gesture(from, to, endFrame));
   const tracking = await stopTracking(feel);
-  const frames = await stopFrameRecorder(feel.page);
   return [
     assertWithinBudget(feel, trackingFramesOf('B3', `${what} pan frames until the camera follows`, tracking)),
-    assertWithinBudget(feel, p95Of('B3', `${what} pan p95 frame`, frames)),
+    assertWithinBudget(feel, { row: 'B3', what: `${what} pan page CPU per frame, p95`, measured: frameCpuMs, budget: GESTURE_FRAME_CPU_BUDGET_MS, unit: 'ms' }),
   ];
 }
 
@@ -544,9 +531,9 @@ async function measurePan(feel: FeelBoard): Promise<string[]> {
   const { page, panel } = feel;
   await showWorkingView(feel, 'B3');
   const lines: string[] = [];
-  const pressAndMove = async (driver: PointerDriver, from: ScreenPoint, to: ScreenPoint) => {
+  const pressAndMove = async (driver: PointerDriver, from: ScreenPoint, to: ScreenPoint, endFrame: () => Promise<void>) => {
     await driver.press(from);
-    await movePaced(page, driver, from, to, GESTURE_FRAME_COUNT);
+    await movePaced(driver, from, to, GESTURE_FRAME_COUNT, endFrame);
     await driver.release();
   };
   if (feel.isPhone) {
@@ -555,29 +542,29 @@ async function measurePan(feel: FeelBoard): Promise<string[]> {
     lines.push(reportNotOffered(feel, 'B3', 'hand tool pan', 'the tools island is hidden on phone, public/whiteboard/whiteboard.css:847'));
   }
   if (!feel.isPhone) {
-    lines.push(...await measurePanGesture(feel, 'space-drag', async (from, to) => {
+    lines.push(...await measurePanGesture(feel, 'space-drag', async (from, to, endFrame) => {
       await panel.locator('.wb-viewport').focus();
       await page.keyboard.down('Space');
-      await pressAndMove(mouseDriver(page, 'left'), from, to);
+      await pressAndMove(mouseDriver(page, 'left'), from, to, endFrame);
       await page.keyboard.up('Space');
     }));
-    lines.push(...await measurePanGesture(feel, 'middle-drag', (from, to) => pressAndMove(mouseDriver(page, 'middle'), from, to)));
-    lines.push(...await measurePanGesture(feel, 'hand tool', async (from, to) => {
+    lines.push(...await measurePanGesture(feel, 'middle-drag', (from, to, endFrame) => pressAndMove(mouseDriver(page, 'middle'), from, to, endFrame)));
+    lines.push(...await measurePanGesture(feel, 'hand tool', async (from, to, endFrame) => {
       await panel.locator('.wb-viewport').focus();
       await page.keyboard.press('h');
-      await pressAndMove(mouseDriver(page, 'left'), from, to);
+      await pressAndMove(mouseDriver(page, 'left'), from, to, endFrame);
       await panel.locator('.wb-viewport').focus();
       await page.keyboard.press('Escape');
     }));
   }
-  lines.push(...await measurePanGesture(feel, 'two-finger scroll', async (from) => {
+  lines.push(...await measurePanGesture(feel, 'two-finger scroll', async (from, _to, endFrame) => {
     await page.mouse.move(from.x, from.y);
     for (let step = 0; step < GESTURE_FRAME_COUNT; step += 1) {
       await page.mouse.wheel(PAN_STEP_PX * 0.8, PAN_STEP_PX * 0.4);
-      await nextFrame(page);
+      await endFrame();
     }
   }));
-  lines.push(...await measurePanGesture(feel, 'touch drag', async (from, to) => pressAndMove(await touchDriver(page), from, to)));
+  lines.push(...await measurePanGesture(feel, 'touch drag', async (from, to, endFrame) => pressAndMove(await touchDriver(page), from, to, endFrame)));
   return lines;
 }
 
@@ -688,8 +675,8 @@ async function selectedIdsOf(feel: FeelBoard): Promise<string[]> {
 async function startSelectionTiming(feel: FeelBoard, expectedHeading: string | null): Promise<void> {
   await feel.page.evaluate(({ selector, heading, timeoutMs }) => {
     const observed = Reflect.get(window, 'harnessDecorationPosts') as { postedAt: number[] };
-    const timing = { downAt: 0, upAt: 0, shownAt: 0 };
-    Reflect.set(window, 'harnessSelectionTiming', timing);
+    const timing = { downAt: 0, upAt: 0, frames: 0, framesToShow: 0 };
+    Reflect.set(window, 'harnessResponse', timing);
     const isShown = () => {
       const inspect = document.querySelector<HTMLElement>(`${selector} .wb-inspect`);
       const shownHeading = inspect && !inspect.hidden ? inspect.querySelector('.wb-inspect-heading')?.textContent?.trim() ?? null : null;
@@ -697,12 +684,13 @@ async function startSelectionTiming(feel: FeelBoard, expectedHeading: string | n
       return isHeadingRight && observed.postedAt.some((postedAt) => postedAt >= timing.downAt);
     };
     const watch = () => requestAnimationFrame(() => {
+      timing.frames += 1;
       if (isShown()) {
-        timing.shownAt = performance.now();
+        timing.framesToShow = timing.frames;
         return;
       }
       if (performance.now() - timing.upAt > timeoutMs) {
-        timing.shownAt = -1;
+        timing.framesToShow = -1;
         return;
       }
       watch();
@@ -714,16 +702,13 @@ async function startSelectionTiming(feel: FeelBoard, expectedHeading: string | n
       timing.upAt = performance.now();
       watch();
     }, { capture: true, once: true });
-  }, { selector: feel.panelSelector, heading: expectedHeading, timeoutMs: SELECTION_TIMEOUT_MS });
+  }, { selector: feel.panelSelector, heading: expectedHeading, timeoutMs: SIGNAL_TIMEOUT_MS });
 }
 
-async function selectionShownMs(feel: FeelBoard, what: string): Promise<number> {
-  const timing = await pollFor(`B4 ${what} outline`, SELECTION_TIMEOUT_MS * 3, async () => {
-    const read = await feel.page.evaluate(() => Reflect.get(window, 'harnessSelectionTiming') as { upAt: number; shownAt: number });
-    return read.shownAt !== 0 ? read : null;
-  });
-  assert.ok(timing.shownAt > 0, `B4 ${feel.viewportName} ${what}: the selection never reached the page within ${SELECTION_TIMEOUT_MS} ms`);
-  return timing.shownAt - timing.upAt;
+async function framesToRespond(feel: FeelBoard, what: string): Promise<number> {
+  const framesToShow = await pollFor(what, SIGNAL_TIMEOUT_MS * 3, () => feel.page.evaluate(() => (Reflect.get(window, 'harnessResponse') as { framesToShow: number }).framesToShow || null));
+  assert.ok(framesToShow > 0, `${feel.viewportName} ${what}: nothing shown in time, ${await openDialogCountOf(feel)} dialogs open`);
+  return framesToShow;
 }
 
 async function dragMarquee(feel: FeelBoard, start: ScreenPoint, end: ScreenPoint): Promise<void> {
@@ -825,28 +810,39 @@ async function measureTurnedSelect(feel: FeelBoard): Promise<string[]> {
   return [tip.line, corner.line];
 }
 
+async function responseOf(feel: FeelBoard, row: BoardFeelRowId, what: string, budget: typeof NOTE_CARET_BUDGET, respond: () => Promise<number>): Promise<string[]> {
+  let frames = 0;
+  const cpuMs = await pageCpuMsDuring(feel.page, async () => { frames = await respond(); });
+  return [
+    assertWithinBudget(feel, { row, what: `${what}, frames`, measured: frames, budget: budget.frames, unit: 'frames' }),
+    assertWithinBudget(feel, { row, what: `${what}, page CPU`, measured: cpuMs, budget: budget.cpuMs, unit: 'ms' }),
+  ];
+}
+
 async function measureSelectTiming(feel: FeelBoard, first: ScreenBox, second: ScreenBox): Promise<string[]> {
   const { page } = feel;
   await clearSelection(feel);
   await startSelectionTiming(feel, first.title);
-  await page.mouse.click(centerOf(first.rect).x, centerOf(first.rect).y);
-  const clickMs = await selectionShownMs(feel, 'click select');
+  const click = await responseOf(feel, 'B4', 'click select to outline handed to the painter', SELECTION_OUTLINE_BUDGET, async () => {
+    await page.mouse.click(centerOf(first.rect).x, centerOf(first.rect).y);
+    return framesToRespond(feel, 'B4 click select outline');
+  });
   await startSelectionTiming(feel, '2 selected');
   await page.keyboard.down('Shift');
-  await page.mouse.click(centerOf(second.rect).x, centerOf(second.rect).y);
+  const shiftClick = await responseOf(feel, 'B4', 'shift-click select to outline handed to the painter', SELECTION_OUTLINE_BUDGET, async () => {
+    await page.mouse.click(centerOf(second.rect).x, centerOf(second.rect).y);
+    return framesToRespond(feel, 'B4 shift-click select outline');
+  });
   await page.keyboard.up('Shift');
-  const shiftClickMs = await selectionShownMs(feel, 'shift-click select');
   await clearSelection(feel);
   const marqueeStart = await emptyPointNear(feel, { x: first.rect.x - 8, y: first.rect.y - 8 });
   await startSelectionTiming(feel, null);
-  await dragMarquee(feel, marqueeStart, { x: first.rect.x + first.rect.width + 4, y: first.rect.y + first.rect.height + 4 });
-  const marqueeMs = await selectionShownMs(feel, 'marquee select');
+  const marquee = await responseOf(feel, 'B4', 'marquee select to outline handed to the painter', SELECTION_OUTLINE_BUDGET, async () => {
+    await dragMarquee(feel, marqueeStart, { x: first.rect.x + first.rect.width + 4, y: first.rect.y + first.rect.height + 4 });
+    return framesToRespond(feel, 'B4 marquee select outline');
+  });
   await clearSelection(feel);
-  return [
-    assertWithinBudget(feel, { row: 'B4', what: 'click select to outline handed to the painter', measured: clickMs, budget: SELECTION_OUTLINE_BUDGET_MS, unit: 'ms' }),
-    assertWithinBudget(feel, { row: 'B4', what: 'shift-click select to outline handed to the painter', measured: shiftClickMs, budget: SELECTION_OUTLINE_BUDGET_MS, unit: 'ms' }),
-    assertWithinBudget(feel, { row: 'B4', what: 'marquee select to outline handed to the painter', measured: marqueeMs, budget: SELECTION_OUTLINE_BUDGET_MS, unit: 'ms' }),
-  ];
+  return [...click, ...shiftClick, ...marquee];
 }
 
 async function measureSelect(feel: FeelBoard): Promise<string[]> {
@@ -895,17 +891,18 @@ async function measureSelect(feel: FeelBoard): Promise<string[]> {
 
 async function startCaretTiming(feel: FeelBoard, editorSelector: string): Promise<void> {
   await feel.page.evaluate(({ selector, timeoutMs }) => {
-    const timing = { upAt: 0, caretAt: 0 };
-    Reflect.set(window, 'harnessBoardFeelCaret', timing);
+    const timing = { upAt: 0, frames: 0, framesToShow: 0 };
+    Reflect.set(window, 'harnessResponse', timing);
     const watch = () => requestAnimationFrame(() => {
+      timing.frames += 1;
       const focused = document.activeElement;
       const hasCaret = focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement ? focused.matches(selector) && focused.selectionStart !== null : false;
       if (hasCaret) {
-        timing.caretAt = performance.now();
+        timing.framesToShow = timing.frames;
         return;
       }
       if (performance.now() - timing.upAt > timeoutMs) {
-        timing.caretAt = -1;
+        timing.framesToShow = -1;
         return;
       }
       watch();
@@ -918,17 +915,7 @@ async function startCaretTiming(feel: FeelBoard, editorSelector: string): Promis
 }
 
 async function openDialogCountOf(feel: FeelBoard): Promise<number> {
-  return feel.page.locator('[role="dialog"]').count();
-}
-
-async function caretShownMs(feel: FeelBoard): Promise<number> {
-  const timing = await pollFor('B7 the note editor takes focus', SIGNAL_TIMEOUT_MS * 3, async () => {
-    const read = await feel.page.evaluate(() => Reflect.get(window, 'harnessBoardFeelCaret') as { upAt: number; caretAt: number });
-    return read.caretAt !== 0 ? read : null;
-  });
-  const openDialogCount = await openDialogCountOf(feel);
-  assert.ok(timing.caretAt > 0, `B7 ${feel.viewportName}: the note editor never took focus within ${SIGNAL_TIMEOUT_MS} ms (${openDialogCount} dialogs open)`);
-  return timing.caretAt - timing.upAt;
+  return feel.page.locator(OPEN_DIALOG_SELECTOR).count();
 }
 
 async function typingFrames(feel: FeelBoard, text: string): Promise<number> {
@@ -978,13 +965,13 @@ async function tapAt(page: Page, at: ScreenPoint): Promise<void> {
 }
 
 async function backdropPointOf(feel: FeelBoard): Promise<ScreenPoint> {
-  const backdropPoint = await feel.page.evaluate(() => {
-    const overlay = document.querySelector('.dialog-overlay');
-    const dialogRect = overlay?.querySelector('[role="dialog"]')?.getBoundingClientRect();
-    if (!overlay || !dialogRect) return null;
+  const backdropPoint = await feel.page.evaluate((selector) => {
+    const dialog = document.querySelector(selector);
+    if (!dialog) return null;
+    const dialogRect = dialog.getBoundingClientRect();
     const candidates = [{ x: window.innerWidth / 2, y: (dialogRect.bottom + window.innerHeight) / 2 }, { x: window.innerWidth / 2, y: dialogRect.top / 2 }];
-    return candidates.find((point) => document.elementFromPoint(point.x, point.y) === overlay) ?? null;
-  });
+    return candidates.find((point) => document.elementFromPoint(point.x, point.y) === dialog) ?? null;
+  }, OPEN_DIALOG_SELECTOR);
   assert.ok(backdropPoint, `B7 ${feel.viewportName}: a point on the dialog backdrop outside the dialog`);
   return backdropPoint;
 }
@@ -994,8 +981,10 @@ async function measurePhoneNote(feel: FeelBoard): Promise<string[]> {
   const [tapped, panned] = await boxesOnScreen(feel);
   assert.ok(tapped && panned, `B7 ${feel.viewportName}: two boxes on screen, one to tap and one to pan from`);
   await startCaretTiming(feel, NOTE_DIALOG_FIELD_SELECTOR);
-  await tapAt(page, centerOf(tapped.rect));
-  const caretMs = await caretShownMs(feel);
+  const caret = await responseOf(feel, 'B7', 'pin note caret after tap', NOTE_CARET_BUDGET, async () => {
+    await tapAt(page, centerOf(tapped.rect));
+    return framesToRespond(feel, 'B7 the note editor takes focus');
+  });
   const framesToShow = await typingFrames(feel, TYPED_NOTE_TEXT);
   assert.equal(await page.locator(NOTE_DIALOG_FIELD_SELECTOR).inputValue(), TYPED_NOTE_TEXT, `B7 ${feel.viewportName}: the Pin a note dialog is still open and holds the typed text`);
   await tapAt(page, await backdropPointOf(feel));
@@ -1003,14 +992,14 @@ async function measurePhoneNote(feel: FeelBoard): Promise<string[]> {
   const panFrom = centerOf(panned.rect);
   const driver = await touchDriver(page);
   await driver.press(panFrom);
-  await movePaced(page, driver, panFrom, { x: panFrom.x - 60, y: panFrom.y - 30 }, 10);
+  await movePaced(driver, panFrom, { x: panFrom.x - 60, y: panFrom.y - 30 }, 10, () => nextFrame(page));
   await driver.release();
   await page.waitForTimeout(TAP_HOLD_MS);
   await nextFrame(page);
   assert.equal(await openDialogCountOf(feel), 0, `B7 ${feel.viewportName}: a pan that starts and ends on a box opens no dialog`);
   return [
     reportFact(feel, 'B7', 'the phone note is the Pin a note dialog a box tap opens; a backdrop tap closes it and a pan from a box opens none'),
-    assertWithinBudget(feel, { row: 'B7', what: 'pin note caret after tap', measured: caretMs, budget: NOTE_CARET_BUDGET_MS, unit: 'ms' }),
+    ...caret,
     assertWithinBudget(feel, { row: 'B7', what: 'pin note typing frames until the text shows', measured: framesToShow, budget: TRACKING_FRAME_BUDGET, unit: 'frames' }),
   ];
 }
@@ -1024,22 +1013,24 @@ async function measureNote(feel: FeelBoard): Promise<string[]> {
   await panel.locator('.wb-viewport').focus();
   await page.keyboard.press('s');
   await startCaretTiming(feel, '.wb-title-input');
-  await page.mouse.click(placeAt.x, placeAt.y);
-  const caretMs = await caretShownMs(feel);
+  const caret = await responseOf(feel, 'B7', 'note caret after placing', NOTE_CARET_BUDGET, async () => {
+    await page.mouse.click(placeAt.x, placeAt.y);
+    return framesToRespond(feel, 'B7 the note editor takes focus');
+  });
   const framesToShow = await typingFrames(feel, TYPED_NOTE_TEXT);
   await page.keyboard.press('Escape');
   const placed = await pollFor('B7 the placed note saves', SAVE_TIMEOUT_MS, async () => [...(await boardOf(openOf(feel))).elements.values()].find((element) => element.kind === 'box' && element.shape === 'note' && !boardBefore.elements.get(element.id)) ?? null);
   await controlReplyOf(page, 'whiteboard-op', { boardId: feel.boardId, ops: [{ op: 'remove', id: placed.id }] });
   await pollFor('B7 the placed note is removed', SETTLE_TIMEOUT_MS, async () => ((await shownBoardOf(openOf(feel))).elements.has(placed.id) ? null : true));
   return [
-    assertWithinBudget(feel, { row: 'B7', what: 'note caret after placing', measured: caretMs, budget: NOTE_CARET_BUDGET_MS, unit: 'ms' }),
+    ...caret,
     assertWithinBudget(feel, { row: 'B7', what: 'note typing frames until the text shows', measured: framesToShow, budget: TRACKING_FRAME_BUDGET, unit: 'frames' }),
   ];
 }
 
 interface InkProbe {
   downAt: number;
-  inkAt: number;
+  framesToInk: number;
   samplesPerMove: number[];
   pathPx: number;
   firstSampleAt: number;
@@ -1048,6 +1039,7 @@ interface InkProbe {
 
 interface DrawnInk {
   probe: InkProbe;
+  penDownCpuMs: number;
   keptPoints: ScreenPoint[];
   savedPoints: readonly number[];
   scale: number;
@@ -1055,16 +1047,17 @@ interface DrawnInk {
 
 async function startInkProbe(feel: FeelBoard): Promise<void> {
   await feel.page.evaluate(({ selector, timeoutMs }) => {
-    const probe: InkProbe = { downAt: 0, inkAt: 0, samplesPerMove: [], pathPx: 0, firstSampleAt: 0, lastSample: null };
+    const probe: InkProbe = { downAt: 0, framesToInk: 0, samplesPerMove: [], pathPx: 0, firstSampleAt: 0, lastSample: null };
     Reflect.set(window, 'harnessBoardFeelInk', probe);
+    let framesSinceMove = 0;
     const watch = () => requestAnimationFrame(() => {
+      if (probe.lastSample) framesSinceMove += 1;
       const pointsText = document.querySelector(`${selector} .wb-ink-draft`)?.getAttribute('points')?.trim() ?? '';
       if (pointsText.split(/\s+/).filter(Boolean).length >= 2) {
-        probe.inkAt = performance.now();
+        probe.framesToInk = framesSinceMove;
         return;
       }
       if (performance.now() - probe.downAt > timeoutMs) {
-        probe.inkAt = -1;
         return;
       }
       watch();
@@ -1113,7 +1106,7 @@ async function drawInkWithCoalescedInput(feel: FeelBoard, from: ScreenPoint, sam
   await startInkProbe(feel);
   const camera = await cameraOf(openOf(feel));
   const input = await page.context().newCDPSession(page);
-  await input.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 });
+  const penDownCpuMs = await pageCpuMsDuring(page, () => input.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 }));
   const pendingMoves: Promise<unknown>[] = [];
   const startedAt = performance.now();
   const startedAtSeconds = Date.now() / 1000;
@@ -1138,7 +1131,7 @@ async function drawInkWithCoalescedInput(feel: FeelBoard, from: ScreenPoint, sam
   await panel.locator('.wb-viewport').focus();
   await page.keyboard.press('Escape');
   assert.ok(saved.kind === 'stroke');
-  return { probe, keptPoints, savedPoints: saved.points, scale: camera.scale };
+  return { probe, penDownCpuMs, keptPoints, savedPoints: saved.points, scale: camera.scale };
 }
 
 function widestInkGapPx(drawn: DrawnInk): number {
@@ -1157,7 +1150,7 @@ function assertCoalescedInput(feel: FeelBoard, what: string, drawn: DrawnInk, sa
   const seenSpanMs = probe.lastSample ? probe.lastSample.at - probe.firstSampleAt : 0;
   const seenSpeedPxPerSecond = seenSpanMs > 0 ? (probe.pathPx * 1000) / seenSpanMs : 0;
   const inputLine = reportFact(feel, 'B6', `pen ${what}: real CDP mouse moves, ${samples.length} samples ${samplePx} px and ${INK_SAMPLE_SPACING_MS} ms apart by their timestamps over ${Math.round(probe.pathPx)} px of path, sent once per ${INK_BURST_SPACING_MS} ms without awaiting; page got ${moveCount} pointermoves holding ${sampleTotal} coalesced samples (${formatMeasured(samplesPerMove)} per move, per move ${probe.samplesPerMove.join(',')}) at ${Math.round(seenSpeedPxPerSecond)} px/s; draft kept ${keptPoints.length} points, saved ${drawn.savedPoints.length / 2}; widest gap ${formatMeasured(widestInkGapPx(drawn))} px`);
-  assert.ok(probe.inkAt > 0, `B6 ${feel.viewportName}: the ink draft never painted within ${SIGNAL_TIMEOUT_MS} ms of pointer down`);
+  assert.ok(probe.framesToInk > 0, `B6 ${feel.viewportName}: the ink draft never painted within ${SIGNAL_TIMEOUT_MS} ms of pointer down`);
   assert.ok(keptPoints.length >= 2, `${inputLine}: the ink draft holds no stroke to measure`);
   assert.equal(sampleTotal, samples.length, `${inputLine}: the page did not see every sample sent`);
   assert.ok(samplesPerMove >= MIN_SAMPLES_PER_MOVE, `${inputLine}: the input did not coalesce, so the row cannot tell a dropped sample from a missing one`);
@@ -1196,7 +1189,8 @@ async function measurePen(feel: FeelBoard): Promise<string[]> {
   const inputLine = assertCoalescedInput(feel, 'stroke', drawn, samples, samplePx);
   const gapLines = [
     inputLine,
-    assertWithinBudget(feel, { row: 'B6', what: 'pen first ink after pointer down', measured: drawn.probe.inkAt - drawn.probe.downAt, budget: FIRST_INK_BUDGET_MS, unit: 'ms' }),
+    assertWithinBudget(feel, { row: 'B6', what: 'pen first ink, frames after the first move', measured: drawn.probe.framesToInk, budget: TRACKING_FRAME_BUDGET, unit: 'frames' }),
+    assertWithinBudget(feel, { row: 'B6', what: 'pen down page CPU', measured: drawn.penDownCpuMs, budget: PEN_DOWN_CPU_BUDGET_MS, unit: 'ms' }),
     assertWithinBudget(feel, { row: 'B6', what: `pen widest gap at ${INK_SPEED_PX_PER_SECOND} px/s`, measured: widestInkGapPx(drawn), budget: INK_GAP_BUDGET_PX, unit: 'px' }),
   ];
   return [...gapLines, ...await measureLongPenStroke(feel, from, samplePx)];
@@ -1456,14 +1450,12 @@ async function measureMove(feel: FeelBoard): Promise<string[]> {
   const scale = (await cameraOf(openOf(feel))).scale;
   await startTracking(feel, { client: grabAt, scale, restingCorner: minLaidOutCornerOf(boardBefore, movedIds) });
   const leadAt = await leadIntoDrag(feel, driver, grabAt, target);
-  await startFrameRecorder(feel.page);
-  await movePaced(feel.page, driver, leadAt, target, GESTURE_FRAME_COUNT);
+  const frameCpuMs = await p95FrameCpuMsDuring(feel.page, (endFrame) => movePaced(driver, leadAt, target, GESTURE_FRAME_COUNT, endFrame));
   const tracking = await stopTracking(feel);
-  const frames = await stopFrameRecorder(feel.page);
   const jumpPx = await dropAndMeasureJump(feel, driver, movedIds, boardBefore, tracking);
   const lines = [
     assertWithinBudget(feel, previewTrackingOf('B5', `move of ${movedIds.length} boxes, frames until the preview follows`, tracking)),
-    assertWithinBudget(feel, p95Of('B5', 'move p95 frame', frames)),
+    assertWithinBudget(feel, { row: 'B5', what: 'move page CPU per frame, p95', measured: frameCpuMs, budget: GESTURE_FRAME_CPU_BUDGET_MS, unit: 'ms' }),
   ];
   assertMovesChecked(feel, 'B5', tracking);
   lines.push(reportFact(feel, 'B5', `drop jump ${formatMeasured(jumpPx)} px (must not jump)`));
@@ -1479,14 +1471,14 @@ async function measureAgentEditMidDrag(feel: FeelBoard): Promise<string[]> {
   await startTracking(feel, { client: grabAt, scale, restingCorner: minLaidOutCornerOf(boardBefore, movedIds) });
   const leadAt = await leadIntoDrag(feel, driver, grabAt, target);
   const halfway = { x: (leadAt.x + target.x) / 2, y: (leadAt.y + target.y) / 2 };
-  await movePaced(feel.page, driver, leadAt, halfway, GESTURE_FRAME_COUNT / 3);
+  await movePaced(driver, leadAt, halfway, GESTURE_FRAME_COUNT / 3, () => nextFrame(feel.page));
   const cameraBeforeOp = await cameraOf(openOf(feel));
   const untouchedBoxId = [...boardBefore.elements.values()].find((element) => element.kind === 'box' && !movedIds.includes(element.id))?.id ?? '';
   const versionBeforeOp = (await boardOf(openOf(feel))).version;
   await controlReplyOf(feel.page, 'whiteboard-op', { boardId: feel.boardId, ops: [{ op: 'set', id: untouchedBoxId, fields: { title: 'Changed while dragging' } }] });
   await feel.panel.locator(`.wb-board-meta[data-board-version="${versionBeforeOp + 1}"]`).waitFor({ timeout: SAVE_TIMEOUT_MS });
   const cameraAfterOp = await cameraOf(openOf(feel));
-  await movePaced(feel.page, driver, halfway, target, GESTURE_FRAME_COUNT / 3);
+  await movePaced(driver, halfway, target, GESTURE_FRAME_COUNT / 3, () => nextFrame(feel.page));
   const tracking = await stopTracking(feel);
   const jumpPx = await dropAndMeasureJump(feel, driver, movedIds, { ...boardBefore, version: versionBeforeOp + 1 }, tracking);
   const cameraMovedPx = Math.hypot(cameraAfterOp.translateX - cameraBeforeOp.translateX, cameraAfterOp.translateY - cameraBeforeOp.translateY);

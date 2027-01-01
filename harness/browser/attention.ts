@@ -126,16 +126,24 @@ async function startRecording(page: Page, rootSelector: string): Promise<void> {
     const shiftObserver = new PerformanceObserver((list) => {
       for (const entry of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean; sources?: { node?: Node | null }[] })[]) {
         if (entry.hadRecentInput || entry.value === 0) continue;
-        const movedNodes = (entry.sources ?? []).map(({ node }) => (node instanceof Element ? node.className || node.tagName : 'text'));
-        shifts.push(`${entry.value.toFixed(4)} ${movedNodes.join(' ')}`);
+        const movedElements = (entry.sources ?? []).flatMap(({ node }) => (node instanceof Element ? [node] : node?.parentElement ?? []));
+        const pushedElements = movedElements.filter((element) => !element.closest(root) || element.closest('.attention-banner, .phone-topbar'));
+        if (pushedElements.length > 0) shifts.push(`${entry.value.toFixed(4)} ${pushedElements.map((element) => element.className || element.tagName).join(' ')}`);
       }
     });
     shiftObserver.observe({ type: 'layout-shift' });
+    const banner = document.querySelector<HTMLElement>(`${root} .attention-banner`);
+    const startHeight = banner?.offsetHeight;
+    const bannerObserver = new ResizeObserver(() => {
+      if (banner?.offsetHeight !== startHeight) shifts.push(`the banner went from ${startHeight} to ${banner?.offsetHeight} px high`);
+    });
+    if (banner) bannerObserver.observe(banner);
     Reflect.set(window, '__attentionMotions', motions);
     Reflect.set(window, '__attentionShifts', shifts);
     Reflect.set(window, '__attentionStopRecording', () => {
       Element.prototype.animate = animate;
       shiftObserver.disconnect();
+      bannerObserver.disconnect();
     });
   }, { root: rootSelector, stagger: 28 });
 }

@@ -124,7 +124,8 @@ async function boxOf(element: Locator): Promise<{ x: number; y: number; width: n
 
 async function onlyHomeProjectsAreListed(dialog: Locator): Promise<void> {
   const projects = await openProjects(dialog);
-  await dialog.locator('#add-session-repo-roots').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  const foundProject = projects.locator('.add-session-row:not(.add-session-row-choice)');
+  await dialog.locator('#add-session-repo-roots:visible').or(foundProject).first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
   assert.equal(await projects.getByRole('option', { name: MACHINE_PROJECT_NAME }).count(), 0, 'this machine never lists a project of the other');
 }
 

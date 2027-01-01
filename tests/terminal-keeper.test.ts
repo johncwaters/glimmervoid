@@ -14,6 +14,8 @@ import { z } from 'zod';
 import { hasHelperStoppedWithin } from '../server/detached-helper.ts';
 import { connectTerminalKeeper } from '../session/terminal-keeper/keeper-client.ts';
 import { createTerminalKeeperConnection } from '../session/terminal-keeper/keeper-connection.ts';
+import { Session } from '../session/sessions.ts';
+import { keepThroughRestarts } from '../session/session-takeover.ts';
 import { REPLACED_CLOSE_CODE } from '../session/terminal-keeper/keeper.ts';
 import type { KeeperTerminal } from '../session/terminal-keeper/keeper-terminal.ts';
 import { encodeTerminalBytes, TERMINAL_KEEPER_ADDRESS_FILE_NAME, TERMINAL_KEEPER_LOCK_FILE_NAME, TERMINAL_KEEPER_PROTOCOL_VERSION, TerminalKeeperAddress, terminalKeeperAuthorization, TerminalKeeperReport, TerminalKeeperRequest } from '../shared/contracts/terminal-keeper.ts';
@@ -219,6 +221,28 @@ test('programs outlive their server only for a while, and not at all when it sai
   await stoppingServer.leave();
   await leftEnd;
   assert.ok(await hasKeeperStopped(stateDir), 'a server cut off while it stops leaves nothing running');
+});
+
+test('a terminal resized while its program starts runs at the new size', async (context) => {
+  const stateDir = await createStateDir(context);
+  const keeper = await connectOrFail(stateDir);
+  const printSize = "const print = () => console.log(process.stdout.getWindowSize().join(' ')); print(); process.stdout.on('resize', print); process.stdin.resume();";
+  const session = new Session({ id: 'resized-while-starting', name: 'resized-while-starting', path: stateDir });
+  context.after(() => keeper.leave());
+  context.after(() => session.kill());
+  keepThroughRestarts(session, {
+    connect: async () => ({
+      ...keeper,
+      spawn: (request) => {
+        const spawning = keeper.spawn({ ...request, file: process.execPath, args: ['-e', printSize] });
+        session.resize(100, 30);
+        return spawning;
+      },
+    }),
+    pendingTakeover: () => null,
+  });
+  await session.start();
+  await waitFor(() => session.getScreenSnapshot().data.includes('100 30'), 'the program sees 100 columns and 30 rows', EXIT_DEADLINE_MS);
 });
 
 test('a program that ends before the server reads its output is heard to end after that output', async (context) => {

@@ -21,7 +21,7 @@ import type { SessionOutputOptions } from "../session-output.ts";
 import { signalWindowChangeBelow } from "../window-change-signal.ts";
 import type { AgentStart, AgentStartPort, DriverEvent, DriverLaunch, DriverListener, InputReadySessionDriver } from "./driver.ts";
 import { resolveTerminalHost, spawnHere, spawnWithNodePty } from "./terminal-host.ts";
-import type { TerminalKeeperAccess, PtySpawn, SessionPty } from "./terminal-host.ts";
+import type { PtySpawn, SessionPty, TerminalHost, TerminalKeeperAccess, TerminalLaunch } from "./terminal-host.ts";
 
 type PtyLifecycle = "idle" | "live" | "exited";
 
@@ -108,6 +108,14 @@ async function redrawScreen(terminal: SessionPty, output: PtyDriver["output"]): 
   await signalWindowChangeBelow(terminal.pid);
   const current = output.ptySize();
   terminal.resize(current.cols, current.rows);
+}
+
+async function spawnAtLatestSize(terminalHost: TerminalHost, launch: Omit<TerminalLaunch, "size">, output: PtyDriver["output"]): Promise<SessionPty> {
+  const size = output.ptySize();
+  const spawned = await terminalHost.spawn({ ...launch, size });
+  const latest = output.ptySize();
+  if (latest.cols !== size.cols || latest.rows !== size.rows) spawned.resize(latest.cols, latest.rows);
+  return spawned;
 }
 
 function createPtyDriver(options: PtyDriverOptions): PtyDriver {
@@ -230,9 +238,8 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     const { file, args } = sandboxedCommand;
     const { launch, scopeUnit: spawnScopeUnit } = terminalHost.scoped(options.sessionId, sandboxedCommand);
 
-    const size = output.ptySize();
     try {
-      const spawned = await terminalHost.spawn({ ...launch, cwd: port.cwd(), size });
+      const spawned = await spawnAtLatestSize(terminalHost, { ...launch, cwd: port.cwd() }, output);
       if (isStartSuperseded()) return endSupersededProcess(spawned);
       superviseProcess(spawned, spawnScopeUnit);
     } catch (err) {
@@ -258,7 +265,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
       `[session ${options.sessionId}] spawn: ${file} ${argsForLog} (cwd=${port.cwd()}${spawnScopeUnit === null ? "" : `, scope=${spawnScopeUnit}`})`,
     );
 
-    port.writeRecordingHeader(size);
+    port.writeRecordingHeader(output.ptySize());
 
     streamOutput();
     port.superviseLaunchPrompt(launchPrompt);

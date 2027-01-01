@@ -3114,7 +3114,7 @@ export async function sceneBuildsOf(panel: Locator): Promise<number> {
   return Number(sceneBuilds);
 }
 
-export async function startFrameRecorder(page: Page): Promise<void> {
+async function startFrameRecorder(page: Page): Promise<void> {
   await page.evaluate(() => {
     const recorder = { gapsMs: [] as number[], isRecording: true };
     Object.assign(window, { harnessFrames: recorder });
@@ -3129,7 +3129,7 @@ export async function startFrameRecorder(page: Page): Promise<void> {
   });
 }
 
-export async function stopFrameRecorder(page: Page): Promise<{ maxMs: number; p50Ms: number; p95Ms: number; frames: number }> {
+async function stopFrameRecorder(page: Page): Promise<{ maxMs: number; p50Ms: number; p95Ms: number; frames: number }> {
   const gapsMs = await page.evaluate(() => {
     const holder: unknown = Reflect.get(window, 'harnessFrames');
     if (typeof holder !== 'object' || holder === null || !('gapsMs' in holder) || !Array.isArray(holder.gapsMs)) return [];
