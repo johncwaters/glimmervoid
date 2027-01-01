@@ -140,10 +140,8 @@ function globalInfrastructureTriggerOf(changedPaths: readonly string[]): string 
 function changedPublicFoldersOf(changedPaths: readonly string[]): string[] {
   const folders = new Set<string>();
   for (const changedPath of changedPaths) {
-    if (!changedPath.startsWith(PUBLIC_PREFIX)) continue;
-    const segments = changedPath.split('/');
-    if (segments.length < 3) continue;
-    folders.add(`${PUBLIC_PREFIX}${segments[1]}`);
+    if (!changedPath.startsWith(PUBLIC_PREFIX) || changedPath.endsWith('.md')) continue;
+    folders.add(changedPath.split('/').slice(0, -1).slice(0, 2).join('/'));
   }
   return [...folders].sort();
 }

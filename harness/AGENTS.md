@@ -1,7 +1,7 @@
 # harness
 
 ## Purpose
-Manual smoke tests and harnesses run directly with `node`, separate from the automated `tests/` suite (which `npm test` runs).
+Smoke tests and harnesses run directly with `node`, separate from the `tests/` suite (which `npm test` runs). `npm run test:covering` also runs the browser cases whose `covers` names a changed `public/` folder.
 
 ## Key Files
 
@@ -37,7 +37,7 @@ Manual smoke tests and harnesses run directly with `node`, separate from the aut
 ## For AI Agents
 
 ### Working In This Directory
-- New AUTOMATED tests go in `../tests/` (node:test). This directory is for run-by-hand smoke scripts only.
+- New AUTOMATED tests go in `../tests/` (node:test). This directory is for smoke scripts and browser cases only.
 - Smoke scripts must shut down cleanly (in-process server, no orphan listeners).
 
 ### Testing Requirements

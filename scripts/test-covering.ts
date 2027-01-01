@@ -3,6 +3,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { SCENARIOS, scenariosCovering } from '../harness/browser/cases-core.ts';
+import { EXIT_HARNESS_ERROR } from '../harness/browser/report-core.ts';
 import { clock } from '../shared/clock.ts';
 import { frozenFeatureOfPath, readFrozenPathPrefixesByFeature } from '../tests/helpers/frozen-paths.ts';
 import {
@@ -79,7 +81,7 @@ function changedPathsSince(requestedCommit: string | null): string[] | null {
   if (targetRef === null) return null;
   const mergeBase = gitLines(['merge-base', targetRef, 'HEAD'])?.[0];
   if (mergeBase === undefined) return null;
-  const changedTrackedPaths = gitLines(['diff', '--name-only', mergeBase]);
+  const changedTrackedPaths = gitLines(['diff', '--name-only', '--no-renames', mergeBase]);
   const untrackedPaths = gitLines(['ls-files', '--others', '--exclude-standard']);
   if (changedTrackedPaths === null || untrackedPaths === null) return null;
   return withoutVersionBumps(
@@ -132,7 +134,7 @@ function fullSuiteResult(testFiles: readonly string[], gateTestFiles: readonly s
     escalatedToFullSuite: true,
     escalationReason: reason,
     uncoveredPaths: [],
-    changedPublicFolders: [],
+    changedPublicFolders: [...new Set(SCENARIOS.flatMap((scenario) => scenario.covers))].sort(),
   };
 }
 
@@ -236,6 +238,33 @@ function runTestFiles(testFiles: readonly string[]): number {
   return run.status ?? 1;
 }
 
+function browserCasesFor(changedPublicFolders: readonly string[]): string[] {
+  const caseNames = scenariosCovering(changedPublicFolders);
+  const foldersWithoutCase = changedPublicFolders.filter((folder) => scenariosCovering([folder]).length === 0);
+  if (foldersWithoutCase.length > 0) console.log(`[test:covering] no browser case covers ${foldersWithoutCase.join(', ')}`);
+  if (caseNames.length > 0) console.log(`[test:covering] + ${caseNames.length} browser case(s): ${caseNames.join(', ')}`);
+  return caseNames;
+}
+
+function runBrowserCases(caseNames: readonly string[]): number {
+  if (caseNames.length === 0) return 0;
+  if (process.platform === 'win32') {
+    console.log('[test:covering] browser cases do not run on Windows; run them on Linux or macOS');
+    return 0;
+  }
+  const startedAt = clock.nowMs();
+  const run = spawnSync(process.execPath, ['harness/browser/harness.ts', ...caseNames.flatMap((caseName) => ['--only', caseName])], { cwd: REPO_ROOT, stdio: 'inherit' });
+  console.log(`[test:covering] ran ${caseNames.length} browser case(s) in ${clock.nowMs() - startedAt} ms`);
+  if (run.status === EXIT_HARNESS_ERROR) console.error('[test:covering] the browser cases could not run; if the browser is missing, run scripts/install-browsers.sh');
+  return run.status ?? 1;
+}
+
+function runTestsAndBrowserCases(testFiles: readonly string[], caseNames: readonly string[]): number {
+  const testStatus = testFiles.length === 0 ? 0 : runTestFiles(testFiles);
+  const browserStatus = runBrowserCases(caseNames);
+  return testStatus === 0 ? browserStatus : testStatus;
+}
+
 function main(argumentList: readonly string[]): number {
   const request = parseRunRequest(argumentList);
   if (request === null) {
@@ -283,14 +312,12 @@ function main(argumentList: readonly string[]): number {
   for (const failingPath of failingUncoveredPaths) {
     console.error(`[test:covering] nothing covers ${failingPath}: add a gate, a contract test, a fixture replay, a browser harness scenario or an e2e case that reaches it`);
   }
-  if (result.changedPublicFolders.length > 0) {
-    console.log(`[test:covering] public/ folders changed (their own browser cases are not selected): ${result.changedPublicFolders.join(', ')}`);
-  }
+  const browserCases = browserCasesFor(result.changedPublicFolders);
   console.log(`[test:covering] selected ${filesToRun.length} test file(s) in ${selectMs} ms`);
 
   if (request.isListOnly) return 0;
-  const testStatus = filesToRun.length === 0 ? 0 : runTestFiles(filesToRun);
-  if (testStatus !== 0) return testStatus;
+  const runStatus = runTestsAndBrowserCases(filesToRun, browserCases);
+  if (runStatus !== 0) return runStatus;
   if (failingUncoveredPaths.length === 0) return 0;
   console.error(`[test:covering] ${failingUncoveredPaths.length} changed source file(s) have nothing covering them`);
   return 1;

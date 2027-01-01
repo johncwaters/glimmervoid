@@ -4,8 +4,6 @@ import { PHONE_MAX_WIDTH_PX, decideLayout } from '../../public/form-factor-core.
 
 export type ViewerId = 'a' | 'b';
 
-
-
 export type Step =
   | { kind: 'assert-undo-close'; viewer?: ViewerId }
   | { kind: 'assert-solid-island'; viewer?: ViewerId }
@@ -111,6 +109,7 @@ export type Layout = 'phone' | 'desktop';
 
 export interface Scenario {
   name: string;
+  covers: readonly string[];
   steps: readonly Step[];
   phoneOnly?: boolean;
   fullMatrix?: boolean;
@@ -179,7 +178,7 @@ const RESIZE_STORM_STEPS: readonly Step[] = [
 
 export const SCENARIOS: readonly Scenario[] = [
   {
-    name: 'phone-wake-prunes-removed',
+    name: 'phone-wake-prunes-removed', covers: ['public/phone', 'public/state'],
     phoneOnly: true,
     companionViewport: 'desktop-1280',
     viewports: ['phone-393'],
@@ -197,7 +196,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'reconnect-catches-up-rename',
+    name: 'reconnect-catches-up-rename', covers: ['public/state', 'public/session-row'],
     companionViewport: 'desktop-800',
     viewports: ['desktop-1280'],
     steps: [
@@ -214,7 +213,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'phone-resume-desktop-grid',
+    name: 'phone-resume-desktop-grid', covers: ['public/session-card'],
     phoneOnly: true,
     companionViewport: 'desktop-1280',
     steps: [
@@ -235,7 +234,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'phone-reconnect-scroll',
+    name: 'phone-reconnect-scroll', covers: ['public/session-card'],
     phoneOnly: true,
     steps: [
       { kind: 'open' },
@@ -249,7 +248,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'phone-reconnect-mouse-scroll',
+    name: 'phone-reconnect-mouse-scroll', covers: ['public/session-card'],
     phoneOnly: true,
     steps: [
       { kind: 'open' },
@@ -263,57 +262,57 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'undo-close',
+    name: 'undo-close', covers: ['public/state', 'public/focus-view'],
     viewports: ['phone-393', 'desktop-1280'],
     steps: [{ kind: 'assert-undo-close' }, { kind: 'shot', name: 'undo-close' }],
   },
   {
-    name: 'added-session-shown',
+    name: 'added-session-shown', covers: ['public/focus-view', 'public/phone'],
     viewports: ['phone-393', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-added-session-shown' }, { kind: 'shot', name: 'added-session-shown' }],
   },
   {
-    name: 'boards',
+    name: 'boards', covers: ['public/whiteboard'],
     viewports: ['phone-393', 'desktop-1920'],
     steps: [{ kind: 'assert-boards' }, { kind: 'shot', name: 'boards' }],
   },
   {
-    name: 'board-scale',
+    name: 'board-scale', covers: [],
     viewports: ['desktop-1280'],
     steps: [{ kind: 'assert-board-scale' }, { kind: 'shot', name: 'board-scale' }],
   },
   {
-    name: 'board-feel',
+    name: 'board-feel', covers: ['public/whiteboard'],
     viewports: PAIR_VIEWPORTS,
     steps: [{ kind: 'assert-board-feel' }, { kind: 'shot', name: 'board-feel' }],
   },
   {
-    name: 'terminal-link-repaint',
+    name: 'terminal-link-repaint', covers: ['public/session-card'],
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-link-repaint' }, { kind: 'shot', name: 'link-hovered' }],
   },
   {
-    name: 'board-pane',
+    name: 'board-pane', covers: ['public/focus-view', 'public/whiteboard'],
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-board-pane' }, { kind: 'shot', name: 'board-pane' }],
   },
   {
-    name: 'rail-drag',
+    name: 'rail-drag', covers: ['public/focus-view'],
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-rail-drag' }, { kind: 'shot', name: 'rail-drag' }],
   },
   {
-    name: 'plan-panel',
+    name: 'plan-panel', covers: ['public/plan'],
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'propose-plan' }, { kind: 'assert-plan-panel' }, { kind: 'shot', name: 'plan-panel' }],
   },
   {
-    name: 'review-changes',
+    name: 'review-changes', covers: ['public/review'],
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'stop' }, { kind: 'assert-review-changes' }, { kind: 'shot', name: 'changes' }],
   },
   {
-    name: 'rename-repaints-roster',
+    name: 'rename-repaints-roster', covers: ['public/session-row', 'public/focus-view'],
     viewports: ['desktop-1280', 'phone-393'],
     steps: [
       { kind: 'open' },
@@ -323,12 +322,12 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'cold-open',
+    name: 'cold-open', covers: ['public/session-card'],
     fullMatrix: true,
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'shot', name: 'open' }],
   },
   {
-    name: 'reopen-x3',
+    name: 'reopen-x3', covers: ['public/phone'],
     phoneOnly: true,
     steps: [
       { kind: 'open' },
@@ -343,93 +342,93 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'phone-remove-returns-to-focus',
+    name: 'phone-remove-returns-to-focus', covers: ['public/phone'],
     phoneOnly: true,
     viewports: ['phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'remove-from-phone-terminal' }],
   },
   {
-    name: 'touch-key-strip-contexts',
+    name: 'touch-key-strip-contexts', covers: ['public/phone'],
     phoneOnly: true,
     viewports: ['phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-key-strip-contexts' }, { kind: 'shot', name: 'key-strip' }],
   },
   {
-    name: 'touch-fullscreen-app-row',
+    name: 'touch-fullscreen-app-row', covers: ['public/phone'],
     phoneOnly: true,
     viewports: ['phone-393'],
     agent: 'shell',
     steps: [{ kind: 'open' }, { kind: 'assert-fullscreen-app-row' }, { kind: 'shot', name: 'fullscreen-app-row' }],
   },
   {
-    name: 'touch-terminal-typing',
+    name: 'touch-terminal-typing', covers: ['public/phone', 'public/session-card'],
     phoneOnly: true,
     viewports: ['phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-terminal-typing' }, { kind: 'shot', name: 'terminal-typing' }],
   },
   {
-    name: 'touch-typing-search',
+    name: 'touch-typing-search', covers: [],
     phoneOnly: true,
     viewports: ['phone-393'],
     runsOnlyWhenNamed: true,
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'search-terminal-typing' }],
   },
   {
-    name: 'touch-select-copy',
+    name: 'touch-select-copy', covers: ['public/session-card'],
     phoneOnly: true,
     viewports: ['phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-touch-select-copy' }, { kind: 'shot', name: 'select-sheet' }],
   },
   {
-    name: 'card-dialogs-parity',
+    name: 'card-dialogs-parity', covers: ['public/session-card'],
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'probe-card-dialog-parity' }],
   },
   {
-    name: 'rail-parity',
+    name: 'rail-parity', covers: [],
     viewports: ['desktop-1280', 'desktop-1920', 'phone-393'],
     runsOnlyWhenNamed: true,
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'probe-rail-parity' }],
   },
   {
-    name: 'rail-focus-kept',
+    name: 'rail-focus-kept', covers: ['public/focus-view'],
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-rail-focus-kept' }],
   },
   {
-    name: 'card-chrome',
+    name: 'card-chrome', covers: ['public/session-card'],
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-card-chrome' }],
   },
   {
-    name: 'pane-layout',
+    name: 'pane-layout', covers: ['public/focus-view'],
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-pane-layout' }],
   },
-  ...(['display-pane', 'display-components', 'machine-alert', 'machine-picker', 'machine-power', 'machine-session'] as const).map((name): Scenario => ({
-    name,
+  ...([['display-pane', 'focus-view'], ['display-components', 'focus-view'], ['machine-alert', 'machines'], ['machine-picker', 'machines'], ['machine-power', 'machines'], ['machine-session', 'machines']] as const).map(([name, folder]): Scenario => ({
+    name, covers: [`public/${folder}`],
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: `assert-${name}` }],
   })),
   {
-    name: 'overlay-focus',
+    name: 'overlay-focus', covers: ['public/session-card', 'public/ui'],
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'probe-overlay-focus' }],
   },
   {
-    name: 'dialog-second-enter',
+    name: 'dialog-second-enter', covers: ['public/session-card', 'public/dialogs'],
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'probe-second-enter' }],
   },
   ...(['resume', 'workspace-repos', 'select-sheet'] as const).flatMap((dialog) => (['remove', 'restart'] as const).map((act): Scenario => ({
-    name: `card-dialogs-second-viewer-${dialog}-${act}`,
+    name: `card-dialogs-second-viewer-${dialog}-${act}`, covers: [],
     companionViewport: 'desktop-800',
     viewports: ['desktop-1280', 'phone-393'],
     runsOnlyWhenNamed: true,
     steps: [{ kind: 'open', viewer: 'a' }, { kind: 'settle', viewer: 'a' }, { kind: 'probe-second-viewer', dialog, act, viewer: 'a' }],
   }))),
   {
-    name: 'card-dialogs',
+    name: 'card-dialogs', covers: [],
     viewports: ['desktop-1280', 'phone-393'],
     runsOnlyWhenNamed: true,
     steps: [
@@ -443,29 +442,29 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'phone-changes-back',
+    name: 'phone-changes-back', covers: ['public/phone', 'public/review'],
     viewports: ['phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-phone-changes' }, { kind: 'shot', name: 'changes-list' }],
   },
   {
-    name: 'phone-settings-back',
+    name: 'phone-settings-back', covers: ['public/phone', 'public/settings'],
     phoneOnly: true,
     steps: [{ kind: 'assert-settings-back' }],
   },
   {
-    name: 'phone-more-menu-reach',
+    name: 'phone-more-menu-reach', covers: ['public/phone'],
     phoneOnly: true,
     viewports: ['phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-phone-more-menu-reach' }],
   },
   {
-    name: 'phone-limit-reset',
+    name: 'phone-limit-reset', covers: ['public/phone'],
     phoneOnly: true,
     viewports: ['phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-phone-limit-reset' }],
   },
   {
-    name: 'resize-storm',
+    name: 'resize-storm', covers: ['public/session-card'],
     fullMatrix: true,
     steps: [
       { kind: 'open' },
@@ -476,7 +475,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'keyboard',
+    name: 'keyboard', covers: ['public/phone'],
     phoneOnly: true,
     fullMatrix: true,
     steps: [
@@ -490,7 +489,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'two-viewers',
+    name: 'two-viewers', covers: ['public/session-card'],
     companionViewport: 'desktop-1280',
     steps: [
       { kind: 'open', viewer: 'a' },
@@ -507,7 +506,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'offline-online',
+    name: 'offline-online', covers: ['public', 'public/boot'],
     steps: [
       { kind: 'open' },
       { kind: 'settle' },
@@ -519,7 +518,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'burst-during-resize',
+    name: 'burst-during-resize', covers: ['public/session-card'],
     steps: [
       { kind: 'open' },
       { kind: 'settle' },
@@ -531,7 +530,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'hidden-output-deep-history',
+    name: 'hidden-output-deep-history', covers: ['public/session-card'],
     viewports: ['desktop-1280', 'phone-393'],
     steps: [
       { kind: 'open' },
@@ -557,7 +556,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'h1-desktop-first',
+    name: 'h1-desktop-first', covers: ['public/session-card'],
     companionViewport: 'desktop-1280',
     steps: [
       { kind: 'open', viewer: 'b' },
@@ -568,7 +567,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'h2-companion-reconnect',
+    name: 'h2-companion-reconnect', covers: ['public/session-card'],
     companionViewport: 'desktop-1280',
     steps: [
       { kind: 'open', viewer: 'b' },
@@ -582,7 +581,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'h2-viewer-reconnect',
+    name: 'h2-viewer-reconnect', covers: ['public/session-card'],
     companionViewport: 'desktop-1280',
     steps: [
       { kind: 'open', viewer: 'b' },
@@ -595,7 +594,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'h3-reopen-with-companion',
+    name: 'h3-reopen-with-companion', covers: ['public/session-card'],
     companionViewport: 'desktop-1280',
     steps: [
       { kind: 'open', viewer: 'a' },
@@ -608,7 +607,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'h4-companion-resize',
+    name: 'h4-companion-resize', covers: ['public/session-card'],
     companionViewport: 'desktop-1280',
     steps: [
       { kind: 'open', viewer: 'b' },
@@ -621,7 +620,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'h6-layout-flip',
+    name: 'h6-layout-flip', covers: ['public/session-card', 'public/boot'],
     viewports: ['touch-1024'],
     steps: [
       { kind: 'open' },
@@ -633,7 +632,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'h9-desktop-refocus',
+    name: 'h9-desktop-refocus', covers: ['public/session-card'],
     companionViewport: 'desktop-1280',
     steps: [
       { kind: 'open', viewer: 'b' },
@@ -653,7 +652,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'h10-blur-during-settle',
+    name: 'h10-blur-during-settle', covers: ['public/session-card'],
     companionViewport: 'desktop-1280',
     steps: [
       { kind: 'open', viewer: 'b' },
@@ -671,7 +670,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'keyboard-restores-grid',
+    name: 'keyboard-restores-grid', covers: ['public/phone'],
     phoneOnly: true,
     fullMatrix: true,
     steps: [
@@ -686,7 +685,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'keyboard-down-after-window-blur',
+    name: 'keyboard-down-after-window-blur', covers: ['public/phone'],
     phoneOnly: true,
     steps: [
       { kind: 'open' },
@@ -701,7 +700,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'keyboard-down-while-unengaged',
+    name: 'keyboard-down-while-unengaged', covers: ['public/phone'],
     phoneOnly: true,
     steps: [
       { kind: 'open' },
@@ -718,7 +717,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'reconnect-while-backgrounded',
+    name: 'reconnect-while-backgrounded', covers: ['public/session-card'],
     phoneOnly: true,
     companionViewport: 'desktop-1280',
     steps: [
@@ -736,7 +735,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'keyboard-down-with-focus-in-card',
+    name: 'keyboard-down-with-focus-in-card', covers: ['public/phone'],
     phoneOnly: true,
     steps: [
       { kind: 'open' },
@@ -752,7 +751,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'hidden-phone-never-steals',
+    name: 'hidden-phone-never-steals', covers: ['public/session-card'],
     phoneOnly: true,
     companionViewport: 'desktop-1280',
     steps: [
@@ -769,7 +768,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'blurred-viewer-never-steals',
+    name: 'blurred-viewer-never-steals', covers: ['public/session-card'],
     viewports: ['phone-393'],
     companionViewport: 'desktop-1280',
     steps: [
@@ -786,7 +785,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'resume-after-long-hide',
+    name: 'resume-after-long-hide', covers: ['public/session-card'],
     phoneOnly: true,
     steps: [
       { kind: 'open' },
@@ -800,7 +799,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'resume-after-short-hide',
+    name: 'resume-after-short-hide', covers: ['public/session-card'],
     phoneOnly: true,
     steps: [
       { kind: 'open' },
@@ -816,104 +815,104 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
   },
   {
-    name: 'solid-island',
+    name: 'solid-island', covers: ['public/ui'],
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'assert-solid-island' }],
   },
   {
-    name: 'solid-store-signal',
+    name: 'solid-store-signal', covers: ['public/ui'],
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'assert-solid-store-signal' }],
   },
   {
-    name: 'state-core',
+    name: 'state-core', covers: ['public/state'],
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'assert-state-core' }],
   },
   {
-    name: 'continuity',
+    name: 'continuity', covers: ['public/state', 'public/boot'],
     viewports: ['desktop-1280', 'phone-393'],
     projectSeed: 'shop',
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-continuity' }],
   },
   {
-    name: 'packs',
+    name: 'packs', covers: ['public/packs'],
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'assert-packs' }],
   },
   {
-    name: 'hooks',
+    name: 'hooks', covers: ['public/settings'],
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'assert-hooks' }],
   },
   {
-    name: 'settings-search-focus',
+    name: 'settings-search-focus', covers: ['public/settings'],
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'assert-settings-search-focus' }],
   },
   {
-    name: 'settings-secrets',
+    name: 'settings-secrets', covers: ['public/secrets', 'public/settings'],
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'assert-settings-secrets' }],
   },
   {
-    name: 'ui-primitives-parity',
+    name: 'ui-primitives-parity', covers: ['public/ui'],
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'assert-ui-primitives-parity' }],
   },
   {
-    name: 'action-menu-callers',
+    name: 'action-menu-callers', covers: ['public/ui'],
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'assert-action-menu-callers' }],
   },
   {
-    name: 'confirm-dialog',
+    name: 'confirm-dialog', covers: ['public/ui'],
     viewports: ['phone-393', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'assert-confirm-dialog' }],
   },
   {
-    name: 'usage-limits-steady',
+    name: 'usage-limits-steady', covers: ['public/usage'],
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-usage-limits-steady' }],
   },
   {
-    name: 'page-lost',
+    name: 'page-lost', covers: ['public/boot'],
     viewports: ['phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-page-lost' }],
   },
   {
-    name: 'view-keys',
+    name: 'view-keys', covers: ['public/boot', 'public/cassette-keys', 'public/focus-view'],
     viewports: ['desktop-800', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-view-keys' }],
   },
   {
-    name: 'add-session-picker',
+    name: 'add-session-picker', covers: ['public/add-session'],
     viewports: ['phone-393', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-add-session-picker' }],
   },
   {
-    name: 'first-run',
+    name: 'first-run', covers: ['public/onboarding', 'public/host-ready'],
     viewports: ['phone-393', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-first-run' }],
   },
   {
-    name: 'trace-panel',
+    name: 'trace-panel', covers: ['public'],
     viewports: ['phone-393', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-trace-panel' }],
   },
   {
-    name: 'agent-sign-in',
+    name: 'agent-sign-in', covers: ['public/dialogs'],
     viewports: ['phone-393', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-agent-sign-in' }],
   },
   {
-    name: 'attention',
+    name: 'attention', covers: ['public', 'public/focus-view'],
     viewports: ['phone-393', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-attention' }],
   },
-  ...(['rail-minimize', 'rail-shell', 'camera-gestures', 'lazy-views'] as const).map((name): Scenario => ({ name, viewports: ['desktop-1280'], steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: `assert-${name}` }] })),
+  ...([['rail-minimize', ['public/boot', 'public/focus-view']], ['rail-shell', ['public/boot', 'public/machines']], ['camera-gestures', ['public/gestures', 'public/speech']], ['lazy-views', ['public/boot']]] as const).map(([name, covers]): Scenario => ({ name, covers, viewports: ['desktop-1280'], steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: `assert-${name}` }] })),
   {
-    name: 'self-check-must-fail',
+    name: 'self-check-must-fail', covers: [],
     proveFailure: true,
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-grid', tickOffset: 1 }],
   },
@@ -924,9 +923,7 @@ export function layoutFor(viewport: Viewport): Layout {
 }
 
 function clampToRange(value: number, minimum: number, maximum: number): number {
-  if (value < minimum) return minimum;
-  if (value > maximum) return maximum;
-  return value;
+  return Math.min(Math.max(value, minimum), maximum);
 }
 
 function resolveStepForViewport(step: Step, viewport: Viewport, layout: Layout): ResolvedStep {
@@ -998,6 +995,10 @@ function scenarioRunsOnViewport(scenario: Scenario, viewport: Viewport, layout: 
   return PAIR_VIEWPORTS.includes(viewport.name);
 }
 
+export function scenariosCovering(changedFolders: readonly string[]): string[] {
+  return SCENARIOS.filter((scenario) => scenario.covers.some((folder) => changedFolders.includes(folder))).map((scenario) => scenario.name);
+}
+
 export function selectCases(options: CasesForOptions = {}): CaseSelection {
   const wantedViewportNames = options.viewportNames;
   const wantedScenarioNames = options.only;
@@ -1015,10 +1016,7 @@ export function selectCases(options: CasesForOptions = {}): CaseSelection {
       if (!scenarioRunsOnViewport(scenario, viewport, expectedLayout, proveFailure)) continue;
       resolved.push({
         viewport,
-        scenario: {
-          ...scenario,
-          steps: scenario.steps.map((step) => resolveStepForViewport(step, viewport, expectedLayout)),
-        },
+        scenario: { ...scenario, steps: scenario.steps.map((step) => resolveStepForViewport(step, viewport, expectedLayout)) },
         expectedLayout,
         companion: companionFor(viewport, scenario),
       });

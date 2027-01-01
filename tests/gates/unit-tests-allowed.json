@@ -8,8 +8,7 @@
     "tests/git-changed-paths-core.test.ts": "security",
     "tests/github-issue-prompt.test.ts": "security",
     "tests/keyring-login-core.test.ts": "security",
-    "tests/settings-surface-audit.test.ts": "contract",
-    "tests/test-selection-core.test.ts": "contract"
+    "tests/settings-surface-audit.test.ts": "contract"
   },
   "pending": []
 }

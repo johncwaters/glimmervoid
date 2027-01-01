@@ -1,6 +1,9 @@
 import './helpers/isolate-home.ts';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
+import { SCENARIOS, scenariosCovering } from '../harness/browser/cases-core.ts';
 import { buildImportGraph, extractImportSpecifiers } from '../server/core/import-graph-core.ts';
 import {
   ISOLATE_HOME_PATH,
@@ -49,6 +52,9 @@ test('selectCoveringTests resolves transitive imports, direct test edits, fixtur
   assert.deepEqual(transitive.selected.map((entry) => entry.testFile), ['tests/alpha.test.ts']);
   assert.deepEqual(transitive.uncoveredPaths, ['docs/notes.md', 'public/board-session/card.ts']);
   assert.deepEqual(transitive.changedPublicFolders, ['public/board-session']);
+  assert.ok(scenariosCovering(['public/gestures']).includes('camera-gestures'), 'a changed folder selects its browser case');
+  const missingFolders = SCENARIOS.flatMap((scenario) => scenario.covers).filter((folder) => !fs.existsSync(path.join(import.meta.dirname, '..', folder)));
+  assert.deepEqual(missingFolders, [], 'every folder a browser case covers exists');
 
   const directAndFixture = selectCoveringTests({
     changedPaths: ['tests/delta.test.ts', 'tests/fixtures/agent-models/agy.txt'],
