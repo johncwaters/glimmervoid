@@ -56,6 +56,7 @@ test('two machines link through a pairing and list each other\'s sessions', asyn
   const pairingLink = mintPairingLink(desktop);
   const added = await runMachine(testContext, home, 'add', 'Desk Top', remoteUrl(desktop), pairingLink);
   assert.equal(added.exitCode, 0, added.output);
+  assert.match(added.output, /Desk Top has no link back to this machine: remote\.publicHost is not set/);
   await dashboard.waitForHeader('connected', null);
 
   const [desktopView] = await listMachines(testContext, home);

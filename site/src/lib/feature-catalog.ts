@@ -137,7 +137,7 @@ const FEATURE_TOPICS: readonly FeatureTopic[] = [
       ['Compatible hosts can update over the paired link. Automatic restarts wait for sessions whose terminals cannot stay running.',
         ['server/machines/machine-update-sync.ts', 'if (outcome === \'waiting-for-idle\') return { kind:'], ['server/idle-restart-wiring.ts', 'const verdict = canRestartKeepingAllSessions(options.restartSafetySessions(),']],
     ),
-    reviewedFeature('Manual linking', 'c3e07d4e97ab9bf8',
+    reviewedFeature('Manual linking', '49733d9ee4853322',
       ['Pair an existing host with glimmervoid machine add using its address and pairing link.', ['server/core/cli-spec-core.ts', 'Link a machine by its remote address']],
       ['Run glimmervoid doctor --remote to check the remote setup.', ['server/core/cli-spec-core.ts', 'doctor: { name: \'doctor\', summary: \'Check the install,']],
     ),

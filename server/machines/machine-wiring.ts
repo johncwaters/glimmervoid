@@ -8,7 +8,7 @@ import type { Express } from 'express';
 
 import { cachedAgentResolvability, getAdapter, listAgentIds } from '../../session/adapters/index.ts';
 import type { MachineEntry, MachineInfo } from '../../shared/contracts/machines.ts';
-import { EGRESS_GRANT_AGENT_IDS, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
+import { EGRESS_GRANT_AGENT_IDS, MACHINE_NAME_MAX_CHARS, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
 import type { LinkedHomeKind } from '../../shared/contracts/spawned-children.ts';
 import { errorMessage } from '../../shared/text.ts';
 import type { Session } from '../../session/sessions.ts';
@@ -32,6 +32,8 @@ import { createHandClient, readSavedHandDeviceIds } from './hand-client.ts';
 import type { HandClient } from './hand-client.ts';
 import { createAnswerHome } from './linked-home-requests.ts';
 import type { LinkedHomeCheck } from './linked-home-requests.ts';
+import { mountLinkBackRoute } from './link-back.ts';
+import type { LinkBackGrants } from './link-back.ts';
 import { createMachineLinkEndpoint } from './link-endpoint.ts';
 import { createMachineAlerts } from './machine-alerts.ts';
 import type { AlertLifecycle } from './machine-alerts.ts';
@@ -58,7 +60,7 @@ interface MachineWiringOptions {
   build: string;
   version?: string;
   remoteListenerPort: () => number | null;
-  remoteAuth: { isDeviceTrusted: (deviceId: string) => boolean; isOwner: (request: IncomingMessage) => boolean; trustOf: (request: IncomingMessage) => RequestTrust; authenticate: (request: IncomingMessage) => { device: { id: string } | null } };
+  remoteAuth: { isDeviceTrusted: (deviceId: string) => boolean; isOwner: (request: IncomingMessage) => boolean; trustOf: (request: IncomingMessage) => RequestTrust; linkBackGrants?: Omit<LinkBackGrants, 'ownName'>; authenticate: (request: IncomingMessage) => { device: { id: string } | null } };
   listSessions: () => Session[];
   homeChildren: () => HomeChildren | null;
   pendingWakesBySession: () => ReturnType<WakeWiring['pendingWakesBySession']>;
@@ -72,10 +74,11 @@ interface MachineWiringOptions {
 
 function mountLinkedHomeRoutes(
   app: Express,
-  { homeChildren, homeVault, listSessions, update, version, ...linkedHomeCheck }: Pick<MachineWiringOptions, 'homeChildren' | 'listSessions' | 'update' | 'version'> & LinkedHomeCheck & { homeVault: () => HomeVault | null },
+  { acceptLinkBack, homeChildren, homeVault, listSessions, update, version, ...linkedHomeCheck }: Pick<MachineWiringOptions, 'homeChildren' | 'listSessions' | 'update' | 'version'> & Pick<MachineRegistry, 'acceptLinkBack'> & LinkedHomeCheck & { homeVault: () => HomeVault | null },
 ): { stop(): void } {
   const answerHome = createAnswerHome(linkedHomeCheck);
   mountChildRoutes(app, { homeChildren, answerHome, linkedHomeCheck });
+  mountLinkBackRoute(app, { acceptLinkBack, answerHome });
   mountVaultRoutes(app, { homeVault, answerHome });
   mountSessionReplyRoute(app, { listSessions, answerHome });
   if (update === undefined) return { stop: () => {} };
@@ -95,7 +98,7 @@ function createOptionalUpdateSync({
   if (update === undefined) return null;
   const machineCredentials = createMachineCredentials({ configPath: configStore.configPath });
   return createMachineUpdateSync({
-    registry, ownBuild: build, ownVersion: version, update, onNoticeChanged,
+    registry, isLinkBack: registry.isLinkBack, ownBuild: build, ownVersion: version, update, onNoticeChanged,
     readDeviceCookie: async (machineId) => {
       const access = registry.frameAccess(machineId);
       if (access !== null) return access.deviceCookie;
@@ -299,8 +302,8 @@ function createBroadcastAndUpdateStack({
 }
 
 function createEndpointAndVault({
-  configStore, build, remoteAuth, listSessions, childMachines, localHands, repositoryKeys, sessionAlerts, machineBroadcast, isRemoteRequest,
-}: Pick<MachineWiringOptions, 'configStore' | 'build' | 'remoteAuth' | 'listSessions'> & {
+  isLinkBack, configStore, build, remoteAuth, listSessions, childMachines, localHands, repositoryKeys, sessionAlerts, machineBroadcast, isRemoteRequest,
+}: Pick<MachineWiringOptions, 'configStore' | 'build' | 'remoteAuth' | 'listSessions'> & Pick<MachineRegistry, 'isLinkBack'> & {
   childMachines: ReturnType<typeof createChildMachines>;
   localHands: ReturnType<typeof createLocalHandRuntime>;
   repositoryKeys: ReturnType<typeof createRepositoryKeys>;
@@ -315,14 +318,15 @@ function createEndpointAndVault({
     onVaultHomeJoined: (home) => sharedVault.homeJoined(home),
   });
   const sharedVault = createSharedVault({
-    configStore, machines: childMachines, listSessions, isListedOn: machineBroadcast.isSessionOf,
+    isLinkBack, configStore, machines: childMachines, listSessions, isListedOn: machineBroadcast.isSessionOf,
     isDeviceTrusted: remoteAuth.isDeviceTrusted, isVaultHomeConnected: endpoint.isVaultHomeConnected, sendToHome: endpoint.sendToHome,
   });
   return { endpoint, sharedVault };
 }
 
 function createMachineWiring({ configStore, build, version, remoteListenerPort, remoteAuth, listSessions, homeChildren, pendingWakesBySession, broadcast, notifications, update, remoteEgress = null, sharedEgressAuthority = null, modelLogins = null }: MachineWiringOptions) {
-  const registry = createMachineRegistry({ configStore, ownBuild: build, hasOpenView: (machineId) => frames.hasOpenForward(machineId), isDeviceTrusted: remoteAuth.isDeviceTrusted });
+  const linkBackGrants = remoteAuth.linkBackGrants === undefined ? null : { ...remoteAuth.linkBackGrants, ownName: os.hostname().slice(0, MACHINE_NAME_MAX_CHARS) };
+  const registry = createMachineRegistry({ configStore, ownBuild: build, hasOpenView: (machineId) => frames.hasOpenForward(machineId), isDeviceTrusted: remoteAuth.isDeviceTrusted, linkBackGrants });
   const repositoryKeys = createRepositoryKeys((projectPath) => {
     for (const session of listSessions()) if (session.path === projectPath) { endpoint.noteSessionChanged(session.id); localHands.noteChanged(session.id); }
   });
@@ -340,7 +344,7 @@ function createMachineWiring({ configStore, build, version, remoteListenerPort, 
   let stopUpdateRoutes = () => {};
   const childMachines = createChildMachines(registry, remoteAuth.isDeviceTrusted);
   const { endpoint, sharedVault } = createEndpointAndVault({
-    configStore, build, remoteAuth, listSessions, childMachines, localHands, repositoryKeys, sessionAlerts, machineBroadcast, isRemoteRequest,
+    isLinkBack: registry.isLinkBack, configStore, build, remoteAuth, listSessions, childMachines, localHands, repositoryKeys, sessionAlerts, machineBroadcast, isRemoteRequest,
   });
 
   return {
@@ -353,7 +357,7 @@ function createMachineWiring({ configStore, build, version, remoteListenerPort, 
     mountPreAuthRoutes: (app: Express): void => { remoteEgress?.mountRoutes(app); },
     mountRoutes: (app: Express, refusalOfCaller: RefuseNonLocalCaller): void => {
       endpoint.mountRoutes(app);
-      stopUpdateRoutes = mountLinkedHomeRoutes(app, { homeChildren, homeVault: sharedVault.current, listSessions, update, version, isRemoteRequest, deviceIdOf: (request) => remoteAuth.authenticate(request).device?.id ?? null }).stop;
+      stopUpdateRoutes = mountLinkedHomeRoutes(app, { acceptLinkBack: registry.acceptLinkBack, homeChildren, homeVault: sharedVault.current, listSessions, update, version, isRemoteRequest, deviceIdOf: (request) => remoteAuth.authenticate(request).device?.id ?? null }).stop;
       mountLinkedMachineRoutes(app, registry, refusalOfCaller);
     },
     entryOf: (machineId: string): MachineEntry | null => registry.outboundEntryOf(machineId),

@@ -22,7 +22,7 @@ Either way:
 ## Ground rules
 
 - Ask before you assume.
-  - For a linked machine, start by asking for the ssh host alias or `user@host`, and nothing else. After that, ask only for the interactive logins, for approval of each `sudo` step, and where a step below tells you to stop and ask. Find everything else out yourself.
+  - For a linked machine, start by asking for the ssh host alias or `user@host`, and nothing else. After that, ask only for the interactive logins, for approval of each `sudo` step, whether the host may control main, and where a step below tells you to stop and ask. Find everything else out yourself.
   - For a host with its own dashboard, start by asking for: the ssh host alias or `user@host`, whether it is a Coder workspace, whether the operator uses Tailscale, and which agent CLIs (Claude Code, Codex) they want on the host.
 - Run one remote command per `ssh` call and read its output before the next. Never pipe a downloaded script into a shell without showing the operator the URL first.
 - `sudo` on the remote needs the operator's approval every time. Say what it changes and how to revert it.
@@ -126,6 +126,8 @@ For a host with its own dashboard, skip to step 6.
    ```bash
    <main glimmervoid> machine add "<name>" https://<publicHost> "$(ssh <host> '~/.glimmervoid/bin/glimmervoid doctor --remote >&2 && ~/.glimmervoid/bin/glimmervoid pair --name main' | grep -o 'https://[^ ]*/pair/[^ ]*')" --port <port>
    ```
+
+   When main has a `remote.publicHost`, this also links the host back to main, so each has full control of the other. Before you run it, ask the operator whether the host may have that; if not, or if the host is rented or shared with others, add `--one-way`.
 
    A link works once. If the command fails, fix the cause it names and run the whole command again, which makes a new link.
 6. Run `<main glimmervoid> machine list --port <port>`. The machine must read `connected`, with main's link protocol number. If it reads `incompatible`, the side with the lower number, or the one named as having no machine links, is behind: tell the operator which. A linked machine that is behind needs main's build (step 3). If main is behind, the operator updates main; never put an older build on the linked machine to match it.

@@ -8,13 +8,14 @@ import type { LinkedHome } from './linked-home-requests.ts';
 import { createLinkedVaults } from './linked-vaults.ts';
 
 interface SharedVaultOptions extends Pick<HomeVaultOptions, 'isDeviceTrusted' | 'isVaultHomeConnected' | 'sendToHome'> {
+  isLinkBack: (machineId: string) => boolean;
   configStore: Pick<ConfigStore, 'config' | 'configPath'>;
   machines: ChildMachines;
   listSessions: () => Session[];
   isListedOn: (machineId: string, sessionId: string) => boolean;
 }
 
-function createSharedVault({ configStore, machines, listSessions, isListedOn, ...link }: SharedVaultOptions) {
+function createSharedVault({ configStore, machines, listSessions, isListedOn, isLinkBack, ...link }: SharedVaultOptions) {
   let homeVault: HomeVault | null = null;
   const sessionOf = (sessionId: string): Session | undefined => listSessions().find(({ id }) => id === sessionId);
 
@@ -25,7 +26,7 @@ function createSharedVault({ configStore, machines, listSessions, isListedOn, ..
       createLinkedVaults({ machines, broker, ownStoreId: ownAgeFile.recipient, isSessionOf: (machineId, sessionId) => isListedOn(machineId, sessionId) && sessionOf(sessionId) === undefined });
       homeVault = createHomeVault({
         ...link, ownBroker: broker, ownAgeFile, configPath: configStore.configPath,
-        hasLinkedMachines: () => (configStore.config.machines ?? []).length > 0,
+        hasLinkedMachines: () => (configStore.config.machines ?? []).some(({ id }) => !isLinkBack(id)),
         alertSession: (sessionId, names) => { sessionOf(sessionId)?.raiseAttention('secret', `asks for ${names.join(', ')}: allow or deny in Display on the main machine`); },
       });
       return homeVault;

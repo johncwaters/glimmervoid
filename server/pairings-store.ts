@@ -21,6 +21,7 @@ import { PairingsFile } from '../shared/contracts/pairings.ts';
 
 type PendingPairing = {
   tokenHash: string;
+  deviceId?: string;
   name: string;
   createdAt: number;
   expiresAt: number;
@@ -59,7 +60,7 @@ interface PairingsStore {
   path: string;
   load(): PairingsDocument;
   save(mutator: (document: PairingsDocument) => boolean): PairingsDocument | null;
-  mintPending(options?: { name?: string; ttlMs?: number }): { token: string; expiresAt: number; name: string } | null;
+  mintPending(options?: { name?: string; ttlMs?: number }): { token: string; deviceId: string; expiresAt: number; name: string } | null;
   redeem(token: unknown, options?: { fallbackName?: string }): Promise<RedeemOutcome>;
   findDevice(id: unknown): PairedDevice | null;
   listDevices(): PairedDevice[];
@@ -123,7 +124,12 @@ function fileToWrite(asRead: PairingsFileAsRead, doc: PairingsDocument): Pairing
 
 function revokeInDocument(doc: PairingsDocument, deviceId: string, revokedAt: number): boolean {
   const device = doc.devices.find((pairedDevice) => pairedDevice.id === deviceId);
-  if (!device) return false;
+  if (!device) {
+    const keptPending = doc.pending.filter((pending) => pending.deviceId !== deviceId);
+    const isCancelled = keptPending.length < doc.pending.length;
+    doc.pending = keptPending;
+    return isCancelled;
+  }
   device.revokedAt = revokedAt;
   doc.pending = [];
   return true;
@@ -271,20 +277,14 @@ function createPairingsStore({
   }
 
   function mintPending({ name = '', ttlMs }: { name?: string; ttlMs?: number } = {}) {
-    const minted = mintPairingToken({ now: now(), ttlMs, randomBytes });
+    const { token, ...pending } = mintPairingToken({ now: now(), ttlMs, randomBytes });
     const written = save((doc) => {
       doc.pending = doc.pending.filter((p) => !isDeadPending(p, now()));
-      doc.pending.push({
-        tokenHash: minted.tokenHash,
-        name: String(name || ''),
-        createdAt: minted.createdAt,
-        expiresAt: minted.expiresAt,
-        usedAt: null,
-      });
+      doc.pending.push({ ...pending, name: String(name || ''), usedAt: null });
       return true;
     });
     if (!written) return null;
-    return { token: minted.token, expiresAt: minted.expiresAt, name: String(name || '') };
+    return { token, deviceId: pending.deviceId, expiresAt: pending.expiresAt, name: String(name || '') };
   }
 
   function redeem(token: unknown, { fallbackName = '' }: { fallbackName?: string } = {}): RedeemOutcome {
@@ -298,7 +298,7 @@ function createPairingsStore({
         return false;
       }
       if (!record) return false;
-      const credential = mintDeviceCredential({ randomBytes });
+      const credential = mintDeviceCredential({ randomBytes, id: record.deviceId });
       record.usedAt = now();
       const device: PairedDevice = {
         id: credential.id,

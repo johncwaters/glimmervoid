@@ -1,5 +1,5 @@
 {
-  "protocol": 30,
+  "protocol": 31,
   "minProtocol": 26,
   "updateMinProtocol": 20,
   "updateFloorDigestByShape": {
@@ -43,6 +43,14 @@
       "digestByShape": {
         "egress grant": "952d5c106118bf4e",
         "egress wire-profile": "3828fd7adf2e255e"
+      }
+    },
+    "link-back": {
+      "minProtocol": 31,
+      "digestByShape": {
+        "link-back route": "4c80a59bf79fc96a",
+        "link-back request": "cf3cb63b05f23096",
+        "link-back reply": "a34d5a817a269eaa"
       }
     }
   },
@@ -329,14 +337,17 @@
     "child wip-sync-envelope": "5bf8717d1cb24558",
     "hand wire-frame": "2b72a2be0485d733",
     "hand wire-profile": "455af111fbd128db",
-    "cli listed-machine": "d3d27cb4a6d337bb",
-    "cli version": "a8cce3cb39f6ace3",
     "egress grant": "952d5c106118bf4e",
     "egress wire-profile": "3828fd7adf2e255e",
+    "cli listed-machine": "d3d27cb4a6d337bb",
+    "cli version": "a8cce3cb39f6ace3",
     "child send": "2947130ff87eaaac",
     "child answer": "98d2f6cd273eec7b",
     "child close": "3ac918068c07ce2c",
     "link addresses": "cae07d859463b6d3",
+    "link-back route": "4c80a59bf79fc96a",
+    "link-back request": "cf3cb63b05f23096",
+    "link-back reply": "a34d5a817a269eaa",
     "link feed-frame": "eafd2ad1b76eb2b0",
     "link info": "4781b7f19370c85e",
     "link refusal": "9faef84f18da31b6",

@@ -181,9 +181,11 @@ A linked machine is a Linux machine you own or rent that runs your agent session
 2. In **Settings**, find **Remote host setup** and choose **Set up remote host**. A session starts that installs Glimmervoid on the machine over ssh, runs it as a headless service behind its Tailscale address and links it. It asks you for the ssh target and hands you the logins to do yourself.
 3. The machine appears under **Machines** in the session list, and Add Session can start sessions on it.
 
-`glimmervoid machine list` shows each linked machine with its state and version. When a machine is behind, its line says so and has an **Update** button, which starts a session that brings it to your build. The restart can interrupt the sessions running there, so the session asks you first. `glimmervoid machine remove <name>` unlinks a machine.
+`glimmervoid machine list` shows each linked machine with its state and version. When a machine is behind, its line says so and has an **Update** button, which starts a session that brings it to your build. The restart can interrupt the sessions running there, so the session asks you first. `glimmervoid machine remove <name>` unlinks a machine and ends the access its link back had here.
 
 To link one by hand, set up [remote access](#remote-access) on it, run `glimmervoid pair` there, then run `glimmervoid machine add <name> https://<publicHost> <pairing link>` here. Set `GLIMMERVOID_HEADLESS=1` in its service to serve no dashboard, and turn its `checkForUpdates` setting off so it never restarts onto a version you did not choose. Leave `GLIMMERVOID_HEADLESS` unset on a machine you also sit at.
+
+Adding a machine links both ways when this one has a `remote.publicHost` too, so you can start sessions on either from the other. Each machine then has full control of the other. For a rented or shared host, add `--one-way` so it gets no access to this one.
 
 ## Running as a service (Linux)
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { MachineLinkBackOutcome, MachinePairingOffer } from './machine-link-back.ts';
 import { LinkedMachineState } from './agent-machines.ts';
 import { AgentSpawnRequest, WireOutputContractSchema } from './agent-spawn.ts';
 import { ATTENTION_NOTE_MAX_CHARS, ChildStopReason, HeldAskId, SessionState, UnseenOutcome } from './session.ts';
@@ -10,7 +11,7 @@ import { githubRepoKey } from '../git-text.ts';
 import { repoParts } from './github-ids.ts';
 
 export { EGRESS_GRANT_AGENT_IDS, EgressAgentId, EgressGrantId, HAND_LINK_MIN_PROTOCOL, HAND_LINK_WIRE_PROFILE, HandMachineName, HandRefusalCode, MACHINE_CLI_HANDS_MIN_VERSION, MACHINE_CLI_VERSION, MACHINE_EGRESS_MIN_PROTOCOL_VERSION, MACHINE_EGRESS_REQUEST_SUFFIX, MACHINE_EGRESS_ROUTE, MACHINE_EGRESS_SOCKET_SUFFIX, MACHINE_HAND_ROUTE, MachineEgressGrant, parseMachineCliVersion, REMOTE_EGRESS_WIRE_PROFILE, WIP_BUNDLE_MAX_BYTES };
-export const MACHINE_LINK_PROTOCOL_VERSION = 30;
+export const MACHINE_LINK_PROTOCOL_VERSION = 31;
 export const MACHINE_LINK_MIN_PROTOCOL_VERSION = 26;
 export const SESSION_TRANSFER_MIN_PROTOCOL = 19;
 export const SESSION_REVIEW_SEND_MIN_PROTOCOL = 21;
@@ -93,12 +94,13 @@ function positiveWholeNumberSchema(fieldName: string, max = Number.MAX_SAFE_INTE
 }
 
 const WAKE_DEADLINE_MAX_SECONDS = 240;
-const MACHINE_NAME_SHAPE_MESSAGE = 'machines[].name must be 1 to 40 characters';
+export const MACHINE_NAME_MAX_CHARS = 40;
+const MACHINE_NAME_SHAPE_MESSAGE = `machines[].name must be 1 to ${MACHINE_NAME_MAX_CHARS} characters`;
 const MACHINE_URL_SHAPE_MESSAGE = 'machines[].url must be an http or https address, such as https://desktop.example.ts.net';
 
 export const MachineEntry = z.strictObject({
   id: MachineId,
-  name: z.string({ error: MACHINE_NAME_SHAPE_MESSAGE }).min(1, { error: MACHINE_NAME_SHAPE_MESSAGE }).max(40, { error: MACHINE_NAME_SHAPE_MESSAGE }),
+  name: z.string({ error: MACHINE_NAME_SHAPE_MESSAGE }).min(1, { error: MACHINE_NAME_SHAPE_MESSAGE }).max(MACHINE_NAME_MAX_CHARS, { error: MACHINE_NAME_SHAPE_MESSAGE }),
   url: z.url({ protocol: /^https?$/, error: MACHINE_URL_SHAPE_MESSAGE }),
   wakeCommand: commandLineSchema('wakeCommand'),
   sleepCommand: commandLineSchema('sleepCommand'),
@@ -461,7 +463,7 @@ export const MachineView = z.object({
 });
 export type MachineView = z.infer<typeof MachineView>;
 
-export const MachineAddRequest = z.strictObject({ name: z.string(), address: z.string(), pairingLink: z.string() });
+export const MachineAddRequest = z.strictObject({ ...MachinePairingOffer.shape, isOneWay: z.boolean().optional() });
 export type MachineAddRequest = z.infer<typeof MachineAddRequest>;
 export const MachineRemoveRequest = z.strictObject({ name: z.string() });
 
@@ -473,7 +475,7 @@ export const ListedMachine = MachineView.extend({
 });
 export type ListedMachine = z.infer<typeof ListedMachine>;
 export const MachineListReply = z.object({ machines: z.array(ListedMachine) });
-export const MachineReply = z.object({ machine: ListedMachine });
+export const MachineReply = z.object({ machine: ListedMachine, linkBack: MachineLinkBackOutcome.optional() });
 
 const MACHINE_CLI_V2_VERSION = 2;
 const LEGACY_CLI_NAME_LIMIT = 64;

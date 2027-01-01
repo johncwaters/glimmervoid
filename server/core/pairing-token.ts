@@ -26,6 +26,7 @@ interface DeviceRecord {
 interface PairingToken {
   token: string;
   tokenHash: string;
+  deviceId: string;
   createdAt: number;
   expiresAt: number;
 }
@@ -56,7 +57,7 @@ function mintPairingToken({
   randomBytes = crypto.randomBytes,
 }: { now: number; ttlMs?: number; randomBytes?: RandomBytes }): PairingToken {
   const token = Buffer.from(randomBytes(32)).toString('base64url');
-  return { token, tokenHash: hashSecret(token), createdAt: now, expiresAt: now + ttlMs };
+  return { token, tokenHash: hashSecret(token), deviceId: mintDeviceId({ randomBytes }), createdAt: now, expiresAt: now + ttlMs };
 }
 
 function decideRedemption({
@@ -69,8 +70,11 @@ function decideRedemption({
   return { ok: true, reason: null };
 }
 
-function mintDeviceCredential({ randomBytes = crypto.randomBytes }: { randomBytes?: RandomBytes } = {}): DeviceCredential {
-  const id = Buffer.from(randomBytes(8)).toString('base64url');
+function mintDeviceId({ randomBytes = crypto.randomBytes }: { randomBytes?: RandomBytes } = {}): string {
+  return Buffer.from(randomBytes(8)).toString('base64url');
+}
+
+function mintDeviceCredential({ randomBytes = crypto.randomBytes, id = mintDeviceId({ randomBytes }) }: { randomBytes?: RandomBytes; id?: string } = {}): DeviceCredential {
   const secret = Buffer.from(randomBytes(32)).toString('base64url');
   return { id, secret, secretHash: hashSecret(secret), cookieValue: `${id}.${secret}` };
 }

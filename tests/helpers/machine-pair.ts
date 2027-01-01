@@ -8,6 +8,7 @@ import type { Server } from 'node:http';
 import type { Socket } from 'node:net';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
+import { text } from 'node:stream/consumers';
 import { WebSocket, WebSocketServer } from 'ws';
 
 import { OWNED_COMMAND_SPECS, parseCommand } from '../../server/core/cli-spec-core.ts';
@@ -15,7 +16,9 @@ import { runMachineCli } from '../../server/machines/machine-cli.ts';
 import { hasHelperStoppedWithin } from '../../server/detached-helper.ts';
 import { createPairingsStore } from '../../server/pairings-store.ts';
 import { isTerminalKeeperRunning } from '../../session/terminal-keeper/keeper-client.ts';
+import { MACHINE_LINK_BACK_ROUTE, MachineLinkBackRequest } from '../../shared/contracts/machine-link-back.ts';
 import { MACHINE_LINK_PROTOCOL_VERSION, MachineListReply } from '../../shared/contracts/machines.ts';
+import type { MachineLinkBackReply } from '../../shared/contracts/machine-link-back.ts';
 import type { MachineChildFrame, MachineFeedFrame, ListedMachine, MachineInfo, SessionSummary } from '../../shared/contracts/machines.ts';
 import { HOME_OWNER_KEEPER_FOLDER_NAME, TERMINAL_KEEPER_ADDRESS_FILE_NAME, TERMINAL_KEEPER_LOCK_FILE_NAME, TerminalKeeperAddress } from '../../shared/contracts/terminal-keeper.ts';
 import { closeServer, listenOnLoopback, reserveFreePort } from './http-server.ts';
@@ -151,20 +154,34 @@ const FAKE_ROW: SessionSummary = { id: 'kept', name: 'kept', projectKey: 'key', 
 
 interface FakeMachineOptions {
   answerPage?: (request: http.IncomingMessage, response: http.ServerResponse) => void;
+  answerLinkBack?: (offeredLink: string) => Promise<object>;
   frameGapMs?: number;
   infoAnswer?: Record<string, unknown>;
   infoStatus?: () => number;
+  protocol?: number;
   row?: SessionSummary;
 }
 
-async function startFakeMachine(name: string, framesAfterSummary: (MachineChildFrame | MachineFeedFrame)[], { answerPage, frameGapMs = 0, infoAnswer, infoStatus = () => 200, row = FAKE_ROW }: FakeMachineOptions) {
-  const machineInfo: MachineInfo = { protocol: MACHINE_LINK_PROTOCOL_VERSION, name, build: '1.0.0+fake', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
+async function declineLinkBack(): Promise<MachineLinkBackReply> {
+  return { isLinked: false, isFirstLinker: false, problem: null };
+}
+
+function replyToLinkBack(request: http.IncomingMessage, response: http.ServerResponse, answerLinkBack: (offeredLink: string) => Promise<object>): void {
+  text(request)
+    .then((body) => answerLinkBack(MachineLinkBackRequest.parse(JSON.parse(body)).offer?.pairingLink ?? ''))
+    .then((reply) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(reply)))
+    .catch((error: unknown) => response.destroy(error instanceof Error ? error : undefined));
+}
+
+async function startFakeMachine(name: string, framesAfterSummary: (MachineChildFrame | MachineFeedFrame)[], { answerPage, answerLinkBack = declineLinkBack, frameGapMs = 0, infoAnswer, infoStatus = () => 200, protocol = MACHINE_LINK_PROTOCOL_VERSION, row = FAKE_ROW }: FakeMachineOptions) {
+  const machineInfo: MachineInfo = { protocol, name, build: '1.0.0+fake', liveSessionCount: 1, memoryAvailableMb: null, nextSessionWakeAt: null };
   const alertRunId = randomUUID();
   const server = http.createServer((request, response) => {
     if (request.url?.startsWith('/pair/')) {
       response.writeHead(303, { 'set-cookie': 'glimmervoid_device=device.secret; Path=/', location: '/' }).end();
       return;
     }
+    if (request.url === MACHINE_LINK_BACK_ROUTE) return replyToLinkBack(request, response, answerLinkBack);
     if (request.url !== '/machine-link/info' && answerPage !== undefined) return answerPage(request, response);
     response.writeHead(infoStatus(), { 'content-type': 'application/json' }).end(JSON.stringify(infoAnswer ?? machineInfo));
   });

@@ -29,8 +29,8 @@ function mountLinkedMachineRoutes(app: Express, registry: MachineRegistry, refus
       response.status(400).json({ error: outcome.error });
       return;
     }
-    const { machine } = MachineReply.parse({ machine: outcome.machine });
-    response.json({ machine: machineForCli(machine, request.query.v) });
+    const { machine, ...linkBack } = MachineReply.parse(outcome);
+    response.json({ ...linkBack, machine: machineForCli(machine, request.query.v) });
   }
 
   async function addMachine(request: Request, response: Response): Promise<void> {

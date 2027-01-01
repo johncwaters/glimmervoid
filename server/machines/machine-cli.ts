@@ -2,6 +2,7 @@ import http from 'node:http';
 import type { z } from 'zod';
 
 import { LINKED_MACHINES_ROUTE, MACHINE_CLI_VERSION, MachineListReply, MachineReply, PAGE_TOKEN_HEADER } from '../../shared/contracts/machines.ts';
+import type { MachineLinkBackOutcome } from '../../shared/contracts/machine-link-back.ts';
 import type { ListedMachine } from '../../shared/contracts/machines.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { errorMessage } from '../../shared/text.ts';
@@ -66,10 +67,17 @@ async function listMachines(ask: Asker, isJson: boolean): Promise<Reply<string>>
   return { ok: true, value: listed.value.machines.map(describeMachine).join('\n\n') };
 }
 
-async function addMachine(ask: Asker, [name, address, pairingLink]: readonly string[]): Promise<Reply<string>> {
-  const added = await ask('/add', { name, address, pairingLink }, MachineReply);
+function describeLinkBack(name: string, linkBack: MachineLinkBackOutcome | undefined): string[] {
+  if (linkBack === undefined) return [];
+  if (linkBack.ok) return [`${name} is linked back to this machine, so it can follow and start sessions here.`];
+  return [withoutControlCharacters(`${name} has no link back to this machine: ${linkBack.problem}. To link it by hand, run glimmervoid pair here, then glimmervoid machine add there.`)];
+}
+
+async function addMachine(ask: Asker, [name, address, pairingLink]: readonly string[], isOneWay: boolean): Promise<Reply<string>> {
+  const added = await ask('/add', { name, address, pairingLink, ...(isOneWay ? { isOneWay } : {}) }, MachineReply);
   if (!added.ok) return added;
-  return { ok: true, value: `Added ${name}.\n${describeMachine(added.value.machine)}` };
+  const { linkBack, machine } = added.value;
+  return { ok: true, value: [`Added ${name}.`, ...describeLinkBack(name, linkBack), describeMachine(machine)].join('\n') };
 }
 
 async function removeMachine(ask: Asker, [name]: readonly string[]): Promise<Reply<string>> {
@@ -83,7 +91,7 @@ async function answerCommand({ commandPath, positionals, values }: MachineComman
   const connected = await connectToServer();
   if (!connected.ok) return connected;
   switch (commandPath.at(-1)) {
-    case 'add': return addMachine(connected.value, positionals);
+    case 'add': return addMachine(connected.value, positionals, values['one-way'] === true);
     case 'remove': return removeMachine(connected.value, positionals);
     default: return listMachines(connected.value, values.json === true);
   }

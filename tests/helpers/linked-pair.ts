@@ -8,16 +8,17 @@ import { createBackend } from '../../server/backend/backend.ts';
 import { closeServer, listenOnLoopback, reserveFreePort } from './http-server.ts';
 import { settleBackendShutdown } from './lanes.ts';
 import type { Backend } from './lanes.ts';
-import { createMachine, endTerminalKeeper, environmentRestorer, REPO_ROOT, startDesktopProcess, stopDesktopProcess } from './machine-pair.ts';
+import { createMachine, editConfig, endTerminalKeeper, environmentRestorer, remoteUrl, REPO_ROOT, startDesktopProcess, stopDesktopProcess } from './machine-pair.ts';
 import type { LinkedPair, Machine } from './machine-pair.ts';
 import { waitForFsWatchToArm } from './wait-for.ts';
 
 const SHARED_ORIGIN = 'https://github.com/example/shared.git';
 
-async function bootLinkedPair(remoteSockets: Set<Socket>): Promise<LinkedPair> {
+async function bootLinkedPair(remoteSockets: Set<Socket>, { havePublicAddress = false } = {}): Promise<LinkedPair> {
   const machineFolder = (label: string) => fs.mkdtempSync(path.join(os.tmpdir(), `glimmervoid-machine-${label}-`));
   const home = await createMachine(machineFolder('home'), 'home', ['laptop-notes'], { 'laptop-notes': SHARED_ORIGIN });
   const desktop = await createMachine(machineFolder('desktop'), 'desktop', ['renderer', 'scratch'], { renderer: SHARED_ORIGIN.replace('shared', 'Shared') });
+  if (havePublicAddress) for (const machine of [home, desktop]) editConfig(machine, (config) => { config.remote.publicHost = new URL(remoteUrl(machine)).host; });
   const desktopProcess = await startDesktopProcess(desktop);
   const restoreEnvironment = environmentRestorer('GLIMMERVOID_CONFIG', 'GLIMMERVOID_HOME');
   process.env.GLIMMERVOID_CONFIG = home.configPath;

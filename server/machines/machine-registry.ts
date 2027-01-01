@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 
 import { LINKED_MACHINES_MAX, MachineEntry } from '../../shared/contracts/machines.ts';
+import type { MachineLinkBackOutcome, MachineLinkBackReply, MachineLinkBackRequest, MachinePairingOffer } from '../../shared/contracts/machine-link-back.ts';
 import type { MachineAddRequest, MachineView } from '../../shared/contracts/machines.ts';
 import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
 import { ABORT_CONFIG_SAVE } from '../config-store.ts';
@@ -9,6 +10,8 @@ import { machineIdFromName } from './core/machine-link-core.ts';
 import { createHandLinks } from './hand-links.ts';
 import type { HandLinks } from './hand-links.ts';
 import { createHomeIdentity } from './home-identity.ts';
+import { createLinkBackRequester, createLinkBackRecords } from './link-back.ts';
+import type { LinkBackGrants, LinkBackRecords } from './link-back.ts';
 import { redeemPairing } from './machine-client.ts';
 import { createMachineCredentials } from './machine-credentials.ts';
 import type { MachineCredentials } from './machine-credentials.ts';
@@ -23,10 +26,12 @@ import type { MachineSleepRecord } from './machine-sleep-record.ts';
 
 const PAIRING_LINK_PATH = new RegExp(`^${PAIR_PATH_PREFIX}([^/]+)/?$`);
 
-type MachineOutcome = { ok: true; machine: MachineView } | { ok: false; error: string };
+type MachineOutcome = { ok: true; machine: MachineView; linkBack?: MachineLinkBackOutcome } | { ok: false; error: string };
 
 interface MachineRegistry {
   add(request: MachineAddRequest): Promise<MachineOutcome>;
+  acceptLinkBack(request: MachineLinkBackRequest): Promise<MachineLinkBackReply>;
+  isLinkBack(machineId: string): boolean;
   remove(name: string): Promise<MachineOutcome>;
   readonly events: MachineLinks['events'];
   list(): MachineView[];
@@ -54,6 +59,7 @@ interface MachineRegistryOptions {
   ownBuild: string;
   hasOpenView: (machineId: string) => boolean;
   isDeviceTrusted?: (deviceId: string) => boolean;
+  linkBackGrants?: LinkBackGrants | null;
 }
 
 function machineAddressOf(address: string): string | null {
@@ -72,7 +78,7 @@ function isNameTaken(saved: readonly MachineEntry[], entry: MachineEntry): boole
   return saved.some((other) => other.id === entry.id || other.name === entry.name);
 }
 
-function readAddRequest({ name, address, pairingLink }: MachineAddRequest): { ok: true; entry: MachineEntry; pairingToken: string } | { ok: false; error: string } {
+function readAddRequest({ name, address, pairingLink }: MachinePairingOffer): { ok: true; entry: MachineEntry; pairingToken: string } | { ok: false; error: string } {
   const url = machineAddressOf(address);
   if (url === null) return { ok: false, error: `${address} is not an address. Give the machine's remote address, such as https://desktop.example.ts.net` };
   const pairingToken = pairingTokenOf(pairingLink);
@@ -123,7 +129,23 @@ async function saveConfigEntries(configStore: MachineConfigStore, changeEntries:
   return null;
 }
 
-function createMachineChanges({ configStore, credentials, links, handLinks, sleepRecord }: { configStore: MachineConfigStore; credentials: MachineCredentials; links: MachineLinks; handLinks: HandLinks; sleepRecord: MachineSleepRecord }) {
+type ConnectPaired = (entry: MachineEntry) => Promise<MachineOutcome>;
+
+function createPairedConnector({ configStore, links, handLinks, sleepRecord }: { configStore: MachineConfigStore; links: MachineLinks; handLinks: HandLinks; sleepRecord: MachineSleepRecord }): ConnectPaired {
+  return async (entry) => {
+    links.stopLink(entry.id);
+    sleepRecord.forget(entry.id);
+    const entries = configStore.config.machines ?? [];
+    handLinks.reconcileConfigured(entries);
+    links.reconcile(entries);
+    const link = links.linkOf(entry.id);
+    if (link === undefined) return { ok: false, error: `${entry.name} was removed while it was being added` };
+    await waitForView(link, ({ state }) => state !== 'connecting');
+    return { ok: true, machine: link.view() };
+  };
+}
+
+function createMachineChanges({ configStore, credentials, links, handLinks, connectPaired, linkBackRecords }: { configStore: MachineConfigStore; credentials: MachineCredentials; links: MachineLinks; handLinks: HandLinks; connectPaired: ConnectPaired; linkBackRecords: LinkBackRecords }) {
   const entries = (): MachineEntry[] => configStore.config.machines ?? [];
 
   async function storePairedMachine(entry: MachineEntry, deviceCookie: string): Promise<string | null> {
@@ -139,7 +161,7 @@ function createMachineChanges({ configStore, credentials, links, handLinks, slee
     return 'its credential could not be written';
   }
 
-  async function addMachine(request: MachineAddRequest): Promise<MachineOutcome> {
+  async function addMachine(request: MachinePairingOffer, { isLinkBack }: { isLinkBack: boolean }): Promise<MachineOutcome> {
     const requested = readAddRequest(request);
     if (!requested.ok) return requested;
     const { entry, pairingToken } = requested;
@@ -150,16 +172,12 @@ function createMachineChanges({ configStore, credentials, links, handLinks, slee
     const redeemed = await redeemPairing(entry.url, pairingToken);
     if (!redeemed.ok) return { ok: false, error: `${entry.name} ${redeemed.problem}` };
     if (links.isStopped()) return { ok: false, error: 'Glimmervoid is shutting down. Try again with a new pairing link.' };
+    linkBackRecords.drop(entry.id);
+    if (isLinkBack) linkBackRecords.markLinkBack(entry.id);
     const storeProblem = await storePairedMachine(entry, redeemed.deviceCookie);
+    if (storeProblem !== null) linkBackRecords.drop(entry.id);
     if (storeProblem !== null) return { ok: false, error: `${entry.name} was not added: ${storeProblem}. The pairing link is used up, so run glimmervoid pair there for a new one.` };
-    links.stopLink(entry.id);
-    sleepRecord.forget(entry.id);
-    handLinks.reconcileConfigured(entries());
-    links.reconcile(entries());
-    const link = links.linkOf(entry.id);
-    if (link === undefined) return { ok: false, error: `${entry.name} was removed while it was being added` };
-    await waitForView(link, ({ state }) => state !== 'connecting');
-    return { ok: true, machine: link.view() };
+    return connectPaired(entry);
   }
 
   async function removeMachine(name: string): Promise<MachineOutcome> {
@@ -179,12 +197,80 @@ function createMachineChanges({ configStore, credentials, links, handLinks, slee
   return { addMachine, removeMachine };
 }
 
-function createMachineRegistry({ configStore, ownBuild, hasOpenView, isDeviceTrusted = () => false }: MachineRegistryOptions): MachineRegistry {
+type AddMachine = (request: MachinePairingOffer, options: { isLinkBack: boolean }) => Promise<MachineOutcome>;
+
+function createLinkBackAcceptance({ configStore, credentials, connectPaired, addMachine, linkBackRecords, isBeingAdded }: { configStore: MachineConfigStore; credentials: MachineCredentials; connectPaired: ConnectPaired; addMachine: AddMachine; linkBackRecords: LinkBackRecords; isBeingAdded: (url: string) => boolean }) {
+  async function renewPairing(entry: MachineEntry, offer: MachinePairingOffer): Promise<MachineOutcome> {
+    const pairingToken = pairingTokenOf(offer.pairingLink);
+    if (pairingToken === null) return { ok: false, error: 'the offered pairing link is not one' };
+    const redeemed = await redeemPairing(entry.url, pairingToken);
+    if (!redeemed.ok) return { ok: false, error: `${entry.name} ${redeemed.problem}` };
+    if (!credentials.save(entry.id, redeemed.deviceCookie)) return { ok: false, error: `the new pairing of ${entry.name} could not be written` };
+    return connectPaired(entry);
+  }
+
+  async function findCaller({ activeDeviceIds, endedDeviceIds, offer }: MachineLinkBackRequest): Promise<{ entry: MachineEntry; isPairingActive: boolean } | null> {
+    const offeredUrl = offer === undefined ? null : machineAddressOf(offer.address);
+    let endedEntry: MachineEntry | null = null;
+    for (const entry of configStore.config.machines ?? []) {
+      const stored = await credentials.read(entry.id);
+      const deviceId = (stored.ok ? stored.deviceCookie : null)?.split('.')[0] ?? '';
+      if (activeDeviceIds.includes(deviceId)) return { entry, isPairingActive: true };
+      if (endedDeviceIds.includes(deviceId) || machineAddressOf(entry.url) === offeredUrl) endedEntry = entry;
+    }
+    return endedEntry === null ? null : { entry: endedEntry, isPairingActive: false };
+  }
+
+  async function acceptLinkBack(request: MachineLinkBackRequest): Promise<MachineLinkBackReply> {
+    const caller = await findCaller(request);
+    const isFirstLinker = caller !== null && !linkBackRecords.isLinkBack(caller.entry.id) && !isBeingAdded(caller.entry.url);
+    if (caller?.isPairingActive) return { isLinked: true, isFirstLinker, problem: null };
+    const { offer } = request;
+    if (offer === undefined) return { isLinked: false, isFirstLinker, problem: null };
+    const linked = caller === null ? await addMachine(offer, { isLinkBack: true }) : await renewPairing(caller.entry, offer);
+    return { isLinked: linked.ok, isFirstLinker, problem: linked.ok ? null : linked.error };
+  }
+
+  return acceptLinkBack;
+}
+
+type AfterLastChange = <Outcome>(change: () => Promise<Outcome>) => Promise<Outcome>;
+
+function createChangeQueue(): AfterLastChange {
+  let lastChange: Promise<unknown> = Promise.resolve();
+  return (change) => {
+    const nextChange = lastChange.then(change, change);
+    lastChange = nextChange;
+    return nextChange;
+  };
+}
+
+function createTwoWayAdd({ addMachine, afterLastChange, requestLinkBack }: { addMachine: AddMachine; afterLastChange: AfterLastChange; requestLinkBack: ReturnType<typeof createLinkBackRequester> }) {
+  const urlsBeingAdded = new Set<string | null>();
+
+  async function addBothWays({ isOneWay = false, ...request }: MachineAddRequest): Promise<MachineOutcome> {
+    const url = machineAddressOf(request.address);
+    urlsBeingAdded.add(url);
+    try {
+      const added = await afterLastChange(() => addMachine(request, { isLinkBack: false }));
+      if (!added.ok) return added;
+      const linkBack = await requestLinkBack(added.machine, { isOneWay });
+      return isOneWay ? added : { ...added, linkBack };
+    } finally {
+      urlsBeingAdded.delete(url);
+    }
+  }
+
+  return { addBothWays, isBeingAdded: (url: string): boolean => urlsBeingAdded.has(url) };
+}
+
+function createMachineRegistry({ configStore, ownBuild, hasOpenView, isDeviceTrusted = () => false, linkBackGrants = null }: MachineRegistryOptions): MachineRegistry {
   const configuredEntries = configStore.config.machines ?? [];
   const configuredIds = configuredEntries.map((entry) => entry.id);
   const credentials = createMachineCredentials({ configPath: configStore.configPath });
   const homeId = createHomeIdentity({ configPath: configStore.configPath });
   const sleepRecord = createMachineSleepRecord({ configPath: configStore.configPath, machineIds: configuredIds });
+  const linkBackRecords = createLinkBackRecords({ configPath: configStore.configPath, machineIds: configuredIds, grants: linkBackGrants });
   const links = createMachineLinks({ credentials, homeId, isAsleep: sleepRecord.isAsleep, ownBuild });
   const handLinks = createHandLinks({
     homeId, ownBuild, isDeviceTrusted,
@@ -193,20 +279,22 @@ function createMachineRegistry({ configStore, ownBuild, hasOpenView, isDeviceTru
   });
   const events = mergeRegistryEvents(links, handLinks);
   const power = createMachinePower({ links, sleepRecord, hasOpenView });
-  const { addMachine, removeMachine } = createMachineChanges({ configStore, credentials, links, handLinks, sleepRecord });
-  let lastChange: Promise<unknown> = Promise.resolve();
+  const connectPaired = createPairedConnector({ configStore, links, handLinks, sleepRecord });
+  const { addMachine, removeMachine } = createMachineChanges({ configStore, credentials, links, handLinks, connectPaired, linkBackRecords });
+  const requestLinkBack = createLinkBackRequester({ grants: linkBackGrants, homeId, records: linkBackRecords, accessOf: (machineId) => links.linkOf(machineId)?.frameAccess() ?? null, isLinked: (machineId) => links.linkOf(machineId) !== undefined });
+  const afterLastChange = createChangeQueue();
+  const { addBothWays, isBeingAdded } = createTwoWayAdd({ addMachine, afterLastChange, requestLinkBack });
+  const acceptLinkBack = createLinkBackAcceptance({ configStore, credentials, connectPaired, addMachine, linkBackRecords, isBeingAdded });
 
-  function afterLastChange(change: () => Promise<MachineOutcome>): Promise<MachineOutcome> {
-    const nextChange = lastChange.then(change, change);
-    lastChange = nextChange;
-    return nextChange;
-  }
+  links.events.on('removed', linkBackRecords.drop);
 
   if (!credentials.forgetAllExcept(configuredIds)) console.warn('[machines] credentials of machines no longer in config.json could not be deleted at this start');
   links.reconcile(configuredEntries);
   return {
     homeId, events,
-    add: (request) => afterLastChange(() => addMachine(request)),
+    add: addBothWays,
+    acceptLinkBack: (request) => afterLastChange(() => acceptLinkBack(request)),
+    isLinkBack: linkBackRecords.isLinkBack,
     remove: (name) => afterLastChange(() => removeMachine(name)),
     list: () => [...links.views(), ...handLinks.views()],
     outboundEntryOf: (machineId) => links.linkOf(machineId)?.view().entry ?? null,

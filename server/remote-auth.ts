@@ -9,7 +9,8 @@ import {
 import {
   DEFAULT_DEVICE_MAX_AGE_MS, decideDeviceAuth, deviceNameFromUserAgent, hashSecret, isIdleDevice,
 } from './core/pairing-token.ts';
-import { pairUrlOf } from './core/remote-config.ts';
+import type { LinkBackGrants, MintedPairingLink } from './machines/link-back.ts';
+import { pairUrlOf, remotePublicOriginOf } from './core/remote-config.ts';
 import type { RemoteConfig } from './core/remote-config.ts';
 import { PAIR_PATH_PREFIX, classifyRequestOrigin, decideOwnerAccess, decideRequestAccess, isPageNavigation, normalizePathname } from './core/request-trust.ts';
 import type { RequestTrust } from './core/request-trust.ts';
@@ -37,6 +38,7 @@ interface AuthOutcome {
 type PhonePairingOutcome = { ok: true; url: string } | { ok: false; error: string };
 
 const NO_PUBLIC_HOST_ERROR = 'A phone reaches this computer through an HTTPS proxy such as Tailscale. Set remote.publicHost in config.json, then restart.';
+const NO_MACHINE_HOST_ERROR = 'remote.publicHost is not set in config.json here, so other machines cannot reach this one';
 
 interface RemoteAuthOptions {
   remote: RemoteConfig;
@@ -59,6 +61,7 @@ interface RemoteAuth {
   trackDeviceRequest(request: IncomingMessage, response: ServerResponse, deviceId: string): void;
   isOwner(req: IncomingMessage): boolean;
   mintPhonePairingLink(): Promise<PhonePairingOutcome>;
+  linkBackGrants: Omit<LinkBackGrants, 'ownName'>;
   trustOf(req: IncomingMessage): RequestTrust;
   stop(): Promise<void> | null;
 }
@@ -155,6 +158,31 @@ function trackPairingActivity({ pairingsStore, seenStore, now, log }: Required<P
   return { openDeviceRequests, stop, get pending() { return cleanup; }, get isStopped() { return isStopped; } };
 }
 
+function createPairingLinks({ remote, remoteListenerPort, pairingsStore, pendingCleanup, log }: Pick<RemoteAuthOptions, 'remote' | 'remoteListenerPort' | 'pairingsStore'> & { pendingCleanup: () => Promise<void> | null; log: (message: string) => void }) {
+  async function mintPairingLink(name: string, linkOf: (token: string) => string): Promise<MintedPairingLink> {
+    await pendingCleanup();
+    const minted = pairingsStore.mintPending({ name });
+    if (minted === null) return { ok: false, error: 'Could not write the pairing file, so no link was made.' };
+    return { ok: true, url: linkOf(minted.token), deviceId: minted.deviceId };
+  }
+
+  async function mintPhonePairingLink(): Promise<PhonePairingOutcome> {
+    if (!remote.publicHost) return { ok: false, error: NO_PUBLIC_HOST_ERROR };
+    log('[remote] minting a pairing link from Settings');
+    const minted = await mintPairingLink('', (token) => pairUrlOf(remote, token));
+    return minted.ok ? { ok: true, url: minted.url } : minted;
+  }
+
+  async function mintMachinePairingLink(machineName: string): Promise<MintedPairingLink> {
+    const origin = remotePublicOriginOf(remote, remoteListenerPort());
+    if (origin === null) return { ok: false, error: NO_MACHINE_HOST_ERROR };
+    log(`[remote] minting a pairing link so ${machineName} can link back`);
+    return mintPairingLink(machineName, (token) => `${origin}${PAIR_PATH_PREFIX}${token}`);
+  }
+
+  return { mintPhonePairingLink, mintMachinePairingLink };
+}
+
 function createRemoteAuth({
   remote,
   remoteListenerPort,
@@ -169,6 +197,7 @@ function createRemoteAuth({
   log(describeOwnerCheck(ownerLogin));
   const activity = trackPairingActivity({ pairingsStore, seenStore, now, log });
   const { openDeviceRequests } = activity;
+  const { mintPhonePairingLink, mintMachinePairingLink } = createPairingLinks({ remote, remoteListenerPort, pairingsStore, pendingCleanup: () => activity.pending, log });
   const stopWatch = pairingsStore.watch(() => {
     log('[remote] pairings.json changed - device list reloaded');
     onPairingsChanged();
@@ -194,15 +223,6 @@ function createRemoteAuth({
 
   function isDeviceTrusted(deviceId: string): boolean {
     return decideDeviceAuth({ record: activeDevice(deviceId), now: now(), maxAgeMs: DEFAULT_DEVICE_MAX_AGE_MS, secretMatches: true }).ok;
-  }
-
-  async function mintPhonePairingLink(): Promise<PhonePairingOutcome> {
-    await activity.pending;
-    if (!remote.publicHost) return { ok: false, error: NO_PUBLIC_HOST_ERROR };
-    const minted = pairingsStore.mintPending({ name: '' });
-    if (minted === null) return { ok: false, error: 'Could not write the pairing file, so no link was made.' };
-    log('[remote] minted a pairing link from Settings');
-    return { ok: true, url: pairUrlOf(remote, minted.token) };
   }
 
   function isOwner(req: IncomingMessage): boolean {
@@ -283,7 +303,7 @@ function createRemoteAuth({
     return activity.stop();
   }
 
-  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, closeUntrustedRequests: () => openDeviceRequests.closeUntrusted(isDeviceTrusted), trackDeviceRequest: (request, response, deviceId) => openDeviceRequests.track(request.socket, response, deviceId), isOwner, mintPhonePairingLink, trustOf, stop };
+  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, closeUntrustedRequests: () => openDeviceRequests.closeUntrusted(isDeviceTrusted), trackDeviceRequest: (request, response, deviceId) => openDeviceRequests.track(request.socket, response, deviceId), isOwner, mintPhonePairingLink, linkBackGrants: { mintPairingLink: mintMachinePairingLink, deviceIds: () => pairingsStore.listDevices().map(({ id }) => id), isDeviceTrusted, revokeDevice: pairingsStore.revokeDevice }, trustOf, stop };
 }
 
 export { createRemoteAuth, sendRefusal };

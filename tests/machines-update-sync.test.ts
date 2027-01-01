@@ -275,6 +275,35 @@ test('main self-updates immediately when a linked machine is newer, avoids loopi
   }
 });
 
+test('a machine that linked back is never updated from here and never updates this one', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-link-back-update-sync-'));
+  const harness = createTestUpdateHarness(root, { initialVersion: '1.0.0', releaseLatest: '2.0.0', isReleaseAvailable: true });
+  const entry = MachineEntry.parse({ id: 'main', name: 'main', url: 'http://127.0.0.1:1' });
+  const registry = createFakeRegistry(entry);
+  const credentialReads: string[] = [];
+  const notices: string[] = [];
+  const sync = createMachineUpdateSync({
+    registry,
+    isLinkBack: (machineId) => machineId === 'main',
+    readDeviceCookie: async (machineId) => { credentialReads.push(machineId); return PEER_COOKIE; },
+    ownBuild: '1.0.0+aaaa1111',
+    ownVersion: '1.0.0',
+    update: () => harness.port,
+    onNoticeChanged: (machineId) => { notices.push(machineId); },
+    log: { log: () => {}, warn: () => {} },
+  });
+  try {
+    registry.emitView(viewOf(entry, { protocol: MACHINE_LINK_PROTOCOL_VERSION + 1, minProtocol: 18, build: '2.0.0+ahead' }));
+    registry.emitView(viewOf(entry, { protocol: MACHINE_LINK_PROTOCOL_VERSION - 1, minProtocol: 18, build: '0.9.0+behind' }));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(harness.counts().checkCount, 0);
+    assert.deepEqual([credentialReads, notices], [[], []]);
+  } finally {
+    sync.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('main triggers peer release update over the paired link and falls back to SHA-256 delta binary push skipping unchanged fnox', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-peer-sync-'));
   const peerReleaseRoot = path.join(root, 'peer-release');

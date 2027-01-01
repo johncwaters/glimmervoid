@@ -54,6 +54,7 @@ type PeerPostOutcome<Reply> = { kind: 'answered'; status: number; reply: Reply }
 
 interface MachineUpdateSyncOptions {
   registry: { events: { on(event: 'change', listener: (view: MachineView) => void): unknown; on(event: 'removed', listener: (machineId: string) => void): unknown }; list(): MachineView[]; homeId(): string };
+  isLinkBack?: (machineId: string) => boolean;
   readDeviceCookie: (machineId: string) => Promise<string | null>;
   ownBuild: string; ownVersion?: string; update: () => MachineUpdatePort; onNoticeChanged: (machineId: string) => void;
   platform?: NodeJS.Platform; arch?: string; now?: () => number; setTimeoutFn?: SetTimeoutFn; clearTimeoutFn?: ClearTimeoutFn; log?: Pick<Console, 'log' | 'warn'>;
@@ -435,20 +436,23 @@ function shouldSkipSync(state: SyncCoordinatorState, view: MachineView, record: 
   return nowMs < (state.cooldownUntilByKey.get(`${view.entry.id}|${syncKey}`) ?? 0);
 }
 
+function clearSettledRecord(state: SyncCoordinatorState, { entry: { id: machineId }, state: linkState }: MachineView): void {
+  const existing = state.recordByMachineId.get(machineId);
+  if (existing === undefined || linkState !== 'connected') return;
+  retireRecord(state, existing);
+  state.recordByMachineId.delete(machineId);
+  state.options.onNoticeChanged(machineId);
+}
+
 function inspectMachineView(state: SyncCoordinatorState, view: MachineView): void {
-  if (state.lifecycle === 'stopped') return;
-  const machineId = view.entry.id;
+  if (state.lifecycle === 'stopped' || state.options.isLinkBack?.(view.entry.id)) return;
   const direction = updateDirectionOf(view);
   if (direction === null) {
-    const existing = state.recordByMachineId.get(machineId);
-    if (existing === undefined || view.state !== 'connected') return;
-    retireRecord(state, existing);
-    state.recordByMachineId.delete(machineId);
-    state.options.onNoticeChanged(machineId);
+    clearSettledRecord(state, view);
     return;
   }
   const syncKey = syncKeyOf({ direction, ownBuild: state.options.ownBuild, remoteBuild: view.info?.build ?? null, remoteProtocol: view.info?.protocol ?? null });
-  const record = ensureSyncRecord(state, machineId, direction);
+  const record = ensureSyncRecord(state, view.entry.id, direction);
   const updatePort = state.options.update();
   if (shouldSkipSync(state, view, record, syncKey, updatePort)) return;
   const action = decideMachineSyncAction({
