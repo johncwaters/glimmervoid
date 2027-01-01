@@ -3,10 +3,12 @@ import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
 import { pollFor } from './review-changes.ts';
 import { AgentDisplayRequest } from '../../shared/contracts/session-displays.ts';
+import { BOARD_PAGE_INLINE_BUDGET_BYTES } from '../../server/whiteboard/page-bundle.ts';
 import { DISPLAY_REQUEST_BY_COMMAND } from './fake-agent-display-requests.ts';
 
 const VIEW_TIMEOUT_MS = 5000;
 const REFUSAL_SETTLE_MS = 800;
+export const PICTURE_REQUESTS = '**/whiteboards/assets/**';
 const RUNNING_SESSION_ROW = 'button.session-row[data-state="RUNNING"]';
 
 interface StructuredElementsOptions {
@@ -36,12 +38,47 @@ function aspectOf(size: PictureSize): number {
   return size[0] / size[1];
 }
 
-async function verifyPictureSizes(view: Locator): Promise<void> {
+export async function holdRequests(page: Page, urlPattern: string): Promise<() => Promise<void>> {
+  let release = (): void => {};
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const continued: Promise<void>[] = [];
+  await page.route(urlPattern, (route) => {
+    const sent = released.then(() => route.continue());
+    continued.push(sent);
+    return sent;
+  });
+  return async () => {
+    release();
+    await Promise.all(continued);
+    await page.unroute(urlPattern);
+  };
+}
+
+export async function verifyGrowsWhileScriptHangs(page: Page, frame: Locator, script: string, savePage: () => void): Promise<void> {
+  const releaseScript = await holdRequests(page, script);
+  savePage();
+  await pollFor('a page taller than its frame is fitted while its script hangs', VIEW_TIMEOUT_MS, async () => ((await frame.boundingBox())?.height ?? 0) >= 600 || null);
+  await releaseScript();
+}
+
+export function scriptTooBigToInline(draft: string): string {
+  return `document.getElementById('draft').textContent = '${draft}';`.padEnd(BOARD_PAGE_INLINE_BUDGET_BYTES + 1);
+}
+
+export function sizesOf(elements: Locator): Promise<PictureSize[]> {
+  return elements.evaluateAll((drawn) => drawn.map((element) => [Math.round(element.getBoundingClientRect().width), Math.round(element.getBoundingClientRect().height)] as const));
+}
+
+async function verifyPictureSizes(view: Locator, releasePictures: () => Promise<void>): Promise<void> {
   const pictures = view.locator('.display-image-picture');
-  const pictureSizes = (): Promise<PictureSize[]> => pictures.evaluateAll((images) => images.map((image) => [Math.round(image.getBoundingClientRect().width), Math.round(image.getBoundingClientRect().height)] as const));
-  const reservedSizes = await pictureSizes();
+  const frames = view.locator('.display-image');
+  const reservedSizes = await sizesOf(pictures);
+  const reservedFrames = await sizesOf(frames);
+  await releasePictures();
   await pollFor('every picture loads', VIEW_TIMEOUT_MS, async () => ((await pictures.evaluateAll((images) => images.every((image) => (image as HTMLImageElement).naturalWidth > 0))) ? true : null));
-  const loadedSizes = await pictureSizes();
+  const loadedSizes = await sizesOf(pictures);
+  const loadedFrames = await sizesOf(frames);
+  assert.ok(loadedFrames.every((size, frameIndex) => isWithinOnePixel(size, reservedFrames[frameIndex] as PictureSize)), `no frame changes size when its picture arrives: reserved ${JSON.stringify(reservedFrames)}, loaded ${JSON.stringify(loadedFrames)}`);
   assert.equal(loadedSizes.length, 5, 'the view draws its five pictures');
   assert.ok(loadedSizes.every((size, pictureIndex) => isWithinOnePixel(size, reservedSizes[pictureIndex] as PictureSize)), `each picture reserves its size before it loads: reserved ${JSON.stringify(reservedSizes)}, loaded ${JSON.stringify(loadedSizes)}`);
   const [galleryTall, galleryWide, tall, small, wide] = loadedSizes as [PictureSize, PictureSize, PictureSize, PictureSize, PictureSize];
@@ -88,10 +125,11 @@ async function verifyChecklist(view: Locator, showFromAgent: StructuredElementsO
 
 export async function verifyStructuredElements({ page, displaySelector, projectDirectory, shotPrefix, showFromAgent }: StructuredElementsOptions): Promise<void> {
   await writePictures(projectDirectory);
+  const releasePictures = await holdRequests(page, PICTURE_REQUESTS);
   await showFromAgent('display-structured');
   const view = page.locator(`${displaySelector} .display-view[aria-label="Structured kit"]`);
   await view.waitFor({ timeout: VIEW_TIMEOUT_MS });
-  await verifyPictureSizes(view);
+  await verifyPictureSizes(view, releasePictures);
   await verifyConfirmButtons(page, view);
   await verifyChecklist(view, showFromAgent);
   const labels = view.locator('.display-bar-label, .display-flow-node-label');
@@ -140,6 +178,11 @@ async function verifyLongQuote(card: Locator): Promise<void> {
   await fold.locator('summary').first().click();
 }
 
+async function typeDraft(page: Page, editor: Locator, text: string): Promise<void> {
+  await editor.and(page.locator(':focus')).waitFor({ timeout: VIEW_TIMEOUT_MS });
+  await editor.fill(text);
+}
+
 async function verifyCommentDrafts({ page, displaySelector, shotPrefix, showFromAgent, endAgentTurn }: Omit<StructuredElementsOptions, 'projectDirectory'> & { endAgentTurn: () => Promise<void> }): Promise<void> {
   await endAgentTurn();
   await page.locator(RUNNING_SESSION_ROW).waitFor({ state: 'detached', timeout: VIEW_TIMEOUT_MS });
@@ -162,19 +205,19 @@ async function verifyCommentDrafts({ page, displaySelector, shotPrefix, showFrom
   await cards.first().getByRole('button', { name: 'Edit Reply to @sam, 1 of 2' }).click({ position: { x: 20, y: 12 } });
   assert.equal(new Set(await startEdges()).size, 1, 'the words stay on that edge while editing');
   const editor = cards.first().getByRole('textbox');
-  await editor.fill(`\`\`\`\nnpm run check -- ${'--flag '.repeat(40)}\n\`\`\``);
+  await typeDraft(page, editor, `\`\`\`\nnpm run check -- ${'--flag '.repeat(40)}\n\`\`\``);
   await editor.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
   assert.equal(await editor.count(), 1, 'Escape that cancels an input method composition keeps the editor open');
   await editor.press('Escape');
   assert.ok(await cards.first().locator('.plan-code').evaluate((block) => block.scrollWidth <= block.clientWidth), 'a long code line wraps so all of it shows before approval');
   await cards.first().locator('.plan-code').click({ force: true });
-  await editor.fill('Only when `docs/` changes.');
+  await typeDraft(page, editor, 'Only when `docs/` changes.');
   await page.screenshot({ path: `${shotPrefix}--comments-editing.png` });
   await editor.press('Escape');
   assert.equal((await cards.first().locator('.display-comment-reply .display-comment-body').textContent())?.trim(), 'Only when docs/ changes.', 'the card shows the edited text');
   await cards.nth(1).getByRole('checkbox').click();
   await cards.nth(1).getByRole('button', { name: 'Edit Reply to @sam, 2 of 2' }).click();
-  await cards.nth(1).getByRole('textbox').fill('');
+  await typeDraft(page, cards.nth(1).getByRole('textbox'), '');
   await cards.nth(1).getByRole('textbox').press('Escape');
   assert.equal(await cards.nth(1).getByRole('checkbox').isChecked(), false, 'clearing a skipped draft and closing it leaves it skipped');
   await view.getByRole('tab', { name: 'Notes' }).click();

@@ -14,13 +14,14 @@ import { freePort, verifyRunningApp } from './display-live-app.ts';
 import type { LivePageOptions } from './display-live-app.ts';
 import { CARD_REGISTRY_URL, readGrid } from './probe.ts';
 import { pollFor } from './review-changes.ts';
-import { verifyStructuredElements, verifyZonedReport, writePictures } from './display-structured.ts';
+import { holdRequests, PICTURE_REQUESTS, scriptTooBigToInline, verifyGrowsWhileScriptHangs, verifyStructuredElements, verifyZonedReport, sizesOf, writePictures } from './display-structured.ts';
 import { LINK_ROW_NUMBER } from './frame-core.ts';
 const PANE_TIMEOUT_MS = 5000;
 const REFUSAL_SETTLE_MS = 800;
 const DISPLAY_PANE = '#focus-pane-display';
 const TERMINAL_INPUT = '#focus-pane-terminal textarea';
-const EDITED_PAGE = '<!doctype html><div style="height:300px"><p id="draft"></p></div><script type="module" src="./edited.js"></script>';
+const EDITED_PAGE = '<!doctype html><p id="draft"></p><script src="./edited.js"></script><div style="height:300px"></div>';
+const EDITED_SCRIPT = '**/edited.js*';
 const LINE_END_KEY = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
 interface DisplayPaneOptions {
   page: Page;
@@ -96,7 +97,6 @@ interface PictureRecoveryOptions {
   showPictures: () => Promise<void>;
 }
 
-const PICTURE_REQUESTS = '**/whiteboards/assets/**';
 const UPLOAD_REQUESTS = '**/upload/**';
 const SLOW_PICTURE_MS = 2000;
 const PICTURE_AFTER_WAKE_MS = 5000;
@@ -184,14 +184,13 @@ async function verifyPictureRecovery({ page, displaySelector, shotPrefix, showPi
   await returnToPage();
   await pollFor('a slow picture still draws when the operator returns while it downloads', PANE_TIMEOUT_MS, () => arePicturesDrawn(pictures));
   await page.unroute(PICTURE_REQUESTS);
-  const frameHeights = () => view.locator('.display-image').evaluateAll((frames) => frames.map((frame) => Math.round(frame.getBoundingClientRect().height)));
-  const drawnHeights = await frameHeights();
+  const drawnSizes = await sizesOf(view.locator('.display-image'));
 
   await transfers.setFate('close');
   await page.route(PICTURE_REQUESTS, (route) => route.abort());
   await showPictures();
   await waitForStatus('Not loaded. Trying again.');
-  assert.deepEqual(await frameHeights(), drawnHeights, 'a frame keeps the size of its picture after a failed request');
+  assert.deepEqual(await sizesOf(view.locator('.display-image')), drawnSizes, 'a frame keeps the size of its picture after a failed request');
   await page.screenshot({ path: `${shotPrefix}--pictures-failed.png` });
   await transfers.setFate('pass');
   await pollFor('pictures whose requests failed draw by themselves', PANE_TIMEOUT_MS, () => arePicturesDrawn(pictures));
@@ -221,10 +220,7 @@ async function verifySavedPageReloads(page: Page, variants: Locator, pageDirecto
   const editedFrame = variants.locator('.display-page-frame[title="Page being edited"]');
   await editedPage.getByText('first draft').waitFor({ timeout: PANE_TIMEOUT_MS });
   await siblingPage.getByRole('textbox', { name: 'Note' }).fill('typed in the sibling');
-  const fittedHeight = await pollFor('the edited page is fitted', PANE_TIMEOUT_MS, async () => {
-    const height = (await editedFrame.boundingBox())?.height ?? 0;
-    return height >= 300 ? height : null;
-  });
+  const fittedHeight = await pollFor('the edited page is fitted', PANE_TIMEOUT_MS, async () => [(await editedFrame.boundingBox())?.height ?? 0].find((height) => height >= 300) ?? null);
   const watchedHeights = page.evaluate((frameSelector) => new Promise<number[]>((resolve) => {
     const heights: number[] = [];
     const startedAt = performance.now();
@@ -238,11 +234,13 @@ async function verifySavedPageReloads(page: Page, variants: Locator, pageDirecto
     };
     sample();
   }), '.display-page-frame[title="Page being edited"]');
-  fs.writeFileSync(path.join(pageDirectory, 'edited.js'), "document.getElementById('draft').textContent = 'second draft';");
+  const releaseScript = await holdRequests(page, EDITED_SCRIPT);
+  fs.writeFileSync(path.join(pageDirectory, 'edited.js'), scriptTooBigToInline('second draft'));
+  await editedPage.locator('#draft:empty').evaluate(() => new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); }));
+  await releaseScript();
   await editedPage.getByText('second draft').waitFor({ timeout: PANE_TIMEOUT_MS });
   assert.deepEqual(await watchedHeights, [fittedHeight], 'the saved page reloads without its frame changing height');
-  fs.writeFileSync(path.join(pageDirectory, 'edited.html'), EDITED_PAGE.replace('</p>', '</p><b>saved markup</b>'));
-  await editedPage.getByText('saved markup').waitFor({ timeout: PANE_TIMEOUT_MS });
+  await verifyGrowsWhileScriptHangs(page, editedFrame, EDITED_SCRIPT, () => fs.writeFileSync(path.join(pageDirectory, 'edited.html'), EDITED_PAGE.replace('</p>', '</p><div style="height:600px">saved markup</div>')));
   assert.equal(await siblingPage.getByRole('textbox', { name: 'Note' }).inputValue(), 'typed in the sibling', 'the page beside it is left alone');
   assert.equal(await variants.getByRole('tab', { name: 'Side by side' }).getAttribute('aria-selected'), 'true', 'the chosen tab stays chosen');
 }
@@ -287,7 +285,7 @@ async function verifyLivePages(options: LivePageOptions): Promise<void> {
   assert.equal(await view.count(), 1, 'a page naming both a path and a port is refused and the shown view stays');
   fs.writeFileSync(path.join(pageDirectory, 'full.html'), '<!doctype html><style>body{min-height:100vh;padding:24px}button{transition:background .05s}button.on{background:red}</style><button onclick="this.classList.toggle(\'on\')">Toggle</button>');
   fs.writeFileSync(path.join(pageDirectory, 'edited.html'), EDITED_PAGE);
-  fs.writeFileSync(path.join(pageDirectory, 'edited.js'), "document.getElementById('draft').textContent = 'first draft';");
+  fs.writeFileSync(path.join(pageDirectory, 'edited.js'), scriptTooBigToInline('first draft'));
   fs.writeFileSync(path.join(pageDirectory, 'sibling.html'), '<!doctype html><input aria-label="Note">');
   await showFromAgent('display-page-tabs');
   const variants = page.locator(`${displaySelector} .display-view[aria-label="Page variants"]`);

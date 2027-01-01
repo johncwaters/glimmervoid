@@ -243,7 +243,7 @@ html:not([data-layout="phone"]) :is(.display-choices-block, .display-confirm, .d
 .display-submission-message { margin: 0; }
 :is(.display-choice-detail, .display-qr-label)[hidden] { display: none; }
 .display-image:not([data-phase="shown"]) > .display-image-picture { opacity: 0; }
-.display-image-status { align-self: center; padding: 0 8px; font-size: var(--type-meta); text-align: center; color: var(--text-muted); animation: display-image-status-appear 0s 300ms both; }
+.display-image-status { contain: size; display: grid; place-items: center; overflow: hidden; padding: 0 8px; font-size: var(--type-meta); text-align: center; color: var(--text-muted); animation: display-image-status-appear 0s 300ms both; }
 .display-image-status[hidden] { display: none; }
 @keyframes display-image-status-appear { from { visibility: hidden; } }
 .display-picker-bar { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-surface); }
