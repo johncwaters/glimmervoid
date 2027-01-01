@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright-core';
-import { AddedSessionReply, SHELL_FOCUS_KEY, controlReplyOf, createSeparateBoardOverControl } from './boards.ts';
+import { AddedSessionReply, SHELL_FOCUS_KEY, controlReplyOf, createSeparateBoardOverControl, openBoardBesideSession } from './boards.ts';
 import { CARD_REGISTRY_URL } from './probe.ts';
 import { pollFor } from './review-changes.ts';
 
@@ -115,6 +115,7 @@ async function showSession(page: Page, sessionId: string): Promise<void> {
 async function openBoard(page: Page, sessionId: string, boardTitle: string): Promise<string> {
   const boardId = await createSeparateBoardOverControl(page, boardTitle);
   await controlReplyOf(page, 'whiteboard-connect', { boardId, sessionId });
+  await openBoardBesideSession(page, sessionId, boardTitle);
   await page.locator('#focus-pane-board').waitFor({ state: 'visible' });
   return boardId;
 }

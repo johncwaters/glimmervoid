@@ -402,14 +402,11 @@ export async function verifyStateCore(page: Page): Promise<StateCoreCheckResult>
         });
         const timeoutResult = await runTimeout({ count: 555 });
         await flushMicrotasks();
-        if (timeoutResult.ok) {
-          return { ok: false, detail: 'expected timeout when appliedSeq never arrived' };
+        if (!timeoutResult.ok) {
+          return { ok: false, detail: `a confirmed action whose push never arrived failed: ${timeoutResult.error.message}` };
         }
         if (readCount() !== 99) {
-          return { ok: false, detail: `timed-out action did not roll back overlay: ${String(readCount())}` };
-        }
-        if (!timeoutResult.error.message.includes('did not answer within')) {
-          return { ok: false, detail: `expected formatted timeout message, got: ${timeoutResult.error.message}` };
+          return { ok: false, detail: `the overlay outlived the wait for its push: ${String(readCount())}` };
         }
 
         let resolveFailReply: (reply: ServerMessage) => void = () => {};

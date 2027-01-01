@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Settings no longer flashes a greyed-out Connect GitHub button while it reads your GitHub connection.
 - A session that another session spawned and then closed no longer stays on the dashboard as an ended card after a restart when it left messages nobody read. Closed sessions an older version kept are cleared at the next restart.
 - The Display pane now lines up values with their labels and shows the range of each line chart. Flow arrows go around boxes they skip, and a chevron marks details you can open.
 - In narrow Display panes, confirmation buttons wrap inside the card.

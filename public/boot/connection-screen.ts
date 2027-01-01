@@ -4,7 +4,7 @@ import { decideAppReveal, MAX_REVEAL_WAIT_MS } from '../app-reveal-core.ts';
 import type { RevealInput } from '../app-reveal-core.ts';
 import { refreshOpenAddSessionDialog } from '../dialogs.ts';
 import { sendControlRequest, setConnectionStateCallback } from '../control-ws.ts';
-import { SERVER_UNREACHABLE_DETAIL } from '../connection-supervisor-core.ts';
+import { SERVER_UNREACHABLE_DETAIL, SERVER_UNREACHABLE_HINT_DELAY_MS } from '../connection-supervisor-core.ts';
 import { isEmbedded } from '../embed/embed-frame.ts';
 import { queryTag } from '../dom-helpers.ts';
 import { revealFlyingAnimals } from '../flying-animals.ts';
@@ -97,7 +97,6 @@ function showLivenessProbeState(state: string, label: string) {
   renderConnectionHeader(headerState, label, false);
 }
 
-const SERVER_UNREACHABLE_HINT_DELAY_MS = 10000;
 const SERVER_ERROR_SOURCE = 'Server';
 let serverUnreachableHintTimer: number | null = null;
 let isServerUnreachableHintShown = false;

@@ -426,8 +426,8 @@ async function main(): Promise<number> {
     ...Object.fromEntries(agentCredentialEnvNames().map((name) => [name, process.env[name]])),
   };
   for (const name of agentCredentialEnvNames()) delete process.env[name];
+  execFileSync(process.execPath, [path.join(REPO_ROOT, 'scripts', 'fetch-fnox.ts')], { stdio: 'inherit' });
   const restoreTranscriptHomes = isolateTranscriptHomes(tempDirectory);
-
   let browser: Browser | null = null;
   let vite: { close: () => Promise<void> } | null = null;
   let reservedListener: http.Server | null = null;

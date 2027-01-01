@@ -3,6 +3,7 @@ import type { CLIENT_MESSAGE_CLASS, CollectionName } from '#shared/contracts/con
 import type { SecretRequestCard } from '#shared/contracts/secrets.ts';
 import type { Layout } from './cases-core.ts';
 import { ACTION_CONTINUITY_STUBS, COLLECTION_CONTINUITY_STUBS } from './continuity-stubs.ts';
+import { shownSecretCards, waitForSecretCards } from './continuity-waits.ts';
 import type { ControlFaultController } from './continuity.ts';
 import { buildPacksStatusPayload } from './packs-status-fixture.ts';
 import { showView } from './show-view.ts';
@@ -762,10 +763,6 @@ function secretCardMessage(sessionId: string, missingNames: readonly string[] | 
   return { type: 'session-secret-request', id: sessionId, card };
 }
 
-function shownSecretCards(page: Page): Promise<number> {
-  return page.locator('.secret-request').count();
-}
-
 function storedSecretCards(page: Page): Promise<string> {
   return page.evaluate((secretsUrl) => {
     const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
@@ -775,13 +772,15 @@ function storedSecretCards(page: Page): Promise<string> {
 
 const secretsReaderCase = storeReaderCase({
   name: 'secrets',
-  show: async ({ page, sessionId }) => {
+  show: async ({ page, layout, sessionId }) => {
     await preloadModules(page, [MODULE_URLS.secretsCollection]);
     await ingestStoreMessage(page, secretCardMessage(sessionId, []));
-    if ((await shownSecretCards(page)) !== 1) throw new Error('a pushed secret request was not shown');
+    if (layout === 'phone') await showView(page, 'display');
+    await waitForSecretCards(page, 1, 'a pushed secret request was not shown once');
     await ingestStoreMessage(page, secretCardMessage(sessionId, null));
-    if ((await shownSecretCards(page)) !== 0) throw new Error('a closed secret request stayed shown');
+    await waitForSecretCards(page, 0, 'a closed secret request stayed shown');
     await ingestStoreMessage(page, { type: 'secret-requests-snapshot', requests: { [sessionId]: secretCardMessage(sessionId, []).card } });
+    await waitForSecretCards(page, 1, 'a secret request in a snapshot was not shown once');
   },
   problem: async ({ page, sessionId }) => {
     const shownCount = await shownSecretCards(page);
@@ -800,9 +799,8 @@ const SECRETS_CASE: CollectionContinuityCase = {
       ...handle,
       cleanup: async () => {
         try {
-          const shownCount = await shownSecretCards(ctx.page);
-          const isStored = (await storedSecretCards(ctx.page)).includes(ctx.sessionId);
-          if (shownCount !== 0 || isStored) throw new Error(`after a reconnect to a server with no secret request it was shown ${shownCount} times, stored ${isStored}`);
+          await waitForSecretCards(ctx.page, 0, 'after a reconnect to a server with no secret request it stayed shown');
+          if ((await storedSecretCards(ctx.page)).includes(ctx.sessionId)) throw new Error('after a reconnect to a server with no secret request it stayed stored');
         } finally {
           await handle.cleanup();
         }

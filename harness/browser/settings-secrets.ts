@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type { ConsoleMessage, Locator, Page } from 'playwright-core';
+import { announceHostReadyChange, hostReadyWithGithub, hostReadyWithSigning, offers } from './host-ready-checks.ts';
 import type { ControlFaultController } from './continuity.ts';
 import { showView } from './show-view.ts';
 
@@ -19,6 +20,7 @@ const MADE_UP_PUBLIC_KEY = 'ssh-ed25519 AAAAmadeUpPublicKey made-up';
 const MADE_UP_PROBLEM = 'Made-up signing problem.';
 const SIGNING_OFF = { state: 'off', fingerprint: null, publicKey: null, login: null, canRegister: false, isSwitchedOff: false, githubState: 'connected', problem: null, identity: null };
 const MADE_UP_GITHUB_CONNECTION = { state: 'connected', login: MADE_UP_LOGIN, accounts: [MADE_UP_LOGIN], refreshTokenExpiresAtMs: 4_102_444_800_000, installUrl: 'https://github.com/apps/made-up/installations/new' };
+const GITHUB_NOT_CONNECTED_TEXT = 'Not connected. Connecting lets agents push, open pull requests and sign commits as you.';
 const GITHUB_REQUEST = 'github-connection';
 const MADE_UP_DEVICE_CODE = 'MADE-UP1';
 const MADE_UP_DEVICE_PAGE = 'https://github.com/login/device';
@@ -350,13 +352,7 @@ async function signingDescriptionReads(page: Page, text: string): Promise<void> 
   await signingArticle(page).locator('.host-ready-detail > p', { hasText: text }).first().waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
 }
 
-async function announceHostReadyChange(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    const url = '/host-ready/host-ready-changes.ts';
-    const { announceHostReadyChanged } = await import(url) as { announceHostReadyChanged: () => void };
-    announceHostReadyChanged();
-  });
-}
+const signingOffers = (page: Page, controls: readonly string[]) => offers(async () => (await signingPicture(page)).controls, controls);
 
 export async function catchExternalOpens(page: Page): Promise<() => Promise<string[]>> {
   await page.evaluate(() => {
@@ -384,16 +380,17 @@ async function verifyCommitSigning(options: SettingsSecretsOptions): Promise<voi
   const sentActions: string[] = [];
   let signing: Record<string, unknown> = { ...SIGNING_OFF, problem: MADE_UP_PROBLEM, identity: { name: 'Made Up', email: 'made-up@example.invalid' } };
   faults.stubRequestReply('github-connection', () => ({ reply: { type: 'github-connection-result', connection: MADE_UP_GITHUB_CONNECTION } }));
+  faults.stubRequestReply('host-ready', () => ({ reply: { type: 'host-ready-result', hostReady: hostReadyWithSigning(MADE_UP_LOGIN, null) } }));
   faults.failRequestType(SIGNING_REQUEST);
   faults.setRequestTypeReplyDelayMs(SIGNING_REQUEST, HELD_REPLY_MS);
   await openSection(page, 'machine-github');
-  await signingDescriptionReads(page, 'Loading commit signing.');
+  await signingDescriptionReads(page, 'Commit signing is not available on this host.');
   assert.deepEqual((await signingPicture(page)).controls, [], 'no control while the first read is out');
-  await signingDescriptionReads(page, 'This host did not answer about commit signing.');
   await signingStatusReads(page, 'The server sent an unexpected reply.', 'error');
   await page.screenshot({ path: `${shotPrefix}--signing-no-answer.png` });
   faults.clearFailedRequestTypes();
   faults.setRequestTypeReplyDelayMs(SIGNING_REQUEST, 0);
+  faults.stubRequestReply('host-ready', () => ({ reply: { type: 'host-ready-result', hostReady: hostReadyWithSigning(MADE_UP_LOGIN, signing) } }));
   faults.stubRequestReply(SIGNING_REQUEST, (frame) => {
     sentActions.push(String(frame.action));
     return { reply: { type: 'commit-signing-result', status: signing } };
@@ -401,10 +398,8 @@ async function verifyCommitSigning(options: SettingsSecretsOptions): Promise<voi
   await announceHostReadyChange(page);
   await signingDescriptionReads(page, 'Off, so commits show as Unverified on GitHub.');
   assert.deepEqual(await signingPicture(page), {
-    description: 'Off, so commits show as Unverified on GitHub.',
-    publicKey: null,
-    controls: ['Set up'],
-    withoutGithub: null,
+    description: `Off, so commits show as Unverified on GitHub. ${MADE_UP_PROBLEM}`,
+    publicKey: null, controls: ['Set up'], withoutGithub: null,
   });
   await signingStatusReads(page, MADE_UP_PROBLEM, 'error');
   await signingArticle(page).scrollIntoViewIfNeeded();
@@ -420,14 +415,15 @@ async function verifyCommitSigning(options: SettingsSecretsOptions): Promise<voi
   await signingStatusReads(page, 'Setting up commit signing.', 'busy');
   await page.screenshot({ path: `${shotPrefix}--signing-busy.png` });
   await signingDescriptionReads(page, `Key ${MADE_UP_FINGERPRINT} is on this host but not on GitHub yet.`);
-  assert.deepEqual((await signingPicture(page)).controls, ['Register on GitHub', 'Remove']);
+  await signingOffers(page, ['Register on GitHub', 'Remove']);
   assert.equal(await signingStatus(page).isVisible(), false, 'a request that ends with no problem clears the status');
   faults.setRequestTypeReplyDelayMs(SIGNING_REQUEST, 0);
 
   signing = { ...signing, state: 'registered', login: MADE_UP_LOGIN, canRegister: false, publicKey: null };
   await signingArticle(page).getByRole('button', { name: 'Register on GitHub' }).click();
+  await announceHostReadyChange(page);
   await signingDescriptionReads(page, `Commits are signed and show as Verified on GitHub as ${MADE_UP_LOGIN}.`);
-  assert.deepEqual((await signingPicture(page)).controls, ['Remove']);
+  await signingOffers(page, ['Remove']);
   await page.screenshot({ path: `${shotPrefix}--signing-registered.png` });
 
   signing = { ...SIGNING_OFF, isSwitchedOff: true };
@@ -436,8 +432,9 @@ async function verifyCommitSigning(options: SettingsSecretsOptions): Promise<voi
   await confirm.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
   assert.equal(sentActions.includes('remove'), false, 'Remove asks first');
   await confirm.getByRole('button', { name: 'Remove' }).click();
+  await announceHostReadyChange(page);
   await signingDescriptionReads(page, 'Off: you removed the signing key, so commits show as Unverified on GitHub.');
-  assert.deepEqual((await signingPicture(page)).controls, ['Set up']);
+  await signingOffers(page, ['Set up']);
 
   signing = { ...SIGNING_OFF, state: 'unregistered', fingerprint: MADE_UP_FINGERPRINT, publicKey: MADE_UP_PUBLIC_KEY, githubState: 'unavailable' };
   await announceHostReadyChange(page);
@@ -515,15 +512,14 @@ async function verifyGithubPage(options: SettingsSecretsOptions): Promise<void> 
   const sentActions: string[] = [];
   let connection: Record<string, unknown> | null = null;
   faults.stubRequestReply(SIGNING_REQUEST, () => ({ reply: { type: 'commit-signing-result', status: SIGNING_OFF } }));
+  faults.stubRequestReply('host-ready', () => ({ reply: { type: 'host-ready-result', hostReady: hostReadyWithGithub(connection) } }));
   faults.failRequestType(GITHUB_REQUEST);
   faults.setRequestTypeReplyDelayMs(GITHUB_REQUEST, HELD_REPLY_MS);
   await openSection(page, 'machine-vault');
   await openSection(page, 'machine-github');
-  await githubStateReads(page, 'Loading the GitHub connection.');
-  assert.deepEqual(await githubControls(page), [], 'no control while the first read is out');
   assert.equal(await reservedConnectTakesFocus(page), false, 'the space kept for Connect while reading takes no focus');
-  await githubStateReads(page, 'Waiting for this host to answer about GitHub.');
-  await page.screenshot({ path: `${shotPrefix}--github-no-answer.png` });
+  await githubStateReads(page, GITHUB_NOT_CONNECTED_TEXT);
+  assert.deepEqual(await githubControls(page), [], 'no control while the first read is out');
   faults.clearFailedRequestTypes();
   faults.setRequestTypeReplyDelayMs(GITHUB_REQUEST, 0);
   connection = { state: 'unavailable', reason: 'device-flow-off' };
@@ -532,13 +528,14 @@ async function verifyGithubPage(options: SettingsSecretsOptions): Promise<void> 
     if (frame.action === 'connect' && connection?.state === 'unavailable') return { reply: { type: 'github-connection-result', connection: null } };
     return { reply: { type: 'github-connection-result', connection } };
   });
-  await githubStateReads(page, 'GitHub connect is off: the Glimmervoid App does not allow device sign-in yet.');
-  assert.deepEqual(await githubControls(page), ['Connect GitHub'], 'a refused device sign-in can be tried again');
+  await announceHostReadyChange(page);
+  await githubStateReads(page, 'GitHub connect is not set up on this host.');
+  await offers(() => githubControls(page), ['Connect GitHub']);
 
   connection = { state: 'disconnected' };
   await announceHostReadyChange(page);
-  await githubStateReads(page, 'Not connected. Agents push as you after you connect.');
-  assert.deepEqual(await githubControls(page), ['Connect GitHub']);
+  await githubStateReads(page, GITHUB_NOT_CONNECTED_TEXT);
+  await offers(() => githubControls(page), ['Connect GitHub']);
   await githubArticle(page).scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${shotPrefix}--github-disconnected.png` });
 
@@ -548,9 +545,10 @@ async function verifyGithubPage(options: SettingsSecretsOptions): Promise<void> 
   await githubStatusReads(page, 'Asking GitHub for a code.', 'busy');
   assert.equal(await githubArticle(page).getByRole('button', { name: 'Connect GitHub' }).isDisabled(), true, 'Connect is disabled while its request is out');
   await page.screenshot({ path: `${shotPrefix}--github-busy.png` });
-  await githubStateReads(page, 'Waiting for you to approve on GitHub.');
-  faults.setRequestTypeReplyDelayMs(GITHUB_REQUEST, 0);
   await githubArticle(page).locator('.github-device-code-value', { hasText: MADE_UP_DEVICE_CODE }).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  faults.setRequestTypeReplyDelayMs(GITHUB_REQUEST, 0);
+  await announceHostReadyChange(page);
+  await githubStateReads(page, 'Waiting for you to approve on GitHub.');
   assert.equal(await githubArticle(page).getByRole('button', { name: 'Connect GitHub' }).isDisabled(), true, 'Connect waits while a code is out');
   const openedUrls = await catchExternalOpens(page);
   await githubArticle(page).getByRole('button', { name: 'Copy code and open GitHub' }).click();
@@ -559,8 +557,9 @@ async function verifyGithubPage(options: SettingsSecretsOptions): Promise<void> 
   await page.screenshot({ path: `${shotPrefix}--github-code.png` });
 
   connection = MADE_UP_GITHUB_CONNECTION;
-  await githubStateReads(page, `Connected as ${MADE_UP_LOGIN}.`);
-  assert.deepEqual(await githubControls(page), ['Manage access', 'Disconnect']);
+  await offers(() => githubControls(page), ['Manage access', 'Disconnect']);
+  await announceHostReadyChange(page);
+  await githubStateReads(page, `App installed on ${MADE_UP_LOGIN}`);
   assert.equal(await githubArticle(page).locator('.github-device-code').isVisible(), false, 'the code leaves once connected');
   await page.screenshot({ path: `${shotPrefix}--github-connected.png` });
   await githubArticle(page).getByRole('button', { name: 'Manage access' }).click();
@@ -571,12 +570,12 @@ async function verifyGithubPage(options: SettingsSecretsOptions): Promise<void> 
   faults.setRequestTypeReplyDelayMs(GITHUB_REQUEST, HELD_REPLY_MS);
   await githubArticle(page).getByRole('button', { name: 'Disconnect' }).click();
   await githubStatusReads(page, 'Disconnecting.', 'busy');
-  await githubStateReads(page, 'Not connected. Agents push as you after you connect.');
+  await offers(() => githubControls(page), ['Connect GitHub']);
   faults.setRequestTypeReplyDelayMs(GITHUB_REQUEST, 0);
 
   connection = { state: 'unavailable', reason: 'device-flow-off' };
   await announceHostReadyChange(page);
-  await githubStateReads(page, 'GitHub connect is off: the Glimmervoid App does not allow device sign-in yet.');
+  await githubStateReads(page, 'GitHub connect is not set up on this host.');
   await githubArticle(page).getByRole('button', { name: 'Connect GitHub' }).click();
   await githubStatusReads(page, 'GitHub did not start a sign-in. The server log names why.', 'error');
   await page.screenshot({ path: `${shotPrefix}--github-failed.png` });
@@ -621,10 +620,10 @@ async function mountLooseGithubSection(page: Page): Promise<void> {
     const connectUrl = '/secrets/GithubConnect.tsx';
     const islandUrl = '/ui/island.ts';
     const { GithubConnect } = await import(connectUrl) as { GithubConnect: (props: { layout: 'stacked' }) => unknown };
-    const { mountIsland } = await import(islandUrl) as { mountIsland: (host: HTMLElement, render: () => unknown) => void };
+    const { mountIsland } = await import(islandUrl) as { mountIsland: (host: HTMLElement, render: () => unknown, options: { lifecycleHost: HTMLElement }) => void };
     const looseSection = document.createElement('div');
     looseSection.dataset.looseGithubSection = 'true';
-    mountIsland(looseSection, () => GithubConnect({ layout: 'stacked' }));
+    mountIsland(looseSection, () => GithubConnect({ layout: 'stacked' }), { lifecycleHost: document.documentElement });
     document.body.append(looseSection);
     Reflect.set(window, '__looseGithubSection', looseSection);
   });
@@ -675,7 +674,7 @@ async function verifyReadTokenMoved(page: Page): Promise<void> {
   await page.goto(oldTokenLink, { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await tokenRow.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
-  assert.equal(await githubArticle(page).isVisible(), true, 'an old Vault link to the token opens the GitHub page');
+  await githubArticle(page).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
 }
 
 export async function verifySettingsSecrets(options: SettingsSecretsOptions): Promise<string> {

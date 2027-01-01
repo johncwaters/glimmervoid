@@ -1,7 +1,8 @@
 const LONG_HIDE_MS = 10_000;
 const WAKE_PROBE_DEADLINE_MS = 1_500;
 export const HEARTBEAT_INTERVAL_MS = 15_000;
-const HEARTBEAT_DEADLINE_MS = 3_000;
+export const HEARTBEAT_DEADLINE_MS = 3_000;
+export const SERVER_UNREACHABLE_HINT_DELAY_MS = 10_000;
 export const HANDSHAKE_DEADLINE_MS = 2_000;
 export const SERVER_UNREACHABLE_DETAIL = 'Server not answering. Check the Glimmervoid terminal for errors, or run glimmervoid. This page retries on its own.';
 const SUSPENSION_GAP_MS = 5_000;

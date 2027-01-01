@@ -78,11 +78,11 @@ async function verifyPins(page: Page, shotPrefix: string): Promise<void> {
   await showPackPanel();
   await viewKey(page, 'more').click();
   assert.equal(await viewPin(page, 'focus').count() + await viewPin(page, 'more').count(), 0, 'Focus and More have no pin');
-  await pressPin(page, packView, ['focus', packView, 'more'], 'a pack panel takes a free key while the views chosen before are off');
+  await pressPin(page, packView, ['focus', 'usage', packView, 'more'], 'a pack panel takes the free key after Usage');
   await viewKey(page, packView).click();
   await expectShown(page, packView, packView, 'pressing the pack key');
   await viewKey(page, 'more').click();
-  await pressPin(page, 'packs', ['focus', 'packs', packView, 'more'], 'a second pin fills the last key');
+  await pressPin(page, 'packs', ['focus', 'packs', packView, 'more'], 'a third choice takes the place of the one pinned longest ago');
   await page.screenshot({ path: `${shotPrefix}-6-pinned-pack.png` });
   await pressPin(page, packView, ['focus', 'packs', 'more'], 'pressing a lit pin takes the key away');
   await pressPin(page, packView, ['focus', 'packs', packView, 'more'], 'the pack is pinned again, after Packs');

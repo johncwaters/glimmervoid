@@ -8,7 +8,7 @@ const LABEL = `${BAR} .phone-terminal-label`;
 const CARD_SLOT = '.phone-screen[data-screen="terminal"] .phone-card-slot';
 const REPAINT_TIMEOUT_MS = 10_000;
 const RESET_HOUR = 15;
-const EXPECTED_LABEL = 'Limit until 3pm';
+const EXPECTED_LABEL = 'Limit until 15:00';
 
 interface BarReading {
   barHeight: number;

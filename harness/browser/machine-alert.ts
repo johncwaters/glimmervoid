@@ -6,7 +6,7 @@ import { sessionHash } from '../../shared/session-link.ts';
 import { ACT_TIMEOUT_MS, cardOf, openHomeSession, openMachineSession, showList, typeCommand, VIEW_TIMEOUT_MS } from './machine-session.ts';
 import type { MachineSessionOptions, Scene } from './machine-session.ts';
 import { pollFor } from './review-changes.ts';
-import { linkMachine, MACHINE_NAME, SESSION_NAME, startMachine, stopServer, unlinkMachine } from './second-machine.ts';
+import { linkMachine, MACHINE_NAME, startMachine, stopServer, unlinkMachine } from './second-machine.ts';
 
 const RELAY_SETTLE_MS = 2_500;
 
@@ -79,7 +79,9 @@ async function driveAlerts(scene: Scene, sentFrames: readonly string[]): Promise
 
   await page.evaluate(() => { Reflect.set(Notification, 'permission', 'granted'); });
   await runAwayFromSession(scene, 'edit-shop', 'COMPLETE');
-  const alertedName = `${MACHINE_NAME}: ${SESSION_NAME}`;
+  const sessionName = await page.locator(`.remote-session [data-id="${rowId}"]:visible .session-row-name`).innerText();
+  assert.notEqual(sessionName, '', 'the machine session has a name on its row');
+  const alertedName = `${MACHINE_NAME}: ${sessionName}`;
   const banners = await bannersOf(page);
   assert.deepEqual(banners.map(({ title }) => title), [alertedName], 'the finished turn raises one banner');
   assert.ok(banners[0].body.includes(`${alertedName} finished working`), banners[0].body);

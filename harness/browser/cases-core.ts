@@ -979,7 +979,7 @@ export function needsPlanGate(scenario: Scenario): boolean {
 }
 
 export function needsUsage(scenario: Scenario): boolean {
-  return scenario.steps.some((step) => step.kind === 'assert-usage-limits-steady');
+  return scenario.steps.some((step) => step.kind === 'assert-usage-limits-steady' || step.kind === 'assert-view-keys');
 }
 export function needsEveryPhonePanel(scenario: Scenario): boolean {
   return scenario.steps.some((step) => step.kind === 'assert-phone-more-menu-reach');

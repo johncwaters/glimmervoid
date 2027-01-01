@@ -2323,7 +2323,7 @@ async function globalBoardIdOf(page: Page): Promise<string | null> {
   });
 }
 
-async function openBoardBesideSession(page: Page, sessionId: string, boardTitle: string): Promise<void> {
+export async function openBoardBesideSession(page: Page, sessionId: string, boardTitle: string): Promise<void> {
   await page.evaluate(async ({ id, title }) => {
     const storeUrl = '/whiteboard/board-store.ts';
     const chipsUrl = '/whiteboard/board-chips.ts';

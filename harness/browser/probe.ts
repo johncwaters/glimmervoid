@@ -1,4 +1,10 @@
+import { HEARTBEAT_DEADLINE_MS, HEARTBEAT_INTERVAL_MS, SERVER_UNREACHABLE_HINT_DELAY_MS } from '../../public/connection-supervisor-core.ts';
+
 export const CARD_REGISTRY_URL = '/session-card/card-registry.ts';
+
+const OUTAGE_REPAINT_MS = 5_000;
+const LIVE_RACE_CEILING_MS = HEARTBEAT_INTERVAL_MS;
+export const OUTAGE_DETAIL_TIMEOUT_MS = HEARTBEAT_INTERVAL_MS + HEARTBEAT_DEADLINE_MS + LIVE_RACE_CEILING_MS + SERVER_UNREACHABLE_HINT_DELAY_MS + OUTAGE_REPAINT_MS;
 
 export interface GridReading {
   cols: number;

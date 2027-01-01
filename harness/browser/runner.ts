@@ -47,7 +47,7 @@ import { verifyCameraGestures } from './camera-gestures.ts';
 import { isPaneStep, verifyPaneStep } from './pane-steps.ts';
 import { verifyLazyViews } from './lazy-views.ts';
 import { verifyConfirmDialog } from './confirm-dialog.ts';
-import { CARD_REGISTRY_URL, boardRowIds, sessionCardIds, dispatchWindowBlur, dropDataSocket, holdConfirmedSessionRemovals, pillIds, readDocumentEngagement, readGrid, readLayout, readSettingsHistory, readTerminalFocus, readTerminalWatch, scrollTerminalToTop, setDocumentEngagement, setFitMeasurement, watchTerminal } from './probe.ts';
+import { CARD_REGISTRY_URL, OUTAGE_DETAIL_TIMEOUT_MS, boardRowIds, sessionCardIds, dispatchWindowBlur, dropDataSocket, holdConfirmedSessionRemovals, pillIds, readDocumentEngagement, readGrid, readLayout, readSettingsHistory, readTerminalFocus, readTerminalWatch, scrollTerminalToTop, setDocumentEngagement, setFitMeasurement, watchTerminal } from './probe.ts';
 import type { GridReading } from './probe.ts';
 import { caseKey } from './report-core.ts';
 import type { CaseRecord, GridSnapshot, Outcome, StepRecord } from './report-core.ts';
@@ -281,8 +281,6 @@ function driverFailureTextOf(error: unknown): string {
 function readGridOf(viewer: Viewer, sessionId: string): Promise<GridReading | null> {
   return viewer.page.evaluate(readGrid, { sessionId, registryUrl: CARD_REGISTRY_URL });
 }
-
-const OUTAGE_DETAIL_TIMEOUT_MS = 30_000;
 
 function cardSlotSelector(viewer: Viewer): string {
   if (viewer.layout === 'phone') return PHONE_CARD_SLOT;

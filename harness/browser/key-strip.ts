@@ -341,61 +341,57 @@ async function blurAndRefocusTerminal(page: Page) {
   await focusTerminalTextarea(page);
 }
 
-const SECRET_FIELD_SELECTOR = '.phone-card-slot .secret-request-field-input';
-const SECRET_HINT_SELECTOR = '.phone-card-slot .secret-request-hint';
+const NAME_SELECTOR = '.phone-terminal-name';
+const NAME_FIELD_SELECTOR = '.phone-terminal-name .session-rename-input';
 const PAST_DOUBLE_TAP_MS = 500;
-const SECRET_FIELD_MARKER = 'marker-typed-in-a-card-field';
+const NAME_FIELD_MARKER = 'typed in the name field';
 
-async function showSecretRequest(page: Page, isShown: boolean) {
-  await page.evaluate(async (isCardShown) => {
-    const ingestUrl = '/state/ingest.ts';
-    const registryUrl = '/session-card/card-registry.ts';
-    const { ingestControlMessage } = await import(ingestUrl);
-    const { sessionUIs } = await import(registryUrl) as { sessionUIs: Map<string, { card: HTMLElement }> };
-    const shown = [...sessionUIs].find(([, ui]) => ui.card.closest('.phone-card-slot') !== null);
-    if (!shown) throw new Error('no session is on the phone Terminal screen');
-    const card = { names: ['HARNESS_KEY'], reason: null, phase: 'asking', readingName: null, missingNames: ['HARNESS_KEY'], rejectedNames: [], from: 'the age file', failure: null };
-    ingestControlMessage({ type: 'session-secret-request', id: shown[0], card: isCardShown ? card : null });
-  }, isShown);
+async function openNameField(page: Page) {
+  await page.locator(NAME_SELECTOR).focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction((selector) => document.activeElement?.matches(selector), NAME_FIELD_SELECTOR);
 }
 
-async function readCardField(page: Page) {
+async function readNameField(page: Page) {
   return {
-    value: await page.locator(SECRET_FIELD_SELECTOR).inputValue(),
+    value: await page.locator(NAME_FIELD_SELECTOR).inputValue(),
     sent: (await sentInputs(page)).join(''),
-    isFieldFocused: await page.evaluate((selector) => document.activeElement === document.querySelector(selector), SECRET_FIELD_SELECTOR),
+    isFieldFocused: await page.evaluate((selector) => document.activeElement?.matches(selector) ?? false, NAME_FIELD_SELECTOR),
   };
 }
 
-async function verifyCardFieldKeepsTyping(page: Page) {
-  await showSecretRequest(page, true);
+async function closeNameField(page: Page) {
+  await page.keyboard.press('Escape');
+  await page.locator(NAME_FIELD_SELECTOR).waitFor({ state: 'detached' });
+}
+
+async function verifyNameFieldKeepsTyping(page: Page) {
   await recordTerminalInputs(page);
-  await page.locator(SECRET_FIELD_SELECTOR).tap();
-  await page.keyboard.type(SECRET_FIELD_MARKER);
-  const typed = await readCardField(page);
-  await page.locator(SECRET_HINT_SELECTOR).tap();
-  await page.keyboard.type('h');
-  const typedAfterHintTap = (await sentInputs(page)).join('');
-  await page.locator(SECRET_FIELD_SELECTOR).focus();
+  await openNameField(page);
+  const nameBefore = await page.locator(NAME_FIELD_SELECTOR).inputValue();
+  await page.keyboard.type(NAME_FIELD_MARKER);
+  const typed = await readNameField(page);
+  await closeNameField(page);
+  await openNameField(page);
   await page.locator('.phone-key-keyboard').tap();
+  await page.locator(NAME_FIELD_SELECTOR).waitFor({ state: 'detached' });
   await page.keyboard.type('k');
-  const typedAfterKeyboardKey = await readCardField(page);
-  await page.locator(SECRET_FIELD_SELECTOR).focus();
+  const sentAfterKeyboardKey = (await sentInputs(page)).join('');
+  await openNameField(page);
   await recordTerminalInputs(page);
   await toggleMoreSheet(page, true);
   await page.locator('.phone-key-more-sheet [data-key="ctrl"]').tap();
-  const isFieldFocusedWithCtrlHeld = (await readCardField(page)).isFieldFocused;
-  await page.locator(SECRET_FIELD_SELECTOR).focus();
+  const isFieldFocusedWithCtrlHeld = (await readNameField(page)).isFieldFocused;
+  await page.keyboard.press('End');
   await page.keyboard.type('c');
-  const chord = await readCardField(page);
-  await showSecretRequest(page, false);
-  assert.deepEqual({ typed, typedAfterHintTap, typedAfterKeyboardKey, isFieldFocusedWithCtrlHeld, chord }, {
-    typed: { value: SECRET_FIELD_MARKER, sent: '', isFieldFocused: true },
-    typedAfterHintTap: '',
-    typedAfterKeyboardKey: { value: SECRET_FIELD_MARKER, sent: '', isFieldFocused: false },
+  const chord = await readNameField(page);
+  await closeNameField(page);
+  assert.deepEqual({ typed, sentAfterKeyboardKey, isFieldFocusedWithCtrlHeld, chord }, {
+    typed: { value: NAME_FIELD_MARKER, sent: '', isFieldFocused: true },
+    sentAfterKeyboardKey: '',
     isFieldFocusedWithCtrlHeld: true,
-    chord: { value: `${SECRET_FIELD_MARKER}c`, sent: '', isFieldFocused: true },
-  }, 'what is typed in a card field stays in it, and a tap on the card outside the terminal leaves the terminal unfocused');
+    chord: { value: `${nameBefore}c`, sent: '', isFieldFocused: true },
+  }, 'what is typed in the name field above the terminal stays in it, and the keyboard key leaves the terminal unfocused');
   await page.waitForTimeout(PAST_DOUBLE_TAP_MS);
   await page.locator('.phone-key-more-sheet [data-key="ctrl"]').tap();
   await toggleMoreSheet(page, false);
@@ -433,7 +429,7 @@ export async function verifyTerminalTyping(page: Page, typeCommand: (command: st
   assert.equal(await page.locator('.phone-key-more-sheet [data-key="raw"]').count(), 0, 'the More sheet has no Raw key');
   await page.locator('.phone-key-more').click();
 
-  await verifyCardFieldKeepsTyping(page);
+  await verifyNameFieldKeepsTyping(page);
 
   await focusTerminalTextarea(page);
   assert.deepEqual(await keyboardHintsOf(page), { autocorrect: 'on', autocapitalize: 'sentences', spellcheck: true }, 'an agent terminal asks the phone keyboard for autocorrect, suggestions and sentence capitals');

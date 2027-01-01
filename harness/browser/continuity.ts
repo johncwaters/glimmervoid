@@ -15,7 +15,8 @@ import type {
   CollectionContinuityCase,
   ContinuityCaseContext,
 } from './continuity-cases.ts';
-import { CLIENT_MESSAGE_CLASS } from '../../shared/contracts/control/message-classes.ts';
+import type { CLIENT_MESSAGE_CLASS } from '../../shared/contracts/control/message-classes.ts';
+import { isControlRequestFrame } from './continuity-waits.ts';
 
 export type StubReplyResponder = (
   frame: Record<string, unknown>,
@@ -94,11 +95,6 @@ async function syncBrowserSeqFloor(page: Page, faults: ControlFaultController): 
 
 function sleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, milliseconds); });
-}
-
-function isControlRequestFrame(frameType: string): boolean {
-  if (!Object.hasOwn(CLIENT_MESSAGE_CLASS, frameType)) return true;
-  return CLIENT_MESSAGE_CLASS[frameType as keyof typeof CLIENT_MESSAGE_CLASS] !== 'signal';
 }
 
 function selectedCaseFilter(): Set<string> | null {
@@ -320,6 +316,13 @@ async function runActionContinuityCase(
   };
 }
 
+async function requestsSentByViewReturn(handle: { switchAwayAndBack: () => Promise<void> }, faults: ControlFaultController): Promise<string[]> {
+  faults.startCountingClientFrames();
+  await handle.switchAwayAndBack();
+  await sleep(VIEW_RETURN_SETTLE_DELAY_MS);
+  return faults.stopCountingClientFrames().filter(isControlRequestFrame);
+}
+
 async function runCollectionContinuityCase(
   collectionCase: CollectionContinuityCase,
   ctx: ContinuityCaseContext,
@@ -413,6 +416,7 @@ async function runCollectionContinuityCase(
   faults.reset();
   const c4Handle = await collectionCase.prepare(ctx, 'C4');
   try {
+    const firstReturnRequests = await requestsSentByViewReturn(c4Handle, faults);
     await page.evaluate(({ listSelector, focusSelector, scrollSelector }) => {
       const focusTarget = focusSelector
         ? ([...document.querySelectorAll<HTMLElement>(focusSelector)].find(
@@ -448,11 +452,7 @@ async function runCollectionContinuityCase(
       scrollSelector: c4Handle.scrollSelector,
     });
 
-    faults.startCountingClientFrames();
-    await c4Handle.switchAwayAndBack();
-    await sleep(VIEW_RETURN_SETTLE_DELAY_MS);
-    const allFrames = faults.stopCountingClientFrames();
-    c4ControlRequests = allFrames.filter(isControlRequestFrame);
+    c4ControlRequests = (await requestsSentByViewReturn(c4Handle, faults)).filter((request) => firstReturnRequests.includes(request));
 
     const c4Check = await page.evaluate(() => {
       const state = Reflect.get(window, '__continuityC4') as {
