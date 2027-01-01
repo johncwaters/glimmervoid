@@ -79,6 +79,7 @@ const SETTING = '[data-setting-id="camera-gestures"]';
 const CAMERA_SELECT = '[data-setting-id="camera"] select';
 const BAR = '.gesture-bar';
 const STATUS = `${BAR} .gesture-bar-status`;
+const HELD_KEYCAP = `${BAR} .ui-keycap[data-tone="accent"]`;
 const PREVIEW_BUTTON = `${BAR} [data-action="toggle-camera-preview"]`;
 const WHEEL = '.answer-wheel';
 const FLICK_EAST: HandPlace = { x: 95, y: 0, tiltDegrees: 0 };
@@ -245,20 +246,19 @@ async function waitForSelected(page: Page, sessionId: string, message: string): 
 }
 
 async function waitForHeld(page: Page, keycapText: string): Promise<void> {
-  await page.locator(`${BAR} .ui-keycap[data-tone="accent"]`, { hasText: keycapText }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.locator(HELD_KEYCAP, { hasText: keycapText }).waitFor({ timeout: STEP_TIMEOUT_MS });
 }
 
 async function tiltPalm(page: Page, direction: 'left' | 'right'): Promise<void> {
   await showHand(page, 'palm');
   await page.waitForTimeout(FLICK_STILL_MS);
-  const tiltDegrees = direction === 'right' ? -WAVE_TILT_DEGREES : WAVE_TILT_DEGREES;
-  await showHand(page, 'palm', { ...CENTRED, tiltDegrees });
+  await showHand(page, 'palm', { ...CENTRED, tiltDegrees: direction === 'right' ? -WAVE_TILT_DEGREES : WAVE_TILT_DEGREES });
 }
 
 async function wavePalm(page: Page, direction: 'left' | 'right'): Promise<void> {
-  await tiltPalm(page, direction);
-  await waitForHeld(page, `Wave ${direction} & back`);
-  await showHand(page, 'palm');
+  await Promise.all([page.waitForFunction(({ heldKeycap, text, place }) => {
+    return [...document.querySelectorAll(heldKeycap)].some((keycap) => keycap.textContent?.includes(text)) && window.harnessCamera && Object.assign(window.harnessCamera, { place });
+  }, { heldKeycap: HELD_KEYCAP, text: `Wave ${direction} & back`, place: CENTRED }, { timeout: STEP_TIMEOUT_MS }), tiltPalm(page, direction)]);
 }
 
 async function selectStart(page: Page): Promise<void> {

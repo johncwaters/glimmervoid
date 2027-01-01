@@ -3207,19 +3207,20 @@ async function panToAtGrid(open: OpenBoard, placedBoxes: readonly PlacedBox[], c
 
 async function verifyMoveOnLargeBoard(page: Page): Promise<void> {
   const boardId = await createGlobalBoard(page, LARGE_MOVE_BOARD_TITLE);
+  const panel = page.locator('#focus-center');
+  const open: OpenBoard = { page, panel, boardId };
+  const leftoverOps = [...(await boardOf(open)).elements.values()].sort((left, right) => Number(right.kind === 'wire') - Number(left.kind === 'wire')).map(({ id }) => ({ op: 'remove', id }));
+  if (leftoverOps.length) await controlReplyOf(page, 'whiteboard-op', { boardId, ops: leftoverOps });
   for (const ops of scaleBoardPuts(LARGE_MOVE_BOARD_ELEMENTS)) await controlReplyOf(page, 'whiteboard-op', { boardId, ops });
   await openSharedBoard(page);
-  const panel = page.locator('#focus-center');
   await openBoardTitle(panel, LARGE_MOVE_BOARD_TITLE).waitFor({ state: 'attached' });
-  const open: OpenBoard = { page, panel, boardId };
   await page.waitForFunction(() => {
     const canvas = document.querySelector<HTMLCanvasElement>('#focus-center canvas[data-drawn-elements]');
     return Number(canvas?.dataset.drawnElements ?? 0) + Number(canvas?.dataset.drawnBlocks ?? 0) > 0;
   }, null, { timeout: 30000 });
   const before = await shownBoardOf(open);
   assert.equal(before.elements.size, LARGE_MOVE_BOARD_ELEMENTS, `the 1,000-element move board holds ${LARGE_MOVE_BOARD_ELEMENTS} elements`);
-  const placedBoxes = [...storedRectsOfBoxes(before).values()];
-  const draggedRects = await panToAtGrid(open, placedBoxes, 2);
+  const draggedRects = await panToAtGrid(open, [...storedRectsOfBoxes(before).values()], 2);
   const draggedBoxIds = [...draggedRects.keys()];
   assert.equal(draggedBoxIds.length, 2, 'found two visible boxes on the 1,000-element board to drag');
   for (const [index, rect] of [...draggedRects.values()].entries()) {
@@ -3251,7 +3252,6 @@ async function verifyMoveOnLargeBoard(page: Page): Promise<void> {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const drag = await stopFrameRecorder(page);
   assert.equal(await sceneBuildsOf(panel), sceneBuildsAtGrab, 'dragging on a 1,000-element board never rebuilds the board scene');
-  const versionBeforeDrop = before.version;
   await page.mouse.up();
   await page.keyboard.up('Control');
   const camera = await cameraOf(open);
@@ -3259,7 +3259,7 @@ async function verifyMoveOnLargeBoard(page: Page): Promise<void> {
   const droppedDeltaY = Math.round(largeDragOffset.y / camera.scale);
   const saved = await pollFor('the drop on the 1,000-element board saves the moved boxes', BOARD_TIMEOUT_MS, async () => {
     const after = await boardOf(open);
-    return after.version > versionBeforeDrop ? after : null;
+    return after.version > before.version ? after : null;
   });
   for (const boxId of draggedBoxIds) {
     const beforeBox = before.elements.get(boxId);

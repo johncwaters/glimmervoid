@@ -88,6 +88,10 @@
 .rail-brand .connection-dot { flex: none; }
 .rail-brand .connection-label { overflow: hidden; text-overflow: ellipsis; }
 .rail-toggle { flex: none; }
+.app-body:not([data-rail-collapsed]) .rail-header { container: rail-header / inline-size; }
+@container rail-header (max-width: 319px) {
+  .rail-brand:has(.header-connection:not([data-state="connected"], [data-state="connecting"])) .header-title { width: 18px; overflow: hidden; }
+}
 
 .app-body[data-rail-collapsed] .rail { width: 52px; }
 .app-body[data-rail-collapsed] .focus-rail { --rail-inset-block: 8px; --rail-inset-inline: 6px; gap: 4px; align-items: center; overflow-x: hidden; }

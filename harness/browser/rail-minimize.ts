@@ -118,6 +118,18 @@ async function clearAttention(page: Page): Promise<void> {
   await page.waitForTimeout(1200);
 }
 
+async function verifyHoverFlyout(page: Page, shotPrefix: string): Promise<void> {
+  const hoveredRow = page.locator('#focus-rail .session-row[data-id="mock-gv-2"]');
+  await hoveredRow.scrollIntoViewIfNeeded();
+  const rectsBeforeHover = await stripRects(page);
+  await hoveredRow.hover();
+  assert.ok((await flyoutText(page))?.includes('Pane header swap'), 'hovering an icon names its session');
+  assert.equal(await stripRects(page), rectsBeforeHover, 'the hover flyout moves nothing in the strip');
+  await page.screenshot({ path: `${shotPrefix}-3-hover.png` });
+  await page.mouse.move(900, 400);
+  assert.equal(await flyoutText(page), null, 'leaving the icon hides the flyout');
+}
+
 export async function verifyRailMinimize({ page, shotPrefix }: RailMinimizeOptions): Promise<{ ok: boolean; detail: string }> {
   try {
     await seedSessions(page);
@@ -138,13 +150,7 @@ export async function verifyRailMinimize({ page, shotPrefix }: RailMinimizeOptio
     assert.equal(stripRowHeights.size, 1, `every strip icon row is one height, got ${[...stripRowHeights].join(', ')}`);
     await page.screenshot({ path: `${shotPrefix}-2-collapsed.png` });
 
-    const rectsBeforeHover = await stripRects(page);
-    await page.locator('#focus-rail .session-row[data-id="mock-gv-2"]').hover();
-    assert.ok((await flyoutText(page))?.includes('Pane header swap'), 'hovering an icon names its session');
-    assert.equal(await stripRects(page), rectsBeforeHover, 'the hover flyout moves nothing in the strip');
-    await page.screenshot({ path: `${shotPrefix}-3-hover.png` });
-    await page.mouse.move(900, 400);
-    assert.equal(await flyoutText(page), null, 'leaving the icon hides the flyout');
+    await verifyHoverFlyout(page, shotPrefix);
     await page.locator('#focus-rail .session-row[data-id="mock-gv-2"]').focus();
     await page.keyboard.press('ArrowDown');
     const focusedTitle = await page.evaluate(() => document.activeElement?.closest('.session-row')?.querySelector('.session-row-main')?.textContent ?? '');
