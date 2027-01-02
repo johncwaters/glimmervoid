@@ -166,6 +166,7 @@ export const SessionSummary = z.object({
   alert: SessionAlert.nullable(),
   heldAskId: HeldAskId.nullable(),
   hasActiveAgents: z.boolean(),
+  awaitingBackgroundTasks: z.boolean().optional(),
   lastWorkedAt: z.number().nullable(),
   parentSessionId: LinkedSessionId.nullable(),
 });

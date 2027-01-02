@@ -15,6 +15,9 @@ import { HOME_SERVER } from '../public/server-key-core.ts';
 import { deviceOptionsOf } from '../public/session-card/switch-model-core.ts';
 import { createSessionServers, RECEIVER_BY_MESSAGE_TYPE } from '../public/state/session-servers-core.ts';
 import { isLastKnown, isRemoteRow, isRowPressable, joinedRosterRows, machinesGroupOf } from '../public/machines/machines-core.ts';
+import { remoteRowDisplay } from '../public/machines/remote-row-core.ts';
+import { stateChip } from '../public/dom-helpers.ts';
+import { listingOf } from '../server/machines/core/session-summary-core.ts';
 import { packageVersion } from '../server/runtime-paths.ts';
 import { ClientMessage, type ServerMessage, type ServerMessageOf } from '../shared/contracts/control-messages.ts';
 import { LINKED_HOME_HEADER, MACHINE_CLI_VERSION, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_ROW_LIMITS, MachineReply, machineForCli } from '../shared/contracts/machines.ts';
@@ -760,4 +763,51 @@ test('every message a dashboard sends about a session says which server receives
   const namesASession = ClientMessage.options.filter(({ shape }) => 'id' in shape || 'sessionId' in shape).flatMap(({ shape }) => [...shape.type.values]);
   const neverSentByADashboard = ['kill'];
   assert.deepEqual(namesASession.filter((type) => !Object.hasOwn(RECEIVER_BY_MESSAGE_TYPE, type)), neverSentByADashboard);
+});
+
+test('remote session summaries and rows propagate Monitoring status', () => {
+  const { sessions } = listingOf(
+    [{
+      id: 'remote-mon',
+      name: 'Monitoring task',
+      path: '/tmp/project',
+      isWorkspace: false,
+      agentId: 'claude',
+      state: 'RUNNING',
+      attentionOwner: 'operator',
+      unseenOutcome: null,
+      parent: null,
+      backgroundTracking: { activeAgentCount: () => 2, awaitingBackgroundTasks: () => true },
+      _conversationApproval: null,
+    }],
+    { lastWorkedAtOf: () => null, repositoryKeyOf: () => null, alertOf: () => null },
+  );
+  const summary = sessions[0];
+  assert.ok(summary);
+  assert.equal(summary.awaitingBackgroundTasks, true);
+
+  const connectedMark = { name: 'pop-os', state: 'connected' as const, stateText: null, canWake: false, canOpenFrame: true };
+  const monitoringDisplay = remoteRowDisplay(
+    { variant: 'remote', key: 'pop-os/remote-mon', session: summary, mark: connectedMark, isOwned: false, isViewed: false },
+    stateChip(summary.state, summary.awaitingBackgroundTasks === true),
+  );
+  assert.equal(monitoringDisplay.glyphIcon, 'monitoring');
+  assert.equal(monitoringDisplay.isMonitoring, true);
+  assert.equal(monitoringDisplay.statusLabel, 'MONITORING');
+  assert.match(monitoringDisplay.accessibleLabel, /MONITORING/);
+
+  const staleMark = { ...connectedMark, state: 'unreachable' as const, stateText: 'Unreachable' };
+  const staleDisplay = remoteRowDisplay(
+    { variant: 'remote', key: 'pop-os/remote-mon', session: summary, mark: staleMark, isOwned: false, isViewed: false },
+    stateChip(summary.state, summary.awaitingBackgroundTasks === true),
+  );
+  assert.equal(staleDisplay.isMonitoring, false);
+
+  const olderPeerRow = { ...FAKE_ROW, state: 'RUNNING' as const };
+  const olderPeerDisplay = remoteRowDisplay(
+    { variant: 'remote', key: 'pop-os/older', session: olderPeerRow, mark: connectedMark, isOwned: false, isViewed: false },
+    stateChip(olderPeerRow.state, olderPeerRow.awaitingBackgroundTasks === true),
+  );
+  assert.equal(olderPeerDisplay.glyphIcon, 'working');
+  assert.equal(olderPeerDisplay.isMonitoring, false);
 });

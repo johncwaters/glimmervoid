@@ -393,6 +393,14 @@
         "child spawn": "de9b285c91b9430f"
       },
       "reason": "egressGrant is optional on MachineSpawnRequest and placement-spawn.ts sends it only when negotiatedProtocol >= MACHINE_EGRESS_MIN_PROTOCOL_VERSION (30)"
+    },
+    {
+      "digestByShape": {
+        "link feed-frame": "fbe37a21d99f36b1",
+        "hand wire-frame": "c464a394510d9af9",
+        "cli listed-machine": "e8941fdfd86e0ba7"
+      },
+      "reason": "awaitingBackgroundTasks is optional on non-strict SessionSummary, so older peers omit or ignore it without error"
     }
   ]
 }

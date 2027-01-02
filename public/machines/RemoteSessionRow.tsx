@@ -44,7 +44,7 @@ function RemoteRowParts(props: { view: RemoteRowView; display: ReturnType<typeof
 }
 
 export function RemoteSessionRow(props: RemoteSessionRowProps): JSX.Element {
-  const display = createMemo(() => remoteRowDisplay(props.view, stateChip(props.view.session.state)));
+  const display = createMemo(() => remoteRowDisplay(props.view, stateChip(props.view.session.state, props.view.session.awaitingBackgroundTasks === true)));
   const isInRail = () => props.itemTag === 'div';
   const isLastKnown = () => display().lastKnown !== undefined;
   const isPressable = () => isRowPressable(props.view.mark);
@@ -64,7 +64,7 @@ export function RemoteSessionRow(props: RemoteSessionRowProps): JSX.Element {
     >
       <Switch>
         <Match when={!isPressable()}>
-          <div class="session-row" data-state={display().state} aria-hidden="true"><RemoteRowParts view={props.view} display={display()} /></div>
+          <div class="session-row" data-state={display().state} data-monitoring={display().isMonitoring ? '' : undefined} aria-hidden="true"><RemoteRowParts view={props.view} display={display()} /></div>
         </Match>
         <Match when={isPressable()}>
           <Pressable
@@ -72,6 +72,7 @@ export function RemoteSessionRow(props: RemoteSessionRowProps): JSX.Element {
             class={sessionRowClassName(false, props.view.isViewed)}
             data-id={props.view.key}
             data-state={display().state}
+            data-monitoring={display().isMonitoring ? '' : undefined}
             role={isInRail() ? 'option' : undefined}
             tabindex={isInRail() ? (props.isTabStop ? '0' : '-1') : undefined}
             aria-selected={isInRail() ? (props.isTabStop ? 'true' : 'false') : undefined}

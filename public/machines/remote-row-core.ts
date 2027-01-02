@@ -25,6 +25,7 @@ export function remoteRowDisplay({ session, mark, isOwned }: RemoteRowView, chip
     title: display.title,
     glyphIcon: display.glyphIcon === 'board' ? chip.icon : display.glyphIcon,
     state: isStale ? undefined : display.state,
+    isMonitoring: !isStale && display.isMonitoring,
     lastKnown: isStale ? '' : undefined,
     statusLabel: isStale ? '' : display.statusLabel,
     accessibleLabel: [spokenState, `on ${mark.name}`, mark.stateText].filter(Boolean).join(', '),

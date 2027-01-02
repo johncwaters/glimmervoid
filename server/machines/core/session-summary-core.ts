@@ -19,7 +19,7 @@ interface SummarizedSession {
   attentionOwner: string;
   unseenOutcome: SessionSummary['unseenOutcome'];
   parent: ParentLink | null;
-  backgroundTracking: { activeAgentCount: () => number };
+  backgroundTracking: { activeAgentCount: () => number; awaitingBackgroundTasks: () => boolean };
   _conversationApproval: { requestId: string } | null;
 }
 
@@ -58,6 +58,7 @@ function summaryOfSession(session: SummarizedSession, { lastWorkedAtOf, reposito
     alert: alertOf(session.id),
     heldAskId: session._conversationApproval?.requestId ?? null,
     hasActiveAgents: session.backgroundTracking.activeAgentCount() > 0,
+    awaitingBackgroundTasks: session.backgroundTracking.awaitingBackgroundTasks(),
     lastWorkedAt: lastWorkedAtOf(session.id),
     parentSessionId: ownerId !== null && isLinkableId(ownerId) ? ownerId : null,
   };

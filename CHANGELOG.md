@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Sessions awaiting background tasks on linked machines now show Monitoring everywhere.** The Focus rail and phone Board used to show the green Working diamond for linked-machine sessions even when the opened terminal header showed the cyan Monitoring eye. Linked-machine summaries now carry `awaitingBackgroundTasks` so remote rows show the Monitoring icon and color too.
 - Settings no longer flashes a greyed-out Connect GitHub button while it reads your GitHub connection.
 - **A lost connection is named in full on a narrow window.** The narrow session rail cut "Disconnected" down to "Disco..."; the Glimmervoid name now makes room for it and comes back with the connection.
 - **A new session's terminal no longer gets stuck at 80 by 24.** When the dashboard sent the terminal's size while the agent was still starting, the agent never heard about it and drew in a corner until you resized the window.
