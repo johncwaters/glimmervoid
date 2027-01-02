@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Spawning a child session under low memory now waits for headroom instead of failing immediately.** Agent spawns now enter the bounded spawn gate wait (up to 30 seconds) and proceed once memory frees, returning 503 with the memory shortfall only if the wait deadline expires.
+
 ## [0.78.2] - 2027-01-02
 
 ### Added

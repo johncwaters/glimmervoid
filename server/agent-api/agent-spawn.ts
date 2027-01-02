@@ -94,8 +94,64 @@ function namesTakenUnder({ channelsByChildId, listAllSessions }: Pick<AgentApiRu
   return [...listAllSessions().map(({ configuredName }) => configuredName), ...ownChildNames];
 }
 
+function watchParentEnding(parent: ChildParent) {
+  let hasExited = false;
+  const noteEnded = () => { hasExited = true; };
+  parent.on('exit', noteEnded);
+  parent.on('teardown', noteEnded);
+  return {
+    hasEnded: () => hasExited || parent._destroyed || RESTARTABLE_STATES.includes(parent.state),
+    stop: () => { parent.off('exit', noteEnded); parent.off('teardown', noteEnded); },
+  };
+}
+
+interface StartChildDeps {
+  parent: ChildParent;
+  id: string;
+  name: string;
+  startDeadlineMs: number;
+  attachment: ReturnType<AttachmentFor>;
+  runtime: AgentApiRuntime;
+  abandonChild: (reason: string, outcome?: SpawnOutcome) => SpawnOutcome;
+  abandonOutwaitedChild: () => Promise<SpawnOutcome>;
+}
+
+async function startAttachedChild({ parent, id, name, startDeadlineMs, attachment, runtime, abandonChild, abandonOutwaitedChild }: StartChildDeps): Promise<SpawnOutcome> {
+  const { broadcastControl, childRecord, spawnGate, readBudgetHoldReason } = runtime;
+  parent.beginAgentSpawn();
+  const parentWatch = watchParentEnding(parent);
+  let budgetRefusal: SpawnOutcome | null = null;
+  try {
+    const spawned = attachment.open();
+    const announce = () => broadcastControl({ type: 'session-added', ...projectSessionCard(spawned) });
+    const beforeStart = async () => {
+      const holdReason = await readBudgetHoldReason();
+      if (holdReason === null) return true;
+      budgetRefusal = { ok: false, status: 429, error: `no new sessions: ${holdReason}` };
+      return false;
+    };
+    const startAttempt = checkOutThenStart({ child: spawned, spawnGate, startDeadlineMs, announce, isParentAlive: () => !parentWatch.hasEnded(), beforeStart });
+    attachment.trackStart(startAttempt);
+    const startOutcome = await startAttempt;
+    if (parentWatch.hasEnded()) return abandonChild('the parent ended while the child waited to start', { ok: false, status: 409, error: PARENT_ENDED_MESSAGE });
+    if (budgetRefusal !== null) return abandonChild('a budget hold engaged while the child waited to start', budgetRefusal);
+    if (startOutcome === 'outwaited') return await abandonOutwaitedChild();
+    if (!spawned.hasLivePty) return abandonChild(...describeStoppedStart(spawned));
+    attachment.noteStarted();
+    const saveProblem = await childRecord.saveProblemOf(id);
+    return saveProblem === null ? { ok: true, sessionId: id, name } : abandonChild(`the child cannot be saved: ${saveProblem}`, unrecordableSpawn(saveProblem));
+  } catch (error) {
+    if (parentWatch.hasEnded()) return abandonChild('the parent ended while the child waited to start', { ok: false, status: 409, error: PARENT_ENDED_MESSAGE });
+    if (isQueueAdmissionTimeout(error)) return await abandonOutwaitedChild();
+    return abandonChild(`spawn failed: ${errorMessage(error)}`);
+  } finally {
+    parentWatch.stop();
+    parent.finishAgentSpawn();
+  }
+}
+
 function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentFor) {
-  const { config, listAllSessions, broadcastControl, childRecord, spawnGate, memoryAdmission, readBudgetHoldReason, logger } = runtime;
+  const { config, listAllSessions, memoryAdmission, readBudgetHoldReason, logger } = runtime;
 
   async function describeMemoryShortfall(): Promise<string | null> {
     const shortfall = await memoryAdmission?.describeShortfallNow('session') ?? null;
@@ -117,20 +173,6 @@ function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentF
     return { ok: false, status: allowance.status, error: allowance.reason };
   }
 
-  async function describeMemoryShortfallWhileParentLives(parent: ChildParent): Promise<{ hasParentEnded: boolean; memoryShortfall: string | null }> {
-    let hasParentEnded = parent._destroyed;
-    const noteParentEnded = () => { hasParentEnded = true; };
-    parent.on('exit', noteParentEnded);
-    parent.on('teardown', noteParentEnded);
-    try {
-      const memoryShortfall = await describeMemoryShortfall();
-      return { hasParentEnded: hasParentEnded || parent._destroyed, memoryShortfall };
-    } finally {
-      parent.off('exit', noteParentEnded);
-      parent.off('teardown', noteParentEnded);
-    }
-  }
-
   async function spawn(parent: ChildParent, request: AgentSpawnRequest, startDeadlineMs = clock.nowMs() + SPAWN_START_WAIT_LIMIT_MS, chosenByHome: ChosenByHome | null = null): Promise<SpawnOutcome> {
     const budgetRefusal = await refuseByBudget(parent);
     if (budgetRefusal) return budgetRefusal;
@@ -143,11 +185,6 @@ function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentF
     if (chromeSetupRefusal !== null) return { ok: false, status: 400, error: chromeSetupRefusal };
     const resumeRefusal = request.resume ? conversationResumeRefusal(agentId, request.resume, [parent.path], listAllSessions()) : null;
     if (resumeRefusal !== null) return { ok: false, status: 400, error: resumeRefusal };
-    const { hasParentEnded, memoryShortfall } = await describeMemoryShortfallWhileParentLives(parent);
-    if (hasParentEnded) return { ok: false, status: 409, error: PARENT_ENDED_MESSAGE };
-    if (memoryShortfall) return { ok: false, status: 503, error: memoryShortfall };
-    const budgetRefusalAfterMemoryRead = await refuseByBudget(parent);
-    if (budgetRefusalAfterMemoryRead) return budgetRefusalAfterMemoryRead;
     if (parent._destroyed || RESTARTABLE_STATES.includes(parent.state)) return { ok: false, status: 409, error: PARENT_ENDED_MESSAGE };
     const takenConversationRefusal = request.resume ? conversationHolderRefusal(request.resume, listAllSessions()) : null;
     if (takenConversationRefusal !== null) return { ok: false, status: 400, error: takenConversationRefusal };
@@ -180,23 +217,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, attachmentFor: AttachmentF
       return abandonChild(`the child waited ${SPAWN_START_WAIT_LIMIT_MS / 1000} s to start`, { ok: false, status: 503, error: `the new session could not start within ${SPAWN_START_WAIT_LIMIT_MS / 1000} s: ${roomShortfall}` });
     };
 
-    parent.beginAgentSpawn();
-    try {
-      const spawned = attachment.open();
-      const announce = () => broadcastControl({ type: 'session-added', ...projectSessionCard(spawned) });
-      const startAttempt = checkOutThenStart({ child: spawned, spawnGate, startDeadlineMs, announce });
-      attachment.trackStart(startAttempt);
-      if (await startAttempt === 'outwaited') return await abandonOutwaitedChild();
-      if (!spawned.hasLivePty) return abandonChild(...describeStoppedStart(spawned));
-      attachment.noteStarted();
-      const saveProblem = await childRecord.saveProblemOf(id);
-      return saveProblem === null ? { ok: true, sessionId: id, name } : abandonChild(`the child cannot be saved: ${saveProblem}`, unrecordableSpawn(saveProblem));
-    } catch (error) {
-      if (isQueueAdmissionTimeout(error)) return await abandonOutwaitedChild();
-      return abandonChild(`spawn failed: ${errorMessage(error)}`);
-    } finally {
-      parent.finishAgentSpawn();
-    }
+    return startAttachedChild({ parent, id, name, startDeadlineMs, attachment, runtime, abandonChild, abandonOutwaitedChild });
   }
 
   return { spawn, refuseByBudget };

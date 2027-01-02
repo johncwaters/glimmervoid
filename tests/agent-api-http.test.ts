@@ -21,6 +21,7 @@ import { createReviewWiring } from '../server/review/review-wiring.ts';
 import { ensureSessionTempFolder } from '../server/session-temp/session-temp.ts';
 import { createSessionDocsWiring } from '../server/session/session-docs-wiring.ts';
 import { createMemoryAdmission, createSpawnGate } from '../server/spawn-gate.ts';
+import { clock as globalClock } from '../shared/clock.ts';
 import { memoryReserveBytes } from '../server/core/memory-admission-core.ts';
 import { sessionIdFromBranch } from '../server/core/branch-gc-core.ts';
 import { createGitWorkspace } from '../server/git/git-workspace.ts';
@@ -280,6 +281,7 @@ interface WiringFixtureOptions {
   holdSpawnGate?: boolean;
   headroomBytes?: number;
   holdFirstHeadroomRead?: boolean;
+  memorySleep?: (ms: number) => Promise<void>;
   clock?: ManualClock;
   childGitWorkspace?: SessionOptions['gitWorkspace'];
   reviewComments?: AgentApiWiringOptions['reviewComments'];
@@ -356,16 +358,17 @@ function makeBroadcastSink(broadcasts: Record<string, unknown>[], onBroadcastCon
   };
 }
 
-function makeFixtureMemoryAdmission(config: GlimmervoidConfig, headroomBytes: number, holdFirstHeadroomRead: boolean, heldHeadroomReads: (() => void)[]) {
+function makeFixtureMemoryAdmission(config: GlimmervoidConfig, getHeadroomBytes: () => number, holdFirstHeadroomRead: boolean, heldHeadroomReads: (() => void)[], sleep?: (ms: number) => Promise<void>) {
   let headroomReadCount = 0;
   return createMemoryAdmission({
     readHeadroom: () => {
       headroomReadCount += 1;
-      const reading = { ok: true as const, headroomBytes };
+      const reading = { ok: true as const, headroomBytes: getHeadroomBytes() };
       if (!holdFirstHeadroomRead || headroomReadCount > 1) return Promise.resolve(reading);
       return new Promise((resolve) => { heldHeadroomReads.push(() => resolve(reading)); });
     },
     reserveBytesFor: (kind) => memoryReserveBytes(config, kind),
+    ...(sleep ? { sleep } : {}),
     warn: () => {},
   });
 }
@@ -379,10 +382,12 @@ function buildFixtureConfig({
 function wiringFixture(options: WiringFixtureOptions = {}) {
   const {
     parentSkipsPermissions = true, spawnFails = false, makeSessionThrowsFirst = false, laneSessions = [],
-    holdSpawnGate = false, headroomBytes = 64 * 1024 * 1024 * 1024, holdFirstHeadroomRead = false,
+    holdSpawnGate = false, headroomBytes = 64 * 1024 * 1024 * 1024, holdFirstHeadroomRead = false, memorySleep,
     clock, childGitWorkspace, reviewComments, verification, onBroadcastControl, budgetHoldReason = () => null,
     parentAccountId, readAccounts, logger,
   } = options;
+  let currentHeadroomBytes = headroomBytes;
+  const setHeadroomBytes = (bytes: number) => { currentHeadroomBytes = bytes; };
   const config = buildFixtureConfig(options);
   const parentAccount = (options.agentAccounts ?? []).find((account) => account.id === parentAccountId);
   const agentSessions = new Map<string, Session>();
@@ -400,7 +405,7 @@ function wiringFixture(options: WiringFixtureOptions = {}) {
   const broadcasts: Record<string, unknown>[] = [];
   const heldGateTasks: (() => void)[] = [];
   const heldHeadroomReads: (() => void)[] = [];
-  const memoryAdmission = makeFixtureMemoryAdmission(config, headroomBytes, holdFirstHeadroomRead, heldHeadroomReads);
+  const memoryAdmission = makeFixtureMemoryAdmission(config, () => currentHeadroomBytes, holdFirstHeadroomRead, heldHeadroomReads, memorySleep);
   let makeSessionCalls = 0;
   const makeSession = (project: ProjectEntry, _config: GlimmervoidConfig, overrides: Partial<SessionOptions> = {}) => {
     makeSessionCalls += 1;
@@ -465,7 +470,7 @@ function wiringFixture(options: WiringFixtureOptions = {}) {
     parent.destroy();
   };
   return {
-    wiring, config, spawn, parent, agentSessions, created, childProjects, wired, broadcasts, releaseSpawnGate, untilSpawnGateHolds, releaseHeadroomRead, untilHeadroomReadHolds, destroyAll,
+    wiring, config, spawn, parent, agentSessions, created, childProjects, wired, broadcasts, releaseSpawnGate, untilSpawnGateHolds, releaseHeadroomRead, untilHeadroomReadHolds, setHeadroomBytes, destroyAll,
     registerParent,
   };
 }
@@ -839,23 +844,50 @@ test('a spawn naming an unknown agent is refused rather than silently handed the
   }
 });
 
-test('a spawn while memory headroom, less what recent starts hold, is under the session reserve is refused at once with the low-memory reason', async () => {
-  const lowFixture = wiringFixture({ headroomBytes: 100 * 1024 * 1024 });
-  const roomForOneFixture = wiringFixture({ headroomBytes: 1000 * 1024 * 1024 });
+test('a spawn under low memory waits for headroom and succeeds once memory frees, and refuses with 503 once the wait deadline expires', async () => {
+  const realNowMs = globalClock.nowMs;
+  let fakeNowMs = realNowMs();
+  globalClock.nowMs = () => fakeNowMs;
+  const waitResolvers: (() => void)[] = [];
+  const waitFixture = wiringFixture({
+    headroomBytes: 100 * 1024 * 1024,
+    memorySleep: (ms) => new Promise((resolve) => {
+      waitResolvers.push(() => { fakeNowMs += ms; resolve(); });
+    }),
+  });
+  const lowFixture = wiringFixture({
+    headroomBytes: 100 * 1024 * 1024,
+    memorySleep: async (ms) => { fakeNowMs += ms; },
+  });
+  const roomForOneFixture = wiringFixture({
+    headroomBytes: 1000 * 1024 * 1024,
+    memorySleep: async (ms) => { fakeNowMs += ms; },
+  });
   try {
+    const waitingSpawn = waitFixture.spawn(waitFixture.parent, { prompt: 'wait for headroom' });
+    await waitFor(() => waitResolvers.length === 1, 'spawn to enter headroom wait');
+    waitFixture.setHeadroomBytes(2000 * 1024 * 1024);
+    waitResolvers.shift()?.();
+    const admittedAfterWait = await waitingSpawn;
+    assert.equal(admittedAfterWait.status, 200);
+    assert.equal(waitFixture.created.length, 1);
+
     const reply = await lowFixture.spawn(lowFixture.parent, { prompt: 'review the diff' });
     assert.equal(reply.status, 503);
     assert.match(String(reply.body.error), /memory is low: 100 MB free, and a new session needs 600 MB/);
-    assert.equal(lowFixture.created.length, 0, 'no child process was started');
-    assert.deepEqual(lowFixture.parent.agentSpawnBudget(), { liveChildren: 0, lifetimeSpawns: 0, inFlight: 0, depth: 0 });
+    assert.equal(lowFixture.agentSessions.size, 0, 'the outwaited child left the live map');
+    assert.equal(lowFixture.parent.agentSpawnBudget().liveChildren, 0);
 
     const admitted = await roomForOneFixture.spawn(roomForOneFixture.parent, { prompt: 'review the diff' });
     assert.equal(admitted.status, 200);
+    roomForOneFixture.created[0].measureResidentBytes = async () => 0;
     const refused = await roomForOneFixture.spawn(roomForOneFixture.parent, { prompt: 'review the tests' });
     assert.equal(refused.status, 503);
     assert.match(String(refused.body.error), /memory is low: 1000 MB free \(600 MB held for recent starts\), and a new session needs 600 MB/);
-    assert.equal(roomForOneFixture.created.length, 1, 'the refused spawn started no child process');
+    assert.equal(roomForOneFixture.agentSessions.size, 1, 'the outwaited second spawn left no live child');
   } finally {
+    globalClock.nowMs = realNowMs;
+    waitFixture.destroyAll();
     lowFixture.destroyAll();
     roomForOneFixture.destroyAll();
   }
@@ -1050,18 +1082,55 @@ test('a child destroyed while the gate holds it is never carded and is still cle
   }
 });
 
-test('a parent destroyed while its spawn reads memory headroom never gets an orphaned child', async () => {
-  const fixture = wiringFixture({ holdFirstHeadroomRead: true });
+test('a parent destroyed, exited, or stopped while its spawn waits for memory headroom returns 409 with no orphaned child, and a budget hold activating during wait returns 429', async () => {
+  const destroyFixture = wiringFixture({ holdFirstHeadroomRead: true });
+  const exitFixture = wiringFixture({ holdFirstHeadroomRead: true });
+  const killFixture = wiringFixture({ holdFirstHeadroomRead: true });
+  let budgetHold: string | null = null;
+  const budgetFixture = wiringFixture({ holdFirstHeadroomRead: true, budgetHoldReason: () => budgetHold });
   try {
-    const pending = fixture.spawn(fixture.parent, { prompt: 'review the diff' });
-    await fixture.untilHeadroomReadHolds();
-    fixture.parent.destroy();
-    fixture.releaseHeadroomRead();
-    const reply = await pending;
-    assert.equal(reply.status, 409);
-    assert.deepEqual([fixture.created.length, fixture.agentSessions.size], [0, 0], 'no child session was ever made');
+    const destroyPending = destroyFixture.spawn(destroyFixture.parent, { prompt: 'review the diff' });
+    await destroyFixture.untilHeadroomReadHolds();
+    destroyFixture.parent.destroy();
+    destroyFixture.releaseHeadroomRead();
+    const destroyReply = await destroyPending;
+    assert.equal(destroyReply.status, 409);
+    assert.equal(destroyFixture.agentSessions.size, 0, 'no orphaned child remains after parent destroy');
+    assert.equal(destroyFixture.broadcasts.filter((message) => message.type === 'session-added').length, 0);
+
+    const exitPending = exitFixture.spawn(exitFixture.parent, { prompt: 'review the diff' });
+    await exitFixture.untilHeadroomReadHolds();
+    exitFixture.parent.emit('exit');
+    exitFixture.releaseHeadroomRead();
+    const exitReply = await exitPending;
+    assert.equal(exitReply.status, 409);
+    assert.equal(exitFixture.agentSessions.size, 0, 'no orphaned child remains after parent natural exit');
+    assert.equal(exitFixture.broadcasts.filter((message) => message.type === 'session-added').length, 0);
+
+    await killFixture.parent.start();
+    const killPending = killFixture.spawn(killFixture.parent, { prompt: 'review the diff' });
+    await killFixture.untilHeadroomReadHolds();
+    killFixture.parent.killSession();
+    killFixture.releaseHeadroomRead();
+    const killReply = await killPending;
+    assert.equal(killReply.status, 409);
+    assert.equal(killFixture.agentSessions.size, 0, 'no orphaned child remains after parent killSession');
+    assert.equal(killFixture.broadcasts.filter((message) => message.type === 'session-added').length, 0);
+
+    const budgetPending = budgetFixture.spawn(budgetFixture.parent, { prompt: 'review the diff' });
+    await budgetFixture.untilHeadroomReadHolds();
+    budgetHold = 'daily budget reached';
+    budgetFixture.releaseHeadroomRead();
+    const budgetReply = await budgetPending;
+    assert.equal(budgetReply.status, 429);
+    assert.ok(typeof budgetReply.body.error === 'string' && /daily budget reached/.test(budgetReply.body.error));
+    assert.equal(budgetFixture.agentSessions.size, 0, 'no child starts when a budget hold engages during headroom wait');
+    assert.equal(budgetFixture.broadcasts.filter((message) => message.type === 'session-added').length, 0);
   } finally {
-    fixture.destroyAll();
+    destroyFixture.destroyAll();
+    exitFixture.destroyAll();
+    killFixture.destroyAll();
+    budgetFixture.destroyAll();
   }
 });
 
