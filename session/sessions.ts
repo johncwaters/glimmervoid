@@ -1635,11 +1635,10 @@ class Session extends EventEmitter {
       return true;
     }
 
-    if (from === STATES.WAITING) {
-      this._setPendingPromptKind(null);
-    }
+    if (from === STATES.WAITING) this._setPendingPromptKind(null);
 
     this.state = to;
+    this.backgroundTracking.clearGateHeldReady();
     this.snoozeCause = event === "user_snooze" ? (detail as { snoozeCause?: SnoozeCause } | null | undefined)?.snoozeCause ?? null : null;
     this.failureReason = failureReasonAfter(this.failureReason, { event, to, detail, worktreeNotice: this.worktreeNotice });
     if (to === STATES.INITIALIZING) this._stopReason = null;

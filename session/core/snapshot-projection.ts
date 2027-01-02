@@ -144,6 +144,7 @@ function projectSessionSnapshots(source: SnapshotSource) {
   };
   const debug = {
     state: wire.state,
+    awaitingBackgroundTasks: wire.awaitingBackgroundTasks,
     transitions: wire.auditLog.slice(-5).map((entry) => ({
       from: entry.from,
       to: entry.to,

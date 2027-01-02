@@ -9,6 +9,7 @@ import claudeCode from '../session/adapters/claude-code.ts';
 import { setCustomAgents } from '../session/adapters/index.ts';
 import { AgentCliDeclaration } from '../shared/contracts/agent-cli.ts';
 import { Session } from '../session/sessions.ts';
+import { debugSectionsOf } from '../public/session-card/debug-overlay-core.ts';
 import { STATES } from '../shared/states.ts';
 import { replayThroughSession } from './helpers/session-replay.ts';
 import { capturingPty } from './helpers/fake-pty.ts';
@@ -46,6 +47,60 @@ test('v2 fixture (running monitor on Stop): the recorded Stop reaches COMPLETE',
   assert.equal(session.state, STATES.COMPLETE);
   assert.equal(session.toSnapshot().awaitingBackgroundTasks, false);
   session.destroy();
+
+  const monitoringSession = new Session({ id: 'fixture-monitoring-log', name: 'monitoring-log', path: process.cwd(), statusConflictMs: 20, statusDedupMs: 10 });
+  monitoringSession.state = STATES.RUNNING;
+  monitoringSession.ingestHookSignal({
+    signal: 'ready',
+    source: 'hook',
+    ts: Date.now(),
+    payload: {
+      hook_event_name: 'Stop',
+      background_tasks: [{ id: 'sh-1', type: 'shell', status: 'running', description: 'npm test' }],
+    },
+  });
+  assert.equal(monitoringSession.toSnapshot().awaitingBackgroundTasks, true);
+  const debugWhileMonitoring = monitoringSession.getDebugState();
+  assert.equal(debugWhileMonitoring.awaitingBackgroundTasks, true);
+  const sections = debugSectionsOf({
+    state: debugWhileMonitoring.state,
+    awaitingBackgroundTasks: debugWhileMonitoring.awaitingBackgroundTasks,
+    transitions: [],
+    decisions: debugWhileMonitoring.decisions,
+  });
+  const stateLine = sections.find((section) => section.title === 'State')?.fields.map((field) => field.parts.map((part) => part.text).join(' ')).join(' ') ?? '';
+  assert.match(stateLine, /RUNNING \(Monitoring\)/);
+  const decisionLines = sections.find((section) => section.title.startsWith('Decisions'))?.fields.map((field) => field.parts.map((part) => part.text).join(' ')) ?? [];
+  assert.ok(decisionLines.some((line) => /monitoring → on \(1 bg\)/.test(line)), decisionLines.join('\n'));
+  assert.ok(decisionLines.some((line) => /gate gated \(1 bg, monitoring\)/.test(line)), decisionLines.join('\n'));
+
+  monitoringSession.ingestHookSignal({ signal: 'working', source: 'hook', ts: Date.now() + 50, payload: { hook_event_name: 'UserPromptSubmit' } });
+  const debugAfterResume = monitoringSession.getDebugState();
+  const resumeLines = debugSectionsOf({
+    state: debugAfterResume.state,
+    awaitingBackgroundTasks: debugAfterResume.awaitingBackgroundTasks,
+    transitions: [],
+    decisions: debugAfterResume.decisions,
+  }).find((section) => section.title.startsWith('Decisions'))?.fields.map((field) => field.parts.map((part) => part.text).join(' ')) ?? [];
+  assert.ok(resumeLines.some((line) => /monitoring → off \(1 bg\)/.test(line)), resumeLines.join('\n'));
+
+  monitoringSession.ingestHookSignal({
+    signal: 'ready',
+    source: 'hook',
+    ts: Date.now() + 100,
+    payload: {
+      hook_event_name: 'Stop',
+      background_tasks: [{ id: 'sh-1', type: 'shell', status: 'running', description: 'npm test' }],
+    },
+  });
+  assert.equal(monitoringSession.toSnapshot().awaitingBackgroundTasks, true);
+  monitoringSession.transition('task_complete', { source: 'hook', signal: 'ready' });
+  assert.equal(monitoringSession.state, STATES.COMPLETE);
+  const debugAfterLeave = monitoringSession.getDebugState();
+  assert.equal(debugAfterLeave.awaitingBackgroundTasks, false);
+  const leaveMonitoringCount = debugAfterLeave.decisions.filter((entry) => entry.kind === 'monitoring' && entry.awaitingBackgroundTasks === false).length;
+  assert.equal(leaveMonitoringCount, 2);
+  monitoringSession.destroy();
 });
 
 test('v2 fixture (SessionStart clear): the command-relayed reset signal reaches replay', async () => {

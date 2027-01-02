@@ -159,11 +159,12 @@ function createSessionBackgroundTracking({
     const activeAgents = activeAgentCount();
     const awaiting = awaitingBackgroundTasks();
     const backgroundWork = hasBackgroundWork();
-    if (activeAgents === publishedActiveAgents && awaiting === publishedAwaitingBackgroundTasks
-      && backgroundWork === publishedHasBackgroundWork) return;
+    if (activeAgents === publishedActiveAgents && awaiting === publishedAwaitingBackgroundTasks && backgroundWork === publishedHasBackgroundWork) return;
+    const awaitingChanged = awaiting !== publishedAwaitingBackgroundTasks;
     publishedActiveAgents = activeAgents;
     publishedAwaitingBackgroundTasks = awaiting;
     publishedHasBackgroundWork = backgroundWork;
+    if (awaitingChanged) port.recordDecision({ ts: clock.nowMs(), kind: "monitoring", awaitingBackgroundTasks: awaiting, active: activeAgents });
     port.emit("agents-change", { activeAgents, awaitingBackgroundTasks: awaiting });
   }
 
@@ -206,16 +207,7 @@ function createSessionBackgroundTracking({
       workExpiredWhileHeld: workExpiredWhileHeld(held),
     });
 
-    port.recordDecision({
-      ts: now,
-      kind: "gate",
-      decision,
-      waitMs,
-      active: activeAgents,
-      heldSeq: held.seq,
-      lastActivitySeq,
-      quietMs: now - held.ts,
-    });
+    port.recordDecision({ ts: now, kind: "gate", decision, waitMs, active: activeAgents, awaitingBackgroundTasks: awaitingBackgroundTasks(), heldSeq: held.seq, lastActivitySeq, quietMs: now - held.ts });
     if (decision === "cancel") {
       clearGateHeldReady();
       return;

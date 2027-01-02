@@ -8,6 +8,7 @@ interface DecisionEntry {
   action?: string;
   event?: string;
   active?: number;
+  awaitingBackgroundTasks?: boolean;
   decision?: string;
   quietMs?: number;
   repeats?: number;
@@ -27,6 +28,7 @@ interface TransitionEntry {
 
 export interface DebugStatePayload {
   state: string;
+  awaitingBackgroundTasks?: boolean;
   transitions: TransitionEntry[];
   detection?: {
     lastSignal?: { signal?: string; source?: string; confidence?: string } | null;
@@ -87,9 +89,16 @@ function countText(count: number | undefined): string {
 }
 
 function gateEvidence(decision: DecisionEntry): string {
-  if (decision.decision === 'gated') return `(${countText(decision.active)} bg)`;
+  if (decision.decision === 'gated') {
+    return decision.awaitingBackgroundTasks ? `(${countText(decision.active)} bg, monitoring)` : `(${countText(decision.active)} bg)`;
+  }
   if (decision.decision === 'wait' || decision.decision === 'release') return `(quiet ${formatSeconds(decision.quietMs)})`;
   return '';
+}
+
+function monitoringParts(decision: DecisionEntry): DebugPart[] {
+  const mode = decision.awaitingBackgroundTasks ? 'on' : 'off';
+  return [part('monitoring →'), part(mode, 'label'), part(`(${countText(decision.active)} bg)`, 'dim')];
 }
 
 function signalParts(decision: DecisionEntry): DebugPart[] {
@@ -118,6 +127,7 @@ function notifyParts(decision: DecisionEntry): DebugPart[] {
 function decisionParts(decision: DecisionEntry): DebugPart[] {
   if (decision.kind === 'signal') return signalParts(decision);
   if (decision.kind === 'gate') return gateParts(decision);
+  if (decision.kind === 'monitoring') return monitoringParts(decision);
   if (decision.kind === 'notify') return notifyParts(decision);
   if (decision.kind === 'notify-state') return [part(`notify ${decision.category || '?'}:`), part(`${decision.from || '?'} → ${decision.to || '?'}`, 'dim')];
   return [part(decision.kind || 'decision', 'dim')];
@@ -167,8 +177,9 @@ function fieldsOr(fields: DebugField[], emptyText: string): DebugField[] {
 export function debugSectionsOf(payload: DebugStatePayload): DebugSection[] {
   const detection = payload.detection ?? DETECTION_DEFAULTS;
   const decisions = Array.isArray(payload.decisions) ? payload.decisions : [];
+  const currentState = payload.state === 'RUNNING' && payload.awaitingBackgroundTasks ? `${payload.state} (Monitoring)` : payload.state;
   return [
-    { title: 'State', fields: [valueField('Current', payload.state)] },
+    { title: 'State', fields: [valueField('Current', currentState)] },
     { title: `Transitions (last ${payload.transitions.length})`, fields: fieldsOr(payload.transitions.map(transitionField), 'No transitions recorded') },
     { title: 'Detection', fields: detectionFields(detection) },
     { title: 'Agents', fields: agentFields(detection) },
