@@ -615,16 +615,22 @@ test('an MCP reply shows the in-turn notice of a waking message without quieting
   }
 });
 
-test('display accepts callout text up to 240 characters and rejects longer callout text', async () => {
+test('display accepts text, callout, and detail strings up to their raised limits and rejects longer ones', async () => {
   const { credential } = bootedBackend();
-  const bodyAtLimit = 'x'.repeat(240);
+  const bodyAtLimit = 'x'.repeat(1200);
+  const detailAtLimit = 'd'.repeat(1000);
   const shown = await resultOf(await callMcp('tools/call', {
     name: 'display',
     arguments: {
       action: 'show',
-      title: 'Callout limit check',
-      root: 'note',
-      elements: { note: { type: 'callout', title: 'Summary', text: bodyAtLimit, tone: 'neutral' } },
+      title: 'Display limit check',
+      root: 'box',
+      elements: {
+        box: { type: 'stack', children: ['note', 'caption', 'tbl'] },
+        note: { type: 'callout', title: 'Summary', text: bodyAtLimit, tone: 'neutral' },
+        caption: { type: 'text', text: bodyAtLimit },
+        tbl: { type: 'table', columns: ['Item'], rows: [[{ value: 'ok', detail: detailAtLimit }]] },
+      },
     },
   }, credential));
   assert.notEqual(shown.isError, true, JSON.stringify(shown));
@@ -639,7 +645,18 @@ test('display accepts callout text up to 240 characters and rejects longer callo
     },
   }, credential));
   assert.equal(rejected.isError, true, JSON.stringify(rejected));
-  assert.match(firstTextOf(rejected.content), /callout text is at most 240 characters/);
+  assert.match(firstTextOf(rejected.content), /callout text is at most 1200 characters/);
+
+  const rejectedDetail = await resultOf(await callMcp('tools/call', {
+    name: 'display',
+    arguments: {
+      action: 'show',
+      title: 'Detail limit check',
+      root: 'tbl',
+      elements: { tbl: { type: 'table', columns: ['Item'], rows: [[{ value: 'ok', detail: `${detailAtLimit}d` }]] } },
+    },
+  }, credential));
+  assert.equal(rejectedDetail.isError, true, JSON.stringify(rejectedDetail));
 
   await resultOf(await callMcp('tools/call', { name: 'display', arguments: { action: 'clear' } }, credential));
 });

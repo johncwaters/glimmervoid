@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { EVENTS_PER_SESSION_MAX, LauncherEvent, SEEN_EVENT_IDS_MAX } from './pack-events.ts';
 
-export const MAX_WAKE_TEXT_CHARS = 2000;
+export const MAX_WAKE_TEXT_CHARS = 8000;
 export const MAX_WAKE_WHEN_CHARS = 200;
 const MAX_WAKE_INPUT_BYTES = 4096;
 const MAX_WAKE_INPUT_DEPTH = 32;

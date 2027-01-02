@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const DISPLAY_SHARED_LIMITS = Object.freeze({
   labelChars: 80,
-  detailChars: 200,
+  detailChars: 1000,
 });
 
 const COMPONENT_LIMITS = Object.freeze({

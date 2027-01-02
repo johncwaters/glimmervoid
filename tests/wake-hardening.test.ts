@@ -21,7 +21,7 @@ import { createWakeWiring } from '../server/wakes/wake-wiring.ts';
 import { LauncherEvent } from '../shared/contracts/pack-events.ts';
 import { PackJob, type PackOnDisk } from '../shared/contracts/pack.ts';
 import { AGENT_URL_ENV } from '../shared/contracts/session.ts';
-import { AgentWakeRequest, parseStoredWakeFile, WakeStoreFile, type SourceWakeSchedule, type Wake } from '../shared/contracts/wakes.ts';
+import { AgentWakeRequest, MAX_WAKE_TEXT_CHARS, parseStoredWakeFile, WakeStoreFile, type SourceWakeSchedule, type Wake } from '../shared/contracts/wakes.ts';
 import { packWarnings } from '../shared/pack-approval.ts';
 import { maskSecretStrings } from '../shared/secret-patterns.ts';
 import { STATES, type SessionState } from '../shared/states.ts';
@@ -452,4 +452,14 @@ test('store compat, salvage safety, colon session isolation, rate-limit source u
     wakeSchedule = wake.schedule;
   }
   assert.equal(applySourcePoll(wakeSchedule, [{ id: 'pinned-0', title: 'Persistent' }]).shouldDeliver, false, 'persistent printed event stays refreshed in seenEventIds past 500 rolling events');
+});
+
+test('AgentWakeRequest accepts long orchestrator wake text up to MAX_WAKE_TEXT_CHARS and rejects over-limit text', () => {
+  const longWakeText = 'r'.repeat(MAX_WAKE_TEXT_CHARS);
+  assert.ok(MAX_WAKE_TEXT_CHARS >= 8000);
+  const accepted = AgentWakeRequest.safeParse({ sub: 'in', when: '15m', text: longWakeText });
+  assert.equal(accepted.success, true);
+
+  const rejected = AgentWakeRequest.safeParse({ sub: 'in', when: '15m', text: `${longWakeText}r` });
+  assert.equal(rejected.success, false);
 });

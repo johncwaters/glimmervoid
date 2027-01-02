@@ -35,7 +35,7 @@ export const DISPLAY_LIMITS = Object.freeze({
   metricLabelChars: 32,
   cellChars: 60,
   changeChars: 40,
-  textChars: 240,
+  textChars: 1200,
   detailChars: DISPLAY_SHARED_LIMITS.detailChars,
   whenChars: 24,
   codeChars: 2000,

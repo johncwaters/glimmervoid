@@ -1,6 +1,6 @@
 {
-  "protocol": 31,
-  "minProtocol": 26,
+  "protocol": 32,
+  "minProtocol": 32,
   "updateMinProtocol": 20,
   "updateFloorDigestByShape": {
     "update routes": "9165f866596e1363",
@@ -153,14 +153,14 @@
     "from-machine session-doc-asset-response": "3229b6b72f354af9",
     "from-machine session-doc-open-result": "9f8d93d3e7764b8b",
     "from-machine session-doc-save-result": "e90434f5839baf1e",
-    "from-machine session-displays-changed": "9e78ea564db0d2c5",
+    "from-machine session-displays-changed": "2f16ecdb90b63da6",
     "from-machine session-display-check-result": "9baec00c4dd828f9",
     "from-machine session-display-close-result": "51a070a17c57cf47",
     "from-machine session-display-reopen-result": "faec72ed10698b60",
     "from-machine session-display-pick-deliver-result": "36d2e29685cd8538",
     "from-machine session-display-reply-deliver-result": "45881029b30a3ae8",
     "from-machine session-display-answer-result": "98729bda99557c05",
-    "from-machine session-displays-snapshot": "bcaf9f54634c1721",
+    "from-machine session-displays-snapshot": "e50612194f4d246a",
     "from-machine agent-accounts": "5a7e7e4d7206716b",
     "from-machine start-remote-setup-result": "d9413126c31456b1",
     "from-machine delete-hook-result": "7277e01a9cb97304",
@@ -176,13 +176,26 @@
     "from-machine settings agentModels": "36630f6062598fc9",
     "child routes": "a958912bbbf35632",
     "child from-machine": "33f5ea7ed5df2fcd",
-    "child reply": "4b39debb893eb472",
-    "child spawn": "ed8296477573464e",
+    "child reply": "56e8c147ac1b8268",
+    "child spawn": "de9b285c91b9430f",
+    "child output-contract": "ffcafdd4c9c6fdc2",
+    "child output-contract-envelope": "985bc357cd232f26",
+    "child wip-sync": "e735da603d4dac9c",
+    "child wip-sync-envelope": "5bf8717d1cb24558",
+    "hand wire-frame": "c464a394510d9af9",
+    "hand wire-profile": "455af111fbd128db",
+    "egress grant": "952d5c106118bf4e",
+    "egress wire-profile": "3828fd7adf2e255e",
+    "cli listed-machine": "e8941fdfd86e0ba7",
+    "cli version": "a8cce3cb39f6ace3",
     "child send": "2947130ff87eaaac",
     "child answer": "98d2f6cd273eec7b",
     "child close": "3ac918068c07ce2c",
     "link addresses": "cae07d859463b6d3",
-    "link feed-frame": "eafd2ad1b76eb2b0",
+    "link-back route": "4c80a59bf79fc96a",
+    "link-back request": "cf3cb63b05f23096",
+    "link-back reply": "a34d5a817a269eaa",
+    "link feed-frame": "fbe37a21d99f36b1",
     "link info": "4781b7f19370c85e",
     "link refusal": "9faef84f18da31b6",
     "link-preview from-machine": "2b4d56a5c6ac179f",
@@ -306,14 +319,14 @@
     "from-machine session-doc-asset-response": "3229b6b72f354af9",
     "from-machine session-doc-open-result": "9f8d93d3e7764b8b",
     "from-machine session-doc-save-result": "e90434f5839baf1e",
-    "from-machine session-displays-changed": "9e78ea564db0d2c5",
+    "from-machine session-displays-changed": "2f16ecdb90b63da6",
     "from-machine session-display-check-result": "9baec00c4dd828f9",
     "from-machine session-display-close-result": "51a070a17c57cf47",
     "from-machine session-display-reopen-result": "faec72ed10698b60",
     "from-machine session-display-pick-deliver-result": "36d2e29685cd8538",
     "from-machine session-display-reply-deliver-result": "45881029b30a3ae8",
     "from-machine session-display-answer-result": "98729bda99557c05",
-    "from-machine session-displays-snapshot": "bcaf9f54634c1721",
+    "from-machine session-displays-snapshot": "e50612194f4d246a",
     "from-machine agent-accounts": "5a7e7e4d7206716b",
     "from-machine start-remote-setup-result": "d9413126c31456b1",
     "from-machine delete-hook-result": "7277e01a9cb97304",
@@ -335,11 +348,11 @@
     "child output-contract-envelope": "985bc357cd232f26",
     "child wip-sync": "e735da603d4dac9c",
     "child wip-sync-envelope": "5bf8717d1cb24558",
-    "hand wire-frame": "2b72a2be0485d733",
+    "hand wire-frame": "c464a394510d9af9",
     "hand wire-profile": "455af111fbd128db",
     "egress grant": "952d5c106118bf4e",
     "egress wire-profile": "3828fd7adf2e255e",
-    "cli listed-machine": "d3d27cb4a6d337bb",
+    "cli listed-machine": "e8941fdfd86e0ba7",
     "cli version": "a8cce3cb39f6ace3",
     "child send": "2947130ff87eaaac",
     "child answer": "98d2f6cd273eec7b",
@@ -348,7 +361,7 @@
     "link-back route": "4c80a59bf79fc96a",
     "link-back request": "cf3cb63b05f23096",
     "link-back reply": "a34d5a817a269eaa",
-    "link feed-frame": "eafd2ad1b76eb2b0",
+    "link feed-frame": "fbe37a21d99f36b1",
     "link info": "4781b7f19370c85e",
     "link refusal": "9faef84f18da31b6",
     "link-preview from-machine": "2b4d56a5c6ac179f",
@@ -376,23 +389,10 @@
   "readCorrectlyByOlder": [
     {
       "digestByShape": {
-        "child spawn": "ab979730b7ba34b6",
-        "child reply": "56e8c147ac1b8268"
-      },
-      "reason": "outputContract and wipSync are optional on MachineSpawnRequest and placement-spawn.ts gates each on negotiatedProtocol >= OUTPUT_CONTRACT_MIN_PROTOCOL (27) / WIP_SYNC_MIN_PROTOCOL (28), while MachineChildReply.warning is optional on non-strict ok:true replies and emitted only after a protocol-28 wipSync spawn"
-    },
-    {
-      "digestByShape": {
         "hand wire-frame": "2b72a2be0485d733",
         "cli listed-machine": "d3d27cb4a6d337bb"
       },
       "reason": "localLoginAgents is optional on non-strict HandWireFrame hello and MachineView/ListedMachine, so protocol-29 hands and CLI callers omit or ignore it without error"
-    },
-    {
-      "digestByShape": {
-        "child spawn": "de9b285c91b9430f"
-      },
-      "reason": "egressGrant is optional on MachineSpawnRequest and placement-spawn.ts sends it only when negotiatedProtocol >= MACHINE_EGRESS_MIN_PROTOCOL_VERSION (30)"
     },
     {
       "digestByShape": {
