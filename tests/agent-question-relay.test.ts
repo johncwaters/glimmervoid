@@ -97,7 +97,7 @@ test('a parent reads and answers held child questions through the agent API or r
     const askId = child._conversationApproval?.requestId;
     assert.ok(askId);
     assert.notEqual(askId, replacedAskId);
-    assert.match(parentWrites.join(''), new RegExp(`glimmervoid read ${child.id}`));
+    assert.match(parentWrites.join(''), /glimmervoid read and act on it\./);
     child.transition('prompt_detected');
     const read = await post('read', { child: child.id });
     assert.equal(read.status, 200);

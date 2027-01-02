@@ -2084,7 +2084,6 @@ test('a spawned child that stops wakes its idle parent with one submitted line e
   const waitNegativeSubmitWindow = () => new Promise((resolve) => setTimeout(resolve, SUBMIT_DELAY_MS + 50));
   try {
     const spawned = await fixture.spawn(fixture.parent, { prompt: 'build U2' });
-    const childId = String(spawned.body.sessionId);
     const child = fixture.created[0];
     await fixture.parent.start();
     fixture.parent.transition('first_output');
@@ -2097,7 +2096,7 @@ test('a spawned child that stops wakes its idle parent with one submitted line e
     child.emit('hook-event', { event: 'Stop', payload: { last_assistant_message: 'held U2 over a HIGH finding' } });
     triggerChildIdle();
     await waitFor(() => enters().length === 1, 'first child wake submitted', wakeDeliveryDeadlineMs);
-    assert.deepEqual(pasted(), [`Glimmervoid: ${String(spawned.body.name)}, the session you spawned, has news. Run glimmervoid read ${childId} and act on it.`]);
+    assert.deepEqual(pasted(), [`Glimmervoid: ${String(spawned.body.name)}, the session you spawned, has news. Run glimmervoid read and act on it.`]);
     assert.deepEqual(enters(), ['\r']);
     const notes = AgentReadReply.parse((await fixture.wiring.handle(fixture.parent, 'read', {})).body).channels[0]?.entries ?? [];
     assert.deepEqual(notes.map(({ from, stopReason }) => [from, stopReason]), [['glimmervoid', 'lost']]);
@@ -2929,7 +2928,7 @@ test('a child held at a permission prompt tells its busy parent at the next tool
       replayUntilWaiting(child, fixture);
 
       const notice = busyFixture.wiring.takeInTurnNotice(busyFixture.parent.id, { path: 'hook', via: 'PostToolUse' });
-      assert.ok(notice !== null && notice.includes(`glimmervoid read ${child.id}`), `${agent}: the busy parent's next tool boundary carries the notice`);
+      assert.ok(notice !== null && notice.includes('glimmervoid read and act on it.'), `${agent}: the busy parent's next tool boundary carries the notice`);
       assert.equal(notice.includes('probe-approval'), false, `${agent}: the injected notice never carries the held command`);
       const readReply = AgentReadReply.parse((await busyFixture.wiring.handle(busyFixture.parent, 'read', {})).body);
       const waitingNote = readReply.channels.flatMap(({ entries }) => entries.map(({ text }) => text)).find((text) => text.includes('is waiting on the operator')) ?? '';
@@ -3379,5 +3378,36 @@ test('real worktree signatures match verification runs on turn end and exit, cat
     await verification.stop();
     fixture.destroyAll();
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a parent reading without a child argument receives all children with pending news in one call and skips idle children', async () => {
+  const fixture = wiringFixture();
+  try {
+    const firstSpawn = await fixture.spawn(fixture.parent, { prompt: 'task one', name: 'worker-1' });
+    const secondSpawn = await fixture.spawn(fixture.parent, { prompt: 'task two', name: 'worker-2' });
+    const thirdSpawn = await fixture.spawn(fixture.parent, { prompt: 'task three', name: 'worker-3' });
+    assert.equal(firstSpawn.status, 200);
+    assert.equal(secondSpawn.status, 200);
+    assert.equal(thirdSpawn.status, 200);
+    const [firstChild, , thirdChild] = fixture.created;
+    assert.ok(firstChild && thirdChild);
+
+    assert.equal((await fixture.wiring.handle(firstChild, 'send', { words: ['first', 'done'] })).status, 200);
+    assert.equal((await fixture.wiring.handle(thirdChild, 'send', { words: ['third', 'done'] })).status, 200);
+
+    const batched = AgentReadReply.parse((await fixture.wiring.handle(fixture.parent, 'read', {})).body);
+    assert.deepEqual(
+      batched.channels.map(({ sessionId, entries }) => [sessionId, entries.map(({ text }) => text)]),
+      [
+        [firstChild.id, ['first done']],
+        [thirdChild.id, ['third done']],
+      ],
+    );
+
+    const drained = AgentReadReply.parse((await fixture.wiring.handle(fixture.parent, 'read', {})).body);
+    assert.deepEqual(drained.channels, [], 'a follow-up read omits children with no pending news');
+  } finally {
+    fixture.destroyAll();
   }
 });

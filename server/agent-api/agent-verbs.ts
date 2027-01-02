@@ -144,7 +144,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
   const { config, agentSessions, listBoardSessions, sessionDocs, operatorState, whiteboards, lookupWhy, channelsByChildId, secrets, reviewComments, fileClaims, sessionDisplays, verification } = runtime;
   const waitedCalls = createWaitedCalls(AGENT_REPLY_WAIT_LIMIT_MS, STILL_RUNNING_TICKET_KEEP_MS);
   const planRuns = createPlanRuns({ warn: (message) => runtime.logger?.warn(message) });
-  const { noteDoneChecked, drain, drainAtCursor, ownedChannels, findChildOf, tellParent } = channels;
+  const { noteDoneChecked, drain, drainPendingChildren, drainAtCursor, ownedChannels, findChildOf, tellParent } = channels;
 
   function roleFactsOf(session: Session): SessionRoleFacts {
     return {
@@ -319,7 +319,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     const resolved = await resolveSpawnInput(session, request, runtime); if (!resolved.ok) return refusal(resolved.status, resolved.error);
     const outcome = resolved.request.machine === undefined ? await spawn(session, resolved.request) : await placedChildren.place(session, resolved.request, resolved.request.machine);
     if (!outcome.ok) return { status: outcome.status, body: { ok: false, error: outcome.error } };
-    const note = `this session owns ${outcome.name} until the task is done: glimmervoid read ${outcome.sessionId} reads its messages, glimmervoid send ${outcome.sessionId} <text> steers it, and glimmervoid close ${outcome.sessionId} ends it and discards its worktree, refusing while it holds work that is not on the integration branch unless you add --discard`;
+    const note = `this session owns ${outcome.name} until the task is done: glimmervoid read reads all pending child news (or glimmervoid read ${outcome.sessionId} for just this child), glimmervoid send ${outcome.sessionId} <text> steers it, and glimmervoid close ${outcome.sessionId} ends it and discards its worktree, refusing while it holds work that is not on the integration branch unless you add --discard`;
     const advice = [outcome.unpushedNote, crowdedSpawnNote(session.agentSpawnBudget().liveChildren, config.spawnedSessionsMax ?? SPAWNED_SESSIONS_DEFAULT, 'spawned sessions')].filter(Boolean).join('. ');
     return { status: 200, body: { ok: true, sessionId: outcome.sessionId, name: outcome.name, note, ...(advice ? { advice } : {}) } };
   }
@@ -356,7 +356,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     if (cursor !== undefined) return readByCursor(session, cursor, child);
     if (child === undefined) {
       const fromParent = channelsByChildId.has(session.id) ? drain(session.id, 'toChild') : null;
-      const fromChildren = ownedChannels(session).flatMap((channel) => drain(channel.childId, 'toParent') ?? []);
+      const fromChildren = drainPendingChildren(session);
       const fromPeers = peers.drain(session.id);
       return { status: 200, body: { ok: true, channels: [...(fromParent ? [fromParent] : []), ...fromChildren, ...(fromPeers ? [fromPeers] : [])] } };
     }

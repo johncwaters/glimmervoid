@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Reading child news without a child argument now returns only children with pending news in one batched call.** Child-news wakes and spawn notes now direct parents to run `glimmervoid read` (`session read` without `child`) so orchestrators drain every child's pending news in a single call instead of polling per child.
 - **Raised wake and Display text length limits for orchestrator updates.** Wake text now accepts up to 8,000 characters (up from 2,000), Display text and callouts up to 1,200 characters (up from 240), and Display details up to 1,000 characters (up from 200). Linked machines must update to this version to stay connected (link protocol 32).
 - **Spawning a child session under low memory now waits for headroom instead of failing immediately.** Agent spawns now enter the bounded spawn gate wait (up to 30 seconds) and proceed once memory frees, returning 503 with the memory shortfall only if the wait deadline expires.
 

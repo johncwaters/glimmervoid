@@ -76,6 +76,7 @@ test('glimmervoid steering CLI walks parent lineage to root session and streams 
       JSON.stringify({ ts: 1090, uuid: 'u-1090', parentUuid: null, vendorSessionId: 'v1', kind: 'prompt', text: boundaryWhitespaceSystemPrompt.slice(0, MAX_TRACE_BODY_CHARS), truncated: true }),
       promptLine(1100, 'Glimmervoid restarted while you were working and resumed this conversation. This is not a new request from the user.'),
       promptLine(1120, 'Glimmervoid: worker agent, the session you spawned, has news. Run glimmervoid read agent-spawn-1 and act on it.'),
+      promptLine(1125, 'Glimmervoid: worker agent, the session you spawned, has news. Run glimmervoid read and act on it.'),
       promptLine(1140, 'Glimmervoid: the session that spawned you, or a sibling it spawned, sent a message. Run glimmervoid read and act on it.'),
       promptLine(1160, 'Glimmervoid wake wake-1 (agent): check status'),
       JSON.stringify({ ts: 1200, uuid: 'sub-1', parentUuid: null, vendorSessionId: 'v1', agentId: 'subagent-1', agentType: 'Explore', kind: 'prompt', text: 'Parent-written subagent brief that must be excluded' }),

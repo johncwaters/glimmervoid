@@ -101,7 +101,7 @@ test('a child asleep on its own wake leaves its parent asleep until it asks, or 
   child.transition('new_output');
   child.transition('prompt_detected');
   assert.equal(child.state, STATES.WAITING);
-  assert.match(typedToParent.join(''), new RegExp(`glimmervoid read ${child.id}`));
+  assert.match(typedToParent.join(''), /glimmervoid read and act on it\./);
   await notesFrom(child);
 
   await ask(child, 'wake', { sub: 'cancel', wake: 'w1' });
@@ -116,7 +116,7 @@ test('a sleeping child whose wake the operator cancels wakes its parent', async 
 
   assert.equal(await sessionWakes.cancelForOperator(child.id, 'w1'), null);
 
-  assert.match(typedToParent.join(''), new RegExp(`glimmervoid read ${child.id}`));
+  assert.match(typedToParent.join(''), /glimmervoid read and act on it\./);
   assert.equal((await notesFrom(child)).at(-1)?.stopReason, 'lost');
 });
 
@@ -130,7 +130,7 @@ test('a sleeping child whose wake is missed wakes its parent', async (context) =
   sessionWakes.onAlarm();
   await attention;
 
-  assert.match(typedToParent.join(''), new RegExp(`glimmervoid read ${child.id}`));
+  assert.match(typedToParent.join(''), /glimmervoid read and act on it\./);
   assert.equal((await notesFrom(child)).at(-1)?.stopReason, 'lost');
 });
 
@@ -142,7 +142,7 @@ test('a child stopped by its usage limit wakes its parent even with a wake pendi
   child.noteUsageLimit({ resetsAtMs: Date.now() + 2 * 60 * 60 * 1000, window: 'five_hour' });
   endTurn(child);
 
-  assert.match(typedToParent.join(''), new RegExp(`glimmervoid read ${child.id}`));
+  assert.match(typedToParent.join(''), /glimmervoid read and act on it\./);
   assert.match((await notesFrom(child)).at(-1)?.text ?? '', /at its usage limit/);
 });
 

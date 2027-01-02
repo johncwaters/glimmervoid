@@ -497,22 +497,22 @@ function createChildChannels(runtime: AgentApiRuntime, hasPendingWake: (childId:
     wakeRecipient(childId, side);
   }
 
-  function drain(childId: string, side: ChannelSide): AgentReadReply['channels'][number] | null {
+  function drain(childId: string, side: ChannelSide, shouldSyncFlag = true): AgentReadReply['channels'][number] | null {
     const channel = channelsByChildId.get(childId);
     if (!channel) return null;
     const { channel: drainedChannel, drained } = drainChannelPage(channel, side);
     storeChannel(drainedChannel);
     if (side === 'toParent') placedLinksByChildId.get(childId)?.onRead();
-    syncUnreadFlag(recipientIdOf(drainedChannel, side));
+    if (shouldSyncFlag) syncUnreadFlag(recipientIdOf(drainedChannel, side));
     const peerId = side === 'toParent' ? channel.childId : channel.parentId;
     const peerName = side === 'toParent' ? childNameOf(channel) : (wakeLinkOf(childId)?.parent.name ?? channel.parentId);
-    return {
-      sessionId: peerId,
-      name: peerName,
-      entries: drained.entries.map(({ author, ...entry }) => ({ from: author, ...entry })),
-      dropped: drained.droppedCount,
-      nextCursor: drained.nextCursor,
-    };
+    return { sessionId: peerId, name: peerName, entries: drained.entries.map(({ author, ...entry }) => ({ from: author, ...entry })), dropped: drained.droppedCount, nextCursor: drained.nextCursor };
+  }
+
+  function drainPendingChildren(parent: Session): AgentReadReply['channels'] {
+    const pages = ownedChannels(parent).filter((channel) => channel.toParent.unread.length > 0 || channel.toParent.droppedCount > 0).flatMap((channel) => drain(channel.childId, 'toParent', false) ?? []);
+    if (pages.length > 0) syncUnreadFlag(parent.id);
+    return pages;
   }
 
   function drainAtCursor(childId: string, side: ChannelSide, cursor: ChannelPageCursor): AgentReadReply['channels'][number] | null {
@@ -546,7 +546,7 @@ function createChildChannels(runtime: AgentApiRuntime, hasPendingWake: (childId:
     return notices.length === 0 ? null : notices.join('\n');
   }
 
-  return { quietNewsOf, syncUnreadFlag, wakeRecipient, openPlacedChannel, noteBudgetHoldReleased, noteEndCause, noteDoneChecked, forgetLink, openChildChannel, liveSessionOf, tellParent, settleChildWorktree, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, watchOperatorInput, msSinceOperatorInputOf, hasOperatorDraftOf, isWakeLineInFlight, submitWakeLine, takeInTurnNotice, checkAgentSend: guardrails.checkAgentSend };
+  return { quietNewsOf, syncUnreadFlag, wakeRecipient, openPlacedChannel, noteBudgetHoldReleased, noteEndCause, noteDoneChecked, forgetLink, openChildChannel, liveSessionOf, tellParent, settleChildWorktree, post, drain, drainPendingChildren, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, watchOperatorInput, msSinceOperatorInputOf, hasOperatorDraftOf, isWakeLineInFlight, submitWakeLine, takeInTurnNotice, checkAgentSend: guardrails.checkAgentSend };
 }
 
 type ChildChannels = ReturnType<typeof createChildChannels>;

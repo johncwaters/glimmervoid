@@ -2,7 +2,7 @@ type ReplyBody = Record<string, unknown>;
 
 function spawnReplyForMcp(body: ReplyBody): ReplyBody {
   if (body.ok !== true || typeof body.sessionId !== 'string' || typeof body.name !== 'string') return body;
-  const note = `this session owns ${body.name} until the task is done: session read with child ${body.sessionId} reads its messages, session send steers it, and session close ends it and discards its worktree, refusing while it holds work that is not on the integration branch unless you set discard`;
+  const note = `this session owns ${body.name} until the task is done: session read (without child) reads all pending child news (or pass child ${body.sessionId} for just this child), session send steers it, and session close ends it and discards its worktree, refusing while it holds work that is not on the integration branch unless you set discard`;
   return { ...body, note };
 }
 
