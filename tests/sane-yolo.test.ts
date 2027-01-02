@@ -101,9 +101,13 @@ test('the production Claude settings command denies git reset --hard and git sta
     const settings = buildHookSettings({ port: 1, glimmervoidId: 'sane-yolo-e2e', token: 'token', hookTools: [saneYoloTool] });
     const command = saneYoloCommandOf(settings);
     assert.ok(command);
-    for (const shellCommand of ['git reset --hard', 'git stash', 'git stash push -u -m session-tag', 'git -c core.pager=cat stash pop', 'git -C . stash']) {
+    for (const shellCommand of ['git reset --hard', 'git stash', 'git stash push -u -m session-tag', 'git -c core.pager=cat stash pop', 'git -C . stash', 'git --no-pager stash', 'xargs git stash']) {
       const stdout: string = execSync(command, { cwd, env, encoding: 'utf8', input: hookPayload('--coding-cli', shellCommand, cwd) });
       assert.equal(permissionDecisionOf(stdout), 'deny', `${shellCommand}: ${stdout}`);
+    }
+    for (const allowedCommand of ['xargs git show --stat', 'echo HEAD | xargs git show --stat', 'xargs git --no-pager show --stat', 'xargs git --no-optional-locks show --stat', 'git show --stat']) {
+      const stdout: string = execSync(command, { cwd, env, encoding: 'utf8', input: hookPayload('--coding-cli', allowedCommand, cwd) });
+      assert.equal(stdout.trim(), '', `${allowedCommand}: ${stdout}`);
     }
   });
 });

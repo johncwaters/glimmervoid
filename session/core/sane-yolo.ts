@@ -52,11 +52,14 @@ const SANE_YOLO_INFRA_RULEBOOK = {
 
 const STASH_REASON = 'Sane YOLO blocks git stash: every worktree shares one stash stack. Set work aside with a WIP commit, or undo an edit with git show HEAD:<path> > <path>.';
 const SANE_YOLO_GIT_RULEBOOK = {
-  rulebook_version: 1,
+  rulebook_version: 2,
   name: 'git',
-  version: '1.0.0',
+  version: '2.0.0',
   allowed_commands: ['git'],
-  rules: [{ name: 'stash', command: 'git', block_args: ['stash'], reason: STASH_REASON }],
+  options_with_values: {
+    git: ['-c', '-C', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env', '--attr-source'],
+  },
+  rules: [{ name: 'stash', command: 'git', match: { command_path: ['stash'] }, reason: STASH_REASON }],
 };
 
 const SETTINGS_FILE_REASON = 'Sane YOLO blocks glimmervoid settings set --file in a session: it writes config keys the single-setting set refuses. Use glimmervoid settings set <path> <value>, or ask the operator to run it.';
