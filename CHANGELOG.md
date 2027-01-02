@@ -9,14 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- **Sane YOLO no longer blocks `xargs git show --stat` as `git stash`.** The custom `git/stash` rule now scopes to the `stash` subcommand so `xargs` with other git subcommands runs while `git stash` (including behind global flags and `xargs`) remains blocked.
-- **Reading child news without a child argument now returns only children with pending news in one batched call.** Child-news wakes and spawn notes now direct parents to run `glimmervoid read` (`session read` without `child`) so orchestrators drain every child's pending news in a single call instead of polling per child.
-- **Raised wake and Display text length limits for orchestrator updates.** Wake text now accepts up to 8,000 characters (up from 2,000), Display text and callouts up to 1,200 characters (up from 240), and Display details up to 1,000 characters (up from 200). Linked machines must update to this version to stay connected (link protocol 32).
-- **Spawning a child session under low memory now waits for headroom instead of failing immediately.** Agent spawns now enter the bounded spawn gate wait (up to 30 seconds) and proceed once memory frees, returning 503 with the memory shortfall only if the wait deadline expires.
-
-## [0.78.2] - 2027-01-02
+## [0.78.3] - 2027-01-02
 
 ### Added
 
@@ -48,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Sane YOLO no longer blocks `xargs git show --stat` as `git stash`.** The custom `git/stash` rule now scopes to the `stash` subcommand so `xargs` with other git subcommands runs while `git stash` (including behind global flags and `xargs`) remains blocked.
+- **Reading child news without a child argument now returns only children with pending news in one batched call.** Child-news wakes and spawn notes now direct parents to run `glimmervoid read` (`session read` without `child`) so orchestrators drain every child's pending news in a single call instead of polling per child.
+- **Raised wake and Display text length limits for orchestrator updates.** Wake text now accepts up to 8,000 characters (up from 2,000), Display text and callouts up to 1,200 characters (up from 240), and Display details up to 1,000 characters (up from 200). Linked machines must update to this version to stay connected (link protocol 32).
+- **Spawning a child session under low memory now waits for headroom instead of failing immediately.** Agent spawns now enter the bounded spawn gate wait (up to 30 seconds) and proceed once memory frees, returning 503 with the memory shortfall only if the wait deadline expires.
 - **Sessions awaiting background tasks on linked machines now show Monitoring everywhere.** The Focus rail and phone Board used to show the green Working diamond for linked-machine sessions even when the opened terminal header showed the cyan Monitoring eye. Linked-machine summaries now carry `awaitingBackgroundTasks` so remote rows show the Monitoring icon and color too, and session status logs and the Debug Overlay now record Monitoring transitions.
 - Settings no longer flashes a greyed-out Connect GitHub button while it reads your GitHub connection.
 - **A lost connection is named in full on a narrow window.** The narrow session rail cut "Disconnected" down to "Disco..."; the Glimmervoid name now makes room for it and comes back with the connection.
