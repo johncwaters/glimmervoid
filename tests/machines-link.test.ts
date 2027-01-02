@@ -17,10 +17,11 @@ import { createSessionServers, RECEIVER_BY_MESSAGE_TYPE } from '../public/state/
 import { isLastKnown, isRemoteRow, isRowPressable, joinedRosterRows, machinesGroupOf } from '../public/machines/machines-core.ts';
 import { remoteRowDisplay } from '../public/machines/remote-row-core.ts';
 import { stateChip } from '../public/dom-helpers.ts';
+import { clampLegacyDisplayPayload, isLegacyDisplayHomeHeaders } from '../server/control/control-seq.ts';
 import { listingOf } from '../server/machines/core/session-summary-core.ts';
 import { packageVersion } from '../server/runtime-paths.ts';
 import { ClientMessage, type ServerMessage, type ServerMessageOf } from '../shared/contracts/control-messages.ts';
-import { LINKED_HOME_HEADER, MACHINE_CLI_VERSION, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_ROW_LIMITS, MachineReply, machineForCli } from '../shared/contracts/machines.ts';
+import { DISPLAY_WIDE_TEXT_MIN_PROTOCOL, LINKED_HOME_HEADER, LINKED_HOME_PROTOCOL_HEADER, MACHINE_CLI_VERSION, MACHINE_LINK_MIN_PROTOCOL_VERSION, MACHINE_LINK_PROTOCOL_VERSION, MACHINE_ROW_LIMITS, MachineReply, machineForCli } from '../shared/contracts/machines.ts';
 import type { LinkedMachine, ListedMachine, MachineFeedFrame, SessionSummary } from '../shared/contracts/machines.ts';
 import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { bootLinkedPair, stopLinkedPair } from './helpers/linked-pair.ts';
@@ -810,4 +811,113 @@ test('remote session summaries and rows propagate Monitoring status', () => {
   );
   assert.equal(olderPeerDisplay.glyphIcon, 'working');
   assert.equal(olderPeerDisplay.isMonitoring, false);
+});
+
+test('legacy protocol 26-31 linked homes receive clamped Display text and details while protocol 32+ homes receive full strings', async (testContext) => {
+  assert.equal(isLegacyDisplayHomeHeaders({}), false, 'local dashboards never clamp');
+  assert.equal(isLegacyDisplayHomeHeaders({ [LINKED_HOME_HEADER]: '1' }), true, 'linked home without protocol header clamps');
+  assert.equal(isLegacyDisplayHomeHeaders({ [LINKED_HOME_HEADER]: '1', [LINKED_HOME_PROTOCOL_HEADER]: String(DISPLAY_WIDE_TEXT_MIN_PROTOCOL - 1) }), true, 'protocol 31 linked home clamps');
+  assert.equal(isLegacyDisplayHomeHeaders({ [LINKED_HOME_HEADER]: '1', [LINKED_HOME_PROTOCOL_HEADER]: String(DISPLAY_WIDE_TEXT_MIN_PROTOCOL) }), false, 'protocol 32 linked home stays unclamped');
+
+  const longText = 't'.repeat(1200);
+  const longDetail = 'd'.repeat(1000);
+  const snapshotFrame = JSON.stringify({
+    type: 'session-displays-snapshot',
+    sessions: {
+      s1: {
+        display: {
+          title: 'Wide',
+          root: 'root',
+          elements: {
+            root: { type: 'stack', children: ['p', 'c', 'tbl', 'fl', 'tr', 'tl', 'ch', 'cl'] },
+            p: { type: 'text', text: longText },
+            c: { type: 'callout', title: 'Note', text: longText, tone: 'neutral' },
+            tbl: { type: 'table', columns: ['A'], rows: [[{ value: 'ok', detail: longDetail }]] },
+            fl: { type: 'flow', nodes: [{ id: 'a', label: 'A', detail: longDetail }, { id: 'b', label: 'B' }], edges: [{ from: 'a', to: 'b' }] },
+            tr: { type: 'tree', nodes: [{ label: 'root', depth: 0, detail: longDetail }] },
+            tl: { type: 'timeline', events: [{ when: 'now', label: 'ev', detail: longDetail }] },
+            ch: { type: 'choices', options: [{ label: 'A', detail: longDetail }, { label: 'B' }] },
+            cl: { type: 'checklist', items: [{ id: 'i1', label: 'Item', status: 'todo', detail: longDetail }] },
+          },
+        },
+        historyDepth: 0,
+        isDismissed: false,
+      },
+    },
+  });
+  const clamped = JSON.parse(clampLegacyDisplayPayload(snapshotFrame)) as { sessions: { s1: { display: { elements: Record<string, Record<string, unknown>> } } } };
+  const elements = clamped.sessions.s1.display.elements;
+  assert.equal((elements.p.text as string).length, 240);
+  assert.equal((elements.c.text as string).length, 240);
+  assert.equal((((elements.tbl.rows as { detail: string }[][])[0][0]).detail).length, 200);
+  assert.equal(((elements.fl.nodes as { detail: string }[])[0].detail).length, 200);
+  assert.equal(((elements.tr.nodes as { detail: string }[])[0].detail).length, 200);
+  assert.equal(((elements.tl.events as { detail: string }[])[0].detail).length, 200);
+  assert.equal(((elements.ch.options as { detail: string }[])[0].detail).length, 200);
+  assert.equal(((elements.cl.items as { detail: string }[])[0].detail).length, 200);
+
+  const { home, homeBackend } = linkedPair();
+  const homeOrigin = `http://127.0.0.1:${home.localPort}`;
+  const { token } = await (await fetch(`${homeOrigin}/control-token`, { headers: { origin: homeOrigin } })).json() as { token: string };
+  const openTaggedSocket = async (headers: Record<string, string>) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${home.localPort}/control?token=${encodeURIComponent(token)}`, { origin: homeOrigin, headers });
+    testContext.after(() => socket.terminate());
+    const frames: Record<string, unknown>[] = [];
+    socket.on('message', (bytes) => { frames.push(JSON.parse(String(bytes)) as Record<string, unknown>); });
+    await waitFor(() => socket.readyState === WebSocket.OPEN, 'tagged control socket opened');
+    return { socket, frames };
+  };
+  const legacy = await openTaggedSocket({ [LINKED_HOME_HEADER]: '1' });
+  const modern = await openTaggedSocket({ [LINKED_HOME_HEADER]: '1', [LINKED_HOME_PROTOCOL_HEADER]: String(DISPLAY_WIDE_TEXT_MIN_PROTOCOL) });
+  await waitFor(() => modern.frames.some((frame) => frame.type === 'snapshot'), 'modern socket received initial snapshot');
+  const snapshot = modern.frames.find((frame) => frame.type === 'snapshot') as { sessions?: { id: string }[] };
+  const liveSessionId = snapshot.sessions?.[0]?.id;
+  assert.ok(liveSessionId, 'home has a live session for Display broadcast test');
+  const liveSession = homeBackend.getSession(liveSessionId);
+  assert.ok(liveSession, 'live session is retrievable from homeBackend');
+  const agentPort = homeBackend.hookPort();
+  assert.ok(agentPort !== null, 'agent ingress port is bound');
+  const postDisplay = async (body: Record<string, unknown>) => fetch(`http://127.0.0.1:${agentPort}/agent/${encodeURIComponent(liveSessionId)}/display`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${liveSession.agentToken}` },
+    body: JSON.stringify(body),
+  });
+
+  const shownResponse = await postDisplay({
+    command: 'show',
+    title: 'Wide live check',
+    root: 'root',
+    elements: {
+      root: { type: 'stack', children: ['p', 'c', 'tbl'] },
+      p: { type: 'text', text: longText },
+      c: { type: 'callout', title: 'Note', text: longText, tone: 'neutral' },
+      tbl: { type: 'table', columns: ['A'], rows: [[{ value: 'ok', detail: longDetail }]] },
+    },
+  });
+  assert.equal(shownResponse.status, 200);
+  testContext.after(async () => { await postDisplay({ command: 'clear' }); });
+
+  const findDisplayChanged = (frames: Record<string, unknown>[]) => frames.find((frame) => frame.type === 'session-displays-changed' && frame.id === liveSessionId && frame.display !== null) as { display: { elements: Record<string, Record<string, unknown>> } } | undefined;
+  await waitFor(() => findDisplayChanged(legacy.frames) !== undefined && findDisplayChanged(modern.frames) !== undefined, 'both sockets received session-displays-changed');
+  const legacyChanged = findDisplayChanged(legacy.frames);
+  const modernChanged = findDisplayChanged(modern.frames);
+  assert.ok(legacyChanged && modernChanged);
+  assert.equal((legacyChanged.display.elements.p.text as string).length, 240);
+  assert.equal((legacyChanged.display.elements.c.text as string).length, 240);
+  assert.equal((((legacyChanged.display.elements.tbl.rows as { detail: string }[][])[0][0]).detail).length, 200);
+  assert.equal((modernChanged.display.elements.p.text as string).length, 1200);
+  assert.equal((modernChanged.display.elements.c.text as string).length, 1200);
+  assert.equal((((modernChanged.display.elements.tbl.rows as { detail: string }[][])[0][0]).detail).length, 1000);
+
+  const legacyReconnect = await openTaggedSocket({ [LINKED_HOME_HEADER]: '1' });
+  const modernReconnect = await openTaggedSocket({ [LINKED_HOME_HEADER]: '1', [LINKED_HOME_PROTOCOL_HEADER]: String(DISPLAY_WIDE_TEXT_MIN_PROTOCOL) });
+  const findSnapshot = (frames: Record<string, unknown>[]) => frames.find((frame) => frame.type === 'session-displays-snapshot') as { sessions: Record<string, { display: { elements: Record<string, Record<string, unknown>> } }> } | undefined;
+  await waitFor(() => findSnapshot(legacyReconnect.frames) !== undefined && findSnapshot(modernReconnect.frames) !== undefined, 'reconnected sockets received session-displays-snapshot');
+  const legacySnap = findSnapshot(legacyReconnect.frames)?.sessions[liveSessionId];
+  const modernSnap = findSnapshot(modernReconnect.frames)?.sessions[liveSessionId];
+  assert.ok(legacySnap && modernSnap);
+  assert.equal((legacySnap.display.elements.p.text as string).length, 240);
+  assert.equal((((legacySnap.display.elements.tbl.rows as { detail: string }[][])[0][0]).detail).length, 200);
+  assert.equal((modernSnap.display.elements.p.text as string).length, 1200);
+  assert.equal((((modernSnap.display.elements.tbl.rows as { detail: string }[][])[0][0]).detail).length, 1000);
 });

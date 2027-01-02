@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 
-import { LINKED_HOME_HEADER } from '../../shared/contracts/machines.ts';
+import { LINKED_HOME_HEADER, LINKED_HOME_PROTOCOL_HEADER, MACHINE_LINK_PROTOCOL_VERSION } from '../../shared/contracts/machines.ts';
 import type { RequestTrust } from '../core/request-trust.ts';
 import { decideMachineProxy, forwardedLocation, isWithheldFromMachine, machineFramePath, machineResponseHeaders, nestedPathRewriteOf, pagePathRewriteOf, preflightAnswerOf } from './core/machine-proxy-core.ts';
 import type { FrameViewer } from '../core/frame-capability-core.ts';
@@ -67,6 +67,7 @@ function presentAsMachineRequest(request: IncomingMessage, plan: MachineForwardP
   }
   request.headers.origin = access.origin;
   request.headers[LINKED_HOME_HEADER] = '1';
+  request.headers[LINKED_HOME_PROTOCOL_HEADER] = String(MACHINE_LINK_PROTOCOL_VERSION);
   if (plan.nestedScope === null) request.headers.cookie = cookieHeaderOf(access.deviceCookie);
 }
 

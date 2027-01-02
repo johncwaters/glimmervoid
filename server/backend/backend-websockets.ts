@@ -11,7 +11,7 @@ import { createTerminalInputDeduper } from '../core/terminal-input-dedupe-core.t
 import type { TerminalInputDeduper } from '../core/terminal-input-dedupe-core.ts';
 import { createReplayLog } from '../core/control-replay-core.ts';
 import type { ControlMessageRecord, ReplayLog } from '../core/control-replay-core.ts';
-import { attachControlSeq, sendStampedControlFrame } from '../control/control-seq.ts';
+import { attachControlSeq, isLegacyDisplayHomeHeaders, sendStampedControlFrame } from '../control/control-seq.ts';
 import { decideControlSend } from '../core/control-send-core.ts';
 import { decideHostAllowed } from '../core/host-policy.ts';
 import { awaitBounded } from '../core/shutdown-core.ts';
@@ -155,7 +155,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
   }];
   const controlReplayLog = createReplayLog({ now: clock.nowMs });
   controlWss.on('connection', (socket, request) => {
-    attachControlSeq(socket as ControlSocket, controlReplayLog);
+    attachControlSeq(socket as ControlSocket, controlReplayLog, { shouldClampLegacyDisplay: isLegacyDisplayHomeHeaders(request.headers) });
     for (const handleConnection of controlConnectionHandlers) handleConnection(socket, request);
   });
   const sessionDataClients = new Map<string, Map<WebSocket, ViewerSizeRecord | null>>();
