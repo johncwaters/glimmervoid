@@ -12,6 +12,7 @@ import { claimKey, claimNotification } from './notify-dedupe-core.ts';
 import { getVisiblePhoneSessionId } from './phone/phone-shell-gate.ts';
 import { alertedSessionName, sessionIdOfRow, settledRowIdsOf } from './machines/alerted-session.ts';
 import { sessionUIs } from './session-card/card-registry.ts';
+import sessionsCollection from './state/collections/sessions.ts';
 import { onMachinesApplied } from './state/collections/machines.ts';
 import { getSoundId, isNotificationsEnabled, isSoundEnabled } from './ui-prefs.ts';
 import { clock } from '#shared/clock.ts';
@@ -166,6 +167,7 @@ function alertWhileFocused(msg: ServerMessageOf<'notify'>) {
     ? getVisiblePhoneSessionId() === sessionId
     : sessionUIs.get(sessionId)?._isActiveViewer?.() === true;
   if (isViewingSession) {
+    if (msg.category === 'waiting' && sessionsCollection.state.byId[sessionId]?.terminalPrompt?.kind === 'question') soundAlert(msg);
     reportAlertSeen(msg.session);
     return;
   }

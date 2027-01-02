@@ -1,9 +1,9 @@
-import { hasNotifyMessage, notifyMessageOf } from '../../notifications/core/notify-copy-core.ts';
+import { hasNotifyMessage } from '../../notifications/core/notify-copy-core.ts';
 import { GLIMMERVOID_CYCLE_SILENT_REASON, decideAcknowledge, explainNotification } from '../../session/core/notify-gate.ts';
 import { notifyCycleOf } from '../../session/session-notify-cycle.ts';
 import { QUIET_ARRIVAL_EVENTS, QUIET_FINISH_EVENT } from '../../session/core/state-machine.ts';
 import type { PlanGate } from '../../shared/contracts/plan-gate.ts';
-import type { TerminalPrompt } from '../../shared/contracts/terminal-prompt.ts';
+import { wireQuestionReminders } from './question-reminder.ts';
 import { isPlanGateEnabled } from '../../session/core/plan-gate-core.ts';
 import type { ClaudeSessionIdEvent, Session } from '../../session/sessions.ts';
 import type { LateFinish } from '../../session/core/agent-tracker.ts';
@@ -51,7 +51,7 @@ interface SessionEventDependencies {
   phoneAlerts: { recheck: () => void };
   notificationManager: {
     acknowledge: (id: string) => void;
-    trigger: (id: string, category: string, message: string, agentNote?: string | null) => void;
+    trigger: (id: string, category: string, message: string, agentNote?: string | null, delivery?: 'normal' | 'reminder') => void;
     noteOperatorActivity: () => void;
   };
   attachSessionPrLink: (session: Session) => void;
@@ -159,6 +159,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       }
       pendingStatus = { ...pendingStatus, ...fields };
     };
+    const { notify, noteTransition, cancelReminder } = wireQuestionReminders(session, dependencies.notificationManager, noteStatus, flushStatus);
     let lastPersistedWasActive: boolean | null = null;
     let lastPersistedWasWorking: boolean | null = null;
     let isTurnWorking: boolean | null = null;
@@ -255,6 +256,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       if (exitClose === 'confirm') dependencies.broadcastControl({ type: 'session-close-confirm', id: session.id, mergeStatus: session.mergeStatus });
     }
     session.on('teardown', ({ cause }: { id: string; cause: SessionEndCause }) => {
+      cancelReminder();
       dirtyStatusFlushers.delete(flushStatus);
       pendingStatus = null;
       clearCompactionConfirm();
@@ -278,16 +280,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
         spawnedAtMs = clock.nowMs();
         dependencies.telemetry?.capture('session_started', { adapter: adapterBucket(session.agentId) });
       }
-      noteStatus({
-        transition: { from: pendingStatus?.transition?.from ?? from, to, event },
-        stateSince: session.stateSince,
-        workElapsedMs: session.workElapsedMs,
-        workSince: session.workSince,
-        skipPerms: session.dangerouslySkipPermissions,
-        saneYolo: session.saneYolo,
-        ...(session.failureReason === null ? {} : { failureReason: session.failureReason }),
-        snoozeCause: session.snoozeCause,
-      });
+      noteTransition(pendingStatus?.transition?.from ?? from, to, event);
       persistSnoozeCause();
 
       const nextWasActive = decideWasActiveFlip(to, event, session.pendingRestart);
@@ -334,7 +327,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       }
       if (!category || !hasNotifyMessage(category)) return;
       const agentNoteForCopy = pendingPromptKind === 'agent' ? pendingAgentNote : null;
-      dependencies.notificationManager.trigger(session.id, category, notifyMessageOf(category, session.name, agentNoteForCopy), agentNoteForCopy);
+      notify(category, agentNoteForCopy);
       if (agentNoteForCopy !== null) pendingAgentNote = null;
     });
 
@@ -390,7 +383,6 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
 
     session.on('account-change', ({ accountId }: { accountId: string | null }) => noteStatus({ accountId }));
     session.on('plan-gate-change', ({ planGate }: { planGate: PlanGate | null }) => noteStatus({ planGate }));
-    session.on('terminal-prompt-change', ({ terminalPrompt }: { terminalPrompt: TerminalPrompt | null }) => noteStatus({ terminalPrompt }));
     session.on('plan-proposed', ({ planText }: { planText: string }) => {
       if (isPlanGateEnabled(dependencies.config.planGate)) session.proposePlan(planText);
     });

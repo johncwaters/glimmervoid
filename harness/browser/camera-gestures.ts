@@ -5,10 +5,10 @@ import path from 'node:path';
 import type { Page, Request } from 'playwright-core';
 import { advanceGesture, GESTURES_OFF, readingInUse } from '../../public/gestures/gesture-core.ts';
 import type { GestureEffect, GestureState } from '../../public/gestures/gesture-core.ts';
-import type { HandSighting, TerminalQuestion } from '../../public/gestures/gesture-types.ts';
+import type { HandSighting } from '../../public/gestures/gesture-types.ts';
 import { readHandShape } from '../../public/gestures/hand-shape-core.ts';
 import { CARD_REGISTRY_URL } from './probe.ts';
-import { ingest } from './attention.ts';
+import { recordAnswers, setPrompt, commandPrompt, questionPrompt, readAnswers, waitForAnswers, verifyOverdueQuestion, STEP_TIMEOUT_MS, START_SESSION_ID } from './terminal-questions.ts';
 import { seedLongProject, seedSessions } from './rail-minimize.ts';
 import { showView, viewKey } from './show-view.ts';
 
@@ -62,7 +62,6 @@ const HANGING_LEFT: HandPlace = { x: -150, y: 0, tiltDegrees: 180 };
 const RAISED_RIGHT: HandPlace = { x: 150, y: 0, tiltDegrees: 0 };
 const RAISED_LEFT: HandPlace = { x: -150, y: 0, tiltDegrees: 0 };
 const MOVE_STEP_PX = 4;
-const STEP_TIMEOUT_MS = 20_000;
 const MODEL_TIMEOUT_MS = 60_000;
 const LONG_HOLD_MS = 2500;
 const SPOKEN_PHRASE_MS = 1200;
@@ -93,7 +92,6 @@ const LEANING_DOWN: HandPlace = { x: 0, y: 70, tiltDegrees: 0 };
 const LEANING_LEFT: HandPlace = { x: 65, y: -35, tiltDegrees: 0 };
 const CAMERA_LIGHT = '#rail-tools [data-action="toggle-camera-gestures"]';
 const CAMERA_VIEW_SWITCH = '[data-setting-id="camera-view"] input[role="switch"]';
-const START_SESSION_ID = 'mock-gv-3';
 const CONFIRM_TITLE = 'Harness dialog over gestures';
 
 async function replaceCamera(page: Page): Promise<void> {
@@ -982,49 +980,6 @@ async function verifyTwoHands(page: Page, shotPrefix: string): Promise<void> {
   await lowerHand(page);
 }
 
-async function recordAnswers(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const answers: unknown[] = [];
-    window.harnessAnswers = answers;
-    const send = WebSocket.prototype.send;
-    WebSocket.prototype.send = function sendRecorded(this: WebSocket, payload: Parameters<WebSocket['send']>[0]) {
-      const message: unknown = typeof payload === 'string' && payload.includes('answer-terminal-prompt') ? JSON.parse(payload) : null;
-      if (typeof message !== 'object' || message === null || !('promptId' in message) || !('answer' in message) || !('requestId' in message)) {
-        send.call(this, payload);
-        return;
-      }
-      answers.push([message.promptId, message.answer]);
-      if (!window.harnessTakesAnswers) {
-        send.call(this, payload);
-        return;
-      }
-      const reply = { type: 'session-action-result', requestId: message.requestId, ok: true, appliedSeq: 0 };
-      queueMicrotask(() => { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(reply) })); });
-    };
-  });
-}
-
-async function setPrompt(page: Page, terminalPrompt: Record<string, unknown> | null, state: 'WAITING' | 'RUNNING' = 'WAITING', sessionId = START_SESSION_ID): Promise<void> {
-  await ingest(page, [{ type: 'session-status', id: sessionId, session: sessionId, timestamp: Date.now(), transition: { from: 'RUNNING', to: state, event: 'prompt_detected' }, terminalPrompt }]);
-}
-
-function commandPrompt(summary: string): Record<string, unknown> & { promptId: string } {
-  return { kind: 'permission', promptId: crypto.randomUUID(), summary };
-}
-
-function questionPrompt(question: string, options: string[]): TerminalQuestion {
-  return { kind: 'question', promptId: crypto.randomUUID(), question, options };
-}
-
-async function readAnswers(page: Page): Promise<unknown[]> {
-  return page.evaluate(() => window.harnessAnswers ?? []);
-}
-
-async function waitForAnswers(page: Page, expected: unknown[], message: string): Promise<void> {
-  await page.waitForFunction((count) => window.harnessAnswers?.length === count, expected.length, { timeout: STEP_TIMEOUT_MS }).catch(() => undefined);
-  assert.deepEqual(await readAnswers(page), expected, message);
-}
-
 async function raiseToWheel(page: Page): Promise<void> {
   await showHand(page, null);
   await page.locator(STATUS, { hasText: 'Raise palm' }).waitFor({ timeout: STEP_TIMEOUT_MS });
@@ -1180,6 +1135,8 @@ async function verifyWaves(page: Page, shotPrefix: string): Promise<void> {
   await waitForAnswers(page, answers, 'a prompt nothing can answer safely is left alone');
   await setPrompt(page, null, 'RUNNING');
   await lowerHand(page);
+  await selectStart(page);
+  await verifyOverdueQuestion(page);
 }
 
 async function countSounds(page: Page): Promise<void> {

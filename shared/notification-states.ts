@@ -1,4 +1,6 @@
 
+export const ESCALATION_INTERVAL_MS = 5 * 60_000;
+
 export const NOTIFICATION_STATES = Object.freeze({
   IDLE:         'IDLE',
   PENDING:      'PENDING',

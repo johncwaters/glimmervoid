@@ -1,7 +1,7 @@
 import { errorMessage } from "../shared/text.ts";
 import { EventEmitter } from 'node:events';
 
-import { NOTIFICATION_STATES as NS, NOTIFICATION_TRANSITIONS } from '../shared/notification-states.ts';
+import { ESCALATION_INTERVAL_MS, NOTIFICATION_STATES as NS, NOTIFICATION_TRANSITIONS } from '../shared/notification-states.ts';
 import type { PhoneAlerts } from './phone-alerts.ts';
 import { ATTENTION_NOTE_NOTIFY_CATEGORY, QUIET_NOTIFY_CATEGORIES } from '../shared/contracts/session.ts';
 import type { OutcomeRecorder } from '../shared/outcome-names.ts';
@@ -39,6 +39,7 @@ interface NotificationEntry {
   category: string | null;
   message: string | null;
   agentNote: string | null;
+  repeatsWhileWaiting: boolean;
   timer: NodeJS.Timeout | null;
   escalationCount: number;
 }
@@ -74,7 +75,7 @@ class NotificationManager extends EventEmitter {
   _now: () => number;
 
   constructor({
-    escalationIntervalMs = 300000,
+    escalationIntervalMs = ESCALATION_INTERVAL_MS,
     alertGroupWindowMs = 3000,
     phoneAlerts = null,
     recordOutcome = () => {},
@@ -109,13 +110,15 @@ class NotificationManager extends EventEmitter {
     this._phoneAlerts?.recheck();
   }
 
-  trigger(sessionName: string, category: string, message: string, agentNote: string | null = null): boolean {
+  trigger(sessionName: string, category: string, message: string, agentNote: string | null = null, delivery: 'normal' | 'reminder' = 'normal'): boolean {
     this._ensureEntry(sessionName);
     const entry = this._entries.get(sessionName);
     if (!entry) return false;
     const stateTransitions = NOTIFICATION_TRANSITIONS[entry.state];
     if (!stateTransitions || !('trigger' in stateTransitions)) return false;
+    if (delivery === 'reminder' && entry.category === 'waiting') return false;
     if (wouldNoteHideLiveAlert(entry, category)) return false;
+    entry.repeatsWhileWaiting = category === 'waiting' && delivery === 'normal';
     entry.category = category;
     entry.message = message;
     entry.agentNote = agentNote;
@@ -152,6 +155,7 @@ class NotificationManager extends EventEmitter {
         category: null,
         message: null,
         agentNote: null,
+        repeatsWhileWaiting: false,
         timer: null,
         escalationCount: 0,
       });
@@ -197,7 +201,7 @@ class NotificationManager extends EventEmitter {
 
       case NS.DELIVERED:
         this._deliverToDashboard(sessionName, entry);
-        if (entry.category === 'waiting') {
+        if (entry.repeatsWhileWaiting) {
           this._armEscalation(sessionName, entry);
         }
         break;

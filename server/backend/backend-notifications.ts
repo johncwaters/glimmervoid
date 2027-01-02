@@ -22,7 +22,6 @@ import type { TelegramDeliveryStatus } from '../../shared/contracts/control-mess
 import { createHeartbeat } from '../ws-heartbeat.ts';
 import { clock } from '../../shared/clock.ts';
 
-const ESCALATION_INTERVAL_MS = 300000;
 const DEFAULT_ALERT_GROUP_WINDOW_MS = 3000;
 const TELEGRAM_TEST_TEXT = 'Glimmervoid test message. Session notifications reach this chat.';
 
@@ -105,7 +104,6 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
     isHeld: ({ sessionId, category }) => category === 'complete' && ((sessions.get(sessionId)?.toSnapshot().activeAgents ?? 0) > 0 || linkedMachines.hasActiveAgents(sessionId)),
   });
   const notificationManager = new NotificationManager({
-    escalationIntervalMs: ESCALATION_INTERVAL_MS,
     alertGroupWindowMs: DEFAULT_ALERT_GROUP_WINDOW_MS,
     phoneAlerts,
     recordOutcome,

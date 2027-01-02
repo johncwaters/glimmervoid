@@ -5,6 +5,7 @@ import http from 'node:http';
 import type { Duplex } from 'node:stream';
 import WebSocket from 'ws';
 
+import { NotificationManager } from '../notifications/notification-manager.ts';
 import { createBackendWebSockets } from '../server/backend/backend-websockets.ts';
 import { createSessionEventWiring } from '../server/session/session-event-wiring.ts';
 import claudeCode from '../session/adapters/claude-code.ts';
@@ -45,7 +46,7 @@ function waitUntil(isDone: () => boolean, timeoutMs = 2000): Promise<void> {
   });
 }
 
-async function bootHarness(session: Session): Promise<WaitingInputHarness> {
+async function bootHarness(session: Session, notifications?: NotificationManager): Promise<WaitingInputHarness> {
   const ptyWrites: string[] = [];
   session.ptyProcess = capturingPty(ptyWrites);
   session._ptyAlive = true;
@@ -58,7 +59,7 @@ async function bootHarness(session: Session): Promise<WaitingInputHarness> {
     usage: { refreshSessions: () => {}, nudgeSession: () => {} },
     broadcastControl: () => {},
     phoneAlerts: { recheck: () => {} },
-    notificationManager: {
+    notificationManager: notifications ?? {
       acknowledge: (id) => { acknowledgedIds.push(id); },
       trigger: () => {},
       noteOperatorActivity: () => { operatorActivity.count += 1; },
@@ -379,4 +380,36 @@ test('a terminal socket the server refuses survives an oversized frame sent befo
     server.closeAllConnections();
     await closeServer(server);
   }
+});
+
+test('reminds once for a seen but unanswered question and cancels when the operator types', async (context) => {
+  const session = new Session({ id: SESSION_ID, name: 'overdue', path: process.cwd() });
+  const notificationManager = new NotificationManager();
+  const harness = await bootHarness(session, notificationManager);
+  context.after(async () => { context.mock.timers.reset(); await harness.close(); notificationManager.destroy(); });
+  const alerts: string[] = [];
+  notificationManager.registerChannel('web', (_id, _category, message) => { alerts.push(message); });
+  context.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  session.state = STATES.RUNNING;
+  session.terminalPrompt.noteAsked({ tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Keep working?', options: [{ label: 'Yes' }, { label: 'No' }] }] } });
+  session.transition('prompt_detected');
+  assert.equal(session.state, STATES.WAITING);
+  notificationManager.acknowledge(session.id);
+  session.raiseAttention('child-kept', 'Work saved');
+  alerts.length = 0;
+  context.mock.timers.tick(299_999);
+  assert.deepEqual(alerts, []);
+  context.mock.timers.tick(1);
+  assert.deepEqual(alerts, ['overdue: A question is waiting in Display']);
+  context.mock.timers.tick(300_000);
+  assert.equal(alerts.length, 1);
+  notificationManager.acknowledge(session.id);
+  session.transition('user_input');
+  session.terminalPrompt.noteAsked({ tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Stop?', options: [{ label: 'Stop' }, { label: 'Continue' }] }] } });
+  session.transition('prompt_detected');
+  notificationManager.acknowledge(session.id);
+  session.terminalPrompt.noteOperatorKeystroke();
+  alerts.length = 0;
+  context.mock.timers.tick(300_000);
+  assert.deepEqual(alerts, []);
 });

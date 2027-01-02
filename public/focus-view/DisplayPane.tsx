@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web';
-import { For, Match, Switch } from 'solid-js';
+import { For, Match, Switch, createEffect, createMemo } from 'solid-js';
 import type { SessionDoc } from '#shared/contracts/session.ts';
 import type { DocCloseCause } from '../doc-editor/doc-editor.ts';
 import { displayClosedAtOf, displayOf } from '../state/collections/session-displays.ts';
@@ -9,6 +9,8 @@ import { Button } from '../ui/Button.tsx';
 import { mountIsland } from '../ui/island.ts';
 import type { DisplayDocClosedBy, DisplayDocHost } from './display-doc-editor.ts';
 import { createDisplayDocEditor } from './display-doc-editor.ts';
+import { displayQuestionOf, noteDisplayQuestionChange } from './shown-display.ts';
+import { TerminalQuestion } from './DisplayChoices.tsx';
 import { DisplayView } from './DisplayElements.tsx';
 import { DisplayPaneTrail, DisplayPickerShell } from './DisplayElementPickerBar.tsx';
 import { DisplayReplyShell } from './DisplayReplyBar.tsx';
@@ -40,6 +42,12 @@ function DocCard(props: { doc: SessionDoc; onEdit: () => void }): JSX.Element {
 }
 
 function DisplayPaneContent(props: { sessionId: string | null; onEditDoc: () => void; picker: DisplayPagePickerBridge; sketch: DisplaySketchBridge }): JSX.Element {
+  const question = createMemo(() => displayQuestionOf(props.sessionId));
+  createEffect(() => question()?.promptId, () => queueMicrotask(noteDisplayQuestionChange), { defer: true });
+  const questions = () => {
+    const prompt = question();
+    return prompt && props.sessionId ? [{ sessionId: props.sessionId, prompt }] : [];
+  };
   const paneItems = () => {
     if (props.sessionId === null) return [];
     const paneItem = paneItemOf(displayOf(props.sessionId), sessionDocsOf(props.sessionId), displayClosedAtOf(props.sessionId));
@@ -49,6 +57,9 @@ function DisplayPaneContent(props: { sessionId: string | null; onEditDoc: () => 
   return (
     <DisplayPickerShell resetKey={resetKey()} picker={props.picker}>
       <SessionSecretRequest sessionId={props.sessionId} />
+      <For each={questions()} keyed={(item) => item.prompt.promptId}>
+        {(item) => <TerminalQuestion sessionId={item().sessionId} prompt={item().prompt} />}
+      </For>
       <DisplaySketchPad bridge={props.sketch} resetKey={resetKey()} />
       <For each={paneItems()} keyed={(item) => item.key}>
         {(item) => (

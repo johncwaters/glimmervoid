@@ -2,6 +2,8 @@ import type { JSX } from '@solidjs/web';
 import { For, Show, createSignal } from 'solid-js';
 import { isStructuredChoicesElement } from '#shared/contracts/session-displays.ts';
 import type { DisplayElement } from '#shared/contracts/session-displays.ts';
+import type { TerminalPrompt } from '#shared/contracts/terminal-prompt.ts';
+import answerTerminalPromptAction from '../state/actions/answer-terminal-prompt.ts';
 import sessionDisplayAnswerAction from '../state/actions/session-display-answer.ts';
 import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -20,16 +22,22 @@ function nextSelectedLabels(current: readonly string[], label: string, canSelect
 }
 
 function sendChoiceAnswer(
-  input: { sessionId: string; elementId: string; choices: readonly string[]; note: string },
+  input: { sessionId: string; terminalOptions?: readonly string[]; elementId: string; choices: readonly string[]; note: string },
   callbacks: { onDone: (errorMessage: string) => void },
 ): void {
   const trimmedNote = input.note.trim();
-  sessionDisplayAnswerAction({
+  const label = input.choices[0];
+  const delivery = input.terminalOptions ? answerTerminalPromptAction({
+    id: input.sessionId,
+    promptId: input.elementId,
+    answer: { kind: 'option', optionIndex: input.terminalOptions.indexOf(label), label },
+  }) : sessionDisplayAnswerAction({
     sessionId: input.sessionId,
     elementId: input.elementId,
     choices: input.choices,
     ...(trimmedNote.length > 0 ? { note: trimmedNote } : {}),
-  }).then(
+  });
+  delivery.then(
     (outcome) => callbacks.onDone(outcome.ok ? '' : (outcome.cause || 'Could not deliver the answer')),
     () => callbacks.onDone('Could not deliver the answer'),
   );
@@ -114,7 +122,21 @@ function ChoiceControls(props: { canWriteNote: boolean; note: string; isSending:
   );
 }
 
-function OpenChoices(props: { sessionId: string | null; elementId: string; element: ChoicesElement }): JSX.Element {
+export function TerminalQuestion(props: { sessionId: string; prompt: Extract<TerminalPrompt, { kind: 'question' }> }): JSX.Element {
+  return (
+    <section class="display-card" aria-label="Waiting for your answer">
+      <h3 class="display-card-title">Waiting for your answer</h3>
+      <OpenChoices
+        sessionId={props.sessionId}
+        elementId={props.prompt.promptId}
+        terminalOptions={props.prompt.options}
+        element={{ type: 'choices', prompt: props.prompt.question, options: props.prompt.options.map((label) => ({ label })) }}
+      />
+    </section>
+  );
+}
+
+function OpenChoices(props: { terminalOptions?: readonly string[]; sessionId: string | null; elementId: string; element: ChoicesElement }): JSX.Element {
   const [selected, setSelected] = createSignal<string[]>([]);
   const [note, setNote] = createSignal('');
   const [isSending, setIsSending] = createSignal(false);
@@ -134,7 +156,7 @@ function OpenChoices(props: { sessionId: string | null; elementId: string; eleme
     if (!isInteractive() || sessionId === null || choices.length === 0 || isSending()) return;
     setIsSending(true);
     setErrorText('');
-    sendChoiceAnswer({ sessionId, elementId: props.elementId, choices, note: note() }, {
+    sendChoiceAnswer({ sessionId, terminalOptions: props.terminalOptions, elementId: props.elementId, choices, note: note() }, {
       onDone: (message) => { setIsSending(false); setErrorText(message); },
     });
   };

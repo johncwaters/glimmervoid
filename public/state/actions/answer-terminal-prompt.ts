@@ -16,7 +16,7 @@ const answerTerminalPromptAction = defineAction<AnswerTerminalPromptInput>({
     apply(sessionsCollection, (draft) => applyOptimisticPromptAnswer(draft, id, promptId));
   },
   isReplyOk: (reply) => reply.type === 'session-action-result' && reply.ok,
-  noticeSource: 'Gestures',
+  noticeSource: 'Terminal',
   rollbackNotice: (error) => `The answer was not sent: ${error instanceof Error ? error.message : String(error)}`,
 });
 
