@@ -115,10 +115,15 @@ test('a codex session in a repo whose codex config strips the environment keeps 
 
 type AddSessionReply = { type: string; requestId?: string; ok?: boolean; error?: string | null };
 
-function addSessionOverControl(config: GlimmervoidConfig, message: Record<string, unknown>): AddSessionReply | undefined {
+async function addSessionOverControl(config: GlimmervoidConfig, message: Record<string, unknown>): Promise<AddSessionReply | undefined> {
   const connection = connectControl<AddSessionReply>(createControlServer(controlDeps(config, { generateProjectId: () => 'added-with-setup' })));
   connection.send({ type: 'add-session', requestId: 'a1', name: 'with-setup', ...message });
-  return connection.sent.find((frame) => frame.requestId === 'a1');
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const reply = connection.sent.find((frame) => frame.requestId === 'a1');
+    if (reply) return reply;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return undefined;
 }
 
 for (const { agent, setup, flags } of SETUP_CASES) {
@@ -127,7 +132,7 @@ for (const { agent, setup, flags } of SETUP_CASES) {
     try {
       const config: GlimmervoidConfig = { projects: [] };
       const { instructions: _instructions, ...modelChoice } = setup;
-      const reply = addSessionOverControl(config, { path: directory, agent, setup: modelChoice });
+      const reply = await addSessionOverControl(config, { path: directory, agent, setup: modelChoice });
       assert.equal(reply?.ok, true, reply?.error ?? '');
       const [project] = config.projects;
       assert.ok(project);
@@ -140,13 +145,13 @@ for (const { agent, setup, flags } of SETUP_CASES) {
   });
 }
 
-test('an add-session refuses a model choice for another agent or with a value unsafe on a command line', () => {
+test('an add-session refuses a model choice for another agent or with a value unsafe on a command line', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-add-setup-'));
   try {
     const config: GlimmervoidConfig = { projects: [] };
-    const otherAgent = addSessionOverControl(config, { path: directory, agent: 'codex', setup: { agent: 'claude-code', model: 'claude-opus-5-5', options: [] } });
+    const otherAgent = await addSessionOverControl(config, { path: directory, agent: 'codex', setup: { agent: 'claude-code', model: 'claude-opus-5-5', options: [] } });
     assert.equal(otherAgent?.ok, false);
-    const unsafeEffort = addSessionOverControl(config, { path: directory, agent: 'claude-code', setup: { agent: 'claude-code', model: null, options: [{ id: 'effort', value: 'high & calc' }] } });
+    const unsafeEffort = await addSessionOverControl(config, { path: directory, agent: 'claude-code', setup: { agent: 'claude-code', model: null, options: [{ id: 'effort', value: 'high & calc' }] } });
     assert.equal(unsafeEffort?.ok, false);
     assert.match(unsafeEffort?.error ?? '', /command line/);
     assert.equal(config.projects.length, 0);

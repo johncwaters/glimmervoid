@@ -102,7 +102,7 @@ interface AddSessionReply {
   sessionId?: string;
 }
 
-function withAddSessionFolders(run: (folders: { repo: string; claudeConfigDir: string }) => void): void {
+async function withAddSessionFolders(run: (folders: { repo: string; claudeConfigDir: string }) => Promise<void>): Promise<void> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-control-add-resume-'));
   const previousClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR;
   const repo = path.join(root, 'repo');
@@ -111,7 +111,7 @@ function withAddSessionFolders(run: (folders: { repo: string; claudeConfigDir: s
   fs.mkdirSync(path.join(claudeConfigDir, 'projects'), { recursive: true });
   process.env.CLAUDE_CONFIG_DIR = claudeConfigDir;
   try {
-    run({ repo, claudeConfigDir });
+    await run({ repo, claudeConfigDir });
   } finally {
     if (previousClaudeConfigDir == null) delete process.env.CLAUDE_CONFIG_DIR;
     if (previousClaudeConfigDir != null) process.env.CLAUDE_CONFIG_DIR = previousClaudeConfigDir;
@@ -119,25 +119,30 @@ function withAddSessionFolders(run: (folders: { repo: string; claudeConfigDir: s
   }
 }
 
-function addSession(
+async function addSession(
   config: GlimmervoidConfig,
   message: Record<string, unknown>,
   held: { sessions?: Map<string, Session>; agentSessions?: Map<string, Session>; listAllSessions?: () => Session[] } = {},
-): AddSessionReply | undefined {
+): Promise<AddSessionReply | undefined> {
   const server = createControlServer(controlDeps(config, { ...held, generateProjectId: () => 'dddddddd-resumed' }));
   const connection = connectControl<AddSessionReply>(server);
   connection.send({ type: 'add-session', requestId: 'a1', name: 'resumed', ...message });
-  return connection.sent.find((frame) => frame.requestId === 'a1');
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const reply = connection.sent.find((frame) => frame.requestId === 'a1');
+    if (reply) return reply;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return undefined;
 }
 
-test('add-session with a conversation id found in another project folder persists it on the new project', () => {
-  withAddSessionFolders(({ repo, claudeConfigDir }) => {
+test('add-session with a conversation id found in another project folder persists it on the new project', async () => {
+  await withAddSessionFolders(async ({ repo, claudeConfigDir }) => {
     const otherFolder = path.join(claudeConfigDir, 'projects', 'C--some-other-checkout');
     fs.mkdirSync(otherFolder);
     fs.writeFileSync(path.join(otherFolder, `${EARLIER_CONVERSATION}.jsonl`), '', 'utf8');
     const cfg: GlimmervoidConfig = { projects: [] };
 
-    const reply = addSession(cfg, { path: repo, resumeSessionId: `  ${EARLIER_CONVERSATION}  ` });
+    const reply = await addSession(cfg, { path: repo, resumeSessionId: `  ${EARLIER_CONVERSATION}  ` });
 
     assert.equal(typeof (reply as { appliedSeq?: unknown } | undefined)?.appliedSeq, 'number');
     assert.ok(((reply as { appliedSeq?: number } | undefined)?.appliedSeq ?? 0) > 0);
@@ -146,11 +151,11 @@ test('add-session with a conversation id found in another project folder persist
   });
 });
 
-test('add-session without a conversation id leaves the new project without one, and saves no run settings the message carries', () => {
-  withAddSessionFolders(({ repo }) => {
+test('add-session without a conversation id leaves the new project without one, and saves no run settings the message carries', async () => {
+  await withAddSessionFolders(async ({ repo }) => {
     const cfg: GlimmervoidConfig = { projects: [] };
 
-    const reply = addSession(cfg, { path: repo, resumeSessionId: '   ', runSettings: { resumeSessionId: '--dangerously-skip-permissions', baseBranch: 'from-the-wire' } });
+    const reply = await addSession(cfg, { path: repo, resumeSessionId: '   ', runSettings: { resumeSessionId: '--dangerously-skip-permissions', baseBranch: 'from-the-wire' } });
 
     assert.equal(reply?.ok, true);
     assert.equal('resumeSessionId' in (cfg.projects[0] ?? {}), false);
@@ -158,11 +163,11 @@ test('add-session without a conversation id leaves the new project without one, 
   });
 });
 
-test('add-session refuses a malformed conversation id', () => {
-  withAddSessionFolders(({ repo }) => {
+test('add-session refuses a malformed conversation id', async () => {
+  await withAddSessionFolders(async ({ repo }) => {
     const cfg: GlimmervoidConfig = { projects: [] };
 
-    const reply = addSession(cfg, { path: repo, resumeSessionId: '--dangerously-skip-permissions' });
+    const reply = await addSession(cfg, { path: repo, resumeSessionId: '--dangerously-skip-permissions' });
 
     assert.equal(reply?.ok, false);
     assert.equal(reply?.error, 'Invalid conversation id');
@@ -170,11 +175,11 @@ test('add-session refuses a malformed conversation id', () => {
   });
 });
 
-test('add-session refuses a conversation id for a shell session', () => {
-  withAddSessionFolders(({ repo }) => {
+test('add-session refuses a conversation id for a shell session', async () => {
+  await withAddSessionFolders(async ({ repo }) => {
     const cfg: GlimmervoidConfig = { projects: [] };
 
-    const reply = addSession(cfg, { path: repo, agent: 'shell', resumeSessionId: EARLIER_CONVERSATION });
+    const reply = await addSession(cfg, { path: repo, agent: 'shell', resumeSessionId: EARLIER_CONVERSATION });
 
     assert.equal(reply?.ok, false);
     assert.match(String(reply?.error), /cannot resume a conversation/);
@@ -182,12 +187,12 @@ test('add-session refuses a conversation id for a shell session', () => {
   });
 });
 
-test('add-session refuses a Claude conversation id that has no transcript under any project folder', () => {
-  withAddSessionFolders(({ repo, claudeConfigDir }) => {
+test('add-session refuses a Claude conversation id that has no transcript under any project folder', async () => {
+  await withAddSessionFolders(async ({ repo, claudeConfigDir }) => {
     fs.mkdirSync(path.join(claudeConfigDir, 'projects', 'C--unrelated'));
     const cfg: GlimmervoidConfig = { projects: [] };
 
-    const reply = addSession(cfg, { path: repo, resumeSessionId: EARLIER_CONVERSATION });
+    const reply = await addSession(cfg, { path: repo, resumeSessionId: EARLIER_CONVERSATION });
 
     assert.equal(reply?.ok, false);
     assert.match(String(reply?.error), new RegExp(`No conversation ${EARLIER_CONVERSATION} was found under`));
@@ -195,8 +200,8 @@ test('add-session refuses a Claude conversation id that has no transcript under 
   });
 });
 
-test('add-session refuses a conversation another live or spawned session holds', () => {
-  withAddSessionFolders(({ repo, claudeConfigDir }) => {
+test('add-session refuses a conversation another live or spawned session holds', async () => {
+  await withAddSessionFolders(async ({ repo, claudeConfigDir }) => {
     const savedFolder = path.join(claudeConfigDir, 'projects', 'C--saved');
     fs.mkdirSync(savedFolder);
     fs.writeFileSync(path.join(savedFolder, `${EARLIER_CONVERSATION}.jsonl`), '', 'utf8');
@@ -206,7 +211,7 @@ test('add-session refuses a conversation another live or spawned session holds',
     for (const held of [{ sessions: holders }, { agentSessions: holders }]) {
       const cfg: GlimmervoidConfig = { projects: [] };
 
-      const reply = addSession(cfg, { path: repo, resumeSessionId: EARLIER_CONVERSATION }, held);
+      const reply = await addSession(cfg, { path: repo, resumeSessionId: EARLIER_CONVERSATION }, held);
 
       assert.equal(reply?.ok, false);
       assert.match(String(reply?.error), /belongs to the session "holder"/);
@@ -215,8 +220,8 @@ test('add-session refuses a conversation another live or spawned session holds',
   });
 });
 
-test('add-session and resume-conversation refuse a conversation held by a lane session', () => {
-  withAddSessionFolders(({ repo, claudeConfigDir }) => {
+test('add-session and resume-conversation refuse a conversation held by a lane session', async () => {
+  await withAddSessionFolders(async ({ repo, claudeConfigDir }) => {
     const savedFolder = path.join(claudeConfigDir, 'projects', 'C--saved');
     fs.mkdirSync(savedFolder);
     fs.writeFileSync(path.join(savedFolder, `${EARLIER_CONVERSATION}.jsonl`), '', 'utf8');
@@ -237,7 +242,7 @@ test('add-session and resume-conversation refuse a conversation held by a lane s
     assert.match(String((resumeAck as { error?: string } | undefined)?.error ?? ''), /belongs to the session "review-lane"/);
 
     const addConfig: GlimmervoidConfig = { projects: [] };
-    const addReply = addSession(addConfig, { path: repo, resumeSessionId: EARLIER_CONVERSATION }, {
+    const addReply = await addSession(addConfig, { path: repo, resumeSessionId: EARLIER_CONVERSATION }, {
       listAllSessions: () => [laneHolder],
     });
 

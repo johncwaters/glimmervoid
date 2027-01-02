@@ -11,6 +11,7 @@ import { createAgentApiWiring } from '../server/agent-api-wiring.ts';
 import { createBackend } from '../server/backend/backend.ts';
 import { DEFAULT_CONFIG } from '../server/config-store.ts';
 import { parseJsonBody } from '../server/http-body.ts';
+import { packageVersion } from '../server/runtime-paths.ts';
 import { createSessionDocsWiring } from '../server/session/session-docs-wiring.ts';
 import { AgentReadReply } from '../shared/contracts/session.ts';
 import { MachineSpawnRequest, OUTPUT_CONTRACT_MIN_PROTOCOL } from '../shared/contracts/machines.ts';
@@ -370,7 +371,7 @@ test('remote spawn with outputContract refuses a protocol-25 linked machine with
     fs.rmSync(folder, { recursive: true, force: true });
   });
   const spawnRequests: string[] = [];
-  const peer25Info = { protocol: OUTPUT_CONTRACT_MIN_PROTOCOL - 1, minProtocol: OUTPUT_CONTRACT_MIN_PROTOCOL - 1, name: 'peer25', build: '0.78.1+test', liveSessionCount: 0, memoryAvailableMb: null, nextSessionWakeAt: null };
+  const peer25Info = { protocol: OUTPUT_CONTRACT_MIN_PROTOCOL - 1, minProtocol: OUTPUT_CONTRACT_MIN_PROTOCOL - 1, name: 'peer25', build: `${packageVersion()}+test`, liveSessionCount: 0, memoryAvailableMb: null, nextSessionWakeAt: null };
   await linkFakeMachine(testContext, home, 'peer25', [{ type: 'rows', info: peer25Info, changed: [], removedIds: [] }], {
     infoAnswer: peer25Info,
     answerPage: (request, response) => {

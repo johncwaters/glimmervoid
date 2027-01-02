@@ -14,7 +14,7 @@ import { waitFor } from './helpers/wait-for.ts';
 import { plainSession } from './helpers/fake-session.ts';
 import { STATES } from '../shared/states.ts';
 
-test('add-session persists the workspace folder and chosen repositories', () => {
+test('add-session persists the workspace folder and chosen repositories', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-control-workspace-'));
   try {
     const first = path.join(root, 'first');
@@ -26,6 +26,7 @@ test('add-session persists the workspace folder and chosen repositories', () => 
     const server = createControlServer(controlDeps(config, { generateProjectId: () => '12345678-session' }));
     const connection = connectControl<{ type: string; message?: string }>(server);
     connection.send({ type: 'add-session', name: 'Team Work', path: first, repos: [first, second] });
+    await waitFor(() => config.projects.length > 0, 'workspace project added');
     assert.deepEqual(config.projects, [{
       id: '12345678-session',
       name: 'Team Work',
@@ -40,13 +41,14 @@ test('add-session persists the workspace folder and chosen repositories', () => 
   }
 });
 
-test('a dashboard add-session asking for Sane YOLO while Sane YOLO is off starts on the machine permission default', () => {
+test('a dashboard add-session asking for Sane YOLO while Sane YOLO is off starts on the machine permission default', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-control-add-sane-yolo-off-'));
   try {
     const config: { projects: ProjectEntry[]; saneYolo: boolean; skipPermissionsByDefault: boolean } = { projects: [], saneYolo: false, skipPermissionsByDefault: false };
     const server = createControlServer(controlDeps(config, { generateProjectId: () => 'cccccccc-added' }));
     const connection = connectControl<{ type: string }>(server);
     connection.send({ type: 'add-session', name: 'stale-dialog', path: root, dangerouslySkipPermissions: true, saneYolo: true });
+    await waitFor(() => config.projects.length > 0, 'session added with machine default');
     assert.equal(config.projects[0]?.dangerouslySkipPermissions, false);
     assert.equal(config.projects[0]?.saneYolo, undefined);
   } finally {
@@ -54,7 +56,7 @@ test('a dashboard add-session asking for Sane YOLO while Sane YOLO is off starts
   }
 });
 
-test('add-session under a name a live session already holds adds it under the next free name', () => {
+test('add-session under a name a live session already holds adds it under the next free name', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-control-add-taken-'));
   try {
     const existing: ProjectEntry = { id: 'aaaaaaaa-existing', name: 'general-projects', path: root };
@@ -63,6 +65,7 @@ test('add-session under a name a live session already holds adds it under the ne
     const server = createControlServer(controlDeps(config, { sessions: new Map([[existing.id, existingSession]]), generateProjectId: () => 'bbbbbbbb-added' }));
     const connection = connectControl<{ type: string; requestId?: string; ok?: boolean; error?: string | null; sessionId?: string; appliedSeq?: number }>(server);
     connection.send({ type: 'add-session', requestId: 'a1', name: 'general-projects', path: root });
+    await waitFor(() => connection.sent.some((frame) => frame.requestId === 'a1'), 'add-session reply');
     const addReply = connection.sent.find((frame) => frame.requestId === 'a1');
     assert.equal(typeof addReply?.appliedSeq, 'number');
     assert.deepEqual({ ...addReply, appliedSeq: 0 }, { type: 'add-session-result', requestId: 'a1', ok: true, error: null, sessionId: 'bbbbbbbb-added', appliedSeq: 0 });
@@ -72,17 +75,18 @@ test('add-session under a name a live session already holds adds it under the ne
   }
 });
 
-test('add-session for a shell with no folder runs it in the home folder', () => {
+test('add-session for a shell with no folder runs it in the home folder', async () => {
   const config: { projects: ProjectEntry[] } = { projects: [] };
   const server = createControlServer(controlDeps(config, { generateProjectId: () => 'cccccccc-shell' }));
   const connection = connectControl<{ type: string; requestId?: string; ok?: boolean }>(server);
   connection.send({ type: 'add-session', requestId: 's1', name: 'shell', path: '', agent: 'shell' });
+  await waitFor(() => connection.sent.some((frame) => frame.requestId === 's1'), 'shell add-session reply');
   assert.equal(connection.sent.find((frame) => frame.requestId === 's1')?.ok, true);
   assert.equal(config.projects[0]?.path, os.homedir());
   assert.equal(config.projects[0]?.agent, 'shell');
 });
 
-test('add-session with a prompt submits it as the new session first prompt once the agent is ready', () => {
+test('add-session with a prompt submits it as the new session first prompt once the agent is ready', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-control-add-prompt-'));
   try {
     const config: { projects: ProjectEntry[] } = { projects: [] };
@@ -102,6 +106,7 @@ test('add-session with a prompt submits it as the new session first prompt once 
     const server = createControlServer(controlDeps(config, { sessions, applyConfigReload, generateProjectId: () => 'dddddddd-first' }));
     const connection = connectControl<{ type: string; requestId?: string; ok?: boolean }>(server);
     connection.send({ type: 'add-session', requestId: 'p1', name: 'first', path: root, prompt: '  Draw this repo on a board.  ' });
+    await waitFor(() => connection.sent.some((frame) => frame.requestId === 'p1'), 'prompt add-session reply');
     assert.equal(connection.sent.find((frame) => frame.requestId === 'p1')?.ok, true);
     assert.deepEqual(pastedPrompts, [{ text: 'Draw this repo on a board.', submit: true }]);
   } finally {
