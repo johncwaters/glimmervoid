@@ -9,10 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- **Restored linked-machine compatibility with protocol 26-31 peers.** Kept `MACHINE_LINK_MIN_PROTOCOL_VERSION` at 26 while clamping Display text/callouts (240 chars) and details (200 chars) on control sockets proxied from protocol 26-31 linked homes so older machines stay connected while protocol 32+ machines receive the full raised limits.
-
 ## [0.78.3] - 2027-01-02
 
 ### Added
